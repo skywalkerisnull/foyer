@@ -225,6 +225,9 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<RecurringSuggestion>> ListRecurringSuggestionsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListRecurringSuggestionsResponse>(HttpMethod.Get, "v1/recurring/suggestions", null, ct)).Suggestions;
 
+    public Task DismissRecurringSuggestionAsync(DismissRecurringSuggestionRequest request, CancellationToken ct = default) =>
+        SendAsync<DismissRecurringSuggestionResponse>(HttpMethod.Post, "v1/recurring/suggestions:dismiss", request, ct);
+
     public Task<RecurringItem> CreateRecurringItemAsync(CreateRecurringItemRequest request, CancellationToken ct = default) =>
         SendAsync<RecurringItem>(HttpMethod.Post, "v1/recurring", request, ct);
 
@@ -274,6 +277,10 @@ public sealed class ProsperaApiClient(HttpClient http)
 
     public async Task<IReadOnlyList<Envelope>> ListEnvelopesAsync(string budgetId, bool includeArchived = false, CancellationToken ct = default) =>
         (await SendAsync<ListEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Envelopes;
+
+    /// <summary>Envelopes to start from, from what the budget really spent.</summary>
+    public Task<SuggestEnvelopesResponse> SuggestEnvelopesAsync(string budgetId, CancellationToken ct = default) =>
+        SendAsync<SuggestEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes:suggest", null, ct);
 
     public Task<Envelope> CreateEnvelopeAsync(CreateEnvelopeRequest request, CancellationToken ct = default) =>
         SendAsync<Envelope>(HttpMethod.Post, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/envelopes", request, ct);

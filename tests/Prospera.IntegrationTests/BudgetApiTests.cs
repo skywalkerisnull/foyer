@@ -607,4 +607,93 @@ public class BudgetApiTests(ProsperaFixture fixture)
 
         Assert.Equal((envelope.Id, 10189), Assert.Single(await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: ct)) is var e ? (e.Id, e.BillsWeeklyCents) : default);
     }
+
+    [Fact]
+    public async Task A_month_shows_its_weeks()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        await scene.WorkedExampleAsync();
+
+        var month = await scene.MonthAsync();
+
+        // Groceries and Eating out. 1 to 6 December is 6 x 4000 + 7715, and 28 to 31 is 4 x 4000 + 5142.
+        Assert.Equal(
+            [(1, 6, 31715, 30550), (7, 13, 37000, 40335), (14, 20, 37000, 35165), (21, 27, 37000, 37940), (28, 31, 21142, 0)],
+            month.Weeks.Select(w => (w.From.Day, w.To.Day, w.BudgetCents, w.SpentCents)));
+        var spending = month.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).ToList();
+        Assert.Equal((163857, 143990), (spending.Sum(e => e.BudgetCents), spending.Sum(e => e.SpentCents)));
+        Assert.Empty((await scene.WeekAsync()).Weeks);
+    }
+
+    [Fact]
+    public async Task Envelopes_are_suggested_from_what_was_spent()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var ct = TestContext.Current.CancellationToken;
+        var (home, card) = (scene.Home, scene.Card);
+        var savings = await home.AddAsync(home.NewJointAccount(AccountKind.Savings));
+        var (groceries, rates, phone, refunded, archived, income) = (
+            await home.AddCategoryAsync(), await home.AddCategoryAsync(), await home.AddCategoryAsync(), await home.AddCategoryAsync(), await home.AddCategoryAsync(),
+            await home.AddCategoryAsync(CategoryKind.Income));
+        var (_, covered) = await scene.EnvelopeAsync(1000);
+        // The 13 weeks are 21 September to 20 December, though the budget starts on 2 November.
+        for (var week = 0; week < 6; week++)
+        {
+            var day = new DateOnly(2026, 9, 21).AddDays(7 * week);
+            await home.SpendAsync(card, Day(day.Year, day.Month, day.Day), -10000, categoryId: groceries.Id);
+            await home.SpendAsync(card, Day(day.Year, day.Month, day.Day), -1300, categoryId: phone.Id);
+        }
+
+        await home.SpendAsync(card, Day(2026, 12, 20), 500, categoryId: groceries.Id);
+        await home.SpendAsync(card, Day(2026, 12, 3), -52000, categoryId: rates.Id);
+        await scene.TransferAsync(scene.Everyday, savings, Day(2026, 10, 1), 130000);
+        await scene.Api.CreateRecurringItemAsync(new()
+        {
+            Name = "Phone", Kind = RecurringKind.Bill, AccountId = card.Id, CategoryId = phone.Id, AmountCents = -1300, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 28), MatchText = "phone",
+        }, ct);
+        // None of these: just outside the weeks, covered already, came back, archived, not spending, not sorted, or inside the budget.
+        await home.SpendAsync(card, Day(2026, 9, 20), -99900, categoryId: groceries.Id);
+        await home.SpendAsync(card, Day(2026, 12, 21), -99900, categoryId: groceries.Id);
+        await home.SpendAsync(card, Day(2026, 12, 1), -99900, categoryId: covered.Id);
+        await home.SpendAsync(card, Day(2026, 12, 1), -700, categoryId: refunded.Id);
+        await home.SpendAsync(card, Day(2026, 12, 2), 700, categoryId: refunded.Id);
+        await home.SpendAsync(card, Day(2026, 12, 1), -99900, categoryId: archived.Id);
+        await scene.Api.ArchiveCategoryAsync(new() { Id = archived.Id, Version = archived.Version }, ct);
+        await home.SpendAsync(scene.Everyday, Day(2026, 12, 1), 99900, categoryId: income.Id);
+        await home.SpendAsync(card, Day(2026, 12, 1), -99900);
+        await scene.TransferAsync(scene.Everyday, card, Day(2026, 12, 1), 99900);
+        await scene.TransferAsync(scene.Everyday, scene.AlexEveryday, Day(2026, 12, 1), 99900);
+
+        var found = await scene.Api.SuggestEnvelopesAsync(BudgetScene.Joint, ct);
+
+        Assert.Equal((Day(2026, 9, 21), Day(2026, 12, 20)), (found.From, found.To));
+        Assert.Equal(
+            [
+                // 130000 / 13; 59500 / 13 is 4576.9, up to the next dollar; 52000 / 13; 7800 / 13.
+                ("", savings.Id, EnvelopeKind.SetAside, 10000, 130000, 1),
+                (groceries.Id, "", EnvelopeKind.Spending, 4600, 59500, 7),
+                (rates.Id, "", EnvelopeKind.SetAside, 4000, 52000, 1),
+                (phone.Id, "", EnvelopeKind.SetAside, 600, 7800, 6),
+            ],
+            found.Suggestions.Select(s => (s.CategoryId, s.AccountId, s.Kind, s.WeeklyCents, s.SpentCents, s.TransactionCount)));
+    }
+
+    [Fact]
+    public async Task Suggestions_divide_by_the_weeks_there_are()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var ct = TestContext.Current.CancellationToken;
+        var category = await scene.Home.AddCategoryAsync();
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 21), -5000, categoryId: category.Id);
+        Assert.Equal(new SuggestEnvelopesResponse(), await scene.Api.SuggestEnvelopesAsync(scene.Home.Alex.Id, ct));
+
+        // The first transaction is on a Wednesday, so the weeks are those of 7 and 14 December.
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 9), -3000, categoryId: category.Id);
+
+        var found = await scene.Api.SuggestEnvelopesAsync(scene.Home.Alex.Id, ct);
+
+        Assert.Equal((Day(2026, 12, 7), Day(2026, 12, 20)), (found.From, found.To));
+        Assert.Equal((1500, EnvelopeKind.Spending), Assert.Single(found.Suggestions) is var s ? (s.WeeklyCents, s.Kind) : default);
+        Assert.Empty((await scene.Api.SuggestEnvelopesAsync(BudgetScene.Joint, ct)).Suggestions);
+    }
 }

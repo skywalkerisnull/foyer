@@ -68,7 +68,14 @@ public sealed class BudgetScheme(
         return OfTransfer(otherId, cents > 0, due) is { } counted ? (counted, cents) : null;
     }
 
-    private bool IsOurs(Guid accountId) => budgetByAccount.TryGetValue(accountId, out var id) && id == budget.Id;
+    /// <summary>Whether a new envelope could have a category: one for spending that no envelope of the budget has, an archived one included.</summary>
+    public bool CanCoverCategory(Guid categoryId) => categories.GetValueOrDefault(categoryId) == CategoryKind.Spending && !byCategory.ContainsKey(categoryId);
+
+    /// <summary>The same for the transfers to an account: one outside the budgets.</summary>
+    public bool CanCoverAccount(Guid accountId) => !budgetByAccount.ContainsKey(accountId) && !byAccount.ContainsKey(accountId);
+
+    /// <summary>Whether the budget spends an account's money.</summary>
+    public bool IsOurs(Guid accountId) => budgetByAccount.TryGetValue(accountId, out var id) && id == budget.Id;
 
     /// <summary>In an envelope while it runs, otherwise in none.</summary>
     private Counted In(EnvelopeEntity? envelope, DateOnly date) =>
