@@ -113,6 +113,22 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<int> CategoriseTransactionsAsync(CategoriseTransactionsRequest request, CancellationToken ct = default) =>
         (await SendAsync<CategoriseTransactionsResponse>(HttpMethod.Post, "v1/transactions:categorise", request, ct)).Count;
 
+    public async Task<IReadOnlyList<TransferSuggestion>> ListTransferSuggestionsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListTransferSuggestionsResponse>(HttpMethod.Get, "v1/transfers:suggest", null, ct)).Suggestions;
+
+    public Task<LinkTransferResponse> LinkTransferAsync(LinkTransferRequest request, CancellationToken ct = default) =>
+        SendAsync<LinkTransferResponse>(HttpMethod.Post, "v1/transfers", request, ct);
+
+    /// <summary>Returns how many pairs were linked.</summary>
+    public async Task<int> LinkUnambiguousTransfersAsync(CancellationToken ct = default) =>
+        (await SendAsync<LinkUnambiguousTransfersResponse>(HttpMethod.Post, "v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest(), ct)).Count;
+
+    public Task<Transaction> MarkTransferToAccountAsync(MarkTransferToAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.TransactionId)}:markTransfer", request, ct);
+
+    public Task<Transaction> UnlinkTransferAsync(string transactionId, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(transactionId)}:unlinkTransfer", new UnlinkTransferRequest(), ct);
+
     public async Task<IReadOnlyList<Category>> ListCategoriesAsync(bool includeArchived = false, CancellationToken ct = default) =>
         (await SendAsync<ListCategoriesResponse>(HttpMethod.Get, $"v1/categories{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Categories;
 
@@ -151,6 +167,39 @@ public sealed class ProsperaApiClient(HttpClient http)
     /// <summary>Returns how many transactions got a category.</summary>
     public async Task<int> ApplyRulesAsync(CancellationToken ct = default) =>
         (await SendAsync<ApplyRulesResponse>(HttpMethod.Post, "v1/rules:apply", new ApplyRulesRequest(), ct)).CategorisedCount;
+
+    /// <summary>Uploads a bank file as a draft. A file that can't be read is an <see cref="ApiValidationException"/> on "content".</summary>
+    public Task<Import> StartImportAsync(StartImportRequest request, CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, "v1/imports", request, ct);
+
+    public Task<ImportPreview> GetImportPreviewAsync(string id, CancellationToken ct = default) =>
+        SendAsync<ImportPreview>(HttpMethod.Get, $"v1/imports/{Uri.EscapeDataString(id)}/preview", null, ct);
+
+    public Task<ImportPreview> SetCsvMappingAsync(SetCsvMappingRequest request, CancellationToken ct = default) =>
+        SendAsync<ImportPreview>(HttpMethod.Put, $"v1/imports/{Uri.EscapeDataString(request.Id)}/mapping", request, ct);
+
+    public Task<Import> ConfirmImportAsync(ConfirmImportRequest request, CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(request.Id)}:confirm", request, ct);
+
+    public Task DiscardImportAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DiscardImportResponse>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:discard", new DiscardImportRequest(), ct);
+
+    public Task<Import> UndoImportAsync(string id, CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:undo", new UndoImportRequest(), ct);
+
+    /// <summary>Drafts, confirmed imports and undone ones, newest first; for one account when it is given.</summary>
+    public async Task<IReadOnlyList<Import>> ListImportsAsync(string accountId = "", CancellationToken ct = default) =>
+        (await SendAsync<ListImportsResponse>(HttpMethod.Get, $"v1/imports{Query(("account_id", accountId))}", null, ct)).Imports;
+
+    public Task<GetNetWorthResponse> GetNetWorthAsync(CancellationToken ct = default) =>
+        SendAsync<GetNetWorthResponse>(HttpMethod.Get, "v1/net-worth", null, ct);
+
+    public async Task<IReadOnlyList<NetWorthHistoryPoint>> GetNetWorthHistoryAsync(HistoryRange range, CancellationToken ct = default) =>
+        (await SendAsync<GetNetWorthHistoryResponse>(HttpMethod.Get, $"v1/net-worth/history?range={(int)range}", null, ct)).Points;
+
+    /// <summary>A month's money in and out, for one person's shares or, without one, the household.</summary>
+    public Task<GetMoneyInOutResponse> GetMoneyInOutAsync(int year, int month, string personId = "", CancellationToken ct = default) =>
+        SendAsync<GetMoneyInOutResponse>(HttpMethod.Get, "v1/money-in-out" + Query(("year", Number(year)), ("month", Number(month)), ("person_id", personId)), null, ct);
 
     public Task<ListChangesResponse> ListChangesAsync(ListChangesRequest request, CancellationToken ct = default) =>
         SendAsync<ListChangesResponse>(HttpMethod.Get, $"v1/changes{Query(("record_id", request.RecordId), ("page_token", request.PageToken))}", null, ct);

@@ -61,6 +61,11 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             throw RpcErrors.Precondition("This account has transactions or values, so where its balance comes from is fixed.");
         }
 
+        if (details.Source != account.Source && await db.Transactions.AnyAsync(t => t.TransferAccountId == id, ct))
+        {
+            throw RpcErrors.Precondition("A transfer is marked to or from this account, so where its balance comes from is fixed.");
+        }
+
         if (details.Source == BalanceSource.Transactions && earliest < details.OpeningDate)
         {
             throw RpcErrors.Precondition("This account has transactions or values before that opening date.");

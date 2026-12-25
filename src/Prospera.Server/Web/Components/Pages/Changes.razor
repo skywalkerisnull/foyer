@@ -33,7 +33,7 @@
                             }
                         </Cell>
                     }
-                    <Cell Label="When"><span class="num">@DayText.Format(Clock.Local(change.At.ToDateTimeOffset()))</span></Cell>
+                    <Cell Label="When"><span class="num">@DayText.Time(Clock.Local(change.At.ToDateTimeOffset()))</span></Cell>
                 </tr>
             }
         </StackedTable>

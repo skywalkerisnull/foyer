@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225102516_Transactions";
+    public override string LastMigrationId => "20261225103948_Imports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,17 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountCsvMappingEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.HasKey("AccountId");
+
+                b.ToTable("account_csv_mappings");
+            });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountEntity", b =>
             {
@@ -275,6 +286,99 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("changed_fields");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<int>("AlreadyImportedCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("already_imported_count");
+
+                b.Property<byte[]>("Content")
+                    .HasColumnType("bytea")
+                    .HasColumnName("content");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by");
+
+                b.Property<int>("DuplicatesLeftOutCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("duplicates_left_out_count");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("file_name");
+
+                b.Property<string>("Format")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("format");
+
+                b.Property<long?>("NewOpeningBalanceCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("new_opening_balance_cents");
+
+                b.Property<DateOnly?>("NewOpeningDate")
+                    .HasColumnType("date")
+                    .HasColumnName("new_opening_date");
+
+                b.Property<long?>("PreviousOpeningBalanceCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("previous_opening_balance_cents");
+
+                b.Property<DateOnly?>("PreviousOpeningDate")
+                    .HasColumnType("date")
+                    .HasColumnName("previous_opening_date");
+
+                b.Property<int>("ProblemCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("problem_count");
+
+                b.Property<int>("SavedCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("saved_count");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("state");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId");
+
+                b.HasIndex("CreatedAt")
+                    .HasFilter("state = 'Draft'");
+
+                b.ToTable("imports", t =>
+                    {
+                        t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NOT NULL) = (state = 'Draft')");
+
+                        t.HasCheckConstraint("ck_imports_opening_whole", "num_nulls(previous_opening_date, previous_opening_balance_cents, new_opening_date, new_opening_balance_cents) IN (0, 4)");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.PersonEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -414,6 +518,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CategoryId");
 
+                b.HasIndex("ImportId")
+                    .HasFilter("import_id IS NOT NULL");
+
                 b.HasIndex("TransferAccountId");
 
                 b.HasIndex("TransferId")
@@ -422,6 +529,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("AccountId", "BankId")
                     .IsUnique()
                     .HasFilter("bank_id IS NOT NULL");
+
+                b.HasIndex("AmountCents", "Date")
+                    .HasFilter("transfer_id IS NULL AND transfer_account_id IS NULL");
 
                 b.HasIndex("Date", "Id")
                     .IsDescending(true, false);
@@ -443,6 +553,69 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_transactions_transfer_has_no_category", "category_id IS NULL OR (transfer_id IS NULL AND transfer_account_id IS NULL)");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountCsvMappingEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.AccountCsvMappingEntity", "AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.OwnsOne("Prospera.Server.Data.CsvMappingColumns", "Mapping", b1 =>
+                    {
+                        b1.Property<Guid>("AccountCsvMappingEntityAccountId")
+                            .HasColumnType("uuid");
+
+                        b1.Property<int?>("AmountColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_amount_column");
+
+                        b1.Property<int?>("BalanceColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_balance_column");
+
+                        b1.Property<int?>("CreditColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_credit_column");
+
+                        b1.Property<int>("DateColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_date_column");
+
+                        b1.Property<string>("DateFormat")
+                            .IsRequired()
+                            .HasMaxLength(20)
+                            .HasColumnType("character varying(20)")
+                            .HasColumnName("csv_date_format");
+
+                        b1.Property<int?>("DebitColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_debit_column");
+
+                        b1.Property<int>("DescriptionColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_description_column");
+
+                        b1.Property<bool>("FlipSigns")
+                            .HasColumnType("boolean")
+                            .HasColumnName("csv_flip_signs");
+
+                        b1.Property<bool>("HasHeader")
+                            .HasColumnType("boolean")
+                            .HasColumnName("csv_has_header");
+
+                        b1.HasKey("AccountCsvMappingEntityAccountId");
+
+                        b1.ToTable("account_csv_mappings");
+
+                        b1.WithOwner()
+                            .HasForeignKey("AccountCsvMappingEntityAccountId");
+                    });
+
+                b.Navigation("Mapping")
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountShareEntity", b =>
@@ -489,6 +662,68 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.OwnsOne("Prospera.Server.Data.CsvMappingColumns", "Mapping", b1 =>
+                    {
+                        b1.Property<Guid>("ImportEntityId")
+                            .HasColumnType("uuid");
+
+                        b1.Property<int?>("AmountColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_amount_column");
+
+                        b1.Property<int?>("BalanceColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_balance_column");
+
+                        b1.Property<int?>("CreditColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_credit_column");
+
+                        b1.Property<int>("DateColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_date_column");
+
+                        b1.Property<string>("DateFormat")
+                            .IsRequired()
+                            .HasMaxLength(20)
+                            .HasColumnType("character varying(20)")
+                            .HasColumnName("csv_date_format");
+
+                        b1.Property<int?>("DebitColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_debit_column");
+
+                        b1.Property<int>("DescriptionColumn")
+                            .HasColumnType("integer")
+                            .HasColumnName("csv_description_column");
+
+                        b1.Property<bool>("FlipSigns")
+                            .HasColumnType("boolean")
+                            .HasColumnName("csv_flip_signs");
+
+                        b1.Property<bool>("HasHeader")
+                            .HasColumnType("boolean")
+                            .HasColumnName("csv_has_header");
+
+                        b1.HasKey("ImportEntityId");
+
+                        b1.ToTable("imports");
+
+                        b1.WithOwner()
+                            .HasForeignKey("ImportEntityId");
+                    });
+
+                b.Navigation("Mapping");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.RecordedValueEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -509,6 +744,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Prospera.Server.Data.CategoryEntity", null)
                     .WithMany()
                     .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.ImportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ImportId")
                     .OnDelete(DeleteBehavior.Restrict);
 
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)

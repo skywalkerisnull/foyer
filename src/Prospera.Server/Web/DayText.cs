@@ -11,12 +11,12 @@ internal static class DayText
     public static DateOnly ToDay(this Date date) => new(date.Year, date.Month, date.Day);
 
     /// <summary><c>25 Dec 2026</c>.</summary>
-    public static string Format(DateOnly day) => day.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+    public static string Short(DateOnly day) => day.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
 
-    public static string Format(Date date) => Format(date.ToDay());
+    public static string Short(Date date) => Short(date.ToDay());
 
     /// <summary><c>25 Dec 2026, 8:14 pm</c>.</summary>
-    public static string Format(DateTime time) =>
+    public static string Time(DateTime time) =>
         time.ToString("d MMM yyyy, h:mm ", CultureInfo.InvariantCulture) + (time.Hour < 12 ? "am" : "pm");
 
     /// <summary>For a heading over that day's rows: <c>Friday 25 December</c>, with the year when it isn't this one.</summary>

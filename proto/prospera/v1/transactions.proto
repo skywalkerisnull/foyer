@@ -51,6 +51,50 @@ service TransactionService {
       body: "*"
     };
   }
+
+  // Lists pairs that look like transfers: opposite amounts in different open accounts, at most three days
+  // apart. Newest first. Nothing is linked until it is confirmed.
+  rpc ListTransferSuggestions(ListTransferSuggestionsRequest) returns (ListTransferSuggestionsResponse) {
+    option (google.api.http) = {get: "/v1/transfers:suggest"};
+  }
+
+  // Links two transactions as a transfer and takes their categories off. FAILED_PRECONDITION unless they are
+  // in different accounts with opposite amounts, and neither is a transfer already.
+  rpc LinkTransfer(LinkTransferRequest) returns (LinkTransferResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers"
+      body: "*"
+    };
+  }
+
+  // Links every suggested pair in which neither transaction could belong to another pair.
+  rpc LinkUnambiguousTransfers(LinkUnambiguousTransfersRequest) returns (LinkUnambiguousTransfersResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers:linkUnambiguous"
+      body: "*"
+    };
+  }
+
+  // Marks one transaction as a transfer to or from an account whose balance comes from values, and takes its
+  // category off. That account's recorded value doesn't change. FAILED_PRECONDITION when the account's
+  // balance comes from transactions, or this is a transfer already.
+  rpc MarkTransferToAccount(MarkTransferToAccountRequest) returns (MarkTransferToAccountResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{transaction_id}:markTransfer"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Undoes a transfer of either form, given any transaction in it. Categories don't come back.
+  // FAILED_PRECONDITION when it isn't a transfer.
+  rpc UnlinkTransfer(UnlinkTransferRequest) returns (UnlinkTransferResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{transaction_id}:unlinkTransfer"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
 }
 
 // Money that moved in or out of an account.
@@ -75,6 +119,11 @@ message Transaction {
   bool imported = 9;
   // Changes each time the transaction is saved. Send it back when changing it.
   uint32 version = 10;
+  // The id of the account at the other end; empty when this isn't a transfer.
+  string transfer_account_id = 11;
+  // The id of the transaction at the other end; empty when there is none, because that account's balance
+  // comes from values.
+  string transfer_transaction_id = 12;
 }
 
 // Asks for transactions.
@@ -173,4 +222,74 @@ message CategoriseTransactionsRequest {
 message CategoriseTransactionsResponse {
   // How many there were.
   int32 count = 1;
+}
+
+// Asks for pairs that look like transfers.
+message ListTransferSuggestionsRequest {}
+
+// Two transactions that look like one transfer.
+message TransferSuggestion {
+  // The one that took money out.
+  Transaction outgoing = 1;
+  // The one that put it in.
+  Transaction incoming = 2;
+  // Whether neither could belong to another pair, so LinkUnambiguousTransfers links it.
+  bool unambiguous = 3;
+}
+
+// Pairs that look like transfers.
+message ListTransferSuggestionsResponse {
+  // The pairs, newest first.
+  repeated TransferSuggestion suggestions = 1;
+}
+
+// Links two transactions as a transfer.
+message LinkTransferRequest {
+  // The id of the transaction that took money out.
+  string out_id = 1;
+  // The id of the transaction that put it in.
+  string in_id = 2;
+}
+
+// The transactions linked.
+message LinkTransferResponse {
+  // The one that took money out.
+  Transaction outgoing = 1;
+  // The one that put it in.
+  Transaction incoming = 2;
+}
+
+// Links every pair that is in no doubt.
+message LinkUnambiguousTransfersRequest {}
+
+// The pairs were linked.
+message LinkUnambiguousTransfersResponse {
+  // How many pairs there were.
+  int32 count = 1;
+}
+
+// Marks a transaction as a transfer to or from a value-based account.
+message MarkTransferToAccountRequest {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The id of the account at the other end. It may be closed.
+  string account_id = 2;
+}
+
+// The transaction after the change.
+message MarkTransferToAccountResponse {
+  // The transaction, now a transfer.
+  Transaction transaction = 1;
+}
+
+// Undoes a transfer.
+message UnlinkTransferRequest {
+  // The id of a transaction in it.
+  string transaction_id = 1;
+}
+
+// The transaction after the change.
+message UnlinkTransferResponse {
+  // The transaction asked about, no longer a transfer.
+  Transaction transaction = 1;
 }

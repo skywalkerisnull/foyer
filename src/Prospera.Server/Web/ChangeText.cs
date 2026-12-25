@@ -29,12 +29,7 @@ internal static class ChangeText
             "transaction" => Transaction(change, fields),
             "rule" => Rule(change, fields),
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer" : "linked a transfer", Lines(change)),
-            "import" => new(change.Action switch
-            {
-                "undone" => "undid an import",
-                "confirmed" or "created" => "imported a file",
-                _ => "changed an import",
-            }, Lines(change)),
+            "import" => Import(change, fields),
             _ => new("made a change", Lines(change)),
         };
     }
@@ -92,6 +87,17 @@ internal static class ChangeText
         };
     }
 
+    private static ChangeSentence Import(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var (file, account) = (Value(fields, "file_name") ?? "a file", Value(fields, "account") ?? "an account");
+        return new(change.Action switch
+        {
+            "confirmed" => $"imported {file} into {account}",
+            "undone" => $"undid the import of {file} into {account}",
+            _ => $"changed the import of {file} into {account}",
+        }, [.. change.Fields.Where(f => f.Field is not ("file_name" or "account")).Select(Line)]);
+    }
+
     private static ChangeSentence Rule(Change change, Dictionary<string, ChangedField> fields) => change.Action switch
     {
         "created" => new("added a rule", Lines(change)),
@@ -135,6 +141,7 @@ internal static class ChangeText
         "sign_in" => "Sign-in",
         "amount_cents" => "Amount",
         "text" => "Text to look for",
+        "saved_count" => "Transactions",
         "from_account" => "From",
         "to_account" => "To",
         "transfer_account" => "Other account",
@@ -153,7 +160,7 @@ internal static class ChangeText
         if (field.EndsWith("_cents", StringComparison.Ordinal) && long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var cents)) return MoneyText.Format(cents);
         // Only these hold dates: a name may look like one.
         if ((field is "date" or "closed_on" || field.EndsWith("_date", StringComparison.Ordinal))
-            && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Format(day);
+            && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Short(day);
         if (field == "kind" && Enum.TryParse<AccountKind>(value, out var kind)) return AccountText.Name(kind);
         if (field == "source" && Enum.TryParse<BalanceSource>(value, out var source)) return AccountText.Name(source);
         return value;

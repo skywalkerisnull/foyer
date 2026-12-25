@@ -1,0 +1,97 @@
+using Prospera.Server.Imports;
+using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Transactions;
+
+namespace Prospera.UnitTests.Imports;
+
+public class ImportPlannerTests
+{
+    private static int line;
+
+    private static ParsedRow Row(int day, long cents, string description = "Coffee", string? bankId = null) =>
+        new(Interlocked.Increment(ref line), new DateOnly(2026, 2, day), cents, description, bankId);
+
+    private static ExistingRow Here(int day, long cents, string description = "Coffee", string? bankId = null, int occurrence = 1) =>
+        new(Guid.NewGuid(), new DateOnly(2026, 2, day), cents, MatchText.From(description), bankId, occurrence);
+
+    private static IEnumerable<(RowState, int)> States(IEnumerable<PlannedRow> plan) => plan.Select(p => (p.State, p.Occurrence));
+
+    [Fact]
+    public void Identical_rows_are_counted()
+    {
+        var plan = ImportPlanner.Plan([Row(1, -500), Row(1, -500, " COFFEE "), Row(1, -500)], [Here(1, -500), Here(1, -500, occurrence: 2)]);
+
+        Assert.Equal([(RowState.AlreadyImported, 1), (RowState.AlreadyImported, 2), (RowState.New, 3)], States(plan));
+    }
+
+    [Fact]
+    public void A_new_occurrence_takes_a_free_number()
+    {
+        // The first of two was deleted by hand, which left the second.
+        var plan = ImportPlanner.Plan([Row(1, -500), Row(1, -500), Row(1, -500)], [Here(1, -500, occurrence: 2)]);
+
+        Assert.Equal(RowState.AlreadyImported, plan[0].State);
+        Assert.Equal([3, 4], plan.Skip(1).Select(p => p.Occurrence));
+    }
+
+    [Fact]
+    public void The_banks_id_decides_when_there_is_one()
+    {
+        var plan = ImportPlanner.Plan(
+            [Row(1, -500, "Reworded", "a"), Row(9, -500, bankId: "b"), Row(9, -500, bankId: "c"), Row(9, -500, bankId: "c")],
+            [Here(4, -700, bankId: "a")]);
+
+        Assert.Equal([RowState.AlreadyImported, RowState.New, RowState.New, RowState.AlreadyImported], plan.Select(p => p.State));
+    }
+
+    [Theory]
+    [InlineData(3, RowState.PossibleDuplicate)]
+    [InlineData(7, RowState.PossibleDuplicate)]
+    [InlineData(8, RowState.PossibleDuplicate)]
+    [InlineData(9, RowState.New)]
+    [InlineData(1, RowState.New)]
+    public void The_same_amount_within_three_days_may_be_a_duplicate(int day, RowState expected)
+    {
+        var manual = Here(5, -500, "Typed in");
+
+        var planned = Assert.Single(ImportPlanner.Plan([Row(day, -500)], [manual]));
+
+        Assert.Equal((expected, expected == RowState.New ? null : (Guid?)manual.Id), (planned.State, planned.SimilarTo));
+    }
+
+    [Fact]
+    public void A_transaction_matched_to_another_row_is_not_similar()
+    {
+        var plan = ImportPlanner.Plan([Row(5, -500), Row(6, -500, "Tea")], [Here(5, -500)]);
+
+        Assert.Equal([RowState.AlreadyImported, RowState.New], plan.Select(p => p.State));
+    }
+
+    [Fact]
+    public void One_transaction_makes_only_the_nearest_row_a_possible_duplicate()
+    {
+        var plan = ImportPlanner.Plan([Row(3, -500), Row(5, -500), Row(6, -500)], [Here(5, -500, "Typed in")]);
+
+        Assert.Equal([RowState.New, RowState.PossibleDuplicate, RowState.New], plan.Select(p => p.State));
+    }
+
+    [Fact]
+    public void Moving_from_csv_to_ofx_shows_possible_duplicates()
+    {
+        var plan = ImportPlanner.Plan([Row(5, -500, bankId: "a")], [Here(5, -500)]);
+
+        Assert.Equal(RowState.PossibleDuplicate, Assert.Single(plan).State);
+    }
+
+    [Fact]
+    public void Twenty_thousand_equal_amounts_are_planned_quickly()
+    {
+        var rows = Enumerable.Range(0, 20_000).Select(i => Row(1 + (i % 28), -500, $"Row {i}")).ToList();
+        var existing = Enumerable.Range(0, 20_000).Select(i => Here(1 + (i % 28), -500, $"Other {i}")).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        Assert.All(ImportPlanner.Plan(rows, existing), p => Assert.Equal(RowState.PossibleDuplicate, p.State));
+
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 5);
+    }
+}

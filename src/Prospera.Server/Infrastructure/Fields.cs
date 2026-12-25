@@ -11,7 +11,7 @@ internal sealed class Fields
     /// <summary>Ten trillion cents either way: far more than a household has, and sums of a million of them still fit.</summary>
     public const long MaxCents = 10_000_000_000_000;
 
-    private const int EarliestYear = 1900;
+    public const int EarliestYear = 1900;
     private readonly Dictionary<string, string> errors = [];
 
     /// <summary>Notes what is wrong with a field; its first error is the one shown.</summary>

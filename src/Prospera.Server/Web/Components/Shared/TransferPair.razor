@@ -1,0 +1,30 @@
+@* Two transactions that look like one transfer, to confirm. *@
+<li class="pair">
+    <div class="pair-legs">
+        @Leg("From", Pair.Outgoing)
+        @Leg("To", Pair.Incoming)
+        @if (Why is not null) { <p class="small soft">@Why</p> }
+    </div>
+    <form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+        <AntiforgeryToken />
+        <button class="btn" type="submit"><Icon Name="check" />Confirm transfer<span class="visually-hidden"> of @MoneyText.Format(Pair.Incoming.AmountCents) from @Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</span></button>
+    </form>
+</li>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    [Parameter, EditorRequired] public TransferSuggestion Pair { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    /// <summary>Why it isn't a clear match; null when it is.</summary>
+    [Parameter] public string? Why { get; set; }
+
+    private string Address => $"/transfers/link/{Pair.Outgoing.Id}/{Pair.Incoming.Id}{Context.Request.QueryString}";
+
+    private RenderFragment Leg(string side, Transaction row) =>
+        @<div class="pair-leg">
+            <span class="soft">@side</span>
+            <span>@Names.AccountName(row.AccountId)<br /><span class="soft small">@DayText.Short(row.Date.ToDay()), @row.Description</span></span>
+            <Money Cents="row.AmountCents" Flow="true" />
+        </div>;
+}

@@ -8,7 +8,7 @@
     }
     else
     {
-        <input class="@($"input {(Money ? "input--money" : "")}".TrimEnd())" type="@Type" value="@(Type == "file" ? null : Typed)" inputmode="@(Money ? "decimal" : null)" @attributes="Shared" @attributes="Attributes" />
+        <input class="@($"input {(Money ? "input--money" : "")}".TrimEnd())" type="@Type" value="@(Type == "file" ? null : Typed)" inputmode="@(Money ? "decimal" : null)" @attributes="ForInput" />
     }
     @if (Hint is not null) { <p class="hint" id="@(Id + "-hint")">@Hint</p> }
     @if (Error is not null) { <p class="field-error" id="@(Id + "-err")"><Icon Name="alert" />@Error</p> }
@@ -39,6 +39,9 @@
     private string Id => Form.IdOf(Name);
     private string? Error => Form.Refused?.Errors.GetValueOrDefault(Name);
     private string? Typed => Form.Refused is { } refused && refused.Values.TryGetValue(Name, out var typed) ? typed.ToString() : Value;
+
+    // Razor takes one @attributes on an element, and writes a second out as text.
+    private Dictionary<string, object> ForInput => new(Shared.Concat(Attributes ?? new Dictionary<string, object>()));
 
     private Dictionary<string, object> Shared
     {

@@ -1,0 +1,125 @@
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Infrastructure;
+
+namespace Prospera.Server.Imports;
+
+/// <summary>What a draft holds beside what its account has.</summary>
+/// <param name="FirstImport">Whether the account has no transactions at all.</param>
+internal sealed record ImportReading(ParsedFile File, IReadOnlyList<PlannedRow> Plan, bool FirstImport)
+{
+    /// <summary>The date of the earliest row that isn't in the account already; null when there is none.</summary>
+    public DateOnly? Earliest => Plan.Where(p => p.State != RowState.AlreadyImported).Min(p => (DateOnly?)p.Row.Date);
+}
+
+/// <summary>Reads files for import, and plans them against an account.</summary>
+internal static class ImportReader
+{
+    private const int SampleRows = 5;
+    private const int SampleMax = 80;
+
+    private static readonly ParsedFile Nothing = new([], [], null, null);
+
+    /// <summary>
+    /// Reads the file, by the mapping when it is CSV; without one nothing is read. Rows that can't be saved become problems.
+    /// Throws <see cref="ImportFileException"/> when the file as a whole can't be read.
+    /// </summary>
+    public static ParsedFile Read(ImportFormat format, byte[] content, CsvMapping? mapping, DateOnly today) => format switch
+    {
+        ImportFormat.Ofx => Checked(OfxParser.Parse(content), today),
+        ImportFormat.Qif => Checked(QifParser.Parse(content), today),
+        _ => mapping is null ? Nothing : Checked(CsvParser.Parse(content, mapping), today),
+    };
+
+    /// <summary>The remembered mapping when it reads at least one row, otherwise a guess; null when there is none.</summary>
+    public static CsvMapping? ChooseMapping(byte[] content, CsvMapping? remembered, DateOnly today)
+    {
+        if (remembered is not null)
+        {
+            try
+            {
+                if (Read(ImportFormat.Csv, content, remembered, today).Rows.Count > 0) return remembered;
+            }
+            catch (ImportFileException)
+            {
+                // The guess has its own say on whether the file can be read.
+            }
+        }
+
+        return CsvMappingGuesser.Guess(content);
+    }
+
+    /// <summary>Whether a CSV file has anything on any line.</summary>
+    public static bool HasRecords(byte[] content) => CsvReader.Read(ImportText.Decode(content)).Any();
+
+    public static async Task<ImportReading> PlanAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct)
+    {
+        var transactions = db.Transactions.Where(t => t.AccountId == accountId);
+        if (file.Rows.Count == 0) return new(file, [], !await transactions.AnyAsync(ct));
+
+        var from = file.Rows.Min(r => r.Date).AddDays(-ImportPlanner.SimilarDays);
+        var to = file.Rows.Max(r => r.Date).AddDays(ImportPlanner.SimilarDays);
+        var bankIds = file.Rows.Where(r => r.BankId is not null).Select(r => r.BankId).Distinct().ToList();
+        var existing = await transactions.Where(t => t.Date >= from && t.Date <= to)
+            .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence)).ToListAsync(ct);
+        if (bankIds.Count > 0)
+        {
+            existing.AddRange(await transactions.Where(t => (t.Date < from || t.Date > to) && bankIds.Contains(t.BankId))
+                .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence)).ToListAsync(ct));
+        }
+
+        return new(file, ImportPlanner.Plan(file.Rows, existing), existing.Count == 0 && !await transactions.AnyAsync(ct));
+    }
+
+    /// <summary>What each column holds, for choosing a mapping. Account numbers are reduced, as they are in descriptions.</summary>
+    public static IEnumerable<CsvColumn> Columns(byte[] content, CsvMapping? mapping)
+    {
+        var records = CsvReader.Read(ImportText.Decode(content)).Where(r => r.Problem is null).Take(SampleRows + 1).ToList();
+        var header = mapping is { HasHeader: true } && records.Count > 0 ? records[0] : (CsvRecord?)null;
+        var rows = records.Skip(header is null ? 0 : 1).Take(SampleRows).ToList();
+        var width = records.Count == 0 ? 0 : records.Max(r => r.Cells.Count);
+        for (var i = 0; i < width; i++)
+        {
+            yield return new CsvColumn { Index = i, Name = Shown(header?.Cell(i) ?? "", false), Samples = { rows.Select(r => Shown(r.Cell(i), i == mapping?.DateColumn)) } };
+        }
+
+        string Shown(string cell, bool isDate)
+        {
+            // A date or an amount with a decimal point isn't an account number, though it may have as many digits.
+            var plain = (isDate && CsvParser.TryReadDate(cell, mapping!.DateFormat, out _)) || (cell.Contains('.') && MoneyText.Read(cell, out _) is null);
+            return Shorten(plain ? cell : ImportText.Description(cell) ?? "", SampleMax);
+        }
+    }
+
+    /// <summary>The file's name without its folder, account numbers or anything that can't be shown.</summary>
+    public static string FileName(string name)
+    {
+        var last = name[(name.LastIndexOfAny(['/', '\\']) + 1)..];
+        var clean = Shorten(ImportText.Description(last) ?? "", ImportEntity.FileNameMax);
+        return clean.Length == 0 ? "file" : clean;
+    }
+
+    /// <summary>Makes problems of rows an account can't hold, and fits descriptions to their column so they compare as stored.</summary>
+    private static ParsedFile Checked(ParsedFile file, DateOnly today)
+    {
+        var rows = new List<ParsedRow>(file.Rows.Count);
+        var problems = file.Problems.ToList();
+        foreach (var row in file.Rows)
+        {
+            if (row.Date.Year < Fields.EarliestYear || row.Date > today) problems.Add(new(row.Line, "The date is in the future or too long ago."));
+            else if (row.AmountCents is < -Fields.MaxCents or > Fields.MaxCents) problems.Add(new(row.Line, "The amount is too large."));
+            else rows.Add(row with { Description = Shorten(row.Description, TransactionEntity.DescriptionMax) });
+        }
+
+        return file with { Rows = rows, Problems = problems };
+    }
+
+    private static string Shorten(string text, int max)
+    {
+        if (text.Length <= max) return text;
+        // Never half of a character that takes two.
+        return text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)].TrimEnd();
+    }
+}

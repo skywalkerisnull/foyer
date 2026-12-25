@@ -82,6 +82,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
 
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(t => t.TransferAccountId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<ImportEntity>().WithMany().HasForeignKey(t => t.ImportId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<CategoryEntity>().WithMany().HasForeignKey(t => t.CategoryId).OnDelete(DeleteBehavior.Restrict);
 
         // What makes a row in a bank file one that is already here.
@@ -90,6 +91,9 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         // The list, for one account or all, and an account's balance on a date from the index alone.
         e.HasIndex(t => new { t.AccountId, t.Date, t.Id }).IsDescending(false, true, false).IncludeProperties(t => t.AmountCents);
         e.HasIndex(t => new { t.Date, t.Id }).IsDescending(true, false);
+        // Finds the other half of a possible transfer.
+        e.HasIndex(t => new { t.AmountCents, t.Date }).HasFilter("transfer_id IS NULL AND transfer_account_id IS NULL");
+        e.HasIndex(t => t.ImportId).HasFilter("import_id IS NOT NULL");
         e.HasIndex(t => t.TransferId).HasFilter("transfer_id IS NOT NULL");
     }
 }

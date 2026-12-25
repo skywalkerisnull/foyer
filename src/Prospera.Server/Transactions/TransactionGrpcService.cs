@@ -44,7 +44,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var page = rows.Take(PageSize).ToList();
         return new()
         {
-            Transactions = { page.Select(ToMessage) },
+            Transactions = { await ToMessagesAsync(page, context.CancellationToken) },
             NextPageToken = rows.Count > PageSize ? $"{page[^1].Date:yyyyMMdd}-{page[^1].Id:N}" : "",
         };
     }
@@ -85,7 +85,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         changes.Record(RecordTypes.Transaction, row.Id, "created", FieldChange.Between([], Describe(row, account)));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new() { Transaction = ToMessage(row) };
+        return new() { Transaction = await ToMessageAsync(row, ct) };
     }
 
     public override async Task<UpdateTransactionResponse> UpdateTransaction(UpdateTransactionRequest request, ServerCallContext context)
@@ -129,7 +129,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         if (row.ImportId is null && fields.Count > 0) changes.Record(RecordTypes.Transaction, row.Id, "changed", fields);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new() { Transaction = ToMessage(row) };
+        return new() { Transaction = await ToMessageAsync(row, ct) };
     }
 
     public override async Task<DeleteTransactionResponse> DeleteTransaction(DeleteTransactionRequest request, ServerCallContext context)
@@ -139,9 +139,10 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (rows, accounts) = await LockAsync([id], ct);
+        var (rows, accounts) = await LockAsync([id], ct, bothSides: true);
         var row = rows[0];
         if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so it can't be deleted by itself. Undo its import instead.");
+        await UnlinkPairsAsync(rows, accounts, ct);
         changes.Record(RecordTypes.Transaction, row.Id, "deleted", FieldChange.Between(Describe(row, accounts[row.AccountId]), []));
         db.Transactions.Remove(row);
         await db.SaveChangesAsync(ct);
@@ -170,11 +171,15 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
 
     /// <summary>
     /// Locks these transactions' accounts, which must all be open, then loads the transactions as they are now. NOT_FOUND when
-    /// one doesn't exist.
+    /// one doesn't exist. With <paramref name="bothSides"/>, the accounts they are linked to by transfers are locked too and must
+    /// be open.
     /// </summary>
-    private async Task<(IReadOnlyList<TransactionEntity> Rows, IReadOnlyDictionary<Guid, AccountEntity> Accounts)> LockAsync(IReadOnlyList<Guid> ids, CancellationToken ct)
+    private async Task<(IReadOnlyList<TransactionEntity> Rows, IReadOnlyDictionary<Guid, AccountEntity> Accounts)> LockAsync(
+        IReadOnlyList<Guid> ids, CancellationToken ct, bool bothSides = false)
     {
-        var accountIds = await db.Transactions.Where(t => ids.Contains(t.Id)).Select(t => t.AccountId).Distinct().ToListAsync(ct);
+        var accountIds = await db.Transactions
+            .Where(t => ids.Contains(t.Id) || (bothSides && t.TransferId != null && db.Transactions.Any(r => ids.Contains(r.Id) && r.TransferId == t.TransferId)))
+            .Select(t => t.AccountId).Distinct().ToListAsync(ct);
         var accounts = await db.LockAccountsAsync(accountIds, ct);
         foreach (var account in accounts.Values) account.RequireOpen();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToListAsync(ct);
@@ -249,17 +254,33 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         new("note", row.Note.Length == 0 ? null : row.Note),
     ];
 
-    private static Transaction ToMessage(TransactionEntity row) => new()
+    private async Task<Transaction> ToMessageAsync(TransactionEntity row, CancellationToken ct) => (await ToMessagesAsync([row], ct))[0];
+
+    /// <summary>The transactions as messages, with what is at the other end of each transfer, found in one query.</summary>
+    private async Task<IReadOnlyList<Transaction>> ToMessagesAsync(IReadOnlyList<TransactionEntity> rows, CancellationToken ct)
     {
-        Id = row.Id.ToString(),
-        AccountId = row.AccountId.ToString(),
-        Date = row.Date.ToProto(),
-        AmountCents = row.AmountCents,
-        Description = row.Description,
-        CategoryId = row.CategoryId?.ToString() ?? "",
-        CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
-        Note = row.Note,
-        Imported = row.ImportId is not null,
-        Version = row.Version,
-    };
+        var transferIds = rows.Where(r => r.TransferId is not null).Select(r => r.TransferId).Distinct().ToList();
+        var sides = transferIds.Count == 0
+            ? []
+            : await db.Transactions.Where(t => transferIds.Contains(t.TransferId)).Select(t => new { t.Id, t.AccountId, t.TransferId }).ToListAsync(ct);
+        return [.. rows.Select(row =>
+        {
+            var other = row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id);
+            return new Transaction
+            {
+                Id = row.Id.ToString(),
+                AccountId = row.AccountId.ToString(),
+                Date = row.Date.ToProto(),
+                AmountCents = row.AmountCents,
+                Description = row.Description,
+                CategoryId = row.CategoryId?.ToString() ?? "",
+                CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
+                Note = row.Note,
+                Imported = row.ImportId is not null,
+                Version = row.Version,
+                TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",
+                TransferTransactionId = other?.Id.ToString() ?? "",
+            };
+        })];
+    }
 }

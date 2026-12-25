@@ -38,9 +38,9 @@
             <path class="line" d="@path.ToString()" />
             @foreach (var (date, cents) in Values)
             {
-                <circle class="dot" cx="@At(X(date))" cy="@At(Y(cents))" r="5"><title>@DayText.Format(date): @MoneyText.Format(cents)</title></circle>
+                <circle class="dot" cx="@At(X(date))" cy="@At(Y(cents))" r="5"><title>@DayText.Short(date): @MoneyText.Format(cents)</title></circle>
             }
-            <g><text x="@At(Left)" y="@At(height - 4)">@DayText.Format(first)</text><text x="@At(right)" y="@At(height - 4)" text-anchor="end">@EndLabel</text><text class="value-label" x="@At(right)" y="@At(Y(last.Cents) - 10)" text-anchor="end">@ChartAxis.Rounded(last.Cents)</text></g>
+            <g><text x="@At(Left)" y="@At(height - 4)">@DayText.Short(first)</text><text x="@At(right)" y="@At(height - 4)" text-anchor="end">@EndLabel</text><text class="value-label" x="@At(right)" y="@At(Y(last.Cents) - 10)" text-anchor="end">@ChartAxis.Rounded(last.Cents)</text></g>
         </svg>;
     }
 }

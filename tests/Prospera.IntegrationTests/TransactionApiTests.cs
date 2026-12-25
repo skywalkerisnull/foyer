@@ -1,7 +1,5 @@
 using Grpc.Core;
 using Prospera.Contracts.V1;
-using Prospera.Server.Data;
-using Prospera.Server.Transactions;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -9,18 +7,15 @@ namespace Prospera.IntegrationTests;
 [Collection(ProsperaCollection.Name)]
 public class TransactionApiTests(ProsperaFixture fixture)
 {
-    private Task<int> ImportedAsync(Account account, string description) =>
-        fixture.WithDatabaseAsync(db =>
+    /// <summary>One transaction of -$1.00 on 1 February 2026, from a bank file.</summary>
+    private static async Task ImportedAsync(Household home, Account account, string description)
+    {
+        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest
         {
-            // Stands in for a confirmed import.
-            var row = new TransactionEntity
-            {
-                Id = Guid.CreateVersion7(), AccountId = Guid.Parse(account.Id), Date = new(2026, 2, 1), AmountCents = -100,
-                Description = description, MatchText = MatchText.From(description), Note = "", ImportId = Guid.CreateVersion7(), Occurrence = 1,
-            };
-            db.Add(row);
-            return db.SaveChangesAsync();
+            AccountId = account.Id, FileName = "bank.csv", Content = Google.Protobuf.ByteString.CopyFromUtf8($"01/02/2026,-1.00,{description}\n"),
         });
+        await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+    }
 
     [Fact]
     public async Task Balance_is_opening_plus_transactions()
@@ -46,7 +41,7 @@ public class TransactionApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync();
         var category = await home.AddCategoryAsync();
-        await ImportedAsync(account, "Bank text");
+        await ImportedAsync(home, account, "Bank text");
         var row = Assert.Single(await home.TransactionsAsync(account));
         Assert.True(row.Imported);
         var url = $"/v1/transactions/{row.Id}";

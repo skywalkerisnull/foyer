@@ -1,0 +1,18 @@
+@* Whether an amount came in or went out, in a PostForm: "in" or "out", as TypedFields.FlowCents reads it. *@
+<fieldset class="field">
+    <legend>Direction</legend>
+    <div class="row">
+        <label class="check"><input type="radio" name="direction" value="out" checked="@(!In)" /> Money out</label>
+        <label class="check"><input type="radio" name="direction" value="in" checked="@In" /> Money in</label>
+    </div>
+    @if (Form.Refused?.Errors.GetValueOrDefault("direction") is { } error) { <p class="field-error"><Icon Name="alert" />@error</p> }
+</fieldset>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    /// <summary>Whether the amount saved now came in.</summary>
+    [Parameter] public bool IsIn { get; set; }
+
+    private bool In => Form.Refused is { } refused ? refused.Values["direction"] == "in" : IsIn;
+}

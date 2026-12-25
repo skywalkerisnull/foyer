@@ -53,8 +53,8 @@ else
                                 @if (row.Account.IsDebt && row.Cents > 0) { <span>In credit</span> }
                                 @if (row.Account.ValueDate?.ToDay() is { } valued)
                                 {
-                                    if (AccountText.IsOld(valued, today)) { <span class="stale"><Icon Name="history" />Value from @DayText.Format(valued)</span> }
-                                    else { <span>Value at @DayText.Format(valued)</span> }
+                                    if (AccountText.IsOld(valued, today)) { <span class="stale"><Icon Name="history" />Value from @DayText.Short(valued)</span> }
+                                    else { <span>Value at @DayText.Short(valued)</span> }
                                 }
                             </span>
                         </a>
@@ -78,7 +78,7 @@ else
                         <a class="account" href="/accounts/@account.Id">
                             <span class="account-name">@account.Name</span>
                             @Meta(account)
-                            <span class="account-asat">Closed @DayText.Format(account.ClosedOn)</span>
+                            <span class="account-asat">Closed @DayText.Short(account.ClosedOn)</span>
                         </a>
                     </li>
                 }
