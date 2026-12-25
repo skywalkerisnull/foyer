@@ -1,0 +1,90 @@
+@page "/import"
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+<PageHead Title="Import" Subtitle="Bring in transactions from a file your bank gives you." />
+@if (IsTooLarge && State.Refused is null)
+{
+    <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@ImportForms.TooLarge Nothing was uploaded.</p></Notice>
+}
+@if (choices.Count == 0)
+{
+    <EmptyState Title="Add an account first">
+        <p>A file goes into an account whose balance comes from transactions, such as an everyday account or a credit card.</p>
+        @if (AppPages.Exists("/accounts")) { <a class="btn btn--primary" href="/accounts">Go to Accounts</a> }
+    </EmptyState>
+}
+else
+{
+    <section class="panel">
+        <PostForm Action="/import/upload" Submit="Upload and check" Title="Upload a file" enctype="multipart/form-data">
+            <div class="columns columns--2">
+                <Field Name="account_id" Label="Account" Value="@(AccountId ?? (choices.Count == 1 ? choices[0].Id : null))" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">Choose an account</option>
+                        @foreach (var account in choices) { <option value="@account.Id" selected="@(account.Id == f.Value)">@NameOf(account)</option> }
+                    </select>
+                </Field>
+                <Field Name="content" Label="File" Type="file" Hint="CSV, OFX or QIF, up to 5 MB and 20,000 rows." accept=".csv,.ofx,.qfx,.qif,.txt" />
+            </div>
+            <p class="small soft">You check the rows next. Nothing is saved to the account until you confirm.</p>
+        </PostForm>
+    </section>
+}
+@if (imports.Count > 0)
+{
+    <section class="panel" aria-labelledby="history">
+        <h2 id="history">Your files</h2>
+        <ul class="list">
+            @foreach (var import in shown)
+            {
+                <li>
+                    <span class="list-main">
+                        <strong>@if (import.State == ImportState.Undone) { @import.FileName } else { <a href="@($"/import/{import.Id}")">@import.FileName</a> }</strong>
+                        <small>@AccountName(import), @ImportWords.Day(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset()))) by @people.GetValueOrDefault(import.CreatedBy, "someone")</small>
+                        <small>@switch (import.State)
+                        {
+                            case ImportState.Draft: <text>Not imported yet. It is kept for a day.</text> break;
+                            case ImportState.Undone: <text>Undone. Its transactions were removed.</text> break;
+                            default: @ImportWords.Result(import.Result) break;
+                        }</small>
+                    </span>
+                    @if (import.State == ImportState.Draft) { <a class="btn" href="@($"/import/{import.Id}")">Check and import<span class="visually-hidden"> @import.FileName</span></a> }
+                    @if (import.State == ImportState.Confirmed) { <UndoImport Import="import" AccountName="@AccountName(import)" /> }
+                </li>
+            }
+        </ul>
+        @if (shown.Count < imports.Count) { <p><a href="/import?show=all">Show all @ImportWords.Count(imports.Count, "file")</a></p> }
+    </section>
+}
+
+@code {
+    private const int Recent = 20;
+
+    [SupplyParameterFromQuery(Name = "account_id")] private string? AccountId { get; set; }
+    [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
+    [SupplyParameterFromQuery(Name = "too_large")] private string? TooLarge { get; set; }
+
+    private Dictionary<string, Account> accounts = [];
+    private List<Account> choices = [];
+    private Dictionary<string, string> people = [];
+    private IReadOnlyList<Import> imports = [];
+    private List<Import> shown = [];
+
+    private bool IsTooLarge => !string.IsNullOrEmpty(TooLarge);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = await Api.ListAccountsAsync(true);
+        accounts = all.ToDictionary(a => a.Id);
+        choices = [.. all.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn is null)];
+        people = (await Api.ListPeopleAsync()).ToDictionary(p => p.Id, p => p.DisplayName);
+        imports = await Api.ListImportsAsync();
+        // One whose undo was refused stays in view, however old.
+        shown = [.. imports.Where((import, i) => i < Recent || Show == "all" || State.Refused?.Action == $"/import/{import.Id}/undo")];
+    }
+
+    private string AccountName(Import import) => accounts.TryGetValue(import.AccountId, out var account) ? account.Name : "an account";
+
+    private static string NameOf(Account account) => account.LastFour.Length > 0 ? $"{account.Name}, ending {account.LastFour}" : account.Name;
+}
