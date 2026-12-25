@@ -9,12 +9,28 @@ namespace Prospera.Forecasting;
 public static class Forecaster
 {
     /// <summary>Runs a plan. The same plan always gives the same result.</summary>
-    /// <exception cref="ArgumentException">The plan contradicts itself, such as a flow into an account it doesn't have.</exception>
+    /// <exception cref="ArgumentException">
+    /// The plan contradicts itself, such as a flow into an account it doesn't have, or its amounts grow past what can be counted.
+    /// </exception>
     public static ForecastResult Run(Plan plan)
+    {
+        try
+        {
+            return Play(plan);
+        }
+        catch (OverflowException e)
+        {
+            throw new ArgumentException("The plan's amounts or rates are too large to forecast.", nameof(plan), e);
+        }
+    }
+
+    private static ForecastResult Play(Plan plan)
     {
         var day = new DayContext(plan);
         Check(plan, day);
 
+        var pays = plan.Pays.Select(p => new DuePay(p, plan)).ToList();
+        var paidToday = new List<(Pay Pay, Payslip Slip)>();
         var flows = plan.Flows.Select(f => new DueFlow(f, plan)).ToList();
         var incomes = flows.Where(f => f.Flow.Kind == FlowKind.Income).ToList();
         var transfers = flows.Where(f => f.Flow.Kind == FlowKind.Transfer).ToList();
@@ -26,11 +42,13 @@ public static class Forecaster
         var shortfalls = plan.Accounts.Where(a => a.Type is AccountType.Cash or AccountType.Offset or AccountType.Savings)
             .Select(a => new Shortfall(a)).ToList();
 
+        day.Tax.Estimate(day, pays.Select(p => (p.Pay, p.Gross.Cents, p.Net?.Cents)), flows.Select(f => (f.Flow, f.Signed)));
         for (var number = plan.Start.DayNumber; number <= plan.End.DayNumber; number++)
         {
             day.Date = DateOnly.FromDayNumber(number);
             if (day.Date is { Month: 7, Day: 1 } && day.Date > plan.Start)
             {
+                foreach (var pay in pays) pay.Step(day.Date);
                 foreach (var flow in flows) flow.Amount.Step(day.Date);
                 foreach (var (_, weekly) in spending) weekly.Step(day.Date);
             }
@@ -39,12 +57,27 @@ public static class Forecaster
             foreach (var (account, behaviour) in behaving) behaviour.StartOfDay(day, account);
 
             // 2. Money in.
+            paidToday.Clear();
+            foreach (var due in pays)
+            {
+                if (!due.IsDue(day.Date)) continue;
+                var (pay, slip) = (due.Pay, PayMaths.Slip(due.Pay, due.Gross.Cents, due.Net?.Cents, day.Tax.Table));
+                day.Post(EventKind.PayIn, pay.Account, slip.NetCents, SourceKind.Pay, pay.Id, pay.ChangeId, pay.Name);
+                paidToday.Add((pay, slip));
+            }
+
             foreach (var flow in incomes)
             {
-                if (flow.IsDue(day.Date)) Post(day, flow, EventKind.IncomeIn, flow.Flow.Account, 1);
+                if (!flow.IsDue(day.Date)) continue;
+                Post(day, flow, EventKind.IncomeIn, flow.Flow.Account, 1);
+                day.Tax.Flow(day, flow.Flow, flow.Signed);
             }
 
             foreach (var (account, behaviour) in behaving) behaviour.MoneyIn(day, account);
+            day.Tax.Settle(day, EventKind.TaxRefund);
+
+            // 3. Super.
+            foreach (var (pay, slip) in paidToday) Contribute(day, pay, slip);
 
             // 4. Transfers, in the plan's order.
             foreach (var flow in transfers)
@@ -60,7 +93,9 @@ public static class Forecaster
             // 6. Money out.
             foreach (var flow in bills)
             {
-                if (flow.IsDue(day.Date)) Post(day, flow, EventKind.BillOut, flow.Flow.Account, -1);
+                if (!flow.IsDue(day.Date)) continue;
+                Post(day, flow, EventKind.BillOut, flow.Flow.Account, -1);
+                day.Tax.Flow(day, flow.Flow, flow.Signed);
             }
 
             foreach (var (line, weekly) in spending)
@@ -72,15 +107,20 @@ public static class Forecaster
             // 7. Cards.
             foreach (var (account, behaviour) in behaving) behaviour.CardStep(day, account);
 
+            // 8. Tax bill.
+            day.Tax.Settle(day, EventKind.TaxBill);
+
             // 9. Close.
             foreach (var (account, behaviour) in behaving) behaviour.Close(day, account);
+            day.Tax.Close(day);
 
             // 10. Check.
             foreach (var shortfall in shortfalls) shortfall.Check(day);
         }
 
         foreach (var shortfall in shortfalls) shortfall.End(day);
-        return new(plan, day.Events, [], day.Warnings);
+        day.Tax.SayCapsPassed(day);
+        return new(plan, day.Events, day.Tax.Years, day.Warnings);
     }
 
     /// <summary>A day's part of a weekly amount. The seven parts, from Monday, always add up to the week.</summary>
@@ -93,6 +133,17 @@ public static class Forecaster
     private static void Post(DayContext day, DueFlow due, EventKind kind, Guid account, int sign) =>
         day.Post(kind, account, sign * due.Amount.Cents, SourceKind.Flow, due.Flow.Id, due.Flow.ChangeId, due.Flow.Name);
 
+    /// <summary>The employer's contribution and what was sacrificed go to super, then the fund's tax on both comes out.</summary>
+    private static void Contribute(DayContext day, Pay pay, Payslip slip)
+    {
+        var guarantee = day.Tax.Pay(day, pay, slip);
+        if (pay.SuperAccount is not { } super) return;
+        var tax = Rates.Portion(guarantee + slip.SacrificeCents, day.Tax.Table.ContributionsTaxBp.Value, 10_000);
+        day.Post(EventKind.SuperContribution, super, guarantee, SourceKind.Pay, pay.Id, pay.ChangeId, pay.Name);
+        day.Post(EventKind.SuperContribution, super, slip.SacrificeCents, SourceKind.Pay, pay.Id, pay.ChangeId, $"{pay.Name}: salary sacrifice");
+        day.Post(EventKind.ContributionsTax, super, -tax, SourceKind.Pay, pay.Id, pay.ChangeId, pay.Name);
+    }
+
     private static void Check(Plan plan, DayContext day)
     {
         if (plan.End < plan.Start) throw new ArgumentException("The forecast ends before it starts.", nameof(plan));
@@ -102,7 +153,19 @@ public static class Forecaster
             Need(flow.Account, flow.Name);
             if (flow.Kind == FlowKind.Transfer) Need(flow.ToAccount, flow.Name);
             NotNegative(flow.AmountCents, flow.Name);
+            if (flow.Tax is FlowTax.RentalIncome or FlowTax.RentalCost && plan.Rentals.All(r => r.Id != flow.RentalId))
+                throw new ArgumentException($"'{flow.Name}' is for a rental that is not in the plan.", nameof(plan));
         }
+
+        foreach (var pay in plan.Pays)
+        {
+            Need(pay.Account, pay.Name);
+            if (pay.SuperAccount is { } super) Need(super, pay.Name);
+            if (plan.People.All(p => p.Id != pay.PersonId)) throw new ArgumentException($"'{pay.Name}' is paid to someone who is not in the plan.", nameof(plan));
+            NotNegative(Math.Min(Math.Min(pay.GrossYearlyCents, pay.SacrificePerPayCents), Math.Min(pay.NetPerPayCents ?? 0, pay.PercentOfPayBp)), pay.Name);
+        }
+
+        foreach (var rental in plan.Rentals) Need(rental.PropertyAccount, "A rental");
 
         foreach (var line in plan.Spending)
         {
@@ -123,39 +186,6 @@ public static class Forecaster
         void NotNegative(long cents, string name)
         {
             if (cents < 0) throw new ArgumentException($"'{name}' has a negative amount.", nameof(plan));
-        }
-    }
-
-    /// <summary>An amount that steps on each 1 July after the date it is as at.</summary>
-    private sealed class Indexed
-    {
-        private readonly int _rateBp;
-        private readonly DateOnly _asAt;
-
-        public Indexed(long cents, Indexation index, int ownRateBp, DateOnly? asAt, Plan plan)
-        {
-            Cents = cents;
-            _asAt = asAt ?? plan.Start;
-            _rateBp = index switch
-            {
-                Indexation.Inflation => plan.Assumptions.InflationBp,
-                Indexation.Wages => plan.Assumptions.WageGrowthBp,
-                Indexation.Own => ownRateBp,
-                _ => 0,
-            };
-
-            // Those before the run have already happened.
-            for (var year = _asAt.Year; year <= plan.Start.Year; year++)
-            {
-                if (new DateOnly(year, 7, 1) <= plan.Start) Step(new(year, 7, 1));
-            }
-        }
-
-        public long Cents { get; private set; }
-
-        public void Step(DateOnly firstOfJuly)
-        {
-            if (firstOfJuly > _asAt) Cents = Rates.Index(Cents, _rateBp);
         }
     }
 
@@ -185,6 +215,29 @@ public static class Forecaster
         public Flow Flow => flow;
 
         public Indexed Amount { get; } = new(flow.AmountCents, flow.Index, flow.OwnRateBp, flow.AmountAsAt, plan);
+
+        /// <summary>The amount as it changes the account's balance.</summary>
+        public long Signed => flow.Kind == FlowKind.Income ? Amount.Cents : -Amount.Cents;
+
+        public bool IsDue(DateOnly date) => _dates.IsDue(date);
+    }
+
+    /// <summary>A pay, whose yearly gross and entered pay after tax both step with wages.</summary>
+    private sealed class DuePay(Pay pay, Plan plan)
+    {
+        private readonly DueDates _dates = new(pay.Schedule, plan);
+
+        public Pay Pay => pay;
+
+        public Indexed Gross { get; } = new(pay.GrossYearlyCents, Indexation.Wages, 0, pay.AmountAsAt, plan);
+
+        public Indexed? Net { get; } = pay.NetPerPayCents is { } net ? new(net, Indexation.Wages, 0, pay.AmountAsAt, plan) : null;
+
+        public void Step(DateOnly firstOfJuly)
+        {
+            Gross.Step(firstOfJuly);
+            Net?.Step(firstOfJuly);
+        }
 
         public bool IsDue(DateOnly date) => _dates.IsDue(date);
     }

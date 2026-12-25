@@ -8,6 +8,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<AccountEntity> Accounts => Set<AccountEntity>();
     public DbSet<RecordedValueEntity> RecordedValues => Set<RecordedValueEntity>();
     public DbSet<TransactionEntity> Transactions => Set<TransactionEntity>();
+    public DbSet<TransactionSplitEntity> TransactionSplits => Set<TransactionSplitEntity>();
     public DbSet<CategoryEntity> Categories => Set<CategoryEntity>();
     public DbSet<CategoryRuleEntity> CategoryRules => Set<CategoryRuleEntity>();
     public DbSet<ImportEntity> Imports => Set<ImportEntity>();
@@ -18,6 +19,8 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<RentalDetailEntity> RentalDetails => Set<RentalDetailEntity>();
     public DbSet<PersonTaxEntity> PersonTax => Set<PersonTaxEntity>();
     public DbSet<AssumptionsEntity> Assumptions => Set<AssumptionsEntity>();
+    public DbSet<RecurringItemEntity> RecurringItems => Set<RecurringItemEntity>();
+    public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>

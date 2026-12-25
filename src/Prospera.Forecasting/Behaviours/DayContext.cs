@@ -16,9 +16,14 @@ internal sealed class DayContext
             if (!_accounts.TryAdd(account.Id, new() { Balance = account.OpeningCents }))
                 throw new ArgumentException($"The account '{account.Name}' is in the plan twice.", nameof(plan));
         }
+
+        Tax = new(plan);
     }
 
     public Plan Plan { get; }
+
+    /// <summary>Where the tax year's income and deductions are gathered.</summary>
+    public TaxLedger Tax { get; }
 
     public DateOnly Date { get; set; }
 
@@ -39,6 +44,7 @@ internal sealed class DayContext
         if (cents == 0) return;
         var balance = _accounts[account].Balance += cents;
         _events.Add(new(_events.Count, Date, kind, account, cents, balance, source, sourceId, changeId, label));
+        if (source == SourceKind.Account) Tax.Posted(this, kind, sourceId, cents);
     }
 
     public void Warn(WarningKind kind, DateOnly date, Guid? account, long cents, string label) => _warnings.Add(new(kind, date, account, cents, label));

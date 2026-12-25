@@ -54,7 +54,8 @@ service CategoryService {
     };
   }
 
-  // Removes a category. FAILED_PRECONDITION when a transaction or rule uses it: archive it instead.
+  // Removes a category. FAILED_PRECONDITION when something uses it, such as a transaction, a rule or a
+  // recurring item: archive it instead.
   rpc DeleteCategory(DeleteCategoryRequest) returns (DeleteCategoryResponse) {
     option (google.api.http) = {delete: "/v1/categories/{id}"};
   }
@@ -128,7 +129,7 @@ message Category {
   CategoryKind kind = 4;
   // Whether it is archived, so it can't be chosen.
   bool archived = 5;
-  // Whether a transaction or rule uses it, so it can be archived but not deleted.
+  // Whether something uses it, such as a transaction, a rule or a recurring item, so it can be archived but not deleted.
   bool in_use = 6;
   // Changes each time the category is saved. Send it back when changing it.
   uint32 version = 7;

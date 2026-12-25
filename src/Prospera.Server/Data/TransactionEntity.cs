@@ -45,6 +45,8 @@ public sealed class TransactionEntity
     public Guid? TransferId { get; set; }
     /// <summary>The account at the other end of a transfer when its balance comes from values, so it has no transaction.</summary>
     public Guid? TransferAccountId { get; set; }
+    /// <summary>Whether its categories are in its parts (<see cref="TransactionSplitEntity"/>), so it has none of its own.</summary>
+    public bool IsSplit { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 
@@ -60,6 +62,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         {
             t.HasCheckConstraint("ck_transactions_one_transfer_form", "transfer_id IS NULL OR transfer_account_id IS NULL");
             t.HasCheckConstraint("ck_transactions_transfer_has_no_category", "category_id IS NULL OR (transfer_id IS NULL AND transfer_account_id IS NULL)");
+            t.HasCheckConstraint("ck_transactions_split_has_no_category", "NOT is_split OR (category_id IS NULL AND transfer_id IS NULL AND transfer_account_id IS NULL)");
             t.HasCheckConstraint("ck_transactions_category_has_source", "(category_id IS NULL) = (categorised_by = 'None')");
         });
         e.HasKey(t => t.Id);
@@ -77,6 +80,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         e.Property(t => t.Occurrence).HasColumnName("occurrence");
         e.Property(t => t.TransferId).HasColumnName("transfer_id");
         e.Property(t => t.TransferAccountId).HasColumnName("transfer_account_id");
+        e.Property(t => t.IsSplit).HasColumnName("is_split");
         e.Property(t => t.Version).IsRowVersion();
         e.Ignore(t => t.IsTransfer);
 
