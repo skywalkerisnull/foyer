@@ -54,6 +54,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
 
         Assert.Contains("Today, 25 of 31 days", page);
         Assert.Contains("1 to 31 December 2026. Today is Friday 25 December.", page);
+        Assert.Contains("21 to 27 Dec, so far $370.00 $379.40 28 to 31 Dec $211.42 $0.00", Words(page));
         Assert.Contains("It is $326.78 more than the week view, which is the budget for 28 Dec to 31 Dec.", page);
         await AssertFiguresAsync(page, await scene.MonthAsync());
     }
@@ -148,6 +149,78 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("Spent $0.00 of $280.00 ($280.00 budget)", Words(await browser.ReadPageAsync("/week")));
         // A category that is in an envelope isn't offered for the next one.
         Assert.DoesNotContain($"value=\"{category.Id}\"", await browser.ReadPageAsync("/week"));
+    }
+
+    [Fact]
+    public async Task A_whole_budget_starts_from_what_was_spent()
+    {
+        var (food, meals, fuel, water) = (await scene.Home.AddCategoryAsync(), await scene.Home.AddCategoryAsync(), await scene.Home.AddCategoryAsync(), await scene.Home.AddCategoryAsync());
+        for (var week = 1; week <= 6; week++)
+        {
+            var day = BudgetScene.Today.AddDays(-7 * week);
+            foreach (var (category, cents) in new[] { (food, -20000), (meals, -6000), (fuel, -5000) }) await scene.Home.SpendAsync(scene.Card, Day(day.Year, day.Month, day.Day), cents, categoryId: category.Id);
+        }
+
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 1), -18000, categoryId: water.Id);
+        var suggested = (await scene.Api.SuggestEnvelopesAsync(BudgetScene.Joint, Ct)).Suggestions;
+        Assert.Equal(4, suggested.Count);
+        var page = await browser.ReadPageAsync("/week");
+        Assert.Contains("Start from what you spend", page);
+        foreach (var offer in suggested)
+        {
+            Assert.Contains($"value=\"{offer.CategoryId}\" checked", page);
+            Assert.Contains($"name=\"weekly_cents_{offer.CategoryId}\"", page);
+        }
+
+        // Everything wrong is said at once, beside its row, and what was typed and ticked stays.
+        using var wrong = await browser.SendFormAsync("/week", "/week/setup", [("take", food.Id), .. Row(food, "", "lots", "Spending"), .. Row(fuel, "Fuel", "50", "Spending")]);
+        var html = await wrong.ReadHtmlAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+        Assert.Contains($"id=\"week-setup-name_{food.Id}-err\"", html);
+        Assert.Contains($"id=\"week-setup-weekly_cents_{food.Id}-err\"", html);
+        Assert.Contains($"value=\"{food.Id}\" checked", html);
+        Assert.DoesNotContain($"value=\"{fuel.Id}\" checked", html);
+        using var none = await browser.SendFormAsync("/week", "/week/setup");
+        Assert.Contains("Tick at least one envelope to add.", await none.ReadHtmlAsync());
+        using var mixed = await browser.SendFormAsync("/week", "/week/setup", [("take", food.Id), ("take", meals.Id), .. Row(food, "Food", "200", "Spending"), .. Row(meals, "food", "60", "SetAside")]);
+        Assert.Contains($"id=\"week-setup-kind_{meals.Id}-err\"", await mixed.ReadHtmlAsync());
+        Assert.Empty(await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: Ct));
+
+        // Two with one name are one envelope.
+        using var added = await browser.SendFormAsync("/week", "/week/setup", [("take", food.Id), ("take", meals.Id), ("take", water.Id),
+            .. Row(food, "Food", "200", "Spending"), .. Row(meals, "food", "60", "Spending"), .. Row(water, "Water", "30", "SetAside"), .. Row(fuel, "Fuel", "50", "Spending")]);
+
+        Assert.Equal("/week", added.Headers.Location!.OriginalString);
+        var envelopes = await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: Ct);
+        Assert.Equal([("Food", 26000L, EnvelopeKind.Spending), ("Water", 3000L, EnvelopeKind.SetAside)], envelopes.Select(e => (e.Name, e.WeeklyCents, e.Kind)));
+        Assert.Equal(new[] { food.Id, meals.Id }.Order(), envelopes[0].CategoryIds.Order());
+
+        // What was left out is offered again only when asked for.
+        page = await browser.ReadPageAsync("/week");
+        Assert.DoesNotContain("/week/setup", page);
+        Assert.Contains("href=\"/week?offers=more\"", page);
+        page = await browser.ReadPageAsync("/week?offers=more");
+        Assert.Contains($"name=\"weekly_cents_{fuel.Id}\"", page);
+        Assert.DoesNotContain($"name=\"weekly_cents_{food.Id}\"", page);
+
+        static (string, string)[] Row(Category category, string name, string weekly, string kind) =>
+            [($"name_{category.Id}", name), ($"weekly_cents_{category.Id}", weekly), ($"kind_{category.Id}", kind)];
+    }
+
+    [Fact]
+    public async Task Transfers_to_a_loan_can_be_an_envelope_too()
+    {
+        var request = scene.Home.NewJointAccount(AccountKind.Mortgage, -50000000);
+        request.Source = BalanceSource.Transactions;
+        var loan = await scene.Home.AddAsync(request);
+        await scene.TransferAsync(scene.Everyday, loan, Day(2026, 12, 1), 323600);
+
+        using var added = await browser.SendFormAsync("/week", "/week/setup", ("take", loan.Id), ($"name_{loan.Id}", "Home loan"), ($"weekly_cents_{loan.Id}", "750"), ($"kind_{loan.Id}", "SetAside"));
+
+        Assert.Equal("/week", added.Headers.Location!.OriginalString);
+        var envelope = Assert.Single(await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: Ct));
+        Assert.Equal([loan.Id], envelope.AccountIds);
+        Assert.Empty(envelope.CategoryIds);
     }
 
     [Fact]
