@@ -291,7 +291,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .balance-check { border: 2px solid var(--c-line-strong); border-radius: var(--r-2); padding: var(--s-4); }
 .balance-check--differs { border-color: var(--c-warn); }
 .balance-check--matches { border-color: var(--c-new); }
-.balance-check h3 { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
+.balance-check h2 { font-size: var(--fs-m); display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
 
 /* ---------- categories, rules, people, changes ---------- */
 .list > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--c-line); min-height: var(--tap); }
@@ -364,7 +364,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .form:not(:has(select[name="indexation"] option[value="Own"]:checked)) .for-own-rate { display: none; }
 }
 /* long names wrap instead of running under the balance or off a phone */
-:is(.account-meta, .check, .share-row) .owner { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+:is(.account-meta, .check, .share-row, .list-main) .owner { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 :is(.person-figure h2, .choice span, .legend .key) { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- transactions page: ticks, choosing a category, editing ---------- */
@@ -520,3 +520,14 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 }
 .tax-amount { display: block; white-space: nowrap; }
 .list--steps .list-main { flex-basis: 15rem; }   /* on a phone its link goes under it */
+
+/* A link that stands alone is big enough to tap on a phone. One within a sentence stays as its text is. */
+@media (max-width: 47.99rem) {
+  .tap, .table :is(th, td) a:not(.btn, p a), .list--steps a:not(.btn), .multiple h3 a, .stack > .row a, .list-main > a, .list-main > strong > a, .list > li > a:not(.btn) { display: inline-flex; align-items: center; min-width: var(--tap); min-height: var(--tap); }
+  .tap--after { display: inline; padding-block: .875rem; }   /* after other text, without spreading its lines */
+  .table td.r a:not(.btn, p a), .stack > .row a { justify-content: flex-end; }
+  .table--stack td { align-items: baseline; }
+  .table--stack td::before { min-width: 4rem; }
+  .table--stack td > div { min-width: 0; overflow-wrap: anywhere; }
+}
+.check > span, .reveal-body p { min-width: 0; overflow-wrap: anywhere; }   /* they hold names, which may have no spaces */

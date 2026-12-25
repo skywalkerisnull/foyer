@@ -5,7 +5,7 @@
 @inject HouseholdClock Clock
 @if (account is not null) { <a class="back" href="/accounts/@account.Id">Back to @account.Name</a> }
 <PageHead Title="@(account is null ? "Changes" : $"Changes to {account.Name}")" Subtitle="Who changed what, newest first. This record can't be edited." />
-@if (recordId.Length > 0) { <p><a href="/changes">Show every change</a></p> }
+@if (recordId.Length > 0) { <p><a class="tap" href="/changes">Show every change</a></p> }
 <section class="panel">
     @if (changes.Count == 0)
     {

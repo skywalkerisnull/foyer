@@ -65,7 +65,7 @@
                 @foreach (var (person, own) in each) { <Cell Label="@person.DisplayName" Right="true">@Settled(own)</Cell> }
             </tr>
         </StackedTable>
-        <p class="small"><a href="@Ask.Events(from: Later(new(year.Key - 1, 7, 1)), to: new(year.Key, 6, 30))">See that year's events</a></p>
+        <p class="small"><a class="tap" href="@Ask.Events(from: Later(new(year.Key - 1, 7, 1)), to: new(year.Key, 6, 30))">See that year's events</a></p>
     </details>;
     }
 
