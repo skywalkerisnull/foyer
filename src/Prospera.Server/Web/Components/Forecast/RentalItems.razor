@@ -1,0 +1,20 @@
+@* The recurring income and bills to tick as a rental's rent and costs, in a PostForm. *@
+<fieldset class="field">
+    <legend>Its rent and costs</legend>
+    @if (Items.Count == 0) { <p class="hint">Add its rent and bills to <a href="/recurring">Bills and income</a> first, then tick them here.</p> }
+    else { <p class="hint">Such as rent, agent's fees, rates and insurance. Leave out the loan's repayments. Anything missing goes in <a href="/recurring">Bills and income</a> first.</p> }
+    @foreach (var item in Items)
+    {
+        <label class="check"><input type="checkbox" name="item_ids" value="@item.Id" checked="@IsTicked(item.Id)" /> @item.Name <span class="soft">@(item.Kind == RecurringKind.Income ? "money in" : "bill")</span></label>
+    }
+    @if (Form.Refused?.Errors.GetValueOrDefault("item_ids") is { } error) { <p class="field-error" id="@Form.IdOf("item_ids")"><Icon Name="alert" />@error</p> }
+</fieldset>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<RecurringItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyCollection<string> Chosen { get; set; } = [];
+
+    private bool IsTicked(string id) => Form.Refused is { } refused ? refused.Values["item_ids"].Contains(id) : Chosen.Contains(id);
+}

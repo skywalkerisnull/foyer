@@ -46,6 +46,7 @@
             </RevealForm>
         </div>
     </section>
+    @if (editing is { Kind: RecurringKind.Income, PersonId.Length: > 0 }) { <PayPanel Item="editing" Names="names" /> }
 }
 @if (choosing is not null)
 {
