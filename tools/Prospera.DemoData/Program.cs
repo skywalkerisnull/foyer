@@ -101,17 +101,11 @@ internal static class DemoProgram
 
         try
         {
-            if (!await new BudgetStage(ready, output).IsOfferedAsync(ct))
-            {
-                output.WriteLine("Skipped the budget and the forecast: this Prospera doesn't have them. Run extend once it does.");
-                return 0;
-            }
-
-            return await AddBudgetAsync(options, ready, output, ct);
+            return await AddStagesAsync(options, ready, output, ct);
         }
         catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
         {
-            output.WriteLine($"The history is loaded, but not the budget. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)} Run extend to add it.");
+            output.WriteLine($"The history is loaded, but not the budget or the forecast. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)} Run extend to add them.");
             return 1;
         }
     }
@@ -119,44 +113,111 @@ internal static class DemoProgram
     /// <summary>Adds the stages a household that was loaded earlier doesn't have yet.</summary>
     private static async Task<int> ExtendAsync(Options options, HttpClient provider, HttpClient server, TextWriter output, CancellationToken ct)
     {
-        Ready? ready = null;
         try
         {
-            ready = await Preflight.SignInAsync(options, provider, server, output, ct);
-            return await AddBudgetAsync(options, ready, output, ct);
+            var ready = await Preflight.SignInAsync(options, provider, server, output, ct);
+            // The budgets are asked for next, which makes them, so everything that can refuse without them comes first.
+            await HouseholdAccounts.FindAsync(ready.Api, HouseholdAccounts.ForForecast, ct);
+            Preflight.RequireYes(options);
+            return await AddStagesAsync(options, ready, output, ct);
         }
         catch (Exception ex) when (ex is ApiException or OperationCanceledException)
         {
-            // Once something was sent, AddBudgetAsync answers for it.
+            // Once something was sent, RunStageAsync answers for it.
             throw new RefusedException($"{(ex is ApiException ? ex.Message : "You stopped it.")} Nothing was added.");
         }
     }
 
-    private static async Task<int> AddBudgetAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
+    /// <summary>Each stage by itself: one that is there already is skipped, and one that fails keeps the next from starting.</summary>
+    private static async Task<int> AddStagesAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
     {
         var budget = new BudgetStage(ready, output);
-        var before = ready.Api.WritesSent;
+        var forecast = new ForecastStage(ready, output);
+        var added = false;
+        if (!await budget.IsOfferedAsync(ct))
+        {
+            output.WriteLine("Skipped the budget and the forecast: this Prospera doesn't have them. Run extend once it does.");
+            return 0;
+        }
+
+        // Everything that could refuse comes before the first stage writes.
+        var hasForecast = await forecast.IsOfferedAsync(ct);
+        if (hasForecast) await forecast.CheckFirstAsync(ct);
+        if (await budget.EnvelopesThereAsync(ct) is { Length: > 0 } there)
+        {
+            output.WriteLine($"Skipped the budget, and changed nothing in it: there are envelopes already. {there}.");
+        }
+        else
+        {
+            if (await RunStageAsync("budget", ready, () => budget.AddAsync(options, ct), () => (budget.Current, budget.Done),
+                "If no envelope was added yet, run extend again and it adds the rest. Otherwise add the missing envelopes on the budget page.", output) is { } failed) return failed;
+            output.WriteLine("The budget is added, and every envelope shows what was meant.");
+            added = true;
+        }
+
         try
         {
-            var problems = await budget.AddAsync(options, ct);
-            if (problems.Count > 0)
+            if (!hasForecast)
             {
-                output.WriteLine("The budget was added, but what Prospera shows isn't what was meant (it may have been changed meanwhile):");
-                foreach (var problem in problems) output.WriteLine($"  {problem}");
-                return 1;
+                output.WriteLine("Skipped the forecast: this Prospera doesn't have it. Run extend once it does.");
+                return 0;
             }
+
+            if (await RunStageAsync("forecast", ready, () => forecast.AddAsync(options, ct), () => (forecast.Current, forecast.Done), "Run extend again and it adds the rest.", output) is { } stopped) return stopped;
         }
-        catch (Exception ex) when (ex is ApiException or OperationCanceledException && ready.Api.WritesSent > before)
+        catch (Exception ex) when (added && (ex is RefusedException or ApiException or OperationCanceledException))
         {
-            output.WriteLine(ex is ApiException ? ex.Message : "You stopped it.");
-            output.WriteLine($"It stopped half-way, while {budget.Current}. Finished before that: {(budget.Done.Count == 0 ? "nothing" : string.Join("; ", budget.Done))}.");
-            output.WriteLine("Nothing that was there before was changed or removed. If no envelope was added yet, run extend again and it adds the rest. Otherwise add the missing envelopes on the budget page.");
+            output.WriteLine($"The budget is added, but nothing for the forecast. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
             return 1;
         }
 
-        output.WriteLine("The budget is added, and every envelope shows what was meant.");
-        output.WriteLine("Skipped the forecast: this version of the tool doesn't add it yet.");
+        output.WriteLine(forecast.Done.Count > 0 ? "The forecast has its details." : "The forecast had all of its details already, so nothing was changed.");
+        return await AddScenariosAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddScenariosAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var scenarios = new ScenarioStage(ready, output);
+        try
+        {
+            if (!await scenarios.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the what-ifs: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("list of what-ifs", ready, () => scenarios.AddAsync(ct), () => (scenarios.Current, scenarios.Done), "Then run extend again and it adds the rest.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but no what-if was added. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(scenarios.Done.Count > 0 ? "The what-ifs are added." : "The what-ifs were there already, so nothing was changed.");
         return 0;
+    }
+
+    /// <summary>Null when a stage went well. When it stopped before it sent anything, that is thrown on.</summary>
+    private static async Task<int?> RunStageAsync(string name, Ready ready, Func<Task<IReadOnlyList<string>>> addAsync, Func<(string Current, IReadOnlyList<string> Done)> progress, string next, TextWriter output)
+    {
+        var before = ready.Api.WritesSent;
+        try
+        {
+            var problems = await addAsync();
+            if (problems.Count == 0) return null;
+            output.WriteLine($"The {name} was added, but what Prospera shows isn't what was meant (it may have been changed meanwhile):");
+            foreach (var problem in problems) output.WriteLine($"  {problem}");
+        }
+        catch (Exception ex) when (ex is ApiException or OperationCanceledException && ready.Api.WritesSent > before)
+        {
+            var (current, done) = progress();
+            output.WriteLine(ex is ApiException ? ex.Message : "You stopped it.");
+            output.WriteLine($"The {name} stopped half-way, while {current}. Finished before that: {(done.Count == 0 ? "nothing" : string.Join("; ", done))}.");
+            output.WriteLine($"Nothing that was there before was changed or removed. {next}");
+        }
+
+        return 1;
     }
 
     /// <summary>Builds the household and stops when its figures don't hold together, before anything is sent.</summary>

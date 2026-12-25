@@ -16,6 +16,10 @@ internal static class AccountNames
     public const string UnitLoan = "Unit loan";
     public const string CarLoan = "Car loan";
     public const string Funds = "Index funds";
+    public const string Home = "Home";
+    public const string Unit = "Unit, 4/18 Carrow Street";
+    public const string CarOf = "'s car";
+    public const string SuperOf = "'s super";
 
     /// <summary>The joint accounts' and the first person's bank, and the second person's: how their everyday accounts are told apart.</summary>
     public const string FirstBank = "Harbour Bank";

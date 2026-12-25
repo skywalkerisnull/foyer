@@ -125,7 +125,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
 
     private async Task<Plan> PlanAsync(Options options, CancellationToken ct)
     {
-        var (accounts, firstName, secondName) = await FindAccountsAsync(ct);
+        var (accounts, firstName, secondName) = await HouseholdAccounts.FindAsync(api, HouseholdAccounts.ForBudget, ct);
         var designs = BudgetDesign.Recurring(firstName, secondName);
         var categories = await FindCategoriesAsync([.. designs.Select(d => d.Category).OfType<DemoCategory>(), .. BudgetDesign.Envelopes.SelectMany(e => e.Categories)], ct);
         Preflight.RequireYes(options);
@@ -135,7 +135,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         var start = today.AddDays(-7 * WeeksBefore - ((int)today.DayOfWeek + 6) % 7);
 
         var spent = new Dictionary<AccountKey, IReadOnlyList<Transaction>>();
-        foreach (var (key, budget) in budgets) spent[key] = await TransactionsAsync(budget.AccountIds, today.AddMonths(-14), ct);
+        foreach (var (key, budget) in budgets) spent[key] = await TransactionsAsync(api, budget.AccountIds, today.AddMonths(-14), ct);
         var existing = (await api.GetAsync<ListRecurringItemsResponse>("/v1/recurring?include_ended=true", ct)).Items;
         var (toAdd, there) = SortItems(designs, existing, accounts, categories, spent, start);
 
@@ -145,55 +145,6 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         var envelopes = BudgetDesign.Envelopes.Select(e => Fit(e, [.. e.Categories.Select(c => categories[c]).Distinct()], [.. (e.Accounts ?? []).Select(a => accounts[a].Id)], spent[e.Budget],
             [.. bills.Where(b => budgets[e.Budget].AccountIds.Contains(b.AccountId))], start)).ToList();
         return new Plan(accounts, budgets, start, toAdd, there, envelopes);
-    }
-
-    /// <summary>The household's accounts by the names they were loaded with. Refused, naming each that can't be used.</summary>
-    private async Task<(Dictionary<AccountKey, Account> Accounts, string First, string Second)> FindAccountsAsync(CancellationToken ct)
-    {
-        var all = (await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts;
-        var found = new Dictionary<AccountKey, Account>();
-        var problems = new List<string>();
-        void Find(AccountKey key, string called, Func<Account, bool> matches)
-        {
-            var named = all.Where(matches).ToList();
-            var open = named.Where(a => a.ClosedOn is null).ToList();
-            if (open.Count == 1) found[key] = open[0];
-            else problems.Add(open.Count > 1 ? $"{called} is the name of more than one account" : named.Count > 0 ? $"{called} is closed" : $"{called} is missing or has another name");
-        }
-
-        void Named(AccountKey key, string name) => Find(key, $"\"{name}\"", a => a.Name == name);
-
-        // The people may have been renamed since, and their accounts keep the names they had.
-        void Everyday(AccountKey key, string bank, string whose) => Find(key, $"The {whose} person's \"... everyday\" account at {bank}",
-            a => a.Kind == AccountKind.Transaction && a.Institution == bank && a.Name != AccountNames.Joint && a.Name.EndsWith(AccountNames.EverydayOf, StringComparison.Ordinal));
-
-        Named(Joint, AccountNames.Joint);
-        Everyday(First, AccountNames.FirstBank, "first");
-        Everyday(Second, AccountNames.SecondBank, "second");
-        Named(Card, AccountNames.Card);
-        Named(Rainy, AccountNames.Rainy);
-        Named(HomeLoan, AccountNames.HomeLoan);
-        Named(Offset, AccountNames.Offset);
-        Named(UnitLoan, AccountNames.UnitLoan);
-        Named(CarLoan, AccountNames.CarLoan);
-        Named(Funds, AccountNames.Funds);
-        if (problems.Count > 0) throw new RefusedException($"This isn't the invented household as it was loaded, so nothing was added: {string.Join("; ", problems)}.");
-
-        foreach (var key in new[] { First, Second })
-        {
-            if (found[key].Owners.Count != 1) problems.Add($"\"{found[key].Name}\" has more than one owner");
-        }
-
-        foreach (var key in new[] { Joint, Card })
-        {
-            if (found[key].Owners.Count < 2) problems.Add($"\"{found[key].Name}\" has one owner");
-        }
-
-        if (problems.Count == 0 && found[First].Owners[0].PersonId == found[Second].Owners[0].PersonId) problems.Add("both everyday accounts have the same owner");
-        if (problems.Count > 0) throw new RefusedException($"The accounts' owners have changed, so the budgets wouldn't be as meant and nothing was added: {string.Join("; ", problems)}.");
-        return (found, NameIn(found[First]), NameIn(found[Second]));
-
-        static string NameIn(Account everyday) => everyday.Name[..^AccountNames.EverydayOf.Length];
     }
 
     /// <summary>The categories, wherever they have been moved to. Refused, naming each that is gone, renamed or archived.</summary>
@@ -214,17 +165,25 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         return problems.Count == 0 ? found : throw new RefusedException($"The budget needs categories that aren't there, so nothing was added: {string.Join("; ", problems)}.");
     }
 
-    private async Task<Dictionary<AccountKey, Budget>> FindBudgetsAsync(IReadOnlyDictionary<AccountKey, Account> accounts, CancellationToken ct)
+    /// <summary>The envelopes there are, by budget, for a person to read; empty when there are none. Asking makes the empty budgets.</summary>
+    public async Task<string> EnvelopesThereAsync(CancellationToken ct) => await EnvelopesThereAsync((await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets, ct);
+
+    private async Task<string> EnvelopesThereAsync(IEnumerable<Budget> budgets, CancellationToken ct)
     {
-        var all = (await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets;
         var names = new List<string>();
-        foreach (var budget in all)
+        foreach (var budget in budgets)
         {
             var envelopes = (await api.GetAsync<ListEnvelopesResponse>($"/v1/budgets/{budget.Id}/envelopes?include_archived=true", ct)).Envelopes;
             if (envelopes.Count > 0) names.Add($"{NameOf(budget)} ({string.Join(", ", envelopes.Select(e => e.ArchivedFrom is not null ? $"{e.Name}, archived" : e.Name))})");
         }
 
-        if (names.Count > 0) throw new RefusedException($"Nothing was written, because these budgets already have envelopes: {string.Join("; ", names)}. An archived envelope counts too.");
+        return string.Join("; ", names);
+    }
+
+    private async Task<Dictionary<AccountKey, Budget>> FindBudgetsAsync(IReadOnlyDictionary<AccountKey, Account> accounts, CancellationToken ct)
+    {
+        var all = (await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets;
+        if (await EnvelopesThereAsync(all, ct) is { Length: > 0 } there) throw new RefusedException($"Nothing was written, because these budgets already have envelopes: {there}. An archived envelope counts too.");
 
         try
         {
@@ -252,7 +211,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
 
     private Task<SafeToSpend> SafeAsync(Budget budget, CancellationToken ct) => api.GetAsync<SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend", ct);
 
-    private async Task<IReadOnlyList<Transaction>> TransactionsAsync(IEnumerable<string> accountIds, DateOnly from, CancellationToken ct)
+    internal static async Task<IReadOnlyList<Transaction>> TransactionsAsync(ProsperaApi api, IEnumerable<string> accountIds, DateOnly from, CancellationToken ct)
     {
         var transactions = new List<Transaction>();
         foreach (var id in accountIds)
@@ -328,7 +287,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
     }
 
     /// <summary>The form Prospera compares descriptions in.</summary>
-    private static string Text(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
+    internal static string Text(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
     /// <summary>A recurring item, someone's or one to add.</summary>
     private sealed record Planned(string AccountId, string OtherAccountId, string CategoryId, string Name, long Cents, string Text, Schedule Schedule, DateOnly? LastDue);
