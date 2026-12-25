@@ -172,7 +172,29 @@ internal static class DemoProgram
         }
 
         output.WriteLine(forecast.Done.Count > 0 ? "The forecast has its details." : "The forecast had all of its details already, so nothing was changed.");
-        output.WriteLine("Skipped the what-ifs: this version of the tool doesn't add them yet.");
+        return await AddScenariosAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddScenariosAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var scenarios = new ScenarioStage(ready, output);
+        try
+        {
+            if (!await scenarios.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the what-ifs: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("list of what-ifs", ready, () => scenarios.AddAsync(ct), () => (scenarios.Current, scenarios.Done), "Then run extend again and it adds the rest.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but no what-if was added. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(scenarios.Done.Count > 0 ? "The what-ifs are added." : "The what-ifs were there already, so nothing was changed.");
         return 0;
     }
 
