@@ -109,6 +109,18 @@ internal static class TransactionForms
             return Back(context, ("marked", accountId!));
         });
 
+        app.MapForm("/transactions/{id}/split", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await SplitForm.SaveAsync(api, id, version, context.Request.Form, ct);
+            return Back(context, ("saved", "1"));
+        });
+
+        app.MapForm("/transactions/{id}/unsplit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.UnsplitTransactionAsync(new() { Id = id, Version = version }, ct);
+            return Back(context, ("saved", "1"));
+        });
+
         // The two halves of a transfer, found from either.
         app.MapForm("/transactions/{id}/link/{otherId}", Page, async (HttpContext context, string id, string otherId, ProsperaApiClient api, CancellationToken ct) =>
         {

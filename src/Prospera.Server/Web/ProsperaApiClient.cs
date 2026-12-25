@@ -119,6 +119,12 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<ListTransfersResponse> ListTransfersAsync(ListTransfersRequest request, CancellationToken ct = default) =>
         SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken))}", null, ct);
 
+    public Task<Transaction> SplitTransactionAsync(SplitTransactionRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.Id)}:split", request, ct);
+
+    public Task<Transaction> UnsplitTransactionAsync(UnsplitTransactionRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.Id)}:unsplit", request, ct);
+
     /// <summary>What could be the other half of a transaction, nearest first.</summary>
     public async Task<IReadOnlyList<Transaction>> ListOtherHalvesAsync(string transactionId, CancellationToken ct = default) =>
         (await SendAsync<ListOtherHalvesResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/otherHalves", null, ct)).Transactions;

@@ -224,6 +224,7 @@
 
     private string CategoryOf(Transaction transaction) => transaction.TransferAccountId.Length > 0
         ? $"Transfer {(transaction.AmountCents < 0 ? "to" : "from")} {names!.AccountName(transaction.TransferAccountId)}"
+        : transaction.Parts.Count > 0 ? "Split between categories"
         : names!.Category(transaction.CategoryId)?.Name ?? "No category";
 
     private RenderFragment Change(long cents) =>

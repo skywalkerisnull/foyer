@@ -7,6 +7,7 @@ using Prospera.Server.Accounts;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server.NetWorth;
 
@@ -119,9 +120,9 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
         if (personId is not null && !await db.People.AnyAsync(p => p.Id == personId, ct)) throw RpcErrors.NotFound("Person");
 
         // By account, because each has shares of its own. Without a category, money in and money out stay apart.
-        var sums = await db.Transactions
-            .Where(t => t.Date >= from && t.Date < to && t.TransferId == null && t.TransferAccountId == null
-                && (personId == null || db.Set<AccountShareEntity>().Any(s => s.AccountId == t.AccountId && s.PersonId == personId)))
+        var counted = db.Transactions.Where(t => t.Date >= from && t.Date < to && t.TransferId == null && t.TransferAccountId == null
+                && (personId == null || db.Set<AccountShareEntity>().Any(s => s.AccountId == t.AccountId && s.PersonId == personId)));
+        var sums = await CategoryLines.Query(db, counted)
             .GroupBy(t => new { t.AccountId, t.CategoryId, Out = t.CategoryId == null && t.AmountCents < 0 })
             .Select(g => new { g.Key.AccountId, g.Key.CategoryId, g.Key.Out, Cents = g.Sum(t => t.AmountCents) })
             .ToListAsync(ct);

@@ -1,0 +1,65 @@
+@* Splits one transaction between categories, inside its TransactionRow. Rows left blank are ignored. app.js keeps "left to
+   allocate" right while typing; without it the form says so when it is sent. *@
+<div class="tx-edit reveal-body">
+    <div class="panel-head">
+        <h3 tabindex="-1" autofocus>Split between categories</h3>
+        <RowLink Row="Row" Filter="Filter">Close</RowLink>
+    </div>
+    <PostForm Action="@Action" Submit="Save split" Swap="main" data-split-total="@Total">
+        <input type="hidden" name="version" value="@Row.Version" />
+        <p class="split-left" data-split-left>@Left()</p>
+        @foreach (var i in Enumerable.Range(0, Shown)) { @Part(i) }
+        <details open="@MoreTyped">
+            <summary class="btn btn--quiet">More parts</summary>
+            @foreach (var i in Enumerable.Range(Shown, More)) { @Part(i) }
+        </details>
+    </PostForm>
+    @if (Row.Parts.Count > 0)
+    {
+        <RevealForm Action="@($"/transactions/{Row.Id}/unsplit")" Label="Remove split" Danger="true" Swap="main">
+            <input type="hidden" name="version" value="@Row.Version" />
+            <p>The transaction stays, without a category.</p>
+        </RevealForm>
+    }
+</div>
+
+@code {
+    private const int More = 4;
+    [Inject] private PageState State { get; set; } = null!;
+    [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
+
+    private string Action => $"/transactions/{Row.Id}/split";
+    private long Total => Math.Abs(Row.AmountCents);
+    private int Shown => Math.Max(Row.Parts.Count, 2);
+
+    /// <summary>What was typed counts when it was refused, otherwise what is saved.</summary>
+    private string Left()
+    {
+        var typed = State.Refused is { } refused && refused.Action == Action
+            ? Enumerable.Range(0, Shown + More).Sum(i => refused.Values.TryGetValue(SplitForm.Name(i, "amount_cents"), out var text) && MoneyText.TryParse(text, out var cents) ? cents : 0)
+            : Row.Parts.Sum(p => Math.Abs(p.AmountCents));
+        return SplitForm.Left(Total - typed);
+    }
+
+    /// <summary>What was refused used the parts that are folded away.</summary>
+    private bool MoreTyped => State.Refused is { } refused && refused.Action == Action
+        && Enumerable.Range(Shown, More).Any(i => new[] { "amount_cents", "category_id", "note" }.Any(f => refused.Values.TryGetValue(SplitForm.Name(i, f), out var text) && text.ToString().Length > 0));
+
+    private RenderFragment Part(int i)
+    {
+        var part = i < Row.Parts.Count ? Row.Parts[i] : null;
+        return @<fieldset class="split-part">
+            <legend>Part @(i + 1)</legend>
+            <Field Name="@SplitForm.Name(i, "amount_cents")" Label="Amount" Money="true" Value="@(part is null ? "" : MoneyText.ForInput(Math.Abs(part.AmountCents)))" autocomplete="off" />
+            <Field Name="@SplitForm.Name(i, "category_id")" Label="Category" Value="@part?.CategoryId" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">Choose a category</option>
+                    <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
+                </select>
+            </Field>
+            <Field Name="@SplitForm.Name(i, "note")" Label="Note (optional)" Value="@part?.Note" autocomplete="off" />
+        </fieldset>;
+    }
+}
