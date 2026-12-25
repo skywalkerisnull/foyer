@@ -12,6 +12,10 @@
             <dt>Amount</dt><dd><Money Cents="Row.AmountCents" Flow="true" /></dd>
         </dl>
     }
+    @if (IsTransfer)
+    {
+        <p>Transfer @(Row.AmountCents < 0 ? "to" : "from") <strong>@Names.AccountName(Row.TransferAccountId)</strong>, so it has no category and isn't counted as money in or out.</p>
+    }
     <PostForm Action="@($"/transactions/{Row.Id}/edit")" Submit="Save changes" Swap="main">
         <input type="hidden" name="version" value="@Row.Version" />
         @if (!Row.Imported)
@@ -19,26 +23,58 @@
             <Field Name="description" Label="Description" Value="@Row.Description" autocomplete="off" />
             <div class="form-grid">
                 <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Row.Date.ToDay())" />
-                <DirectionField IsIn="Row.AmountCents > 0" />
-                <Field Name="amount_cents" Label="Amount" Money="true" Value="@MoneyText.ForInput(Math.Abs(Row.AmountCents))" autocomplete="off" />
+                @if (!IsLinked)
+                {
+                    <DirectionField IsIn="Row.AmountCents > 0" />
+                    <Field Name="amount_cents" Label="Amount" Money="true" Value="@MoneyText.ForInput(Math.Abs(Row.AmountCents))" autocomplete="off" />
+                }
             </div>
+            @if (IsLinked) { <p class="small soft">Its amount has to match the other side. Unlink it to change the amount.</p> }
         }
         <div class="form-grid">
-            <Field Name="category_id" Label="Category" Value="@Row.CategoryId" Context="f">
-                <select class="select" @attributes="f.Attributes">
-                    <option value="">No category</option>
-                    <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
-                </select>
-            </Field>
+            @if (!IsTransfer)
+            {
+                <Field Name="category_id" Label="Category" Value="@Row.CategoryId" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">No category</option>
+                        <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
+                    </select>
+                </Field>
+            }
             <Field Name="note" Label="Note (optional)" Value="@Row.Note" Context="f">
                 <textarea class="textarea" rows="2" @attributes="f.Attributes">@f.Value</textarea>
             </Field>
         </div>
     </PostForm>
+    @if (IsTransfer)
+    {
+        <RevealForm Action="@($"/transactions/{Row.Id}/unlink")" Label="Unlink transfer" Danger="true" Swap="main">
+            <p>@(IsLinked ? "Both transactions stay, without a category." : "The transaction stays, without a category.")</p>
+        </RevealForm>
+    }
+    else
+    {
+        <RevealForm Action="@($"/transactions/{Row.Id}/transfer")" Label="Mark as a transfer" Icon="transfer" Swap="main">
+            @if (Names.ValueAccounts.Any())
+            {
+                <Field Name="account_id" Label="@(Row.AmountCents < 0 ? "Went to" : "Came from")" Hint="Super, shares, property, or a loan whose balance you record." Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">Choose an account</option>
+                        @foreach (var account in Names.ValueAccounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                    </select>
+                </Field>
+            }
+            else
+            {
+                <p>This is for super, shares, property and other accounts whose value you record. There are none yet.</p>
+            }
+            <p class="small soft">Between two accounts with transactions, <a href="/transfers">confirm the pair in Transfers</a> instead. It loses its category.</p>
+        </RevealForm>
+    }
     @if (!Row.Imported)
     {
         <RevealForm Action="@($"/transactions/{Row.Id}/delete")" Label="Delete" Submit="Delete transaction" Danger="true" Swap="main">
-            <p>This transaction was added by hand. Deleting it changes the account's balance.</p>
+            <p>This transaction was added by hand. Deleting it changes the account's balance@(IsLinked ? " and unlinks the other side of the transfer" : "").</p>
         </RevealForm>
     }
 </div>
@@ -47,4 +83,8 @@
     [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
+
+    private bool IsTransfer => Row.TransferAccountId.Length > 0;
+    /// <summary>To or from another transaction, not an account's recorded value.</summary>
+    private bool IsLinked => Row.TransferTransactionId.Length > 0;
 }

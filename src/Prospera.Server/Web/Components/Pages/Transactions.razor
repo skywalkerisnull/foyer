@@ -71,6 +71,19 @@
     if (Categorised is > 0) { <Notice Icon="check"><p>@(Categorised == 1 ? "1 transaction was" : $"{Categorised} transactions were") saved.</p></Notice> }
     if (Ran is { } ran) { <Notice Icon="check"><p>Rule added. @(ran < 0 ? "It works on later imports." : RulesRan(ran))</p></Notice> }
 }
+@if (Recorded == true && State.Refused is null) { <Notice Icon="check"><p>Value recorded.</p></Notice> }
+@if (marked is not null)
+{
+    <Notice Icon="transfer">
+        <p>Marked as a transfer. The value of <strong>@marked.Name</strong> hasn't changed@(marked.ValueDate is { } asAt ? $" since {DayText.Short(asAt.ToDay())}" : "").</p>
+        <RevealForm Action="@($"/transactions/value/{marked.Id}")" Label="Record its new value" Submit="Record value" Swap="main">
+            <div class="form-grid">
+                <Field Name="amount_cents" Label="@(marked.IsDebt ? "Owed in total" : "Worth in total")" Money="true" autocomplete="off" />
+                <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(today)" />
+            </div>
+        </RevealForm>
+    </Notice>
+}
 @if (offer is not null) { <RuleOffer Offer="offer" Named="true" /> }
 @if (elsewhere is not null)
 {
@@ -150,12 +163,18 @@ else
     /// <summary>A rule was just added: how many transactions the rules then changed, or -1 when they weren't run.</summary>
     [SupplyParameterFromQuery(Name = "ran")] private int? Ran { get; set; }
 
+    /// <summary>The id of the account a transaction was just marked as a transfer to or from.</summary>
+    [SupplyParameterFromQuery(Name = "marked")] private string? MarkedId { get; set; }
+    /// <summary>That account's value was just recorded.</summary>
+    [SupplyParameterFromQuery(Name = "recorded")] private bool? Recorded { get; set; }
+
     private TransactionFilter filter = new();
     private HouseholdNames? names;
     private ListTransactionsResponse list = new();
     private ListTransactionsResponse uncategorised = new();
     private RuleSuggestion? offer;
     private Transaction? elsewhere;
+    private Account? marked;
     private string? badDates;
     private DateOnly today;
 
@@ -181,6 +200,7 @@ else
 
         if (Edit is not null && list.Transactions.All(t => t.Id != Edit)) elsewhere = await FindAsync(Edit, Day);
         if (Offered() is var (id, day) && await FindAsync(id, day) is { } saved) offer = await RuleSuggestion.ForAsync(Api, saved, known, ct);
+        if (MarkedId is not null && (State.Refused is null || State.Refused.Action == $"/transactions/value/{MarkedId}")) marked = known.Account(MarkedId);
         names = known;
 
         async Task<Transaction?> FindAsync(string? id, string? text)

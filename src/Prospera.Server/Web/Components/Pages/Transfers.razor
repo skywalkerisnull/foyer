@@ -1,0 +1,136 @@
+@page "/transfers"
+@using System.Globalization
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PageHead Title="Transfers" Subtitle="Money moving between your own accounts. Confirmed transfers are not counted as money in or out." />
+@if (State.Refused is null && Linked is { } linked)
+{
+    <Notice Icon="check"><p>@(linked switch { 0 => "There was nothing clear left to confirm.", 1 => "1 transfer confirmed.", _ => $"{linked} transfers confirmed." })</p></Notice>
+}
+@if (clear.Count + unclear.Count == 0)
+{
+    <section class="panel">
+        <h2>No suggestions</h2>
+        <p>Prospera looks for opposite amounts in two accounts, dated within 3 days of each other. New ones show here after an import.</p>
+    </section>
+}
+@if (clear.Count > 0)
+{
+    <section class="panel">
+        <div class="panel-head">
+            <h2>@(clear.Count == 1 ? "1 clear match" : $"{clear.Count} clear matches")</h2>
+            @if (clear.Count > 1)
+            {
+                <form method="post" action="@ConfirmAll" hx-post="@ConfirmAll" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                    <AntiforgeryToken />
+                    <button class="btn btn--primary" type="submit">Confirm all clear matches</button>
+                </form>
+            }
+        </div>
+        <p class="small soft">Opposite amounts in two accounts, dated within 3 days of each other. Confirming removes their categories.</p>
+        <ul>@foreach (var pair in clear.Take(MostShown)) { <TransferPair Pair="pair" Names="names" /> }</ul>
+        @Hidden(clear.Count)
+    </section>
+}
+@if (unclear.Count > 0)
+{
+    <section class="panel">
+        <h2>Check these yourself</h2>
+        <p class="small soft">A transaction here fits more than one other, so "confirm all" leaves it out. Confirm the pair that is right, and the others go.</p>
+        <ul>@foreach (var pair in unclear.Take(MostShown)) { <TransferPair Pair="pair" Names="names" Why="@Why(pair)" /> }</ul>
+        @Hidden(unclear.Count)
+    </section>
+}
+<section class="panel">
+    <div class="panel-head">
+        <h2>Confirmed in @month.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</h2>
+        <span class="actions">
+            <a class="btn btn--quiet" href="@TransferForms.Url(Text(month.AddMonths(-1)))">Earlier month</a>
+            @if (month < ThisMonth) { <a class="btn btn--quiet" href="@TransferForms.Url(Text(month.AddMonths(1)))">Later month</a> }
+        </span>
+    </div>
+    @if (confirmed.Count == 0) { <p class="soft">None.</p> }
+    <ul class="list">
+        @foreach (var row in confirmed)
+        {
+            var (from, to) = row.AmountCents < 0 ? (row.AccountId, row.TransferAccountId) : (row.TransferAccountId, row.AccountId);
+            <li>
+                <span class="list-main">@names.AccountName(from) to @names.AccountName(to)<small>@DayText.Short(row.Date.ToDay()), @row.Description</small></span>
+                <Money Cents="Math.Abs(row.AmountCents)" />
+                <RevealForm Action="@($"/transfers/{row.Id}/unlink")" Label="Unlink" Submit="Unlink transfer" Danger="true" Swap="main">
+                    <p>@(row.TransferTransactionId.Length > 0 ? "Both transactions stay" : "The transaction stays"), without a category.</p>
+                </RevealForm>
+            </li>
+        }
+    </ul>
+</section>
+
+@code {
+    /// <summary>After a first import there may be hundreds: more show as these are confirmed.</summary>
+    private const int MostShown = 50;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    /// <summary>The month of confirmed transfers to show, <c>2026-12</c>.</summary>
+    [SupplyParameterFromQuery(Name = "month")] private string? Month { get; set; }
+    /// <summary>How many were just confirmed.</summary>
+    [SupplyParameterFromQuery(Name = "linked")] private int? Linked { get; set; }
+
+    private HouseholdNames? names;
+    private List<TransferSuggestion> clear = [];
+    private List<TransferSuggestion> unclear = [];
+    private List<Transaction> confirmed = [];
+    private DateOnly month;
+
+    private DateOnly ThisMonth => Clock.Today() is var today ? new(today.Year, today.Month, 1) : default;
+    private string ConfirmAll => "/transfers/link-clear" + Context.Request.QueryString;
+
+    protected override async Task OnInitializedAsync()
+    {
+        month = DateOnly.TryParseExact(Month, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var chosen) && chosen.Year is > 1900 and < 9999 ? chosen : ThisMonth;
+        var ct = Context.RequestAborted;
+        var (loading, suggesting, listing) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct), ConfirmedAsync(ct));
+        await Task.WhenAll(loading, suggesting, listing);
+        (clear, unclear) = ([.. (await suggesting).Where(s => s.Unambiguous)], [.. (await suggesting).Where(s => !s.Unambiguous)]);
+        confirmed = await listing;
+        names = await loading;
+    }
+
+    /// <summary>The month's transfers, each once: the API lists transactions, not transfers. One across two months is in both.</summary>
+    private async Task<List<Transaction>> ConfirmedAsync(CancellationToken ct)
+    {
+        var last = month.AddMonths(1).AddDays(-1);
+        var request = new ListTransactionsRequest { From = month.ToProto(), To = last.ToProto() };
+        var found = new List<Transaction>();
+        do
+        {
+            var page = await Api.ListTransactionsAsync(request, ct);
+            found.AddRange(page.Transactions.Where(t => t.TransferAccountId.Length > 0));
+            request.PageToken = page.NextPageToken;
+        }
+        while (request.PageToken.Length > 0);
+
+        var ids = found.Select(t => t.Id).ToHashSet();
+        return [.. found.Where(t => t.AmountCents < 0 || !ids.Contains(t.TransferTransactionId))];
+    }
+
+    private string Why(TransferSuggestion pair)
+    {
+        var (ins, outs) = (unclear.Count(p => p.Outgoing.Id == pair.Outgoing.Id) - 1, unclear.Count(p => p.Incoming.Id == pair.Incoming.Id) - 1);
+        return (ins, outs) switch
+        {
+            (> 0, > 0) => $"The money out also fits {Others(ins, "deposit")}, and the money in also fits {Others(outs, "payment")}.",
+            (> 0, _) => $"The money out also fits {Others(ins, "deposit")}.",
+            _ => $"The money in also fits {Others(outs, "payment")}.",
+        };
+
+        static string Others(int count, string word) => count == 1 ? $"1 other {word}" : $"{count} other {word}s";
+    }
+
+    private static string Text(DateOnly month) => month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+
+    private static RenderFragment? Hidden(int count) => count <= MostShown ? null : @<p class="small soft">And @(count - MostShown) more. They show as you confirm these.</p>;
+}

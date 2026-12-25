@@ -90,12 +90,12 @@ internal sealed class TypedFields
         return null;
     }
 
-    /// <summary>An amount above zero: which way it went is chosen, not typed.</summary>
-    public long PositiveCents(string field, string? text)
+    /// <summary>An amount above zero: which way it went is chosen, not typed. With <paramref name="orZero"/>, zero will do.</summary>
+    public long PositiveCents(string field, string? text, bool orZero = false)
     {
         if (string.IsNullOrWhiteSpace(text)) Wrong(field, "Enter an amount.");
         else if (!MoneyText.TryParse(text, out var cents)) Wrong(field, "Enter an amount in dollars, such as 45.00.");
-        else if (cents <= 0) Wrong(field, "Enter an amount above zero, without a minus sign.");
+        else if (cents < 0 || (cents == 0 && !orZero)) Wrong(field, orZero ? "Enter an amount without a minus sign." : "Enter an amount above zero, without a minus sign.");
         else return cents;
         return 0;
     }

@@ -43,8 +43,14 @@
                     </div>
                 }
             </form>
-            <EditLink Row="Row" Filter="Filter" Label="@(Row.AmountCents > 0 ? "Spending categories, note and more" : "Note and more")" />
+            <EditLink Row="Row" Filter="Filter" Label="@(Row.AmountCents > 0 ? "Spending, note or transfer" : "Note, transfer and more")" />
         </details>
+    }
+    else if (IsTransfer)
+    {
+        <span class="tx-cat-fixed"><Icon Name="transfer" /><span>Transfer @(Row.AmountCents < 0 ? "to" : "from") @Names.AccountName(Row.TransferAccountId)</span>
+            @if (IsOpen) { <EditLink Row="Row" Filter="Filter" Label="Change" /> }
+        </span>
     }
     else
     {
@@ -68,7 +74,8 @@
     private string? error;
 
     private bool IsOpen => Names.IsOpen(Row.AccountId);
-    private bool CanCategorise => IsOpen;
+    private bool CanCategorise => IsOpen && !IsTransfer;
+    private bool IsTransfer => Row.TransferAccountId.Length > 0;
     private string Target => "#tx-" + Row.Id;
     private string Action => $"/transactions/{Row.Id}/categorise";
     private string Address => Action + Accessor.HttpContext!.Request.QueryString;

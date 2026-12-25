@@ -26,6 +26,9 @@ public sealed class HouseholdNames
     /// <summary>Open accounts that hold transactions.</summary>
     public IEnumerable<Account> TransactionAccounts => Accounts.Where(a => a.ClosedOn is null && a.Source == BalanceSource.Transactions);
 
+    /// <summary>Open accounts whose balance is a recorded value, so a transfer to or from one has a single transaction.</summary>
+    public IEnumerable<Account> ValueAccounts => Accounts.Where(a => a.ClosedOn is null && a.Source == BalanceSource.Values);
+
     public static async Task<HouseholdNames> LoadAsync(ProsperaApiClient api, CancellationToken ct = default)
     {
         var (accounts, people, categories) = (api.ListAccountsAsync(includeClosed: true, ct), api.ListPeopleAsync(ct), api.ListCategoriesAsync(includeArchived: true, ct));

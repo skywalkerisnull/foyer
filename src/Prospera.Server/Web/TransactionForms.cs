@@ -89,6 +89,34 @@ internal static class TransactionForms
             await api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "" }, ct);
             return Back(context, ("ran", Number(run == true ? await api.ApplyRulesAsync(ct) : -1)));
         });
+
+        // To or from an account with a recorded value. Between two transactions it is done in /transfers.
+        app.MapForm("/transactions/{id}/transfer", Page, async (HttpContext context, string id, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            if (string.IsNullOrEmpty(accountId)) typed.Wrong("account_id", "Choose an account.");
+            typed.ThrowIfWrong();
+            await api.MarkTransferToAccountAsync(new() { TransactionId = id, AccountId = accountId }, ct);
+            return Back(context, ("marked", accountId!));
+        });
+
+        app.MapForm("/transactions/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.UnlinkTransferAsync(id, ct);
+            return Back(context, ("saved", "1"));
+        });
+
+        app.MapForm("/transactions/value/{accountId}", Page, async (HttpContext context, string accountId, [FromForm(Name = "amount_cents")] string? amount,
+            [FromForm] string? date, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            var (cents, day) = (typed.PositiveCents("amount_cents", amount, orZero: true), typed.Day("date", date));
+            typed.ThrowIfWrong();
+            // What is owed is typed as it is said, and kept as a negative value.
+            var account = await api.GetAccountAsync(accountId, ct);
+            await api.RecordValueAsync(new() { AccountId = accountId, Date = day, AmountCents = account.IsDebt ? -cents : cents }, ct);
+            return Back(context, ("recorded", "true"));
+        });
     }
 
     /// <summary>The page with its filters, told once what happened.</summary>
