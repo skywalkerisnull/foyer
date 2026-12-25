@@ -133,7 +133,7 @@ internal static class ExportSheets
             var name = Cell.Text(each.Goal.Name);
             sheet.AddRow(name, Cell.Text(Place(each.Goal)), Cell.Text(each.IsDebt ? "Pay down" : "Save"), Cell.Money(each.Goal.TargetCents), Day(each.Goal.TargetDate),
                 Cell.Money(each.NowCents), Cell.Rate(each.ProgressBp), Cell.Text(GoalText.Status(each, today)), Cell.Money(each.PaceKnown ? each.PaceMonthlyCents : null), Day(each.PaceDate),
-                Day(each.ForecastDate ?? each.PlanDate), Cell.Money(each.ShortCents == 0 ? null : each.ShortCents), Cell.Money(each.ExtraWeeklyCents == 0 ? null : each.ExtraWeeklyCents));
+                Day(GoalText.Expected(each, today)), Cell.Money(each.ShortCents == 0 ? null : each.ShortCents), Cell.Money(each.ExtraWeeklyCents == 0 ? null : each.ExtraWeeklyCents));
             foreach (var (figures, points) in new[] { ("Recorded", each.History), ("At the recent pace", each.Pace), ("Forecast", each.Forecast), ("Your plan", each.Plan) })
             {
                 foreach (var point in points) over.AddRow(name, Day(point.Date), Cell.Text(figures), Cell.Money(point.AmountCents));

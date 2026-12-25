@@ -12,7 +12,8 @@ option csharp_namespace = "Prospera.Contracts.V1";
 //
 // Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole
 // cents. Goals that save in the same account or envelope fill in the goals' order: the money goes to the first until
-// it is reached, then to the next, so none counts twice. A debt's goals are each measured on what is owed.
+// it is reached, then to the next. A goal on an account and one on an envelope whose money is held in that account do
+// count the same money: set_aside_cents says when that can be. A debt's goals are each measured on what is owed.
 //
 // A goal on an account is held against the forecast. One on an envelope isn't, because the forecast takes an
 // envelope's money as spent week by week. It is held against the envelope's plan: its weekly amounts going on, with
@@ -76,7 +77,8 @@ message Goal {
   google.type.Date target_date = 5;
   // Its place among the goals, from 1.
   int32 position = 6;
-  // For saving changes: send it back with an update.
+  // For saving changes: send it back with an update. It changes only with the name, amount and date, not when this or
+  // another goal is moved.
   uint32 version = 7;
   // The id of the set aside envelope it is measured on. Empty when it is on an account.
   string envelope_id = 8;
@@ -86,11 +88,11 @@ message Goal {
 enum GoalStatus {
   // Not given.
   GOAL_STATUS_UNSPECIFIED = 0;
-  // The amount is there now.
+  // The amount is there now, and there is no later date or it is there then too as far as can be told.
   GOAL_STATUS_REACHED = 1;
   // The forecast, or an envelope's plan, has the amount there on its date.
   GOAL_STATUS_ON_TRACK = 2;
-  // It doesn't, or the date has passed.
+  // It doesn't, though it may be there now, or the date has come.
   GOAL_STATUS_BEHIND = 3;
   // It has no date to be measured against.
   GOAL_STATUS_NO_DATE = 4;
@@ -117,18 +119,19 @@ message GoalProgress {
   GoalStatus status = 3;
   // The amount now. An envelope's is what it has left this week, as GetEnvelope says, and zero while it is over.
   int64 now_cents = 4;
-  // The amount it began from: zero for savings, and what was first owed for a debt.
+  // The amount it began from: zero for savings, and the most that was ever owed for a debt.
   int64 start_cents = 5;
   // How much of the way it is, in hundredths of a percent from 0 to 10000.
   int32 progress_bp = 6;
   // The amount at up to twelve month ends, then today. Without today when its account is closed or its envelope has
   // stopped.
   repeated GoalPoint history = 7;
-  // What the account gained a month over the last three months, or since its records began. Negative when it fell.
+  // What the account gained a month over the last three months, or since the end of the first day with money in it. One
+  // with recorded values is measured from pace_from to pace_to. Negative when it fell.
   // It is the whole account's, whichever of its goals the money goes to. An envelope's is over thirteen of its weeks,
   // or all since it started, up to the end of this one.
   int64 pace_monthly_cents = 8;
-  // Whether there are at least four weeks to tell a pace from.
+  // Whether there are at least four weeks, or recorded values three months apart, to tell a pace from.
   bool pace_known = 9;
   // The day it is reached if that pace goes on. Not set when it isn't within ten years.
   google.type.Date pace_date = 10;
@@ -139,9 +142,9 @@ message GoalProgress {
   // The first month end at which the forecast has it reached. Not set when that isn't within ten years, and for an
   // envelope.
   google.type.Date forecast_date = 13;
-  // How far short it is on its date: by the forecast or the plan, or now when that date has passed.
+  // How far short it is on its date: by the forecast or the plan at the end of that day, or now when it has come.
   int64 short_cents = 14;
-  // What more a week would make up for that, without interest on it, rounded up. Zero when the date has passed. For an
+  // What more a week would make up for that, without interest on it, rounded up. Zero when the date has come. For an
   // envelope it is on top of every weekly amount from this week on, and zero when it isn't running on that date.
   int64 extra_weekly_cents = 15;
   // For an envelope, the amount at the same month ends in its plan. Empty for an account.
@@ -156,6 +159,22 @@ message GoalProgress {
   int64 not_given_a_job_cents = 20;
   // Whether that is known: it needs a regular pay or contribution.
   bool not_given_a_job_known = 21;
+  // The first day on which it is reached, in the forecast or the plan: today when it is now. Not set when there isn't one
+  // within ten years.
+  google.type.Date reached_date = 22;
+  // The first day after that on which there isn't enough any more. Not set when there isn't one within ten years.
+  google.type.Date short_again_date = 23;
+  // Whether its account's balance comes from recorded values.
+  bool recorded_values = 24;
+  // The dates of the recorded values that its pace is between. Set only for such an account, when the pace is known.
+  google.type.Date pace_from = 25;
+  // The later of them: the latest value.
+  google.type.Date pace_to = 26;
+  // For a goal that saves in an account that a budget spends from, what is left in that budget's set aside envelopes that
+  // aren't over. That money is held in the budget's accounts, so a goal on an envelope counts it too.
+  int64 set_aside_cents = 27;
+  // The id of that budget. Empty when set_aside_cents is zero.
+  string set_aside_budget_id = 28;
 }
 
 // Asks for the goals.

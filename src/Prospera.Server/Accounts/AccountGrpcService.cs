@@ -55,6 +55,12 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = (await LockAsync(id, request.Version, ct)).RequireOpen();
         var before = Describe(account);
+        // A goal counts up on money and down on a debt.
+        if (details.Kind != account.Kind && (!details.Kind.CanHaveGoal() || details.Kind.IsDebt() != account.Kind.IsDebt()) && await db.Goals.AnyAsync(g => g.AccountId == id, ct))
+        {
+            throw RpcErrors.Invalid("kind", $"It has a goal, which needs {(account.Kind.IsDebt() ? "a debt" : "an account that holds money")}. Delete the goal first.");
+        }
+
         var earliest = await EarliestEntryAsync(id, ct);
         if (earliest is not null && details.Source != account.Source)
         {

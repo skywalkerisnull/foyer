@@ -183,6 +183,34 @@ public partial class ChartTests
         static double Number(Group text) => double.Parse(text.Value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    [Theory]
+    [InlineData(5, 12)]
+    [InlineData(5, 13)]
+    [InlineData(5, 18)]
+    [InlineData(5, 19)]
+    [InlineData(28, 12)]
+    [InlineData(28, 13)]
+    [InlineData(28, 24)]
+    [InlineData(28, 60)]
+    [InlineData(28, 61)]
+    public async Task Dates_under_the_chart_dont_touch_when_today_is_among_the_months(int day, int monthsAhead)
+    {
+        // Twelve month ends, today, then those ahead, as a goal's chart has them.
+        var today = new DateOnly(2026, 12, day);
+        var dates = Enumerable.Range(-12, 12).Select(MonthEnd).Append(today).Concat(Enumerable.Range(0, monthsAhead).Select(MonthEnd)).ToList();
+
+        DateOnly MonthEnd(int months) => new DateOnly(2027, 1, 1).AddMonths(months).AddDays(-1);
+
+        var html = await RenderAsync<LineChart>(Chart(new ChartSeries("Forecast", "s-base", [.. dates.Select(d => (d, 100_00L))])));
+
+        foreach (var drawing in html.Split("<svg viewBox=\"0 0 ").Skip(1))
+        {
+            var across = DateLabel().Matches(drawing).Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            Assert.True(across.Count >= 3);
+            Assert.All(across.Zip(across.Skip(1)), pair => Assert.True(pair.Second - pair.First >= 53, $"{pair.First} and {pair.Second} touch."));
+        }
+    }
+
     [Fact]
     public async Task Money_in_and_out_are_paired_columns()
     {
@@ -230,6 +258,9 @@ public partial class ChartTests
 
     [GeneratedRegex("<path class=\"line [^\"]*\" d=\"M[^\"]*\"")]
     private static partial Regex StraightLine();
+
+    [GeneratedRegex("<text x=\"([0-9.]+)\" y=\"[0-9.]+\" text-anchor=\"middle\">[A-Z][a-z]{2} 20[0-9]{2}<")]
+    private static partial Regex DateLabel();
 
     [GeneratedRegex("[ML]([0-9.]+) ([0-9.]+)")]
     private static partial Regex Point();

@@ -126,6 +126,7 @@ public sealed class BudgetAnswer
         var (before, after) = (was.ReachedOn.ToDay(), now.ReachedOn.ToDay());
         return ScenarioOutcome.Months(before, after) switch
         {
+            0 when Wanted() is { Length: > 0 } wanted => new($"{name}: {There(now)}, the same month as on today's plan.{wanted}", now.InTime ? AnswerMark.Better : AnswerMark.Worse, now.InTime ? "In time" : "Too late"),
             0 => new($"{name}: no change, {There(now)}.", AnswerMark.Same, "No change"),
             var months => new($"{name}: {ScenarioOutcome.Apart(before, after)}, {By(now.ReachedOn)} instead of {ScenarioOutcome.Month(before)}.{Wanted()}",
                 months > 0 ? AnswerMark.Worse : AnswerMark.Better, months > 0 ? "Later" : "Sooner"),
@@ -139,8 +140,8 @@ public sealed class BudgetAnswer
         string Wanted()
         {
             if (now.WantedBy is null) return "";
-            var (inTime, wasInTime) = (now.ReachedOn.ToDay() <= now.WantedBy.ToDay(), was.ReachedOn is not null && was.ReachedOn.ToDay() <= now.WantedBy.ToDay());
-            return inTime == wasInTime ? "" : inTime ? $" That is in time for {DayText.Short(now.WantedBy)}, when it is wanted." : $" That is after {DayText.Short(now.WantedBy)}, when it is wanted.";
+            return now.InTime == was.InTime ? "" : now.InTime ? $" That is in time for {DayText.Short(now.WantedBy)}, when it is wanted." : now.ReachedOn.ToDay() <= now.WantedBy.ToDay() ? $" There isn't enough on {DayText.Short(now.WantedBy)}, when it is wanted."
+                : $" That is after {DayText.Short(now.WantedBy)}, when it is wanted.";
         }
     }
 
