@@ -1,0 +1,57 @@
+namespace Prospera.Forecasting.Behaviours;
+
+/// <summary>A run as it stands on one day: the balances, and where events and warnings go.</summary>
+internal sealed class DayContext
+{
+    private readonly Dictionary<Guid, Standing> _accounts = [];
+    private readonly List<Event> _events = [];
+    private readonly List<Warning> _warnings = [];
+
+    public DayContext(Plan plan)
+    {
+        Plan = plan;
+        Date = plan.Start;
+        foreach (var account in plan.Accounts)
+        {
+            if (!_accounts.TryAdd(account.Id, new() { Balance = account.OpeningCents }))
+                throw new ArgumentException($"The account '{account.Name}' is in the plan twice.", nameof(plan));
+        }
+    }
+
+    public Plan Plan { get; }
+
+    public DateOnly Date { get; set; }
+
+    public bool IsMonthEnd => Date.Day == DateTime.DaysInMonth(Date.Year, Date.Month);
+
+    public IReadOnlyList<Event> Events => _events;
+
+    /// <summary>The warnings by date; those of one date in the order they were found.</summary>
+    public IReadOnlyList<Warning> Warnings => [.. _warnings.OrderBy(w => w.Date)];
+
+    public bool Has(Guid account) => _accounts.ContainsKey(account);
+
+    public long Balance(Guid account) => _accounts[account].Balance;
+
+    /// <summary>Changes a balance and records why. Nothing is recorded for an amount of zero.</summary>
+    public void Post(EventKind kind, Guid account, long cents, SourceKind source, Guid sourceId, Guid? changeId, string label)
+    {
+        if (cents == 0) return;
+        var balance = _accounts[account].Balance += cents;
+        _events.Add(new(_events.Count, Date, kind, account, cents, balance, source, sourceId, changeId, label));
+    }
+
+    public void Warn(WarningKind kind, DateOnly date, Guid? account, long cents, string label) => _warnings.Add(new(kind, date, account, cents, label));
+
+    /// <summary>What a behaviour remembers about an account during this run. It is made when first asked for.</summary>
+    public T State<T>(PlanAccount account) where T : class, new() => (T)(_accounts[account.Id].State ??= new T());
+
+    /// <summary>Whether a day of the month falls today; one past the month's end falls on its last day.</summary>
+    public bool IsDayOfMonth(int day) => Date.Day == Math.Clamp(day, 1, DateTime.DaysInMonth(Date.Year, Date.Month));
+
+    private sealed class Standing
+    {
+        public long Balance;
+        public object? State;
+    }
+}

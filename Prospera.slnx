@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Prospera.AppHost/Prospera.AppHost.csproj" />
     <Project Path="src/Prospera.Contracts/Prospera.Contracts.csproj" />
+    <Project Path="src/Prospera.Forecasting/Prospera.Forecasting.csproj" />
     <Project Path="src/Prospera.Server/Prospera.Server.csproj" />
   </Folder>
   <Folder Name="/tests/">

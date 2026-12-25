@@ -1,0 +1,199 @@
+using Prospera.Forecasting.Behaviours;
+
+namespace Prospera.Forecasting
+{
+    /// <summary>A yearly rate from a date on. The earliest one of a list applies before its date too.</summary>
+    public sealed record RateStep(DateOnly From, int RateBp, Guid? ChangeId = null);
+
+    public enum RepaymentType { PrincipalAndInterest, InterestOnly }
+
+    /// <param name="InterestOnlyUntil">The last day of interest only; repayments of principal begin after it.</param>
+    /// <param name="SetRepaymentCents">What the household pays each time, when that is more than the minimum.</param>
+    /// <param name="FixedUntil">Until this day, general rate shifts pass the loan by. Null for a variable loan.</param>
+    /// <param name="Changes">Terms that replace these from a date, in order; for one date the last wins.</param>
+    public sealed record LoanTerms(IReadOnlyList<RateStep> Rates, RepaymentType Type, DateOnly? InterestOnlyUntil, DateOnly TermEnds,
+        Schedule Repayments, long SetRepaymentCents, Guid PaidFrom, IReadOnlyList<Guid> Offsets, int ChargeDay = 1,
+        DateOnly? FixedUntil = null, IReadOnlyList<LoanChange>? Changes = null) : AccountTerms
+    {
+        internal override IEnumerable<Guid> MovesMoneyWith => [PaidFrom];
+    }
+
+    /// <summary>How a loan is repaid from a date on, in place of what its terms said.</summary>
+    public sealed record LoanChange(DateOnly From, RepaymentType Type, DateOnly? InterestOnlyUntil, DateOnly TermEnds, Schedule Repayments,
+        long SetRepaymentCents, Guid? ChangeId = null);
+}
+
+namespace Prospera.Forecasting.Behaviours
+{
+    /// <summary>
+    /// A loan. Interest accrues daily on what is owed less what its offset accounts hold, is added on the charge day, and each
+    /// repayment is the greater of the minimum and the set one.
+    /// </summary>
+    internal sealed class LoanBehaviour : IAccountBehaviour
+    {
+        public bool Handles(PlanAccount account) => account.Terms is LoanTerms;
+
+        public void StartOfDay(DayContext day, PlanAccount account)
+        {
+            var (terms, state) = ((LoanTerms)account.Terms!, day.State<LoanState>(account));
+
+            var before = state.Repaying;
+            state.Repaying = terms.Changes.InForce(day.Date, c => c.From)
+                ?? new(DateOnly.MinValue, terms.Type, terms.InterestOnlyUntil, terms.TermEnds, terms.Repayments, terms.SetRepaymentCents);
+            if (before is null || (before.Type, before.TermEnds, before.Repayments) != (state.Repaying.Type, state.Repaying.TermEnds, state.Repaying.Repayments))
+            {
+                // Including today, whose repayment is the first under these terms.
+                state.WorkOutBefore = true;
+                state.NextDue = state.Repaying.Repayments.NextAfter(DateOnly.FromDayNumber(Math.Max(0, day.Date.DayNumber - 1)));
+            }
+
+            var step = terms.Rates.RateOn(day.Date);
+            var shift = terms.FixedUntil > day.Date ? default : day.Plan.Assumptions.RateShifts.ShiftOn(day.Date, RateScope.VariableLoans);
+            var rate = Math.Max(0, (step?.RateBp ?? 0) + shift.DeltaBp);
+            if (before is not null && rate != state.RateBp) state.WorkOutAfter = true;
+            state.RateBp = rate;
+
+            // The latest change in force is what the loan's events are put down to.
+            state.ChangeId = account.ChangeId;
+            var since = DateOnly.MinValue;
+            Mark(shift.From, shift.ChangeId);
+            Mark(step?.From, step?.ChangeId);
+            Mark(state.Repaying.From, state.Repaying.ChangeId);
+
+            void Mark(DateOnly? from, Guid? change)
+            {
+                if (change is not null && from >= since) (state.ChangeId, since) = (change, from.Value);
+            }
+        }
+
+        public void LoanStep(DayContext day, PlanAccount account)
+        {
+            var (terms, state) = ((LoanTerms)account.Terms!, day.State<LoanState>(account));
+            var repaying = state.Repaying!;
+
+            // Money drawn since yesterday, which is also how a loan taken out during the run begins.
+            if (Owed(day, account) > state.OwedAfter) state.WorkOutBefore = true;
+            if (state.WorkOutBefore) WorkOut(day, account, state, day.Date);
+            state.WorkOutBefore = false;
+
+            if (day.IsDayOfMonth(terms.ChargeDay)) Charge(day, account, state);
+            if (state.NextDue == day.Date)
+            {
+                state.NextDue = repaying.Repayments.NextAfter(day.Date);
+                Repay(day, account, terms.PaidFrom, state);
+            }
+
+            var interestOnlyEnds = repaying.Type == RepaymentType.InterestOnly && repaying.InterestOnlyUntil == day.Date && day.Date < repaying.TermEnds;
+            if ((state.WorkOutAfter || interestOnlyEnds) && day.Date < DateOnly.MaxValue)
+            {
+                var old = state.LastRepayment;
+                WorkOut(day, account, state, day.Date.AddDays(1));
+                if (interestOnlyEnds && state.Minimum is { } minimum && Owed(day, account) > 0)
+                {
+                    var now = Math.Max(minimum, repaying.SetRepaymentCents);
+                    day.Warn(WarningKind.InterestOnlyEnded, day.Date, account.Id, now,
+                        $"{account.Name}: repayments go from {Dollars.Text(old)} to {Dollars.Text(now)}");
+                }
+            }
+
+            state.WorkOutAfter = false;
+            state.OwedAfter = Owed(day, account);
+
+            if (day.Date < repaying.TermEnds) state.WarnedNotCleared = false;
+            else if (state.OwedAfter > 0 && !state.WarnedNotCleared)
+            {
+                day.Warn(WarningKind.LoanNotCleared, day.Date, account.Id, state.OwedAfter, account.Name);
+                state.WarnedNotCleared = true;
+            }
+        }
+
+        public void Close(DayContext day, PlanAccount account)
+        {
+            var owed = Owed(day, account);
+            if (owed == 0) return;
+            foreach (var offset in ((LoanTerms)account.Terms!).Offsets)
+            {
+                // One that has been closed holds nothing.
+                if (day.Has(offset)) owed -= Math.Max(0, day.Balance(offset));
+            }
+
+            var state = day.State<LoanState>(account);
+            state.Units += Rates.Accrue(Math.Max(0, owed), state.RateBp);
+        }
+
+        private static long Owed(DayContext day, PlanAccount account) => Math.Max(0, -day.Balance(account.Id));
+
+        /// <summary>
+        /// Works the minimum out over the repayments left from a day on. There is none while the loan is interest only, nor when no
+        /// repayment is left in its term: then each repayment is the interest charged since the last.
+        /// </summary>
+        private static void WorkOut(DayContext day, PlanAccount account, LoanState state, DateOnly from)
+        {
+            var repaying = state.Repaying!;
+            if (repaying.Type == RepaymentType.InterestOnly && !(repaying.InterestOnlyUntil < from))
+            {
+                state.Minimum = null;
+                return;
+            }
+
+            var left = repaying.Repayments.CountBetween(from, repaying.TermEnds);
+            if (left > 0) state.Minimum = Rates.Repayment(Owed(day, account), state.RateBp, repaying.Repayments.PerYear, left);
+        }
+
+        private static void Charge(DayContext day, PlanAccount account, LoanState state)
+        {
+            var interest = Rates.Interest(state.Units);
+            state.Units = 0;
+            state.ChargedSinceRepayment += interest;
+            day.Post(EventKind.InterestCharged, account.Id, -interest, SourceKind.Account, account.Id, state.ChangeId, account.Name);
+        }
+
+        private static void Repay(DayContext day, PlanAccount account, Guid paidFrom, LoanState state)
+        {
+            var repaying = state.Repaying!;
+            var owed = Owed(day, account);
+            if (owed > 0)
+            {
+                var all = owed + Rates.Interest(state.Units);
+                var pay = Math.Max(state.Minimum ?? state.ChargedSinceRepayment, repaying.SetRepaymentCents);
+
+                // The last of the term takes the little that is left: the minimum spreads a year evenly, and interest is by the day.
+                if (state.Minimum is not null && day.Date <= repaying.TermEnds && !(state.NextDue <= repaying.TermEnds)) pay = all;
+
+                if (pay >= all)
+                {
+                    Charge(day, account, state);
+                    pay = all;
+                }
+
+                pay = Math.Min(pay, Owed(day, account));
+                day.Post(EventKind.TransferOut, paidFrom, -pay, SourceKind.Account, account.Id, state.ChangeId, account.Name);
+                day.Post(EventKind.Repayment, account.Id, pay, SourceKind.Account, account.Id, state.ChangeId, account.Name);
+                state.LastRepayment = pay;
+            }
+
+            state.ChargedSinceRepayment = 0;
+        }
+
+        private sealed class LoanState
+        {
+            /// <summary>How the loan is being repaid today.</summary>
+            public LoanChange? Repaying;
+            public DateOnly? NextDue;
+            public int RateBp;
+            public Guid? ChangeId;
+
+            /// <summary>Interest since the last charge.</summary>
+            public long Units;
+            public long ChargedSinceRepayment;
+
+            /// <summary>The minimum repayment, or null while each repayment is the interest charged.</summary>
+            public long? Minimum;
+            public long LastRepayment;
+            public long OwedAfter;
+            public bool WorkOutBefore;
+            public bool WorkOutAfter;
+            public bool WarnedNotCleared;
+        }
+    }
+}

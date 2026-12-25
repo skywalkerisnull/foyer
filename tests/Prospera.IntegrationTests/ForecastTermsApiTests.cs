@@ -1,0 +1,421 @@
+using System.Text.Json;
+using Grpc.Core;
+using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Web;
+using static Prospera.IntegrationTests.Household;
+
+namespace Prospera.IntegrationTests;
+
+[Collection(ProsperaCollection.Name)]
+public class ForecastTermsApiTests(ProsperaFixture fixture)
+{
+    private const string AssumptionsUrl = "/v1/forecast/assumptions";
+
+    private static string[] WrongFields(JsonElement refusal) =>
+        [.. refusal.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()!)];
+
+    private static (string, string?, string?)[] Fields(Change change) =>
+        [.. change.Fields.Select(f => (f.Field, f.HasOldValue ? f.OldValue : null, f.HasNewValue ? f.NewValue : null))];
+
+    private static LoanTerms Loan(Account paidFrom, params Account[] offsets) => new()
+    {
+        Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 624 } },
+        RepaymentType = RepaymentType.PrincipalAndInterest,
+        TermEnds = Day(2053, 1, 1),
+        RepaymentFrequency = Frequency.Monthly,
+        FirstRepayment = Day(2026, 2, 1),
+        SetRepaymentCents = 323600,
+        PaidFromAccountId = paidFrom.Id,
+        OffsetAccountIds = { offsets.Select(o => o.Id) },
+        ChargeDay = 1,
+    };
+
+    /// <summary>Adds an account whose balance comes from transactions wherever its kind leaves a choice.</summary>
+    private static Task<Account> AddAsync(Household home, AccountKind kind)
+    {
+        var request = home.NewAccount(kind);
+        if (kind is AccountKind.Mortgage or AccountKind.CarLoan) request.Source = BalanceSource.Transactions;
+        return home.AddAsync(request);
+    }
+
+    private static Task<AccountTerms> SetAsync(Household home, Account account, SetAccountTermsRequest request) =>
+        home.PutAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms", request);
+
+    private static async Task<string[]> RefusedAsync(Household home, Account account, SetAccountTermsRequest request) =>
+        WrongFields(await home.PutRawAsync($"/v1/accounts/{account.Id}/terms", request).AssertRefusedAsync(StatusCode.InvalidArgument));
+
+    [Fact]
+    public async Task Every_kind_of_terms_round_trips()
+    {
+        using var home = await CreateAsync(fixture);
+        var (everyday, offset) = (await home.AddAsync(), await home.AddAsync(AccountKind.Offset));
+        var interestOnly = Loan(everyday, offset);
+        interestOnly.RepaymentType = RepaymentType.InterestOnly;
+        interestOnly.InterestOnlyUntil = Day(2028, 1, 1);
+        interestOnly.FixedUntil = Day(2027, 6, 30);
+        (AccountKind, SetAccountTermsRequest)[] all =
+        [
+            (AccountKind.Mortgage, new() { Loan = interestOnly }),
+            (AccountKind.Savings, new() { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 50 } }, BonusBp = 425, BonusRule = BonusRule.WhenBalanceGrew } }),
+            (AccountKind.CreditCard, new() { Card = new() { RateBp = 2099, StatementDay = 20, DueDay = 14, SetPaymentCents = 20000, PaidFromAccountId = everyday.Id } }),
+            (AccountKind.Shares, new() { Growth = new() { YearlyRateBp = 600, IncomeYieldBp = 400, IncomePaidToAccountId = everyday.Id } }),
+            (AccountKind.Vehicle, new() { Growth = new() { YearlyRateBp = -1500 } }),
+        ];
+
+        foreach (var (kind, request) in all)
+        {
+            var account = await AddAsync(home, kind);
+            var url = $"/v1/accounts/{account.Id}/terms";
+            Assert.Equal(new AccountTerms { AccountId = account.Id }, await home.GetAsync<AccountTerms>(url));
+
+            var saved = await SetAsync(home, account, request);
+
+            Assert.Equal(saved, await home.GetAsync<AccountTerms>(url));
+            Assert.NotEqual(0u, saved.Version);
+            Assert.Equal((request.Loan, request.Savings, request.Card, request.Growth), (saved.Loan, saved.Savings, saved.Card, saved.Growth));
+            var removed = await SetAsync(home, account, new() { Version = saved.Version });
+            Assert.Equal(new AccountTerms { AccountId = account.Id }, removed);
+            Assert.Equal(removed, await home.GetAsync<AccountTerms>(url));
+        }
+    }
+
+    [Fact]
+    public async Task Loan_terms_on_a_savings_account_are_refused()
+    {
+        using var home = await CreateAsync(fixture);
+        var (everyday, savings) = (await home.AddAsync(), await home.AddAsync(AccountKind.Savings));
+
+        Assert.Equal(["loan"], await RefusedAsync(home, savings, new() { Loan = Loan(everyday) }));
+        Assert.Equal(["growth"], await RefusedAsync(home, everyday, new() { Growth = new() }));
+    }
+
+    [Fact]
+    public async Task Offset_must_be_an_offset_account()
+    {
+        using var home = await CreateAsync(fixture);
+        var (everyday, offset, loan, other) = (await home.AddAsync(), await home.AddAsync(AccountKind.Offset), await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, loan, new() { Loan = Loan(everyday, everyday) }));
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, loan, new() { Loan = Loan(everyday, offset, offset) }));
+        await SetAsync(home, loan, new() { Loan = Loan(everyday, offset) });
+        // Counted against two loans, its balance would save interest twice.
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, other, new() { Loan = Loan(everyday, offset) }));
+    }
+
+    [Fact]
+    public async Task Rate_steps_are_ordered_and_unique_by_date()
+    {
+        using var home = await CreateAsync(fixture);
+        var (everyday, loan) = (await home.AddAsync(), await AddAsync(home, AccountKind.Mortgage));
+        var terms = Loan(everyday);
+        terms.Rates.Insert(0, new RateStep { From = Day(2027, 7, 1), RateBp = 650 });
+
+        var saved = await SetAsync(home, loan, new() { Loan = terms });
+        Assert.Equal([624, 650], saved.Loan.Rates.Select(r => r.RateBp));
+
+        terms.Rates.Add(new RateStep { From = Day(2027, 7, 1), RateBp = 675 });
+        Assert.Equal(["rates"], await RefusedAsync(home, loan, new() { Version = saved.Version, Loan = terms }));
+        terms.Rates.Clear();
+        Assert.Equal(["rates"], await RefusedAsync(home, loan, new() { Version = saved.Version, Loan = terms }));
+
+        // Only the rates change: one goes, one stays with a new rate, one is new.
+        terms.Rates.Add(new RateStep { From = Day(2027, 7, 1), RateBp = 675 });
+        terms.Rates.Add(new RateStep { From = Day(2028, 7, 1), RateBp = 700 });
+        var changed = await SetAsync(home, loan, new() { Version = saved.Version, Loan = terms });
+        Assert.NotEqual(saved.Version, changed.Version);
+        Assert.Equal([675, 700], (await home.GetAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms")).Loan.Rates.Select(r => r.RateBp));
+    }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(5000, true)]
+    [InlineData(5001, false)]
+    public async Task Rate_is_between_0_and_5000_basis_points(int rate, bool allowed)
+    {
+        using var home = await CreateAsync(fixture);
+        var savings = await home.AddAsync(AccountKind.Savings);
+        var request = new SetAccountTermsRequest { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = rate } } } };
+
+        if (allowed) Assert.Equal(rate, (await SetAsync(home, savings, request)).Savings.Rates.Single().RateBp);
+        else Assert.Equal(["rates"], await RefusedAsync(home, savings, request));
+    }
+
+    [Fact]
+    public async Task Everything_wrong_with_terms_is_said_at_once()
+    {
+        using var home = await CreateAsync(fixture);
+        var (loan, card, car) = (await AddAsync(home, AccountKind.CarLoan), await home.AddAsync(AccountKind.CreditCard), await home.AddAsync(AccountKind.Vehicle));
+
+        Assert.Equal(
+            ["charge_day", "first_repayment", "paid_from_account_id", "rates", "repayment_frequency", "repayment_type", "set_repayment_cents", "term_ends"],
+            (await RefusedAsync(home, loan, new() { Loan = new() { ChargeDay = 32, SetRepaymentCents = -1, RepaymentFrequency = Frequency.Once } })).Order());
+        Assert.Equal(["due_day", "paid_from_account_id", "set_payment_cents", "statement_day"],
+            (await RefusedAsync(home, card, new() { Card = new() { PaidFromAccountId = card.Id } })).Order());
+        Assert.Equal(["income_yield_bp"], await RefusedAsync(home, car, new() { Growth = new() { IncomeYieldBp = 1 } }));
+    }
+
+    [Fact]
+    public async Task Terms_stop_counting_when_the_account_becomes_something_else()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync(AccountKind.Savings);
+        var saved = await SetAsync(home, account, new() { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 475 } } } });
+        var edit = Edit(account);
+        edit.Kind = AccountKind.CreditCard;
+        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+
+        var now = await home.GetAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms");
+        Assert.Equal((AccountTerms.TermsOneofCase.None, saved.Version), (now.TermsCase, now.Version));
+
+        var card = new CardTerms { StatementDay = 1, DueDay = 15, PaidInFull = true, PaidFromAccountId = (await home.AddAsync()).Id };
+        Assert.Equal(card, (await SetAsync(home, account, new() { Version = now.Version, Card = card })).Card);
+    }
+
+    [Fact]
+    public async Task Accounts_that_terms_name_cannot_be_deleted_and_closed_ones_cannot_change()
+    {
+        using var home = await CreateAsync(fixture);
+        var (everyday, loan) = (await home.AddAsync(), await AddAsync(home, AccountKind.Mortgage));
+        var saved = await SetAsync(home, loan, new() { Loan = Loan(everyday) });
+
+        await home.DeleteRawAsync($"/v1/accounts/{everyday.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        var closed = await home.CloseAsync(loan);
+        await home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Version = saved.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+
+        // Its own terms go with it.
+        await home.PostAsync<Account>($"/v1/accounts/{loan.Id}:reopen", new ReopenAccountRequest { Version = closed.Version });
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{loan.Id}");
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{everyday.Id}");
+    }
+
+    [Fact]
+    public async Task Terms_changes_are_recorded()
+    {
+        using var home = await CreateAsync(fixture);
+        var (everyday, offset, loan) = (await home.AddAsync(), await home.AddAsync(AccountKind.Offset), await AddAsync(home, AccountKind.Mortgage));
+        var terms = Loan(everyday, offset);
+        var saved = await SetAsync(home, loan, new() { Loan = terms });
+        terms.Rates.Add(new RateStep { From = Day(2027, 7, 1), RateBp = 650 });
+        terms.SetRepaymentCents = 350000;
+        saved = await SetAsync(home, loan, new() { Version = saved.Version, Loan = terms });
+        // Saving without a change isn't one.
+        Assert.Equal(saved, await SetAsync(home, loan, new() { Version = saved.Version, Loan = terms }));
+        await SetAsync(home, loan, new() { Version = saved.Version });
+
+        var recorded = await home.ChangesAsync(loan.Id);
+
+        Assert.Equal(["terms_removed", "terms_changed", "terms_changed", "created"], recorded.Select(c => c.Action));
+        Assert.All(recorded, c => Assert.Equal("account", c.RecordType));
+        Assert.Equal(
+            [("rates", "6.24% from 1 Jan 2026", "6.24% from 1 Jan 2026, 6.5% from 1 Jul 2027"), ("set_repayment_cents", "323600", "350000")],
+            Fields(recorded[1]));
+        Assert.Contains(("offset_accounts", null, "Test account"), Fields(recorded[2]));
+    }
+
+    [Fact]
+    public async Task Stale_version_is_refused()
+    {
+        using var home = await CreateAsync(fixture);
+        var (everyday, loan, property) = (await home.AddAsync(), await AddAsync(home, AccountKind.Mortgage), await home.AddAsync(AccountKind.Property));
+        await SetAsync(home, loan, new() { Loan = Loan(everyday) });
+        await home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday) }).AssertRefusedAsync(StatusCode.Aborted);
+
+        await home.PutAsync<RentalDetail>($"/v1/accounts/{property.Id}/rental", new SetRentalDetailRequest());
+        await home.PutRawAsync($"/v1/accounts/{property.Id}/rental", new SetRentalDetailRequest()).AssertRefusedAsync(StatusCode.Aborted);
+
+        await home.PutAsync<PersonTax>($"/v1/people/{home.Alex.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = 1 });
+        await home.PutRawAsync($"/v1/people/{home.Alex.Id}/tax", new SetPersonTaxRequest()).AssertRefusedAsync(StatusCode.Aborted);
+
+        var assumptions = await ResetAsync(home);
+        await home.PutAsync<Assumptions>(AssumptionsUrl, new SetAssumptionsRequest { Assumptions = assumptions });
+        await home.PutRawAsync(AssumptionsUrl, new SetAssumptionsRequest { Assumptions = assumptions }).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PostRawAsync($"{AssumptionsUrl}:reset", new ResetAssumptionsRequest()).AssertRefusedAsync(StatusCode.Aborted);
+        await ResetAsync(home);
+    }
+
+    [Fact]
+    public async Task Rental_details_are_kept_for_a_property()
+    {
+        using var home = await CreateAsync(fixture);
+        var (unit, other, loan, everyday) = (await home.AddAsync(AccountKind.Property), await home.AddAsync(AccountKind.Property), await AddAsync(home, AccountKind.Mortgage), await home.AddAsync());
+        var url = $"/v1/accounts/{unit.Id}/rental";
+        await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
+
+        var saved = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { LoanAccountId = loan.Id, CapitalWorksYearlyCents = 520000 });
+        // A property already held: its losses reduce other income unless the household says otherwise.
+        Assert.Equal((loan.Id, 520000L, true), (saved.LoanAccountId, saved.CapitalWorksYearlyCents, saved.LossesReduceOtherIncome));
+        Assert.Equal(saved, await home.GetAsync<RentalDetail>(url));
+        saved = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { Version = saved.Version, LoanAccountId = loan.Id, CapitalWorksYearlyCents = 520000, LossesReduceOtherIncome = false });
+        Assert.False(saved.LossesReduceOtherIncome);
+
+        await home.PutRawAsync($"/v1/accounts/{everyday.Id}/rental", new SetRentalDetailRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Equal(["loan_account_id"], WrongFields(await home.PutRawAsync($"/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { LoanAccountId = loan.Id }).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal(["capital_works_yearly_cents", "item_ids", "loan_account_id"], WrongFields(await home.PutRawAsync($"/v1/accounts/{other.Id}/rental",
+            new SetRentalDetailRequest { LoanAccountId = everyday.Id, CapitalWorksYearlyCents = -1, ItemIds = { Guid.NewGuid().ToString() } }).AssertRefusedAsync(StatusCode.InvalidArgument)).Order());
+
+        await home.Client.CallAsync<ClearRentalDetailResponse>(HttpMethod.Delete, url);
+        await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
+        Assert.Equal(["rental_removed", "rental_changed", "rental_changed", "created"], (await home.ChangesAsync(unit.Id)).Select(c => c.Action));
+    }
+
+    [Fact]
+    public async Task Pay_details_need_a_recurring_item()
+    {
+        using var home = await CreateAsync(fixture);
+        var url = $"/v1/recurring/{Guid.NewGuid()}/pay";
+        await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
+        await home.PutRawAsync(url, new SetPayDetailRequest { GrossYearlyCents = 11800000 }).AssertRefusedAsync(StatusCode.NotFound);
+        await home.DeleteRawAsync(url).AssertRefusedAsync(StatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Other_deductions_are_kept_for_a_person()
+    {
+        using var home = await CreateAsync(fixture);
+        var url = $"/v1/people/{home.Sam.Id}/tax";
+        Assert.Equal(new PersonTax { PersonId = home.Sam.Id }, await home.GetAsync<PersonTax>(url));
+
+        var saved = await home.PutAsync<PersonTax>(url, new SetPersonTaxRequest { OtherDeductionsYearlyCents = 45000 });
+
+        Assert.Equal(45000, saved.OtherDeductionsYearlyCents);
+        Assert.Equal(saved, await home.GetAsync<PersonTax>(url));
+        Assert.Equal([("other_deductions_yearly_cents", "0", "45000")], Fields((await home.ChangesAsync(home.Sam.Id))[0]));
+        Assert.Equal(["other_deductions_yearly_cents"], WrongFields(await home.PutRawAsync(url, new SetPersonTaxRequest { OtherDeductionsYearlyCents = -1 }).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        await home.PutRawAsync($"/v1/people/{Guid.NewGuid()}/tax", new SetPersonTaxRequest()).AssertRefusedAsync(StatusCode.NotFound);
+        await home.DeleteRawAsync($"/v1/people/{home.Sam.Id}");
+        await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
+    }
+
+    // The assumptions are one row for the whole tier, so each test that needs them starts and ends with the defaults.
+    private static async Task<Assumptions> ResetAsync(Household home)
+    {
+        var now = await home.GetAsync<GetAssumptionsResponse>(AssumptionsUrl);
+        return await home.PostAsync<Assumptions>($"{AssumptionsUrl}:reset", new ResetAssumptionsRequest { Version = now.Assumptions.Version });
+    }
+
+    [Fact]
+    public async Task Defaults_are_the_specs()
+    {
+        using var home = await CreateAsync(fixture);
+        await ResetAsync(home);
+
+        var now = await home.GetAsync<GetAssumptionsResponse>(AssumptionsUrl);
+
+        var specs = new Assumptions
+        {
+            Years = 5, InflationBp = 250, WageGrowthBp = 300, PropertyGrowthBp = 300, SharesGrowthBp = 600, SuperGrowthBp = 600,
+            VehicleGrowthBp = -1500, SettlementMonth = 10, SettlementDay = 31,
+        };
+        Assert.Equal(specs, now.Assumptions);
+        Assert.Equal(specs, now.Defaults);
+    }
+
+    [Fact]
+    public async Task Reset_restores_defaults()
+    {
+        using var home = await CreateAsync(fixture);
+        var defaults = await ResetAsync(home);
+        var changed = defaults.Clone();
+        (changed.Years, changed.InflationBp, changed.VehicleGrowthBp, changed.SettlementMonth, changed.SettlementDay) = (30, 325, -2000, 2, 28);
+
+        var saved = await home.PutAsync<Assumptions>(AssumptionsUrl, new SetAssumptionsRequest { Assumptions = changed });
+        changed.Version = saved.Version;
+        Assert.Equal(changed, saved);
+        var now = await home.GetAsync<GetAssumptionsResponse>(AssumptionsUrl);
+        Assert.Equal((changed, defaults), (now.Assumptions, now.Defaults));
+
+        await ResetAsync(home);
+
+        Assert.Equal(defaults, (await home.GetAsync<GetAssumptionsResponse>(AssumptionsUrl)).Assumptions);
+        var recorded = await home.ChangesAsync(AssumptionsEntity.OnlyId.ToString());
+        Assert.Equal(["reset", "changed"], recorded.Take(2).Select(c => c.Action));
+        Assert.Equal(
+            [("years", "5", "30"), ("inflation", "2.5%", "3.25%"), ("vehicle_growth", "-15%", "-20%"), ("tax_settlement", "31 October", "28 February")],
+            Fields(recorded[1]));
+    }
+
+    [Fact]
+    public async Task Assumptions_out_of_range_are_refused()
+    {
+        using var home = await CreateAsync(fixture);
+        var wrong = await ResetAsync(home);
+        (wrong.Years, wrong.InflationBp, wrong.SharesGrowthBp, wrong.SettlementMonth, wrong.SettlementDay) = (2, -1, 5001, 2, 29);
+
+        var refusal = await home.PutRawAsync(AssumptionsUrl, new SetAssumptionsRequest { Assumptions = wrong }).AssertRefusedAsync(StatusCode.InvalidArgument);
+
+        Assert.Equal(["inflation_bp", "settlement_day", "shares_growth_bp", "years"], WrongFields(refusal).Order());
+    }
+
+    [Fact]
+    public async Task Tax_table_lists_sources_and_standing()
+    {
+        using var home = await CreateAsync(fixture);
+
+        var tables = (await home.GetAsync<ListTaxTablesResponse>("/v1/forecast/taxTables")).Tables;
+
+        Assert.Equal([(2027, false), (2028, true)], tables.Select(t => (t.EndsIn, t.Assumed)));
+        var first = tables[0];
+        Assert.Equal([(0L, 0), (1820000L, 1500), (4500000L, 3000), (13500000L, 3700), (19000000L, 4500)], first.Brackets.Select(b => (b.OverCents, b.RateBp)));
+        Assert.Equal(1400, tables[1].Brackets[1].RateBp);
+        Assert.Equal([(0L, 70000L, 0), (3750000L, 70000L, 500), (4500000L, 32500L, 150), (6666700L, 0L, 0)], first.LowIncomeOffset.Select(b => (b.OverCents, b.OffsetCents, b.ReducedByBp)));
+        Assert.Equal((200, 2801100L, 3501300L, 1000), (first.MedicareLevyBp, first.MedicareLowerCents, first.MedicareUpperCents, first.MedicareShadeInBp));
+        Assert.Equal((1200, 27083000L, 3250000L, 1500), (first.SuperGuaranteeBp, first.MaximumContributionBaseCents, first.ConcessionalCapCents, first.ContributionsTaxBp));
+        Assert.Equal((FigureStanding.Confirmed, FigureStanding.SeenInExtract, FigureStanding.CarriedForward),
+            (first.BracketsSource.Standing, first.ConcessionalCapSource.Standing, tables[1].ConcessionalCapSource.Standing));
+        Assert.Equal(("Medicare Levy Act 1986", "section 7(2)"), (first.MedicareShadeInSource.Law.Act, first.MedicareShadeInSource.Law.Section));
+        Assert.Null(first.ConcessionalCapSource.Law);
+        Assert.Equal((0L, 0L, null), (first.WorkingOffsetMaximumCents, first.WorkingOffsetIncomeOverCents, first.WorkingOffsetSource));
+        Assert.Equal((25000L, 1820000L, FigureStanding.Confirmed), (tables[1].WorkingOffsetMaximumCents, tables[1].WorkingOffsetIncomeOverCents, tables[1].WorkingOffsetSource.Standing));
+        foreach (var t in tables)
+        {
+            Assert.All([t.BracketsSource, t.MedicareLevySource, t.MedicareThresholdsSource, t.MedicareShadeInSource, t.LowIncomeOffsetSource, t.SuperGuaranteeSource,
+                t.MaximumContributionBaseSource, t.ConcessionalCapSource, t.ContributionsTaxSource], source =>
+            {
+                Assert.StartsWith("https://www.ato.gov.au/", source.Url);
+                Assert.Equal(Day(2026, 12, 25), source.CheckedOn);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Needs_the_member_role()
+    {
+        using var nobody = await fixture.ApiClientAsync(ProsperaFixture.NoRole, ProsperaFixture.NewSubject());
+        var id = Guid.NewGuid();
+        foreach (var url in new[] { $"/v1/accounts/{id}/terms", $"/v1/accounts/{id}/rental", $"/v1/recurring/{id}/pay", $"/v1/people/{id}/tax", AssumptionsUrl, "/v1/forecast/taxTables" })
+        {
+            using var response = await nobody.CallRawAsync(HttpMethod.Get, url);
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task The_pages_client_reaches_each_route()
+    {
+        using var home = await CreateAsync(fixture);
+        var api = new ProsperaApiClient(home.Client);
+        var ct = TestContext.Current.CancellationToken;
+        var property = await home.AddAsync(AccountKind.Property);
+        await ResetAsync(home);
+
+        var terms = await api.SetAccountTermsAsync(new() { AccountId = property.Id, Growth = new() { YearlyRateBp = 400 } }, ct);
+        Assert.Equal(terms, await api.GetAccountTermsAsync(property.Id, ct));
+        var rental = await api.SetRentalDetailAsync(new() { AccountId = property.Id }, ct);
+        Assert.Equal(rental, await api.GetRentalDetailAsync(property.Id, ct));
+        await api.ClearRentalDetailAsync(property.Id, ct);
+        var tax = await api.SetPersonTaxAsync(new() { PersonId = home.Alex.Id, OtherDeductionsYearlyCents = 5 }, ct);
+        Assert.Equal(tax, await api.GetPersonTaxAsync(home.Alex.Id, ct));
+        var item = Guid.NewGuid().ToString();
+        await Assert.ThrowsAsync<ApiNotFoundException>(() => api.GetPayDetailAsync(item, ct));
+        await Assert.ThrowsAsync<ApiNotFoundException>(() => api.SetPayDetailAsync(new() { ItemId = item }, ct));
+        await Assert.ThrowsAsync<ApiNotFoundException>(() => api.ClearPayDetailAsync(item, ct));
+        var assumptions = (await api.GetAssumptionsAsync(ct)).Assumptions;
+        assumptions.InflationBp = 300;
+        assumptions = await api.SetAssumptionsAsync(assumptions, ct);
+        Assert.Equal(250, (await api.ResetAssumptionsAsync(assumptions.Version, ct)).InflationBp);
+        Assert.Equal(2, (await api.ListTaxTablesAsync(ct)).Count);
+    }
+}
