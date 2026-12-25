@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
 using Prospera.Server.Auth;
+using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
@@ -13,7 +14,8 @@ namespace Prospera.Server.Goals;
 
 /// <summary>Goals, and how they are going.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, AccountBalances balances, ForecastRunner runner)
+public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, AccountBalances balances, ForecastRunner runner,
+    BudgetGrpcService budgets)
     : GoalService.GoalServiceBase
 {
     public override async Task<ListGoalsResponse> ListGoals(ListGoalsRequest request, ServerCallContext context) =>
@@ -24,7 +26,12 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         var ct = context.CancellationToken;
         var read = new Fields();
         var name = ReadName(read, request.Name);
-        var accountId = read.Id("account_id", request.AccountId);
+        if (request.AccountId.Length > 0 == request.EnvelopeId.Length > 0)
+        {
+            read.Wrong(request.AccountId.Length > 0 ? "envelope_id" : "account_id", request.AccountId.Length > 0 ? "Choose an account or an envelope, not both." : "Choose an account or a set aside envelope.");
+        }
+
+        var (accountId, envelopeId) = (read.OptionalId("account_id", request.AccountId), read.OptionalId("envelope_id", request.EnvelopeId));
         var date = ReadDate(read, request.TargetDate, null);
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -37,13 +44,21 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
             else if (!account.Kind.CanHaveGoal()) read.Wrong("account_id", "Choose an account that holds money, or a debt.");
         }
 
+        var envelope = envelopeId is { } wanted ? await LockEnvelopeAsync(wanted, ct) : null;
+        if (envelopeId is not null)
+        {
+            if (envelope is null) read.Wrong("envelope_id", "This envelope doesn't exist.");
+            else if (envelope.Kind != EnvelopeKind.SetAside) read.Wrong("envelope_id", "Choose a set aside envelope. A spending one is for spending.");
+            else if (envelope.ArchivedFrom <= clock.Today()) read.Wrong("envelope_id", "This envelope has stopped.");
+        }
+
         var target = ReadTarget(read, request.TargetCents, account?.Kind.IsDebt() ?? false);
         read.ThrowIfInvalid();
         var count = await db.Goals.CountAsync(ct);
         if (count >= GoalEntity.Most) throw RpcErrors.Precondition($"There can be at most {GoalEntity.Most} goals. Delete one first.");
-        var goal = new GoalEntity { Id = Guid.CreateVersion7(), Name = name, AccountId = account!.Id, TargetCents = target, TargetDate = date, Position = count + 1 };
+        var goal = new GoalEntity { Id = Guid.CreateVersion7(), Name = name, AccountId = account?.Id, EnvelopeId = envelope?.Id, TargetCents = target, TargetDate = date, Position = count + 1 };
         db.Goals.Add(goal);
-        changes.Record(RecordTypes.Goal, goal.Id, "created", FieldChange.Between([], [.. Describe(goal), new("account", account.Name)]));
+        changes.Record(RecordTypes.Goal, goal.Id, "created", FieldChange.Between([], [.. Describe(goal), account is not null ? new("account", account.Name) : new("envelope", envelope!.Name)]));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Goal = ToMessage(goal) };
@@ -61,7 +76,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         var read = new Fields();
         var name = ReadName(read, request.Name);
         var date = ReadDate(read, request.TargetDate, goal.TargetDate);
-        var target = ReadTarget(read, request.TargetCents, (await db.Accounts.Where(a => a.Id == goal.AccountId).Select(a => a.Kind).SingleAsync(ct)).IsDebt());
+        var target = ReadTarget(read, request.TargetCents, goal.AccountId is { } accountId && (await db.Accounts.Where(a => a.Id == accountId).Select(a => a.Kind).SingleAsync(ct)).IsDebt());
         read.ThrowIfInvalid();
         var before = Describe(goal);
         (goal.Name, goal.TargetCents, goal.TargetDate) = (name, target, date);
@@ -110,6 +125,13 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
     /// <summary>The order is every goal's, so one change to the goals is made at a time. Reading isn't held up.</summary>
     private Task LockOrderAsync(CancellationToken ct) => db.Database.ExecuteSqlAsync($"LOCK TABLE goals IN SHARE ROW EXCLUSIVE MODE", ct);
 
+    /// <summary>An envelope with its budget locked, as every change to one does, so that it stays set aside until the goal is saved.</summary>
+    private async Task<EnvelopeEntity?> LockEnvelopeAsync(Guid id, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM budgets WHERE id = (SELECT budget_id FROM envelopes WHERE id = {id}) FOR UPDATE", ct);
+        return await db.Envelopes.AsNoTracking().SingleOrDefaultAsync(e => e.Id == id, ct);
+    }
+
     private async Task<GoalEntity> FindAsync(Guid id, CancellationToken ct) => await db.Goals.SingleOrDefaultAsync(g => g.Id == id, ct) ?? throw RpcErrors.NotFound("Goal");
 
     private static string ReadName(Fields read, string name) => read.Line("name", name, GoalEntity.NameMax, "Enter a name.");
@@ -133,6 +155,6 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
 
     private static Goal ToMessage(GoalEntity goal) => new()
     {
-        Id = goal.Id.ToString(), Name = goal.Name, AccountId = goal.AccountId.ToString(), TargetCents = goal.TargetCents, TargetDate = goal.TargetDate.ToProto(), Position = goal.Position, Version = goal.Version,
+        Id = goal.Id.ToString(), Name = goal.Name, AccountId = goal.AccountId?.ToString() ?? "", EnvelopeId = goal.EnvelopeId?.ToString() ?? "", TargetCents = goal.TargetCents, TargetDate = goal.TargetDate.ToProto(), Position = goal.Position, Version = goal.Version,
     };
 }

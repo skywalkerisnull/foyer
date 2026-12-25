@@ -42,6 +42,9 @@ public sealed class Scene : IAsyncDisposable
         await Host.DisposeAsync();
     }
 
+    /// <summary>The address of a set aside envelope with goals, once everything is set up.</summary>
+    public string SetAside { get; private set; } = "";
+
     public string Category(string name) => categories[name];
 
     public Task<IPage> SignInAsync(bool javaScript = true, bool phone = false, ColorScheme? colorScheme = null) =>
@@ -102,12 +105,16 @@ public sealed class Scene : IAsyncDisposable
         var budget = (await Api.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/v1/budgets")).Budgets.Single(b => b.PersonId == Alex.Id);
         await Api.CallAsync<Budget>(HttpMethod.Put, $"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = Day(new(2026, 12, 14)) });
         var groceries = await AddEnvelopeAsync("Groceries", EnvelopeKind.Spending, "Groceries", 15_000);
-        await AddEnvelopeAsync("Bills", EnvelopeKind.SetAside, "Electricity and gas", 3_000);
+        var bills = await AddEnvelopeAsync("Bills", EnvelopeKind.SetAside, "Electricity and gas", 3_000);
         var scenario = await Api.CallAsync<Scenario>(HttpMethod.Post, "/v1/scenarios", new CreateScenarioRequest { Name = "Rates rise 0.5" });
         await Api.CallAsync<Scenario>(HttpMethod.Post, $"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { ShiftRates = new() { Scope = RateScope.Both, From = Day(new(2027, 2, 1)), DeltaBp = 50 } } });
         // One that is behind and one that waits for it, and a debt.
         foreach (var (name, account, cents) in new[] { ("Emergency fund", Everyday, 90_000_000L), ("Trip", Everyday, 500_000L), ("Clear the loan", Loan, 0L) })
             await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, AccountId = account.Id, TargetCents = cents, TargetDate = Day(new(2028, 6, 30)) });
+        // Two on one envelope, which its bill empties faster than it fills.
+        foreach (var (name, cents) in new[] { ("Winter power bills", 60_000L), ("A new heater", 120_000L) })
+            await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, EnvelopeId = bills.Id, TargetCents = cents, TargetDate = Day(new(2027, 6, 30)) });
+        SetAside = $"/week/envelopes/{bills.Id}";
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 
         Task<RecurringItem> AddItemAsync(string name, string category, long cents) =>

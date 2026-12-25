@@ -57,7 +57,8 @@
             <ul>
                 @foreach (var line in lines)
                 {
-                    <EnvelopeRow Line="line" At="at" Names="choices" Moved="@BudgetText.Moved(line, moves, called)" Pace="pace" Date="period.AsAt.ToDay()" />
+                    <EnvelopeRow Line="line" At="at" Names="choices" Moved="@BudgetText.Moved(line, moves, called)" Pace="pace" Date="period.AsAt.ToDay()"
+                                 Goals="@([.. goals.Where(g => g.EnvelopeId == line.EnvelopeId)])" />
                 }
             </ul>
         }
@@ -140,6 +141,8 @@
     /// <summary>Every envelope of the budget, stopped ones too.</summary>
     private IReadOnlyList<Envelope> envelopes = [];
     private IReadOnlyList<EnvelopeMove> moves = [];
+    /// <summary>For this week only: a goal is about what is there now.</summary>
+    private IReadOnlyList<Goal> goals = [];
     private IReadOnlyList<(string AccountId, int Count)> unsorted = [];
     private HashSet<string> budgetAccounts = [];
     private Dictionary<string, string> called = [];
@@ -190,6 +193,7 @@
             await Task.WhenAll(periodRead, envelopesRead, movesRead);
             (period, envelopes, moves) = (await periodRead, await envelopesRead, await movesRead);
             if (address is { IsMonth: true, IsNow: true }) week = await Api.GetBudgetPeriodAsync(new() { BudgetId = id, View = BudgetView.Week }, ct);
+            if (address is { IsMonth: false, IsNow: true }) goals = await Api.ListGoalsAsync(ct);
             if (period.UnsortedCount > 0)
             {
                 var lines = await Api.ListBudgetLinesAsync(new() { BudgetId = id, View = address.View, Date = date, Kind = LineKind.Unsorted }, ct);
