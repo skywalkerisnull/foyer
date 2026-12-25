@@ -35,10 +35,12 @@ public sealed class EnvelopeAmountEntity
     public long WeeklyCents { get; set; }
 }
 
-/// <summary>A category an envelope covers. In one budget it is in one envelope at most, archived ones included.</summary>
+/// <summary>
+/// A category an envelope covers while it runs. In any week it is in one envelope of a budget at most, which is checked with the
+/// budget's row locked.
+/// </summary>
 public sealed class EnvelopeCategoryEntity
 {
-    public Guid BudgetId { get; set; }
     public Guid CategoryId { get; set; }
     public CategoryEntity Category { get; set; } = null!;
     public Guid EnvelopeId { get; set; }
@@ -47,7 +49,6 @@ public sealed class EnvelopeCategoryEntity
 /// <summary>An account outside the budgets whose transfers an envelope covers, under the same rule.</summary>
 public sealed class EnvelopeAccountEntity
 {
-    public Guid BudgetId { get; set; }
     public Guid AccountId { get; set; }
     public AccountEntity Account { get; set; } = null!;
     public Guid EnvelopeId { get; set; }
@@ -111,8 +112,7 @@ internal sealed class EnvelopeCategoryConfiguration : IEntityTypeConfiguration<E
     public void Configure(EntityTypeBuilder<EnvelopeCategoryEntity> e)
     {
         e.ToTable("envelope_categories");
-        e.HasKey(c => new { c.BudgetId, c.CategoryId });
-        e.Property(c => c.BudgetId).HasColumnName("budget_id");
+        e.HasKey(c => new { c.EnvelopeId, c.CategoryId });
         e.Property(c => c.CategoryId).HasColumnName("category_id");
         e.Property(c => c.EnvelopeId).HasColumnName("envelope_id");
         e.HasOne(c => c.Category).WithMany().HasForeignKey(c => c.CategoryId).OnDelete(DeleteBehavior.Restrict);
@@ -124,8 +124,7 @@ internal sealed class EnvelopeAccountConfiguration : IEntityTypeConfiguration<En
     public void Configure(EntityTypeBuilder<EnvelopeAccountEntity> e)
     {
         e.ToTable("envelope_accounts");
-        e.HasKey(a => new { a.BudgetId, a.AccountId });
-        e.Property(a => a.BudgetId).HasColumnName("budget_id");
+        e.HasKey(a => new { a.EnvelopeId, a.AccountId });
         e.Property(a => a.AccountId).HasColumnName("account_id");
         e.Property(a => a.EnvelopeId).HasColumnName("envelope_id");
         e.HasOne(a => a.Account).WithMany().HasForeignKey(a => a.AccountId).OnDelete(DeleteBehavior.Restrict);

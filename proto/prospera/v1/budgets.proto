@@ -72,7 +72,7 @@ service BudgetService {
   }
 
   // Suggests envelopes from what the budget really spent in the last 13 whole weeks, also before it started.
-  // Categories and accounts that one of its envelopes has already are left out.
+  // Categories and accounts that one of its envelopes has from this week on are left out.
   rpc SuggestEnvelopes(SuggestEnvelopesRequest) returns (SuggestEnvelopesResponse) {
     option (google.api.http) = {get: "/v1/budgets/{budget_id}/envelopes:suggest"};
   }
@@ -106,7 +106,8 @@ service BudgetService {
   }
 
   // Stops an envelope from a week on. Its history stays, and what it held goes out that week. Its spending
-  // after that is in no envelope. ABORTED when it changed since the version given.
+  // after that is in no envelope, unless another one covers it from then on. FAILED_PRECONDITION when this is a
+  // later week than before and such a one is in the way. ABORTED when it changed since the version given.
   rpc ArchiveEnvelope(ArchiveEnvelopeRequest) returns (ArchiveEnvelopeResponse) {
     option (google.api.http) = {
       post: "/v1/envelopes/{id}:archive"
@@ -115,8 +116,8 @@ service BudgetService {
     };
   }
 
-  // Brings an archived envelope back as though it had never stopped. ABORTED when it changed since the version
-  // given.
+  // Brings an archived envelope back as though it had never stopped. FAILED_PRECONDITION when another envelope
+  // covers some of the same since. ABORTED when it changed since the version given.
   rpc RestoreEnvelope(RestoreEnvelopeRequest) returns (RestoreEnvelopeResponse) {
     option (google.api.http) = {
       post: "/v1/envelopes/{id}:restore"
@@ -223,7 +224,7 @@ message Envelope {
   google.type.Date archived_from = 7;
   // Its place among the budget's envelopes.
   int32 position = 8;
-  // The ids of the spending categories it covers.
+  // The ids of the spending categories it covers while it runs. After it stops, another envelope may cover them.
   repeated string category_ids = 9;
   // The ids of the accounts outside the budgets whose transfers it covers, such as a loan.
   repeated string account_ids = 10;
@@ -640,7 +641,8 @@ message CreateEnvelopeRequest {
   int64 opening_cents = 5;
   // The week it starts in: not before the budget does, and at most ten years from now. Not set for this week.
   google.type.Date start_week = 6;
-  // The ids of the spending categories it covers. None is in another envelope of this budget.
+  // The ids of the spending categories it covers. None is in another envelope of this
+  // budget that runs in any of the same weeks.
   repeated string category_ids = 7;
   // The ids of the accounts outside the budgets whose transfers it covers, under the same rule.
   repeated string account_ids = 8;
