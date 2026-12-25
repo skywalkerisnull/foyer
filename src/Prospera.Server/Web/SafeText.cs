@@ -32,8 +32,11 @@ internal static class SafeText
     {
         List<string> wrong = [];
         if (Old(safe).Count > 0) wrong.Add("old balances");
-        if (safe.Missed.Count > 0 && View(safe) != SafeView.NotSetUp) wrong.Add(safe.Missed.Count == 1 ? "a missed bill" : $"{safe.Missed.Count} missed bills");
+        var arrived = safe.Missed.Count(d => d.OtherAccountHasIt);
+        if (safe.Missed.Count - arrived is > 0 and var missed && View(safe) != SafeView.NotSetUp) wrong.Add(missed == 1 ? "a missed bill" : $"{missed} missed bills");
+        if (arrived > 0 && View(safe) != SafeView.NotSetUp) wrong.Add(arrived == 1 ? "a transfer not seen leaving" : $"{arrived} transfers not seen leaving");
         List<string> all = [];
+        if (safe.Awaited.Count > 0) all.Add($"{MoneyText.Format(safe.Awaited.Sum(d => d.AmountCents))} coming in isn't here yet, so it isn't counted.");
         if (wrong.Count > 0) all.Add($"May be wrong: {string.Join(" and ", wrong)}.");
         if (safe.OnClosedAccounts.Count is > 0 and var closed) all.Add($"Leaves out {(closed == 1 ? "1 item on a closed account" : $"{closed} items on closed accounts")}.");
         return string.Join(' ', all);

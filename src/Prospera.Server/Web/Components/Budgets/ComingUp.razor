@@ -11,8 +11,8 @@
                 <span class="list-main">@each.Name<small>@SafeText.Kind(each.Kind)@Pays(each)</small></span>
                 <Money Cents="each.AmountCents" Flow="true" />
                 <span class="due-state">
-                    @if (each.OtherAccountHasIt) { <span class="state state--maybe state--long"><Icon Name="alert" />@(each.AmountCents > 0 ? "Sent, not here yet" : "Arrived, not seen leaving yet")</span> }
-                    else if (each.Late) { <span class="state state--maybe state--long"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Not here yet, {Days(day)} late" : $"Late, {Days(day)}")</span> }
+                    @if (each.OtherAccountHasIt) { <span class="state state--maybe state--long"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Sent from {Names.AccountName(each.OtherAccountId)}; not in {Names.AccountName(each.AccountId)} yet" : $"Arrived in {Names.AccountName(each.OtherAccountId)}; not seen leaving {Names.AccountName(each.AccountId)} yet")</span> }
+                    else if (each.Late) { <span class="state state--maybe"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Not here yet, {Days(day)} late" : $"Late, {Days(day)}")</span> }
                     else { <span class="state state--seen"><Icon Name="info" />@(day == Today ? "Due today" : "Due")</span> }
                 </span>
             </li>
@@ -30,6 +30,8 @@
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>What the budget's envelopes are called, by id.</summary>
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Called { get; set; } = null!;
+
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
 
     private List<BudgetDue> all = [];
 

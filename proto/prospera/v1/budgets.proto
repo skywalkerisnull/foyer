@@ -308,6 +308,10 @@ message BudgetDue {
   // Whether the account at the other end of the transfer has shown it, and this budget's hasn't yet. Each budget goes
   // by its own accounts: money out still counts as owing, and money in isn't counted.
   bool other_account_has_it = 10;
+  // The id of the budget's account it is paid from or into.
+  string account_id = 12;
+  // The id of the account at the other end of a transfer; empty for the other kinds.
+  string other_account_id = 13;
 }
 
 // A budget for a week or a month.

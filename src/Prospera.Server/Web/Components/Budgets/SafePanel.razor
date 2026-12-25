@@ -1,6 +1,7 @@
 @using Prospera.Server.Web.Components.Charts
 @* How much can be spent until the next pay, and why; or what it needs before it can say. *@
 <section class="panel" aria-labelledby="safe">
+    @if (Safe.Awaited.Count > 0) { <AwaitedMoney Due="Safe.Awaited" Names="Names" /> }
     @if (view == SafeView.NotSetUp)
     {
         <h2 id="safe">Safe to spend</h2>
@@ -67,7 +68,6 @@
                 @if (Safe.Awaited.Count > 0)
                 {
                     <h3 id="awaited">Not here yet</h3>
-                    <p class="small soft">@(Safe.Awaited.Count == 1 ? "This isn't counted until it arrives." : "These aren't counted until they arrive.")</p>
                     <dl class="sums" aria-labelledby="awaited">
                         @foreach (var due in Safe.Awaited)
                         {
@@ -134,13 +134,17 @@
             <Notice Tone="Notice.NoticeTone.Warn">
                 <p><strong>This may be wrong.</strong> @string.Join(' ', old.Select(a => a.LatestTransaction is null
                     ? $"{Names.AccountName(a.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(a.AccountId)} is {today.DayNumber - a.LatestTransaction.ToDay().DayNumber} days old."))</p>
-                <a class="btn" href="/import">Import</a>
+                @if (Safe.Awaited.Count == 0) { <a class="btn" href="/import">Import</a> }
             </Notice>
         }
         @if (Safe.Missed.Count > 0)
         {
+            var (arrived, unseen) = (Safe.Missed.Where(d => d.OtherAccountHasIt).ToList(), Safe.Missed.Where(d => !d.OtherAccountHasIt).ToList());
             <Notice Tone="Notice.NoticeTone.Warn">
-                <p>No payment was found for @AccountText.List(Named(Safe.Missed, d => $"{d.Name} ({BudgetText.Day(d.Due.ToDay())})")). If @(Safe.Missed.Count == 1 ? "it was" : "they were") paid, this is too high.</p>
+                <p>
+                    @if (unseen.Count > 0) { <text>No payment was found for @AccountText.List(Named(unseen, Dated)). If @(unseen.Count == 1 ? "it was" : "they were") paid, this is too high. </text> }
+                    @if (arrived.Count > 0) { <text>@AccountText.List(Named(arrived, Dated)) arrived, but @(arrived.Count == 1 ? "was" : "were") never seen leaving @AccountText.List([.. arrived.Select(d => Names.AccountName(d.AccountId)).Distinct()]). If @(arrived.Count == 1 ? "it" : "they") left, this is too high.</text> }
+                </p>
                 <a class="btn" href="/recurring#due">Bills and income</a>
             </Notice>
         }
@@ -153,6 +157,8 @@
             </Notice>
         }
     </div>;
+
+    private static string Dated(BudgetDue due) => $"{due.Name} ({BudgetText.Day(due.Due.ToDay())})";
 
     /// <summary>The first few, and how many more there are.</summary>
     private static List<string> Named(IReadOnlyList<BudgetDue> dues, Func<BudgetDue, string> name) =>

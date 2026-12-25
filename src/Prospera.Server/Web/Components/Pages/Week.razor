@@ -98,7 +98,7 @@
             </table>
         </section>
     }
-    @if (Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Today="at.Today" Called="called" /> }
+    @if (Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Names="names" Today="at.Today" Called="called" /> }
     <section class="panel" aria-labelledby="actual">
         <h2 id="actual">Planned against actual</h2>
         <table class="table flow">
