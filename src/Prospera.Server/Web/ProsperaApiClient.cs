@@ -278,6 +278,10 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<Envelope>> ListEnvelopesAsync(string budgetId, bool includeArchived = false, CancellationToken ct = default) =>
         (await SendAsync<ListEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Envelopes;
 
+    /// <summary>How much can be spent until the next pay, and why.</summary>
+    public Task<SafeToSpend> GetSafeToSpendAsync(string budgetId, CancellationToken ct = default) =>
+        SendAsync<SafeToSpend>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/safeToSpend", null, ct);
+
     /// <summary>Envelopes to start from, from what the budget really spent.</summary>
     public Task<SuggestEnvelopesResponse> SuggestEnvelopesAsync(string budgetId, CancellationToken ct = default) =>
         SendAsync<SuggestEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes:suggest", null, ct);
