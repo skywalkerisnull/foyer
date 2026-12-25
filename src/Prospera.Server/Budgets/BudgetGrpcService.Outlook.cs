@@ -73,7 +73,7 @@ public sealed partial class BudgetGrpcService
         var spends = spending.Select(e => e.Envelope.Id).ToHashSet();
         var result = SafeToSpend.Calculate(
             cash.Values.Sum(b => b.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.Date, d.Cents))],
-            [.. spending.Select(e => new SpendingReserve(EnvelopeLedger.WeeklyOn(e.Input, reservedFrom), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
+            [.. spending.Select(e => new SpendingReserve((from, to) => EnvelopeLedger.BudgetBetween(e.Input, from, to), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
             [.. setAside.Select(e => (e.Left, e.InWindow))]);
         var basis = result.NextPay is not null ? SafeToSpendBasis.NextPay
             : scheduled.Count > 0 || envelopes.Count > 0 ? SafeToSpendBasis.NoPay : SafeToSpendBasis.NothingSetUp;

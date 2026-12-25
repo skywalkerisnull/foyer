@@ -166,4 +166,35 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         Assert.Equal((0, 100000), ((await scene.WeekAsync()).IncomePlannedCents, (await scene.WeekAsync(date: Day(2026, 12, 28))).IncomePlannedCents));
         Assert.Equal(0, (await scene.MonthAsync(date: Day(2026, 10, 1))).IncomePlannedCents);
     }
+
+    [Fact]
+    public async Task Envelope_amounts_are_reserved_as_dated()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var alex = scene.Home.Alex.Id;
+        foreach (var (account, cents) in new[] { (scene.Everyday, 1000000L), (scene.AlexEveryday, 300000L) }) await scene.Home.SpendAsync(account, Day(2026, 11, 1), cents);
+        async Task<long> SafeAsync(string budget) => (await scene.Api.GetSafeToSpendAsync(budget, Ct)).SafeCents;
+
+        // Two days of 40.00, then 32 of 100.00 from Monday 28 December: 80.00 + 3,200.00.
+        var (groceries, _) = await scene.EnvelopeAsync(28000);
+        await scene.Api.SetEnvelopeAmountAsync(new() { Id = groceries.Id, WeeklyCents = 70000, FromWeek = Day(2026, 12, 28) }, Ct);
+        Assert.Equal(672000, await SafeAsync(BudgetScene.Joint));
+
+        // It stops then instead, so only the two days are left; a new one of 700.00 a week takes over.
+        groceries = await scene.Api.SetEnvelopeAmountAsync(new() { Id = groceries.Id, WeeklyCents = 28000, FromWeek = Day(2026, 12, 28) }, Ct);
+        await scene.Api.ArchiveEnvelopeAsync(new() { Id = groceries.Id, Version = groceries.Version, FromWeek = Day(2026, 12, 28) }, Ct);
+        Assert.Equal(992000, await SafeAsync(BudgetScene.Joint));
+        await scene.Api.CreateEnvelopeAsync(new()
+        {
+            BudgetId = BudgetScene.Joint, Name = "New", Kind = EnvelopeKind.Spending, WeeklyCents = 70000, StartWeek = Day(2026, 12, 28), CategoryIds = { (await scene.Home.AddCategoryAsync()).Id },
+        }, Ct);
+        Assert.Equal(672000, await SafeAsync(BudgetScene.Joint));
+
+        // From the pay on 31 December: four days of 40.00, then 25 of 100.00 from 4 January. 3,000.00 + 100.00 - 160.00 - 2,500.00.
+        var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
+        await scene.ItemAsync("Pay", RecurringKind.Income, scene.AlexEveryday, 10000, Day(2026, 12, 31), categoryId: pay.Id, last: Day(2026, 12, 31));
+        var (own, _) = await scene.EnvelopeAsync(28000, alex);
+        await scene.Api.SetEnvelopeAmountAsync(new() { Id = own.Id, WeeklyCents = 70000, FromWeek = Day(2027, 1, 4) }, Ct);
+        Assert.Equal(44000, await SafeAsync(alex));
+    }
 }
