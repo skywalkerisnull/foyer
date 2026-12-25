@@ -122,16 +122,18 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task The_envelope_picker_says_where_the_rest_is()
     {
         var (envelope, category) = await scene.EnvelopeAsync(10000, name: "Food shop");
+        // The invented name may start with a letter, and each line starts with a capital.
+        category = await scene.Api.UpdateCategoryAsync(new() { Id = category.Id, Name = "takeaway", Group = category.Group, Kind = category.Kind, Version = category.Version }, Ct);
 
         var form = FormOf(await browser.ReadPageAsync("/week"), "/week/add");
 
-        Assert.Contains($"<li>{category.Name} is in Food shop.</li>", form);
+        Assert.Contains("<li>Takeaway is in Food shop.</li>", form);
         Assert.DoesNotContain($"value=\"{category.Id}\"", form);
 
         // Once that one has stopped, another can take over.
         await scene.Api.ArchiveEnvelopeAsync(new() { Id = envelope.Id, FromWeek = Day(2026, 12, 21), Version = envelope.Version }, Ct);
         form = FormOf(await browser.ReadPageAsync("/week"), "/week/add");
-        Assert.Contains($"<li>{category.Name} was in Food shop until 21 Dec 2026.</li>", form);
+        Assert.Contains("<li>Takeaway was in Food shop until 21 Dec 2026.</li>", form);
         Assert.Contains($"value=\"{category.Id}\"", form);
     }
 
