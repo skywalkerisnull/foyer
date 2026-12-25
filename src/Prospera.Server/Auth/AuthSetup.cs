@@ -1,0 +1,150 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+
+namespace Prospera.Server.Auth;
+
+internal static class AuthSetup
+{
+    public const string Smart = "smart";
+
+    /// <summary>
+    /// Browsers sign in with OIDC authorization code + PKCE into a cookie; the API takes bearer tokens only
+    /// (IDN-022). One policy scheme picks between them so the API never answers with a login redirect.
+    /// </summary>
+    public static IServiceCollection AddProsperaAuth(this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection(ProsperaAuthOptions.Section);
+        services.Configure<ProsperaAuthOptions>(section);
+        var o = section.Get<ProsperaAuthOptions>() ?? new ProsperaAuthOptions();
+        if (string.IsNullOrWhiteSpace(o.Authority))
+        {
+            throw new InvalidOperationException("Auth:Authority is not configured. Prospera has no anonymous mode.");
+        }
+
+        services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
+        services.AddScoped<CurrentPerson>();
+
+        services.AddAuthentication(a =>
+            {
+                a.DefaultScheme = Smart;
+                a.DefaultChallengeScheme = Smart;
+            })
+            .AddPolicyScheme(Smart, "Cookie or bearer", p => p.ForwardDefaultSelector = context =>
+                IsApiRequest(context.Request)
+                    ? JwtBearerDefaults.AuthenticationScheme
+                    : CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, c =>
+            {
+                c.Cookie.Name = "prospera.auth";
+                c.Cookie.HttpOnly = true;
+                c.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                c.Cookie.SameSite = SameSiteMode.Lax;
+                c.ExpireTimeSpan = SessionLifetime.Longest;
+                // Using the app doesn't lengthen a session: the token behind it still ends when it did.
+                c.SlidingExpiration = false;
+                c.AccessDeniedPath = "/denied";
+                c.ForwardChallenge = OpenIdConnectDefaults.AuthenticationScheme;
+                // htmx swaps fragments: without the role it gets a 403, not the denied page.
+                var deny = c.Events.OnRedirectToAccessDenied;
+                c.Events.OnRedirectToAccessDenied = context =>
+                {
+                    if (!context.Request.Headers.ContainsKey("HX-Request")) return deny(context);
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return Task.CompletedTask;
+                };
+            })
+            .AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, oidc =>
+            {
+                oidc.Authority = o.Authority;
+                oidc.ClientId = o.ClientId;
+                oidc.ClientSecret = string.IsNullOrEmpty(o.ClientSecret) ? null : o.ClientSecret;
+                oidc.RequireHttpsMetadata = o.RequireHttpsMetadata;
+                oidc.ResponseType = OpenIdConnectResponseType.Code;
+                oidc.UsePkce = true;
+                // Query, not form_post: the callback must not depend on JavaScript to auto-submit.
+                oidc.ResponseMode = OpenIdConnectResponseMode.Query;
+                oidc.SaveTokens = true;
+                oidc.UseTokenLifetime = true;
+                oidc.MapInboundClaims = false;
+                oidc.GetClaimsFromUserInfoEndpoint = false;
+                oidc.Scope.Clear();
+                oidc.Scope.Add("openid");
+                oidc.Scope.Add("profile");
+                foreach (var scope in o.Scopes.Select(s => s.Trim()).Where(s => s is not ("" or "offline_access")))
+                {
+                    oidc.Scope.Add(scope);
+                }
+                oidc.TokenValidationParameters.NameClaimType = "name";
+                oidc.TokenValidationParameters.RoleClaimType = ProsperaRoles.ClaimType;
+                oidc.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+                oidc.SignedOutRedirectUri = "/";
+                oidc.Events.OnTokenValidated = context =>
+                {
+                    // No role means every page is refused: say which values came, never the token or who it was (IDN-051).
+                    var values = context.Principal!.FindAll(o.RoleClaimType).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
+                    if (!o.RoleMap.Values.Any(granting => granting.Any(values.Contains)))
+                    {
+                        context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthSetup))
+                            .LogWarning("A sign-in has no household role: its {RoleClaimType} claim held [{Values}], and Auth:RoleMap grants a role for none of them.",
+                                o.RoleClaimType, string.Join(", ", values));
+                    }
+
+                    return Task.CompletedTask;
+                };
+                oidc.Events.OnTicketReceived = context =>
+                {
+                    var clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+                    SessionLifetime.Apply(context.Properties!, clock.GetUtcNow());
+                    return Task.CompletedTask;
+                };
+                if (!string.IsNullOrWhiteSpace(o.ClientCertificatePath))
+                {
+                    // A certificate, not a secret, proves who Prospera is at the code exchange.
+                    var certificate = ClientAssertion.Load(o.ClientCertificatePath, o.ClientCertificatePassword);
+                    oidc.ClientSecret = null;
+                    oidc.Events.OnAuthorizationCodeReceived = async context =>
+                    {
+                        if (context.TokenEndpointRequest is not { } request) return;
+                        var endpoint = request.TokenEndpoint is { Length: > 0 } e ? e
+                            : context.Options.Configuration?.TokenEndpoint
+                            ?? (await context.Options.ConfigurationManager!.GetConfigurationAsync(context.HttpContext.RequestAborted)).TokenEndpoint;
+                        var clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+                        request.ClientSecret = null;
+                        request.ClientAssertionType = ClientAssertion.Type;
+                        request.ClientAssertion = ClientAssertion.Create(certificate, context.Options.ClientId!, endpoint, clock.GetUtcNow());
+                    };
+                }
+            })
+            .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, jwt =>
+            {
+                jwt.Authority = o.Authority;
+                jwt.Audience = o.Audience;
+                jwt.RequireHttpsMetadata = o.RequireHttpsMetadata;
+                jwt.MapInboundClaims = false;
+                jwt.TokenValidationParameters.ValidateIssuer = true;
+                jwt.TokenValidationParameters.ValidateAudience = true;
+                jwt.TokenValidationParameters.ValidateLifetime = true;
+                jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
+                jwt.TokenValidationParameters.NameClaimType = "name";
+                jwt.TokenValidationParameters.RoleClaimType = ProsperaRoles.ClaimType;
+            });
+
+        var member = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(ProsperaRoles.ClaimType, ProsperaRoles.Member).Build();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(ProsperaPolicies.Member, member)
+            // Deny by default (IDN-032): anything not explicitly public needs the role.
+            .SetFallbackPolicy(member);
+
+        return services;
+    }
+
+    /// <summary>The transcoded REST surface and native gRPC: bearer tokens, never a cookie or a redirect.</summary>
+    public static bool IsApiRequest(HttpRequest request) =>
+        request.Path.StartsWithSegments("/v1")
+        || (request.Path.Value?.StartsWith("/prospera.", StringComparison.Ordinal) ?? false)
+        || (request.ContentType?.StartsWith("application/grpc", StringComparison.OrdinalIgnoreCase) ?? false);
+}

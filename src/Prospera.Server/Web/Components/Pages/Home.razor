@@ -1,0 +1,16 @@
+@page "/"
+@inject ProsperaApiClient Api
+@* A placeholder until the overview: it proves sign-in and the way to the API. *@
+<PageTitle>Prospera</PageTitle>
+<h1>Prospera</h1>
+<p>@(me?.Person is { } person ? $"Signed in as {person.DisplayName}." : "Signed in. This sign-in isn't linked to a person yet.")</p>
+<form method="post" action="/signout">
+    <AntiforgeryToken />
+    <button type="submit">Sign out</button>
+</form>
+
+@code {
+    private GetMeResponse? me;
+
+    protected override async Task OnInitializedAsync() => me = await Api.GetMeAsync();
+}

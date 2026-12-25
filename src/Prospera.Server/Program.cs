@@ -1,0 +1,74 @@
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+using Prospera.Server.People;
+using Prospera.Server.Web;
+using Prospera.Server.Web.Components;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.AddProsperaTelemetry();
+builder.Services.AddSingleton(_ => Hosting.BuildDataSource(builder.Configuration));
+// Sensitive data logging stays off, in development too: it would put names and amounts in the log.
+builder.Services.AddDbContext<ProsperaDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<Npgsql.NpgsqlDataSource>()));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<HouseholdClock>();
+builder.Services.AddSingleton<AssetVersions>();
+builder.Services.AddProsperaForwardedHeaders(builder.Configuration);
+builder.Services.AddProsperaDataProtection(builder.Configuration);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddProsperaAuth(builder.Configuration);
+
+// The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.
+builder.Services.AddGrpc(o => o.Interceptors.Add<RpcFailureInterceptor>()).AddJsonTranscoding(o =>
+    // Error details (google.rpc.BadRequest) must be resolvable to render as JSON.
+    o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor));
+
+// The web front end: static SSR + htmx, reaching data only through the API's REST routes.
+builder.Services.AddTransient<AccessTokenHandler>();
+builder.Services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:8080/"))
+    .AddHttpMessageHandler<AccessTokenHandler>();
+builder.Services.AddRazorComponents();
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddAntiforgery(o => o.Cookie.Name = "prospera.af");
+builder.Services.AddExceptionHandler<PageFailureLog>();
+
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+
+var app = builder.Build();
+
+// A time zone that doesn't exist stops the start, not the first page that asks for today.
+_ = app.Services.GetRequiredService<HouseholdClock>().Today();
+await app.MigrateDatabaseAsync();
+
+app.UseForwardedHeaders();
+if (app.Environment.IsDevelopment())
+{
+    app.UseDeveloperExceptionPage();
+}
+else
+{
+    // Prospera is internet-facing: a failure renders the error page, never its details.
+    app.UseProsperaErrorPages();
+}
+
+// A file asked for by its content (AssetVersions) is kept for good. Anything else is asked about each time.
+var assets = app.Services.GetRequiredService<AssetVersions>();
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.UseMiddleware<ApiFailureMiddleware>();
+
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
+
+app.MapGrpcService<PeopleGrpcService>();
+app.MapWebEndpoints();
+app.MapRazorComponents<App>();
+
+app.Run();
+
+public partial class Program;

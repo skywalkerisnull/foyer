@@ -1,0 +1,18 @@
+@page "/error"
+@page "/error/{Status:int}"
+@attribute [AllowAnonymous]
+@* What a failure renders (ErrorPages). Nothing of the failure itself is shown. *@
+@if (Status == StatusCodes.Status404NotFound)
+{
+    <NotFound />
+}
+else
+{
+    <PageTitle>Something went wrong · Prospera</PageTitle>
+    <h1>Something went wrong</h1>
+    <p>Your changes weren't saved. <a href="/">Go to the overview</a></p>
+}
+
+@code {
+    [Parameter] public int? Status { get; set; }
+}

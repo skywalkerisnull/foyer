@@ -1,0 +1,185 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Prospera.Server.Auth;
+using Prospera.Server.Web;
+using Testcontainers.PostgreSql;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>
+/// Real infrastructure (ARCH-061): PostgreSQL and the mock OIDC provider in containers, the real
+/// server in-process. Tokens come from the provider, validated by the real JWT handler.
+/// The database is shared by the whole tier: a test uses subjects of its own (<see cref="NewSubject"/>).
+/// </summary>
+public sealed class ProsperaFixture : IAsyncLifetime
+{
+    /// <summary>A role for <see cref="ApiClientAsync"/>: a valid token that carries no role.</summary>
+    public const string NoRole = "nobody";
+
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+
+    private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
+        .WithPortBinding(8080, true)
+        .WithResourceMapping(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")), FilePath.Of("/config/mock-oidc.json"))
+        .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
+        .Build();
+
+    private readonly Dictionary<string, string> tokens = [];
+    public ProsperaFactory Factory { get; private set; } = null!;
+    public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/prospera";
+
+    public async ValueTask InitializeAsync()
+    {
+        await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+        Factory = new ProsperaFactory(postgres.GetConnectionString(), Issuer);
+        _ = Factory.Server; // boot now: migrations run at startup
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Factory is not null) await Factory.DisposeAsync();
+        await postgres.DisposeAsync();
+        await oidc.DisposeAsync();
+    }
+
+    /// <summary>A sign-in no other test uses.</summary>
+    public static string NewSubject(string name = "alex") => $"{name}-{Guid.NewGuid():N}";
+
+    /// <summary>
+    /// An API client whose token's <c>sub</c> and <c>name</c> are <paramref name="subject"/>. The role is
+    /// <see cref="ProsperaRoles.Member"/> or <see cref="NoRole"/>; null sends no token.
+    /// </summary>
+    public async Task<HttpClient> ApiClientAsync(string? role, string subject = "alex")
+    {
+        var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        if (role is not null)
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(role, subject));
+        }
+
+        return client;
+    }
+
+    /// <summary>
+    /// A browser-like client signed in to the pages (cookie session) as <paramref name="username"/>, through the real
+    /// code + PKCE sign-in against the mock provider. A username starting "norole-" gets no role. The same name given to
+    /// <see cref="ApiClientAsync"/> is the same sign-in. Redirects aren't followed.
+    /// </summary>
+    public Task<HttpClient> PageClientAsync(string username) => PageClientAsync(Factory, username);
+
+    /// <summary>The same against another host, such as one with a clock of its own.</summary>
+    public static async Task<HttpClient> PageClientAsync(WebApplicationFactory<Program> factory, string username)
+    {
+        // https, so the Secure session and correlation cookies are kept and sent back.
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        await CompleteSignInAsync(client, await client.GetAsync("/"), username);
+        return client;
+    }
+
+    /// <summary>Follows a page's redirect to the provider, signs in there, and returns the callback's answer.</summary>
+    public static async Task<HttpResponseMessage> CompleteSignInAsync(HttpClient client, HttpResponseMessage challenge, string username)
+    {
+        var authorize = challenge.Headers.Location ?? throw new InvalidOperationException($"No sign-in redirect: {(int)challenge.StatusCode}");
+        using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        var login = await provider.PostAsync(authorize, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = username }));
+        var callback = login.Headers.Location ?? throw new InvalidOperationException($"The provider didn't sign in: {(int)login.StatusCode}");
+        var signedIn = await client.GetAsync(callback.PathAndQuery);
+        if (signedIn.Headers.Location is null) throw new InvalidOperationException($"The callback didn't sign in: {(int)signedIn.StatusCode}");
+        return signedIn;
+    }
+
+    // The mock provider maps the scope to a role; sub and name come from the client id.
+    private async Task<string> TokenAsync(string scope, string subject)
+    {
+        var cacheKey = $"{scope}|{subject}";
+        if (tokens.TryGetValue(cacheKey, out var cached)) return cached;
+        using var http = new HttpClient();
+        var response = await http.PostAsync($"{Issuer}/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials",
+            ["client_id"] = subject,
+            ["client_secret"] = "unused",
+            ["scope"] = $"openid {scope}",
+        }));
+        response.EnsureSuccessStatusCode();
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return tokens[cacheKey] = json.RootElement.GetProperty("access_token").GetString()!;
+    }
+}
+
+public sealed class ProsperaFactory(string connectionString, string issuer) : WebApplicationFactory<Program>
+{
+    /// <summary>The message of the failure <c>/_test/fail</c> throws: it must never reach a page or a log.</summary>
+    public const string FailureSecret = "kaboom-internal-detail";
+
+    /// <summary>Everything the server logged, as formatted text with any exception.</summary>
+    public LogCapture Logs { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.UseSetting("ConnectionStrings:prospera", connectionString);
+        builder.UseSetting("Auth:Authority", issuer);
+        builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        builder.ConfigureLogging(l => l.AddProvider(Logs));
+        builder.ConfigureTestServices(services =>
+        {
+            // The web front end reaches the API over HTTP; in-process, that's the test server.
+            services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
+                .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
+            services.AddSingleton<IStartupFilter, FailingRouteFilter>();
+        });
+    }
+
+    /// <summary>
+    /// Adds <c>/_test/fail</c>, which throws, to the end of the pipeline (after the app's endpoints, so it only runs for
+    /// a request no endpoint takes): the stand-in for any page or form post that fails.
+    /// </summary>
+    private sealed class FailingRouteFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            next(app);
+            app.Use((HttpContext context, RequestDelegate rest) =>
+                context.Request.Path == "/_test/fail" ? throw new InvalidOperationException(FailureSecret) : rest(context));
+        };
+    }
+}
+
+/// <summary>Keeps what is logged, so a test can check what isn't in it.</summary>
+public sealed class LogCapture : ILoggerProvider
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> lines = new();
+
+    public IReadOnlyList<string> Lines => [.. lines];
+
+    public ILogger CreateLogger(string categoryName) => new Logger(categoryName, lines);
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Logger(string category, System.Collections.Concurrent.ConcurrentQueue<string> lines) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            lines.Enqueue($"{logLevel} {category}: {formatter(state, exception)} {exception}");
+    }
+}
+
+[CollectionDefinition(Name)]
+public sealed class ProsperaCollection : ICollectionFixture<ProsperaFixture>
+{
+    public const string Name = "prospera";
+}

@@ -1,0 +1,17 @@
+@inject Prospera.Server.Infrastructure.AssetVersions Versions
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <base href="/" />
+    <link rel="icon" href="data:," />
+    @* Pages hold financial data: htmx keeps no copies of them in the browser's storage. *@
+    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true}' />
+    <script src="@Versions.Url("js/htmx.min.js")" defer></script>
+    <HeadOutlet />
+</head>
+<body>
+    <Routes />
+</body>
+</html>
