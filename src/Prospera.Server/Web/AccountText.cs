@@ -1,0 +1,68 @@
+using System.Globalization;
+using Prospera.Contracts.V1;
+using Prospera.Server.Accounts;
+
+namespace Prospera.Server.Web;
+
+/// <summary>Accounts in words, and each owner's part of one.</summary>
+internal static class AccountText
+{
+    /// <summary>A value older than this is shown with a warning beside its date.</summary>
+    private const int OldValueDays = 90;
+
+    /// <summary>The kinds, in the order they are offered.</summary>
+    public static readonly IReadOnlyList<AccountKind> Kinds = [.. Enum.GetValues<AccountKind>().Where(k => k != AccountKind.Unspecified)];
+
+    public static string Name(AccountKind kind) => kind switch
+    {
+        AccountKind.CreditCard => "Credit card",
+        AccountKind.CarLoan => "Car loan",
+        AccountKind.OtherLoan => "Other loan",
+        AccountKind.OtherAsset => "Other asset",
+        AccountKind.OtherDebt => "Other debt",
+        _ => kind.ToString(),
+    };
+
+    public static string Name(BalanceSource source) => source == BalanceSource.Values ? "values you record" : "its transactions";
+
+    /// <summary>The heading an account is listed under.</summary>
+    public static string Group(AccountKind kind) => kind switch
+    {
+        _ when kind.IsDebt() => "Debts",
+        AccountKind.Transaction or AccountKind.Savings or AccountKind.Offset => "Everyday and savings",
+        AccountKind.Super or AccountKind.Shares => "Super and shares",
+        AccountKind.Property or AccountKind.Vehicle => "Property and vehicles",
+        _ => "Other assets",
+    };
+
+    /// <summary>"Harbour Bank, ending 4821", or as much of it as is known; empty when nothing is.</summary>
+    public static string Where(Account account) => (account.Institution, account.LastFour) switch
+    {
+        (var bank, "") => bank,
+        ("", var digits) => $"Ending {digits}",
+        var (bank, digits) => $"{bank}, ending {digits}",
+    };
+
+    /// <summary>6667 as 66.67, 5000 as 50.</summary>
+    public static string Percent(int basisPoints) =>
+        string.Create(CultureInfo.InvariantCulture, $"{basisPoints / 100}.{basisPoints % 100:00}").TrimEnd('0').TrimEnd('.');
+
+    /// <summary>"Alex and Sam, 50/50"; a single owner's name alone.</summary>
+    public static string Owners(Account account, IReadOnlyList<Person> people)
+    {
+        var names = account.Owners.Select(o => people.FirstOrDefault(p => p.Id == o.PersonId)?.DisplayName ?? "Someone").ToList();
+        return names.Count == 1 ? names[0] : $"{List(names)}, {string.Join('/', account.Owners.Select(o => Percent(o.BasisPoints)))}";
+    }
+
+    /// <summary>"Alex, Kim and Sam".</summary>
+    public static string List(IReadOnlyList<string> names) =>
+        names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+
+    /// <summary>Each owner's part of an amount, by person id. The parts add up to it.</summary>
+    public static IReadOnlyDictionary<string, long> Parts(Account account, long cents) =>
+        // An account's owners come in the order they were added, which settles ties as it does in the API.
+        OwnershipShares.Split(cents, [.. account.Owners.Select((o, i) => new Share(Guid.Parse(o.PersonId), o.BasisPoints, DateTimeOffset.UnixEpoch.AddDays(i)))])
+            .ToDictionary(p => p.Key.ToString(), p => p.Value);
+
+    public static bool IsOld(DateOnly value, DateOnly today) => value < today.AddDays(-OldValueDays);
+}

@@ -9,4 +9,7 @@ public sealed class HouseholdClock(TimeProvider clock, IConfiguration configurat
         configuration["Household:TimeZone"] is { Length: > 0 } configured ? configured : DefaultTimeZone);
 
     public DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
+
+    /// <summary>A moment as the household's clocks show it.</summary>
+    public DateTime Local(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, zone).DateTime;
 }

@@ -1,0 +1,17 @@
+@* The options of a category select, by group. Archived ones are left out, except the one already chosen. *@
+@foreach (var group in Categories.Where(c => !c.Archived || c.Id == Selected).GroupBy(c => (c.Kind, c.Group)))
+{
+    <optgroup label="@(group.Key.Group + (group.Key.Kind == CategoryKind.Income ? " (money in)" : ""))">
+        @foreach (var category in group)
+        {
+            <option value="@category.Id" selected="@(category.Id == Selected)">@(category.Name + (category.Archived ? " (archived)" : ""))</option>
+        }
+    </optgroup>
+}
+
+@code {
+    /// <summary>In the order ListCategoriesAsync gives.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Category> Categories { get; set; } = [];
+    /// <summary>The id of the one chosen now; empty for none.</summary>
+    [Parameter] public string? Selected { get; set; }
+}
