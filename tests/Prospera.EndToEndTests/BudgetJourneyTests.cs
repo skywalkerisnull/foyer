@@ -74,7 +74,7 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
             await row.GetByLabel("Category").SelectOptionAsync(new SelectOptionValue { Label = category });
         }
         await page.ClickAsync("button:text-is('Save split')");
-        await Assertions.Expect(page.Locator(".tx", new() { HasText = "feast" })).ToContainTextAsync("Gifts");
+        await Assertions.Expect(page.Locator(".tx", new() { HasText = "feast" }).Locator(".tx-parts")).ToContainTextAsync("Gifts");
         await page.GotoAsync(week);
         await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("Over by $300.00");
 
