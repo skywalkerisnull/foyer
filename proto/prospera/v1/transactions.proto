@@ -13,7 +13,7 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // whole cents; money in is positive and money out is negative. Nothing on a closed account can be changed:
 // such a change is FAILED_PRECONDITION.
 service TransactionService {
-  // Lists transactions, newest first, 50 to a page. Filters that are left out don't limit the list.
+  // Lists transactions, newest first, a page at a time. Filters that are left out don't limit the list.
   rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse) {
     option (google.api.http) = {get: "/v1/transactions"};
   }
@@ -228,6 +228,8 @@ message ListTransactionsRequest {
   // Only those a rule with this text would match: their description contains it, ignoring case and repeated
   // spaces, and their account is open.
   string rule_text = 9;
+  // How many to a page, up to 1000; 50 when zero.
+  int32 page_size = 10;
 }
 
 // A page of transactions.

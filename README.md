@@ -8,6 +8,7 @@ and together.
   to spend until the next pay.
 - **Where we are heading:** a forecast of net worth, debts, cash and tax, with the events behind each figure. **What if** compares
   changes such as other interest rates, a new job or buying a home with today's plan. These are estimates, not advice.
+- **Your figures elsewhere:** each page of figures, or everything at once, as an Excel file.
 
 It runs today as a test deployment with invented data. [Before real data goes in](docs/going-live.md) says what must happen first.
 

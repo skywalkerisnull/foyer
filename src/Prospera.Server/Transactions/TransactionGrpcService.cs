@@ -14,7 +14,7 @@ namespace Prospera.Server.Transactions;
 public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock)
     : TransactionService.TransactionServiceBase
 {
-    private const int PageSize = 50;
+    private const int PageSize = 50, LargestPage = 1000;
     private const int CategoriseMax = 1000;
 
     public override async Task<ListTransactionsResponse> ListTransactions(ListTransactionsRequest request, ServerCallContext context)
@@ -27,6 +27,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var from = read.Day("from", request.From);
         var to = read.Day("to", request.To);
         var after = ReadPageToken(read, request.PageToken);
+        if (request.PageSize is < 0 or > LargestPage) read.Wrong("page_size", $"Ask for 1 to {LargestPage}, or 0 for {PageSize}.");
         read.ThrowIfInvalid();
 
         var query = db.Transactions.AsNoTracking();
@@ -47,7 +48,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         if (request.Uncategorised) query = uncategorised;
         var totalCount = request.Uncategorised ? uncategorisedCount : await query.CountAsync(context.CancellationToken);
 
-        var (page, next) = await PageAsync(query, after, context.CancellationToken);
+        var (page, next) = await PageAsync(query, after, context.CancellationToken, request.PageSize == 0 ? PageSize : request.PageSize);
         return new()
         {
             Transactions = { await ToMessagesAsync(page, context.CancellationToken) },
@@ -250,13 +251,13 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
 
     /// <summary>A page of transactions, newest first, and the token for the next; empty on the last.</summary>
     private static async Task<(IReadOnlyList<TransactionEntity> Page, string Next)> PageAsync(
-        IQueryable<TransactionEntity> query, (DateOnly Date, Guid Id)? after, CancellationToken ct)
+        IQueryable<TransactionEntity> query, (DateOnly Date, Guid Id)? after, CancellationToken ct, int size = PageSize)
     {
         if (after is var (date, id)) query = query.Where(t => t.Date <= date && (t.Date < date || t.Id > id));
         // One more than a page, to know whether there is another.
-        var rows = await query.OrderByDescending(t => t.Date).ThenBy(t => t.Id).Take(PageSize + 1).ToListAsync(ct);
-        var page = rows.Take(PageSize).ToList();
-        return (page, rows.Count > PageSize ? $"{page[^1].Date:yyyyMMdd}-{page[^1].Id:N}" : "");
+        var rows = await query.OrderByDescending(t => t.Date).ThenBy(t => t.Id).Take(size + 1).ToListAsync(ct);
+        var page = rows.Take(size).ToList();
+        return (page, rows.Count > size ? $"{page[^1].Date:yyyyMMdd}-{page[^1].Id:N}" : "");
     }
 
     /// <summary>The last transaction of the page before; null for the first page.</summary>

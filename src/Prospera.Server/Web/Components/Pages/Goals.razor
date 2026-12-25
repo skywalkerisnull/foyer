@@ -60,6 +60,7 @@
         @if (goal.Forecast.Count + goal.Plan.Count > 0) { <EstimateNote /> }
     </section>
 }
+<div><ExportLink Page="/goals" /></div>
 
 @code {
     private HouseholdNames? names;

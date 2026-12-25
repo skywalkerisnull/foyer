@@ -1,0 +1,219 @@
+using System.Globalization;
+using Prospera.Contracts.V1;
+using Prospera.Server.Accounts;
+using Prospera.Server.Excel;
+using Prospera.Server.Web.Components.Forecast;
+
+namespace Prospera.Server.Web;
+
+/// <summary>The sheets of the Excel files. Amounts have the signs the API gives them.</summary>
+internal static class ExportSheets
+{
+    public static void AddTransactions(this Workbook book, IReadOnlyList<Transaction> transactions, HouseholdNames names, TransactionFilter filter, DateOnly today)
+    {
+        var notes = new List<string> { $"Exported on {DayText.Short(today)}. {(filter.IsSet ? $"Only: {filter.Words(names)}." : "All transactions.")}" };
+        if (filter.PersonId.Length > 0) notes.Add("Transactions of joint accounts are shown in full, not as a share.");
+        if (transactions.Any(t => t.Parts.Count > 0))
+        {
+            notes.Add("A transaction split between categories has a row for each part." + (filter.CategoryId.Length > 0 ? " Only the parts in this category are here." : ""));
+        }
+
+        var sheet = book.AddSheet("Transactions", "Transactions", notes, new("Date"), new("Account"), new("Owners"), new("Description"), new("Category"), new("Category group"),
+            new("Amount", Total: true), new("Transfer to or from"), new("Part"), new("Whole transaction"), new("Note"));
+        foreach (var row in transactions)
+        {
+            if (row.Parts.Count == 0) Add(row, row.CategoryId, row.AmountCents, "", row.Note);
+            foreach (var (i, part) in row.Parts.Index().Where(p => filter.CategoryId.Length == 0 || p.Item.CategoryId == filter.CategoryId))
+            {
+                Add(row, part.CategoryId, part.AmountCents, $"{i + 1} of {row.Parts.Count}", string.Join("; ", new[] { part.Note, row.Note }.Where(n => n.Length > 0)));
+            }
+        }
+
+        sheet.AddTotals();
+
+        void Add(Transaction row, string categoryId, long cents, string part, string note)
+        {
+            var (account, category) = (names.Account(row.AccountId), names.Category(categoryId));
+            sheet.AddRow(Day(row.Date), Cell.Text(names.AccountName(row.AccountId)), Cell.Text(account is null ? "" : AccountText.Owners(account, names.People)), Cell.Text(row.Description),
+                Cell.Text(category?.Name), Cell.Text(category?.Group), Cell.Money(cents), Cell.Text(row.TransferAccountId.Length > 0 ? names.AccountName(row.TransferAccountId) : ""),
+                Cell.Text(part), Cell.Money(part.Length > 0 ? row.AmountCents : null), Cell.Text(note));
+        }
+    }
+
+    /// <param name="budgets">Budgets for the same week or month.</param>
+    public static void AddEnvelopes(this Workbook book, IReadOnlyList<(BudgetAddress At, BudgetPeriod Period)> budgets)
+    {
+        var at = budgets[0].At;
+        var sheet = book.AddSheet(BudgetText.Title(at), $"Envelopes, {Days(at)}", ["Spent is less refunds. Left is carried in plus budget, less spent, plus moved.", UpTo(budgets)],
+            new("Whose budget"), new("Envelope"), new("Kind"), new("Carried in", Total: true), new("Budget", Total: true), new("Spent", Total: true), new("Moved in or out", Total: true), new("Left", Total: true));
+        foreach (var (address, period) in budgets)
+        {
+            foreach (var line in period.Envelopes.OrderBy(e => e.Kind))
+            {
+                sheet.AddRow(Cell.Text(address.Budget.Name), Cell.Text(line.Name), Cell.Text(BudgetText.Name(line.Kind)),
+                    Cell.Money(line.CarriedInCents), Cell.Money(line.BudgetCents), Cell.Money(line.SpentCents), Cell.Money(line.MovedCents), Cell.Money(line.LeftCents));
+            }
+        }
+
+        sheet.AddTotals();
+    }
+
+    /// <summary>A month's weeks.</summary>
+    public static void AddWeeks(this Workbook book, IReadOnlyList<(BudgetAddress At, BudgetPeriod Period)> months)
+    {
+        var sheet = book.AddSheet("Weeks of the month", $"Spending envelopes by week, {Days(months[0].At)}", ["Only the days in the month, and only spending envelopes, not those that set money aside.", UpTo(months)],
+            new("Whose budget"), new("From"), new("To"), new("Budget", Total: true), new("Spent", Total: true));
+        foreach (var (at, period) in months)
+        {
+            foreach (var week in period.Weeks) sheet.AddRow(Cell.Text(at.Budget.Name), Day(week.From), Day(week.To), Cell.Money(week.BudgetCents), Cell.Money(week.SpentCents));
+        }
+
+        sheet.AddTotals();
+    }
+
+    public static void AddPlanned(this Workbook book, IReadOnlyList<(BudgetAddress At, BudgetPeriod Period)> budgets)
+    {
+        var sheet = book.AddSheet("Planned and actual", $"Planned against actual, {Days(budgets[0].At)}", ["Bills due are counted in the rows above them too.", UpTo(budgets)],
+            new("Whose budget"), new("What"), new("Planned"), new("Actual"));
+        foreach (var (at, period) in budgets)
+        {
+            foreach (var (kind, planned, cents) in BudgetText.Actual(period)) sheet.AddRow(Cell.Text(at.Budget.Name), Cell.Text(BudgetText.Row(kind)), Cell.Money(planned), Cell.Money(cents));
+            if (period.BillsPlannedCents != 0 || period.BillsActualCents != 0) sheet.AddRow(Cell.Text(at.Budget.Name), Cell.Text("Bills due"), Cell.Money(period.BillsPlannedCents), Cell.Money(period.BillsActualCents));
+        }
+    }
+
+    public static void AddForecast(this Workbook book, RunForecastResponse run, HouseholdNames names, string personId)
+    {
+        var whose = names.People.FirstOrDefault(p => p.Id == personId) is { } one ? $"{one.DisplayName}'s share" : "household";
+        var (from, to) = (DayText.Short(run.Start), DayText.Short(run.End));
+        var months = book.AddSheet("Forecast by month", $"Forecast, {whose}, {from} to {to}", [EstimateNote.Words, "Money, repayments and interest are what happened since the row above. Assets, debts and net worth are on the date."],
+            new("Date"), new("Money in"), new("Money out"), new("One-off transfers"), new("Loan repayments"), new("Interest charged"), new("Interest earned"), new("Assets"), new("Debts"), new("Net worth"));
+        foreach (var p in run.Points)
+        {
+            months.AddRow(Day(p.Date), Cell.Money(p.MoneyInCents), Cell.Money(p.MoneyOutCents), Cell.Money(p.OneOffCents), Cell.Money(p.LoanRepaymentsCents),
+                Cell.Money(p.InterestChargedCents), Cell.Money(p.InterestEarnedCents), Cell.Money(p.AssetsCents), Cell.Money(p.DebtsCents), Cell.Money(p.NetWorthCents));
+        }
+
+        var balances = book.AddSheet("Forecast balances", $"Forecast balance of each account, {whose}", [EstimateNote.Words], [new("Date"), .. run.Accounts.Select(a => new Column(a.Name))]);
+        foreach (var p in run.Points) balances.AddRow([Day(p.Date), .. p.BalancesCents.Select(c => Cell.Money(c))]);
+
+        var years = book.AddSheet("Tax years", "Tax for each financial year", [EstimateNote.Words, "Still to pay is below zero for a refund."],
+            new("Person"), new("Tax year"), new("Taxable income"), new("Tax for the year"), new("Taken from pay"), new("Still to pay"), new("Paid or refunded on"), new("Assumed rates"), new("Partly estimated before today"));
+        var parts = book.AddSheet("Tax working", "How each year's tax is worked out", [EstimateNote.Words], new("Person"), new("Tax year"), new("Part"), new("What"), new("Amount"));
+        foreach (var year in run.TaxYears.OrderBy(y => y.EndsIn).ThenBy(y => names.OrderOf(y.PersonId)))
+        {
+            var (person, called) = (Cell.Text(names.People.FirstOrDefault(p => p.Id == year.PersonId)?.DisplayName ?? "Someone"), Cell.Text(TaxFigures.YearName(year.EndsIn)));
+            years.AddRow(person, called, Cell.Money(year.TaxableCents), Cell.Money(year.PayableCents), Cell.Money(year.WithheldCents), Cell.Money(year.SettledCents),
+                year.SettledCents == 0 ? Cell.Blank : Day(year.SettledOn), Yes(year.Assumed), Yes(year.PartEstimated));
+            foreach (var line in year.Lines) parts.AddRow(person, called, Cell.Text("Income"), Cell.Text(TaxAhead.Words(line.Kind, line.Label)), Cell.Money(line.Cents));
+            foreach (var line in year.Components) parts.AddRow(person, called, Cell.Text("Tax"), Cell.Text(line.Name), Cell.Money(line.Cents));
+        }
+
+        var assumed = book.AddSheet("Assumptions", "What the forecast takes for granted", ["Rates are for a year. An account with a rate of its own uses that."], new("What it lacks or left out"), new("What was done"));
+        foreach (var (name, rate) in new[]
+        {
+            ("Inflation", run.Assumptions.InflationBp), ("Wage growth", run.Assumptions.WageGrowthBp), ("Property", run.Assumptions.PropertyGrowthBp), ("Shares", run.Assumptions.SharesGrowthBp),
+            ("Super, after fees and tax", run.Assumptions.SuperGrowthBp), ("Vehicles", run.Assumptions.VehicleGrowthBp),
+        })
+        {
+            assumed.AddFact(name, Cell.Rate(rate));
+        }
+
+        foreach (var gap in run.Gaps) assumed.AddRow(Cell.Text(gap.Name), Cell.Text(gap.Message));
+    }
+
+    public static void AddGoals(this Workbook book, IReadOnlyList<GoalProgress> goals, HouseholdNames names, DateOnly today)
+    {
+        var sheet = book.AddSheet("Goals", "Goals", [$"As at {DayText.Short(today)}. For a debt, amounts are what is owed.", EstimateNote.Words],
+            new("Goal"), new("Account"), new("Kind"), new("Amount wanted"), new("Wanted by"), new("Now"), new("Of the way"), new("Status"), new("Recent change a month"), new("Date at that pace"),
+            new("Forecast date"), new("Short on its date"), new("More a week needed"));
+        var over = book.AddSheet("Goals over time", "Goals over time", ["For a debt, amounts are what is owed.", EstimateNote.Words], new("Goal"), new("Date"), new("Figures"), new("Amount"));
+        foreach (var each in goals)
+        {
+            var name = Cell.Text(each.Goal.Name);
+            sheet.AddRow(name, Cell.Text(names.AccountName(each.Goal.AccountId)), Cell.Text(each.IsDebt ? "Pay down" : "Save"), Cell.Money(each.Goal.TargetCents), Day(each.Goal.TargetDate),
+                Cell.Money(each.NowCents), Cell.Rate(each.ProgressBp), Cell.Text(GoalText.Status(each, today)), Cell.Money(each.PaceKnown ? each.PaceMonthlyCents : null), Day(each.PaceDate),
+                Day(each.ForecastDate), Cell.Money(each.ShortCents == 0 ? null : each.ShortCents), Cell.Money(each.ExtraWeeklyCents == 0 ? null : each.ExtraWeeklyCents));
+            foreach (var (figures, points) in new[] { ("Recorded", each.History), ("At the recent pace", each.Pace), ("Forecast", each.Forecast) })
+            {
+                foreach (var point in points) over.AddRow(name, Day(point.Date), Cell.Text(figures), Cell.Money(point.AmountCents));
+            }
+        }
+    }
+
+    public static void AddNetWorth(this Workbook book, IReadOnlyList<NetWorthHistoryPoint> points, HouseholdNames names, DateOnly today)
+    {
+        var sheet = book.AddSheet("Net worth", "Net worth over time", [$"The end of each month, then {DayText.Short(today)}. An account that is added makes a step, which isn't a change in wealth."],
+            [new("Date"), .. names.People.Select(p => new Column(p.DisplayName)), new("Household"), new("Accounts added")]);
+        foreach (var point in points)
+        {
+            sheet.AddRow([
+                Day(point.Date), .. names.People.Select(p => Cell.Money(point.People.FirstOrDefault(a => a.PersonId == p.Id)?.AmountCents)), Cell.Money(point.HouseholdCents),
+                Cell.Text(string.Join(", ", point.AddedAccountIds.Select(id => names.Account(id)?.Name ?? "a deleted account"))),
+            ]);
+        }
+    }
+
+    /// <param name="person">Only this person's accounts, as the page's address says it; everyone's when it is empty or nobody.</param>
+    /// <param name="show">"assets" or "debts" for only those.</param>
+    public static void AddAccounts(this Workbook book, HouseholdNames names, DateOnly today, string? person = null, string? show = null)
+    {
+        var who = names.People.FirstOrDefault(p => p.Id == person);
+        var sign = show is "assets" or "debts" ? show : null;
+        var sheet = book.AddSheet("Accounts", $"Accounts{(who is null ? "" : $" of {who.DisplayName}")}{(sign is null ? "" : $", only {sign}")}", [$"Balances on {DayText.Short(today)}. What is owed is below zero. A closed account has no balance."],
+        [
+            new("Account"), new("Kind"), new("Bank or fund"), new("Number ends in"), new("Owners"), new("Balance", Total: true), .. names.People.Select(p => new Column($"{p.DisplayName}'s part", Total: true)),
+            new("Value from"), new("Closed on"),
+        ]);
+        var rows = names.Accounts.Where(a => who is null || a.Owners.Any(o => o.PersonId == who.Id))
+            .Where(a => sign is null || (a.HasBalanceCents && (sign == "debts" ? a.BalanceCents < 0 : a.BalanceCents > 0)))
+            .OrderBy(a => a.ClosedOn is not null).ThenBy(a => a.Kind.IsDebt()).ThenBy(a => a.Kind).ThenBy(a => a.Name, StringComparer.CurrentCulture);
+        foreach (var account in rows)
+        {
+            var parts = account.HasBalanceCents ? AccountText.Parts(account, account.BalanceCents) : new Dictionary<string, long>();
+            sheet.AddRow([
+                Cell.Text(account.Name), Cell.Text(AccountText.Name(account.Kind)), Cell.Text(account.Institution), Cell.Text(account.LastFour), Cell.Text(AccountText.Owners(account, names.People)),
+                Cell.Money(account.HasBalanceCents ? account.BalanceCents : null), .. names.People.Select(p => Cell.Money(parts.TryGetValue(p.Id, out var part) ? part : null)),
+                Day(account.ValueDate), Day(account.ClosedOn),
+            ]);
+        }
+
+        sheet.AddTotals();
+    }
+
+    public static void AddValues(this Workbook book, IReadOnlyList<(Account Account, IReadOnlyList<RecordedValue> Values)> accounts)
+    {
+        var sheet = book.AddSheet("Recorded values", "Values and statement balances you recorded", ["What is owed is below zero."], new("Account"), new("Date"), new("Amount"));
+        foreach (var (account, values) in accounts)
+        {
+            foreach (var value in values) sheet.AddRow(Cell.Text(account.Name), Day(value.Date), Cell.Money(value.AmountCents));
+        }
+    }
+
+    public static void AddRecurring(this Workbook book, IReadOnlyList<RecurringItem> items, HouseholdNames names)
+    {
+        var sheet = book.AddSheet("Bills and income", "Bills, income and regular transfers", ["Money out is below zero."],
+            new("Name"), new("Kind"), new("Account"), new("Transfer to or from"), new("Category"), new("Whose income"), new("Amount"), new("Varies"), new("How often"), new("First due"), new("Next due"),
+            new("Last due"), new("Later amounts"));
+        foreach (var item in items.OrderBy(i => i.Kind).ThenBy(i => i.Name, StringComparer.CurrentCulture))
+        {
+            sheet.AddRow(Cell.Text(item.Name), Cell.Text(item.Kind.ToString()), Cell.Text(names.AccountName(item.AccountId)), Cell.Text(item.OtherAccountId.Length > 0 ? names.AccountName(item.OtherAccountId) : ""),
+                Cell.Text(names.Category(item.CategoryId)?.Name), Cell.Text(names.People.FirstOrDefault(p => p.Id == item.PersonId)?.DisplayName), Cell.Money(item.AmountCents), Yes(item.Varies),
+                Cell.Text(item.Frequency.Words()), Day(item.FirstDue), Day(item.NextUnpaid), Day(item.LastDue), Cell.Text(string.Join("; ", item.Coming().Select(a => a.Words()))));
+        }
+    }
+
+    public static void AddCategories(this Workbook book, IReadOnlyList<Category> categories)
+    {
+        var sheet = book.AddSheet("Categories", "Categories", [], new("Group"), new("Category"), new("For"), new("Archived"));
+        foreach (var category in categories) sheet.AddRow(Cell.Text(category.Group), Cell.Text(category.Name), Cell.Text(category.Kind == CategoryKind.Income ? "Money in" : "Money out"), Yes(category.Archived));
+    }
+
+    private static Cell Day(Google.Type.Date? date) => Cell.Date(date?.ToDay());
+
+    private static Cell Yes(bool so) => so ? Cell.Text("Yes") : Cell.Blank;
+
+    private static string Days(BudgetAddress at) => $"{DayText.Short(at.From)} to {DayText.Short(at.To)}";
+
+    private static string UpTo(IReadOnlyList<(BudgetAddress At, BudgetPeriod Period)> budgets) => $"What happened is counted up to {DayText.Short(budgets[0].Period.AsAt)}.";
+}

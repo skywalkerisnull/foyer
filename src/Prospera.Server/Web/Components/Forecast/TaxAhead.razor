@@ -85,7 +85,7 @@
         return @<strong><a href="@whole.Events(kind: year.SettledCents > 0 ? ForecastEventKind.TaxBill : ForecastEventKind.TaxRefund, from: year.SettledOn.ToDay(), to: year.SettledOn.ToDay(), tax: year.PersonId)">@words</a></strong>;
     }
 
-    private static string Words(ForecastTaxLineKind kind, string label) => kind switch
+    public static string Words(ForecastTaxLineKind kind, string label) => kind switch
     {
         ForecastTaxLineKind.Pay => $"Pay before tax, {label}",
         ForecastTaxLineKind.SalarySacrifice => $"Put into super before tax, {label}",

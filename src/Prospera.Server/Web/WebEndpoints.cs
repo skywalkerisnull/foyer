@@ -29,6 +29,7 @@ internal static class WebEndpoints
         app.MapForecastForms();
         app.MapScenarioForms();
         app.MapGoalForms();
+        app.MapExports();
     }
 
     private static void MapPeopleForms(this WebApplication app)

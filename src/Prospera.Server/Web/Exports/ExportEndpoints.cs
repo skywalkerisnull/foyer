@@ -1,0 +1,154 @@
+using Prospera.Contracts.V1;
+using Prospera.Server.Excel;
+using Prospera.Server.Infrastructure;
+
+namespace Prospera.Server.Web;
+
+/// <summary>
+/// Excel files of what the pages show. A page's file is at /export and its own address, query included, and takes the same
+/// sign-in as the page. Files are made in memory for each request, from what the API gives.
+/// </summary>
+internal static class ExportEndpoints
+{
+    public static void MapExports(this WebApplication app)
+    {
+        app.MapExport("/export/transactions", "/transactions", "transactions", async (context, api, today, ct) =>
+        {
+            var filter = TransactionFilter.Of(context.Request.Query) with { PageToken = "" };
+            var (names, all) = (HouseholdNames.LoadAsync(api, ct), api.ListAllTransactionsAsync(filter.ToRequest(), ct));
+            await Task.WhenAll(names, all);
+            var book = new Workbook();
+            book.AddTransactions(await all, await names, filter, today);
+            return book;
+        });
+
+        app.MapExport("/export/week", "/week", "budget", async (context, api, today, ct) =>
+        {
+            var at = BudgetAddress.Of(context.Request.Query, await api.ListBudgetsAsync(ct), today);
+            var period = await PeriodAsync(api, at, ct);
+            var book = new Workbook();
+            book.AddEnvelopes([(at, period)]);
+            if (at.IsMonth) book.AddWeeks([(at, period)]);
+            book.AddPlanned([(at, period)]);
+            return book;
+        });
+
+        app.MapExport("/export/forecast", "/forecast", "forecast", async (context, api, today, ct) =>
+        {
+            var names = await HouseholdNames.LoadAsync(api, ct);
+            var ask = ForecastAsk.Of(context.Request.Query["years"], context.Request.Query["who"], names);
+            var run = await api.RunForecastAsync(new() { Years = ask.Years, PersonId = ask.PersonId }, ct);
+            var book = new Workbook();
+            book.AddForecast(run, names, ask.PersonId);
+            return book;
+        });
+
+        app.MapExport("/export/goals", "/goals", "goals", async (context, api, today, ct) =>
+        {
+            var (names, goals) = (HouseholdNames.LoadAsync(api, ct), api.ListGoalProgressAsync(ct));
+            await Task.WhenAll(names, goals);
+            var book = new Workbook();
+            book.AddGoals((await goals).Goals, await names, today);
+            return book;
+        });
+
+        // The history is on Overview, whose own address is no name for it.
+        app.MapExport("/export/net-worth", "/", "net-worth", async (context, api, today, ct) =>
+        {
+            var range = context.Request.Query["range"].FirstOrDefault() switch { "5-years" => HistoryRange.FiveYears, "all" => HistoryRange.All, _ => HistoryRange.OneYear };
+            var (names, points) = (HouseholdNames.LoadAsync(api, ct), api.GetNetWorthHistoryAsync(range, ct));
+            await Task.WhenAll(names, points);
+            var book = new Workbook();
+            book.AddNetWorth(await points, await names, today);
+            return book;
+        });
+
+        app.MapExport("/export/accounts", "/accounts", "accounts", async (context, api, today, ct) =>
+        {
+            var book = new Workbook();
+            book.AddAccounts(await HouseholdNames.LoadAsync(api, ct), today, context.Request.Query["person"], context.Request.Query["show"]);
+            return book;
+        });
+
+        app.MapExport("/export/everything", "/export", "everything", (_, api, today, ct) => EverythingAsync(api, today, ct));
+    }
+
+    /// <param name="page">The page it is of, which shows what is wrong when the API refuses, such as a date in the filters.</param>
+    private static void MapExport(this WebApplication app, string address, string page, string name, Func<HttpContext, ProsperaApiClient, DateOnly, CancellationToken, Task<Workbook>> make) =>
+        app.MapGet(address, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        {
+            try
+            {
+                var today = clock.Today();
+                var book = await make(context, api, today, ct);
+                return Results.File(book.ToStream(), Workbook.ContentType, $"prospera-{name}-{DayText.ForInput(today)}.xlsx");
+            }
+            catch (Exception ex) when (ex is ApiValidationException or ApiPreconditionException)
+            {
+                return Results.Redirect(FormPage.Of(context));
+            }
+        }).WithMetadata(new FormPageMetadata(page));
+
+    private static Task<BudgetPeriod> PeriodAsync(ProsperaApiClient api, BudgetAddress at, CancellationToken ct) =>
+        api.GetBudgetPeriodAsync(new() { BudgetId = at.Budget.Id, View = at.View, Date = at.Date.ToProto() }, ct);
+
+    private static async Task<Workbook> EverythingAsync(ProsperaApiClient api, DateOnly today, CancellationToken ct)
+    {
+        var (namesRead, transactionsRead, itemsRead, pointsRead, goalsRead, budgetsRead) = (
+            HouseholdNames.LoadAsync(api, ct), api.ListAllTransactionsAsync(new(), ct), api.ListRecurringItemsAsync(includeEnded: true, ct),
+            api.GetNetWorthHistoryAsync(HistoryRange.All, ct), api.ListGoalProgressAsync(ct), api.ListBudgetsAsync(ct));
+        await Task.WhenAll(namesRead, transactionsRead, itemsRead, pointsRead, goalsRead, budgetsRead);
+        var names = await namesRead;
+
+        var values = new List<(Account, IReadOnlyList<RecordedValue>)>();
+        foreach (var account in names.Accounts) values.Add((account, await api.ListValuesAsync(account.Id, ct)));
+        var (weeks, months) = (new List<(BudgetAddress, BudgetPeriod)>(), new List<(BudgetAddress, BudgetPeriod)>());
+        foreach (var budget in (await budgetsRead).Where(b => b.AccountIds.Count > 0))
+        {
+            var week = new BudgetAddress(budget, BudgetView.Week, today, today);
+            var month = week with { View = BudgetView.Month };
+            weeks.Add((week, await PeriodAsync(api, week, ct)));
+            months.Add((month, await PeriodAsync(api, month, ct)));
+        }
+
+        RunForecastResponse? run = null;
+        var refused = "There are no open accounts to look ahead from.";
+        if (names.Accounts.Any(a => a.ClosedOn is null))
+        {
+            try
+            {
+                run = await api.RunForecastAsync(new(), ct);
+            }
+            catch (ApiPreconditionException ex)
+            {
+                refused = ex.Message;
+            }
+        }
+
+        var book = new Workbook();
+        var about = book.AddSheet("About", "Prospera, everything", [
+            $"Exported on {DayText.Short(today)}.",
+            "This file isn't protected. It holds all of the household's finances, and anyone who has it can read it.",
+            "Keep it somewhere safe, and delete it when you're done.",
+            .. run is null ? [$"There is no forecast. {refused}"] : Array.Empty<string>(),
+        ], new("Sheet"), new("Rows"));
+        book.AddAccounts(names, today);
+        book.AddValues(values);
+        book.AddTransactions(await transactionsRead, names, new(), today);
+        if (weeks.Count > 0)
+        {
+            book.AddEnvelopes(weeks);
+            book.AddEnvelopes(months);
+            book.AddWeeks(months);
+            book.AddPlanned(months);
+        }
+
+        book.AddRecurring(await itemsRead, names);
+        if (run is not null) book.AddForecast(run, names, "");
+        book.AddGoals((await goalsRead).Goals, names, today);
+        book.AddNetWorth(await pointsRead, names, today);
+        book.AddCategories(names.Categories);
+        foreach (var sheet in book.Sheets.Skip(1)) about.AddRow(Cell.Text(sheet.Name), Cell.Number(sheet.RowCount));
+        return book;
+    }
+}

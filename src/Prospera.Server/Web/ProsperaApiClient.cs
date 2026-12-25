@@ -97,7 +97,23 @@ public sealed class ProsperaApiClient(HttpClient http)
             ("person_id", request.PersonId), ("account_id", request.AccountId), ("category_id", request.CategoryId),
             ("uncategorised", request.Uncategorised ? "true" : ""), .. Day("from", request.From), .. Day("to", request.To),
             ("text", request.Text), ("page_token", request.PageToken), ("rule_text", request.RuleText),
+            ("page_size", request.PageSize == 0 ? "" : Number(request.PageSize)),
         ]), null, ct);
+
+    /// <summary>Every transaction the filters find, newest first, however many pages that takes.</summary>
+    public async Task<IReadOnlyList<Transaction>> ListAllTransactionsAsync(ListTransactionsRequest request, CancellationToken ct = default)
+    {
+        var (all, next) = (new List<Transaction>(), request.Clone());
+        (next.PageToken, next.PageSize) = ("", 1000);
+        do
+        {
+            var page = await ListTransactionsAsync(next, ct);
+            all.AddRange(page.Transactions);
+            next.PageToken = page.NextPageToken;
+        }
+        while (next.PageToken.Length > 0);
+        return all;
+    }
 
     public Task<Transaction> GetTransactionAsync(string id, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}", null, ct);

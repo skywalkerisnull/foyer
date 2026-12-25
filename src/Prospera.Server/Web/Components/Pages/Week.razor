@@ -105,10 +105,10 @@
         <table class="table flow">
             <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="r">Planned</th><th scope="col" class="r">Actual</th></tr></thead>
             <tbody>
-                @foreach (var (kind, planned, cents) in Actual)
+                @foreach (var (kind, planned, cents) in BudgetText.Actual(period))
                 {
                     <tr>
-                        <th scope="row">@(kind == LineKind.Envelope ? "Envelopes" : BudgetText.Name(kind))</th>
+                        <th scope="row">@BudgetText.Row(kind)</th>
                         <td class="r">@if (planned is { } amount) { <Money Cents="amount" /> }</td>
                         <td class="r"><a href="@at.Lines(kind)"><Money Cents="cents" /></a></td>
                     </tr>
@@ -128,6 +128,7 @@
     </div>
 </div>
 <PlanPanel Plan="period.WeeklyPlan" Budget="at.Budget" Names="names" NoEnvelope="@([.. (Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
+<div><ExportLink Page="@at.Url" /></div>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -165,17 +166,6 @@
     /// <summary>The next pay, when none is due in the period and none came.</summary>
     private DateOnly? NextPay => Now is { SafeToSpend.NextPayKnown: true } now
         && period.IncomePlannedCents == 0 && period.IncomeActualCents == 0 && period.ContributionsInPlannedCents == 0 && period.ContributionsInActualCents == 0 ? now.SafeToSpend.NextPay.ToDay() : null;
-
-    /// <summary>Spending has no plan outside an envelope.</summary>
-    private IEnumerable<(LineKind Kind, long? Planned, long Cents)> Actual =>
-        new (LineKind Kind, long? Planned, long Cents)[]
-        {
-            (LineKind.Income, period.IncomePlannedCents, period.IncomeActualCents),
-            (LineKind.ContributionIn, period.ContributionsInPlannedCents, period.ContributionsInActualCents),
-            (LineKind.ContributionOut, period.ContributionsOutPlannedCents, period.ContributionsOutActualCents),
-            (LineKind.Envelope, period.Envelopes.Sum(e => e.BudgetCents), period.Envelopes.Sum(e => e.SpentCents)),
-            (LineKind.NoEnvelope, null, period.NoEnvelopeCents), (LineKind.Unsorted, null, period.UnsortedCents),
-        }.Where(a => a.Cents != 0 || (a.Planned ?? 0) != 0 || a.Kind is LineKind.Income or LineKind.Envelope);
 
     protected override async Task OnInitializedAsync()
     {
