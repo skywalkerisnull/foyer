@@ -1,0 +1,46 @@
+@page "/people"
+@inject ProsperaApiClient Api
+@inject PageState State
+<PageHead Title="People" Subtitle="Everyone here can see and change everything.">
+    <RevealForm Action="/people/add" Label="Add person" Title="Add a person" Icon="plus" Primary="true" Swap="main">
+        <Field Name="display_name" Label="Name" Hint="You can give them accounts before they first sign in." autocomplete="off" />
+    </RevealForm>
+</PageHead>
+<section class="panel">
+    <ul class="list">
+        @foreach (var (order, person) in people.Index())
+        {
+            var isMe = person.Id == State.Me?.Person?.Id;
+            <li>
+                <Avatar Name="@person.DisplayName" Order="order + 1" />
+                <span class="list-main">
+                    <strong>@person.DisplayName</strong>
+                    <small>@(isMe ? "This is you." : person.HasSignIn ? "Signs in." : "Hasn't signed in yet.")</small>
+                </span>
+                <RevealForm Action="@($"/people/{person.Id}/rename")" Label="Rename" Submit="Save name">
+                    <input type="hidden" name="version" value="@person.Version" />
+                    <Field Name="display_name" Label="Name" Value="@person.DisplayName" autocomplete="off" />
+                </RevealForm>
+                @if (person.HasSignIn)
+                {
+                    <RevealForm Action="@($"/people/{person.Id}/unlink")" Label="Unlink sign-in" Danger="true">
+                        <input type="hidden" name="version" value="@person.Version" />
+                        <p>@(isMe ? "You" : person.DisplayName) will be asked "Which of these is you?" when the next page opens. Accounts stay with @(isMe ? "you" : person.DisplayName).</p>
+                    </RevealForm>
+                }
+                else
+                {
+                    <RevealForm Action="@($"/people/{person.Id}/delete")" Label="Delete" Submit="Delete person" Danger="true">
+                        <p>@person.DisplayName will be removed. Someone who owns accounts can't be deleted.</p>
+                    </RevealForm>
+                }
+            </li>
+        }
+    </ul>
+</section>
+
+@code {
+    private IReadOnlyList<Person> people = [];
+
+    protected override async Task OnInitializedAsync() => people = await Api.ListPeopleAsync();
+}

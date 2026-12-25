@@ -80,10 +80,11 @@ public sealed class E2eFixture : IAsyncLifetime
 
     /// <summary>
     /// A fresh browser context signed in through the provider's login page as <paramref name="username"/>, on the overview.
-    /// Usernames starting "norole-" get no role.
+    /// Usernames starting "norole-" get no role. A first sign-in then says it is new, unless <paramref name="choose"/> is
+    /// false, which stays on "Which of these is you?".
     /// </summary>
     public async Task<IPage> SignInAsync(
-        string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null)
+        string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null, bool choose = true)
     {
         var context = await Browser.NewContextAsync(new()
         {
@@ -95,7 +96,14 @@ public sealed class E2eFixture : IAsyncLifetime
         await page.GotoAsync(BaseUrl + "/");
         await page.FillAsync("input[name=username]", username);
         await page.ClickAsync("input[type=submit]");
-        await page.WaitForURLAsync(BaseUrl + "/");
+        await page.WaitForURLAsync(url => url.StartsWith(BaseUrl + "/", StringComparison.Ordinal) && !url.Contains("/signin-oidc", StringComparison.Ordinal));
+        if (choose && page.Url.StartsWith(BaseUrl + "/choose", StringComparison.Ordinal))
+        {
+            await page.GetByLabel("I'm new").CheckAsync();
+            await page.ClickAsync("button:text-is('Continue')");
+            await page.WaitForURLAsync(BaseUrl + "/");
+        }
+
         return page;
     }
 

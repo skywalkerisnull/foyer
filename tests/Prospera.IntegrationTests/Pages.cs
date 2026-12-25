@@ -1,0 +1,46 @@
+using System.Net;
+using System.Text.RegularExpressions;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>Uses the pages as a browser without scripts would.</summary>
+internal static partial class Pages
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>The page's HTML with its entities decoded. It must be a success.</summary>
+    public static async Task<string> ReadPageAsync(this HttpClient client, string url)
+    {
+        using var response = await client.GetAsync(url, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"GET {url}: {(int)response.StatusCode} {response.Headers.Location}");
+        return await response.ReadHtmlAsync();
+    }
+
+    public static async Task<string> ReadHtmlAsync(this HttpResponseMessage response) =>
+        WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(Ct));
+
+    /// <summary>
+    /// Opens a page and sends its form with this action, with the form's hidden fields (antiforgery token, version) and the
+    /// fields given. The form must be on the page.
+    /// </summary>
+    public static async Task<HttpResponseMessage> SendFormAsync(this HttpClient client, string page, string action, params (string Name, string Value)[] fields) =>
+        await client.SendAsync(FormRequest(await client.ReadPageAsync(page), action, fields), Ct);
+
+    /// <summary>The same for a page already opened, however long ago.</summary>
+    public static HttpRequestMessage FormRequest(string html, string action, params (string Name, string Value)[] fields)
+    {
+        var form = Form().Matches(html).SingleOrDefault(f => f.Groups["action"].Value.Split('?')[0] == action);
+        Assert.True(form is not null, $"No single form posts to {action}.");
+        var hidden = HiddenInput().Matches(form.Value).Select(i => (i.Groups["name"].Value, i.Groups["value"].Value));
+        return new(HttpMethod.Post, form.Groups["action"].Value)
+        {
+            Content = new FormUrlEncodedContent(hidden.Concat(fields).Select(f => KeyValuePair.Create(f.Item1, f.Item2))),
+        };
+    }
+
+    [GeneratedRegex("""<form [^>]*action="(?<action>[^"]*)".*?</form>""", RegexOptions.Singleline)]
+    private static partial Regex Form();
+
+    [GeneratedRegex("""<input type="hidden" name="(?<name>[^"]*)" value="(?<value>[^"]*)" ?/?>""")]
+    private static partial Regex HiddenInput();
+}

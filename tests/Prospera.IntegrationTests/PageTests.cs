@@ -19,12 +19,12 @@ public class PageTests(ProsperaFixture fixture)
         await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = name });
         using var pages = await fixture.PageClientAsync(subject);
 
-        Assert.Contains($"Signed in as {name}.", await pages.GetStringAsync("/", Ct));
+        Assert.Contains($"Signed in as {name}<", await pages.GetStringAsync("/", Ct));
         Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(name, StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task A_failure_shows_and_logs_no_details()
+    public async Task Error_page_hides_details()
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
 
@@ -33,6 +33,7 @@ public class PageTests(ProsperaFixture fixture)
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Contains("Something went wrong", body);
+        Assert.DoesNotContain(nameof(InvalidOperationException), body);
         Assert.DoesNotContain(ProsperaFactory.FailureSecret, body);
         Assert.Contains(fixture.Factory.Logs.Lines, l => l.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
         Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(ProsperaFactory.FailureSecret, StringComparison.Ordinal));

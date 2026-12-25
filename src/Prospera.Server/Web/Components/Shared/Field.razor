@@ -1,0 +1,52 @@
+@* A labelled input in a PostForm. Name is the API's field name, so its errors land here. A select or textarea goes inside:
+   <Field Name="kind" Label="Kind" Value="@kind" Context="f"> <select class="select" @attributes="f.Attributes"> … </Field> *@
+<div class="@($"field {(Error is null ? "" : "field--error")}".TrimEnd())">
+    <label for="@Id">@Label</label>
+    @if (ChildContent is not null)
+    {
+        @ChildContent(new(Typed, Shared))
+    }
+    else
+    {
+        <input class="@($"input {(Money ? "input--money" : "")}".TrimEnd())" type="@Type" value="@(Type == "file" ? null : Typed)" inputmode="@(Money ? "decimal" : null)" @attributes="Shared" @attributes="Attributes" />
+    }
+    @if (Hint is not null) { <p class="hint" id="@(Id + "-hint")">@Hint</p> }
+    @if (Error is not null) { <p class="field-error" id="@(Id + "-err")"><Icon Name="alert" />@Error</p> }
+</div>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>What is saved now. After a refusal, what was typed shows instead.</summary>
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string Type { get; set; } = "text";
+    /// <summary>An amount: see MoneyText for its value and for reading it.</summary>
+    [Parameter] public bool Money { get; set; }
+    /// <summary>A select or textarea, instead of an input.</summary>
+    [Parameter] public RenderFragment<Control>? ChildContent { get; set; }
+    /// <summary>Anything else for the input, such as maxlength.</summary>
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    /// <param name="Value">What to show: typed or saved.</param>
+    /// <param name="Attributes">The control's id, name and what describes it.</param>
+    public sealed record Control(string? Value, IReadOnlyDictionary<string, object> Attributes);
+
+    private string Id => Form.IdOf(Name);
+    private string? Error => Form.Refused?.Errors.GetValueOrDefault(Name);
+    private string? Typed => Form.Refused is { } refused && refused.Values.TryGetValue(Name, out var typed) ? typed.ToString() : Value;
+
+    private Dictionary<string, object> Shared
+    {
+        get
+        {
+            var attributes = new Dictionary<string, object> { ["id"] = Id, ["name"] = Name };
+            var described = string.Join(' ', new[] { Hint is null ? null : Id + "-hint", Error is null ? null : Id + "-err" }.OfType<string>());
+            if (described.Length > 0) attributes["aria-describedby"] = described;
+            if (Error is not null) attributes["aria-invalid"] = "true";
+            return attributes;
+        }
+    }
+}
