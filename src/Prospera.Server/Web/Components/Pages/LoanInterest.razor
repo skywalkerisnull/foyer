@@ -45,9 +45,9 @@
     {
         <p><span class="state state--maybe state--long"><Icon Name="alert" />@Charges(off.Count) out by more than rounding</span></p>
     }
-    else if (extra.Count > 0)
+    @if (extra.Count > 0)
     {
-        <p><span class="state state--maybe state--long"><Icon Name="alert" />@(extra.Count == 1 ? "1 charge came soon after another" : $"{extra.Count} charges came soon after another")</span></p>
+        <p><span class="state state--maybe state--long"><Icon Name="alert" />@InterestText.CameSoonAfter(extra.Count)</span></p>
     }
     @if (needYou > 0)
     {
@@ -56,10 +56,11 @@
     else if (off.Count > 0 || extra.Count > 0 || check.Patterns.Count > 0) { }
     else if (right.Count > 0)
     {
-        <p><span class="state state--new state--long"><Icon Name="check" />@(right.Count == 1 ? "The one charge that can be checked is right" : $"All {right.Count} charges that can be checked are right")</span></p>
+        <p><span class="state state--new state--long"><Icon Name="check" />@InterestText.AllRight(right.Count, timing.Count)</span></p>
     }
     else if (timing.Count > 0) { <p><span class="state state--seen state--long"><Icon Name="question" />Only the days differ</span></p> }
     else { <p><span class="state state--seen state--long"><Icon Name="question" />None of the charges can be checked</span></p> }
+    @if (InterestText.First(check) is { } first) { <p>@first</p> }
     <dl class="sums">
         <dt>Right</dt><dd>@right.Count</dd>
         <dt>Out by more than rounding</dt><dd>@off.Count</dd>

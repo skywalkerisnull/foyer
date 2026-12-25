@@ -151,6 +151,30 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_first_charge_that_does_not_fit_is_said_beside_the_rest_being_right()
+    {
+        var loan = await AddAsync(AccountKind.CarLoan, "Car loan", -2_000_000);
+        // $20,000 at 7.3% is $4 a day, and the first charge is $20 more than January comes to.
+        foreach (var (month, cents) in new[] { (2, 144_00), (3, 112_00), (4, 124_00), (5, 120_00) })
+        {
+            await home.SpendAsync(loan, Day(2026, month, 1), -cents, "Interest");
+            await home.SpendAsync(loan, Day(2026, month, 1), cents, "Repayment");
+        }
+
+        await EnterAsync(loan, null, (Day(2026, 1, 1), 730));
+
+        const string First = "The first charge in your records, on 1 Feb 2026, doesn't fit, and nothing shows which days it covers. If they are 1 Jan 2026 to 31 Jan 2026, it is $20.00 too much. That isn't in a total.";
+        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains($"All 3 charges that can be checked are right {First}", words);
+        Assert.Contains("If they are 1 Jan 2026 to 31 Jan 2026, and your records for then are complete, it is $20.00 too much. Look for the days on its statement, and ask the bank if it is still out.", words);
+        Assert.DoesNotContain("something from you", words);
+
+        var file = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
+        Assert.Equal(First, file["Summary"]["A2"].Text);
+        Assert.Equal((20_00L, "No", "Can't be checked", 0L), (file["Charges"].Rows[0]["Difference"].Cents, file["Charges"].Rows[0]["Count it?"].Text, file["Charges"].Rows[0]["Result"].Text, file["Charges"].Totals["In the total"].Cents));
+    }
+
+    [Fact]
     public async Task An_offset_that_never_moves_hides_nothing()
     {
         // $500,000 with $50,000 in an offset that never moves, which the bank didn't count from April to September 2025. The figures
@@ -232,6 +256,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(326_17, check.OverchargedCents);
         var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
         Assert.Contains("1 charge doesn't fit, and needs something from you", words);
+        Assert.Contains("1 charge came soon after another", words);
         Assert.Contains("$50.00 too much if nothing has moved in", words);
         Assert.Contains("This may be a second charge for the same days, or a repeated row in your records.", words);
 

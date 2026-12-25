@@ -17,13 +17,24 @@ internal static class InterestText
 
     /// <summary>
     /// Whether a charge was worked out and doesn't fit, for a reason in its own note. Nothing is shown as all right while one is. One before the
-    /// records isn't worked out, and a pattern or a second charge has its own heading.
+    /// records isn't worked out, a pattern or a second charge has its own heading, and nothing can settle the first charge, so <see cref="First"/> says it beside the result.
     /// </summary>
     public static bool NeedsYou(InterestCharge charge) => charge.State == InterestChargeState.Unknown
-        && charge.UnknownReason is not (InterestUnknownReason.BeforeRecords or InterestUnknownReason.ExtraCharge or InterestUnknownReason.RecordsOut or InterestUnknownReason.RateDoubtful);
+        && charge.UnknownReason is not (InterestUnknownReason.BeforeRecords or InterestUnknownReason.FirstCharge or InterestUnknownReason.ExtraCharge or InterestUnknownReason.RecordsOut or InterestUnknownReason.RateDoubtful);
 
     /// <summary><c>6 charges don't fit, and need something from you</c>.</summary>
     public static string NeedYou(int count) => count == 1 ? "1 charge doesn't fit, and needs something from you" : $"{count} charges don't fit, and need something from you";
+
+    /// <summary>The result when nothing is out: <c>All 8 charges that can be checked are right, 2 of them on other days</c>.</summary>
+    public static string AllRight(int right, int timing) => right + timing == 1 ? "The one charge that can be checked is right"
+        : $"All {right + timing} charges that can be checked are right{(timing > 0 ? $", {timing} of them on other days" : "")}";
+
+    /// <summary><c>1 charge came soon after another</c>.</summary>
+    public static string CameSoonAfter(int count) => count == 1 ? "1 charge came soon after another" : $"{count} charges came soon after another";
+
+    /// <summary>What the first charge is out by, on the days it probably covers; null when it fits or can't be worked out.</summary>
+    public static string? First(CheckLoanInterestResponse check) => check.Charges.FirstOrDefault(c => c.UnknownReason == InterestUnknownReason.FirstCharge) is { } first
+        ? $"The first charge in your records, on {DayText.Short(first.ChargedOn)}, doesn't fit, and nothing shows which days it covers. If they are {Days(first.From, first.To)}, it is {Out(first.DifferenceCents)}. That isn't in a total." : null;
 
     /// <summary>What the charges that wait on an offset's records come to together; null when there are none.</summary>
     public static string? IfNothingMoved(CheckLoanInterestResponse check)
@@ -31,7 +42,7 @@ internal static class InterestText
         var waiting = check.Charges.Where(c => c.UnknownReason == InterestUnknownReason.OffsetRecordsStop).ToList();
         if (waiting.Count == 0) return null;
         var sum = waiting.Sum(c => c.DifferenceCents);
-        return $"If nothing has moved in the offset, {(waiting.Count == 1 ? "this is" : "these are")} {(sum == 0 ? "out by nothing" : Out(sum))}{(waiting.Count == 1 ? "" : " together")}. That isn't in a total.";
+        return $"If nothing has moved in the offset{(waiting.SelectMany(c => c.QuietOffsets).Select(q => q.AccountId).Distinct().Count() > 1 ? "s" : "")}, {(waiting.Count == 1 ? "this is" : "these are")} {(sum == 0 ? "out by nothing" : Out(sum))}{(waiting.Count == 1 ? "" : " together")}. That isn't in a total.";
     }
 
     /// <summary>How a leap year is counted; null when there is none.</summary>
@@ -79,14 +90,16 @@ internal static class InterestText
     public static string Reason(InterestCharge charge, Google.Type.Date firstRate, Func<string, string> accountName) => charge.UnknownReason switch
     {
         InterestUnknownReason.BeforeRecords => "Some of its days are before this loan's first records.",
-        InterestUnknownReason.FirstCharge => "It is the first charge in your records, so nothing shows which days it covers. Look for them on its statement.",
+        InterestUnknownReason.FirstCharge => "It is the first charge in your records, so nothing shows which days it covers. "
+            + $"If they are {Days(charge.From, charge.To)}, and your records for then are complete, it is {Out(charge.DifferenceCents)}. Look for the days on its statement, and ask the bank if it is still out."
+            + (charge.RateAssumed ? $" No rate is entered for before {DayText.Short(firstRate)}, so that day's rate was assumed." : ""),
         InterestUnknownReason.ChargeMissing => "No charge is recorded for the time before it, so which days it covers can't be told. Import the file with the missing one.",
         InterestUnknownReason.ExtraCharge => "It came soon after another charge. This may be a second charge for the same days, or a repeated row in your records. Look for it on a statement.",
         InterestUnknownReason.OffsetBeforeRecords => "Some of its days are before an offset account's first records, so what was in it isn't known. Look for it on a statement.",
         InterestUnknownReason.OffsetRecordsStop => Quiet(charge, accountName) + (charge.RateAssumed ? $" No rate is entered for before {DayText.Short(firstRate)}, so that day's rate was assumed." : ""),
         InterestUnknownReason.RecordsIncomplete => "A charge is missing or may be repeated before it, and none has come out right since. The balance may be out. Check it against a statement.",
         InterestUnknownReason.StatementDiffers => "A statement balance recorded around then isn't what your transactions come to, on the loan or an offset account. Look for a missing or repeated one.",
-        InterestUnknownReason.FixedRate => "It fits without the offset. Offsets often don't count while a rate is fixed, and this one was. Check your loan contract.",
+        InterestUnknownReason.FixedRate => "It fits with an offset not counted. Offsets often don't count while a rate is fixed, and this one was. Check your loan contract.",
         InterestUnknownReason.CountingUndecided => "It fits if this bank counts the night of the day it charges, as some do. Ask the bank, or wait: a few more charges will show.",
         InterestUnknownReason.RecordsOut => "It fits if your records are out, as it says at the top.",
         InterestUnknownReason.RateDoubtful => "It fits another rate, as it says at the top.",
@@ -119,7 +132,7 @@ internal static class InterestText
 
     /// <summary>What makes a charge only a matter of timing.</summary>
     public static string Timing(InterestCharge charge) => charge.Cause.Kind == InterestCauseKind.Weekend
-        ? "It is right if weekend money in the offset counts from the Monday."
+        ? "It is right if weekend money in offset counts from the Monday."
         : $"It is right if it covers {Days(charge.Cause.From, charge.Cause.To)}. The charge next to it makes up the difference.";
 
     /// <summary>What a charge that is out would be explained by, or that nothing tried does.</summary>
@@ -133,9 +146,9 @@ internal static class InterestText
         {
             InterestCauseKind.RateDate => $"the {RateText.Format(cause.RateBp)} rate had started on {DayText.Short(cause.From)}"
                 + (cause.From.ToDay() <= charge.From.ToDay() ? " or earlier" : cause.From.ToDay() > charge.To.ToDay() ? " or later" : ""),
-            InterestCauseKind.OffsetIgnored => $"{accounts} wasn't taken off what was owed",
+            InterestCauseKind.OffsetIgnored => $"{accounts} {(cause.AccountIds.Count == 1 ? "wasn't" : "weren't")} taken off what was owed",
             InterestCauseKind.LeapYear => $"the days in the leap year were divided by {cause.DaysInYear}, not {(cause.DaysInYear == 366 ? 365 : 366)}",
-            InterestCauseKind.Weekend => "weekend money in the offset counted from the Monday",
+            InterestCauseKind.Weekend => "weekend money in offset counted from the Monday",
             InterestCauseKind.OtherDays => $"it covers {Days(cause.From, cause.To)}, not {Days(charge.From, charge.To)}",
             InterestCauseKind.TransactionDay => $"{MoneyText.Format(Math.Abs(cause.TransactionCents))} {(cause.TransactionCents > 0 ? "into" : "out of")} {accounts} on {DayText.Short(cause.TransactionDate)} counted a day {(cause.DaysMoved > 0 ? "later" : "earlier")}",
             _ => $"the rate was {RateText.Format(cause.RateBp)}, not {Rates(charge)}",

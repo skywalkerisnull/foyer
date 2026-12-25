@@ -160,10 +160,10 @@ public static partial class InterestChecker
 
     private static IEnumerable<Row> Out(IEnumerable<Row> rows) => rows.Where(r => r.State == ChargeState.Out);
 
-    /// <summary>What it should have been is only told when its days and balances are known, or are if nothing moved in a quiet offset.</summary>
+    /// <summary>What it should have been is only told when its days and balances are known, or for the first charge and a quiet offset, as they probably are.</summary>
     private static CheckedCharge ToChecked(Nights nights, Row row)
     {
-        var told = row.State != ChargeState.Unknown || row.Reason is UnknownReason.NoRate or UnknownReason.RateDoubtful or UnknownReason.OffsetRecordsStop;
+        var told = row.State != ChargeState.Unknown || row.Reason is UnknownReason.NoRate or UnknownReason.RateDoubtful or UnknownReason.OffsetRecordsStop or UnknownReason.FirstCharge;
         return new(row.Charge.On, row.From, row.Days, row.Charge.Cents, row.Charge.Count, row.Charge.Corrected + (row.Correction?.Cents ?? 0), row.Correction?.On ?? row.Charge.CorrectedOn,
             told ? row.ExpectedCents : null, row.Reason == UnknownReason.BeforeRecords ? 0 : row.ToleranceCents, row.State, row.Reason, row.Assumed,
             told ? nights.Implied(row.From, row.End, row.Charge) : null, told ? nights.Stretches(row.From, row.End, row.Charge) : [], row.State == ChargeState.Unknown ? null : row.Cause,

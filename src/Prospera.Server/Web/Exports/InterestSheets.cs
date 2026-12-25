@@ -114,6 +114,9 @@ internal static class InterestSheets
     {
         if (check.Charges.Count(InterestText.NeedsYou) is > 0 and var count) yield return $"{InterestText.NeedYou(count)}. {whereItSays} what.";
         if (InterestText.IfNothingMoved(check) is { } sum) yield return sum;
+        if (check.Charges.Count(c => c.UnknownReason == InterestUnknownReason.ExtraCharge) is > 0 and var extra)
+            yield return $"{InterestText.CameSoonAfter(extra)}. {(extra == 1 ? "It may be a second charge, or a repeated row" : "They may be second charges, or repeated rows")} in your records.";
+        if (InterestText.First(check) is { } first) yield return first;
     }
 
     /// <summary>Loans in one table, a row for each.</summary>
