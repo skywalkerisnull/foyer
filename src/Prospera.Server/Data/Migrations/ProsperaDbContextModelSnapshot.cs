@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225111659_AddRecurring";
+    public override string LastMigrationId => "20261225104641_ImportRowsLeftOut";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -445,131 +445,6 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("recorded_values");
             });
 
-        modelBuilder.Entity("Prospera.Server.Data.RecurringExceptionEntity", b =>
-            {
-                b.Property<Guid>("ItemId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("item_id");
-
-                b.Property<DateOnly>("Due")
-                    .HasColumnType("date")
-                    .HasColumnName("due");
-
-                b.Property<string>("Kind")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("kind");
-
-                b.Property<Guid?>("TransactionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("transaction_id");
-
-                b.HasKey("ItemId", "Due");
-
-                b.HasIndex("TransactionId")
-                    .IsUnique();
-
-                b.ToTable("recurring_exceptions", t =>
-                    {
-                        t.HasCheckConstraint("ck_recurring_exceptions_paid_by_one", "(kind = 'PaidBy') = (transaction_id IS NOT NULL)");
-                    });
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.RecurringItemEntity", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<Guid>("AccountId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("account_id");
-
-                b.Property<long>("AmountCents")
-                    .HasColumnType("bigint")
-                    .HasColumnName("amount_cents");
-
-                b.Property<Guid?>("CategoryId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("category_id");
-
-                b.Property<DateOnly>("FirstDue")
-                    .HasColumnType("date")
-                    .HasColumnName("first_due");
-
-                b.Property<string>("Frequency")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("frequency");
-
-                b.Property<string>("Kind")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("kind");
-
-                b.Property<DateOnly?>("LastDue")
-                    .HasColumnType("date")
-                    .HasColumnName("last_due");
-
-                b.Property<string>("MatchText")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("match_text");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("name");
-
-                b.Property<Guid?>("OtherAccountId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("other_account_id");
-
-                b.Property<Guid?>("PersonId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("person_id");
-
-                b.Property<bool>("Varies")
-                    .HasColumnType("boolean")
-                    .HasColumnName("varies");
-
-                b.Property<uint>("Version")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("xid")
-                    .HasColumnName("xmin");
-
-                b.HasKey("Id");
-
-                b.HasIndex("AccountId");
-
-                b.HasIndex("CategoryId");
-
-                b.HasIndex("OtherAccountId");
-
-                b.HasIndex("PersonId");
-
-                b.ToTable("recurring_items", t =>
-                    {
-                        t.HasCheckConstraint("ck_recurring_items_last_due", "last_due >= first_due");
-
-                        t.HasCheckConstraint("ck_recurring_items_match_text", "match_text <> ''");
-
-                        t.HasCheckConstraint("ck_recurring_items_recur", "frequency <> 'Once'");
-
-                        t.HasCheckConstraint("ck_recurring_items_sign", "CASE kind WHEN 'Income' THEN amount_cents > 0 WHEN 'Bill' THEN amount_cents < 0 ELSE amount_cents <> 0 END");
-
-                        t.HasCheckConstraint("ck_recurring_items_transfer_has_other_account", "(kind = 'Transfer') = (other_account_id IS NOT NULL) AND (kind = 'Transfer') = (category_id IS NULL)");
-
-                        t.HasCheckConstraint("ck_recurring_items_two_accounts", "other_account_id <> account_id");
-                    });
-            });
-
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -860,52 +735,6 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.RecurringExceptionEntity", b =>
-            {
-                b.HasOne("Prospera.Server.Data.RecurringItemEntity", null)
-                    .WithMany()
-                    .HasForeignKey("ItemId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
-                    .WithMany()
-                    .HasForeignKey("TransactionId")
-                    .OnDelete(DeleteBehavior.Cascade);
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.RecurringItemEntity", b =>
-            {
-                b.HasOne("Prospera.Server.Data.AccountEntity", "Account")
-                    .WithMany()
-                    .HasForeignKey("AccountId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("Prospera.Server.Data.CategoryEntity", "Category")
-                    .WithMany()
-                    .HasForeignKey("CategoryId")
-                    .OnDelete(DeleteBehavior.Restrict);
-
-                b.HasOne("Prospera.Server.Data.AccountEntity", "OtherAccount")
-                    .WithMany()
-                    .HasForeignKey("OtherAccountId")
-                    .OnDelete(DeleteBehavior.Restrict);
-
-                b.HasOne("Prospera.Server.Data.PersonEntity", "Person")
-                    .WithMany()
-                    .HasForeignKey("PersonId")
-                    .OnDelete(DeleteBehavior.SetNull);
-
-                b.Navigation("Account");
-
-                b.Navigation("Category");
-
-                b.Navigation("OtherAccount");
-
-                b.Navigation("Person");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
