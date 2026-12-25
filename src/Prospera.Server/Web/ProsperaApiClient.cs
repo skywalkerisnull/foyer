@@ -256,6 +256,10 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<Assumptions> ResetAssumptionsAsync(uint version, CancellationToken ct = default) =>
         SendAsync<Assumptions>(HttpMethod.Post, "v1/forecast/assumptions:reset", new ResetAssumptionsRequest { Version = version }, ct);
 
+    /// <summary>The tax and super figures by financial year, with their sources.</summary>
+    public async Task<IReadOnlyList<TaxTable>> ListTaxTablesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListTaxTablesResponse>(HttpMethod.Get, "v1/forecast/taxTables", null, ct)).Tables;
+
     /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
     private static string Query(params IEnumerable<(string Name, string Value)> parameters)
     {
