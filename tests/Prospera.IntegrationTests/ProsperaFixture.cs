@@ -225,3 +225,13 @@ public sealed class ProsperaCollection : ICollectionFixture<ProsperaFixture>
 {
     public const string Name = "prospera";
 }
+
+/// <summary>
+/// The demo data tool's tests, beside the rest of the tier instead of after it: they are its slowest, and each has a database
+/// of its own. They get containers of their own too.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class DemoDataCollection : ICollectionFixture<ProsperaFixture>
+{
+    public const string Name = "prospera demo data";
+}

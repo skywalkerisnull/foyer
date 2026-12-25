@@ -5,7 +5,7 @@ using Prospera.Server.Auth;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The demo data tool against a real server and the mock sign-in, with a database of its own for each test.</summary>
-[Collection(ProsperaCollection.Name)]
+[Collection(DemoDataCollection.Name)]
 public sealed class DemoDataTests(ProsperaFixture fixture) : IAsyncLifetime
 {
     private static readonly DateOnly LeapDay = new(2028, 2, 29);
