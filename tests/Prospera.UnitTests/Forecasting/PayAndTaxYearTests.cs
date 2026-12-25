@@ -119,12 +119,12 @@ public class PayAndTaxYearTests
         var result = Run(D(2027, 1, 1), D(2028, 12, 31), [Fortnightly(11800000, D(2027, 1, 7), 345077)]);
 
         var year = Year(result, 2028);
-        Assert.Equal([(TaxLineKind.Pay, 11799996L)], Lines(year));
-        Assert.Equal((2776199, 2827994, -51795), (year.Assessment.PayableCents, year.WithheldCents, year.SettledCents));
+        Assert.Equal([(TaxLineKind.Pay, 11799996L), (TaxLineKind.StandardDeduction, -100000L)], Lines(year));
+        Assert.Equal((2744199, 2827994, -83795), (year.Assessment.PayableCents, year.WithheldCents, year.SettledCents));
         Assert.Equal((D(2028, 10, 31), false, true), (year.SettledOn, year.PartEstimated, year.Assumed));
 
         var refund = Assert.Single(result.On(D(2028, 10, 31)), e => e.Kind == EventKind.TaxRefund);
-        Assert.Equal((Cash, 51795L, SourceKind.TaxYear, Ann), (refund.AccountId, refund.AmountCents, refund.Source, refund.SourceId));
+        Assert.Equal((Cash, 83795L, SourceKind.TaxYear, Ann), (refund.AccountId, refund.AmountCents, refund.Source, refund.SourceId));
         Assert.DoesNotContain(result.TaxYears, y => y.EndsIn == 2029);   // it hasn't ended
     }
 
@@ -138,9 +138,9 @@ public class PayAndTaxYearTests
 
         var result = Forecaster.Run(plan);
 
-        Assert.Equal([(EventKind.PayIn, 9200000L), (EventKind.BillOut, -100L), (EventKind.TaxBill, -1996000L)],
+        Assert.Equal([(EventKind.PayIn, 9200000L), (EventKind.BillOut, -100L), (EventKind.TaxBill, -1964000L)],
             result.On(D(2027, 9, 1)).Select(e => (e.Kind, e.AmountCents)));
-        Assert.Equal((0, 1996000), (Year(result, 2027).WithheldCents, Year(result, 2027).SettledCents));
+        Assert.Equal((0, 1964000), (Year(result, 2027).WithheldCents, Year(result, 2027).SettledCents));
     }
 
     [Fact]
@@ -161,10 +161,11 @@ public class PayAndTaxYearTests
 
         Assert.Equal(-2669695, result.Events.Where(e => e.Kind == EventKind.InterestCharged && e.Date >= D(2027, 7, 1)).Sum(e => e.AmountCents));
         var (ann, ben) = (Year(result, 2028, Ann), Year(result, 2028, Ben));
-        Assert.Equal([(TaxLineKind.Pay, 11800000L), (TaxLineKind.NetRent, -710960L)], Lines(ann));
-        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, -710959L)], Lines(ben));
-        Assert.Equal((2548693, 1716693), (ann.Assessment.PayableCents, ben.Assessment.PayableCents));
+        Assert.Equal([(TaxLineKind.Pay, 11800000L), (TaxLineKind.NetRent, -710960L), (TaxLineKind.StandardDeduction, -100000L)], Lines(ann));
+        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, -710959L), (TaxLineKind.StandardDeduction, -100000L)], Lines(ben));
+        Assert.Equal((2516693, 1684693), (ann.Assessment.PayableCents, ben.Assessment.PayableCents));
         Assert.Equal(House, ann.Lines[1].SourceId);
+        Assert.All(result.TaxYears, y => Assert.Equal(y.Assessment.TaxableCents, Math.Max(0, y.Lines.Sum(l => l.Cents))));
     }
 
     [Fact]
@@ -178,11 +179,11 @@ public class PayAndTaxYearTests
         var result = Run(D(2026, 7, 1), D(2030, 6, 30), [pay], [Everyday, Account(Home, AccountType.Property, 80000000)],
             [Cost(2026, 101), Cost(2027, 102), Rent(2028, 103), Rent(2029, 104)], [new(House, Home, null, 0, LossesReduceOtherIncome: false)]);
 
-        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, -1000000L)], Lines(Year(result, 2027)));
-        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, -1000000L), (TaxLineKind.RentalLossCarried, 1000000L)], Lines(Year(result, 2028)));
-        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, 600000L), (TaxLineKind.RentalLossCarried, -600000L)], Lines(Year(result, 2029)));
-        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, 600000L), (TaxLineKind.RentalLossCarried, -400000L)], Lines(Year(result, 2030)));
-        Assert.Equal([8200000, 9200000, 9200000, 9400000], result.TaxYears.Select(y => y.Assessment.TaxableCents));
+        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, -1000000L), (TaxLineKind.StandardDeduction, -100000L)], Lines(Year(result, 2027)));
+        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, -1000000L), (TaxLineKind.RentalLossCarried, 1000000L), (TaxLineKind.StandardDeduction, -100000L)], Lines(Year(result, 2028)));
+        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, 600000L), (TaxLineKind.RentalLossCarried, -600000L), (TaxLineKind.StandardDeduction, -100000L)], Lines(Year(result, 2029)));
+        Assert.Equal([(TaxLineKind.Pay, 9200000L), (TaxLineKind.NetRent, 600000L), (TaxLineKind.RentalLossCarried, -400000L), (TaxLineKind.StandardDeduction, -100000L)], Lines(Year(result, 2030)));
+        Assert.Equal([8100000, 9100000, 9100000, 9300000], result.TaxYears.Select(y => y.Assessment.TaxableCents));
     }
 
     [Fact]
@@ -250,9 +251,9 @@ public class PayAndTaxYearTests
             flows: [Flow(FlowKind.Income, 100000, Monthly(D(2026, 7, 5))) with { Tax = FlowTax.Assessable }],
             people: [new(Ann, "Ann", 1, OtherDeductionsYearlyCents: 75000), new(Ben, "Ben", 2, OtherDeductionsYearlyCents: 75000)]);
 
-        // Ben has nothing to deduct from, so no year.
+        // Ben has nothing to deduct from, so no year. Ann's own deductions count toward the standard $1,000; the rest of it is added.
         var year = Assert.Single(result.TaxYears);
-        Assert.Equal([(TaxLineKind.Pay, 11799996L), (TaxLineKind.SalarySacrifice, -1300000L), (TaxLineKind.OtherIncome, 1200000L), (TaxLineKind.OtherDeduction, -75000L)],
+        Assert.Equal([(TaxLineKind.Pay, 11799996L), (TaxLineKind.SalarySacrifice, -1300000L), (TaxLineKind.OtherIncome, 1200000L), (TaxLineKind.OtherDeduction, -75000L), (TaxLineKind.StandardDeduction, -25000L)],
             Lines(year));
     }
 

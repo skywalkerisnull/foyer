@@ -168,7 +168,7 @@ internal sealed class TaxLedger
             var assessment = TaxCalculator.Assess(lines, Table);
             var withheld = _books.Withheld.GetValueOrDefault(person.Id);
             var partEstimated = TaxTables.YearEndingFor(_plan.Start) == EndsIn && _plan.Start is not { Month: 7, Day: 1 };
-            var year = new TaxYearResult(person.Id, EndsIn, lines, assessment, withheld, assessment.PayableCents - withheld, SettlementDay(),
+            var year = new TaxYearResult(person.Id, EndsIn, assessment.Lines, assessment, withheld, assessment.PayableCents - withheld, SettlementDay(),
                 partEstimated, Table.Assumed);
             _years.Add(year);
 
