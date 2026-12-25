@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Recurring;
+using Prospera.Server.Web.Components.Shared;
 
 namespace Prospera.Server.Web;
 
@@ -49,6 +50,13 @@ internal static class RecurringForms
         {
             await api.DeleteRecurringItemAsync(id, ct);
             return Back(context, "deleted");
+        });
+
+        app.MapForm("/recurring/suggestions/{transactionId}/dismiss", Page, async (HttpContext context, string transactionId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var suggestion = (await api.ListRecurringSuggestionsAsync(ct)).FirstOrDefault(s => SuggestionItem.IdOf(s) == transactionId) ?? throw new ApiNotFoundException();
+            await api.DismissRecurringSuggestionAsync(new() { AccountId = suggestion.AccountId, Key = suggestion.Key }, ct);
+            return Back(context, "dismissed");
         });
 
         app.MapForm("/recurring/{id}/{due}/skip", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>

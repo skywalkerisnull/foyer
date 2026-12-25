@@ -55,6 +55,22 @@ internal sealed class DayContext
     /// <summary>Whether a day of the month falls today; one past the month's end falls on its last day.</summary>
     public bool IsDayOfMonth(int day) => Date.Day == Math.Clamp(day, 1, DateTime.DaysInMonth(Date.Year, Date.Month));
 
+    /// <summary>
+    /// How many days of interest are waiting at the start: those from the last charge day up to today. None when today is the
+    /// charge day itself, because a balance taken that day may already include the charge.
+    /// </summary>
+    public int DaysSinceLast(int chargeDay) => Date.DayNumber - LastOnOrBefore(Date, chargeDay).DayNumber;
+
+    /// <summary>The latest charge day up to a date. One past a month's end falls on its last day.</summary>
+    public static DateOnly LastOnOrBefore(DateOnly date, int dayOfMonth)
+    {
+        var inMonth = In(date);
+        if (inMonth <= date) return inMonth;
+        return date is { Year: 1, Month: 1 } ? date : In(date.AddMonths(-1));
+
+        DateOnly In(DateOnly month) => new(month.Year, month.Month, Math.Clamp(dayOfMonth, 1, DateTime.DaysInMonth(month.Year, month.Month)));
+    }
+
     private sealed class Standing
     {
         public long Balance;

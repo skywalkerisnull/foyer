@@ -1,3 +1,5 @@
+using System.Net;
+using Grpc.Core;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
 using Date = Google.Type.Date;
@@ -126,5 +128,37 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         Assert.Equal(("Internet Co", found.AccountId, found.CategoryId, -8900L, Frequency.Monthly, Day(2027, 1, 8), "INTERNET CO"),
             (item.Name, item.AccountId, item.CategoryId, item.AmountCents, item.Frequency, item.FirstDue, item.MatchText));
         Assert.DoesNotContain("Found in your transactions", await browser.ReadPageAsync("/recurring"));
+    }
+
+    [Fact]
+    public async Task Dismissed_suggestion_stays_away()
+    {
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        await SpendMonthlyAsync("Lunch club", -2500);
+        await SpendMonthlyAsync("Internet Co", -8900);
+        var lunch = (await SuggestionsAsync()).Single(s => s.MatchText == "LUNCH CLUB");
+        var action = $"/recurring/suggestions/{lunch.Evidence[^1].TransactionId}/dismiss";
+        var page = await browser.ReadPageAsync("/recurring?who=joint");
+
+        using var dismissed = await browser.SendAsync(Pages.FormRequest(page, action), TestContext.Current.CancellationToken);
+        using var again = await browser.SendAsync(Pages.FormRequest(page, action), TestContext.Current.CancellationToken);
+
+        Assert.Equal("/recurring?who=joint&done=dismissed", dismissed.Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        await home.SpendAsync(account, Day(2026, 12, 24), -2500, "Lunch club");
+        Assert.Equal("INTERNET CO", Assert.Single(await SuggestionsAsync()).MatchText);
+        Assert.Contains("said LUNCH CLUB in Test account isn't recurring", await browser.ReadPageAsync("/changes"));
+    }
+
+    [Fact]
+    public async Task Dismissing_twice_is_fine_and_needs_an_account_and_a_key()
+    {
+        var request = new DismissRecurringSuggestionRequest { AccountId = account.Id, Key = "LUNCH CLUB" };
+        for (var i = 0; i < 2; i++) await home.PostAsync<DismissRecurringSuggestionResponse>("/v1/recurring/suggestions:dismiss", request);
+        Assert.Single(await home.ChangesAsync(account.Id), c => c.Action == "suggestion_dismissed");
+
+        await home.PostRawAsync("/v1/recurring/suggestions:dismiss", new DismissRecurringSuggestionRequest { AccountId = account.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        request.AccountId = Guid.NewGuid().ToString();
+        await home.PostRawAsync("/v1/recurring/suggestions:dismiss", request).AssertRefusedAsync(StatusCode.NotFound);
     }
 }

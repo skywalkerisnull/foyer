@@ -41,14 +41,14 @@ public class SavingsCardGrowthTests
     [Fact]
     public void A_bonus_always_and_a_shift_in_savings_rates()
     {
-        // From 20 to 31 January: 12 days at 0.50 + 4.25 + 0.50.
+        // The 12 days from 20 to 31 January and the 19 waiting at the start, at 0.50 + 4.25 + 0.50.
         var terms = new SavingsTerms([new(D(2027, 1, 1), 50)], 425, BonusRule.Always);
         RateShift Shift(RateScope scope) => new(D(2027, 1, 20), scope, 50, Id(9));
 
         var shifted = Run(D(2027, 1, 20), D(2027, 1, 31), AccountType.Savings, 2000000, terms, shifts: [Shift(RateScope.Savings)]);
         var both = Run(D(2027, 1, 20), D(2027, 1, 31), AccountType.Savings, 2000000, terms, shifts: [Shift(RateScope.Both), Shift(RateScope.VariableLoans)]);
 
-        Assert.Equal((3452L, (Guid?)Id(9)), (Assert.Single(shifted.Events).AmountCents, shifted.Events[0].ChangeId));
+        Assert.Equal((8918L, (Guid?)Id(9)), (Assert.Single(shifted.Events).AmountCents, shifted.Events[0].ChangeId));
         Assert.Equal(shifted.Events, both.Events);
     }
 
