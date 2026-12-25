@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225123117_LetEnvelopesTakeOver";
+    public override string LastMigrationId => "20261225123825_AddRecurringAmounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -928,6 +928,32 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("recorded_values");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.RecurringAmountEntity", b =>
+            {
+                b.Property<Guid>("ItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("item_id");
+
+                b.Property<DateOnly>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<bool>("Varies")
+                    .HasColumnType("boolean")
+                    .HasColumnName("varies");
+
+                b.HasKey("ItemId", "From");
+
+                b.ToTable("recurring_amounts", t =>
+                    {
+                        t.HasCheckConstraint("ck_recurring_amounts_amount", "amount_cents <> 0");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.RecurringDismissalEntity", b =>
             {
                 b.Property<Guid>("AccountId")
@@ -985,10 +1011,6 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
-                b.Property<long>("AmountCents")
-                    .HasColumnType("bigint")
-                    .HasColumnName("amount_cents");
-
                 b.Property<Guid?>("CategoryId")
                     .HasColumnType("uuid")
                     .HasColumnName("category_id");
@@ -1033,10 +1055,6 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
 
-                b.Property<bool>("Varies")
-                    .HasColumnType("boolean")
-                    .HasColumnName("varies");
-
                 b.Property<uint>("Version")
                     .IsConcurrencyToken()
                     .ValueGeneratedOnAddOrUpdate()
@@ -1060,8 +1078,6 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_recurring_items_match_text", "match_text <> ''");
 
                         t.HasCheckConstraint("ck_recurring_items_recur", "frequency <> 'Once'");
-
-                        t.HasCheckConstraint("ck_recurring_items_sign", "CASE kind WHEN 'Income' THEN amount_cents > 0 WHEN 'Bill' THEN amount_cents < 0 ELSE amount_cents <> 0 END");
 
                         t.HasCheckConstraint("ck_recurring_items_transfer_has_other_account", "(kind = 'Transfer') = (other_account_id IS NOT NULL) AND (kind = 'Transfer') = (category_id IS NULL)");
 
@@ -1609,6 +1625,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.RecurringAmountEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.RecurringItemEntity", null)
+                    .WithMany("Amounts")
+                    .HasForeignKey("ItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.RecurringDismissalEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -1756,6 +1781,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Amounts");
 
                 b.Navigation("Categories");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RecurringItemEntity", b =>
+            {
+                b.Navigation("Amounts");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.RentalDetailEntity", b =>

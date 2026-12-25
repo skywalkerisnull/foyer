@@ -31,11 +31,29 @@
             <h2 id="edit">Change @editing.Name</h2>
             <a class="btn btn--quiet" href="@RecurringForms.Url(Who)">Close</a>
         </div>
+        @if (editing.Coming() is { Count: > 0 } coming)
+        {
+            <h3>Due to change</h3>
+            <ul class="list">
+                @foreach (var change in coming)
+                {
+                    <li>
+                        <span class="list-main">@change.Words()</span>
+                        @if (change == coming[^1])
+                        {
+                            <PostButton Action="@($"/recurring/{editing.Id}/amounts/{DayText.ForInput(change.From.ToDay())}/cancel")" Label="Cancel this change" Says="@($"Cancel this change: {change.Words()}")">
+                                <input type="hidden" name="version" value="@editing.Version" />
+                            </PostButton>
+                        }
+                    </li>
+                }
+            </ul>
+            <p class="small soft">A new amount from an earlier date replaces @(coming.Count == 1 ? "this" : "these").</p>
+        }
         <PostForm Action="@($"/recurring/{editing.Id}/edit")" Submit="Save changes" Swap="main">
             <input type="hidden" name="version" value="@editing.Version" />
             <RecurringFields Kind="editing.Kind" Names="names" Item="editing" />
         </PostForm>
-        <p class="small soft">A change counts for its past dates too. To keep those as they were, end it and add another.</p>
         <div class="actions">
             <RevealForm Action="@($"/recurring/{editing.Id}/end")" Label="End it" Swap="main">
                 <input type="hidden" name="version" value="@editing.Version" />
@@ -148,7 +166,7 @@
                 {
                     <tr>
                         <th scope="row"><a href="@RecurringForms.Url(Who, ("edit", item.Id))">@item.Name</a>@if (item.Varies) { <span class="soft"> varies</span> }<br />@Whose(item)</th>
-                        <td class="r" data-label="Amount"><Money Cents="Math.Abs(item.AmountCents)" /></td>
+                        <td class="r" data-label="Amount"><div><Money Cents="Math.Abs(item.AmountCents)" />@foreach (var change in item.Coming()) { <br /><span class="small soft">@change.Words()</span> }</div></td>
                         <td class="r" data-label="How often">@item.Frequency.Words()</td>
                         <td class="r" data-label="Next">@(item.NextDue is null ? "None" : DayText.Short(item.NextDue))</td>
                         <td class="r" data-label="A week"><Money Cents="item.WeeklyCents" /></td>
@@ -225,6 +243,7 @@
     {
         "added" => "Added.",
         "saved" => "Saved.",
+        "kept" => "Cancelled. The amount won't change then.",
         "ended" => "Ended. Earlier dates stay as they were.",
         "deleted" => "Deleted.",
         "skipped" => "Skipped. It isn't counted as due any more.",

@@ -60,13 +60,15 @@ public sealed class BudgetScheme(
     /// What a recurring item comes to in this budget, from its accounts' side, on a date it is due. Null when it isn't on one of
     /// them, or only moves money between them.
     /// </summary>
-    public (Counted Counted, long Cents)? OfItem(RecurringItemEntity item, DateOnly due)
+    /// <param name="countedOn">The date to go by for what it counts as, when that isn't the date it is due.</param>
+    public (Counted Counted, long Cents)? OfItem(RecurringItemEntity item, DateOnly due, DateOnly? countedOn = null)
     {
+        var (amount, day) = (item.AmountOn(due).AmountCents, countedOn ?? due);
         var (own, other) = (IsOurs(item.AccountId), item.OtherAccountId is { } id && IsOurs(id));
-        if (item.Kind != RecurringKind.Transfer) return own ? (OfCategory(item.CategoryId, due), item.AmountCents) : null;
+        if (item.Kind != RecurringKind.Transfer) return own ? (OfCategory(item.CategoryId, day), amount) : null;
         if (own == other) return null;
-        var (cents, otherId) = own ? (item.AmountCents, item.OtherAccountId!.Value) : (-item.AmountCents, item.AccountId);
-        return OfTransfer(otherId, cents > 0, due) is { } counted ? (counted, cents) : null;
+        var (cents, otherId) = own ? (amount, item.OtherAccountId!.Value) : (-amount, item.AccountId);
+        return OfTransfer(otherId, cents > 0, day) is { } counted ? (counted, cents) : null;
     }
 
     /// <summary>Whether a new envelope could have a category from a week on: one for spending that no envelope has then or later.</summary>
@@ -85,9 +87,9 @@ public sealed class BudgetScheme(
         foreach (var item in items)
         {
             var schedule = item.Schedule;
-            if (schedule.NextAfter(today.AddDays(-1)) is null) continue;
+            if (schedule.NextAfter(today.AddDays(-1)) is not { } next) continue;
             // As it counts while the envelope runs, even one that is still to start.
-            if (OfItem(item, StartOf(envelope)) is not var (counted, cents) || counted.EnvelopeId != envelope.Id || cents >= 0) continue;
+            if (OfItem(item, next, StartOf(envelope)) is not var (counted, cents) || counted.EnvelopeId != envelope.Id || cents >= 0) continue;
             total += BudgetCalendar.WeeklyEquivalent(-cents, schedule.PerYear, moneyOut: true);
         }
 

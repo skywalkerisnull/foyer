@@ -28,15 +28,15 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
         var chosen = (await db.RecurringExceptions.Where(x => x.TransactionId != null).Select(x => x.TransactionId!.Value).ToListAsync(ct)).ToHashSet();
         var keys = rows.Select(r => (r.AccountId, Key: RecurringDetector.KeyOf(r.MatchText))).ToHashSet();
         var items = (await db.RecurringItems.AsNoTracking().ToListAsync(ct))
-            .Select(i => (Due: RecurringOccurrences.ToDue(i, i.FirstDue), Key: RecurringDetector.KeyOf(i.MatchText), i.Kind))
+            .Select(i => (i.AccountId, Dues: RecurringOccurrences.ToDues(i), Key: RecurringDetector.KeyOf(i.MatchText), i.Kind))
             // An item with the whole description is about that one alone: "RATES" isn't the "RATES UNIT 4" of another property.
-            .Select(i => (i.Due, i.Key, Whole: i.Kind != RecurringKind.Transfer && keys.Contains((i.Due.AccountId, i.Key)))).ToList();
+            .Select(i => (i.AccountId, i.Dues, i.Key, Whole: i.Kind != RecurringKind.Transfer && keys.Contains((i.AccountId, i.Key)))).ToList();
         // An item is paid by one transaction at a time, so of two on one day it explains only the nearest in amount.
         var known = chosen;
         foreach (var item in items.OrderByDescending(i => i.Whole))
         {
-            var explained = rows.Where(r => r.AccountId == item.Due.AccountId && !known.Contains(r.Id) && Explains(item.Due, item.Key, item.Whole, r)).GroupBy(r => r.Date);
-            known.UnionWith([.. explained.Select(day => day.MinBy(r => Math.Abs(r.AmountCents - item.Due.PlannedCents))!.Id)]);
+            var explained = rows.Where(r => r.AccountId == item.AccountId && !known.Contains(r.Id) && item.Dues.Any(due => Explains(due, item.Key, item.Whole, r))).GroupBy(r => r.Date);
+            known.UnionWith([.. explained.Select(day => day.MinBy(r => item.Dues.Min(due => Math.Abs(r.AmountCents - due.PlannedCents)))!.Id)]);
         }
 
         bool IsKnown(Row row) => known.Contains(row.Id);
