@@ -289,6 +289,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     [InlineData("goals")]
     [InlineData("net-worth")]
     [InlineData("accounts")]
+    [InlineData("accounts/7d0a3c0e-0000-4000-8000-000000000001/interest")]
     [InlineData("everything")]
     public async Task Only_members_with_a_person_download(string part)
     {

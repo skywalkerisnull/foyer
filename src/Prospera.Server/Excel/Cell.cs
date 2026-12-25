@@ -9,17 +9,21 @@ internal enum CellKind
     Date,
     Number,
     Rate,
+    Exact,
 }
 
 /// <summary>One cell of a <see cref="Sheet"/>: a value, or a formula with the value it comes to.</summary>
 internal readonly record struct Cell
 {
-    private Cell(CellKind kind, long value = 0, string? words = null, string? formula = null) => (Kind, Value, Words, Expression) = (kind, value, words, formula);
+    private Cell(CellKind kind, long value = 0, string? words = null, string? formula = null, long divisor = 1) =>
+        (Kind, Value, Words, Expression, Divisor) = (kind, value, words, formula, divisor);
 
     public CellKind Kind { get; }
 
-    /// <summary>Cents, basis points, a day number or a whole number.</summary>
+    /// <summary>Cents, a day number or a whole number. For a rate or an exact amount, what <see cref="Divisor"/> divides.</summary>
     internal long Value { get; }
+
+    internal long Divisor { get; }
 
     internal string? Words { get; }
 
@@ -42,7 +46,16 @@ internal readonly record struct Cell
     public static Cell Number(long value) => new(CellKind.Number, value);
 
     /// <summary>A rate or share in basis points: 584 shows as 5.84% and counts as 0.0584 in a formula.</summary>
-    public static Cell Rate(long basisPoints) => new(CellKind.Rate, basisPoints);
+    public static Cell Rate(long basisPoints) => Rate(basisPoints, 10_000);
+
+    /// <summary>A rate as a fraction, for one that isn't a whole number of basis points: 1 and 8 show as 12.50%.</summary>
+    public static Cell Rate(long numerator, long denominator) => new(CellKind.Rate, numerator, divisor: Positive(denominator));
+
+    /// <summary>
+    /// An amount in dollars as a fraction, for working that isn't rounded to a cent yet: 1 and 3 count as 0.333333333333333 and
+    /// show as $0.3333.
+    /// </summary>
+    public static Cell Exact(long numerator, long denominator) => new(CellKind.Exact, numerator, divisor: Positive(denominator));
 
     /// <summary>
     /// A formula, with what it comes to. Apps that don't calculate, such as a phone's preview, show <paramref name="cached"/>, and
@@ -55,6 +68,8 @@ internal readonly record struct Cell
     {
         if (expression.Length == 0 || expression[0] == '=') throw new ArgumentException("Give the formula without an equals sign.", nameof(expression));
         if (cached.Kind == CellKind.Blank || cached.Expression is not null) throw new ArgumentException("Give the value the formula comes to.", nameof(cached));
-        return new(cached.Kind, cached.Value, cached.Words, expression);
+        return new(cached.Kind, cached.Value, cached.Words, expression, cached.Divisor);
     }
+
+    private static long Positive(long denominator) => denominator > 0 ? denominator : throw new ArgumentOutOfRangeException(nameof(denominator));
 }

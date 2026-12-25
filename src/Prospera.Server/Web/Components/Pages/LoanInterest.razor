@@ -87,6 +87,10 @@
         : "A charge covers the nights from the day of the charge before it to the night before its own.")</p>
     <p>Each charge is checked on the balance as it was, so interest on an earlier mistake isn't added to the total. A missing or repeated transaction makes a charge look wrong, so check the balance against a statement first.</p>
 </section>
+<div class="stack stack--tight">
+    <div><ExportLink Page="@($"/accounts/{Id}/interest")" /></div>
+    <p class="small soft">The file has every sum as a formula, so you or the bank can follow it, and change a rate to see what happens.</p>
+</div>
 
 @code {
     [Parameter] public Guid Id { get; set; }

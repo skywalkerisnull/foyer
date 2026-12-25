@@ -1,5 +1,7 @@
 using Grpc.Core;
 using Prospera.Contracts.V1;
+using Prospera.Server.Web;
+using Prospera.Tests.Excel;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -116,6 +118,34 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_workbook_holds_what_the_api_found()
+    {
+        var (loan, _) = await AddHomeLoanAsync();
+        // Given back for something else: no charge is out by this.
+        await home.SpendAsync(loan, Day(2026, 11, 20), 12_34, "Interest adjustment");
+        var check = await CheckAsync(loan);
+        Assert.Equal((326_17 - 12_34, 1), (check.OverchargedCents, check.Corrections.Count));
+
+        Assert.Contains($"href=\"/export/accounts/{loan.Id}/interest\"", await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        using var response = await browser.GetAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken);
+        Assert.Equal("prospera-loan-interest-2026-12-05.xlsx", response.Content.Headers.ContentDisposition!.FileName);
+        var file = new ExcelFile(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(["Summary", "Charges", "Working", "Corrections"], file.Names);
+        Assert.Equal(check.Charges.Select(c => ((DateOnly?)c.ChargedOn.ToDay(), (long?)c.ChargedCents, (long?)c.ExpectedCents, (long?)c.DifferenceCents, (long?)c.ToleranceCents, $"{c.Days}")),
+            file["Charges"].Rows.Select(r => (r["Charged on"].Day, r["Bank charged"].Cents, r["Should be"].Cents, r["Difference"].Cents, r["Allowed for rounding"].Cents, r["Days"].Text)));
+        Assert.Equal([3, 4, 7], file["Charges"].Rows.Index().Where(r => r.Item["Result"].Text == "Out").Select(r => r.Index));
+        Assert.Equal(326_17, file["Charges"].Totals["In the total"].Cents);
+        Assert.Equal(check.Charges.Sum(c => c.Stretches.Count), file["Working"].Rows.Count);
+        Assert.Equal("Overcharged in all", file["Summary"]["A10"].Text);
+        Assert.Equal(check.OverchargedCents, file["Summary"]["B10"].Cents);
+
+        var everything = new ExcelFile(await browser.GetByteArrayAsync("/export/everything", TestContext.Current.CancellationToken));
+        var row = Assert.Single(everything["Loan interest"].Rows);
+        Assert.Equal(("Home loan", "8", "3", "0", check.OverchargedCents), (row["Loan"].Text, row["Right"].Text, row["Out by more than rounding"].Text, row["Can't be checked"].Text, row["Overcharged in all"].Cents));
+    }
+
+    [Fact]
     public async Task What_the_records_lack_is_never_an_error()
     {
         var (loan, offset) = await AddHomeLoanAsync();
@@ -177,6 +207,11 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         var unrated = await AddAsync(AccountKind.OtherLoan, "Loan", -100_000);
         Assert.Equal(InterestCheckBlock.NoRate, (await CheckAsync(unrated)).Block);
         Assert.Contains("Enter its rate and term", await browser.ReadPageAsync($"/accounts/{unrated.Id}/interest"));
+
+        using var refused = await browser.GetAsync($"/export/accounts/{unrated.Id}/interest", TestContext.Current.CancellationToken);
+        Assert.Equal($"/accounts/{unrated.Id}/interest", refused.Headers.Location!.OriginalString);
+        var everything = new ExcelFile(await browser.GetByteArrayAsync("/export/everything", TestContext.Current.CancellationToken));
+        Assert.Contains("It has no rate yet.", everything["Loan interest"].Rows.Select(r => r["Note"].Text));
 
         await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/accounts/{everyday.Id}/interestCheck").AssertRefusedAsync(StatusCode.NotFound);
         Assert.DoesNotContain("/interest\"", await browser.ReadPageAsync($"/accounts/{everyday.Id}"));

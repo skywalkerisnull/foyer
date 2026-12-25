@@ -1,5 +1,7 @@
 using Prospera.Contracts.V1;
+using Prospera.Server.Data;
 using Prospera.Server.Excel;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
@@ -71,6 +73,16 @@ internal static class ExportEndpoints
             return book;
         });
 
+        app.MapExport("/export/accounts/{id:guid}/interest", "/accounts/{id:guid}/interest", "loan-interest", async (context, api, today, ct) =>
+        {
+            var id = $"{context.Request.RouteValues["id"]}";
+            var check = await api.CheckLoanInterestAsync(id, ct);
+            if (check.Block != InterestCheckBlock.Unspecified) throw new ApiPreconditionException(InterestText.Blocked(check.Block));
+            var book = new Workbook();
+            book.AddInterest(check, (await HouseholdNames.LoadAsync(api, ct)).AccountName, id, today);
+            return book;
+        });
+
         app.MapExport("/export/everything", "/export", "everything", (_, api, today, ct) => EverythingAsync(api, today, ct));
     }
 
@@ -112,6 +124,9 @@ internal static class ExportEndpoints
             months.Add((month, await PeriodAsync(api, month, ct)));
         }
 
+        var loans = new List<(Account, CheckLoanInterestResponse)>();
+        foreach (var loan in names.Accounts.Where(a => a.Kind.Terms() == TermsKind.Loan)) loans.Add((loan, await api.CheckLoanInterestAsync(loan.Id, ct)));
+
         RunForecastResponse? run = null;
         var refused = "There are no open accounts to look ahead from.";
         if (names.Accounts.Any(a => a.ClosedOn is null))
@@ -145,6 +160,7 @@ internal static class ExportEndpoints
         }
 
         book.AddRecurring(await itemsRead, names);
+        if (loans.Count > 0) book.AddInterestSummary(loans);
         if (run is not null) book.AddForecast(run, names, "");
         book.AddGoals((await goalsRead).Goals, names, await GoalEnvelopes.LoadAsync(api, today, ct), today);
         book.AddNetWorth(await pointsRead, names, today);
