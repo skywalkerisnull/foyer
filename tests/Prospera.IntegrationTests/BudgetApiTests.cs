@@ -111,6 +111,36 @@ public class BudgetApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Each_part_of_a_split_counts_in_its_own_envelope()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var ct = TestContext.Current.CancellationToken;
+        var groceries = await scene.EnvelopeAsync(20000, name: "Groceries");
+        var gifts = await scene.EnvelopeAsync(5000, name: "Gifts");
+        var other = await scene.Home.AddCategoryAsync();
+        var shop = await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 22), -10000);
+        await scene.Api.SplitTransactionAsync(new()
+        {
+            Id = shop.Id, Version = shop.Version,
+            Parts =
+            {
+                new SplitPart { AmountCents = -6000, CategoryId = groceries.Category.Id },
+                new SplitPart { AmountCents = -3000, CategoryId = gifts.Category.Id },
+                new SplitPart { AmountCents = -1000, CategoryId = other.Id },
+            },
+        }, ct);
+
+        var week = await scene.WeekAsync();
+
+        Assert.Equal((6000, 3000), (week.Envelopes.Single(e => e.EnvelopeId == groceries.Envelope.Id).SpentCents, week.Envelopes.Single(e => e.EnvelopeId == gifts.Envelope.Id).SpentCents));
+        Assert.Equal((0, 0, 1000, 0, 0), Others(week));
+        Assert.Equal(0, week.UnsortedCount);
+        var lines = await scene.Api.ListBudgetLinesAsync(new() { BudgetId = BudgetScene.Joint }, ct);
+        Assert.Equal([-6000, -3000, -1000], lines.OrderBy(l => l.AmountCents).Select(l => l.AmountCents));
+        Assert.All(lines, l => Assert.Equal(shop.Id, l.TransactionId));
+    }
+
+    [Fact]
     public async Task Uncategorised_is_unsorted()
     {
         await using var scene = await BudgetScene.CreateAsync(fixture);
@@ -539,7 +569,8 @@ public class BudgetApiTests(ProsperaFixture fixture)
             await AssertFieldAsync(scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/{BudgetScene.Joint}/period?{date}"), "date");
         }
 
-        await AssertFieldAsync(scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/{BudgetScene.Joint}/period?view=9"), "view");
+        // A view there isn't never reaches the service: the REST side refuses it, without naming the field.
+        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/{BudgetScene.Joint}/period?view=9").AssertRefusedAsync(StatusCode.InvalidArgument);
         // The largest amounts there can be still add up.
         await scene.EnvelopeAsync(10_000_000_000_000, opening: 10_000_000_000_000);
         Assert.Equal(90_000_000_000_000, Assert.Single((await scene.WeekAsync()).Envelopes).LeftCents);
