@@ -1,0 +1,216 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Goals: an amount to have in an account, or to bring a debt down to, and whether the household is getting there.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole
+// cents. Goals that save in the same account fill in the goals' order: the balance goes to the first until it is
+// reached, then to the next, so no money counts twice. A debt's goals are each measured on what is owed.
+service GoalService {
+  // Lists the goals in order.
+  rpc ListGoals(ListGoalsRequest) returns (ListGoalsResponse) {
+    option (google.api.http) = {get: "/v1/goals"};
+  }
+
+  // Works out how each goal is going: what is there, the recent pace and the forecast. Nothing is stored.
+  rpc ListGoalProgress(ListGoalProgressRequest) returns (ListGoalProgressResponse) {
+    option (google.api.http) = {get: "/v1/goals:progress"};
+  }
+
+  // Adds a goal after the others. FAILED_PRECONDITION when there are 50 already.
+  rpc CreateGoal(CreateGoalRequest) returns (CreateGoalResponse) {
+    option (google.api.http) = {
+      post: "/v1/goals"
+      body: "*"
+      response_body: "goal"
+    };
+  }
+
+  // Changes a goal's name, amount and date. ABORTED when it changed since the version given.
+  rpc UpdateGoal(UpdateGoalRequest) returns (UpdateGoalResponse) {
+    option (google.api.http) = {
+      put: "/v1/goals/{id}"
+      body: "*"
+      response_body: "goal"
+    };
+  }
+
+  // Moves a goal to another place in the order.
+  rpc MoveGoal(MoveGoalRequest) returns (MoveGoalResponse) {
+    option (google.api.http) = {
+      post: "/v1/goals/{id}:move"
+      body: "*"
+      response_body: "goal"
+    };
+  }
+
+  // Removes a goal. The account and its money aren't affected.
+  rpc DeleteGoal(DeleteGoalRequest) returns (DeleteGoalResponse) {
+    option (google.api.http) = {delete: "/v1/goals/{id}"};
+  }
+}
+
+// An amount to reach.
+message Goal {
+  // The goal's id.
+  string id = 1;
+  // What it is for.
+  string name = 2;
+  // The id of the account it is measured on. A debt's makes it a goal to pay down.
+  string account_id = 3;
+  // How much to save, or how much may still be owed: zero to clear a debt.
+  int64 target_cents = 4;
+  // The day to reach it by. Not set when there is none.
+  google.type.Date target_date = 5;
+  // Its place among the goals, from 1.
+  int32 position = 6;
+  // For saving changes: send it back with an update.
+  uint32 version = 7;
+}
+
+// How a goal is going.
+enum GoalStatus {
+  // Not given.
+  GOAL_STATUS_UNSPECIFIED = 0;
+  // The amount is there now.
+  GOAL_STATUS_REACHED = 1;
+  // The forecast has the amount there on its date.
+  GOAL_STATUS_ON_TRACK = 2;
+  // The forecast doesn't, or the date has passed.
+  GOAL_STATUS_BEHIND = 3;
+  // It has no date to be measured against.
+  GOAL_STATUS_NO_DATE = 4;
+  // Its account is closed, or the forecast can't be worked out.
+  GOAL_STATUS_UNKNOWN = 5;
+}
+
+// A goal's amount on a day: saved towards it, or still owed.
+message GoalPoint {
+  // The day.
+  google.type.Date date = 1;
+  // How much.
+  int64 amount_cents = 2;
+}
+
+// A goal with its past, its recent pace and its forecast. Amounts are what is saved towards it, or what is still
+// owed when it is a debt.
+message GoalProgress {
+  // The goal.
+  Goal goal = 1;
+  // Whether it is to pay a debt down.
+  bool is_debt = 2;
+  // How it is going.
+  GoalStatus status = 3;
+  // The amount now.
+  int64 now_cents = 4;
+  // The amount it began from: zero for savings, and what was first owed for a debt.
+  int64 start_cents = 5;
+  // How much of the way it is, in hundredths of a percent from 0 to 10000.
+  int32 progress_bp = 6;
+  // The amount at up to twelve month ends, then today.
+  repeated GoalPoint history = 7;
+  // What the account gained a month over the last three months, or since its records began. Negative when it fell.
+  // It is the whole account's, whichever of its goals the money goes to.
+  int64 pace_monthly_cents = 8;
+  // Whether there are at least four weeks to tell a pace from.
+  bool pace_known = 9;
+  // The day it is reached if that pace goes on. Not set when it isn't within ten years.
+  google.type.Date pace_date = 10;
+  // The amount at coming month ends if that pace goes on. Empty when it isn't known.
+  repeated GoalPoint pace = 11;
+  // The amount at the same month ends in the forecast. Empty when there is none.
+  repeated GoalPoint forecast = 12;
+  // The first month end at which the forecast has it reached. Not set when that isn't within ten years.
+  google.type.Date forecast_date = 13;
+  // How far short it is on its date: by the forecast, or now when that date has passed.
+  int64 short_cents = 14;
+  // What more a week would make up for that, without interest on it, rounded up. Zero when the date has passed.
+  int64 extra_weekly_cents = 15;
+}
+
+// Asks for the goals.
+message ListGoalsRequest {}
+
+// The goals.
+message ListGoalsResponse {
+  // In order.
+  repeated Goal goals = 1;
+}
+
+// Asks how the goals are going.
+message ListGoalProgressRequest {}
+
+// How the goals are going.
+message ListGoalProgressResponse {
+  // In order.
+  repeated GoalProgress goals = 1;
+  // Why there is no forecast. Empty when there is one, or no goals.
+  string forecast_refused = 2;
+}
+
+// A goal to add.
+message CreateGoalRequest {
+  // What it is for, up to 60 characters.
+  string name = 1;
+  // An open account's id. Property and vehicles can't have goals.
+  string account_id = 2;
+  // How much to save, more than zero; or for a debt, how much may still be owed.
+  int64 target_cents = 3;
+  // The day to reach it by, from tomorrow to ten years ahead. It can be left out.
+  google.type.Date target_date = 4;
+}
+
+// The goal added.
+message CreateGoalResponse {
+  // As it was saved.
+  Goal goal = 1;
+}
+
+// A goal's new details. All of them are replaced.
+message UpdateGoalRequest {
+  // The goal's id.
+  string id = 1;
+  // The version the change was made from.
+  uint32 version = 2;
+  // What it is for, up to 60 characters.
+  string name = 3;
+  // How much to save, more than zero; or for a debt, how much may still be owed.
+  int64 target_cents = 4;
+  // The day to reach it by, at most ten years ahead. One that has passed is allowed only when it doesn't change.
+  google.type.Date target_date = 5;
+}
+
+// The goal changed.
+message UpdateGoalResponse {
+  // As it was saved.
+  Goal goal = 1;
+}
+
+// Where to move a goal.
+message MoveGoalRequest {
+  // The goal's id.
+  string id = 1;
+  // Its new place, from 1. One past the end is the end.
+  int32 position = 2;
+}
+
+// The goal moved.
+message MoveGoalResponse {
+  // As it was saved.
+  Goal goal = 1;
+}
+
+// A goal to remove.
+message DeleteGoalRequest {
+  // The goal's id.
+  string id = 1;
+}
+
+// Nothing to say.
+message DeleteGoalResponse {}

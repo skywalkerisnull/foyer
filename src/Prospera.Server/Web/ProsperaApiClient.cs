@@ -375,6 +375,21 @@ public sealed class ProsperaApiClient(HttpClient http)
             .. Day("from", request.From), .. Day("to", request.To), ("page_token", request.PageToken), ("tax_person_id", request.TaxPersonId),
         ]), null, ct);
 
+    public Task<ListGoalProgressResponse> ListGoalProgressAsync(CancellationToken ct = default) =>
+        SendAsync<ListGoalProgressResponse>(HttpMethod.Get, "v1/goals:progress", null, ct);
+
+    public Task<Goal> CreateGoalAsync(CreateGoalRequest request, CancellationToken ct = default) =>
+        SendAsync<Goal>(HttpMethod.Post, "v1/goals", request, ct);
+
+    public Task<Goal> UpdateGoalAsync(UpdateGoalRequest request, CancellationToken ct = default) =>
+        SendAsync<Goal>(HttpMethod.Put, $"v1/goals/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task<Goal> MoveGoalAsync(MoveGoalRequest request, CancellationToken ct = default) =>
+        SendAsync<Goal>(HttpMethod.Post, $"v1/goals/{Uri.EscapeDataString(request.Id)}:move", request, ct);
+
+    public Task DeleteGoalAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteGoalResponse>(HttpMethod.Delete, $"v1/goals/{Uri.EscapeDataString(id)}", null, ct);
+
     public async Task<IReadOnlyList<Scenario>> ListScenariosAsync(CancellationToken ct = default) =>
         (await SendAsync<ListScenariosResponse>(HttpMethod.Get, "v1/scenarios", null, ct)).Scenarios;
 

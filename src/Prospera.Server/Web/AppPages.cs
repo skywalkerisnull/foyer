@@ -26,6 +26,7 @@ internal static class AppPages
         new("/week", "This week", "week"),
         new("/accounts", "Accounts", "accounts"),
         new("/transactions", "Transactions", "list"),
+        new("/goals", "Goals", "flag", NavPlace.MoreOnPhone),
         new("/recurring", "Bills and income", "repeat", NavPlace.MoreOnPhone),
         new("/transfers", "Transfers", "transfer", NavPlace.MoreOnPhone),
         new("/import", "Import", "import", NavPlace.MoreOnPhone),

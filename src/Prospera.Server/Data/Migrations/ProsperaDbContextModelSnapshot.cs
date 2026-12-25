@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225130454_AddScenarios";
+    public override string LastMigrationId => "20261225214504_AddGoals";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -704,6 +704,50 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_envelope_moves_amount", "amount_cents > 0");
 
                         t.HasCheckConstraint("ck_envelope_moves_two_ends", "COALESCE(from_envelope_id, to_envelope_id) IS NOT NULL AND from_envelope_id IS DISTINCT FROM to_envelope_id");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.GoalEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<long>("TargetCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("target_cents");
+
+                b.Property<DateOnly?>("TargetDate")
+                    .HasColumnType("date")
+                    .HasColumnName("target_date");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId");
+
+                b.ToTable("goals", t =>
+                    {
+                        t.HasCheckConstraint("ck_goals_amounts", "target_cents >= 0 AND position > 0");
                     });
             });
 
@@ -1820,6 +1864,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("ToEnvelopeId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.GoalEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>

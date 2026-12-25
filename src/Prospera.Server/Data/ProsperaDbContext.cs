@@ -28,6 +28,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<EnvelopeCategoryEntity> EnvelopeCategories => Set<EnvelopeCategoryEntity>();
     public DbSet<EnvelopeAccountEntity> EnvelopeAccounts => Set<EnvelopeAccountEntity>();
     public DbSet<EnvelopeMoveEntity> EnvelopeMoves => Set<EnvelopeMoveEntity>();
+    public DbSet<GoalEntity> Goals => Set<GoalEntity>();
     public DbSet<ScenarioEntity> Scenarios => Set<ScenarioEntity>();
     public DbSet<ScenarioChangeEntity> ScenarioChanges => Set<ScenarioChangeEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();

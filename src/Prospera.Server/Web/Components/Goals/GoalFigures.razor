@@ -1,0 +1,10 @@
+@* What is there of what is wanted, and a bar of the way so far. *@
+@if (Goal.IsDebt) { <span><strong class="money">@MoneyText.Format(Goal.NowCents)</strong> owed@(Goal.Goal.TargetCents > 0 ? $", to bring down to {MoneyText.Format(Goal.Goal.TargetCents)}" : "")</span> }
+else { <span><strong class="money">@MoneyText.Format(Goal.NowCents)</strong> of @MoneyText.Format(Goal.Goal.TargetCents)</span> }
+
+@code {
+    [Parameter, EditorRequired] public GoalProgress Goal { get; set; } = null!;
+
+    /// <summary>The bar's width, which is also said in words.</summary>
+    public static string Percent(GoalProgress goal) => $"{goal.ProgressBp / 100}%";
+}

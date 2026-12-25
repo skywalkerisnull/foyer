@@ -28,6 +28,7 @@ internal static class RecordTypes
     public const string Envelope = "envelope";
     /// <summary>Money moved between envelopes.</summary>
     public const string Move = "envelope_move";
+    public const string Goal = "goal";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>
