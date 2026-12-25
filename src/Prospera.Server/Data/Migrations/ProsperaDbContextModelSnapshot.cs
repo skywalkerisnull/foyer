@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225104641_ImportRowsLeftOut";
+    public override string LastMigrationId => "20261225111429_AddForecastTerms";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -101,6 +101,46 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.AccountOffsetEntity", b =>
+            {
+                b.Property<Guid>("LoanId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("loan_id");
+
+                b.Property<Guid>("OffsetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("offset_id");
+
+                b.HasKey("LoanId", "OffsetId");
+
+                b.HasIndex("OffsetId")
+                    .IsUnique();
+
+                b.ToTable("account_offsets");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountRateStepEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<DateOnly>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<int>("RateBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("rate_bp");
+
+                b.HasKey("AccountId", "From");
+
+                b.ToTable("account_rate_steps", t =>
+                    {
+                        t.HasCheckConstraint("ck_account_rate_steps_rate", "rate_bp BETWEEN 0 AND 5000");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.AccountShareEntity", b =>
             {
                 b.Property<Guid>("AccountId")
@@ -122,6 +162,177 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("account_shares", t =>
                     {
                         t.HasCheckConstraint("ck_account_shares_basis_points", "basis_points BETWEEN 1 AND 10000");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountTermsEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<int?>("BonusBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("bonus_bp");
+
+                b.Property<string>("BonusRule")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("bonus_rule");
+
+                b.Property<int?>("CardRateBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("card_rate_bp");
+
+                b.Property<int?>("ChargeDay")
+                    .HasColumnType("integer")
+                    .HasColumnName("charge_day");
+
+                b.Property<int?>("DueDay")
+                    .HasColumnType("integer")
+                    .HasColumnName("due_day");
+
+                b.Property<DateOnly?>("FirstRepayment")
+                    .HasColumnType("date")
+                    .HasColumnName("first_repayment");
+
+                b.Property<DateOnly?>("FixedUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("fixed_until");
+
+                b.Property<Guid?>("IncomePaidToAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("income_paid_to_account_id");
+
+                b.Property<int?>("IncomeYieldBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("income_yield_bp");
+
+                b.Property<DateOnly?>("InterestOnlyUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("interest_only_until");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<Guid?>("PaidFromAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("paid_from_account_id");
+
+                b.Property<bool?>("PaidInFull")
+                    .HasColumnType("boolean")
+                    .HasColumnName("paid_in_full");
+
+                b.Property<string>("RepaymentFrequency")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("repayment_frequency");
+
+                b.Property<string>("RepaymentType")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("repayment_type");
+
+                b.Property<long?>("SetPaymentCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("set_payment_cents");
+
+                b.Property<long?>("SetRepaymentCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("set_repayment_cents");
+
+                b.Property<int?>("StatementDay")
+                    .HasColumnType("integer")
+                    .HasColumnName("statement_day");
+
+                b.Property<DateOnly?>("TermEnds")
+                    .HasColumnType("date")
+                    .HasColumnName("term_ends");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<int?>("YearlyRateBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("yearly_rate_bp");
+
+                b.HasKey("AccountId");
+
+                b.HasIndex("IncomePaidToAccountId");
+
+                b.HasIndex("PaidFromAccountId");
+
+                b.ToTable("account_terms", t =>
+                    {
+                        t.HasCheckConstraint("ck_account_terms_card", "kind <> 'Card' OR num_nulls(paid_from_account_id, card_rate_bp, statement_day, due_day, paid_in_full, set_payment_cents) = 0");
+
+                        t.HasCheckConstraint("ck_account_terms_growth", "kind <> 'Growth' OR num_nulls(yearly_rate_bp, income_yield_bp) = 0");
+
+                        t.HasCheckConstraint("ck_account_terms_loan", "kind <> 'Loan' OR num_nulls(paid_from_account_id, repayment_type, term_ends, repayment_frequency, first_repayment, set_repayment_cents, charge_day) = 0");
+
+                        t.HasCheckConstraint("ck_account_terms_savings", "kind <> 'Savings' OR num_nulls(bonus_bp, bonus_rule) = 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AssumptionsEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("InflationBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("inflation_bp");
+
+                b.Property<int>("PropertyGrowthBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("property_growth_bp");
+
+                b.Property<int>("SettlementDay")
+                    .HasColumnType("integer")
+                    .HasColumnName("settlement_day");
+
+                b.Property<int>("SettlementMonth")
+                    .HasColumnType("integer")
+                    .HasColumnName("settlement_month");
+
+                b.Property<int>("SharesGrowthBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("shares_growth_bp");
+
+                b.Property<int>("SuperGrowthBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("super_growth_bp");
+
+                b.Property<int>("VehicleGrowthBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("vehicle_growth_bp");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<int>("WageGrowthBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("wage_growth_bp");
+
+                b.Property<int>("Years")
+                    .HasColumnType("integer")
+                    .HasColumnName("years");
+
+                b.HasKey("Id");
+
+                b.ToTable("assumptions", t =>
+                    {
+                        t.HasCheckConstraint("ck_assumptions_one_row", "id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'");
                     });
             });
 
@@ -383,6 +594,44 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.PayDetailEntity", b =>
+            {
+                b.Property<Guid>("RecurringItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recurring_item_id");
+
+                b.Property<long>("GrossYearlyCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("gross_yearly_cents");
+
+                b.Property<long?>("NetPerPayCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("net_per_pay_cents");
+
+                b.Property<long>("SacrificePerPayCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("sacrifice_per_pay_cents");
+
+                b.Property<Guid?>("SuperAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("super_account_id");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("RecurringItemId");
+
+                b.HasIndex("SuperAccountId");
+
+                b.ToTable("pay_details", t =>
+                    {
+                        t.HasCheckConstraint("ck_pay_details_amounts", "gross_yearly_cents > 0 AND net_per_pay_cents >= 0 AND sacrifice_per_pay_cents >= 0");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.PersonEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -426,6 +675,30 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.PersonTaxEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<long>("OtherDeductionsYearlyCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("other_deductions_yearly_cents");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("PersonId");
+
+                b.ToTable("person_tax", t =>
+                    {
+                        t.HasCheckConstraint("ck_person_tax_deductions", "other_deductions_yearly_cents >= 0");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.RecordedValueEntity", b =>
             {
                 b.Property<Guid>("AccountId")
@@ -443,6 +716,58 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("AccountId", "Date");
 
                 b.ToTable("recorded_values");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RentalDetailEntity", b =>
+            {
+                b.Property<Guid>("PropertyAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("property_account_id");
+
+                b.Property<long>("CapitalWorksYearlyCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("capital_works_yearly_cents");
+
+                b.Property<Guid?>("LoanAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("loan_account_id");
+
+                b.Property<bool>("LossesReduceOtherIncome")
+                    .HasColumnType("boolean")
+                    .HasColumnName("losses_reduce_other_income");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("PropertyAccountId");
+
+                b.HasIndex("LoanAccountId")
+                    .IsUnique();
+
+                b.ToTable("rental_details", t =>
+                    {
+                        t.HasCheckConstraint("ck_rental_details_capital_works", "capital_works_yearly_cents >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RentalFlowEntity", b =>
+            {
+                b.Property<Guid>("RecurringItemId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recurring_item_id");
+
+                b.Property<Guid>("PropertyAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("property_account_id");
+
+                b.HasKey("RecurringItemId");
+
+                b.HasIndex("PropertyAccountId");
+
+                b.ToTable("rental_flows");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
@@ -622,6 +947,30 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.AccountOffsetEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountTermsEntity", null)
+                    .WithMany("Offsets")
+                    .HasForeignKey("LoanId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("OffsetId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountRateStepEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountTermsEntity", null)
+                    .WithMany("RateSteps")
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.AccountShareEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -637,6 +986,25 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Person");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountTermsEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.AccountTermsEntity", "AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("IncomePaidToAccountId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PaidFromAccountId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.CategoryRuleEntity", b =>
@@ -728,12 +1096,52 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Mapping");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.PayDetailEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SuperAccountId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.PersonTaxEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.PersonEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.PersonTaxEntity", "PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.RecordedValueEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RentalDetailEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("LoanAccountId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.RentalDetailEntity", "PropertyAccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RentalFlowEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.RentalDetailEntity", null)
+                    .WithMany("Flows")
+                    .HasForeignKey("PropertyAccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 
@@ -766,9 +1174,21 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Shares");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.AccountTermsEntity", b =>
+            {
+                b.Navigation("Offsets");
+
+                b.Navigation("RateSteps");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.ChangeEntity", b =>
             {
                 b.Navigation("Fields");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RentalDetailEntity", b =>
+            {
+                b.Navigation("Flows");
             });
 #pragma warning restore 612, 618
     }

@@ -1,0 +1,332 @@
+using System.Globalization;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+
+namespace Prospera.Server.Forecasts;
+
+/// <summary>What the forecast needs to know beyond the accounts: here, each account's terms.</summary>
+[Authorize(Policy = ProsperaPolicies.Member)]
+public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes) : ForecastService.ForecastServiceBase
+{
+    private const string CashAccountOnly = "Choose an open transaction, savings or offset account.";
+
+    public override async Task<GetAccountTermsResponse> GetAccountTerms(GetAccountTermsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("account_id", request.AccountId);
+        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw RpcErrors.NotFound("Account");
+        var terms = await db.AccountTerms.AsNoTracking().Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().SingleOrDefaultAsync(t => t.AccountId == id, ct);
+        return new() { Terms = ToMessage(account, terms) };
+    }
+
+    public override async Task<SetAccountTermsResponse> SetAccountTerms(SetAccountTermsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("account_id", request.AccountId);
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var account = (await db.LockAccountAsync(id, ct)).RequireOpen();
+        var stored = await db.AccountTerms.Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().SingleOrDefaultAsync(t => t.AccountId == id, ct);
+        if ((stored?.Version ?? 0) != request.Version) throw RpcErrors.Stale();
+
+        var names = await db.Accounts.ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+        var wanted = await ReadAsync(request, account, ct);
+        // Terms left from when the account was something else are replaced without being described: their fields are not these.
+        var before = stored is not null && stored.Kind == account.Kind.Terms() ? Describe(stored, names) : [];
+        var fields = FieldChange.Between(before, wanted is null ? [] : Describe(wanted, names));
+        if (wanted is null)
+        {
+            if (stored is not null) db.AccountTerms.Remove(stored);
+        }
+        else if (stored is null)
+        {
+            db.AccountTerms.Add(stored = wanted);
+        }
+        else if (fields.Count > 0)
+        {
+            Replace(stored, wanted);
+        }
+
+        if (fields.Count > 0) changes.Record(RecordTypes.Account, id, wanted is null ? "terms_removed" : "terms_changed", fields);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (RpcErrors.IsDuplicate(ex))
+        {
+            throw RpcErrors.Invalid("offset_account_ids", "One of these is already the offset of another loan.");
+        }
+
+        await transaction.CommitAsync(ct);
+        return new() { Terms = ToMessage(account, wanted is null ? null : stored) };
+    }
+
+    private void Replace(AccountTermsEntity stored, AccountTermsEntity wanted)
+    {
+        wanted.Version = stored.Version;
+        db.Entry(stored).CurrentValues.SetValues(wanted);
+        // Rates and offsets are rows of their own: this moves the version when only they changed.
+        db.Entry(stored).Property(t => t.Kind).IsModified = true;
+
+        stored.RateSteps.RemoveAll(s => wanted.RateSteps.All(w => w.From != s.From));
+        foreach (var step in wanted.RateSteps)
+        {
+            if (stored.RateSteps.Find(s => s.From == step.From) is { } same) same.RateBp = step.RateBp;
+            else stored.RateSteps.Add(step);
+        }
+
+        stored.Offsets.RemoveAll(o => wanted.Offsets.All(w => w.OffsetId != o.OffsetId));
+        stored.Offsets.AddRange(wanted.Offsets.Where(w => stored.Offsets.All(o => o.OffsetId != w.OffsetId)));
+    }
+
+    /// <summary>The terms a request asks for, once every field is known to be right; null when it asks for none.</summary>
+    private async Task<AccountTermsEntity?> ReadAsync(SetAccountTermsRequest request, AccountEntity account, CancellationToken ct)
+    {
+        var (field, given) = request.TermsCase switch
+        {
+            SetAccountTermsRequest.TermsOneofCase.Loan => ("loan", TermsKind.Loan),
+            SetAccountTermsRequest.TermsOneofCase.Savings => ("savings", TermsKind.Savings),
+            SetAccountTermsRequest.TermsOneofCase.Card => ("card", TermsKind.Card),
+            SetAccountTermsRequest.TermsOneofCase.Growth => ("growth", TermsKind.Growth),
+            _ => ("", default(TermsKind?)),
+        };
+        if (given is null) return null;
+        if (given != account.Kind.Terms()) throw RpcErrors.Invalid(field, "This kind of account doesn't have these terms.");
+
+        var read = new Fields();
+        // The accounts it may name: any open one but itself.
+        var others = await db.Accounts.Where(a => a.ClosedOn == null && a.Id != account.Id).ToDictionaryAsync(a => a.Id, a => a.Kind, ct);
+        var terms = given switch
+        {
+            TermsKind.Loan => await ReadAsync(read, request.Loan, account.Id, others, ct),
+            TermsKind.Savings => Read(read, request.Savings, account.Id),
+            TermsKind.Card => Read(read, request.Card, others),
+            _ => Read(read, request.Growth, account.Kind, others),
+        };
+        read.ThrowIfInvalid();
+        terms.AccountId = account.Id;
+        terms.Kind = given.Value;
+        return terms;
+    }
+
+    private async Task<AccountTermsEntity> ReadAsync(Fields read, LoanTerms loan, Guid accountId, Dictionary<Guid, AccountKind> others, CancellationToken ct)
+    {
+        var interestOnly = loan.RepaymentType == RepaymentType.InterestOnly;
+        if (loan.RepaymentType == RepaymentType.Unspecified || !Enum.IsDefined(loan.RepaymentType)) read.Wrong("repayment_type", "Choose what each repayment covers.");
+        if (loan.RepaymentFrequency is Frequency.Unspecified or Frequency.Once || !Enum.IsDefined(loan.RepaymentFrequency)) read.Wrong("repayment_frequency", "Choose how often it is repaid.");
+        var first = read.Day("first_repayment", loan.FirstRepayment, "Enter the date of a repayment.");
+        var termEnds = read.Day("term_ends", loan.TermEnds, "Enter the date the loan must be cleared by.");
+        if (termEnds <= first) read.Wrong("term_ends", "The term must end after the first repayment.");
+        var interestOnlyUntil = interestOnly ? read.Day("interest_only_until", loan.InterestOnlyUntil) : null;
+        if (interestOnlyUntil > termEnds) read.Wrong("interest_only_until", "This is after the term ends.");
+        if (loan.ChargeDay is < 0 or > 31) read.Wrong("charge_day", "Enter a day from 1 to 31.");
+
+        var offsets = loan.OffsetAccountIds.Select(id => Guid.TryParse(id, out var offset) ? offset : Guid.Empty).ToList();
+        if (offsets.Any(id => others.GetValueOrDefault(id) != AccountKind.Offset)) read.Wrong("offset_account_ids", "Choose open offset accounts.");
+        if (offsets.Distinct().Count() != offsets.Count) read.Wrong("offset_account_ids", "Choose each offset account once.");
+        if (await db.AccountOffsets.AnyAsync(o => offsets.Contains(o.OffsetId) && o.LoanId != accountId, ct))
+        {
+            read.Wrong("offset_account_ids", "One of these is already the offset of another loan.");
+        }
+
+        return new()
+        {
+            RateSteps = Read(read, loan.Rates, accountId),
+            RepaymentType = loan.RepaymentType,
+            InterestOnlyUntil = interestOnlyUntil,
+            TermEnds = termEnds,
+            RepaymentFrequency = loan.RepaymentFrequency,
+            FirstRepayment = first,
+            SetRepaymentCents = NotNegative(read, "set_repayment_cents", loan.SetRepaymentCents),
+            PaidFromAccountId = CashAccount(read, "paid_from_account_id", loan.PaidFromAccountId, others),
+            ChargeDay = loan.ChargeDay == 0 ? 1 : loan.ChargeDay,
+            FixedUntil = read.Day("fixed_until", loan.FixedUntil),
+            Offsets = [.. offsets.Select(id => new AccountOffsetEntity { LoanId = accountId, OffsetId = id })],
+        };
+    }
+
+    private static AccountTermsEntity Read(Fields read, SavingsTerms savings, Guid accountId)
+    {
+        Rate(read, "bonus_bp", savings.BonusBp);
+        var rule = savings.BonusRule == BonusRule.Unspecified && savings.BonusBp == 0 ? BonusRule.Never : savings.BonusRule;
+        if (rule == BonusRule.Unspecified || !Enum.IsDefined(rule)) read.Wrong("bonus_rule", "Choose when the bonus is paid.");
+        return new() { RateSteps = Read(read, savings.Rates, accountId), BonusBp = savings.BonusBp, BonusRule = rule };
+    }
+
+    private static AccountTermsEntity Read(Fields read, CardTerms card, Dictionary<Guid, AccountKind> others)
+    {
+        Rate(read, "rate_bp", card.RateBp);
+        if (card.StatementDay is < 1 or > 31) read.Wrong("statement_day", "Enter a day from 1 to 31.");
+        if (card.DueDay is < 1 or > 31) read.Wrong("due_day", "Enter a day from 1 to 31.");
+        var payment = card.PaidInFull ? 0 : read.Cents("set_payment_cents", card.SetPaymentCents);
+        if (!card.PaidInFull && payment <= 0) read.Wrong("set_payment_cents", "Enter what is paid each month.");
+        return new()
+        {
+            CardRateBp = card.RateBp,
+            StatementDay = card.StatementDay,
+            DueDay = card.DueDay,
+            PaidInFull = card.PaidInFull,
+            SetPaymentCents = payment,
+            PaidFromAccountId = CashAccount(read, "paid_from_account_id", card.PaidFromAccountId, others),
+        };
+    }
+
+    private static AccountTermsEntity Read(Fields read, GrowthTerms growth, AccountKind kind, Dictionary<Guid, AccountKind> others)
+    {
+        GrowthRate(read, "yearly_rate_bp", growth.YearlyRateBp);
+        Rate(read, "income_yield_bp", growth.IncomeYieldBp);
+        if (kind != AccountKind.Shares && growth.IncomeYieldBp != 0) read.Wrong("income_yield_bp", "Only shares have an income yield.");
+        if (kind != AccountKind.Shares && growth.IncomePaidToAccountId.Length > 0) read.Wrong("income_paid_to_account_id", "Only shares have an income yield.");
+        return new()
+        {
+            YearlyRateBp = growth.YearlyRateBp,
+            IncomeYieldBp = growth.IncomeYieldBp,
+            IncomePaidToAccountId = growth.IncomePaidToAccountId.Length == 0 ? null : CashAccount(read, "income_paid_to_account_id", growth.IncomePaidToAccountId, others),
+        };
+    }
+
+    private static List<AccountRateStepEntity> Read(Fields read, IReadOnlyCollection<RateStep> rates, Guid accountId)
+    {
+        const string field = "rates";
+        if (rates.Count == 0) read.Wrong(field, "Enter the rate.");
+        foreach (var step in rates) Rate(read, field, step.RateBp);
+        var days = rates.Select(s => read.Day(field, s.From, "Enter the date each rate starts.")).ToList();
+        if (days.Distinct().Count() != days.Count) read.Wrong(field, "Enter one rate for each date.");
+        return [.. rates.Zip(days, (s, day) => new AccountRateStepEntity { AccountId = accountId, From = day.GetValueOrDefault(), RateBp = s.RateBp }).OrderBy(s => s.From)];
+    }
+
+    private static void Rate(Fields read, string field, int bp)
+    {
+        if (bp is < 0 or > AccountRateStepEntity.MaxBp) read.Wrong(field, "Enter a rate from 0% to 50%.");
+    }
+
+    private static void GrowthRate(Fields read, string field, int bp)
+    {
+        if (bp is < -AccountRateStepEntity.MaxBp or > AccountRateStepEntity.MaxBp) read.Wrong(field, "Enter a rate from -50% to 50%.");
+    }
+
+    private static long NotNegative(Fields read, string field, long cents)
+    {
+        if (cents < 0) read.Wrong(field, "This can't be less than zero.");
+        return read.Cents(field, cents);
+    }
+
+    private static Guid? CashAccount(Fields read, string field, string value, Dictionary<Guid, AccountKind> others)
+    {
+        if (Guid.TryParse(value, out var id) && others.TryGetValue(id, out var kind) && kind.HoldsCash()) return id;
+        read.Wrong(field, CashAccountOnly);
+        return null;
+    }
+
+    /// <summary>What the change record keeps about an account's terms.</summary>
+    private static RecordedField[] Describe(AccountTermsEntity terms, Dictionary<Guid, string> names)
+    {
+        string? Name(Guid? id) => id is { } known ? names.GetValueOrDefault(known) : null;
+        // The first rate also covers the days before it, so its date is kept like the rest.
+        var rates = new RecordedField("rates", string.Join(", ", terms.RateSteps.OrderBy(s => s.From).Select(s =>
+            $"{RecordedField.Percent("", s.RateBp).Value} from {s.From.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}")));
+        return terms.Kind switch
+        {
+            TermsKind.Loan =>
+            [
+                rates,
+                new("repayment_type", terms.RepaymentType == RepaymentType.InterestOnly ? "Interest only" : "Principal and interest"),
+                RecordedField.Date("interest_only_until", terms.InterestOnlyUntil),
+                RecordedField.Date("term_ends", terms.TermEnds),
+                new("repayment_frequency", Words(terms.RepaymentFrequency)),
+                RecordedField.Date("first_repayment", terms.FirstRepayment),
+                RecordedField.Cents("set_repayment_cents", terms.SetRepaymentCents),
+                new("paid_from", Name(terms.PaidFromAccountId)),
+                new("offset_accounts", terms.Offsets.Count == 0 ? null : string.Join(", ", terms.Offsets.Select(o => Name(o.OffsetId)).Order(StringComparer.Ordinal))),
+                new("charge_day", $"{terms.ChargeDay}"),
+                RecordedField.Date("fixed_until", terms.FixedUntil),
+            ],
+            TermsKind.Savings =>
+            [
+                rates,
+                RecordedField.Percent("bonus_rate", terms.BonusBp),
+                new("bonus_paid", terms.BonusRule switch { BonusRule.Always => "Always", BonusRule.WhenBalanceGrew => "When the balance grew", _ => "Never" }),
+            ],
+            TermsKind.Card =>
+            [
+                RecordedField.Percent("rate", terms.CardRateBp),
+                new("statement_day", $"{terms.StatementDay}"),
+                new("due_day", $"{terms.DueDay}"),
+                new("paid_in_full", terms.PaidInFull == true ? "Yes" : "No"),
+                RecordedField.Cents("set_payment_cents", terms.PaidInFull == true ? null : terms.SetPaymentCents),
+                new("paid_from", Name(terms.PaidFromAccountId)),
+            ],
+            _ =>
+            [
+                RecordedField.Percent("yearly_growth", terms.YearlyRateBp),
+                RecordedField.Percent("income_yield", terms.IncomeYieldBp),
+                new("income_paid_to", Name(terms.IncomePaidToAccountId)),
+            ],
+        };
+    }
+
+    private static string? Words(Frequency? frequency) => frequency switch
+    {
+        Frequency.FourWeekly => "Every four weeks",
+        Frequency.HalfYearly => "Half-yearly",
+        _ => frequency?.ToString(),
+    };
+
+    /// <summary>The account's terms. Those of what it used to be are left out, though the version still counts.</summary>
+    private static AccountTerms ToMessage(AccountEntity account, AccountTermsEntity? terms)
+    {
+        var message = new AccountTerms { AccountId = account.Id.ToString(), Version = terms?.Version ?? 0 };
+        if (terms is null || terms.Kind != account.Kind.Terms()) return message;
+
+        var rates = terms.RateSteps.OrderBy(s => s.From).Select(s => new RateStep { From = s.From.ToProto(), RateBp = s.RateBp });
+        switch (terms.Kind)
+        {
+            case TermsKind.Loan:
+                message.Loan = new()
+                {
+                    Rates = { rates },
+                    RepaymentType = terms.RepaymentType!.Value,
+                    InterestOnlyUntil = terms.InterestOnlyUntil.ToProto(),
+                    TermEnds = terms.TermEnds.ToProto(),
+                    RepaymentFrequency = terms.RepaymentFrequency!.Value,
+                    FirstRepayment = terms.FirstRepayment.ToProto(),
+                    SetRepaymentCents = terms.SetRepaymentCents!.Value,
+                    PaidFromAccountId = $"{terms.PaidFromAccountId}",
+                    OffsetAccountIds = { terms.Offsets.Select(o => o.OffsetId).Order().Select(id => id.ToString()) },
+                    ChargeDay = terms.ChargeDay!.Value,
+                    FixedUntil = terms.FixedUntil.ToProto(),
+                };
+                break;
+            case TermsKind.Savings:
+                message.Savings = new() { Rates = { rates }, BonusBp = terms.BonusBp!.Value, BonusRule = terms.BonusRule!.Value };
+                break;
+            case TermsKind.Card:
+                message.Card = new()
+                {
+                    RateBp = terms.CardRateBp!.Value,
+                    StatementDay = terms.StatementDay!.Value,
+                    DueDay = terms.DueDay!.Value,
+                    PaidInFull = terms.PaidInFull!.Value,
+                    SetPaymentCents = terms.SetPaymentCents!.Value,
+                    PaidFromAccountId = $"{terms.PaidFromAccountId}",
+                };
+                break;
+            default:
+                message.Growth = new()
+                {
+                    YearlyRateBp = terms.YearlyRateBp!.Value,
+                    IncomeYieldBp = terms.IncomeYieldBp!.Value,
+                    IncomePaidToAccountId = $"{terms.IncomePaidToAccountId}",
+                };
+                break;
+        }
+
+        return message;
+    }
+}
