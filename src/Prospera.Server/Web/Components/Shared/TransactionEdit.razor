@@ -1,0 +1,50 @@
+@* Everything that can be changed about one transaction, inside its TransactionRow. *@
+<div class="tx-edit reveal-body">
+    <div class="panel-head">
+        <h3 tabindex="-1" autofocus>Edit transaction</h3>
+        <EditLink Row="Row" Filter="Filter" Label="Close" Close="true" />
+    </div>
+    @if (Row.Imported)
+    {
+        <p class="small soft">From a bank file, so its date, amount and description are fixed.</p>
+        <dl class="sums">
+            <dt>Date</dt><dd>@DayText.Short(Row.Date.ToDay())</dd>
+            <dt>Amount</dt><dd><Money Cents="Row.AmountCents" Flow="true" /></dd>
+        </dl>
+    }
+    <PostForm Action="@($"/transactions/{Row.Id}/edit")" Submit="Save changes" Swap="main">
+        <input type="hidden" name="version" value="@Row.Version" />
+        @if (!Row.Imported)
+        {
+            <Field Name="description" Label="Description" Value="@Row.Description" autocomplete="off" />
+            <div class="form-grid">
+                <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Row.Date.ToDay())" />
+                <DirectionField IsIn="Row.AmountCents > 0" />
+                <Field Name="amount_cents" Label="Amount" Money="true" Value="@MoneyText.ForInput(Math.Abs(Row.AmountCents))" autocomplete="off" />
+            </div>
+        }
+        <div class="form-grid">
+            <Field Name="category_id" Label="Category" Value="@Row.CategoryId" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">No category</option>
+                    <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
+                </select>
+            </Field>
+            <Field Name="note" Label="Note (optional)" Value="@Row.Note" Context="f">
+                <textarea class="textarea" rows="2" @attributes="f.Attributes">@f.Value</textarea>
+            </Field>
+        </div>
+    </PostForm>
+    @if (!Row.Imported)
+    {
+        <RevealForm Action="@($"/transactions/{Row.Id}/delete")" Label="Delete" Submit="Delete transaction" Danger="true" Swap="main">
+            <p>This transaction was added by hand. Deleting it changes the account's balance.</p>
+        </RevealForm>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
+}

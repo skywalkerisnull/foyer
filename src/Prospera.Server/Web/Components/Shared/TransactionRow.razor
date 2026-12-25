@@ -1,0 +1,85 @@
+@inject PageState State
+@inject IHttpContextAccessor Accessor
+@* One transaction in /transactions: a li, which htmx replaces when its category is chosen. *@
+<li class="tx tx--ticks" id="@("tx-" + Row.Id)">
+    @if (CanCategorise)
+    {
+        <label class="tx-pick"><input type="checkbox" name="ids" value="@Row.Id" form="bulk" checked="@Ticked" aria-label="@($"Tick {Row.Description}, {MoneyText.Format(Row.AmountCents, plus: true)}")" /></label>
+    }
+    <span class="tx-desc">@Row.Description</span>
+    <span class="tx-amount"><Money Cents="Row.AmountCents" Flow="true" /></span>
+    <span class="tx-meta">
+        <span>@Names.AccountName(Row.AccountId)</span>
+        @if (Names.Account(Row.AccountId) is { } account)
+        {
+            if (account.Owners is [var owner]) { <OwnerLabel Name="@(Names.People.FirstOrDefault(p => p.Id == owner.PersonId)?.DisplayName ?? "")" Order="Names.OrderOf(owner.PersonId)" /> }
+            else { <OwnerLabel Name="Joint" Joint="true" /> }
+        }
+        @if (Row.Note.Length > 0) { <span class="tx-note">@Row.Note</span> }
+    </span>
+    @if (Editing && IsOpen)
+    {
+        <TransactionEdit Row="Row" Names="Names" Filter="Filter" />
+    }
+    else if (CanCategorise)
+    {
+        <details class="@($"tx-cat {(category is null ? "tx-cat--none" : "")}".TrimEnd())" open="@(error is not null)">
+            <summary autofocus="@Saved">
+                @if (category is not null) { <span class="visually-hidden">Category: </span> }
+                @(category?.Name ?? "Choose category")@if (Row.CategorisedByRule) { <span class="soft"> by a rule</span> }<Icon Name="down" />
+            </summary>
+            <form class="tx-choose" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML">
+                <AntiforgeryToken />
+                <input type="hidden" name="version" value="@Row.Version" />
+                @if (error is not null) { <p class="field-error" role="alert"><Icon Name="alert" />@error</p> }
+                @foreach (var group in Choices.GroupBy(c => c.Group))
+                {
+                    <div class="tx-choices" role="group" aria-label="@group.Key">
+                        <span class="small soft" aria-hidden="true">@group.Key</span>
+                        @foreach (var choice in group)
+                        {
+                            <button class="btn" type="submit" name="category_id" value="@choice.Id" aria-current="@(choice.Id == Row.CategoryId ? "true" : null)">@choice.Name</button>
+                        }
+                    </div>
+                }
+            </form>
+            <EditLink Row="Row" Filter="Filter" Label="@(Row.AmountCents > 0 ? "Spending categories, note and more" : "Note and more")" />
+        </details>
+    }
+    else
+    {
+        <span class="tx-cat-fixed">@(category?.Name ?? "No category")@if (!IsOpen) { <span> (closed account)</span> }</span>
+    }
+    @if (Offer is not null) { <RuleOffer Offer="Offer" /> }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
+    /// <summary>Shows everything that can be changed about it.</summary>
+    [Parameter] public bool Editing { get; set; }
+    [Parameter] public bool Ticked { get; set; }
+    /// <summary>It was just saved with htmx, so the keyboard stays on it.</summary>
+    [Parameter] public bool Saved { get; set; }
+    [Parameter] public RuleSuggestion? Offer { get; set; }
+
+    private Category? category;
+    private string? error;
+
+    private bool IsOpen => Names.IsOpen(Row.AccountId);
+    private bool CanCategorise => IsOpen;
+    private string Target => "#tx-" + Row.Id;
+    private string Action => $"/transactions/{Row.Id}/categorise";
+    private string Address => Action + Accessor.HttpContext!.Request.QueryString;
+
+    /// <summary>Money in is mostly income and money out is mostly spent. The others are one more tap away.</summary>
+    private IEnumerable<Category> Choices =>
+        Names.Categories.Where(c => !c.Archived && c.Kind == (Row.AmountCents > 0 ? CategoryKind.Income : CategoryKind.Spending));
+
+    protected override void OnParametersSet()
+    {
+        category = Names.Category(Row.CategoryId);
+        error = State.Refused is { } refused && refused.Action == Action ? refused.Errors.Values.FirstOrDefault() : null;
+    }
+}
