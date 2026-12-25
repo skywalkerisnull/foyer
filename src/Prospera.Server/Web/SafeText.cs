@@ -27,6 +27,10 @@ internal static class SafeText
     /// <summary>The accounts whose latest transaction is older than is usual for them. None while there is no figure to doubt.</summary>
     public static IReadOnlyList<AccountCash> Old(SafeToSpend safe) => View(safe) == SafeView.NotSetUp ? [] : [.. safe.Accounts.Where(a => a.RecordsOld)];
 
+    /// <summary>The pays and contributions due today that aren't here yet. The figure is for today until they are.</summary>
+    public static IReadOnlyList<BudgetDue> DueInToday(SafeToSpend safe) =>
+        View(safe) != SafeView.Safe ? [] : [.. safe.Scheduled.Where(d => d.AmountCents > 0 && d.Kind is RecurringKind.Income or RecurringKind.Transfer && d.Due.Equals(safe.AsAt))];
+
     /// <summary>In a line, why a figure may be wrong and what it leaves out; empty when there is nothing to say.</summary>
     public static string Doubts(SafeToSpend safe)
     {
