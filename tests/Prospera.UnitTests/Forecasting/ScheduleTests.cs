@@ -86,4 +86,16 @@ public class ScheduleTests
             Assert.Equal(0, new Schedule(frequency, D(2027, 1, 1)).CountBetween(D(2028, 1, 1), D(2027, 1, 1)));
         }
     }
+
+    [Fact]
+    public void A_later_part_of_a_schedule_keeps_its_dates()
+    {
+        var whole = new Schedule(Frequency.Monthly, D(2027, 1, 31), D(2027, 6, 30));
+        var part = whole with { Starting = D(2027, 2, 10) };
+
+        Assert.Equal([D(2027, 2, 28), D(2027, 3, 31), D(2027, 4, 30), D(2027, 5, 31), D(2027, 6, 30)], part.Between(DateOnly.MinValue, DateOnly.MaxValue));
+        Assert.Equal((D(2027, 2, 28), D(2027, 3, 31)), (part.NextAfter(DateOnly.MinValue), part.NextAfter(D(2027, 2, 28))));
+        Assert.Equal((5, 0), (part.CountBetween(DateOnly.MinValue, DateOnly.MaxValue), part.CountBetween(DateOnly.MinValue, D(2027, 2, 1))));
+        Assert.Null((whole with { Starting = D(2027, 7, 1) }).NextAfter(D(2027, 1, 1)));
+    }
 }
