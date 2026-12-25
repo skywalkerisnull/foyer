@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
+using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -520,4 +521,66 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
 
     [GeneratedRegex("""<a class="btn" href="([^"]*)">Sort them""")]
     private static partial Regex SortLink();
+
+    [Fact]
+    public async Task Safe_to_spend_warns_of_old_balances_and_missed_bills()
+    {
+        var category = await scene.Home.AddCategoryAsync();
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 7), 500000);
+        await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 18), -100);
+        await scene.ItemAsync("Rent", RecurringKind.Bill, scene.Everyday, -200000, Day(2026, 12, 10), categoryId: category.Id);
+
+        var page = Words(await browser.ReadPageAsync("/week"));
+        Assert.Contains("Latest transaction 7 Dec 2026", page);
+        Assert.Contains("Latest transaction 18 Dec 2026", page);
+        Assert.Contains($"This may be wrong. The latest transaction in {scene.Everyday.Name} is 18 days old.", page);
+        Assert.Contains("No payment was found for Rent (10 Dec). If it was paid, this is too high.", page);
+        var html = await browser.ReadPageAsync("/week");
+        Assert.Contains("href=\"/import\">Import", html);
+        Assert.Contains("href=\"/recurring#due\"", html);
+        Assert.Contains("May be wrong: old balances and a missed bill.", Words(await browser.ReadPageAsync("/")));
+
+        // Seven days old is fine, and so is the bill once it is found.
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 11), -200000, "Rent");
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 18), -100);
+        page = Words(await browser.ReadPageAsync("/week"));
+        Assert.DoesNotContain("This may be wrong", page);
+        Assert.DoesNotContain("No payment was found", page);
+        Assert.DoesNotContain("May be wrong", Words(await browser.ReadPageAsync("/")));
+    }
+
+    [Fact]
+    public async Task Safe_to_spend_says_when_a_closed_account_had_bills()
+    {
+        var closing = await scene.Home.AddAsync(scene.Home.NewJointAccount());
+        await scene.ItemAsync("Rent", RecurringKind.Bill, closing, -200000, Day(2026, 12, 28), categoryId: (await scene.Home.AddCategoryAsync()).Id);
+        await scene.Home.CloseAsync(closing);
+
+        var page = Words(await browser.ReadPageAsync("/week"));
+        Assert.Contains("Rent isn't counted, because its account is closed", page);
+        // Only the two that are open are listed. All have one name.
+        Assert.Equal(2, Regex.Count(page, $"In {closing.Name}"));
+        Assert.Contains("Leaves out 1 item on a closed account", Words(await browser.ReadPageAsync("/")));
+    }
+
+    [Fact]
+    public async Task A_budget_that_starts_later_can_start_from_what_was_spent()
+    {
+        var food = await scene.Home.AddCategoryAsync();
+        for (var week = 1; week <= 6; week++)
+        {
+            var day = BudgetScene.Today.AddDays(-7 * week);
+            await scene.Home.SpendAsync(scene.Card, Day(day.Year, day.Month, day.Day), -20000, categoryId: food.Id);
+        }
+
+        var joint = (await scene.Api.ListBudgetsAsync(Ct)).Single(b => b.Id == BudgetScene.Joint);
+        await scene.Api.UpdateBudgetAsync(new() { Id = joint.Id, StartWeek = Day(2027, 1, 4), Version = joint.Version }, Ct);
+
+        using var added = await browser.SendFormAsync("/week", "/week/setup", ("take", food.Id), ($"name_{food.Id}", "Food"), ($"weekly_cents_{food.Id}", "200"), ($"kind_{food.Id}", "Spending"));
+
+        Assert.Equal("/week", added.Headers.Location!.OriginalString);
+        Assert.Equal(("Food", Day(2027, 1, 4)), Assert.Single(await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: Ct)) is var made ? (made.Name, made.StartWeek) : default);
+        // One that was asked for is still refused.
+        await Assert.ThrowsAsync<ApiValidationException>(() => scene.EnvelopeAsync(100));
+    }
 }

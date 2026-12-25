@@ -28,6 +28,7 @@ public sealed partial class BudgetGrpcService
         var moves = await MovesAsync(scheme, ct);
         var spending = scheme.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).Select(e => Input(e, scheme, totals, moves)).ToList();
         var outlook = period.From <= today && today <= period.To ? await OutlookAsync(scheme, totals, moves, period.From, ct) : null;
+        if (outlook is not null) await WarnAsync(outlook.Safe, scheme, ct);
         var planned = (outlook?.Dues ?? await DuesAsync(scheme, period.From, period.To, ct))
             .Where(d => d.Date >= period.From && d.Date <= period.To && d.Date >= scheme.Budget.StartWeek && d.State != OccurrenceState.Skipped).ToList();
         var bills = planned.Where(d => d.IsBill).ToList();

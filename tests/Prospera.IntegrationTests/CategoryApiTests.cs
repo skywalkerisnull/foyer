@@ -1,5 +1,6 @@
 using Grpc.Core;
 using Prospera.Contracts.V1;
+using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -120,5 +121,63 @@ public class CategoryApiTests(ProsperaFixture fixture)
 
         Assert.Equal([a.Id, b.Id], await OrderAsync(home, account));
         Assert.Equal(["deleted", "changed", "moved", "moved", "created"], (await home.ChangesAsync(c.Id)).Select(x => x.Action));
+    }
+
+    /// <summary>What was spent or earned under it would change sides, in weeks long gone too.</summary>
+    [Theory]
+    [InlineData("transaction")]
+    [InlineData("split")]
+    [InlineData("rule")]
+    [InlineData("envelope")]
+    [InlineData("recurring")]
+    public async Task The_kind_of_a_category_in_use_cannot_change(string usedBy)
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var (category, other) = (await home.AddCategoryAsync(), await home.AddCategoryAsync());
+        var api = new ProsperaApiClient(home.Client);
+        var ct = TestContext.Current.CancellationToken;
+        switch (usedBy)
+        {
+            case "transaction":
+                await home.SpendAsync(account, Day(2026, 2, 1), -100, categoryId: category.Id);
+                break;
+            case "split":
+                var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
+                await api.SplitTransactionAsync(new() { Id = row.Id, Version = row.Version, Parts = { new SplitPart { CategoryId = category.Id, AmountCents = -40 }, new SplitPart { CategoryId = other.Id, AmountCents = -60 } } }, ct);
+                break;
+            case "rule":
+                await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = Guid.NewGuid().ToString("N"), CategoryId = category.Id });
+                break;
+            case "envelope":
+                await api.CreateEnvelopeAsync(new() { BudgetId = home.Alex.Id, Name = "Food", Kind = EnvelopeKind.Spending, CategoryIds = { category.Id } }, ct);
+                break;
+            default:
+                await api.CreateRecurringItemAsync(new()
+                {
+                    Name = "Internet", Kind = RecurringKind.Bill, AccountId = account.Id, CategoryId = category.Id, AmountCents = -100, Frequency = Frequency.Monthly, FirstDue = Day(2026, 2, 1), MatchText = "INTERNET",
+                }, ct);
+                break;
+        }
+
+        var refused = await home.PutRawAsync($"/v1/categories/{category.Id}", new UpdateCategoryRequest { Version = category.Version, Name = category.Name, Group = category.Group, Kind = CategoryKind.Income })
+            .AssertRefusedAsync(StatusCode.InvalidArgument);
+
+        Assert.Contains("Make a new category instead", refused.GetRawText());
+        // Its name still can.
+        Assert.Equal(category.Name + "2", (await home.PutAsync<Category>($"/v1/categories/{category.Id}",
+            new UpdateCategoryRequest { Version = category.Version, Name = category.Name + "2", Group = category.Group, Kind = CategoryKind.Spending })).Name);
+    }
+
+    [Fact]
+    public async Task The_kind_of_an_unused_category_can_change()
+    {
+        using var home = await CreateAsync(fixture);
+        var category = await home.AddCategoryAsync();
+
+        var changed = await home.PutAsync<Category>($"/v1/categories/{category.Id}",
+            new UpdateCategoryRequest { Version = category.Version, Name = category.Name, Group = category.Group, Kind = CategoryKind.Income });
+
+        Assert.Equal(CategoryKind.Income, changed.Kind);
     }
 }

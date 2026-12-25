@@ -149,4 +149,22 @@ public class CategoryPageTests(ProsperaFixture fixture)
         Assert.Contains("given a category.", await browser.ReadPageAsync(run.Headers.Location!.OriginalString));
         Assert.Equal(category.Id, (await home.ReadAsync(row)).CategoryId);
     }
+
+    [Fact]
+    public async Task The_kind_of_a_category_in_use_is_shown_but_not_offered()
+    {
+        using var home = await CreateAsync(fixture);
+        var category = await home.AddCategoryAsync();
+        using var browser = await BrowserAsync();
+        var (action, old) = ($"/categories/{category.Id}/edit", await browser.ReadPageAsync(Page));
+        await AddRuleAsync(home, category);
+
+        // Used since the page was opened.
+        using var refused = await browser.SendAsync(Pages.FormRequest(old, action, ("name", category.Name), ("group", category.Group), ("kind", "income")), Ct);
+        Assert.Contains("Make a new category instead", await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity));
+
+        using var renamed = await browser.SendFormAsync(Page, action, ("name", category.Name + "2"), ("group", category.Group), ("kind", "spending"));
+        Assert.Equal(Page, renamed.Headers.Location!.OriginalString);
+        Assert.Equal(CategoryKind.Spending, (await CategoryAsync(home, category.Name + "2")).Kind);
+    }
 }

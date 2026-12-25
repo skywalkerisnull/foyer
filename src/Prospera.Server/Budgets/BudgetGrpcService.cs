@@ -98,13 +98,15 @@ public sealed partial class BudgetGrpcService(
         var name = ReadName(read, request.Name, request.Kind);
         var weekly = ReadNotNegative(read, "weekly_cents", request.WeeklyCents);
         var opening = ReadNotNegative(read, "opening_cents", request.OpeningCents);
-        var startWeek = ReadWeek(read, "start_week", request.StartWeek) ?? BudgetCalendar.WeekStart(clock.Today());
+        var asked = ReadWeek(read, "start_week", request.StartWeek);
         var (categoryIds, accountIds) = (ReadIds(read, "category_ids", request.CategoryIds), ReadIds(read, "account_ids", request.AccountIds));
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var budget = await LockBudgetAsync(budgetId!.Value, ct);
+        var thisWeek = BudgetCalendar.WeekStart(clock.Today());
+        var startWeek = asked ?? (thisWeek > budget.StartWeek ? thisWeek : budget.StartWeek);
         if (startWeek < budget.StartWeek) throw RpcErrors.Invalid("start_week", "This is before the budget starts.");
         var envelope = new EnvelopeEntity
         {

@@ -410,6 +410,11 @@ message SafeToSpend {
   SafeToSpendBasis basis = 14;
   // The day from which the spending envelopes' amounts are reserved: the next pay, or tomorrow without one.
   google.type.Date reserved_from = 15;
+  // Money out that was due in the 35 days before today and is too late to count, because no transaction was found
+  // for it. The figure is too high if it was paid. By date.
+  repeated BudgetDue missed = 16;
+  // The next date of each item that isn't counted only because an account it uses is closed. By date.
+  repeated BudgetDue on_closed_accounts = 17;
 }
 
 // What an account holds.
@@ -418,6 +423,8 @@ message AccountCash {
   string account_id = 1;
   // Its balance today; negative for a debt.
   int64 balance_cents = 2;
+  // The date of its latest transaction up to today; not set when it has none.
+  google.type.Date latest_transaction = 3;
 }
 
 // What a set aside envelope keeps for later bills.
@@ -639,7 +646,8 @@ message CreateEnvelopeRequest {
   int64 weekly_cents = 4;
   // What is already set aside for it, zero or more.
   int64 opening_cents = 5;
-  // The week it starts in: not before the budget does, and at most ten years from now. Not set for this week.
+  // The week it starts in: not before the budget does, and at most ten years from now. Not set for this week, or
+  // for the budget's first when that is later.
   google.type.Date start_week = 6;
   // The ids of the spending categories it covers. None is in another envelope of this
   // budget that runs in any of the same weeks.

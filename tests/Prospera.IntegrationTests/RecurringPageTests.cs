@@ -72,7 +72,7 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
 
         using var added = await browser.SendFormAsync("/recurring?add=bill&who=joint", "/recurring/add", Typed());
 
-        Assert.Equal("/recurring?who=joint&done=added", added.Headers.Location!.OriginalString);
+        Assert.StartsWith("/recurring?who=joint&done=added&new=", added.Headers.Location!.OriginalString);
         var item = Assert.Single(await ItemsAsync());
         Assert.Equal((RecurringKind.Bill, -8900L, Frequency.Monthly, Day(2027, 1, 12), "INTERNET", false),
             (item.Kind, item.AmountCents, item.Frequency, item.FirstDue, item.MatchText, item.Varies));
@@ -298,5 +298,25 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         {
             Assert.Contains(words, changes);
         }
+    }
+
+    [Fact]
+    public async Task What_a_closed_account_paid_has_ended()
+    {
+        await AddBillAsync("Gym", cents: -1000, frequency: Frequency.Weekly, month: 12, day: 28);
+        var closing = await home.AddAsync();
+        account = closing;
+        await AddBillAsync("Rent", cents: -200000, month: 12, day: 28);
+
+        var before = Pages.Words(await browser.ReadPageAsync($"/accounts/{closing.Id}"));
+        Assert.Contains("This recurring item uses it: Rent Next due 28 Dec 2026", before);
+        Assert.Contains("won't be counted in safe to spend or the forecast", before);
+
+        await home.CloseAsync(closing);
+
+        var page = await browser.ReadPageAsync("/recurring");
+        Assert.Contains("Ended (1)", page);
+        Assert.Contains("Its account is closed", page);
+        Assert.Contains("All bills $10.00", Pages.Words(page));
     }
 }

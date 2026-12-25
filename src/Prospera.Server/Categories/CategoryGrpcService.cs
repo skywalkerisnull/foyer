@@ -216,6 +216,13 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
             throw RpcErrors.Invalid("name", "This group already has a category with this name. It may be archived.");
         }
 
+        if (category.Version != 0 && category.Kind != kind)
+        {
+            // Whatever is being saved with it finishes first, so that it is seen here.
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM categories WHERE id = {category.Id} FOR UPDATE", ct);
+            if (await IsInUseAsync(category.Id, ct)) throw RpcErrors.Invalid("kind", "This category is in use, so its kind can't change. Make a new category instead.");
+        }
+
         (category.Name, category.Group, category.Kind) = (name, group, kind);
     }
 
@@ -248,8 +255,11 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         [new("text", rule.Text), new("account", rule.Account?.Name), new("category", $"{rule.Category.Group}: {rule.Category.Name}")];
 
     private async Task<Category> ToMessageAsync(CategoryEntity category, CancellationToken ct) =>
-        ToMessage(category, await db.Transactions.AnyAsync(t => t.CategoryId == category.Id, ct) || await db.CategoryRules.AnyAsync(r => r.CategoryId == category.Id, ct)
-            || await db.TransactionSplits.AnyAsync(s => s.CategoryId == category.Id, ct) || await db.RecurringItems.AnyAsync(i => i.CategoryId == category.Id, ct) || await db.EnvelopeCategories.AnyAsync(e => e.CategoryId == category.Id, ct));
+        ToMessage(category, await IsInUseAsync(category.Id, ct));
+
+    private async Task<bool> IsInUseAsync(Guid id, CancellationToken ct) =>
+        await db.Transactions.AnyAsync(t => t.CategoryId == id, ct) || await db.CategoryRules.AnyAsync(r => r.CategoryId == id, ct)
+            || await db.TransactionSplits.AnyAsync(s => s.CategoryId == id, ct) || await db.RecurringItems.AnyAsync(i => i.CategoryId == id, ct) || await db.EnvelopeCategories.AnyAsync(e => e.CategoryId == id, ct);
 
     private static Category ToMessage(CategoryEntity category, bool inUse) => new()
     {

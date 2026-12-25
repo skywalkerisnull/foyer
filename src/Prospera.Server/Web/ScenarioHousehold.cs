@@ -82,7 +82,7 @@ public sealed class ScenarioHousehold
 
     private static async Task<IReadOnlyList<ScenarioItem>> ItemsAsync(ProsperaApiClient api, CancellationToken ct)
     {
-        var items = await api.ListRecurringItemsAsync(ct: ct);
+        var items = (await api.ListRecurringItemsAsync(ct: ct)).Where(i => i.NextDue is not null).ToList();
         var pays = await EachAsync(items, i => i.Kind == RecurringKind.Income && i.PersonId.Length > 0 ? ForecastForms.OrNoneAsync(api.GetPayDetailAsync(i.Id, ct)) : Task.FromResult<PayDetail?>(null));
         return [.. items.Zip(pays, (i, p) => new ScenarioItem(i.Id, i.Name, p?.GrossYearlyCents ?? Math.Abs(i.AmountCents), i.Frequency, p is not null)).OrderByDescending(i => i.IsPay).ThenByDescending(i => i.IsPay ? i.Cents : 0)];
     }
