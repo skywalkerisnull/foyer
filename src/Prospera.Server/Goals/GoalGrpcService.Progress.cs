@@ -39,16 +39,7 @@ public sealed partial class GoalGrpcService
         }
 
         var courses = await CoursesAsync(ids, view, today, ct);
-        var taken = new Dictionary<Guid, long>();
-        foreach (var goal in goals)
-        {
-            var isDebt = kinds[goal.AccountId].IsDebt();
-            var floor = isDebt ? courses[goal.AccountId].First : taken.GetValueOrDefault(goal.AccountId);
-            var line = new GoalLine(floor, isDebt ? -goal.TargetCents : floor + goal.TargetCents, isDebt);
-            if (!isDebt) taken[goal.AccountId] = line.Goal;
-            response.Goals.Add(Progress(goal, line, courses[goal.AccountId], today));
-        }
-
+        foreach (var (goal, account, line) in GoalLines.Of(goals, id => kinds[id].IsDebt(), id => courses[id].First)) response.Goals.Add(Progress(goal, line, courses[account], today));
         return response;
     }
 
@@ -61,8 +52,7 @@ public sealed partial class GoalGrpcService
 
         var now = course.Past[^1].Cents;
         (progress.NowCents, progress.ProgressBp) = (line.Amount(now), line.ProgressBp(now));
-        DateOnly? reached = null;
-        if (course.Ahead.Count > 0 && course.Ahead.FirstOrDefault(p => line.IsReached(p.Cents)) is { Date.Year: > 1 } first) reached = first.Date;
+        var reached = line.FirstReached(course.Ahead);
         progress.ForecastDate = reached.ToProto();
 
         var (gain, days) = course.Before is { } before ? (now - before.Cents, today.DayNumber - before.Date.DayNumber) : (0, 0);

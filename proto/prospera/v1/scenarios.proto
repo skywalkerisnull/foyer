@@ -630,6 +630,104 @@ message ScenarioSummary {
   int64 tax_settled_cents = 7;
   // The envelopes that spend more or less because the scenarios change what a loan paid from them is repaid.
   repeated EnvelopeSpared spared = 8;
+  // Week-to-week money, and how far it is from the baseline's.
+  WeekToWeek week_to_week = 9;
+  // The everyday, offset and savings accounts that close a day below zero.
+  repeated AccountBelowZero below_zero = 10;
+  // The household's goals in their order, and when the forecast has each.
+  repeated GoalAhead goals = 11;
+}
+
+// What is left over: money in less money out, as the forecast's points have them, so loan repayments are out and transfers
+// between the household's own everyday, offset and savings accounts are neither. Money that moves only once and tax settled are
+// apart from it. The differences of the stretches, once and tax_difference_cents add up to the difference in the points' money
+// in, less money out, and one-off.
+message WeekToWeek {
+  // The whole forecast in order, without gaps. A new one begins where the difference from the baseline becomes another.
+  repeated MoneyStretch stretches = 1;
+  // What moves only once, less the same in the baseline, in order of date.
+  repeated MoneyOnce once = 2;
+  // How much more tax is refunded, or less is billed, over the forecast.
+  int64 tax_difference_cents = 3;
+}
+
+// Some days through which the difference is about the same.
+message MoneyStretch {
+  // The first day.
+  google.type.Date from = 1;
+  // The last day.
+  google.type.Date to = 2;
+  // How much more is left over than in the baseline, over all of these days. Negative for less.
+  int64 difference_cents = 3;
+  // The same as an average week.
+  int64 weekly_difference_cents = 4;
+  // What is left over in an average week. Negative when more goes out than comes in.
+  int64 weekly_left_cents = 5;
+  // Whether the days are too few to average, under eight weeks. Then only difference_cents means anything.
+  bool short = 6;
+  // How much less envelopes spend in an average week because a changed repayment takes more of them. It is in the difference.
+  // Negative when they spend more.
+  int64 weekly_spared_cents = 7;
+  // Each person's part of the difference, by their share of the accounts it is on. The parts add up to it.
+  repeated PersonMoney people = 8;
+  // The average week's difference over the first 365 days. Not set for a stretch under two years.
+  optional int64 first_year_weekly_cents = 9;
+  // The same over the last 365 days.
+  optional int64 last_year_weekly_cents = 10;
+}
+
+// One person's part of a difference.
+message PersonMoney {
+  // The person's id.
+  string person_id = 1;
+  // Their part over all of the days.
+  int64 difference_cents = 2;
+  // The same as an average week.
+  int64 weekly_difference_cents = 3;
+}
+
+// Money that moves on one day only.
+message MoneyOnce {
+  // What it is.
+  string name = 1;
+  // The day.
+  google.type.Date on = 2;
+  // How much more the everyday, offset and savings accounts get. Negative when it leaves them.
+  int64 cents = 3;
+}
+
+// An account that closes some days below zero.
+message AccountBelowZero {
+  // The account's id.
+  string account_id = 1;
+  // Its name.
+  string name = 2;
+  // The first of those days.
+  google.type.Date from = 3;
+  // The lowest it closes at.
+  int64 lowest_cents = 4;
+  // The first day of that.
+  google.type.Date lowest_on = 5;
+  // How many days it closes below zero, in one run or several.
+  int32 days = 6;
+}
+
+// When the forecast has a goal, by month ends as ListGoalProgress has it, and no more than ten years ahead.
+message GoalAhead {
+  // The goal's id.
+  string goal_id = 1;
+  // Its name.
+  string name = 2;
+  // The day it is wanted by, or not set.
+  google.type.Date wanted_by = 3;
+  // Whether the forecast tells anything about it: not for a goal that isn't on one of the forecast's accounts.
+  bool in_forecast = 4;
+  // The first month end that has it, or the forecast's first day when it is there already. Not set when none has.
+  google.type.Date reached_on = 5;
+  // The first month end after that at which there isn't enough any more, or not set.
+  google.type.Date short_again_on = 6;
+  // The first month end after that which has it again, or not set.
+  google.type.Date back_on = 7;
 }
 
 // What a changed repayment does to the rest of the envelope it is paid from. It is part of the difference in net worth.
