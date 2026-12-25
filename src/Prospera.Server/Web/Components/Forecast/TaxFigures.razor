@@ -1,0 +1,47 @@
+@* One financial year's tax and super figures, each with where it is from and how sure it is. *@
+<StackedTable Columns="@([new("Figure"), new("Amount", Right: true), new("Read in"), new("How sure")])">
+    @foreach (var (name, amounts, source) in Figures)
+    {
+        <tr>
+            <th scope="row">@name</th>
+            <Cell Label="Amount" Right="true"><span>@foreach (var amount in amounts) { <span class="tax-amount">@amount</span> }</span></Cell>
+            <Cell Label="Read in"><span>
+                @if (source.Law is { } law) { <a href="@law.Url" rel="noreferrer">@law.Act, @law.Section</a><br /> }
+                @if (source.Url.Length > 0) { <a href="@source.Url" rel="noreferrer">Tax office page</a> }
+            </span></Cell>
+            <Cell Label="How sure">
+                @switch (source.Standing)
+                {
+                    case FigureStanding.Confirmed: <span class="state state--new"><Icon Name="check" />Confirmed</span> break;
+                    case FigureStanding.CarriedForward: <span class="state state--seen"><Icon Name="info" />Last year's figure</span> break;
+                    default: <span class="state state--maybe"><Icon Name="alert" />Not confirmed</span> break;
+                }
+            </Cell>
+        </tr>
+    }
+</StackedTable>
+
+@code {
+    [Parameter, EditorRequired] public TaxTable Table { get; set; } = null!;
+
+    /// <summary><c>2026–27</c>.</summary>
+    public static string YearName(int endsIn) => $"{endsIn - 1}\u2013{endsIn % 100:00}";
+
+    private IEnumerable<(string Name, IReadOnlyList<string> Amounts, FigureSource Source)> Figures
+    {
+        get
+        {
+            yield return ("Income tax", [.. Table.Brackets.Select(b => $"{RateText.Format(b.RateBp)} over {MoneyText.Dollars(b.OverCents)}")], Table.BracketsSource);
+            yield return ("Medicare levy", [RateText.Format(Table.MedicareLevyBp)], Table.MedicareLevySource);
+            yield return ("Medicare levy, low incomes", [$"None up to {MoneyText.Dollars(Table.MedicareLowerCents)}", $"All of it from {MoneyText.Dollars(Table.MedicareUpperCents)}"], Table.MedicareThresholdsSource);
+            yield return ("Levy between those two", [$"{RateText.Format(Table.MedicareShadeInBp)} of income over the first"], Table.MedicareShadeInSource);
+            yield return ("Low income tax offset", [.. Table.LowIncomeOffset.Select(b => $"{MoneyText.Dollars(b.OffsetCents)} at {MoneyText.Dollars(b.OverCents)}")], Table.LowIncomeOffsetSource);
+            if (Table.WorkingOffsetSource is { } working) yield return ("Working Australians tax offset", [$"Up to {MoneyText.Dollars(Table.WorkingOffsetMaximumCents)}"], working);
+            if (Table.StandardDeductionSource is { } standard) yield return ("Standard deduction for work expenses", [$"Up to {MoneyText.Dollars(Table.StandardDeductionCents)}"], standard);
+            yield return ("Super from an employer", [$"{RateText.Format(Table.SuperGuaranteeBp)} of pay"], Table.SuperGuaranteeSource);
+            yield return ("Pay an employer's super stops at", [MoneyText.Dollars(Table.MaximumContributionBaseCents)], Table.MaximumContributionBaseSource);
+            yield return ("Most into super before tax", [MoneyText.Dollars(Table.ConcessionalCapCents)], Table.ConcessionalCapSource);
+            yield return ("Tax on money going into super", [RateText.Format(Table.ContributionsTaxBp)], Table.ContributionsTaxSource);
+        }
+    }
+}

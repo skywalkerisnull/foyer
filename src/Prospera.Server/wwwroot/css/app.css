@@ -498,3 +498,4 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .due-list .due { grid-template-columns: 6rem minmax(0, 1fr) auto 12rem; }
   .due-list .due-date, .due-list .due-state { grid-column: auto; }
 }
+.tax-amount { display: block; white-space: nowrap; }

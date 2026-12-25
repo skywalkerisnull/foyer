@@ -1,0 +1,185 @@
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@using TermsKind = Prospera.Server.Data.TermsKind
+@inject ProsperaApiClient Api
+@inject IHttpContextAccessor Accessor
+@* What the forecast needs to know about one open account: what was entered, what happens without it, and the form for it. *@
+@if (terms is null || assumed is null) { return; } @* still loading *@
+<section class="panel" id="forecast" aria-labelledby="forecast-head">
+    <div class="panel-head">
+        <h2 id="forecast-head">For the forecast</h2>
+        <a href="@ForecastForms.AssumptionsPage">What the forecast assumes</a>
+    </div>
+    @if (IsSet)
+    {
+        <dl class="sums">@foreach (var (label, value) in Lines) { <dt>@label</dt><dd>@value</dd> }</dl>
+    }
+    else { <p>@Without</p> }
+    <div class="actions">
+        <RevealForm Action="@($"/accounts/{Account.Id}/terms")" Label="@(IsSet ? "Change these details" : AskFor)" Submit="Save details" Primary="@(!IsSet && Kind != TermsKind.Growth)" Open="@(!IsSet && ForecastForms.IsFromForecast(Accessor.HttpContext!.Request))">
+            <input type="hidden" name="version" value="@terms.Version" />
+            @switch (Kind)
+            {
+                case TermsKind.Loan:
+                    <LoanFields Names="Names" Today="Today" Saved="terms.Loan" Found="found" />
+                    break;
+                case TermsKind.Savings:
+                    <RateFieldset Rates="@(terms.Savings?.Rates ?? [])" Today="Today">
+                        <Field Name="bonus_bp" Label="Bonus rate on top (optional)" Value="@(terms.Savings is { BonusBp: > 0 and var bonus } ? RateText.ForInput(bonus) : "")" Hint="Leave it out of the rate above." inputmode="decimal" autocomplete="off" />
+                        <Field Name="bonus_rule" Label="When the bonus is paid" Value="@($"{terms.Savings?.BonusRule}")" Context="f">
+                            <select class="select" @attributes="f.Attributes">
+                                <option value="">Choose, if there is a bonus</option>
+                                @foreach (var rule in new[] { BonusRule.Always, BonusRule.WhenBalanceGrew, BonusRule.Never }) { <option value="@rule" selected="@(rule.ToString() == f.Value)">@Words(rule)</option> }
+                            </select>
+                        </Field>
+                    </RateFieldset>
+                    break;
+                case TermsKind.Card:
+                    <div class="form-grid">
+                        <Field Name="paid_in_full" Label="Each month you pay" Value="@(terms.Card is { PaidInFull: false } ? "false" : "true")" Context="f">
+                            <select class="select" @attributes="f.Attributes">
+                                <option value="true" selected="@(f.Value != "false")">The whole statement</option>
+                                <option value="false" selected="@(f.Value == "false")">A set amount</option>
+                            </select>
+                        </Field>
+                        <Field Name="set_payment_cents" Label="The set amount" Money="true" Value="@(terms.Card is { SetPaymentCents: > 0 and var cents } ? MoneyText.ForInput(cents) : "")" Hint="Only if you don't pay the whole statement." autocomplete="off" />
+                        <Field Name="rate_bp" Label="Interest rate, % a year" Value="@(terms.Card is { RateBp: > 0 and var rate } ? RateText.ForInput(rate) : "")" Hint="Only counts if you don't pay the whole statement." inputmode="decimal" autocomplete="off" />
+                        <Field Name="statement_day" Label="Day of the month the statement closes" Value="@($"{terms.Card?.StatementDay}")" Hint="1 to 31." inputmode="numeric" autocomplete="off" />
+                        <Field Name="due_day" Label="Day of the month the payment is due" Value="@($"{terms.Card?.DueDay}")" Hint="1 to 31." inputmode="numeric" autocomplete="off" />
+                        <CashAccountField Name="paid_from_account_id" Label="Paid from" Names="Names" Value="@terms.Card?.PaidFromAccountId" />
+                    </div>
+                    break;
+                default:
+                    <div class="form-grid">
+                        <Field Name="yearly_rate_bp" Label="Change in value, % a year" Value="@(terms.Growth is { } growth ? RateText.ForInput(growth.YearlyRateBp) : "")" Hint="@GrowthHint" autocomplete="off" />
+                        @if (Account.Kind == AccountKind.Shares)
+                        {
+                            <Field Name="income_yield_bp" Label="Dividends, % a year (optional)" Value="@(terms.Growth is { IncomeYieldBp: > 0 and var yield } ? RateText.ForInput(yield) : "")" Hint="On top of the change in value." inputmode="decimal" autocomplete="off" />
+                            <CashAccountField Name="income_paid_to_account_id" Label="Dividends are" Names="Names" Value="@terms.Growth?.IncomePaidToAccountId" None="Reinvested" Hint="Or choose the account they are paid into." />
+                        }
+                    </div>
+                    break;
+            }
+        </RevealForm>
+        @if (IsSet)
+        {
+            <RevealForm Action="@($"/accounts/{Account.Id}/terms/remove")" Label="Remove them" Submit="Remove details" Danger="true">
+                <input type="hidden" name="version" value="@terms.Version" />
+                <p>@Without</p>
+            </RevealForm>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private AccountTerms? terms;
+    private Assumptions? assumed;
+    private LoanTerms? found;
+
+    private TermsKind Kind => Account.Kind.Terms() ?? TermsKind.Growth;
+    private bool IsSet => terms!.TermsCase != AccountTerms.TermsOneofCase.None;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (own, all) = (Api.GetAccountTermsAsync(Account.Id), Api.GetAssumptionsAsync());
+        await Task.WhenAll(own, all);
+        if (Kind == TermsKind.Loan && (await own).TermsCase == AccountTerms.TermsOneofCase.None) found = await FindRepaymentsAsync();
+        assumed = (await all).Assumptions;
+        terms = await own;
+    }
+
+    /// <summary>The regular repayments, from a recurring transfer or one that looks like it. Null when there is neither.</summary>
+    private async Task<LoanTerms?> FindRepaymentsAsync()
+    {
+        var (items, suggestions) = (Api.ListRecurringItemsAsync(), Api.ListRecurringSuggestionsAsync());
+        await Task.WhenAll(items, suggestions);
+        return (await items).Select(i => Repaid(i.AccountId, i.OtherAccountId, i.AmountCents, i.Varies, i.Frequency, i.NextDue))
+            .Concat((await suggestions).Select(s => Repaid(s.AccountId, s.OtherAccountId, s.AmountCents, s.Varies, s.Frequency, s.NextDue))).FirstOrDefault(l => l is not null);
+    }
+
+    private LoanTerms? Repaid(string accountId, string otherId, long cents, bool varies, Frequency frequency, Google.Type.Date? next)
+    {
+        var (from, to) = cents < 0 ? (accountId, otherId) : (otherId, accountId);
+        if (to != Account.Id || Names.Account(from) is not { } source || !source.Kind.HoldsCash()) return null;
+        return new() { PaidFromAccountId = from, SetRepaymentCents = varies ? 0 : Math.Abs(cents), RepaymentFrequency = frequency, FirstRepayment = next };
+    }
+
+    private int? Assumed => Account.Kind switch
+    {
+        AccountKind.Property => assumed!.PropertyGrowthBp,
+        AccountKind.Shares => assumed!.SharesGrowthBp,
+        AccountKind.Super => assumed!.SuperGrowthBp,
+        AccountKind.Vehicle => assumed!.VehicleGrowthBp,
+        _ => null,
+    };
+
+    private string AskFor => Kind switch { TermsKind.Loan => "Add the loan's rate and term", TermsKind.Savings => "Add its interest rate", TermsKind.Card => "Add how it is paid", _ => "Use a rate of its own" };
+
+    private string Without => Kind switch
+    {
+        TermsKind.Loan => "Without its rate and term, the forecast can only make a rough guess at when this loan is paid off and what it costs. This is the most useful detail to add.",
+        TermsKind.Savings => "Without its rate, the forecast can't work out the interest it earns.",
+        TermsKind.Card => "Without how it is paid, the forecast can't follow what is owed on this card.",
+        _ => Assumed is { } rate
+            ? $"The forecast changes its value by {RateText.Format(rate)} a year, which is the assumption for {AccountText.Name(Account.Kind).ToLowerInvariant()}. Give it a rate of its own if you know better."
+            : "The forecast keeps its value as it is. Give it a rate if it gains or loses value.",
+    };
+
+    private string GrowthHint => (Account.Kind == AccountKind.Super ? "After fees and the fund's tax on earnings, but without contributions. " : "Use a minus if it loses value. ")
+        + (Assumed is { } rate ? $"The assumption is {RateText.Format(rate)}." : "");
+
+    private IEnumerable<(string Label, string Value)> Lines
+    {
+        get
+        {
+            switch (Kind)
+            {
+                case TermsKind.Loan when terms!.Loan is { } loan:
+                    foreach (var line in RateLines(loan.Rates)) yield return line;
+                    if (loan.FixedUntil is { } fixedUntil) yield return ("Fixed until", DayText.Short(fixedUntil));
+                    yield return ("Repayments cover", loan.RepaymentType == RepaymentType.InterestOnly
+                        ? loan.InterestOnlyUntil is { } until ? $"Only the interest, until {DayText.Short(until)}" : "Only the interest" : "Interest and part of the loan");
+                    yield return ("Repaid", $"{(loan.SetRepaymentCents == 0 ? "The minimum" : MoneyText.Format(loan.SetRepaymentCents))}, {loan.RepaymentFrequency.Words().ToLowerInvariant()}");
+                    yield return ("Repaid from", Names.AccountName(loan.PaidFromAccountId));
+                    yield return ("A repayment is on", DayText.Short(loan.FirstRepayment));
+                    yield return ("Paid off by", DayText.Short(loan.TermEnds));
+                    if (loan.OffsetAccountIds.Count > 0) yield return ("Offset by", AccountText.List([.. loan.OffsetAccountIds.Select(Names.AccountName)]));
+                    yield return ("Interest is charged on", $"Day {loan.ChargeDay} of the month");
+                    break;
+                case TermsKind.Savings when terms!.Savings is { } savings:
+                    foreach (var line in RateLines(savings.Rates)) yield return line;
+                    if (savings.BonusBp > 0) yield return ("Bonus rate", $"{RateText.Format(savings.BonusBp)}, {Words(savings.BonusRule).ToLowerInvariant()}");
+                    break;
+                case TermsKind.Card when terms!.Card is { } card:
+                    yield return ("Paid", card.PaidInFull ? "The whole statement each month" : $"{MoneyText.Format(card.SetPaymentCents)} a month");
+                    if (!card.PaidInFull) yield return ("Interest rate", $"{RateText.Format(card.RateBp)} a year");
+                    yield return ("Statement closes", $"Day {card.StatementDay} of the month");
+                    yield return ("Payment is due", $"Day {card.DueDay} of the month");
+                    yield return ("Paid from", Names.AccountName(card.PaidFromAccountId));
+                    break;
+                case TermsKind.Growth when terms!.Growth is { } growth:
+                    yield return ("Change in value", $"{RateText.Format(growth.YearlyRateBp)} a year");
+                    if (growth.IncomeYieldBp > 0)
+                    {
+                        yield return ("Dividends", $"{RateText.Format(growth.IncomeYieldBp)} a year");
+                        yield return ("Dividends are", growth.IncomePaidToAccountId.Length == 0 ? "Reinvested" : $"Paid into {Names.AccountName(growth.IncomePaidToAccountId)}");
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private IEnumerable<(string, string)> RateLines(IReadOnlyList<RateStep> rates)
+    {
+        var now = RateText.On(rates, Today);
+        if (now is not null) yield return ("Interest rate", $"{RateText.Format(now.RateBp)} a year");
+        foreach (var later in rates.Where(r => r.From.ToDay() > Today && r != now)) yield return ($"From {DayText.Short(later.From)}", $"{RateText.Format(later.RateBp)} a year");
+    }
+
+    private static string Words(BonusRule rule) => rule switch { BonusRule.Always => "Every month", BonusRule.WhenBalanceGrew => "In months the balance grew", _ => "Never" };
+}
