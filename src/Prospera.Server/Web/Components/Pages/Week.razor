@@ -32,6 +32,7 @@
         }
     </Notice>
 }
+@if (Now is { } now) { <SafePanel At="at" Week="now" Names="names" Offered="offers.Count > 0" /> }
 @if (offers.Count > 0)
 {
     <EnvelopeOffers Budget="at.Budget" Title="@(envelopes.Count == 0 ? "Start from what you spend" : "More envelopes from what you spend")" Offers="offers" From="offeredFrom" To="offeredTo" />
@@ -97,22 +98,35 @@
             </table>
         </section>
     }
+    @if (Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Today="at.Today" Called="called" /> }
     <section class="panel" aria-labelledby="actual">
-        <h2 id="actual">In and out</h2>
-        <dl class="sums">
-            @foreach (var (kind, cents) in Actual)
-            {
-                <dt>@BudgetText.Name(kind)</dt><dd><a href="@at.Lines(kind)"><Money Cents="cents" /></a></dd>
-            }
-        </dl>
+        <h2 id="actual">Planned against actual</h2>
+        <table class="table flow">
+            <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="r">Planned</th><th scope="col" class="r">Actual</th></tr></thead>
+            <tbody>
+                @foreach (var (kind, planned, cents) in Actual)
+                {
+                    <tr>
+                        <th scope="row">@(kind == LineKind.Envelope ? "Envelopes" : BudgetText.Name(kind))</th>
+                        <td class="r">@if (planned is { } amount) { <Money Cents="amount" /> }</td>
+                        <td class="r"><a href="@at.Lines(kind)"><Money Cents="cents" /></a></td>
+                    </tr>
+                }
+                @if (period.BillsPlannedCents != 0 || period.BillsActualCents != 0)
+                {
+                    <tr>
+                        <th scope="row"><a href="/recurring">Bills due</a><small class="soft"> counted above too</small></th>
+                        <td class="r"><Money Cents="period.BillsPlannedCents" /></td><td class="r"><Money Cents="period.BillsActualCents" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (NextPay is { } pay) { <p class="small soft">No pay or contribution is due @BudgetText.Within(at). The next is on @SafeText.LongDay(pay).</p> }
         <p class="small soft">Up to @DayText.Short(period.AsAt). Transfers between this budget's own accounts, such as paying off its card, count as nothing.</p>
     </section>
     </div>
 </div>
-<section class="panel" aria-labelledby="about">
-    <div class="panel-head"><h2 id="about">Where it comes from</h2><a href="/week/settings">Budget settings</a></div>
-    <p>@char.ToUpperInvariant(BudgetText.Budget(at.Budget.Name)[0])@BudgetText.Budget(at.Budget.Name)[1..] spends from @AccountText.List([.. at.Budget.AccountIds.Select(names.AccountName)]), and started on @DayText.Short(at.Budget.StartWeek).</p>
-</section>
+<PlanPanel Plan="period.WeeklyPlan" Budget="at.Budget" Names="names" NoEnvelope="@([.. (Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -142,12 +156,23 @@
     /// <summary>The week shown, but not one before the budget starts.</summary>
     private DateOnly FirstWeek => new[] { (at!.IsMonth ? at with { View = BudgetView.Week, Date = at.IsNow ? at.Today : at.From } : at).From, at.Budget.StartWeek.ToDay() }.Max();
 
-    private IEnumerable<(LineKind Kind, long Cents)> Actual =>
-        new[]
+    /// <summary>The week with today in it, when today is in the period shown.</summary>
+    private BudgetPeriod? Now => !at!.IsNow ? null : at.IsMonth ? week : period;
+
+    /// <summary>The next pay, when none is due in the period and none came.</summary>
+    private DateOnly? NextPay => Now is { SafeToSpend.NextPayKnown: true } now
+        && period.IncomePlannedCents == 0 && period.IncomeActualCents == 0 && period.ContributionsInPlannedCents == 0 && period.ContributionsInActualCents == 0 ? now.SafeToSpend.NextPay.ToDay() : null;
+
+    /// <summary>Spending has no plan outside an envelope.</summary>
+    private IEnumerable<(LineKind Kind, long? Planned, long Cents)> Actual =>
+        new (LineKind Kind, long? Planned, long Cents)[]
         {
-            (LineKind.Income, period.IncomeActualCents), (LineKind.ContributionIn, period.ContributionsInActualCents), (LineKind.ContributionOut, period.ContributionsOutActualCents),
-            (LineKind.Envelope, period.Envelopes.Sum(e => e.SpentCents)), (LineKind.NoEnvelope, period.NoEnvelopeCents), (LineKind.Unsorted, period.UnsortedCents),
-        }.Where(a => a.Item2 != 0 || a.Item1 is LineKind.Income or LineKind.Envelope);
+            (LineKind.Income, period.IncomePlannedCents, period.IncomeActualCents),
+            (LineKind.ContributionIn, period.ContributionsInPlannedCents, period.ContributionsInActualCents),
+            (LineKind.ContributionOut, period.ContributionsOutPlannedCents, period.ContributionsOutActualCents),
+            (LineKind.Envelope, period.Envelopes.Sum(e => e.BudgetCents), period.Envelopes.Sum(e => e.SpentCents)),
+            (LineKind.NoEnvelope, null, period.NoEnvelopeCents), (LineKind.Unsorted, null, period.UnsortedCents),
+        }.Where(a => a.Cents != 0 || (a.Planned ?? 0) != 0 || a.Kind is LineKind.Income or LineKind.Envelope);
 
     protected override async Task OnInitializedAsync()
     {

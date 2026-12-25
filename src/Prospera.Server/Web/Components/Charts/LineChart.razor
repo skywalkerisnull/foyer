@@ -73,6 +73,9 @@
         return path.ToString();
     }
 
+    /// <summary>Whether the last step comes down to its amount, where a label above it would be crossed by the line.</summary>
+    private bool FallsAtTheEnd(ChartSeries series) => Stepped && series.Points[^2].Cents > series.Points[^1].Cents;
+
     private Func<DateOnly, double> Across(double left, double right)
     {
         var (first, days) = (Dates[0].Date.DayNumber, Math.Max(1, Dates[^1].Date.DayNumber - Dates[0].Date.DayNumber));
@@ -89,6 +92,8 @@
         var x = Across(Left, right);
         double Y(long cents) => scale.Y(cents, Top, bottom);
         string At(double position) => ChartScale.At(position);
+        // The marks' words go at the top, or at the bottom when the lines are up there and nowhere near it.
+        var marksLow = Y(amounts.Max()) < Top + 30 && Y(amounts.Min()) < bottom - 40;
 
         var every = ChartScale.LabelEvery((right - Left) / (Dates.Count - 1), Daily ? 6 : 8, Daily);
         var labelled = Enumerable.Range(0, Dates.Count).Where(i => (LastLabel is null ? i : Dates.Count - 1 - i) % every == 0);
@@ -106,7 +111,7 @@
             {
                 var (across, onLeft) = (x(mark.Date), x(mark.Date) > (Left + right) / 2);
                 <line class="mark-line" x1="@At(across)" x2="@At(across)" y1="@At(Top)" y2="@At(bottom)" />
-                <g><text x="@At(across + (onLeft ? -5 : 5))" y="@At(Top + 13 + 13 * i)" text-anchor="@(onLeft ? "end" : "start")">@mark.Text</text></g>
+                <g><text x="@At(across + (onLeft ? -5 : 5))" y="@At(marksLow ? bottom - 8 - 13 * i : Top + 13 + 13 * i)" text-anchor="@(onLeft ? "end" : "start")">@mark.Text</text></g>
             }
             @foreach (var series in Series.Reverse()) { <path class="line @series.Class" d="@Path(series, x, Y)" /> }
             @foreach (var date in Added.Where(d => Dates.Any(p => p.Date == d)))
@@ -118,7 +123,7 @@
             {
                 <circle class="dot @series.Class" cx="@At(right)" cy="@At(end)" r="4" />
                 @if (named) { <g><text x="@At(right + 9)" y="@At(label)"><tspan class="value-label">@ChartScale.Label(series.Points[^1].Cents)</tspan><tspan x="@At(right + 9)" dy="12">@Shorten(series.Name, wide ? 17 : 11)</tspan></text></g> }
-                else { <g><text class="value-label" x="@At(right)" y="@At(end - 10)" text-anchor="end">@ChartScale.Label(series.Points[^1].Cents)</text></g> }
+                else { <g><text class="value-label" x="@At(right)" y="@At(FallsAtTheEnd(series) && end + 18 < bottom ? end + 18 : end - 10)" text-anchor="end">@ChartScale.Label(series.Points[^1].Cents)</text></g> }
             }
             @for (var i = 0; i < Dates.Count; i++)
             {

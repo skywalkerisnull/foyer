@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225120542_AddForecastItemLinks";
+    public override string LastMigrationId => "20261225123117_LetEnvelopesTakeOver";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -549,23 +549,17 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Prospera.Server.Data.EnvelopeAccountEntity", b =>
             {
-                b.Property<Guid>("BudgetId")
+                b.Property<Guid>("EnvelopeId")
                     .HasColumnType("uuid")
-                    .HasColumnName("budget_id");
+                    .HasColumnName("envelope_id");
 
                 b.Property<Guid>("AccountId")
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
-                b.Property<Guid>("EnvelopeId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("envelope_id");
-
-                b.HasKey("BudgetId", "AccountId");
+                b.HasKey("EnvelopeId", "AccountId");
 
                 b.HasIndex("AccountId");
-
-                b.HasIndex("EnvelopeId");
 
                 b.ToTable("envelope_accounts");
             });
@@ -594,23 +588,17 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Prospera.Server.Data.EnvelopeCategoryEntity", b =>
             {
-                b.Property<Guid>("BudgetId")
+                b.Property<Guid>("EnvelopeId")
                     .HasColumnType("uuid")
-                    .HasColumnName("budget_id");
+                    .HasColumnName("envelope_id");
 
                 b.Property<Guid>("CategoryId")
                     .HasColumnType("uuid")
                     .HasColumnName("category_id");
 
-                b.Property<Guid>("EnvelopeId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("envelope_id");
-
-                b.HasKey("BudgetId", "CategoryId");
+                b.HasKey("EnvelopeId", "CategoryId");
 
                 b.HasIndex("CategoryId");
-
-                b.HasIndex("EnvelopeId");
 
                 b.ToTable("envelope_categories");
             });

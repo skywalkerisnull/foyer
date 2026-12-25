@@ -2,6 +2,7 @@ using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
+using Date = Google.Type.Date;
 
 namespace Prospera.IntegrationTests;
 
@@ -299,6 +300,44 @@ public class BudgetApiTests(ProsperaFixture fixture)
         // Once it is taken out of the first, the second can have it.
         await scene.Api.UpdateEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version, Name = "First", Kind = EnvelopeKind.Spending }, TestContext.Current.CancellationToken);
         await scene.Api.UpdateEnvelopeAsync(new() { Id = second.Id, Version = second.Version, Name = "Another", Kind = EnvelopeKind.Spending, CategoryIds = { category.Id } }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Another_envelope_can_take_over_from_an_archived_one()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var ct = TestContext.Current.CancellationToken;
+        var loan = await scene.Home.AddAsync(scene.Home.NewJointAccount(AccountKind.Savings));
+        var (first, category) = await scene.EnvelopeAsync(1000, account: loan);
+        await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 9), -500, categoryId: category.Id);
+        await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 15), -700, categoryId: category.Id);
+        await scene.TransferAsync(scene.Everyday, loan, Day(2026, 12, 13), 20);
+        await scene.TransferAsync(scene.Everyday, loan, Day(2026, 12, 14), 30);
+        first = await ArchiveAsync(first, Day(2026, 12, 14));
+        // What nothing covers any more is suggested again.
+        Assert.Equal([category.Id, ""], (await scene.Api.SuggestEnvelopesAsync(BudgetScene.Joint, ct)).Suggestions.Select(s => s.CategoryId).OrderDescending());
+        CreateEnvelopeRequest From(int day) => new()
+        {
+            BudgetId = BudgetScene.Joint, Name = "Second", Kind = EnvelopeKind.Spending, StartWeek = Day(2026, 12, day), CategoryIds = { category.Id }, AccountIds = { loan.Id },
+        };
+
+        // The week of 7 December is still the first one's.
+        await scene.Home.PostRawAsync($"/v1/budgets/{BudgetScene.Joint}/envelopes", From(7)).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var second = await scene.Api.CreateEnvelopeAsync(From(14), ct);
+
+        Assert.Equal((520, 730), (await SpentAsync(first), await SpentAsync(second)));
+        Assert.Empty((await scene.Api.SuggestEnvelopesAsync(BudgetScene.Joint, ct)).Suggestions);
+        await scene.Home.PostRawAsync($"/v1/envelopes/{first.Id}:restore", new RestoreEnvelopeRequest { Version = first.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await scene.Home.PostRawAsync($"/v1/envelopes/{first.Id}:archive", new ArchiveEnvelopeRequest { Version = first.Version, FromWeek = Day(2026, 12, 21) }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        first = await ArchiveAsync(first, Day(2026, 12, 7));
+
+        // One that stops in the week it starts never runs, so it is in nobody's way.
+        await ArchiveAsync(second, Day(2026, 12, 14));
+        first = await scene.Api.RestoreEnvelopeAsync(new() { Id = first.Id, Version = first.Version }, ct);
+        Assert.Equal(1250, await SpentAsync(first));
+
+        Task<Envelope> ArchiveAsync(Envelope envelope, Date from) => scene.Api.ArchiveEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version, FromWeek = from }, ct);
+        async Task<long> SpentAsync(Envelope envelope) => (await scene.Api.GetEnvelopeAsync(new() { Id = envelope.Id, View = BudgetView.Month }, ct)).Figures.SpentCents;
     }
 
     [Fact]
