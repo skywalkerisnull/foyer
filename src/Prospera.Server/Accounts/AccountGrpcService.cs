@@ -123,12 +123,22 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         if (account.ClosedOn is { } closedOn)
         {
             account.ClosedOn = null;
-            changes.Record(RecordTypes.Account, id, "reopened", FieldChange.Between([RecordedField.Date("closed_on", closedOn)], [RecordedField.Date("closed_on", null)]));
+            changes.Record(RecordTypes.Account, id, "reopened",
+                [.. FieldChange.Between([RecordedField.Date("closed_on", closedOn)], [RecordedField.Date("closed_on", null)]), .. await MovedOffsetsAsync(id, ct)]);
             await db.SaveChangesAsync(ct);
         }
 
         await transaction.CommitAsync(ct);
         return new() { Account = await ToMessageAsync(account, ct) };
+    }
+
+    /// <summary>The offset accounts that other loans took from a loan while it was closed: it is reopened without them.</summary>
+    private async Task<IEnumerable<FieldChange>> MovedOffsetsAsync(Guid id, CancellationToken ct)
+    {
+        var closed = await db.Changes.Where(c => c.RecordId == id && c.Action == "closed").MaxAsync(c => (long?)c.Id, ct);
+        var moves = await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordId == id && c.Action == "offset_moved" && c.Id > closed).OrderBy(c => c.Id).ToListAsync(ct);
+        return moves.Select(m => new FieldChange("without_offset", null,
+            $"{m.Fields.Single(f => f.Field == "offset_accounts").Old}, now with {m.Fields.Single(f => f.Field == "moved_to").New}"));
     }
 
     public override async Task<DeleteAccountResponse> DeleteAccount(DeleteAccountRequest request, ServerCallContext context)

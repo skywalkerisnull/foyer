@@ -216,6 +216,84 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Two_loans_saved_at_once_cannot_share_an_offset()
+    {
+        using var home = await CreateAsync(fixture);
+        var everyday = await home.AddAsync();
+        for (var i = 0; i < 10; i++)
+        {
+            var (offset, one, other) = (await home.AddAsync(AccountKind.Offset), await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+            var saves = await Task.WhenAll(new[] { one, other }.Select(loan =>
+                home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, offset) })));
+
+            // Whichever is second is told on the field, whether the check or the unique index finds it.
+            Assert.Single(saves, s => s.IsSuccessStatusCode);
+            var refused = Assert.Single(saves, s => !s.IsSuccessStatusCode);
+            Assert.Equal(["offset_account_ids"], WrongFields(await Task.FromResult(refused).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        }
+    }
+
+    [Fact]
+    public async Task A_closed_loan_gives_up_its_offset_account()
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var (everyday, offset, kept) = (await home.AddAsync(), await home.AddAsync(AccountKind.Offset), await home.AddAsync(AccountKind.Offset));
+        var (old, next) = (await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+        await SetAsync(home, old, new() { Loan = Loan(everyday, offset, kept) });
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, next, new() { Loan = Loan(everyday, offset) }));
+
+        var closed = await home.CloseAsync(old);
+        Assert.Equal([offset.Id], (await SetAsync(home, next, new() { Loan = Loan(everyday, offset) })).Loan.OffsetAccountIds);
+        Assert.Equal([kept.Id], (await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms")).Loan.OffsetAccountIds);
+        Assert.Contains((await home.ChangesAsync(next.Id))[0].Fields, f => f.Field == "moved_from");
+        Assert.Equal("offset_moved", (await home.ChangesAsync(old.Id))[0].Action);
+
+        await home.PostAsync<Account>($"/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = closed.Version });
+        var terms = await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms");
+        Assert.Equal([kept.Id], terms.Loan.OffsetAccountIds);
+        await SetAsync(home, old, new() { Version = terms.Version, Loan = Loan(everyday, kept) });
+        // Open again, it has no more claim to it than any other loan.
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, old, new() { Version = (await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms")).Version, Loan = Loan(everyday, kept, offset) }));
+
+        var page = await browser.ReadPageAsync($"/changes?record_id={old.Id}");
+        Assert.Contains("moved the offset account Test account from Test account, which is closed, to Test account", page);
+        Assert.Contains("reopened Test account without its offset account Test account, now with Test account", page);
+        Assert.Contains("Offset account taken from the closed loan", await browser.ReadPageAsync($"/changes?record_id={next.Id}"));
+
+        // Closed and opened again with nothing moved, it says nothing about offsets.
+        var again = await home.CloseAsync((await home.GetAsync<Account>($"/v1/accounts/{old.Id}")));
+        await home.PostAsync<Account>($"/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = again.Version });
+        Assert.Equal(["closed_on"], (await home.ChangesAsync(old.Id))[0].Fields.Select(f => f.Field));
+    }
+
+    [Fact]
+    public async Task Loans_taking_offsets_from_closed_ones_at_once_do_not_deadlock()
+    {
+        using var home = await CreateAsync(fixture);
+        var everyday = await home.AddAsync();
+        for (var i = 0; i < 8; i++)
+        {
+            var (a, b) = (await home.AddAsync(AccountKind.Offset), await home.AddAsync(AccountKind.Offset));
+            var (one, two) = (await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+            foreach (var (loan, offset) in new[] { (one, a), (two, b) })
+            {
+                await SetAsync(home, loan, new() { Loan = Loan(everyday, offset) });
+                await home.CloseAsync(loan);
+            }
+
+            // Two loans that want both, named in opposite orders.
+            var (three, four) = (await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+            var saves = await Task.WhenAll(
+                home.PutRawAsync($"/v1/accounts/{three.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, a, b) }),
+                home.PutRawAsync($"/v1/accounts/{four.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, b, a) }));
+
+            Assert.Single(saves, s => s.IsSuccessStatusCode);
+            Assert.Equal(["offset_account_ids"], WrongFields(await Task.FromResult(saves.Single(s => !s.IsSuccessStatusCode)).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        }
+    }
+
+    [Fact]
     public async Task Stale_version_is_refused()
     {
         using var home = await CreateAsync(fixture);
