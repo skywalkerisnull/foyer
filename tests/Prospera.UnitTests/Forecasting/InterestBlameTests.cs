@@ -527,4 +527,62 @@ public class InterestBlameTests
         Assert.Equal((UnknownReason.ExtraCharge, again.Cents), (check.Charges[6].Reason, check.Charges[6].ChargedCents));
         NobodyIsBlamed(check);
     }
+
+    /// <summary>With a second offset account of $50,000 that never moves, as its records have it: nothing since the first day.</summary>
+    private static InterestRecords WithQuiet(InterestRecords records) => records with { Offsets = [.. records.Offsets, new(Quiet, Start, 5_000_000, [], Start)] };
+
+    private static readonly Guid Quiet = Guid.NewGuid();
+
+    [Theory]
+    [MemberData(nameof(Ways))]
+    public void What_a_quiet_offset_leaves_open_has_its_amount(Way way)
+    {
+        var records = new Bank { Held = 5_000_000, Posts = Posting(way) }.Records(i => i is >= 8 and < 14);
+        records = records with { Offsets = [records.Offsets[0] with { QuietUntil = Start }] };
+
+        var check = InterestChecker.Check(records);
+
+        NobodyIsBlamed(check);
+        Assert.Empty(check.Patterns);
+        var open = check.Charges.Where(c => c.Reason == UnknownReason.OffsetRecordsStop).ToList();
+        Assert.Equal(6, open.Count);
+        // $50,000 at 6.09% for six months.
+        Assert.InRange(open.Sum(c => c.DifferenceCents ?? 0), 1_500_00, 1_545_00);
+
+        // A statement that agrees settles it, whenever it is from.
+        var stated = InterestChecker.Check(records with { Offsets = [records.Offsets[0] with { QuietUntil = D(2027, 1, 1), Stated = [new(D(2027, 1, 1), 5_000_000)] }] });
+        Assert.Equal(6, stated.Charges.Count(c => c.State == ChargeState.Out && c.Cause?.Kind == CauseKind.OffsetIgnored));
+    }
+
+    [Fact]
+    public void A_quiet_offset_does_not_hide_what_a_busy_one_shows()
+    {
+        // The bank ignores the busy one for six months, and always counts the quiet one, which is as good as owing less.
+        var bank = new Bank { Owed = 45_000_000, Held = 4_000_000, Deposits = Monthly(100_000) }.Records(i => i is >= 8 and < 14);
+        var records = WithQuiet(bank with { Loan = bank.Loan with { OpeningCents = -50_000_000 } });
+
+        var open = InterestChecker.Check(records).Charges.Where(c => c.Reason == UnknownReason.OffsetRecordsStop).ToList();
+
+        Assert.Equal(6, open.Count);
+        Assert.All(open, c => Assert.InRange(c.DifferenceCents!.Value, 200_00, 350_00));
+        Assert.All(open, c => Assert.Equal([new(Quiet, Start)], c.QuietOffsets));
+
+        // The busy one's records stop in the middle of the last of them, so it is named for that one alone.
+        var stop = open[^1].From.AddDays(10);
+        var both = InterestChecker.Check(records with { Offsets = [records.Offsets[0] with { QuietUntil = stop }, records.Offsets[1]] }).Charges;
+        Assert.Equal([new(records.Offsets[0].Id, stop), new(Quiet, Start)], both.Single(c => c.On == open[^1].On).QuietOffsets);
+        Assert.Equal([new(Quiet, Start)], both.Single(c => c.On == open[^2].On).QuietOffsets);
+    }
+
+    [Fact]
+    public void A_quiet_offset_leaves_what_has_another_explanation_alone()
+    {
+        // The rate typed wrong, the offset not counted while it is fixed, and charges posted late.
+        var typed = WithQuiet(new Bank { Owed = 45_000_000, Rates = [(Start, 621)] }.Records()) with { Rates = [new(Start, 584)] };
+        Assert.Equal(621, Assert.Single(InterestChecker.Check(typed with { Loan = typed.Loan with { OpeningCents = -50_000_000 } }).Patterns).RateBp);
+
+        var records = new Bank { Held = 5_000_000 }.Records(_ => true);
+        var check = InterestChecker.Check(records with { FixedUntil = D(2027, 1, 1), Offsets = [records.Offsets[0] with { QuietUntil = Start }] });
+        Assert.All(check.Charges.Skip(1), c => Assert.Equal(UnknownReason.FixedRate, c.Reason));
+    }
 }

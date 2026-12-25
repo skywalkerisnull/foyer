@@ -146,8 +146,51 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("all fit 7.3%", file["Summary"]["A2"].Text);
         Assert.Equal(["Can't be checked", "Waiting on the rate", "Waiting on the rate", "Waiting on the rate"], file["Charges"].Rows.Select(r => r["Result"].Text));
         Assert.All(file["Charges"].Rows, r => Assert.NotEqual("Yes", r["Count it?"].Text));
-        Assert.Equal(("Is the rate settled?", "No"), (file["Summary"]["A10"].Text, file["Summary"]["B10"].Text));
-        Assert.Equal("No total until the rate is settled", file["Summary"]["B12"].Text);
+        Assert.Equal(("Is the rate settled?", "No"), (file["Summary"]["A11"].Text, file["Summary"]["B11"].Text));
+        Assert.Equal("No total until the rate is settled", file["Summary"]["B13"].Text);
+    }
+
+    [Fact]
+    public async Task An_offset_that_never_moves_hides_nothing()
+    {
+        // $500,000 with $50,000 in an offset that never moves, which the bank didn't count from April to September 2025. The figures
+        // are from the script named in InterestCheckerTests.
+        var requests = new[] { (AccountKind.Mortgage, "Home loan", -50_000_000L), (AccountKind.Offset, "Rainy day", 5_000_000L) }.Select(a =>
+        {
+            var request = home.NewAccount(a.Item1, a.Item3);
+            (request.Name, request.Source, request.OpeningDate) = (a.Item2, BalanceSource.Transactions, Day(2025, 1, 1));
+            return request;
+        }).ToList();
+        var (loan, offset) = (await home.AddAsync(requests[0]), await home.AddAsync(requests[1]));
+        foreach (var (index, cents) in new long[] { 232755, 209776, 231630, 248693, 256562, 247918, 255758, 255374, 246762, 228696, 220811, 227607 }.Index())
+        {
+            var on = new DateOnly(2025, 2, 1).AddMonths(index);
+            await home.SpendAsync(loan, Day(on.Year, on.Month, 1), -cents, "Interest charged");
+            await home.SpendAsync(loan, Day(on.Year, on.Month, 1), 330_000, "Repayment");
+        }
+
+        await EnterAsync(loan, offset, (Day(2025, 1, 1), 609));
+
+        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains("6 charges don't fit, and need something from you", words);
+        Assert.DoesNotContain("charges that can be checked are right", words);
+        Assert.Contains("1 May 2025 This doesn't fit: $250.27 too much if nothing has moved in Rainy day since 1 January 2025. Import a newer file or, if there is nothing newer, record its balance from a statement.", words);
+        Assert.Contains("Waiting on an offset's records 6 Can't be checked 0", words);
+        Assert.Equal(2, words.Split("$1,526.66 too much").Length);
+        Assert.DoesNotContain("Differences found", words);
+
+        // The workbook says the same, and adds up the same without a total.
+        var file = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
+        var summary = Enumerable.Range(1, 30).Select(i => (Label: file["Summary"][$"A{i}"].Text, Value: file["Summary"][$"B{i}"])).ToList();
+        Assert.Contains(summary, l => l.Label.StartsWith("6 charges don't fit, and need something from you.", StringComparison.Ordinal));
+        Assert.Equal(1_526_66, summary.Single(l => l.Label == "Waiting on an offset's records, added up and not in the total").Value.Cents);
+        Assert.Equal(0, file["Charges"].Totals["In the total"].Cents);
+        Assert.Equal(6, file["Charges"].Rows.Count(r => r["Result"].Text == "Waiting on an offset's records" && r["Note"].Text.StartsWith("This doesn't fit: $25", StringComparison.Ordinal)));
+
+        // Doing what it asks for settles it.
+        await home.PutAsync<RecordedValue>($"/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 12, 1), AmountCents = 5_000_000 });
+        var check = await CheckAsync(loan);
+        Assert.Equal((true, 1_526_66L, 6), (check.HasTotal, check.OverchargedCents, check.Charges.Count(c => c.Cause?.Kind == InterestCauseKind.OffsetIgnored)));
     }
 
     [Fact]
@@ -188,10 +231,12 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal([InterestUnknownReason.ExtraCharge, InterestUnknownReason.OffsetRecordsStop], check.Charges.Where(c => c.State == InterestChargeState.Unknown).Select(c => c.UnknownReason));
         Assert.Equal(326_17, check.OverchargedCents);
         var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains("1 charge doesn't fit, and needs something from you", words);
+        Assert.Contains("$50.00 too much if nothing has moved in", words);
         Assert.Contains("This may be a second charge for the same days, or a repeated row in your records.", words);
 
         var book = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
-        Assert.Equal(["Soon after another", "Can't be checked"], book["Charges"].Rows.Where(r => r["Count it?"].Text == "No").Select(r => r["Result"].Text));
+        Assert.Equal(["Soon after another", "Waiting on an offset's records"], book["Charges"].Rows.Where(r => r["Count it?"].Text == "No").Select(r => r["Result"].Text));
         Assert.Equal(check.OverchargedCents, book["Charges"].Totals["In the total"].Cents);
 
         // A statement for August that differs takes that month's $3.70 out of it.

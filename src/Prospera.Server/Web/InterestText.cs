@@ -7,13 +7,32 @@ namespace Prospera.Server.Web;
 internal static class InterestText
 {
     public const string TotalLabel = "Differences found, if your records and rates are complete";
-    public const string DaysDiffer = "Only the days differ", SoonAfter = "Soon after another", Unknown = "Can't be checked", WaitingOnRate = "Waiting on the rate";
+    public const string DaysDiffer = "Only the days differ", SoonAfter = "Soon after another", Unknown = "Can't be checked", WaitingOnRate = "Waiting on the rate", WaitingOnOffset = "Waiting on an offset's records";
     public const string CheckBalances = "Before you ask the bank, check the balance of the loan and each offset account against a statement. A missing or repeated transaction makes a charge look wrong.";
     public const string AtRateEntered = "The amounts are at the rate you entered, and aren't in a total.";
     public const string NoTotal = "No total until the rate is settled";
 
     /// <summary>What a pattern asks for first.</summary>
     public static string Heading(InterestPattern pattern) => pattern.Kind == InterestPatternKind.Rate ? "Check the rate first" : "Check your records first";
+
+    /// <summary>
+    /// Whether a charge was worked out and doesn't fit, for a reason in its own note. Nothing is shown as all right while one is. One before the
+    /// records isn't worked out, and a pattern or a second charge has its own heading.
+    /// </summary>
+    public static bool NeedsYou(InterestCharge charge) => charge.State == InterestChargeState.Unknown
+        && charge.UnknownReason is not (InterestUnknownReason.BeforeRecords or InterestUnknownReason.ExtraCharge or InterestUnknownReason.RecordsOut or InterestUnknownReason.RateDoubtful);
+
+    /// <summary><c>6 charges don't fit, and need something from you</c>.</summary>
+    public static string NeedYou(int count) => count == 1 ? "1 charge doesn't fit, and needs something from you" : $"{count} charges don't fit, and need something from you";
+
+    /// <summary>What the charges that wait on an offset's records come to together; null when there are none.</summary>
+    public static string? IfNothingMoved(CheckLoanInterestResponse check)
+    {
+        var waiting = check.Charges.Where(c => c.UnknownReason == InterestUnknownReason.OffsetRecordsStop).ToList();
+        if (waiting.Count == 0) return null;
+        var sum = waiting.Sum(c => c.DifferenceCents);
+        return $"If nothing has moved in the offset, {(waiting.Count == 1 ? "this is" : "these are")} {(sum == 0 ? "out by nothing" : Out(sum))}{(waiting.Count == 1 ? "" : " together")}. That isn't in a total.";
+    }
 
     /// <summary>How a leap year is counted; null when there is none.</summary>
     public static string? LeapYears(CheckLoanInterestResponse check) =>
@@ -57,23 +76,30 @@ internal static class InterestText
     public static string Out(long cents) => $"{MoneyText.Format(Math.Abs(cents))} too {(cents > 0 ? "much" : "little")}";
 
     /// <summary>Why a charge can't be checked, and what would help.</summary>
-    public static string Reason(InterestCharge charge, Google.Type.Date firstRate) => charge.UnknownReason switch
+    public static string Reason(InterestCharge charge, Google.Type.Date firstRate, Func<string, string> accountName) => charge.UnknownReason switch
     {
         InterestUnknownReason.BeforeRecords => "Some of its days are before this loan's first records.",
-        InterestUnknownReason.FirstCharge => "It is the first charge in your records, so nothing shows which days it covers.",
-        InterestUnknownReason.ChargeMissing => "No charge is recorded for the time before it, so which days it covers can't be told.",
+        InterestUnknownReason.FirstCharge => "It is the first charge in your records, so nothing shows which days it covers. Look for them on its statement.",
+        InterestUnknownReason.ChargeMissing => "No charge is recorded for the time before it, so which days it covers can't be told. Import the file with the missing one.",
         InterestUnknownReason.ExtraCharge => "It came soon after another charge. This may be a second charge for the same days, or a repeated row in your records. Look for it on a statement.",
-        InterestUnknownReason.OffsetBeforeRecords => "Some of its days are before an offset account's first records, so what was in it isn't known.",
-        InterestUnknownReason.OffsetRecordsStop => "An offset account's records stop before its last day. Import a newer file for it.",
-        InterestUnknownReason.RecordsIncomplete => "A charge is missing or may be repeated before it, and none has come out right since. The balance may be out.",
-        InterestUnknownReason.StatementDiffers => "A statement balance recorded around then isn't what your transactions come to, on the loan or an offset account.",
-        InterestUnknownReason.FixedRate => "It fits without the offset. Offsets often don't count while a rate is fixed, and this one was. Your loan contract says.",
-        InterestUnknownReason.CountingUndecided => "It fits if this bank counts the night of the day it charges, as some do. A few more charges will show whether it does.",
+        InterestUnknownReason.OffsetBeforeRecords => "Some of its days are before an offset account's first records, so what was in it isn't known. Look for it on a statement.",
+        InterestUnknownReason.OffsetRecordsStop => Quiet(charge, accountName) + (charge.RateAssumed ? $" No rate is entered for before {DayText.Short(firstRate)}, so that day's rate was assumed." : ""),
+        InterestUnknownReason.RecordsIncomplete => "A charge is missing or may be repeated before it, and none has come out right since. The balance may be out. Check it against a statement.",
+        InterestUnknownReason.StatementDiffers => "A statement balance recorded around then isn't what your transactions come to, on the loan or an offset account. Look for a missing or repeated one.",
+        InterestUnknownReason.FixedRate => "It fits without the offset. Offsets often don't count while a rate is fixed, and this one was. Check your loan contract.",
+        InterestUnknownReason.CountingUndecided => "It fits if this bank counts the night of the day it charges, as some do. Ask the bank, or wait: a few more charges will show.",
         InterestUnknownReason.RecordsOut => "It fits if your records are out, as it says at the top.",
         InterestUnknownReason.RateDoubtful => "It fits another rate, as it says at the top.",
         _ => $"No rate is entered for before {DayText.Short(firstRate)}. At that day's rate it would be {MoneyText.Format(charge.ExpectedCents)}."
             + (charge.ImpliedRateBp > 0 ? $" The charge works out at {RateText.Format(charge.ImpliedRateBp)} a year. If that was your rate then, add it to the loan's rates." : " Add the rate from then to the loan's rates."),
     };
+
+    private static string Quiet(InterestCharge charge, Func<string, string> accountName)
+    {
+        var quiet = string.Join(" or ", charge.QuietOffsets.Select(q => $"{accountName(q.AccountId)} since {DayText.Long(q.Since)}"));
+        return $"This doesn't fit: {Out(charge.DifferenceCents)} if nothing has moved in {quiet}. "
+            + (charge.QuietOffsets.Count == 1 ? "Import a newer file or, if there is nothing newer, record its balance from a statement." : "Import newer files or, if there is nothing newer, record their balances from statements.");
+    }
 
     /// <summary>What charges in a row have in common, and what it comes to.</summary>
     public static string Pattern(InterestPattern pattern)

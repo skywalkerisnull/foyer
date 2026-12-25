@@ -46,7 +46,7 @@ public enum UnknownReason
     ExtraCharge,
     /// <summary>Some of its days are before an offset account's records.</summary>
     OffsetBeforeRecords,
-    /// <summary>An offset account's records stop before its last day.</summary>
+    /// <summary>An offset account's records stop before its last day. It doesn't fit if nothing has moved there since.</summary>
     OffsetRecordsStop,
     /// <summary>No rate was entered for some of its days.</summary>
     NoRate,
@@ -123,6 +123,9 @@ public enum CauseKind
 /// <param name="DaysInYear">What a leap year would have been divided by.</param>
 public sealed record Cause(CauseKind Kind, long ExpectedCents, int RateBp = 0, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<Guid>? Accounts = null, Entry? Moved = null, int Days = 0, int DaysInYear = 0);
 
+/// <summary>An offset account with nothing recorded after a day.</summary>
+public sealed record QuietOffset(Guid Account, DateOnly Since);
+
 /// <summary>One charge beside what it should have been.</summary>
 /// <param name="From">The first night it covers, of as many in a row as there are days.</param>
 /// <param name="Count">How many entries on that day make it up.</param>
@@ -130,8 +133,10 @@ public sealed record Cause(CauseKind Kind, long ExpectedCents, int RateBp = 0, D
 /// <param name="ExpectedCents">Null when it can't be told.</param>
 /// <param name="ToleranceCents">How far out it may be from rounding alone.</param>
 /// <param name="ImpliedRateBp">The single rate that would give what was charged. Null when it was charged on nothing.</param>
+/// <param name="QuietOffsets">For <see cref="UnknownReason.OffsetRecordsStop"/>, the accounts whose records stop before its last night.</param>
 public sealed record CheckedCharge(DateOnly On, DateOnly From, int Days, long ChargedCents, int Count, long CorrectedCents, DateOnly? CorrectedOn, long? ExpectedCents,
-    long ToleranceCents, ChargeState State, UnknownReason? Reason, bool RateAssumed, int? ImpliedRateBp, IReadOnlyList<Stretch> Stretches, Cause? Cause)
+    long ToleranceCents, ChargeState State, UnknownReason? Reason, bool RateAssumed, int? ImpliedRateBp, IReadOnlyList<Stretch> Stretches, Cause? Cause,
+    IReadOnlyList<QuietOffset> QuietOffsets)
 {
     /// <summary>What was charged too much, after corrections; negative when too little.</summary>
     public long? DifferenceCents => ChargedCents - CorrectedCents - ExpectedCents;
