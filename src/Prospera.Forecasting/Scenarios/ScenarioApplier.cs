@@ -354,8 +354,11 @@ public static class ScenarioApplier
     private static Flow[] Paid(Guid change, string part, string name, FlowKind kind, Guid account, Guid? to, long cents, DateOnly on) =>
         cents == 0 ? [] : [new(Part(change, part), name, kind, account, to, cents, new(Frequency.Once, on), ChangeId: change, AmountAsAt: on)];
 
-    /// <summary>The id of one of the things a change adds: always the same for the same change and part.</summary>
-    internal static Guid Part(Guid change, string part)
+    /// <summary>
+    /// The id of one of the things a change adds, always the same for the same change and part. A purchase adds the accounts
+    /// "bought" and "loan", which later changes can name.
+    /// </summary>
+    public static Guid Part(Guid change, string part)
     {
         // FNV-1a, over the change's id and then the part's name, for each half.
         Span<byte> bytes = stackalloc byte[16];

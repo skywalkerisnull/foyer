@@ -10,6 +10,7 @@ using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 using Contract = Prospera.Contracts.V1;
 using Frequency = Prospera.Contracts.V1.Frequency;
+using Indexation = Prospera.Forecasting.Indexation;
 
 namespace Prospera.IntegrationTests;
 
@@ -294,26 +295,81 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Empty(built.Gaps);
     }
 
+    private static Task<RecurringItem> RaiseAsync(Household home, RecurringItem item, long cents, Date from, Date? last = null) =>
+        home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", new UpdateRecurringItemRequest
+        {
+            Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, PersonId = item.PersonId, CategoryId = item.CategoryId, AmountCents = cents, AmountFrom = from,
+            Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = last, MatchText = item.MatchText, Version = item.Version,
+        });
+
     [Fact]
-    public async Task Set_aside_envelope_is_reduced_by_its_bills()
+    public async Task A_later_amount_starts_on_its_date()
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
-        var (bills, repairs) = ((await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id);
+        var category = (await home.AddCategoryAsync()).Id;
+        var item = await AddItemAsync(home, everyday, RecurringKind.Bill, -8_900, "Internet", Day(2027, 1, 12), category: category);
+        await RaiseAsync(home, item, -9_500, Day(2027, 2, 12), last: Day(2027, 5, 12));
+        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+            new CreateEnvelopeRequest { Name = "Bills", Kind = EnvelopeKind.Spending, WeeklyCents = 3_000, CategoryIds = { category } });
+
+        var events = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, From = Day(2027, 1, 1), To = Day(2027, 6, 30) }, Ct);
+        await using var scope = host.Services.CreateAsyncScope();
+        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+
+        Assert.Equal([(Day(2027, 1, 12), -8_900), (Day(2027, 2, 12), -9_500), (Day(2027, 3, 12), -9_500), (Day(2027, 4, 12), -9_500), (Day(2027, 5, 12), -9_500)],
+            events.Events.Where(e => e.Label == "Internet").Select(e => (e.Date, e.AmountCents)));
+        // 8,900 a month is 2,053.8 a week, so 2,054; 9,500 is 2,192.3, so 2,193. After the last one all 3,000 are left.
+        Assert.Equal([(946, null, new DateOnly(2027, 2, 11)), (807, new DateOnly(2027, 2, 12), new DateOnly(2027, 5, 12)), (3_000, new DateOnly(2027, 5, 13), (DateOnly?)null)],
+            built.Plan.Spending.Select(s => (s.WeeklyCents, s.From, s.To)));
+    }
+
+    [Fact]
+    public async Task Payments_from_before_a_price_rise_stay_out_of_the_average()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 900_000);
+        for (var day = new DateOnly(2026, 9, 28); day < Today; day = day.AddDays(7))
+            await home.SpendAsync(everyday, Day(day.Year, day.Month, day.Day), day < new DateOnly(2026, 11, 30) ? -10_000 : -12_000, "Lessons");
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -1_300, "Corner store");
+        var item = await AddItemAsync(home, everyday, RecurringKind.Bill, -10_000, "Lessons", Day(2026, 9, 28), Frequency.Weekly);
+        await RaiseAsync(home, item, -12_000, Day(2026, 11, 30));
+
+        var run = await RunAsync(home);
+
+        // 1,300 over 13 weeks: only the corner store.
+        Assert.Equal(100, run.Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory && g.Name == home.Alex.DisplayName).WeeklyCents);
+    }
+
+    [Theory]
+    [InlineData(EnvelopeKind.SetAside)]
+    [InlineData(EnvelopeKind.Spending)]
+    public async Task An_envelope_is_reduced_by_its_bills(EnvelopeKind kind)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
+        var (bills, repairs, food) = ((await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id);
         // 44,150 a month is 529,800 a year: 10,188.46 a week, so 10,189.
         await AddItemAsync(home, everyday, RecurringKind.Bill, -44_150, "Insurance", Day(2027, 1, 5), category: bills);
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -1_000, "Garden", Day(2027, 1, 4), Frequency.Weekly, category: repairs);
+        // More than its envelope has, which then adds nothing.
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -5_000, "Meal kit", Day(2027, 1, 4), Frequency.Weekly, category: food);
         await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
         async Task<Envelope> AddAsync(string name, long weekly, string category) => await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
-            new CreateEnvelopeRequest { Name = name, Kind = EnvelopeKind.SetAside, WeeklyCents = weekly, CategoryIds = { category } });
+            new CreateEnvelopeRequest { Name = name, Kind = kind, WeeklyCents = weekly, CategoryIds = { category } });
         await AddAsync("Bills", 10_189, bills);
+        await AddAsync("Food", 4_000, food);
         var other = await AddAsync("Repairs", 3_000, repairs);
 
         await using var scope = host.Services.CreateAsyncScope();
         var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
 
-        Assert.Equal([(Guid.Parse(other.Id), 3_000L)], built.Plan.Spending.Select(s => (s.Id, s.WeeklyCents)));
-        Assert.Equal(["Insurance"], built.Plan.Flows.Select(f => f.Name));
+        Assert.Equal([(Guid.Parse(other.Id), 2_000L)], built.Plan.Spending.Select(s => (s.Id, s.WeeklyCents)));
+        Assert.Equal(["Garden", "Insurance", "Meal kit"], built.Plan.Flows.Select(f => f.Name).Order());
     }
 
     [Fact]

@@ -32,6 +32,7 @@ internal static class ChangeText
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer" : "linked a transfer", Lines(change)),
             "import" => Import(change, fields),
             "recurring_item" => Recurring(change, fields, names),
+            "scenario" => Scenario(change, fields),
             "budget" => Budget(change, fields),
             "envelope" => Envelope(change, fields),
             "envelope_move" => Move(change, fields),
@@ -153,6 +154,25 @@ internal static class ChangeText
         return fields.TryGetValue("start_week", out var start)
             ? new($"changed when {what} starts from {Show("start_week", start.OldValue)} to {Show("start_week", start.NewValue)}", [])
             : new($"changed {what}", Lines(change, "name"));
+    }
+
+    private static ChangeSentence Scenario(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var name = $"the scenario {Value(fields, "scenario") ?? Value(fields, "name") ?? "since deleted"}";
+        // The first two say which change it is. The rest are its figures.
+        IReadOnlyList<ChangeLine> about = [.. change.Fields.Where(f => f.Field is not ("scenario" or "change" or "position")).Select(Line)];
+        var what = Value(fields, "change") is { } summary ? $"\u201c{summary}\u201d" : "a change";
+        return change.Action switch
+        {
+            "created" => new($"added {name}", Lines(change, "name")),
+            "deleted" => new($"deleted {name}", Lines(change, "name")),
+            "copied" => new($"copied the scenario {Value(fields, "copied_from")} as {Value(fields, "name")}", []),
+            "change_added" => new($"added {what} to {name}", about),
+            "change_changed" => new($"changed {what} in {name}", about),
+            "change_removed" => new($"removed {what} from {name}", about),
+            "change_moved" when fields.TryGetValue("position", out var place) => new($"moved {what} in {name} from place {place.OldValue} to place {place.NewValue}", []),
+            _ => new($"changed {name}", about),
+        };
     }
 
     private static ChangeSentence Envelope(Change change, Dictionary<string, ChangedField> fields)

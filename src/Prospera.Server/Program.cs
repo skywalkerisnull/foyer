@@ -35,6 +35,7 @@ builder.Services.AddScoped<AccountBalances>();
 builder.Services.AddScoped<RecurringOccurrences>();
 builder.Services.AddScoped<BudgetLines>();
 builder.Services.AddScoped<PlanBuilder>();
+builder.Services.AddScoped<ForecastRunner>();
 builder.Services.AddScoped<RecurringSuggestions>();
 
 // The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.
@@ -111,6 +112,7 @@ app.MapGrpcService<RecurringGrpcService>();
 app.MapGrpcService<BudgetGrpcService>();
 app.MapGrpcService<ChangeGrpcService>();
 app.MapGrpcService<ForecastGrpcService>();
+app.MapGrpcService<ScenarioGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
 
