@@ -86,13 +86,13 @@ public class EnvelopeRepaymentTests
     }
 
     [Fact]
-    public void Nothing_is_taken_off_once_the_loan_is_cleared()
+    public void What_a_cleared_loan_no_longer_takes_is_not_spent()
     {
         // Repaid on 1 January and 1 February, with nothing left after it.
         var result = Run(Covering(LoanJ with { SetRepaymentCents = 400_000 }, 600_000));
 
         Assert.Equal(7_692, Week(result, D(2027, 1, 4)));
-        Assert.Equal(100_000, Week(result, D(2027, 2, 8)));
+        Assert.Equal(7_692, Week(result, D(2027, 2, 8)));
     }
 
     [Fact]
@@ -100,12 +100,39 @@ public class EnvelopeRepaymentTests
     {
         var set = Run(Covering(new CardTerms(0, 1, 15, false, 20_000, Cash), 60_000, AccountType.Card));
         Assert.Equal(95_384, Week(set, D(2027, 1, 4)));
-        Assert.Equal(100_000, Week(set, D(2027, 3, 22)));
+        Assert.Equal(95_384, Week(set, D(2027, 3, 22)));
+        Assert.Equal(4_616, Assert.Single(set.Warnings, w => w.Kind == WarningKind.EnvelopeFreed).Cents);
 
         // Paid on 15 January, and there is nothing to pay on 15 February.
         var full = Run(Covering(new CardTerms(0, 1, 15, true, 0, Cash), 300_000, AccountType.Card));
         Assert.Equal(30_769, Week(full, D(2027, 1, 18)));
         Assert.Equal(100_000, Week(full, D(2027, 2, 22)));
+    }
+
+    [Fact]
+    public void Prices_raise_only_what_repayments_leave()
+    {
+        // $1,000.00 less $691.80 leaves $308.20, and 2.5% more is $315.91 (7.705 rounds up).
+        var plan = Covering(LoanJ, 50_000_000) with { Spending = [new(Envelope, "Home", Cash, 100_000, Repays: new([Loan]))] };
+
+        var result = Run(plan with { Assumptions = plan.Assumptions with { InflationBp = 250 } });
+
+        Assert.Equal((30_820L, 31_591L), (Week(result, D(2027, 6, 21)), Week(result, D(2027, 7, 5))));
+    }
+
+    [Theory]
+    [InlineData(false, 30_820, 69_180)]     // other spending goes on as it was
+    [InlineData(true, 0, 100_000)]          // nothing else to spend it on
+    public void A_cleared_loan_frees_its_money(bool only, long spent, long freed)
+    {
+        // $2,997.76 a month, and one repayment left after 1 January.
+        var plan = Covering(LoanJ with { SetRepaymentCents = 299_776 }, 500_000) with { Spending = [new(Envelope, "Home", Cash, 100_000, Indexation.None, Repays: new([Loan], Only: only))] };
+
+        var result = Run(plan);
+
+        Assert.Equal((30_820L, spent), (Week(result, D(2027, 1, 4)), Week(result, D(2027, 3, 1))));
+        var said = Assert.Single(result.Warnings, w => w.Kind == WarningKind.EnvelopeFreed);
+        Assert.Equal((D(2027, 2, 2), Loan, freed, "Home"), (said.Date, said.AccountId!.Value, said.Cents, said.Label));
     }
 
     // From here "HH" and "II".

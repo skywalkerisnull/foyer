@@ -920,6 +920,8 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_RENTAL_INTEREST_LEFT_OUT = 15;
   // A rental's loan has no terms, so the interest taken off the rent is what its records say.
   FORECAST_GAP_KIND_RENTAL_INTEREST_FROM_HISTORY = 16;
+  // What an envelope pays for ends, so its money isn't spent from then on. The amount is what is freed a week.
+  FORECAST_GAP_KIND_ENVELOPE_FREED = 17;
 }
 
 // Something a forecast lacks, took for granted or left out.

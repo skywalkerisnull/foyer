@@ -35,10 +35,14 @@ public static class Forecaster
         var incomes = flows.Where(f => f.Flow.Kind == FlowKind.Income).ToList();
         var transfers = flows.Where(f => f.Flow.Kind == FlowKind.Transfer).ToList();
         var bills = flows.Where(f => f.Flow.Kind == FlowKind.Bill).ToList();
-        var spending = plan.Spending.Select(line => (Line: line, Weekly: new Indexed(line.WeeklyCents, line.Index, 0, line.AmountAsAt, plan))).ToList();
+        var spending = plan.Spending.Select(line => new DueSpending(line, plan)).ToList();
         var behaving = plan.Accounts
             .Select(account => (Account: account, Behaviour: Behaviours.Behaviours.All.FirstOrDefault(b => b.Handles(account))!))
             .Where(pair => pair.Behaviour is not null).ToList();
+        var paidFromSpending = plan.Spending.SelectMany(l => l.Repays?.Accounts ?? []).ToHashSet();
+        var repaying = behaving.Where(b => paidFromSpending.Contains(b.Account.Id)).ToList();
+        var (repaid, before) = (new Dictionary<Guid, long>(), new Dictionary<Guid, long>());
+        var cleared = new HashSet<Guid>();
         var shortfalls = plan.Accounts.Where(a => a.Type.HoldsCash())
             .Select(a => new Shortfall(a)).ToList();
 
@@ -51,7 +55,7 @@ public static class Forecaster
             {
                 foreach (var pay in pays) pay.Step(day.Date);
                 foreach (var flow in flows) flow.Amount.Step(day.Date);
-                foreach (var (_, weekly) in spending) weekly.Step(day.Date);
+                foreach (var line in spending) line.Weekly.Step(day.Date);
             }
 
             // 1. Rates.
@@ -99,10 +103,15 @@ public static class Forecaster
                 day.Tax.Flow(day, flow.Flow, flow.Signed);
             }
 
-            foreach (var (line, weekly) in spending)
+            repaid.Clear();
+            foreach (var account in repaying) repaid[account.Account.Id] = account.Behaviour.RepaidWeekly(day, account.Account);
+            Free();
+            foreach (var due in spending)
             {
-                if (day.Date < (line.From ?? plan.Start) || day.Date > (line.To ?? plan.End)) continue;
-                var part = DayPart(Left(line, weekly.Cents), day.Date);
+                due.Decide(day.Date, repaid);
+                var line = due.Line;
+                if (!due.Runs(day.Date)) continue;
+                var part = DayPart(due.Left(repaid), day.Date);
                 day.Post(line.ToAccount is null ? EventKind.Spending : EventKind.TransferOut, line.Account, -part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.ToAccount);
                 if (line.ToAccount is { } into) day.Post(EventKind.TransferIn, into, part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.Account);
             }
@@ -125,11 +134,23 @@ public static class Forecaster
         day.Tax.SayCapsPassed(day);
         return new(plan, day.Events, day.Tax.Years, day.Warnings);
 
-        long Left(SpendingLine line, long weekly)
+        // Says once for each envelope what it no longer needs when a loan or card it pays is cleared.
+        void Free()
         {
-            if (line.Repays is not { } repays) return weekly;
-            var repaid = behaving.Where(b => repays.Accounts.Contains(b.Account.Id)).Sum(b => b.Behaviour.RepaidWeekly(day, b.Account));
-            return Math.Max(0, weekly - Rates.Portion(repaid, repays.ShareBp, 10_000));
+            // A card paid in full has nothing to pay in a month without purchases, but isn't done with.
+            foreach (var (account, _) in repaying.Where(r => r.Account.Terms is not CardTerms { PaidInFull: true }))
+            {
+                var now = repaid[account.Id];
+                if (now == 0 && before.GetValueOrDefault(account.Id) is > 0 and var was && cleared.Add(account.Id))
+                {
+                    foreach (var envelope in spending.Where(s => s.Runs(day.Date) && s.Line.Repays?.Accounts.Contains(account.Id) == true).GroupBy(s => s.Line.Id))
+                    {
+                        day.Warn(WarningKind.EnvelopeFreed, day.Date, account.Id, envelope.Sum(s => s.Freed(was, repaid)), envelope.First().Line.Name);
+                    }
+                }
+
+                before[account.Id] = now;
+            }
         }
     }
 

@@ -535,9 +535,19 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         Assert.Equal([(Day(2027, 1, 12), -8_900), (Day(2027, 2, 12), -9_500), (Day(2027, 3, 12), -9_500), (Day(2027, 4, 12), -9_500), (Day(2027, 5, 12), -9_500)],
             events.Events.Where(e => e.Label == "Internet").Select(e => (e.Date, e.AmountCents)));
-        // 8,900 a month is 2,053.8 a week, so 2,054; 9,500 is 2,192.3, so 2,193. After the last one all 3,000 are left.
-        Assert.Equal([(946, null, new DateOnly(2027, 2, 11)), (807, new DateOnly(2027, 2, 12), new DateOnly(2027, 5, 12)), (3_000, new DateOnly(2027, 5, 13), (DateOnly?)null)],
+        // 8,900 a month is 2,053.8 a week, so 2,054; 9,500 is 2,192.3, so 2,193. After the last one its money is freed.
+        Assert.Equal([(946, null, new DateOnly(2027, 2, 11)), (807, new DateOnly(2027, 2, 12), (DateOnly?)null)],
             built.Plan.Spending.Select(s => (s.WeeklyCents, s.From, s.To)));
+        Assert.Equal(("Bills", 2_193L), built.Gaps.Where(g => g.Kind == ForecastGapKind.EnvelopeFreed).Select(g => (g.Name, g.WeeklyCents)).Single());
+
+        // With records that show no other spending in it, nothing is spent from it after the last one.
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -1_300, "Not sorted yet");
+        built = await BuiltAsync(host);
+        Assert.Equal([(946, null, new DateOnly(2027, 2, 11)), (807, new DateOnly(2027, 2, 12), new DateOnly(2027, 5, 12))],
+            built.Plan.Spending.Select(s => (s.WeeklyCents, s.From, s.To!.Value)));
+        var freed = Assert.Single(built.Gaps, g => g.Kind == ForecastGapKind.EnvelopeFreed);
+        Assert.Equal(3_000, freed.WeeklyCents);
+        Assert.StartsWith("$30.00 a week is freed once Internet ends in May 2027", freed.Message);
     }
 
     [Fact]

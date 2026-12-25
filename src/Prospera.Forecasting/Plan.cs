@@ -57,11 +57,13 @@ public sealed record SpendingLine(Guid Id, string Name, Guid Account, long Weekl
     Guid? ToAccount = null);
 
 /// <summary>
-/// The loans and cards whose repayments come out of a weekly amount too. What is spent is only what they leave of it, day by
-/// day as they change, and never less than nothing.
+/// The loans and cards whose repayments come out of a weekly amount too. What is spent is only what they leave of it when it is
+/// decided, and only that rises with prices. A repayment that rises takes from it, never to less than nothing. One that falls
+/// or ends frees its money: it stays in the account.
 /// </summary>
 /// <param name="ShareBp">How much of the repayments, for a line that a scenario has cut or raised by a percentage.</param>
-public sealed record Repays(IReadOnlyList<Guid> Accounts, int ShareBp = 10_000);
+/// <param name="Only">Whether the amount is for nothing else, so that nothing is spent once they have ended.</param>
+public sealed record Repays(IReadOnlyList<Guid> Accounts, int ShareBp = 10_000, bool Only = false);
 
 /// <summary>A salary. Without a pay after tax, that is estimated from the year's tax.</summary>
 public sealed record Pay(Guid Id, Guid PersonId, string Name, Guid Account, long GrossYearlyCents, Schedule Schedule,

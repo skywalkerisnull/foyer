@@ -125,7 +125,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
 
         var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
-        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, start, gaps), .. history.Spending],
+        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, history.Spends, start, end, gaps), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore));

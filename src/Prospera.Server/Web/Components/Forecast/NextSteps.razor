@@ -100,7 +100,7 @@
             gap.Kind == ForecastGapKind.NoPayingAccount ? "Choose what pays it" : IsLoan(gap, Names) ? "Add its rate and term" : Names.Account(gap.AccountId)?.Kind == AccountKind.CreditCard ? "Add how it is paid" : "Add its rate"),
         ForecastGapKind.NoBalance => ($"/accounts/{gap.AccountId}", "Record a value"),
         ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast", "See its details"),
-        ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.SetAsideSpent => ("/week/settings", "See the envelopes"),
+        ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.SetAsideSpent or ForecastGapKind.EnvelopeFreed => ("/week/settings", "See the envelopes"),
         ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => ($"/recurring?edit={gap.ItemId}&{ForecastForms.FromForecast}{(gap.Kind is ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed ? "#pay" : "")}", gap.Kind == ForecastGapKind.PayAmountNotUsed ? "Change pay details" : gap.Kind == ForecastGapKind.NoPayDetails ? "Add pay details" : "Say whose it is"),
         ForecastGapKind.RepaidByTerms => ($"/accounts/{gap.AccountId}#forecast", "See its terms"),
         ForecastGapKind.IncomeFromHistory => ("/recurring?add=income", "Add a pay"),

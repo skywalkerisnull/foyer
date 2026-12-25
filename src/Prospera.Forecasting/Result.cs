@@ -16,7 +16,7 @@ public sealed record Event(int Sequence, DateOnly Date, EventKind Kind, Guid Acc
 /// <summary>Something the household should know. For a shortfall the cents are the lowest balance, which is negative.</summary>
 public sealed record Warning(WarningKind Kind, DateOnly Date, Guid? AccountId, long Cents, string Label);
 
-public enum WarningKind { Shortfall, LoanNotCleared, InterestOnlyEnded, ConcessionalCapPassed, AssumedTaxYear, ChangeLeftOut, LastTaxYearLeftOut, TaxNotSettled }
+public enum WarningKind { Shortfall, LoanNotCleared, InterestOnlyEnded, ConcessionalCapPassed, AssumedTaxYear, ChangeLeftOut, LastTaxYearLeftOut, TaxNotSettled, EnvelopeFreed }
 
 /// <summary>One person's tax for a financial year that ends in the run.</summary>
 /// <param name="EndsIn">The year it ends in: 2027 is 1 July 2026 to 30 June 2027.</param>
