@@ -20,7 +20,8 @@ namespace Prospera.Server.Forecasts;
 /// <param name="Message">What was done about it, and what to enter instead.</param>
 /// <param name="WeeklyCents">For an average, what it comes to a week.</param>
 /// <param name="Over">For an average, the days it is of.</param>
-internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null);
+/// <param name="TransferSuggestions">How many repayments in an average look like transfers that nobody has linked.</param>
+internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0);
 
 /// <param name="ValuedOn">The date of the recorded value an account's opening balance is from, for those that go by values.</param>
 /// <param name="Kinds">What each of the household's accounts is.</param>
@@ -71,9 +72,11 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
         // One without terms stays at what is owed today, so nothing may be put on it or taken off it.
         var still = accounts.Where(a => a is { Type: AccountType.Loan or AccountType.Card, Terms: null }).Select(a => a.Id).ToHashSet();
+        IReadOnlyList<RecurringItemEntity> every = [.. items];
         // An item on a closed account is over. Its past still belongs to the first tax year, but its account isn't in the plan.
         items.RemoveAll(i => !open.ContainsKey(i.AccountId) || (i.OtherAccountId is { } other && !open.ContainsKey(other)));
         var budgets = await BudgetsAsync(open, start, ct);
+        var paidDown = await PaidDownAsync([.. accounts.Where(a => a.Type == AccountType.Loan && still.Contains(a.Id))], open, start, gaps, ct);
 
         var (planPays, flows) = (new List<Pay>(), new List<Flow>());
         foreach (var item in items.OrderBy(i => i.Id))
@@ -104,11 +107,11 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                     "It is taken to be after tax and to rise with wages. If it is a pay, enter the pay before tax so that tax and super can be worked out.", ItemId: item.Id));
             }
 
-            if (Standing(flow, still, budgets) is { } kept) flows.AddRange(schedules.Select(s => kept with { Schedule = s }));
+            if (Standing(flow, still, paidDown, budgets) is { } kept) flows.AddRange(schedules.Select(s => kept with { Schedule = Until(s, kept.Schedule.Last) }));
         }
 
-        var history = await HistoryAsync(budgets, open, items, repaid, still, start, gaps, ct);
-        flows.AddRange(history.Flows);
+        var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
+        flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
 
         var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, start), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome))],
@@ -163,7 +166,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
     private static string WithoutTerms(TermsKind kind) => kind switch
     {
-        TermsKind.Loan => "Without its rate and term it can't be projected: it stays at what is owed today, no interest is added, and repayments don't bring it down. Enter its terms.",
+        TermsKind.Loan => "Without its rate and term it can't be projected, so it stays at what is owed today. Its repayments are left out too, so there will be less in the account that pays them than this shows. Enter its rate and term.",
         TermsKind.Card => "Without its terms it stays at what is owed today, and what is bought on it is taken straight from the everyday account. Enter how it is paid.",
         _ => "Without a rate it earns no interest. Enter its rate.",
     };

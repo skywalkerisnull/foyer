@@ -815,8 +815,9 @@ message ForecastWarning {
 enum ForecastGapKind {
   // Not given.
   FORECAST_GAP_KIND_UNSPECIFIED = 0;
-  // A loan, savings account or card has no terms. A loan or card stays at what is owed today, though what is paid to a
-  // loan still leaves the account it comes from. Savings earn nothing.
+  // A loan, savings account or card has no terms. A loan goes on changing by the average of its own recent weeks:
+  // repayments less interest and fees. One without such weeks stays at what is owed today, and its repayments are left
+  // out. A card stays as it is too, and savings earn nothing.
   FORECAST_GAP_KIND_NO_TERMS = 1;
   // The account a loan or card is paid from is closed, so its terms can't be used. It is as if it had none.
   FORECAST_GAP_KIND_NO_PAYING_ACCOUNT = 2;
@@ -851,12 +852,15 @@ message ForecastGap {
   string item_id = 4;
   // What was done about it and what to enter instead, in plain words.
   string message = 5;
-  // For an average, what it comes to a week.
+  // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
   int64 weekly_cents = 6;
   // For an average, the first day it is of. Not set otherwise.
   google.type.Date history_from = 7;
   // For an average, the last day it is of. Not set otherwise.
   google.type.Date history_to = 8;
+  // For spending, how many loan and card repayments in the average are suggested as transfers but not linked. They are
+  // counted twice until they are.
+  int32 transfer_suggestions = 9;
 }
 
 // What happened in an event.
