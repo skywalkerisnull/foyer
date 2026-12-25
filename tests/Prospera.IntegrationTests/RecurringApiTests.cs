@@ -39,7 +39,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task Client_reaches_every_route()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (api, ct) = (new ProsperaApiClient(home.Client), TestContext.Current.CancellationToken);
         var account = await home.AddAsync();
@@ -148,7 +148,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task Ending_keeps_past_occurrences()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 10, 12)));
@@ -169,7 +169,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task Delete_is_refused_once_paid()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         var category = await home.AddCategoryAsync();
@@ -191,7 +191,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task Occurrences_follow_a_recategorised_transaction()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         var (category, other) = (await home.AddCategoryAsync(), await home.AddCategoryAsync());
@@ -211,7 +211,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task A_period_does_not_change_what_paid_what()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         var weekly = Bill(account, await home.AddCategoryAsync(), Day(2026, 12, 7));
@@ -226,7 +226,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task One_transaction_is_chosen_for_one_date()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 11, 12)));
@@ -249,7 +249,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task Nothing_is_due_after_an_account_closes()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 12, 12)));
@@ -280,7 +280,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     [Fact]
     public async Task Changes_are_recorded()
     {
-        await using var host = fixture.NewHost(Today);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var item = await AddAsync(home, Bill(await home.AddAsync(), await home.AddCategoryAsync(), Day(2026, 12, 12)));
         await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", Edit(item));

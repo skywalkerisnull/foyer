@@ -1,0 +1,58 @@
+namespace Prospera.Forecasting;
+
+/// <summary>
+/// Everything a forecast is worked out from. Balances are as at the start of the first day; both ends are included.
+/// An amount that is indexed steps on each 1 July after the date it is as at (<c>AmountAsAt</c>), which is the start unless it
+/// says otherwise. That is the date someone stated the amount for, not the date it is first due.
+/// </summary>
+public sealed record Plan(DateOnly Start, DateOnly End, IReadOnlyList<PlanPerson> People, IReadOnlyList<PlanAccount> Accounts,
+    IReadOnlyList<Pay> Pays, IReadOnlyList<Flow> Flows, IReadOnlyList<SpendingLine> Spending, IReadOnlyList<Rental> Rentals,
+    Assumptions Assumptions);
+
+public sealed record PlanPerson(Guid Id, string Name, int CreatedOrder, long OtherDeductionsYearlyCents = 0);
+
+public enum AccountType { Cash, Offset, Savings, Card, Loan, Super, Shares, Property, Vehicle, OtherAsset, OtherDebt }
+
+/// <summary>An account. Its balance is negative while money is owed. Without terms it only holds a balance.</summary>
+/// <param name="ChangeId">The scenario change that added it; its interest, growth and repayments carry it.</param>
+public sealed record PlanAccount(Guid Id, string Name, AccountType Type, long OpeningCents, IReadOnlyList<Owner> Owners,
+    AccountTerms? Terms = null, Guid? ChangeId = null);
+
+public abstract record AccountTerms
+{
+    /// <summary>The accounts these terms move money to or from, which the plan must have.</summary>
+    internal virtual IEnumerable<Guid> MovesMoneyWith => [];
+}
+
+public enum FlowKind { Income, Bill, Transfer }
+
+public enum Indexation { None, Inflation, Wages, Own }
+
+public enum FlowTax { None, Assessable, RentalIncome, RentalCost }
+
+/// <summary>Dated money. The amount is positive; the kind gives the direction. A transfer goes from the account to the other one.</summary>
+public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Guid? ToAccount, long AmountCents, Schedule Schedule,
+    Indexation Index = Indexation.None, int OwnRateBp = 0, FlowTax Tax = FlowTax.None, Guid? RentalId = null, Guid? ChangeId = null,
+    DateOnly? AmountAsAt = null);
+
+/// <summary>Week-to-week costs, taken in day parts. Both dates are included.</summary>
+public sealed record SpendingLine(Guid Id, string Name, Guid Account, long WeeklyCents, Indexation Index = Indexation.Inflation,
+    DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null, DateOnly? AmountAsAt = null);
+
+/// <summary>A salary. Without a pay after tax, that is estimated from the year's tax.</summary>
+public sealed record Pay(Guid Id, Guid PersonId, string Name, Guid Account, long GrossYearlyCents, Schedule Schedule,
+    long? NetPerPayCents, long SacrificePerPayCents = 0, Guid? SuperAccount = null, int PercentOfPayBp = 10_000, Guid? ChangeId = null,
+    DateOnly? AmountAsAt = null);
+
+/// <summary>An investment property. The flows that name it are its rent and costs.</summary>
+/// <param name="From">When it was bought, if that is after the start: capital works count from then.</param>
+public sealed record Rental(Guid Id, Guid PropertyAccount, Guid? LoanAccount, long CapitalWorksYearlyCents,
+    bool LossesReduceOtherIncome = true, DateOnly? From = null);
+
+/// <summary>A movement in rates from a date on. Several add up.</summary>
+public sealed record RateShift(DateOnly From, RateScope Scope, int DeltaBp, Guid? ChangeId = null);
+
+public enum RateScope { VariableLoans, Savings, Both }
+
+public sealed record Assumptions(int InflationBp = 250, int WageGrowthBp = 300, IReadOnlyList<RateShift>? RateShifts = null,
+    int SettlementMonth = 10, int SettlementDay = 31);

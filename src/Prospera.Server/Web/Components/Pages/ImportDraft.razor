@@ -88,10 +88,6 @@ else
                     <input type="hidden" name="shown_new" value="@Shown(ImportRowState.New)" />
                     <input type="hidden" name="shown_similar" value="@Shown(ImportRowState.PossibleDuplicate)" />
                     @if (OffersOpening) { @Opening }
-                    @if (selection.HasRowsWithoutTicks)
-                    {
-                        <Notice><p>Some rows of this file can't be told apart by line, so they have no ticks. The new ones will all be imported, and the possible duplicates won't.</p></Notice>
-                    }
                     @RowList
                     @if (preview.Counts.Problems > 0) { <p class="small soft">@ImportWords.Count(preview.Counts.Problems, "problem row") will not be saved.</p> }
                     <p class="small soft">@(pages > 1 ? "Your ticks on every page count, not only this one. " : "")Your rules run on the rows you import.</p>
@@ -209,7 +205,7 @@ else
         @<div class="stack">
             <h2>Rows</h2>
             <ul>
-                @foreach (var pick in rows) { <ImportRowItem Pick="pick" /> }
+                @foreach (var pick in rows) { <ImportRowItem Pick="pick" Format="preview!.Import.Format" /> }
             </ul>
             @if (pages > 1)
             {

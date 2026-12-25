@@ -53,18 +53,19 @@ public sealed class ProsperaFixture : IAsyncLifetime
         await oidc.DisposeAsync();
     }
 
-    /// <summary>
-    /// Another host with an empty database of its own, where it is always <paramref name="today"/>: for what is worked out from
-    /// the whole household. The caller disposes it.
-    /// </summary>
-    public ProsperaFactory NewHost(DateOnly today) =>
-        new(new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"prospera_{Guid.NewGuid():N}" }.ConnectionString, Issuer, today);
-
     /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
     internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work, ProsperaFactory? host = null)
     {
         await using var scope = (host ?? Factory).Services.CreateAsyncScope();
         return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
+    }
+
+    /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
+    /// <param name="today">The household's date there; the real one when left out.</param>
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null)
+    {
+        var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" };
+        return new ProsperaFactory(connection.ConnectionString, Issuer, today);
     }
 
     /// <summary>A sign-in no other test uses.</summary>
@@ -74,9 +75,12 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// An API client whose token's <c>sub</c> and <c>name</c> are <paramref name="subject"/>. The role is
     /// <see cref="ProsperaRoles.Member"/> or <see cref="NoRole"/>; null sends no token.
     /// </summary>
-    public async Task<HttpClient> ApiClientAsync(string? role, string subject = "alex", ProsperaFactory? host = null)
+    public Task<HttpClient> ApiClientAsync(string? role, string subject = "alex") => ApiClientAsync(Factory, role, subject);
+
+    /// <summary>The same, for another host.</summary>
+    public async Task<HttpClient> ApiClientAsync(WebApplicationFactory<Program> factory, string? role, string subject)
     {
-        var client = (host ?? Factory).CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         if (role is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(role, subject));
