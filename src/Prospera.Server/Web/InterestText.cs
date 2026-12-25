@@ -6,6 +6,15 @@ namespace Prospera.Server.Web;
 /// <summary>What a check of a loan's interest found, in words.</summary>
 internal static class InterestText
 {
+    /// <summary>Why none of a loan's interest can be checked; empty when it can be.</summary>
+    public static string Blocked(InterestCheckBlock block) => block switch
+    {
+        InterestCheckBlock.Unspecified => "",
+        InterestCheckBlock.FromValues => "Its balance comes from values you record, so what was owed each day isn't known.",
+        InterestCheckBlock.NoRate => "It has no rate yet.",
+        _ => "No interest charges were found.",
+    };
+
     /// <summary>The rates a charge was worked out at, in order: <c>6.09%, then 5.84%</c>.</summary>
     public static string Rates(InterestCharge charge)
     {
