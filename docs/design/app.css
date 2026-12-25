@@ -487,3 +487,7 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .steps > li { grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; }
   .steps .actions { grid-column: 3; }
 }
+@media (min-width: 48rem) {
+  .due-list .due { grid-template-columns: 6rem minmax(0, 1fr) auto 12rem; }
+  .due-list .due-date, .due-list .due-state { grid-column: auto; }
+}

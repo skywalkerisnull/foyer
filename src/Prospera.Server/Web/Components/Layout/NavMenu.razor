@@ -3,8 +3,7 @@
 <nav class="nav" aria-label="Main">
     <a class="brand" href="/"><BrandMark />Prospera</a>
     <ul class="nav-list">
-        @foreach (var link in AppPages.Links.Where(l => l.Place == NavPlace.Main)) { <li>@Link(link)</li> }
-        @foreach (var link in AppPages.Links.Where(l => l.Place == NavPlace.MoreOnPhone)) { <li class="nav-extra">@Link(link)</li> }
+        @foreach (var link in AppPages.Links.Where(l => l.Place != NavPlace.SetUp)) { <li class="@(link.Place == NavPlace.MoreOnPhone ? "nav-extra" : null)">@Link(link)</li> }
         <li class="nav-only-phone">
             <details class="nav-more">
                 <summary><Icon Name="more" /><span>More</span></summary>
