@@ -225,6 +225,9 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<RecurringSuggestion>> ListRecurringSuggestionsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListRecurringSuggestionsResponse>(HttpMethod.Get, "v1/recurring/suggestions", null, ct)).Suggestions;
 
+    public Task DismissRecurringSuggestionAsync(DismissRecurringSuggestionRequest request, CancellationToken ct = default) =>
+        SendAsync<DismissRecurringSuggestionResponse>(HttpMethod.Post, "v1/recurring/suggestions:dismiss", request, ct);
+
     public Task<RecurringItem> CreateRecurringItemAsync(CreateRecurringItemRequest request, CancellationToken ct = default) =>
         SendAsync<RecurringItem>(HttpMethod.Post, "v1/recurring", request, ct);
 
@@ -274,6 +277,10 @@ public sealed class ProsperaApiClient(HttpClient http)
 
     public async Task<IReadOnlyList<Envelope>> ListEnvelopesAsync(string budgetId, bool includeArchived = false, CancellationToken ct = default) =>
         (await SendAsync<ListEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Envelopes;
+
+    /// <summary>Envelopes to start from, from what the budget really spent.</summary>
+    public Task<SuggestEnvelopesResponse> SuggestEnvelopesAsync(string budgetId, CancellationToken ct = default) =>
+        SendAsync<SuggestEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes:suggest", null, ct);
 
     public Task<Envelope> CreateEnvelopeAsync(CreateEnvelopeRequest request, CancellationToken ct = default) =>
         SendAsync<Envelope>(HttpMethod.Post, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/envelopes", request, ct);
@@ -352,6 +359,17 @@ public sealed class ProsperaApiClient(HttpClient http)
     /// <summary>The tax and super figures by financial year, with their sources.</summary>
     public async Task<IReadOnlyList<TaxTable>> ListTaxTablesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListTaxTablesResponse>(HttpMethod.Get, "v1/forecast/taxTables", null, ct)).Tables;
+
+    public Task<RunForecastResponse> RunForecastAsync(RunForecastRequest request, CancellationToken ct = default) =>
+        SendAsync<RunForecastResponse>(HttpMethod.Post, "v1/forecast:run", request, ct);
+
+    public Task<ListForecastEventsResponse> ListForecastEventsAsync(ListForecastEventsRequest request, CancellationToken ct = default) =>
+        SendAsync<ListForecastEventsResponse>(HttpMethod.Get, "v1/forecast/events" + Query(
+        [
+            ("years", $"{request.Years}"), .. request.ScenarioIds.Select(id => ("scenario_ids", id)), ("person_id", request.PersonId), ("account_id", request.AccountId),
+            ("kind", request.Kind == default ? "" : $"{(int)request.Kind}"), ("figure", request.Figure == default ? "" : $"{(int)request.Figure}"),
+            .. Day("from", request.From), .. Day("to", request.To), ("page_token", request.PageToken),
+        ]), null, ct);
 
     /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
     private static string Query(params IEnumerable<(string Name, string Value)> parameters)

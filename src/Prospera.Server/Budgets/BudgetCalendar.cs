@@ -17,6 +17,20 @@ public static class BudgetCalendar
     public static (DateOnly First, DateOnly Last) MonthOf(DateOnly day) =>
         (new(day.Year, day.Month, 1), new(day.Year, day.Month, DateTime.DaysInMonth(day.Year, day.Month)));
 
+    /// <summary>The weeks between two days, the first and the last cut off there.</summary>
+    public static IReadOnlyList<(DateOnly From, DateOnly To)> WeeksOf(DateOnly from, DateOnly to)
+    {
+        var weeks = new List<(DateOnly, DateOnly)>();
+        for (var first = from; first <= to;)
+        {
+            var sunday = WeekStart(first).AddDays(6);
+            weeks.Add((first, sunday < to ? sunday : to));
+            first = sunday.AddDays(1);
+        }
+
+        return weeks;
+    }
+
     /// <summary>The part of a weekly amount that belongs to one day. The seven parts of a week total the amount exactly.</summary>
     public static long DayPart(long weeklyCents, DateOnly day) => PartsBetween(weeklyCents, day, day);
 

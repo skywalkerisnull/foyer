@@ -12,8 +12,9 @@ public sealed record Seen(Guid AccountId, DateOnly Date, long AmountCents, strin
 /// <param name="Text">Text that every transaction in the evidence contains, to recognise the next one by.</param>
 /// <param name="Evidence">The transactions it comes from, oldest first.</param>
 /// <param name="OtherAccountId">The account at the other end when it is a transfer.</param>
+/// <param name="SameDay">How many just like it the latest day has. The evidence has one from each day, because an item is paid by one.</param>
 public sealed record Suggestion(
-    string Key, Guid AccountId, string Text, Frequency Frequency, long AmountCents, bool Varies, DateOnly NextDue, IReadOnlyList<Seen> Evidence, Guid? OtherAccountId = null);
+    string Key, Guid AccountId, string Text, Frequency Frequency, long AmountCents, bool Varies, DateOnly NextDue, IReadOnlyList<Seen> Evidence, Guid? OtherAccountId = null, int SameDay = 1);
 
 /// <summary>Finds likely recurring items by how steadily similar transactions come, and how alike their amounts are.</summary>
 public static partial class RecurringDetector
@@ -49,15 +50,16 @@ public static partial class RecurringDetector
                 var (key, other) = ($"TRANSFER {g.Key.OtherAccountId}", g.Key.OtherAccountId);
                 return Look([.. g.Select(t => t.Seen)], key, other) is { } steady
                     ? [steady]
-                    : g.GroupBy(t => KeyOf(t.Seen.MatchText)).Select(d => Look([.. d.Select(t => t.Seen)], $"{key} {d.Key}", other)).OfType<Suggestion>();
+                    : g.GroupBy(t => KeyOf(t.Seen.MatchText)).Where(d => d.Key.Length > 0).Select(d => Look([.. d.Select(t => t.Seen)], $"{key} {d.Key}", other)).OfType<Suggestion>();
             })];
 
     /// <summary>A description without what changes from one to the next: numbers of three digits or more.</summary>
     public static string KeyOf(string matchText) => Transactions.MatchText.From(LongNumbers().Replace(matchText, ""));
 
-    private static Suggestion? Look(List<Seen> group, string key, Guid? otherAccountId)
+    private static Suggestion? Look(List<Seen> all, string key, Guid? otherAccountId)
     {
-        group.Sort((a, b) => a.Date.CompareTo(b.Date));
+        // Two phone plans at one price are charged as two of the same on one day. Each is an item of its own.
+        var group = all.DistinctBy(s => (s.Date, s.AmountCents)).OrderBy(s => s.Date).ToList();
         var moneyOut = group[0].AmountCents < 0;
         if (group.Count < 2 || group.Exists(s => s.AmountCents < 0 != moneyOut)) return null;
         if (FrequencyOf(group) is not { } frequency) return null;
@@ -68,7 +70,7 @@ public static partial class RecurringDetector
         var varies = !AllWithin(FixedPercent);
         var last = group[^1];
         if (CommonText(group) is not { } text || new Schedule(frequency, last.Date).NextAfter(last.Date) is not { } nextDue) return null;
-        return new(key, last.AccountId, text, frequency, varies ? twiceMedian / 2 : last.AmountCents, varies, nextDue, group, otherAccountId);
+        return new(key, last.AccountId, text, frequency, varies ? twiceMedian / 2 : last.AmountCents, varies, nextDue, group, otherAccountId, all.Count(s => (s.Date, s.AmountCents) == (last.Date, last.AmountCents)));
 
         bool AllWithin(int percent) => group.TrueForAll(s => Math.Abs(2 * s.AmountCents - twiceMedian) * 100 <= Math.Abs(twiceMedian) * percent);
     }

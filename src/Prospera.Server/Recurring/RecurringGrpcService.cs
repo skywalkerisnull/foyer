@@ -37,6 +37,30 @@ public sealed class RecurringGrpcService(
     public override async Task<ListRecurringSuggestionsResponse> ListRecurringSuggestions(ListRecurringSuggestionsRequest request, ServerCallContext context) =>
         new() { Suggestions = { (await suggestions.FindAsync(context.CancellationToken)).Select(ToMessage) } };
 
+    public override async Task<DismissRecurringSuggestionResponse> DismissRecurringSuggestion(DismissRecurringSuggestionRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var accountId = RpcErrors.ParseId("account_id", request.AccountId);
+        var read = new Fields();
+        var key = read.Line("key", request.Key, RecurringDismissalEntity.KeyMax, "Give the suggestion's key.");
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+        if (!await db.Accounts.AnyAsync(a => a.Id == accountId, ct)) throw RpcErrors.NotFound("Account");
+        if (await db.RecurringDismissals.AnyAsync(d => d.AccountId == accountId && d.Key == key, ct)) return new();
+        db.RecurringDismissals.Add(new() { AccountId = accountId, Key = key });
+        changes.Record(RecordTypes.Account, accountId, "suggestion_dismissed", FieldChange.Between([], [new("key", key)]));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (RpcErrors.IsDuplicate(ex))
+        {
+            // Both people said so at once.
+        }
+
+        return new();
+    }
+
     public override async Task<CreateRecurringItemResponse> CreateRecurringItem(CreateRecurringItemRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -352,6 +376,7 @@ public sealed class RecurringGrpcService(
             AmountCents = suggestion.AmountCents,
             Varies = suggestion.Varies,
             NextDue = suggestion.NextDue.ToProto(),
+            SameDayCount = suggestion.SameDay,
             Evidence = { suggestion.Evidence.Select(s => new SuggestionEvidence { TransactionId = s.Id.ToString(), Date = s.Date.ToProto(), AmountCents = s.AmountCents }) },
         };
     }

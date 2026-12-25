@@ -81,7 +81,7 @@ internal sealed class TaxLedger
 
     /// <summary>
     /// The part of the first year before the start, from the plan's own schedules: pays and flows as scheduled, and the interest
-    /// charged on rental loans in it, at their opening balances. What has accrued since the last charge is left for the run to
+    /// charged on rental loans in it, at their opening balances less any of it not yet repaid. What has accrued since the last charge is left for the run to
     /// charge. No balance changes.
     /// </summary>
     public void Estimate(DayContext day, IEnumerable<(Pay Pay, long GrossYearly, long? Net)> pays, IEnumerable<(Flow Flow, long Cents)> flows)
@@ -109,7 +109,8 @@ internal sealed class TaxLedger
 
             // A charge on 1 July is this year's, though its days are last year's, and one on the start is in the opening balance.
             var days = DayContext.LastOnOrBefore(_plan.Start, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(from.AddDays(-1), terms.ChargeDay).DayNumber;
-            var interest = Rates.Interest(Rates.Accrue(LoanBehaviour.AccruesOn(day, loan), LoanBehaviour.RateOn(_plan, terms, _plan.Start).RateBp) * days);
+            var owed = LoanBehaviour.AccruesOn(day, loan) - LoanBehaviour.ChargedAndNotRepaid(day, loan);
+            var interest = Rates.Interest(Rates.Accrue(owed, LoanBehaviour.RateOn(_plan, terms, _plan.Start).RateBp) * days);
             if (interest == 0) continue;
             Posted(day, EventKind.InterestCharged, id, -interest);
             _partEstimated = true;

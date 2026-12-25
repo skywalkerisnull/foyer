@@ -68,7 +68,30 @@ public sealed class BudgetScheme(
         return OfTransfer(otherId, cents > 0, due) is { } counted ? (counted, cents) : null;
     }
 
-    private bool IsOurs(Guid accountId) => budgetByAccount.TryGetValue(accountId, out var id) && id == budget.Id;
+    /// <summary>Whether a new envelope could have a category: one for spending that no envelope of the budget has, an archived one included.</summary>
+    public bool CanCoverCategory(Guid categoryId) => categories.GetValueOrDefault(categoryId) == CategoryKind.Spending && !byCategory.ContainsKey(categoryId);
+
+    /// <summary>The same for the transfers to an account: one outside the budgets.</summary>
+    public bool CanCoverAccount(Guid accountId) => !budgetByAccount.ContainsKey(accountId) && !byAccount.ContainsKey(accountId);
+
+    /// <summary>Whether the budget spends an account's money.</summary>
+    public bool IsOurs(Guid accountId) => budgetByAccount.TryGetValue(accountId, out var id) && id == budget.Id;
+
+    /// <summary>What the recurring bills and transfers an envelope pays for come to a week, those that have ended left out.</summary>
+    public long BillsWeekly(EnvelopeEntity envelope, IEnumerable<RecurringItemEntity> items, DateOnly today)
+    {
+        long total = 0;
+        foreach (var item in items)
+        {
+            var schedule = item.Schedule;
+            if (schedule.NextAfter(today.AddDays(-1)) is null) continue;
+            // As it counts while the envelope runs, even one that is still to start.
+            if (OfItem(item, StartOf(envelope)) is not var (counted, cents) || counted.EnvelopeId != envelope.Id || cents >= 0) continue;
+            total += BudgetCalendar.WeeklyEquivalent(-cents, schedule.PerYear, moneyOut: true);
+        }
+
+        return total;
+    }
 
     /// <summary>In an envelope while it runs, otherwise in none.</summary>
     private Counted In(EnvelopeEntity? envelope, DateOnly date) =>

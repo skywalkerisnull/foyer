@@ -1,0 +1,28 @@
+@* Moving money between envelopes, in a PostForm. An envelope that is over starts as where the money goes, with what it needs. *@
+<input type="hidden" name="budget_id" value="@BudgetId" />
+<div class="form-grid">
+    @Side("from_envelope_id", "From", Over ? null : Envelope.EnvelopeId)
+    @Side("to_envelope_id", "To", Over ? Envelope.EnvelopeId : null)
+    <Field Name="amount_cents" Label="Amount" Money="true" Value="@(Over ? MoneyText.ForInput(Envelope.OverCents) : null)" autocomplete="off" />
+    <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Date)" />
+    <Field Name="note" Label="Note (optional)" maxlength="200" autocomplete="off" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string BudgetId { get; set; } = "";
+    [Parameter, EditorRequired] public EnvelopeLine Envelope { get; set; } = null!;
+    /// <summary>The budget's envelopes that are still going, by id.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Name)> Names { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+
+    private bool Over => Envelope.OverCents > 0;
+
+    private RenderFragment Side(string name, string label, string? value) =>
+        @<Field Name="@name" Label="@label" Value="@value" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                <option value="">Choose</option>
+                @foreach (var (id, called) in Names) { <option value="@id" selected="@(id == f.Value)">@called</option> }
+                <option value="@BudgetForms.NoJob" selected="@(f.Value == BudgetForms.NoJob)">@BudgetText.NoJob</option>
+            </select>
+        </Field>;
+}
