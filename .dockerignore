@@ -1,0 +1,9 @@
+**/bin
+**/obj
+.git
+tests
+.ci-trx
+.claude-offload
+artifacts
+deploy
+docs

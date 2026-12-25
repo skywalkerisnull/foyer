@@ -1,0 +1,50 @@
+# Prospera on the home server (the server), sharing the pg17 container on the external `shared` network.
+# Secrets come from .env beside this file, never from the repository.
+#
+# TEST DEPLOYMENT: the mock provider signs anyone in. Keep both routes on home-ipallowlist and enter no real data
+# until sign-in is Entra ID (docs/going-live.md).
+name: prospera
+
+services:
+  prospera:
+    image: prospera:${PROSPERA_TAG:?set PROSPERA_TAG}
+    container_name: prospera
+    restart: unless-stopped
+    ports:
+      # IPv4 only: a [::] publish is served by docker-proxy and bypasses the DOCKER-USER firewall on the server.
+      - "0.0.0.0:5610:8080"
+    environment:
+      ConnectionStrings__prospera: "Host=postgres;Port=5432;Database=prospera;Username=prospera;Password=${PROSPERA_DB_PASSWORD:?set PROSPERA_DB_PASSWORD};Maximum Pool Size=10;Command Timeout=15"
+      Auth__Authority: ${PROSPERA_AUTH_AUTHORITY:-https://prospera-auth.home.example/prospera}
+      Auth__ClientId: ${PROSPERA_AUTH_CLIENT_ID:-prospera-web}
+      Auth__Audience: ${PROSPERA_AUTH_AUDIENCE:-prospera-api}
+      Api__BaseUrl: http://127.0.0.1:8080/
+      ForwardedHeaders__KnownProxies__0: 192.168.1.10
+    extra_hosts:
+      # Reach the OIDC provider through Traefik on the LAN, not via the router's public address.
+      - "prospera-auth.home.example:192.168.1.10"
+    volumes:
+      - prospera-keys:/var/lib/prospera/keys
+    networks:
+      - default
+      - shared
+    depends_on:
+      - prospera-auth
+
+  prospera-auth:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
+    container_name: prospera-auth
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:5611:8080"
+    environment:
+      JSON_CONFIG_PATH: /config/mock-oidc.json
+    volumes:
+      - ./mock-oidc.json:/config/mock-oidc.json:ro
+
+networks:
+  shared:
+    external: true
+
+volumes:
+  prospera-keys:
