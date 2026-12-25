@@ -84,7 +84,7 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
                 Assert.NotEqual(0, difference);
                 Assert.Equal(difference, sum.EndNetWorthCents - api.Baseline.Summary.EndNetWorthCents);
                 await Assertions.Expect(words).ToContainTextAsync($"{Dollars(Math.Abs(difference))} {(difference > 0 ? "better" : "worse")} off.");
-                await Assertions.Expect(words).ToContainTextAsync($"The least cash you'd have is {Dollars(sum.LowestCashCents)}, in ");
+                await Assertions.Expect(words).ToContainTextAsync($"The least cash you'd have is {Dollars(sum.LowestCashCents)}, on ");
                 foreach (var (column, text) in new[]
                          {
                              ("Net worth, ", Dollars(sum.EndNetWorthCents)), ("Against today's plan", $"{(difference > 0 ? "Up" : "Down")} {Dollars(Math.Abs(difference))}"),

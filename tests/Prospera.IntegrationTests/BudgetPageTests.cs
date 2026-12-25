@@ -14,13 +14,14 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private BudgetScene scene = null!;
     private HttpClient browser = null!;
+    private Person kim = null!;
 
     public async ValueTask InitializeAsync()
     {
         scene = await BudgetScene.CreateAsync(fixture);
         var subject = ProsperaFixture.NewSubject("Kim");
         using var api = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, subject);
-        await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
+        kim = await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
         browser = await ProsperaFixture.PageClientAsync(scene.Host, subject);
     }
 
@@ -526,7 +527,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task Safe_to_spend_warns_of_old_balances_and_missed_bills()
     {
         var category = await scene.Home.AddCategoryAsync();
-        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 7), 500000);
+        foreach (var day in new[] { 1, 4, 7 }) await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, day), 200000);
         await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 18), -100);
         await scene.ItemAsync("Rent", RecurringKind.Bill, scene.Everyday, -200000, Day(2026, 12, 10), categoryId: category.Id);
 
@@ -582,5 +583,103 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Equal(("Food", Day(2027, 1, 4)), Assert.Single(await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: Ct)) is var made ? (made.Name, made.StartWeek) : default);
         // One that was asked for is still refused.
         await Assert.ThrowsAsync<ApiValidationException>(() => scene.EnvelopeAsync(100));
+    }
+
+    [Fact]
+    public async Task Money_that_is_not_here_yet_is_listed_apart()
+    {
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 20), 100000);
+        await scene.ItemAsync("Salary", RecurringKind.Income, scene.Everyday, 250000, Day(2026, 12, 24), categoryId: (await scene.Home.AddCategoryAsync(CategoryKind.Income)).Id);
+        await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 24), Frequency.Fortnightly, scene.Everyday);
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 24), -230000, "Contribution");
+
+        var page = Words(await browser.ReadPageAsync("/week"));
+
+        // First, before the figure it lowers.
+        Assert.Contains($"Money coming in isn't here yet, so it isn't counted: Contribution : $2,300.00 from {scene.Home.Alex.DisplayName}, sent but not in Test account yet Salary : $2,500.00 due on 24 December Import the latest files", page);
+        Assert.Contains("$4,800.00 coming in isn't here yet, so it isn't counted.", Words(await browser.ReadPageAsync("/")));
+        Assert.Contains("Not here yet Contribution Sent, not in this account yet +$2,300.00 Salary Was due 24 Dec +$2,500.00", page);
+        Assert.Contains("Not here yet, 1 day late", page);
+        Assert.Contains("In Test account Latest transaction 20 Dec 2026 $1,000.00", page);
+        Assert.DoesNotContain("Not here yet", Words(await browser.ReadPageAsync($"/week?budget={scene.Home.Alex.Id}")));
+    }
+
+    [Fact]
+    public async Task Money_out_that_only_the_other_account_shows_says_so()
+    {
+        await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 24), Frequency.Fortnightly, scene.Everyday);
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 24), 230000, "Contribution");
+
+        Assert.Contains("Arrived in Test account; not seen leaving Test account yet", Words(await browser.ReadPageAsync($"/week?budget={scene.Home.Alex.Id}")));
+    }
+
+    /// <summary>What the household sees each payday until it imports: the figure has dropped, and the reason comes first.</summary>
+    [Fact]
+    public async Task A_contribution_that_has_not_come_is_the_first_thing_said()
+    {
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 20), 500000);
+        var item = await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 24), Frequency.Fortnightly, scene.Everyday);
+
+        var html = await browser.ReadPageAsync("/week");
+
+        var page = Words(html);
+        var said = page.IndexOf($"$2,300.00 due from {scene.Home.Alex.DisplayName} on 24 December isn't here yet, so it isn't counted. Import the latest files to bring this up to date.", StringComparison.Ordinal);
+        Assert.InRange(said, 0, page.IndexOf("Safe to spend until", StringComparison.Ordinal));
+        var panel = html[html.IndexOf("aria-labelledby=\"safe\"", StringComparison.Ordinal)..html.IndexOf("Safe to spend until", StringComparison.Ordinal)];
+        Assert.Contains("href=\"/import\"", panel);
+        Assert.Contains($"href=\"/recurring?edit={item.Id}\"", panel);
+        Assert.Contains("$2,300.00 coming in isn't here yet, so it isn't counted.", Words(await browser.ReadPageAsync("/")));
+    }
+
+    [Fact]
+    public async Task A_missed_transfer_that_arrived_is_not_called_unpaid()
+    {
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 1), 500000);
+        await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 3), other: scene.Everyday);
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 3), 230000, "Contribution");
+
+        var page = Words(await browser.ReadPageAsync($"/week?budget={scene.Home.Alex.Id}"));
+
+        Assert.Contains("Contribution (3 Dec) arrived, but was never seen leaving Test account. If it left, this is too high.", page);
+        Assert.DoesNotContain("No payment was found", page);
+    }
+
+    [Fact]
+    public async Task Pay_due_today_is_listed_on_the_day_it_counts_from()
+    {
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 20), 100000);
+        await scene.ItemAsync("Salary", RecurringKind.Income, scene.Everyday, 250000, Day(2026, 12, 25), categoryId: (await scene.Home.AddCategoryAsync(CategoryKind.Income)).Id);
+
+        var page = Words(await browser.ReadPageAsync("/week"));
+
+        Assert.Contains("Fri 25 Dec Nothing $1,000.00", page);
+        Assert.Contains("Sat 26 Dec Salary +$2,500.00 $3,500.00", page);
+    }
+
+    [Fact]
+    public async Task On_payday_the_figure_is_for_today_until_the_pay_is_here()
+    {
+        var pay = (await scene.Home.AddCategoryAsync(CategoryKind.Income)).Id;
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 20), 100000);
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 20), 100000);
+        await scene.ItemAsync("Salary", RecurringKind.Income, scene.AlexEveryday, 250000, Day(2026, 12, 25), Frequency.Fortnightly, categoryId: pay);
+        await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -50000, Day(2026, 12, 25), Frequency.Fortnightly, scene.Everyday);
+        var alex = $"/week?budget={scene.Home.Alex.Id}";
+
+        // The browser is Kim's, so only Kim's own is "your pay".
+        Assert.Contains("Safe to spend today $500.00 Salary is due today. It counts once it's here.", Words(await browser.ReadPageAsync(alex)));
+        var request = scene.Home.NewAccount();
+        request.Owners[0].PersonId = kim.Id;
+        var kims = await scene.Home.AddAsync(request);
+        await scene.Home.SpendAsync(kims, Day(2026, 12, 20), 70000);
+        await scene.ItemAsync("Wages", RecurringKind.Income, kims, 250000, Day(2026, 12, 25), Frequency.Fortnightly, categoryId: pay);
+        Assert.Contains("Safe to spend today $700.00 Your pay is due today. It counts once it's here.", Words(await browser.ReadPageAsync($"/week?budget={kim.Id}")));
+        Assert.Contains("Safe to spend today $1,000.00 Contribution is due today. It counts once it's here.", Words(await browser.ReadPageAsync("/week")));
+        var overview = Words(await browser.ReadPageAsync("/"));
+        Assert.Contains("$1,000.00 today", overview);
+        Assert.DoesNotContain("until 26 Dec", overview);
+
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 25), 250000, "Salary", pay);
+        Assert.Contains("Safe to spend until Friday 8 January", Words(await browser.ReadPageAsync(alex)));
     }
 }

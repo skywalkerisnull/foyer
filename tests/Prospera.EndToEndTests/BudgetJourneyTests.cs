@@ -37,14 +37,14 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         var week = page.Url;
         var before = await SafeAsync(page);
 
-        // A bill that no envelope covers comes straight off what is safe to spend.
+        // A bill that no envelope covers comes straight off what is safe to spend. Pay is due today and counts from tomorrow, so the bill is due before it.
         await page.GotoAsync(scene.Host.BaseUrl + "/recurring?add=bill");
         var bill = page.Locator("form[action^='/recurring/add']");
         await bill.GetByLabel("Name", new() { Exact = true }).FillAsync("Car insurance");
         await bill.GetByLabel("Paid from").SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
         await bill.Locator("[name=category_id]").SelectOptionAsync(new SelectOptionValue { Label = "Insurance" });
         await bill.GetByLabel("Amount each time").FillAsync("200");
-        await bill.GetByLabel("Next due").FillAsync("2026-12-28");
+        await bill.GetByLabel("Next due").FillAsync("2026-12-25");
         await bill.GetByLabel("Text on the statement").FillAsync("CAR INSURER");
         await bill.GetByRole(AriaRole.Button, new() { Name = "Add item" }).ClickAsync();
         await Assertions.Expect(page.Locator(".notice", new() { HasText = "Added." })).ToBeVisibleAsync();
@@ -89,7 +89,7 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
 
     private static async Task<decimal> SafeAsync(IPage page)
     {
-        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Safe to spend until" })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Safe to spend" })).ToBeVisibleAsync();
         return decimal.Parse(Amount().Match(await page.Locator(".safe-figure").InnerTextAsync()).Value, System.Globalization.CultureInfo.InvariantCulture);
     }
 

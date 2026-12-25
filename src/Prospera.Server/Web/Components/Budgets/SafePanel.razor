@@ -1,6 +1,8 @@
 @using Prospera.Server.Web.Components.Charts
+@inject PageState State
 @* How much can be spent until the next pay, and why; or what it needs before it can say. *@
 <section class="panel" aria-labelledby="safe">
+    @if (Safe.Awaited.Count > 0) { <AwaitedMoney Due="Safe.Awaited" Names="Names" /> }
     @if (view == SafeView.NotSetUp)
     {
         <h2 id="safe">Safe to spend</h2>
@@ -16,10 +18,11 @@
     {
         <div class="columns columns--aside">
             <div>
-                <h2 class="networth-label" id="safe">@(Known ? $"Safe to spend until {SafeText.LongDay(Safe.NextPay.ToDay())}" : "Spare over the next five weeks")</h2>
+                <h2 class="networth-label" id="safe">@(payday.Count > 0 ? "Safe to spend today" : Known ? $"Safe to spend until {SafeText.LongDay(Safe.NextPay.ToDay())}" : "Spare over the next five weeks")</h2>
                 @if (Safe.SafeCents < 0)
                 {
                     <span class="safe-figure safe-figure--short"><Icon Name="alert" /> Short by @MoneyText.Format(-Safe.SafeCents)</span>
+                    @if (payday.Count > 0) { <p>@Payday</p> }
                     <p>@(Safe.LowPointCents < 0
                         ? $"If everything due is paid and your weekly envelopes are spent, the accounts run out by {SafeText.LongDay(low)}."
                         : $"By {SafeText.LongDay(low)} the accounts would hold less than is set aside for later bills.")</p>
@@ -27,6 +30,7 @@
                 else
                 {
                     <span class="safe-figure">@MoneyText.Format(Safe.SafeCents)</span>
+                    @if (payday.Count > 0) { <p>@Payday</p> }
                     @if (Known) { <p>That leaves enough for everything due, and for your weekly envelopes, up to @LastDay.</p> }
                 }
                 @if (!Known) { <p>No pay is entered for the next five weeks, so this counts only what is in the accounts now, less everything due and your envelopes to @LastDay. <a href="/recurring">Add your pay</a> to see what is safe to spend until payday.</p> }
@@ -41,12 +45,12 @@
                                 @foreach (var day in Safe.Days)
                                 {
                                     var on = day.Date.ToDay();
-                                    var due = Safe.Scheduled.Where(d => on == today ? d.Due.ToDay() <= today : d.Due.ToDay() == on).ToList();
+                                    var due = Safe.Scheduled.Where(d => d.CountedOn.ToDay() == on).ToList();
                                     if (due.Count == 0 && on != low && on != today && on != last) continue;
                                     <tr>
                                         <th scope="row">@on.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)</th>
                                         <Cell Label="Due" Right="true"><span>@if (due.Count == 0) { <text>Nothing</text> }
-                                            @foreach (var each in due) { <span class="due-line">@each.Name@(each.Late ? " (late)" : "")@(each.FromReserve && spending.TryGetValue(each.EnvelopeId, out var envelope) ? $", from {envelope}" : "") <Money Cents="each.AmountCents" Flow="true" /></span> }</span></Cell>
+                                            @foreach (var each in due) { <span class="due-line">@each.Name@(each.OtherAccountHasIt ? " (not seen leaving yet)" : each.Late ? " (late)" : "")@(each.FromReserve && spending.TryGetValue(each.EnvelopeId, out var envelope) ? $", from {envelope}" : "") <Money Cents="each.AmountCents" Flow="true" /></span> }</span></Cell>
                                         <Cell Label="Accounts would hold" Right="true"><Money Cents="day.Cents" /></Cell>
                                     </tr>
                                 }
@@ -56,13 +60,25 @@
                     </Table>
                 </LineChart>
             </div>
-            <dl class="sums">
-                @Accounts
-                <dt>Lowest point, @BudgetText.Day(low)</dt><dd><Money Cents="Safe.LowPointCents" /></dd>
-                @foreach (var held in Safe.Held) { <dt>Held for @held.Name</dt><dd><a href="@At.Envelope(held.EnvelopeId)"><Money Cents="-held.HeldCents" /></a></dd> }
-                <dt class="sums-total">@(Safe.SafeCents < 0 ? "Short by" : Known ? "Safe to spend" : "Spare")</dt><dd class="sums-total"><Money Cents="Math.Abs(Safe.SafeCents)" /></dd>
-                <dt>Left in envelopes this week</dt><dd><Money Cents="Safe.LeftInEnvelopesCents" /></dd>
-            </dl>
+            <div>
+                <dl class="sums">
+                    @Accounts
+                    <dt>Lowest point, @BudgetText.Day(low)</dt><dd><Money Cents="Safe.LowPointCents" /></dd>
+                    @foreach (var held in Safe.Held) { <dt>Held for @held.Name</dt><dd><a href="@At.Envelope(held.EnvelopeId)"><Money Cents="-held.HeldCents" /></a></dd> }
+                    <dt class="sums-total">@(Safe.SafeCents < 0 ? "Short by" : Known ? "Safe to spend" : "Spare")</dt><dd class="sums-total"><Money Cents="Math.Abs(Safe.SafeCents)" /></dd>
+                    <dt>Left in envelopes this week</dt><dd><Money Cents="Safe.LeftInEnvelopesCents" /></dd>
+                </dl>
+                @if (Safe.Awaited.Count > 0)
+                {
+                    <h3 id="awaited">Not here yet</h3>
+                    <dl class="sums" aria-labelledby="awaited">
+                        @foreach (var due in Safe.Awaited)
+                        {
+                            <dt><span>@due.Name<br /><span class="small">@(due.OtherAccountHasIt ? "Sent, not in this account yet" : $"Was due {BudgetText.Day(due.Due.ToDay())}")</span></span></dt><dd><Money Cents="due.AmountCents" Flow="true" /></dd>
+                        }
+                    </dl>
+                }
+            </div>
         </div>
         @if (!Safe.Scheduled.Any(d => d.AmountCents < 0))
         {
@@ -90,7 +106,8 @@
     /// <summary>The spending envelopes' names, by id. The bills they pay come out of them.</summary>
     private Dictionary<string, string> spending = [];
     private DateOnly today, low, last;
-    private IReadOnlyList<(AccountCash Account, int Days)> stale = [];
+    private IReadOnlyList<AccountCash> old = [];
+    private IReadOnlyList<BudgetDue> payday = [];
 
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
     /// <summary>The week with today in it, whatever the page shows.</summary>
@@ -112,22 +129,31 @@
         }
     </text>;
 
-    private bool HasDoubts => stale.Count + Safe.Missed.Count + Safe.OnClosedAccounts.Count > 0;
+    /// <summary>What comes in today and isn't here yet. "Your pay" is for the person's own budget; any other goes by its name.</summary>
+    private string Payday => payday is [{ Kind: RecurringKind.Income }] && At.Budget.PersonId.Length > 0 && At.Budget.PersonId == State.Me?.Person?.Id ? "Your pay is due today. It counts once it's here."
+        : payday.Count == 1 ? $"{payday[0].Name} is due today. It counts once it's here."
+        : $"{AccountText.List(Named(payday, d => d.Name))} are due today. They count once they're here.";
+
+    private bool HasDoubts => old.Count + Safe.Missed.Count + Safe.OnClosedAccounts.Count > 0;
 
     /// <summary>Why the figure may be wrong, beside it. The figure stays as it is.</summary>
     private RenderFragment Doubts => @<div class="doubts">
-        @if (stale.Count > 0)
+        @if (old.Count > 0)
         {
             <Notice Tone="Notice.NoticeTone.Warn">
-                <p><strong>This may be wrong.</strong> @string.Join(' ', stale.Select(s => s.Account.LatestTransaction is null
-                    ? $"{Names.AccountName(s.Account.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(s.Account.AccountId)} is {s.Days} days old."))</p>
-                <a class="btn" href="/import">Import</a>
+                <p><strong>This may be wrong.</strong> @string.Join(' ', old.Select(a => a.LatestTransaction is null
+                    ? $"{Names.AccountName(a.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(a.AccountId)} is {today.DayNumber - a.LatestTransaction.ToDay().DayNumber} days old."))</p>
+                @if (Safe.Awaited.Count == 0) { <a class="btn" href="/import">Import</a> }
             </Notice>
         }
         @if (Safe.Missed.Count > 0)
         {
+            var (arrived, unseen) = (Safe.Missed.Where(d => d.OtherAccountHasIt).ToList(), Safe.Missed.Where(d => !d.OtherAccountHasIt).ToList());
             <Notice Tone="Notice.NoticeTone.Warn">
-                <p>No payment was found for @AccountText.List(Named(Safe.Missed, d => $"{d.Name} ({BudgetText.Day(d.Due.ToDay())})")). If @(Safe.Missed.Count == 1 ? "it was" : "they were") paid, this is too high.</p>
+                <p>
+                    @if (unseen.Count > 0) { <text>No payment was found for @AccountText.List(Named(unseen, Dated)). If @(unseen.Count == 1 ? "it was" : "they were") paid, this is too high. </text> }
+                    @if (arrived.Count > 0) { <text>@AccountText.List(Named(arrived, Dated)) arrived, but @(arrived.Count == 1 ? "was" : "were") never seen leaving @AccountText.List([.. arrived.Select(d => Names.AccountName(d.AccountId)).Distinct()]). If @(arrived.Count == 1 ? "it" : "they") left, this is too high.</text> }
+                </p>
                 <a class="btn" href="/recurring#due">Bills and income</a>
             </Notice>
         }
@@ -141,6 +167,8 @@
         }
     </div>;
 
+    private static string Dated(BudgetDue due) => $"{due.Name} ({BudgetText.Day(due.Due.ToDay())})";
+
     /// <summary>The first few, and how many more there are.</summary>
     private static List<string> Named(IReadOnlyList<BudgetDue> dues, Func<BudgetDue, string> name) =>
         [.. dues.Take(MostNamed).Select(name), .. dues.Count > MostNamed ? [$"{dues.Count - MostNamed} more"] : Array.Empty<string>()];
@@ -148,7 +176,7 @@
     protected override void OnParametersSet()
     {
         view = SafeText.View(Safe);
-        stale = SafeText.Stale(Safe, Names.Accounts);
+        (old, payday) = (SafeText.Old(Safe), SafeText.DueInToday(Safe));
         spending = Week.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).ToDictionary(e => e.EnvelopeId, e => e.Name);
         (today, low, last) = (Safe.AsAt.ToDay(), Safe.LowPointOn.ToDay(), Safe.Days[^1].Date.ToDay());
     }
