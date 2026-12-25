@@ -52,4 +52,13 @@ public class QifParserTests
         Assert.Throws<ImportFileException>(() => QifParser.Parse(new byte[5 * 1024 * 1024 + 1]));
         Assert.Throws<ImportFileException>(() => Parse("!Type:Bank\n" + string.Concat(Enumerable.Repeat("D25/12/2026\nT1\n^\n", 20_001))));
     }
+
+    [Fact]
+    public void Every_row_has_a_number_of_its_own_problems_included()
+    {
+        var file = QifParser.Parse("!Type:Bank\nD03/02/2026\nT-1.00\nPOne\n^\nDnonsense\nT-2.00\nPTwo\n^\nD05/02/2026\nT-3.00\nPThree\n^\n"u8.ToArray());
+
+        Assert.Equal([2, 10], file.Rows.Select(r => r.Line));
+        Assert.Equal(6, Assert.Single(file.Problems).Line);
+    }
 }

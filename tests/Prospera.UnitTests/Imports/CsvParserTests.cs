@@ -25,6 +25,15 @@ public class CsvParserTests
     }
 
     [Fact]
+    public void Every_row_has_a_number_of_its_own_problems_included()
+    {
+        var file = Parse("25/12/2026,-1.00,\"ONE\nTWO\",\nnonsense,-2.00,THREE,\n24/12/2026,-3.00,FOUR,\n");
+
+        Assert.Equal([1, 4], file.Rows.Select(r => r.Line));
+        Assert.Equal(3, Assert.Single(file.Problems).Line);
+    }
+
+    [Fact]
     public void Reads_debit_and_credit_columns_under_a_header()
     {
         var file = Parse("Date,Description,Debit,Credit,Balance\n01/12/2026,PAY,,100.00,150.00\n02/12/2026,SHOP,30.00,,120.00\n03/12/2026,CAFE,-20.00,0.00,100.00\n", DebitCredit);

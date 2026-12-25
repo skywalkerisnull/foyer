@@ -111,7 +111,7 @@ enum ImportRowState {
   IMPORT_ROW_STATE_UNSPECIFIED = 0;
   // It is saved, unless it is left out.
   IMPORT_ROW_STATE_NEW = 1;
-  // It is in the account already and is passed over.
+  // It is in the account already, or repeats another row of this file, and is passed over.
   IMPORT_ROW_STATE_ALREADY_IMPORTED = 2;
   // It looks like a transaction already in the account, and is only saved when chosen.
   IMPORT_ROW_STATE_POSSIBLE_DUPLICATE = 3;
@@ -194,7 +194,9 @@ message CsvColumn {
 
 // One row of the file.
 message ImportRow {
-  // The line of the file it starts on, from 1. It names the row when confirming.
+  // The row's number, which no other row of the file has, problems included. It names the row when confirming.
+  // For CSV and QIF it is the line the row starts on, from 1. For OFX, where many transactions can share a
+  // line, it is the transaction's place in the file, from 1.
   int32 line = 1;
   // What confirming would do with it.
   ImportRowState state = 2;
@@ -210,6 +212,9 @@ message ImportRow {
   SimilarTransaction similar = 7;
   // Whether it is dated before the account's opening date.
   bool before_opening = 8;
+  // Why it is passed over; only on a row that is already imported. It is in the account, or it repeats another
+  // row of this file.
+  string skipped_reason = 9;
 }
 
 // A transaction in the account that a row may repeat.

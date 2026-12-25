@@ -55,6 +55,33 @@ public class ImportPlannerTests
         Assert.Equal([RowState.AlreadyImported, RowState.New, RowState.New, RowState.AlreadyImported], plan.Select(p => p.State));
     }
 
+    [Fact]
+    public void A_bank_id_repeated_with_other_content_is_ignored()
+    {
+        ParsedRow[] file = [Row(9, -500, "Coffee", "x"), Row(9, -700, "Coffee", "x"), Row(9, -500, "coffee", "x"), Row(9, -900, "Tea", "y")];
+
+        var first = ImportPlanner.Plan(file, []);
+
+        // Both transactions are kept; the exact repeat isn't.
+        Assert.Equal([RowState.New, RowState.New, RowState.AlreadyImported, RowState.New], first.Select(p => p.State));
+        Assert.Equal([null, null, "y"], first.Where(p => p.State == RowState.New).Select(p => p.Row.BankId));
+
+        // The same file again adds nothing, however it was stored; and once undone it plans as it did at first.
+        var stored = first.Where(p => p.State == RowState.New)
+            .Select(p => new ExistingRow(Guid.NewGuid(), p.Row.Date, p.Row.AmountCents, MatchText.From(p.Row.Description), p.Row.BankId, p.Occurrence)).ToList();
+        Assert.All(ImportPlanner.Plan(file, stored), p => Assert.Equal(RowState.AlreadyImported, p.State));
+        Assert.Equal(first, ImportPlanner.Plan(file, []));
+    }
+
+    [Fact]
+    public void A_repeated_bank_id_still_finds_the_transaction_saved_under_it()
+    {
+        // An earlier, shorter file had the id only once.
+        var plan = ImportPlanner.Plan([Row(9, -500, bankId: "x"), Row(9, -700, bankId: "x")], [Here(9, -500, bankId: "x")]);
+
+        Assert.Equal([RowState.AlreadyImported, RowState.New], plan.Select(p => p.State));
+    }
+
     [Theory]
     [InlineData(3, RowState.PossibleDuplicate)]
     [InlineData(7, RowState.PossibleDuplicate)]

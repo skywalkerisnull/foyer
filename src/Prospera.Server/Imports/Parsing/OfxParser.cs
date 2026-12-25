@@ -19,14 +19,12 @@ public static class OfxParser
     {
         var text = ImportText.Decode(content);
         var statement = new Statement();
-        if (text.AsSpan().TrimStart().StartsWith("<?xml", StringComparison.OrdinalIgnoreCase)) ReadXml(text.TrimStart(), LinesBefore(text), statement);
+        if (text.AsSpan().TrimStart().StartsWith("<?xml", StringComparison.OrdinalIgnoreCase)) ReadXml(text.TrimStart(), statement);
         else ReadSgml(text, statement);
         return statement.Finish();
     }
 
-    private static int LinesBefore(string text) => text.AsSpan(0, text.Length - text.AsSpan().TrimStart().Length).Count('\n');
-
-    private static void ReadXml(string text, int linesBefore, Statement statement)
+    private static void ReadXml(string text, Statement statement)
     {
         var settings = new XmlReaderSettings
         {
@@ -39,7 +37,6 @@ public static class OfxParser
         try
         {
             using var reader = XmlReader.Create(new StringReader(text), settings);
-            var lines = (IXmlLineInfo)reader;
             var value = new StringBuilder();
             while (reader.Read())
             {
@@ -48,7 +45,7 @@ public static class OfxParser
                     case XmlNodeType.Element:
                         if (reader.Depth > MaxDepth) throw ImportText.Unrecognised();
                         value.Clear();
-                        statement.Open(reader.LocalName.ToUpperInvariant(), lines.LineNumber + linesBefore);
+                        statement.Open(reader.LocalName.ToUpperInvariant());
                         if (reader.IsEmptyElement) statement.Close(reader.LocalName.ToUpperInvariant());
                         break;
                     case XmlNodeType.Text or XmlNodeType.CDATA:
@@ -72,13 +69,11 @@ public static class OfxParser
 
     private static void ReadSgml(string text, Statement statement)
     {
-        var line = 1;
         var at = 0;
         string? open = null;
         var valueFrom = 0;
         while (at < text.Length)
         {
-            if (text[at] == '\n') line++;
             if (text[at] != '<' || !TryReadTag(text, at, out var tag))
             {
                 at++;
@@ -96,7 +91,7 @@ public static class OfxParser
             {
                 open = tag.ToUpperInvariant();
                 valueFrom = at;
-                statement.Open(open, line);
+                statement.Open(open);
             }
         }
 
@@ -154,21 +149,24 @@ public static class OfxParser
         private readonly Dictionary<string, string> fields = new(StringComparer.Ordinal);
         private string account = "";
         private string? section; // STMTTRN, LEDGERBAL or an account's details, while inside one
-        private int sectionLine;
+        private readonly HashSet<string> periodEnds = new(StringComparer.Ordinal);
+        private DateOnly? lastDate; // of any transaction, also one that is a problem
         private bool isOfx;
+        private bool inTransactionList;
 
-        public void Open(string tag, int line)
+        public void Open(string tag)
         {
             if (tag == "OFX") isOfx = true;
+            if (tag == "BANKTRANLIST") inTransactionList = true;
             if (tag is not ("STMTTRN" or "LEDGERBAL" or "AVAILBAL" or "BANKACCTFROM" or "CCACCTFROM")) return;
             EndSection();
             if (tag == "STMTTRN" && rows.Count + problems.Count >= ImportText.MaxRows) throw ImportText.TooManyRows();
             section = tag;
-            sectionLine = line;
         }
 
         public void Value(string tag, string value)
         {
+            if (section is null && inTransactionList && tag == "DTEND") periodEnds.Add(value);
             // The first wins: a payee's or other account's details come nested after a transaction's own.
             if (section is not null && tag is "DTPOSTED" or "TRNAMT" or "FITID" or "NAME" or "MEMO" or "BALAMT" or "DTASOF" or "ACCTID") fields.TryAdd(tag, value);
         }
@@ -176,6 +174,7 @@ public static class OfxParser
         public void Close(string tag)
         {
             if (tag == section || tag == "BANKTRANLIST") EndSection();
+            if (tag == "BANKTRANLIST") inTransactionList = false;
         }
 
         public ParsedFile Finish()
@@ -186,14 +185,29 @@ public static class OfxParser
             if (accountsWithRows.Count > 1) throw new ImportFileException("The file has more than one account. Export each account to its own file.");
 
             var own = balances.Where(b => accountsWithRows.Contains(b.Account)).Distinct().ToList();
-            if (own.Count != 1 || own[0].Amount is not { } amount || MoneyText.Read(amount, out var closing) is not null) return new ParsedFile(rows, problems, null, null);
-            return new ParsedFile(rows, problems, closing, Opening(closing, Date(own[0].AsOf)));
+            if (own.Count != 1 || !IsForThisPeriod(Date(own[0].AsOf)) || own[0].Amount is not { } amount || MoneyText.Read(amount, out var closing) is not null)
+            {
+                return new ParsedFile(rows, problems, null, null);
+            }
+
+            return new ParsedFile(rows, problems, closing, Opening(closing));
         }
 
-        private long? Opening(long closing, DateOnly? asOf)
+        /// <summary>
+        /// Whether a balance on this date is the one after the file's last transaction. Banks may give today's balance on an
+        /// older period, where what happened in between isn't in the file: past the period's end nobody can tell.
+        /// </summary>
+        private bool IsForThisPeriod(DateOnly? asOf)
         {
-            // Without every transaction, or with some from after the balance, the sum would be wrong.
-            if (problems.Count > 0 || asOf < rows.Max(r => r.Date)) return null;
+            if (asOf is null || asOf < lastDate) return false;
+            var end = periodEnds.Count == 0 ? null : periodEnds.Min(e => Date(e));
+            return end is null ? asOf == lastDate : asOf <= end;
+        }
+
+        private long? Opening(long closing)
+        {
+            // Without every transaction the sum would be wrong.
+            if (problems.Count > 0) return null;
             var opening = rows.Aggregate((Int128)closing, (left, row) => left - row.AmountCents);
             return opening >= long.MinValue && opening <= long.MaxValue ? (long)opening : null;
         }
@@ -223,6 +237,9 @@ public static class OfxParser
             long cents = 0;
             string? description = null;
             var date = Date(fields.GetValueOrDefault("DTPOSTED"));
+            if (lastDate is null || date > lastDate) lastDate = date;
+            // A file can be one line long, so its place is what tells a transaction from the others.
+            var number = rows.Count + problems.Count + 1;
             var problem = date is null ? ImportText.DateProblem
                 : !fields.TryGetValue("TRNAMT", out var amount) ? "There is no amount."
                 : MoneyText.Read(amount, out cents);
@@ -231,8 +248,8 @@ public static class OfxParser
                 problem = ImportText.DescriptionProblem;
             }
 
-            if (problem is not null) problems.Add(new ProblemRow(sectionLine, problem));
-            else rows.Add(new ParsedRow(sectionLine, date!.Value, cents, description!, BankId(fields.GetValueOrDefault("FITID"))));
+            if (problem is not null) problems.Add(new ProblemRow(number, problem));
+            else rows.Add(new ParsedRow(number, date!.Value, cents, description!, BankId(fields.GetValueOrDefault("FITID"))));
         }
     }
 }

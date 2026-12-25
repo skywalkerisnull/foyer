@@ -17,9 +17,33 @@ public class AccountNumberReducerTests
         Assert.Equal(expected, AccountNumberReducer.Reduce(text));
 
     [Theory]
+    [InlineData("Transfer 1234 5678 90 Mark", "Transfer 7890 Mark")]
+    [InlineData("Transfer 12345 67 Janet", "Transfer 4567 Janet")]
+    [InlineData("Transfer 1234 5678 9 Mark", "Transfer 6789 Mark")]
+    [InlineData("12345 6 Decker", "3456 Decker")]
+    [InlineData("12345 67 Jan", "4567 Jan")] // no month has 67 days
+    [InlineData("1234 5678 25 Dec", "7825 Dec")]
+    [InlineData("1234 5678 25 Dec 2026", "7825 Dec 2026")]
+    [InlineData("12345678 1 May", "6781 May")]
+    [InlineData("1234-5678 25DEC26", "7825DEC26")]
+    [InlineData("1234 5678 25-12-26", "1226")]
+    [InlineData("1234 5678 25/12/2026", "5678 25/12/2026")]
+    [InlineData("06-12-34 5678 90", "7890")]
+    [InlineData("25 Dec 20 123456", "25 Dec 3456")]
+    [InlineData("25 Dec 2012 3456 78", "25 Dec 5678")]
+    public void Digits_that_may_run_into_a_date_are_reduced(string text, string expected) =>
+        Assert.Equal(expected, AccountNumberReducer.Reduce(text));
+
+    [Theory]
+    [InlineData("Paid 25 Dec")]
+    [InlineData("Paid 5 September 2026")]
+    [InlineData("Paid 25DEC26")]
+    [InlineData("Paid 3 Sept, thanks")]
+    [InlineData("Table 12 5 May")]
     [InlineData("Paid 25/12/2026")]
     [InlineData("2026-12-25")]
     [InlineData("Paid 25-12-2026")]
+    [InlineData("Paid 25-12-26 14:30")]
     [InlineData("Paid 25/12/2026 14:30")]
     [InlineData("SYDNEY 2000 25/12/2026")]
     [InlineData("Order 12345")]

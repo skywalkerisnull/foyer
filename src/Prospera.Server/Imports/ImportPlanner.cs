@@ -17,9 +17,10 @@ public sealed record ExistingRow(Guid Id, DateOnly Date, long AmountCents, strin
 
 /// <summary>
 /// A row, what importing would do with it, and the occurrence it has or would be saved with. <paramref name="SimilarTo"/> is
-/// the transaction a possible duplicate may repeat.
+/// the transaction a possible duplicate may repeat. <paramref name="RepeatsInFile"/> says that a row already imported is one
+/// the file itself has twice. The row has no bank id when its id can't be relied on.
 /// </summary>
-public sealed record PlannedRow(ParsedRow Row, RowState State, int Occurrence, Guid? SimilarTo);
+public sealed record PlannedRow(ParsedRow Row, RowState State, int Occurrence, Guid? SimilarTo, bool RepeatsInFile = false);
 
 /// <summary>Tells a file's new rows from those already in the account.</summary>
 public static class ImportPlanner
@@ -27,15 +28,18 @@ public static class ImportPlanner
     public const int SimilarDays = 3;
 
     /// <summary>
-    /// Plans the rows, in their order. A bank id decides by itself. Without one, identical rows are counted: when the file has
-    /// three and the account two, one is new.
+    /// Plans the rows, in their order. A bank id decides by itself, and a row that repeats one exactly is passed over. Without
+    /// one, identical rows are counted: when the file has three and the account two, one is new. Some banks give one id to
+    /// different transactions: those rows are planned, and saved, as if they had none, so that none is lost.
     /// </summary>
     public static IReadOnlyList<PlannedRow> Plan(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing)
     {
         var byBankId = existing.Where(e => e.BankId is not null).ToDictionary(e => e.BankId!, StringComparer.Ordinal);
         var identical = existing.Where(e => e.BankId is null).GroupBy(e => (e.Date, e.AmountCents, e.MatchText))
             .ToDictionary(g => g.Key, g => new Identical([.. g.OrderBy(e => e.Occurrence)]));
-        var seenBankIds = new HashSet<string>(StringComparer.Ordinal);
+        var unreliable = rows.Where(r => r.BankId is not null).GroupBy(r => r.BankId!, StringComparer.Ordinal)
+            .Where(g => g.Select(Key).Distinct().Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<(string BankId, (DateOnly, long, string) Content)>();
         var matched = new HashSet<Guid>();
 
         var plan = new PlannedRow[rows.Count];
@@ -45,9 +49,18 @@ public static class ImportPlanner
             if (row.BankId is not null)
             {
                 var here = byBankId.GetValueOrDefault(row.BankId);
+                var isUnreliable = unreliable.Contains(row.BankId);
+                // One that was saved under such an id, from a file that had it once, is still found by it.
+                if (isUnreliable && here is not null && (here.Date, here.AmountCents, here.MatchText) != Key(row)) here = null;
                 if (here is not null) matched.Add(here.Id);
-                plan[i] = new(row, seenBankIds.Add(row.BankId) && here is null ? RowState.New : RowState.AlreadyImported, 1, null);
-                continue;
+                var repeats = !seen.Add((row.BankId, Key(row)));
+                if (repeats || here is not null || !isUnreliable)
+                {
+                    plan[i] = new(row, repeats || here is not null ? RowState.AlreadyImported : RowState.New, 1, null, repeats);
+                    continue;
+                }
+
+                row = row with { BankId = null };
             }
 
             var key = Key(row);

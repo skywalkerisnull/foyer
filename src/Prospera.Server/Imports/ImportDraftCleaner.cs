@@ -1,18 +1,23 @@
 using Microsoft.EntityFrameworkCore;
-using Prospera.Contracts.V1;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Imports;
 
-/// <summary>Drops drafts a day after they were uploaded, so no bank file is kept for longer. Runs at start-up and each hour.</summary>
+/// <summary>
+/// Drops drafts a day after they were uploaded. Runs at start-up and every ten minutes; what is past its day but not yet
+/// dropped is refused all the same (<see cref="Expiry"/>).
+/// </summary>
 internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider clock, ILogger<ImportDraftCleaner> logger) : BackgroundService
 {
     private static readonly TimeSpan KeptFor = TimeSpan.FromHours(24);
 
+    /// <summary>A draft uploaded at or before this moment has had its day.</summary>
+    public static DateTimeOffset Expiry(TimeProvider clock) => clock.GetUtcNow() - KeptFor;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(1), clock);
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), clock);
         do
         {
             try
@@ -21,7 +26,7 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Such as the database being away. The next hour tries again; the server stays up.
+                // Such as the database being away. The next round tries again; the server stays up.
                 logger.LogError("Cleaning old import drafts failed: {Failure}", SafeFailures.Describe(ex));
             }
         }
@@ -31,9 +36,12 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
     public static async Task CleanAsync(IServiceProvider services, CancellationToken ct)
     {
         await using var scope = services.CreateAsyncScope();
-        var before = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() - KeptFor;
-        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Imports
-            .Where(i => i.State == ImportState.Draft && i.CreatedAt < before)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.State, ImportState.Discarded).SetProperty(i => i.Content, (byte[]?)null), ct);
+        var expiry = Expiry(scope.ServiceProvider.GetRequiredService<TimeProvider>());
+        // One that is locked is being confirmed, discarded or deleted: waiting for it could deadlock, and the next round comes soon.
+        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
+            $"""
+            UPDATE imports SET state = 'Discarded', content = NULL
+            WHERE id IN (SELECT id FROM imports WHERE state = 'Draft' AND created_at <= {expiry} FOR UPDATE SKIP LOCKED)
+            """, ct);
     }
 }

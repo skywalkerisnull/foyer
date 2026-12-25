@@ -367,7 +367,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task Rows_that_share_a_line_have_no_ticks()
+    public async Task Rows_that_share_a_line_have_ticks_of_their_own()
     {
         using var home = await CreateAsync(fixture);
         using var browser = await BrowserAsync();
@@ -379,8 +379,8 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var page = await DraftAsync(browser, account, ofx, "bank.ofx");
 
         var html = await browser.ReadPageAsync(page);
-        Assert.Equal(0, Tick().Count(html));
-        Assert.Contains("Some rows of this file can't be told apart by line", html);
+        Assert.Equal(2, Tick().Count(html));
+        Assert.DoesNotContain("Some rows of this file can't be told apart by line", html);
         AddressOf(await SendRowsAsync(browser, html));
 
         Assert.Equal(2, (await home.TransactionsAsync(account)).Count);
