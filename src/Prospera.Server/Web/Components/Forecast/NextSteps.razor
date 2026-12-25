@@ -7,6 +7,7 @@
         var first = steps[0];
         <p>Everything here works without these details, but they make it more accurate. This one matters most.</p>
         <h3>@Heading(first)</h3>
+        @if (first.HistoryFrom is not null) { <p><strong>@Weekly(first)</strong>, over @DayText.Short(first.HistoryFrom) to @DayText.Short(first.HistoryTo).</p> }
         <p>@first.Message</p>
         <div class="actions"><a class="btn btn--primary" href="@Link(first).Href">@Link(first).Text</a></div>
     }

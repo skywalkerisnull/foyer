@@ -84,6 +84,40 @@ public partial class ChartTests
         }
     }
 
+    [Theory]
+    [InlineData(6_900_00, 9_200_00, 9_060_00)] // a jump the day before a small fall
+    [InlineData(9_200_00, 6_900_00, 9_060_00)]
+    [InlineData(9_200_00, 9_200_00, 6_900_00)]
+    [InlineData(6_900_00, 6_900_00, 9_060_00)]
+    [InlineData(9_200_00, 9_200_00, 0)]
+    public async Task The_line_never_crosses_its_last_amount(long before, long eve, long last)
+    {
+        var parameters = Chart(new ChartSeries("Accounts would hold", "s-base",
+            [.. Enumerable.Range(0, 35).Select(i => (new DateOnly(2027, 1, 1).AddDays(i), i < 33 ? before : i == 33 ? eve : last))]));
+        (parameters["Daily"], parameters["Stepped"]) = (true, true);
+
+        var html = await RenderAsync<LineChart>(parameters);
+
+        var labels = LastAmount().Matches(html);
+        var lines = SteppedLine().Matches(html);
+        Assert.Equal((2, 2), (labels.Count, lines.Count));
+        foreach (var (label, line) in labels.Zip(lines))
+        {
+            var (right, baseline) = (Number(label.Groups[1]), Number(label.Groups[2]));
+            var (across, down) = (Number(line.Groups[1]), Number(line.Groups[2]));
+            foreach (Match step in Step().Matches(line.Groups[3].Value))
+            {
+                var (nextAcross, nextDown) = (Number(step.Groups[1]), Number(step.Groups[2]));
+                if (nextAcross > right - 45) Assert.False(Math.Max(down, nextDown) > baseline - 10 && Math.Min(down, nextDown) < baseline, $"Crossed at {nextAcross}");
+                (across, down) = (nextAcross, nextDown);
+            }
+
+            Assert.Equal(right, across);
+        }
+
+        static double Number(Group text) => double.Parse(text.Value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     [Fact]
     public async Task An_event_is_marked_on_the_line()
     {
@@ -132,4 +166,13 @@ public partial class ChartTests
 
     [GeneratedRegex("<text x=\"[0-9.]+\" y=\"([0-9.]+)\"><tspan class=\"value-label\">")]
     private static partial Regex EndLabel();
+
+    [GeneratedRegex("<text class=\"value-label\" x=\"([0-9.]+)\" y=\"([0-9.]+)\"")]
+    private static partial Regex LastAmount();
+
+    [GeneratedRegex("<path class=\"line s-base\" d=\"M([0-9.]+) ([0-9.]+)([^\"]*)\"")]
+    private static partial Regex SteppedLine();
+
+    [GeneratedRegex("H([0-9.]+)V([0-9.]+)")]
+    private static partial Regex Step();
 }
