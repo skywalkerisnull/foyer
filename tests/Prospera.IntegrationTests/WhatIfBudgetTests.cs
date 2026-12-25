@@ -166,6 +166,22 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
     }
 
     [Fact]
+    public async Task A_goal_wanted_within_a_month_is_in_time_by_the_day()
+    {
+        // $500 arrives on the 15th of January, and the 20th from January when it is put off: both by the end of the month.
+        await GoalAsync("Fence", 1_500_00, savings, Day(2027, 1, 16));
+        var fee = await ScenarioAsync("Fee", Spend("Fee", 100_00, Day(2027, 1, 10), savings),
+            new ScenarioChange { OneOff = new() { On = Day(2027, 1, 20), ToAccountId = savings.Id, AmountCents = 100_00, Name = "Back" } });
+
+        var compared = await api.CompareScenariosAsync(new() { Years = 1, Combinations = { new Combination { ScenarioIds = { fee.Id } } } }, Ct);
+
+        var (was, now) = (compared.Baseline.Summary.Goals[0], compared.Combinations[0].Summary.Goals[0]);
+        Assert.Equal((Day(2027, 1, 31), true, Day(2027, 1, 31), false), (was.ReachedOn, was.InTime, now.ReachedOn, now.InTime));
+        Assert.Equal(GoalStatus.OnTrack, (await home.GetAsync<ListGoalProgressResponse>("/v1/goals:progress")).Goals[0].Status);
+        Assert.Contains("Too late Fence: there by the end of January 2027, the same month as on today's plan. That is after 16 Jan 2027, when it is wanted.", await WordsAsync($"/whatif/{fee.Id}?years=1"));
+    }
+
+    [Fact]
     public async Task Goals_say_how_much_later_and_when_savings_fall_short_again()
     {
         // Savings are $1,000 and $500 more each month: $2,000 by the end of February, and $5,000, for both goals, by the end of August.

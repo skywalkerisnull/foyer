@@ -145,7 +145,7 @@ public static partial class InterestChecker
     /// <summary>What it should have been is only told when its days and balances are known.</summary>
     private static CheckedCharge ToChecked(Nights nights, Row row)
     {
-        var told = row.State != ChargeState.Unknown || row.Reason == UnknownReason.NoRate;
+        var told = row.State != ChargeState.Unknown || row.Reason is UnknownReason.NoRate or UnknownReason.RateDoubtful;
         return new(row.Charge.On, row.From, row.Days, row.Charge.Cents, row.Charge.Count, row.Charge.Corrected + (row.Correction?.Cents ?? 0), row.Correction?.On ?? row.Charge.CorrectedOn,
             told ? row.ExpectedCents : null, row.Reason == UnknownReason.BeforeRecords ? 0 : row.ToleranceCents, row.State, row.Reason, row.Assumed,
             told ? nights.Implied(row.From, row.End, row.Charge) : null, told ? nights.Stretches(row.From, row.End, row.Charge) : [], row.Cause);

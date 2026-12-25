@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using Prospera.Forecasting;
 using Prospera.Server.Accounts;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
@@ -14,23 +15,23 @@ internal static class GoalLines
     /// <summary>Goals that save in the same account or envelope fill in order: each begins where the one before is reached. One without a place is left out.</summary>
     /// <param name="goals">In their order.</param>
     /// <param name="placeOf">The account or envelope a goal is measured on.</param>
-    /// <param name="firstBalance">What there was first on a debt, which progress counts from.</param>
-    public static IEnumerable<(GoalEntity Goal, Guid Place, GoalLine Line)> Of(IEnumerable<GoalEntity> goals, Func<GoalEntity, Guid?> placeOf, Func<Guid, bool> isDebt, Func<Guid, long> firstBalance)
+    /// <param name="mostOwed">A debt's lowest balance, which progress counts from.</param>
+    public static IEnumerable<(GoalEntity Goal, Guid Place, GoalLine Line)> Of(IEnumerable<GoalEntity> goals, Func<GoalEntity, Guid?> placeOf, Func<Guid, bool> isDebt, Func<Guid, long> mostOwed)
     {
         var taken = new Dictionary<Guid, long>();
         foreach (var goal in goals)
         {
             if (placeOf(goal) is not { } place) continue;
             var debt = isDebt(place);
-            var floor = debt ? firstBalance(place) : taken.GetValueOrDefault(place);
+            var floor = debt ? mostOwed(place) : taken.GetValueOrDefault(place);
             var line = new GoalLine(floor, debt ? -goal.TargetCents : floor + goal.TargetCents, debt);
             if (!debt) taken[place] = line.Goal;
             yield return (goal, place, line);
         }
     }
 
-    /// <summary>When a forecast for the household has each goal, by the same month ends as the goals page, up to ten years ahead.</summary>
-    public static IEnumerable<GoalAhead> Ahead(IReadOnlyList<GoalEntity> goals, RunForecastResponse run)
+    /// <summary>When a forecast for the household has each goal, by the same month ends as the goals page, up to ten years ahead. Whether it is in time goes by the day itself, as there.</summary>
+    public static IEnumerable<GoalAhead> Ahead(IReadOnlyList<GoalEntity> goals, RunForecastResponse run, ForecastResult result)
     {
         var places = run.Accounts.Index().ToDictionary(a => Guid.Parse(a.Item.Id), a => a.Index);
         var known = goals.Where(g => AccountOf(g) is { } id && places.ContainsKey(id));
@@ -49,6 +50,7 @@ internal static class GoalLines
                 var reached = balances.FindIndex(b => line.IsReached(b.Cents));
                 var gone = reached < 0 ? -1 : balances.FindIndex(reached, b => !line.IsReached(b.Cents));
                 var back = gone < 0 ? -1 : balances.FindIndex(gone, b => line.IsReached(b.Cents));
+                ahead.InTime = goal.TargetDate is { } by && line.IsReached(result.BalanceOn(account, by));
                 (ahead.ReachedOn, ahead.ShortAgainOn, ahead.BackOn) = (On(reached), On(gone), On(back));
 
                 Google.Type.Date? On(int at) => at < 0 ? null : balances[at].Date.ToProto();

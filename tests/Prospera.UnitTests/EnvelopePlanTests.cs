@@ -66,7 +66,7 @@ public sealed class EnvelopePlanTests
         var goal = new GoalProgress
         {
             Goal = new() { EnvelopeId = "e", TargetCents = 1_000_00, TargetDate = On(2027, 6, 30) }, Status = GoalStatus.Behind, ShortCents = 300_00, ExtraWeeklyCents = 11_42, PlanDate = On(2027, 9, 6),
-            PaceKnown = true, PaceMonthlyCents = 20_00, NotGivenAJobKnown = true, NotGivenAJobCents = 40_00,
+            PaceKnown = true, PaceMonthlyCents = 20_00, NotGivenAJobKnown = true, NotGivenAJobCents = 40_00, Plan = { new GoalPoint { Date = On(2027, 6, 30), AmountCents = 700_00 } },
         };
 
         Assert.Equal("Your plan is $300 short on 30 Jun 2027. About $12 more a week would make that up. As things are, your plan gets there in September 2027.", GoalText.Outlook(goal, Today));

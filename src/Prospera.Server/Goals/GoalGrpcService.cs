@@ -36,6 +36,8 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockOrderAsync(ct);
+        // Locked, so that its kind stays what a goal can be on.
+        if (accountId is not null) await db.Database.ExecuteSqlAsync($"SELECT 1 FROM accounts WHERE id = {accountId} FOR UPDATE", ct);
         var account = accountId is null ? null : await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == accountId, ct);
         if (accountId is not null)
         {
@@ -72,7 +74,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockOrderAsync(ct);
         var goal = await FindAsync(id, ct);
-        if (goal.Version != request.Version) throw RpcErrors.Stale();
+        if (VersionOf(goal) != request.Version) throw RpcErrors.Stale();
         var read = new Fields();
         var name = ReadName(read, request.Name);
         var date = ReadDate(read, request.TargetDate, goal.TargetDate);
@@ -153,8 +155,15 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
     private static IReadOnlyList<RecordedField> Describe(GoalEntity goal) =>
         [new("name", goal.Name), RecordedField.Cents("target_cents", goal.TargetCents), RecordedField.Date("target_date", goal.TargetDate)];
 
+    /// <summary>
+    /// What an edit is checked against: what it can change, and nothing else. The row's own version moves with the order too, and a
+    /// goal that only moved up a place isn't another goal to someone who is changing its name. Edits are made one at a time.
+    /// </summary>
+    private static uint VersionOf(GoalEntity goal) => BitConverter.ToUInt32(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{goal.TargetCents}|{goal.TargetDate?.DayNumber}|{goal.Name}"))));
+
     private static Goal ToMessage(GoalEntity goal) => new()
     {
-        Id = goal.Id.ToString(), Name = goal.Name, AccountId = goal.AccountId?.ToString() ?? "", EnvelopeId = goal.EnvelopeId?.ToString() ?? "", TargetCents = goal.TargetCents, TargetDate = goal.TargetDate.ToProto(), Position = goal.Position, Version = goal.Version,
+        Id = goal.Id.ToString(), Name = goal.Name, AccountId = goal.AccountId?.ToString() ?? "", EnvelopeId = goal.EnvelopeId?.ToString() ?? "", TargetCents = goal.TargetCents, TargetDate = goal.TargetDate.ToProto(), Position = goal.Position, Version = VersionOf(goal),
     };
 }

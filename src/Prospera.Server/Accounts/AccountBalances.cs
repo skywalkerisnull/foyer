@@ -36,4 +36,23 @@ public sealed class AccountBalances(ProsperaDbContext db)
             .Concat(fromValues.Select(v => KeyValuePair.Create(v.AccountId, new AccountBalance(v.AmountCents, v.Date))))
             .ToDictionary();
     }
+
+    /// <summary>Everything recorded on the accounts up to a date, for when many days' balances are wanted.</summary>
+    internal async Task<IReadOnlyDictionary<Guid, AccountHistory>> HistoryAsync(IQueryable<AccountEntity> accounts, DateOnly to, CancellationToken ct)
+    {
+        var all = await accounts.Select(a => new { a.Id, a.Source, a.OpeningDate, a.OpeningBalanceCents, a.ClosedOn }).ToListAsync(ct);
+        var ids = all.Select(a => a.Id).ToList();
+        var moved = (await db.Transactions.Where(t => ids.Contains(t.AccountId) && t.Date <= to).GroupBy(t => new { t.AccountId, t.Date })
+            .Select(g => new { g.Key.AccountId, g.Key.Date, Cents = g.Sum(t => t.AmountCents) }).ToListAsync(ct)).ToLookup(t => t.AccountId);
+        var values = (await db.RecordedValues.AsNoTracking().Where(v => ids.Contains(v.AccountId) && v.Date <= to).ToListAsync(ct)).ToLookup(v => v.AccountId);
+        return all.ToDictionary(a => a.Id, a =>
+        {
+            if (a.Source == BalanceSource.Values) return new AccountHistory(true, 0, a.ClosedOn, [.. values[a.Id].OrderBy(v => v.Date).Select(v => (v.Date, v.AmountCents))]);
+            var days = new List<(DateOnly, long)>();
+            var cents = a.OpeningBalanceCents;
+            if (a.OpeningDate <= to && moved[a.Id].All(t => t.Date > a.OpeningDate)) days.Add((a.OpeningDate, cents));
+            foreach (var day in moved[a.Id].OrderBy(t => t.Date)) days.Add((day.Date, cents += day.Cents));
+            return new AccountHistory(false, a.OpeningBalanceCents, a.ClosedOn, days);
+        });
+    }
 }

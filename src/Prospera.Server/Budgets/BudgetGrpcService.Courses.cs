@@ -49,4 +49,26 @@ public sealed partial class BudgetGrpcService
 
         return courses;
     }
+
+    /// <summary>What the set aside envelopes hold in the budget that spends from each account, those that are over left out. Accounts in none, or with nothing set aside, are absent.</summary>
+    internal async Task<IReadOnlyDictionary<Guid, (Guid BudgetId, long Cents)>> SetAsideAsync(IReadOnlyCollection<Guid> accountIds, CancellationToken ct)
+    {
+        var found = new Dictionary<Guid, (Guid, long)>();
+        if (accountIds.Count == 0) return found;
+        var (today, week) = (clock.Today(), BudgetCalendar.WeekStart(clock.Today()));
+        foreach (var budget in (await lines.AccountsAsync(ct)).Where(a => accountIds.Contains(a.Key)).GroupBy(a => a.Value, a => a.Key))
+        {
+            // Without the row nobody has opened the budget, so there are no envelopes.
+            if (!await db.Envelopes.AnyAsync(e => e.BudgetId == budget.Key && e.Kind == EnvelopeKind.SetAside, ct)) continue;
+            var scheme = await SchemeAsync(budget.Key, ct);
+            var totals = await lines.TotalsAsync(scheme, [week], today, ct);
+            var moves = await MovesAsync(scheme, ct);
+            var held = scheme.Envelopes.Where(e => e.Kind == EnvelopeKind.SetAside && Runs(e, scheme, week, week.AddDays(6)))
+                .Sum(e => Math.Max(0, EnvelopeLedger.Figures(Input(e, scheme, totals, moves), week, week.AddDays(6), today).LeftCents));
+            if (held <= 0) continue;
+            foreach (var account in budget) found[account] = (budget.Key, held);
+        }
+
+        return found;
+    }
 }

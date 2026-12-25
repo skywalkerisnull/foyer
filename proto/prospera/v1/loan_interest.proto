@@ -180,7 +180,7 @@ message InterestCharge {
   // Why it can't be checked.
   InterestUnknownReason unknown_reason = 10;
   // Whether expected_cents, difference_cents and stretches are given. A charge that can't be checked has them only
-  // when the reason is the rate, worked out at the earliest rate entered.
+  // when the reason is the rate, worked out at the rates entered, the earliest of them for days before it.
   bool has_expected = 11;
   // What it should have been.
   int64 expected_cents = 12;

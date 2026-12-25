@@ -6,6 +6,29 @@ namespace Prospera.Server.Web;
 /// <summary>What a check of a loan's interest found, in words.</summary>
 internal static class InterestText
 {
+    public const string TotalLabel = "Differences found, if your records and rates are complete";
+    public const string DaysDiffer = "Only the days differ", SoonAfter = "Soon after another", Unknown = "Can't be checked";
+    public const string CheckBalances = "Before you ask the bank, check the balance of the loan and each offset account against a statement. A missing or repeated transaction makes a charge look wrong.";
+    public const string NoTotal = "No total until the rate is settled";
+
+    /// <summary>What a pattern asks for first.</summary>
+    public static string Heading(InterestPattern pattern) => pattern.Kind == InterestPatternKind.Rate ? "Check the rate first" : "Check your records first";
+
+    /// <summary>How a leap year is counted; null when there is none.</summary>
+    public static string? LeapYears(CheckLoanInterestResponse check) =>
+        check.CountsLeapYears ? "This bank's charges fit when the nights of a leap year are divided by 366, so they are here. Some banks do that."
+        : check.Charges.Any(c => c.From is not null && (DateTime.IsLeapYear(c.From.Year) || DateTime.IsLeapYear(c.To.Year))) ? "Leap years are divided by 365 too. Some banks divide them by 366, but this bank's charges don't show that."
+        : null;
+
+    /// <summary>Why none of a loan's interest can be checked; empty when it can be.</summary>
+    public static string Blocked(InterestCheckBlock block) => block switch
+    {
+        InterestCheckBlock.Unspecified => "",
+        InterestCheckBlock.FromValues => "Its balance comes from values you record, so what was owed each day isn't known.",
+        InterestCheckBlock.NoRate => "It has no rate yet.",
+        _ => "No interest charges were found.",
+    };
+
     /// <summary>The rates a charge was worked out at, in order: <c>6.09%, then 5.84%</c>.</summary>
     public static string Rates(InterestCharge charge)
     {

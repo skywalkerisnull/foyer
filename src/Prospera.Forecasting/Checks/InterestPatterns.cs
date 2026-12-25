@@ -95,7 +95,7 @@ public static partial class InterestChecker
         {
             if (rows[i].State == ChargeState.Right) active = false;
             if (!open.Contains(rows[i])) continue;
-            if (new[] { Balance(i), Rate(i) }.OfType<Run>().Where(r => r.Fits >= InARow).OrderByDescending(r => r.Fits).ThenBy(r => r.LeftCents).FirstOrDefault() is not { } run)
+            if (Likelier(Rate(i), Balance(i)) is not { } run)
             {
                 if (active) Mark(i, i, found[^1].Kind);
                 continue;
@@ -118,6 +118,12 @@ public static partial class InterestChecker
         }
 
         return found;
+
+        // The one that fits more, then the closer. Some balance always fits as well when what is owed hardly changes, but a whole number
+        // of basis points seldom does by chance, so a rate that is as good but for rounding comes first.
+        static Run? Likelier(Run? rate, Run? balance) =>
+            rate is null || rate.Fits < InARow ? balance
+            : balance is null || rate.Fits > balance.Fits || (rate.Fits == balance.Fits && rate.LeftCents <= balance.LeftCents + rate.Fits) ? rate : balance;
 
         void Mark(int from, int to, PatternKind kind)
         {

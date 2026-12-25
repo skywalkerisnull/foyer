@@ -206,6 +206,18 @@ public class InterestBlameTests
     }
 
     [Fact]
+    public void A_rate_typed_wrong_is_told_from_a_balance_even_when_the_debt_never_changes()
+    {
+        // $20,000, interest only: $4 a day at 7.3%, which is what $39,459 would bear at 3.7%.
+        Entry[] charges = [new(D(2025, 2, 1), 12_400), new(D(2025, 3, 1), 11_200), new(D(2025, 4, 1), 12_400), new(D(2025, 5, 1), 12_000)];
+        var loan = new Ledger(Loan, Start, -2_000_000, [.. charges.SelectMany(c => new[] { c, c with { Cents = -c.Cents } })]);
+
+        var pattern = Assert.Single(InterestChecker.Check(new(loan, [], [new(Start, 370)], 1, charges, [], D(2025, 5, 1))).Patterns);
+
+        Assert.Equal((PatternKind.Rate, 730, 3), (pattern.Kind, pattern.RateBp, pattern.Charges));
+    }
+
+    [Fact]
     public void A_rise_that_was_not_entered_is_one_question()
     {
         var records = new Bank { Rates = [(Start, 609), (D(2025, 6, 17), 634)] }.Records();

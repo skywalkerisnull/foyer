@@ -261,6 +261,166 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         await db.Database.EnsureDeletedAsync(ct);
     }
 
+    private Task<RecurringItem> BillAsync(Account from, long cents, Google.Type.Date due, string categoryId = "") => home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+    {
+        Name = "Big bill", Kind = RecurringKind.Bill, AccountId = from.Id, CategoryId = categoryId, AmountCents = -cents, Frequency = Frequency.Yearly, FirstDue = due, MatchText = "BIG BILL",
+    });
+
+    [Fact]
+    public async Task Enough_now_that_is_due_to_go_isnt_reached()
+    {
+        var kitchen = await KitchenAsync();
+        await BillAsync(everyday, 2_500_00, Day(2027, 3, 12), kitchen.CategoryIds[0]);
+        // $1,325, 26 more weeks, six bills of $50 and the big one leave $1,125 on 30 June.
+        var cupboards = await AddAsync("Cupboards", 1_300_00, kitchen, Day(2027, 6, 30));
+        var progress = await ProgressAsync(cupboards);
+        Assert.Equal((GoalStatus.Behind, 175_00, 1_300_00), (progress.Status, progress.ShortCents, progress.NowCents));
+        var words = Pages.Words(await browser.ReadPageAsync("/goals"));
+        Assert.Contains("There now, but $175 short on 30 Jun 2027.", words);
+        Assert.Contains("Falls short", words);
+
+        await home.PostAsync<Envelope>($"/v1/envelopes/{kitchen.Id}:archive", new ArchiveEnvelopeRequest { Version = kitchen.Version, FromWeek = Day(2027, 5, 3) });
+        Assert.Contains("There now, but its envelope stops on 3 May 2027", await browser.ReadPageAsync("/goals"));
+
+        var request = home.NewJointAccount(AccountKind.Savings, 10_000_00);
+        request.Name = "Second savings";
+        var second = await home.AddAsync(request);
+        await BillAsync(second, 4_000_00, Day(2027, 3, 12), kitchen.CategoryIds[0]);
+        progress = await ProgressAsync(await AddAsync("Roof", 9_000_00, Day(2027, 6, 30), second));
+        Assert.Equal((GoalStatus.Behind, 3_000_00), (progress.Status, progress.ShortCents));
+        // Without a date it is reached, and what is coming is still said.
+        await AddAsync("Shed", 1_00, account: second);
+        await home.DeleteRawAsync($"/v1/goals/{progress.Goal.Id}");
+        progress = await ProgressAsync(await AddAsync("Roof again", 9_000_00, account: second));
+        Assert.Equal(GoalStatus.Reached, progress.Status);
+        Assert.Contains("There now, but what is due takes it below again in March 2027.", await browser.ReadPageAsync("/goals"));
+    }
+
+    [Fact]
+    public async Task A_date_is_judged_on_the_day_and_not_the_month_before()
+    {
+        // $1,900 now and $50 on 15 January.
+        var progress = await ProgressAsync(await AddAsync("Bike", 1_950_00, Day(2027, 1, 30)));
+        Assert.Equal((GoalStatus.OnTrack, 0), (progress.Status, progress.ShortCents));
+        Assert.Contains("The forecast gets there by the end of January 2027, and it is wanted by 30 Jan 2027.", await browser.ReadPageAsync("/goals"));
+        progress = await ProgressAsync(await AddAsync("Bike lock", 50_00, Day(2027, 1, 30)));
+        Assert.Equal((GoalStatus.Behind, 50_00), (progress.Status, progress.ShortCents));
+    }
+
+    [Fact]
+    public async Task A_goal_that_is_met_and_then_spent_says_so()
+    {
+        var category = await home.AddCategoryAsync();
+        await BillAsync(savings, 500_00, Day(2027, 4, 10), category.Id);
+        // $2,000 on 15 February, and $1,700 on 30 June.
+        var progress = await ProgressAsync(await AddAsync("Bike", 2_000_00, Day(2027, 6, 30)));
+        Assert.Equal((GoalStatus.Behind, 300_00), (progress.Status, progress.ShortCents));
+        Assert.Contains("It gets there in February 2027, but what is due after that takes it below again.", await browser.ReadPageAsync("/goals"));
+        var overview = await browser.ReadPageAsync("/");
+        Assert.Contains("more a week to make it", overview);
+        Assert.DoesNotContain("Forecast: Feb 2027", overview);
+    }
+
+    [Fact]
+    public async Task The_pace_of_an_account_valued_now_and_then_is_between_its_values()
+    {
+        var super = await home.AddAsync(AccountKind.Super);
+        await home.RecordAsync(super, Day(2024, 12, 20), 100_000_00);
+        await home.RecordAsync(super, Day(2025, 12, 20), 108_000_00);
+        await home.RecordAsync(super, Day(2026, 12, 20), 116_000_00);
+        // $8,000 in 365 days.
+        Assert.Equal((true, 666_66), await PaceAsync(super));
+
+        var older = await home.AddAsync(AccountKind.Super);
+        await home.RecordAsync(older, Day(2026, 9, 20), 108_000_00);
+        Assert.Equal((false, 0), await PaceAsync(older));
+        await home.RecordAsync(older, Day(2025, 9, 20), 100_000_00);
+        Assert.Equal((true, 666_66), await PaceAsync(older));
+        var page = await browser.ReadPageAsync("/goals");
+        Assert.Contains("From its value on 20 Sep 2025 to the one on 20 Sep 2026, the account grew by about $667 a month.", page);
+        Assert.DoesNotContain("Lately", page);
+
+        async Task<(bool, long)> PaceAsync(Account account)
+        {
+            var progress = await ProgressAsync(await AddAsync("Retire", 1_000_000_00, account: account));
+            return (progress.PaceKnown, progress.PaceMonthlyCents);
+        }
+    }
+
+    [Fact]
+    public async Task A_new_accounts_first_deposit_isnt_a_pace()
+    {
+        var request = home.NewAccount(AccountKind.Savings);
+        request.OpeningDate = Day(2026, 11, 10);
+        var account = await home.AddAsync(request);
+        await home.SpendAsync(account, Day(2026, 11, 10), 10_000_00);
+        await home.SpendAsync(account, Day(2026, 12, 1), 200_00);
+        var progress = await ProgressAsync(await AddAsync("Car", 20_000_00, account: account));
+        // $200 in the 48 days since.
+        Assert.Equal((true, 126_73), (progress.PaceKnown, progress.PaceMonthlyCents));
+    }
+
+    [Fact]
+    public async Task A_debt_that_grew_first_is_measured_from_the_most_owed()
+    {
+        var card = await home.AddAsync(home.NewAccount(AccountKind.CreditCard));
+        await home.SpendAsync(card, Day(2026, 1, 5), -5_000_00);
+        await home.SpendAsync(card, Day(2026, 12, 2), 4_000_00);
+        var loan = await home.AddAsync(home.NewAccount(AccountKind.CreditCard, -1_000_00));
+        await home.SpendAsync(loan, Day(2026, 1, 5), -5_000_00);
+        await home.SpendAsync(loan, Day(2026, 12, 2), 2_500_00);
+
+        var (first, second) = (await ProgressAsync(await AddAsync("Clear it", 0, account: card)), await ProgressAsync(await AddAsync("Halve it", 3_000_00, account: loan)));
+
+        Assert.Equal((5_000_00, 1_000_00, 8_000), (first.StartCents, first.NowCents, first.ProgressBp));
+        Assert.Equal((6_000_00, 3_500_00, 8_333), (second.StartCents, second.NowCents, second.ProgressBp));
+        Assert.Contains("80% of the way from the most owed, $5,000.00", await browser.ReadPageAsync("/goals"));
+    }
+
+    [Fact]
+    public async Task An_account_with_a_goal_stays_what_the_goal_needs()
+    {
+        var pot = await home.AddAsync(home.NewAccount(AccountKind.Savings));
+        await AddAsync("Trip", 1_000_00, account: pot);
+        var edit = Edit(pot);
+        foreach (var (kind, source) in new[] { (AccountKind.CreditCard, BalanceSource.Transactions), (AccountKind.Property, BalanceSource.Values), (AccountKind.Vehicle, BalanceSource.Values) })
+        {
+            (edit.Kind, edit.Source) = (kind, source);
+            Assert.Contains("\"kind\"", (await home.PutRawAsync($"/v1/accounts/{pot.Id}", edit).AssertRefusedAsync(StatusCode.InvalidArgument)).ToString());
+        }
+
+        (edit.Kind, edit.Source) = (AccountKind.Offset, BalanceSource.Transactions);
+        await home.PutAsync<Account>($"/v1/accounts/{pot.Id}", edit);
+    }
+
+    [Fact]
+    public async Task Moving_or_deleting_one_goal_leaves_the_edit_of_another_open()
+    {
+        var (one, two, three) = (await AddAsync("One", 1_00), await AddAsync("Two", 2_00), await AddAsync("Three", 3_00));
+        await home.PostAsync<Goal>($"/v1/goals/{three.Id}:move", new MoveGoalRequest { Position = 1 });
+        await home.DeleteRawAsync($"/v1/goals/{one.Id}");
+        var edited = await home.PutAsync<Goal>($"/v1/goals/{two.Id}", new UpdateGoalRequest { Version = two.Version, Name = "Second", TargetCents = 2_00 });
+        Assert.Equal(("Second", 2), (edited.Name, edited.Position));
+        // What someone else changed about the same goal still counts.
+        foreach (var stale in new[] { two.Version, 0u })
+            await home.PutRawAsync($"/v1/goals/{two.Id}", new UpdateGoalRequest { Version = stale, Name = "Two again", TargetCents = 2_00 }).AssertRefusedAsync(StatusCode.Aborted);
+    }
+
+    [Fact]
+    public async Task A_goal_on_an_account_says_what_envelopes_hold_of_it()
+    {
+        var kitchen = await KitchenAsync();
+        await AddAsync("House", 50_000_00, account: everyday);
+        await AddAsync("Cupboards", 2_000_00, kitchen);
+        await AddAsync("Trip", 5_000_00);
+
+        var page = await browser.ReadPageAsync("/goals");
+
+        Assert.Contains("The joint budget has $1,325.00 set aside in envelopes, held in this account. A goal on one of those envelopes counts that money too.", page);
+        // Not for savings, which the budget doesn't spend from.
+        Assert.Equal(2, page.Split("set aside in envelopes").Length);
+    }
+
     [Fact]
     public async Task Wrong_goals_are_refused()
     {
