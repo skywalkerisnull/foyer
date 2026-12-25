@@ -9,8 +9,22 @@ namespace Prospera.Forecasting;
 public static class Forecaster
 {
     /// <summary>Runs a plan. The same plan always gives the same result.</summary>
-    /// <exception cref="ArgumentException">The plan contradicts itself, such as a flow into an account it doesn't have.</exception>
+    /// <exception cref="ArgumentException">
+    /// The plan contradicts itself, such as a flow into an account it doesn't have, or its amounts grow past what can be counted.
+    /// </exception>
     public static ForecastResult Run(Plan plan)
+    {
+        try
+        {
+            return Play(plan);
+        }
+        catch (OverflowException e)
+        {
+            throw new ArgumentException("The plan's amounts or rates are too large to forecast.", nameof(plan), e);
+        }
+    }
+
+    private static ForecastResult Play(Plan plan)
     {
         var day = new DayContext(plan);
         Check(plan, day);
