@@ -37,6 +37,8 @@ public sealed partial class ForecastGrpcService
         WorkingOffsetMaximumCents = t.Working?.Value.MaximumCents ?? 0,
         WorkingOffsetIncomeOverCents = t.Working?.Value.IncomeOverCents ?? 0,
         WorkingOffsetSource = t.Working is { } working ? SourceOf(working) : null,
+        StandardDeductionCents = t.StandardDeductionCents?.Value ?? 0,
+        StandardDeductionSource = t.StandardDeductionCents is { } standard ? SourceOf(standard) : null,
     };
 
     private static FigureSource SourceOf<T>(Sourced<T> figure) => new()

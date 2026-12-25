@@ -50,14 +50,16 @@ public sealed record WorkingOffset(long IncomeOverCents, long MaximumCents);
 /// <param name="EndsIn">The year it ends in: 2027 is 1 July 2026 to 30 June 2027.</param>
 /// <param name="Assumed">Whether it stands in for figures that are not published.</param>
 /// <param name="Working">Null for a year before it began.</param>
+/// <param name="StandardDeductionCents">The most the standard deduction for work-related expenses can be. Null when there is none.</param>
 public sealed record TaxYearTable(int EndsIn, Sourced<IReadOnlyList<Bracket>> Resident, Sourced<int> MedicareBp,
     Sourced<(long LowerCents, long UpperCents)> MedicareSingle, Sourced<int> MedicareShadeInBp, Sourced<LowIncomeOffset> Offset,
     Sourced<int> SuperGuaranteeBp, Sourced<long> MaximumContributionBaseCents, Sourced<long> ConcessionalCapCents,
-    Sourced<int> ContributionsTaxBp, bool Assumed, Sourced<WorkingOffset>? Working = null)
+    Sourced<int> ContributionsTaxBp, bool Assumed, Sourced<WorkingOffset>? Working = null,
+    Sourced<long>? StandardDeductionCents = null)
 {
     /// <summary>
-    /// The table to estimate the tax taken from pay with. The working Australians tax offset is left out: it is claimed in the
-    /// return, so it only counts when the year is settled.
+    /// The table to estimate the tax taken from pay with. The working Australians tax offset and the standard deduction are
+    /// left out: they are claimed in the return, so they only count when the year is settled.
     /// </summary>
-    public TaxYearTable ForWithholding() => this with { Working = null };
+    public TaxYearTable ForWithholding() => this with { Working = null, StandardDeductionCents = null };
 }
