@@ -78,9 +78,43 @@ internal static class Hosting
     }
 }
 
-/// <summary>Readiness reflects the database (ARCH-044). Reports a status only: Prospera is internet-facing.</summary>
-internal sealed class DatabaseHealthCheck(ProsperaDbContext db) : IHealthCheck
+/// <summary>
+/// Readiness reflects the database (ARCH-044). Reports a status only: Prospera is internet-facing. Anyone may ask, so one answer
+/// serves everyone for a few seconds.
+/// </summary>
+internal sealed class DatabaseHealthCheck(IServiceScopeFactory scopes, TimeProvider clock) : IHealthCheck
 {
+    private readonly HeldAnswer<bool> canConnect = new(async () =>
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.CanConnectAsync();
+    }, TimeSpan.FromSeconds(5), clock);
+
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default) =>
-        await db.Database.CanConnectAsync(ct) ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+        await canConnect.GetAsync(ct) ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+}
+
+/// <summary>
+/// Asks once for everyone who wants to know at the same time, and holds the answer for a while. Nobody's giving up ends the asking
+/// for the others.
+/// </summary>
+internal sealed class HeldAnswer<T>(Func<Task<T>> ask, TimeSpan heldFor, TimeProvider clock)
+{
+    private readonly Lock gate = new();
+    private Task<T>? answer;
+    private long askedAt;
+
+    public Task<T> GetAsync(CancellationToken ct)
+    {
+        lock (gate)
+        {
+            if (answer is null || (answer.IsCompleted && clock.GetElapsedTime(askedAt) >= heldFor))
+            {
+                askedAt = clock.GetTimestamp();
+                answer = Task.Run(ask, CancellationToken.None);
+            }
+
+            return answer.WaitAsync(ct);
+        }
+    }
 }

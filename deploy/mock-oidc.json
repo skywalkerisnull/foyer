@@ -8,6 +8,11 @@
       "requestMappings": [
         {
           "requestParam": "subject",
+          "match": "(?i)^scoped-.+",
+          "claims": { "aud": ["prospera-web", "prospera-api"], "roles": ["member"], "scp": "other access_as_user", "name": "${subject}", "preferred_username": "${subject}" }
+        },
+        {
+          "requestParam": "subject",
           "match": "(?i)^norole-.+",
           "claims": { "aud": ["prospera-web", "prospera-api"], "name": "${subject}", "preferred_username": "${subject}" }
         },
@@ -15,6 +20,11 @@
           "requestParam": "subject",
           "match": ".+",
           "claims": { "aud": ["prospera-web", "prospera-api"], "roles": ["member"], "name": "${subject}", "preferred_username": "${subject}" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\baccess_as_user\\b.*",
+          "claims": { "aud": ["prospera-api"], "roles": ["member"], "scp": "other access_as_user", "sub": "${clientId}", "name": "${clientId}" }
         },
         {
           "requestParam": "scope",

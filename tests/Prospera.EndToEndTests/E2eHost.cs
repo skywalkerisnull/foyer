@@ -34,6 +34,7 @@ public sealed class E2eHost : IAsyncDisposable
             b.UseEnvironment("Testing");
             b.UseSetting("ConnectionStrings:prospera", database);
             b.UseSetting("Auth:Authority", fixture.Issuer);
+            b.UseSetting("Auth:MockSignIn", "true");
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
             b.UseSetting("Api:BaseUrl", baseUrl + "/");
             b.UseUrls(baseUrl);

@@ -67,6 +67,9 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <summary>How to connect to a database that isn't there yet. The first migration makes it.</summary>
     public string NewDatabase() => new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" }.ConnectionString;
 
+    /// <summary>A client-credentials token whose claims the mock provider picks by <paramref name="scope"/>.</summary>
+    public Task<string> AccessTokenAsync(string scope, string subject) => TokenAsync(scope, subject);
+
     /// <summary>A sign-in no other test uses.</summary>
     public static string NewSubject(string name = "alex") => $"{name}-{Guid.NewGuid():N}";
 
@@ -162,6 +165,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:prospera", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
+        builder.UseSetting("Auth:MockSignIn", "true");
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(services =>

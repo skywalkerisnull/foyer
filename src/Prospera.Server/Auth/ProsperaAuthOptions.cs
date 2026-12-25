@@ -26,6 +26,16 @@ public sealed class ProsperaAuthOptions
     public string[] Scopes { get; set; } = [];
     /// <summary>The audience API bearer tokens must carry.</summary>
     public string Audience { get; set; } = "prospera-api";
+    /// <summary>
+    /// The scope an API bearer token must have (<c>access_as_user</c>). Entra ID gives the id token the same issuer, audience
+    /// and roles as the access token; only the access token has scopes.
+    /// </summary>
+    public string RequiredScope { get; set; } = "";
+    /// <summary>
+    /// Says that the provider is the mock one, which signs anyone in and gives no scopes. Prospera starts with this or with
+    /// <see cref="RequiredScope"/>, never with neither or both, so a real deployment can't leave the scope out by mistake.
+    /// </summary>
+    public bool MockSignIn { get; set; }
     public bool RequireHttpsMetadata { get; set; } = true;
     /// <summary>The token claim whose values are mapped to Prospera's roles (IDN-030).</summary>
     public string RoleClaimType { get; set; } = "roles";
