@@ -1,0 +1,30 @@
+using System.Reflection;
+using Microsoft.AspNetCore.Components;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>Every page there is, so that a new one is checked without being listed.</summary>
+internal static class AllPages
+{
+    /// <summary>Each <c>@page</c> except /choose, which sends on anyone already linked, and an address that has none.</summary>
+    /// <param name="account">The address of an account's page.</param>
+    /// <param name="draft">The address of a file being checked.</param>
+    /// <param name="envelope">The address of an envelope's page.</param>
+    /// <param name="scenario">The address of a what-if's page.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario)
+    {
+        // One with a parameter needs an address here.
+        var addresses = new Dictionary<string, string>
+        {
+            ["/accounts/{id:guid}"] = account,
+            ["/import/{id:guid}"] = draft,
+            ["/week/envelopes/{id:guid}"] = envelope,
+            ["/whatif/{id:guid}"] = scenario,
+            ["/error/{Status:int}"] = "/error/404",
+        };
+        var all = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)
+            .Where(t => t != "/choose").Select(t => addresses.GetValueOrDefault(t, t)).Append("/no-such-page").ToList();
+        Assert.DoesNotContain(all, u => u.Contains('{', StringComparison.Ordinal));
+        return all;
+    }
+}

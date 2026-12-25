@@ -21,7 +21,7 @@
             <input type="hidden" name="kind" value="@KindName(kind)" />
             <RecurringFields Kind="kind" Names="names" Item="Prefilled" Adding="true" />
         </PostForm>
-        <p><a href="@RecurringForms.Url(Who)">Cancel</a></p>
+        <p><a class="tap" href="@RecurringForms.Url(Who)">Cancel</a></p>
     </section>
 }
 @if (editing is not null)

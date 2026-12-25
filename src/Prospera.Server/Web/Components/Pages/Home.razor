@@ -51,7 +51,7 @@
                 </dl>
                 @if (money.Now is not null && (Uncategorised(money.Now) || Uncategorised(money.Then)))
                 {
-                    <p class="small soft">Transactions with no category aren't counted in money in and out. <a href="@Transactions(lastStart, today, id, TransactionFilter.NoCategory)">See them</a></p>
+                    <p class="small soft">Transactions with no category aren't counted in money in and out. <a class="tap tap--after" href="@Transactions(lastStart, today, id, TransactionFilter.NoCategory)">See them</a></p>
                 }
             </section>
         }
@@ -93,11 +93,11 @@
     </div>
     @foreach (var account in worth.Accounts.Where(a => a.ValueIsOld))
     {
-        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. <a href="/accounts/@account.AccountId">Record a new value</a></p>
+        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a></p>
     }
     @foreach (var account in accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents))
     {
-        <p class="small soft">@account.Name has no value yet, so it isn't counted. <a href="/accounts/@account.Id">Record its value</a></p>
+        <p class="small soft">@account.Name has no value yet, so it isn't counted. <a class="tap tap--after" href="/accounts/@account.Id">Record its value</a></p>
     }
 </section>
 
