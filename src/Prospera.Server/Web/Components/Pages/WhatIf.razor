@@ -68,7 +68,7 @@
                 <h3><span class="key">@Line(at)@lines[at].Name</span></h3>
                 <p>
                     @(ScenarioOutcome.ToTheDollar(result.NetWorth) switch { 0 => "No difference to your net worth.", > 0 => $"{MoneyText.Dollars(result.NetWorth)} better off.", _ => $"{MoneyText.Dollars(-result.NetWorth)} worse off." })
-                    @result.CashInWords() @result.LoansInWords()
+                    @string.Join(" ", result.Spared()) @result.CashInWords() @result.LoansInWords()
                 </p>
                 <LeftOutChanges Run="result.Result.Forecast" />
                 <ul class="stack stack--tight"><ConcernList Outcome="result" /></ul>

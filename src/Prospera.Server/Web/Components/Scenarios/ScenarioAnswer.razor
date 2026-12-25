@@ -4,6 +4,7 @@
     @if (ScenarioOutcome.ToTheDollar(Outcome.NetWorth) == 0) { <span class="safe-figure">No difference</span> }
     else { <span class="safe-figure">@MoneyText.Dollars(Math.Abs(Outcome.NetWorth)) @(Outcome.NetWorth > 0 ? "better off" : "worse off")</span> }
     <ul class="stack stack--tight">
+        @foreach (var spared in Outcome.Spared()) { <li>@spared</li> }
         <li>Your net worth would be <span class="money">@MoneyText.Dollars(Outcome.Result.Summary.EndNetWorthCents)</span>. On today's plan it is <span class="money">@MoneyText.Dollars(Outcome.Plan.Summary.EndNetWorthCents)</span>.</li>
         <li>@if (Outcome.Result.Summary.LowestCashCents < 0) { <span class="state state--maybe"><Icon Name="alert" />Runs short</span> @(" ") }@Outcome.CashInWords()</li>
         @foreach (var loan in Outcome.LoanByLoan()) { <li>@loan.</li> }

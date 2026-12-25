@@ -628,6 +628,19 @@ message ScenarioSummary {
   google.type.Date lowest_cash_on = 6;
   // Tax bills less refunds.
   int64 tax_settled_cents = 7;
+  // The envelopes that spend more or less because the scenarios change what a loan paid from them is repaid.
+  repeated EnvelopeSpared spared = 8;
+}
+
+// What a changed repayment does to the rest of the envelope it is paid from. It is part of the difference in net worth.
+message EnvelopeSpared {
+  // The envelope's id.
+  string envelope_id = 1;
+  // Its name.
+  string name = 2;
+  // How much less is spent from it over the forecast, because a higher repayment takes more of it. Negative when more is
+  // spent, because a lower one leaves more in it.
+  int64 cents = 3;
 }
 
 // When a debt is cleared.
