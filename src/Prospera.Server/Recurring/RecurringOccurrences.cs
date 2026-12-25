@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -39,7 +40,9 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     public static ItemDue ToDue(RecurringItemEntity item, DateOnly due)
     {
         var amount = item.AmountOn(due);
-        return new(item.Id, due, amount.AmountCents, amount.Varies, item.AccountId, item.MatchText, item.OtherAccountId);
+        var into = item.Kind != RecurringKind.Transfer ? null : amount.AmountCents < 0 ? item.OtherAccount : item.Account;
+        return new(item.Id, due, amount.AmountCents, amount.Varies, item.AccountId, item.MatchText, item.OtherAccountId,
+            into?.Kind.Terms() == TermsKind.Loan ? OccurrenceMatcher.LoanDaysBefore : OccurrenceMatcher.DaysBefore);
     }
 
     /// <summary>One for each amount the item has had or will have, for telling its transactions whatever their dates.</summary>
@@ -50,7 +53,7 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     {
         // A transaction chosen by hand may be for any date.
         var paid = (await db.RecurringExceptions.Where(x => x.Kind == ExceptionKind.PaidBy).Select(x => x.ItemId).ToListAsync(ct)).ToHashSet();
-        var until = clock.Today().AddDays(OccurrenceMatcher.DaysBefore);
+        var until = clock.Today().AddDays(OccurrenceMatcher.LoanDaysBefore);
         if (firstDue <= until) paid.UnionWith((await BetweenAsync(firstDue, until, ct)).Where(o => o.Occurrence.State == OccurrenceState.Paid).Select(o => o.Item.Id));
         return paid;
     }
@@ -61,7 +64,7 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
         // What is further ahead can only have been settled by hand.
         var settled = (await db.RecurringExceptions.Select(x => new { x.ItemId, x.Due }).ToListAsync(ct)).Select(x => (x.ItemId, x.Due)).ToHashSet();
         var today = clock.Today();
-        settled.UnionWith((await BetweenAsync(today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(OccurrenceMatcher.DaysBefore), ct))
+        settled.UnionWith((await BetweenAsync(today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(OccurrenceMatcher.LoanDaysBefore), ct))
             .Where(o => o.Occurrence.State is OccurrenceState.Paid or OccurrenceState.Skipped).Select(o => (o.Item.Id, o.Occurrence.Due)));
         return settled;
     }
@@ -81,7 +84,7 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     /// </summary>
     private Task<List<Candidate>> CandidatesAsync(DateOnly first, DateOnly last, CancellationToken ct)
     {
-        var (start, end) = (Shift(first, -OccurrenceMatcher.DaysBefore), Shift(last, OccurrenceMatcher.DaysAfter));
+        var (start, end) = (Shift(first, -OccurrenceMatcher.LoanDaysBefore), Shift(last, OccurrenceMatcher.DaysAfter));
         return (from t in db.Transactions
                 from pair in db.Transactions.Where(p => p.TransferId != null && p.TransferId == t.TransferId && p.Id != t.Id).DefaultIfEmpty()
                 where (t.Date >= start && t.Date <= end

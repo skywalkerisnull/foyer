@@ -276,4 +276,38 @@ public class LoanTests
     [Fact]
     public void A_repayment_account_that_is_missing_is_refused() =>
         Assert.Contains("Loan 2", Assert.Throws<ArgumentException>(() => Run(Terms with { PaidFrom = Id(77) })).Message);
+
+    // By hand: $600,000.00 at 6% is $98.63 a night, so 30 nights are $2,958.90 and 31 are $3,057.53.
+    [Theory]
+    [InlineData(15, 11, 16, new long[] { 295_890 }, 307_261)]            // the review's: 15 December isn't in the balance
+    [InlineData(15, 10, 20, new long[] { 305_753, 297_398 }, 308_827)]   // two charges, and interest on the first in the second and third
+    [InlineData(15, 12, 27, new long[] { }, 305_753)]                    // both are
+    [InlineData(28, 12, 27, new long[] { 295_890 }, 307_261)]            // charged on the start, which no balance of the day before has
+    public void What_was_charged_since_the_records_stop_is_charged_on_the_first_day(int chargeDay, int month, int day, long[] first, long next)
+    {
+        var start = D(2026, 12, 28);
+        var terms = new LoanTerms([new(D(2026, 1, 1), 600)], RepaymentType.PrincipalAndInterest, null, D(2056, 12, 1), Monthly(D(2027, 3, 1)), 0, Cash, [], chargeDay);
+        var loan = Account(Loan, AccountType.Loan, -60_000_000, terms) with { Known = new(D(2026, month, day), [], []) };
+
+        var result = Forecaster.Run(Of(start, D(2027, 1, 31), Account(Cash, AccountType.Cash, 1_000_000), loan));
+
+        AssertAddsUp(result);
+        Assert.Equal(first, result.On(start, Loan).Select(e => -e.AmountCents));
+        Assert.Equal(-next, result.Events.Where(e => e.AccountId == Loan && e.Date > start).Select(e => e.AmountCents).First());
+    }
+
+    [Theory]
+    [InlineData(12, 27, -60_295_890)]
+    [InlineData(11, 16, -60_000_000)]
+    public void Interest_is_in_the_first_tax_year_once_however_far_the_records_go(int month, int day, long opening)
+    {
+        // Twelve charges from 15 July to 15 June, for a year's nights: $36,000.00. One left out or counted twice is $2,958.90 away.
+        var terms = new LoanTerms([new(D(2026, 1, 1), 600)], RepaymentType.InterestOnly, null, D(2056, 12, 1), Monthly(D(2026, 1, 20)), 0, Cash, [], 15);
+        var plan = Of(D(2026, 12, 28), D(2026, 12, 31), Account(Cash, AccountType.Cash, 1_000_000), Account(Loan, AccountType.Loan, opening, terms) with { Known = new(D(2026, month, day), [], []) },
+            Account(Other, AccountType.Property, 80_000_000)) with { Rentals = [new(Other, Other, Loan, 0, true)] };
+
+        var charged = Forecaster.Run(plan with { End = D(2027, 6, 30) }).TaxYears.Where(y => y.EndsIn == 2027).SelectMany(y => y.Lines).Where(l => l.Kind == TaxLineKind.NetRent).Sum(l => -l.Cents);
+
+        Assert.InRange(charged, 3_600_000 - 25_000, 3_600_000 + 25_000);
+    }
 }

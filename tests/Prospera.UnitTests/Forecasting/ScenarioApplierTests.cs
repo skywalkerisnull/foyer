@@ -316,6 +316,18 @@ public class ScenarioApplierTests
     }
 
     [Theory]
+    [InlineData(1, 200_000)]    // $800,000.00 at 3% is $2,000.00 for a month: all of it from the 1st,
+    [InlineData(16, 103_226)]   // 16 of its 31 days from the 16th,
+    [InlineData(31, 6_452)]     // and one of them on the 31st.
+    public void The_month_it_is_bought_in_has_growth_for_the_days_it_is_owned(int day, long growth)
+    {
+        var home = new BuyProperty(One, D(2027, 1, day), "Home", 80000000, 80000000, Cash, 0, 600, 30, RepaymentType.PrincipalAndInterest, 0, Cash, Halves, false, 0, 0, 0, false, 300);
+        var result = Run(Household with { Start = D(2027, 1, 1) }, home);
+
+        Assert.Equal([growth, Rates.GrowMonth(80_000_000 + growth, 300)], result.Events.Where(e => e.Kind == EventKind.Growth && e.ChangeId == One).Take(2).Select(e => e.AmountCents));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void An_investment_property(bool newBuild)

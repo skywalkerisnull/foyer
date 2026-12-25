@@ -75,7 +75,7 @@ public sealed partial class PlanBuilder
     /// The loans without terms whose own transactions say how fast they are being paid off: repayments less interest and fees, as
     /// an average. Each one's gap is made to say so. A loan that more was drawn from at once than was repaid says nothing.
     /// </summary>
-    private async Task<Dictionary<Guid, PaidDown>> PaidDownAsync(IReadOnlyList<PlanAccount> loans, Dictionary<Guid, AccountEntity> open, DateOnly start, List<Gap> gaps, CancellationToken ct)
+    private async Task<Dictionary<Guid, PaidDown>> PaidDownAsync(IReadOnlyList<PlanAccount> loans, IReadOnlyList<Flow> caughtUp, Dictionary<Guid, AccountEntity> open, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
         var found = new Dictionary<Guid, PaidDown>();
         if (loans.Count == 0 || await db.Transactions.Where(t => t.Date < start).MaxAsync(t => (DateOnly?)t.Date, ct) is not { } imported) return found;
@@ -85,7 +85,9 @@ public sealed partial class PlanBuilder
             .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.AccountId);
         foreach (var loan in loans)
         {
-            if (!rows[loan.Id].Any() || loan.OpeningCents >= 0) continue;
+            // What the first day brings up to date is paid by then.
+            var balance = loan.OpeningCents + caughtUp.Sum(f => f.ToAccount == loan.Id || (f.Account == loan.Id && f.Kind == FlowKind.Income) ? f.AmountCents : f.Account == loan.Id ? -f.AmountCents : 0);
+            if (!rows[loan.Id].Any() || balance >= 0) continue;
             // Most loans have nothing for weeks at a time, so a quiet month doesn't mean that some are missing.
             var latest = rows[loan.Id].Max(t => t.Date).AddDays(31);
             if (Weeks.Of(open[loan.Id].OpeningDate, latest < imported ? latest : imported, start) is not { } weeks) continue;
@@ -95,7 +97,7 @@ public sealed partial class PlanBuilder
 
             var net = own.Sum();
             var average = weeks.Average(Math.Abs(net), moneyOut: net < 0);
-            var (first, name, owed) = (OnMonday(start), "Repayments less interest and fees", -loan.OpeningCents);
+            var (first, name, owed) = (OnMonday(start), "Repayments less interest and fees", -balance);
             Flow Moving(FlowKind kind, long cents, Schedule when) => new(loan.Id, name, kind, loan.Id, null, cents, when, Debt: kind == FlowKind.Income ? loan.Id : null);
             if (net < 0) found[loan.Id] = new([Moving(FlowKind.Bill, average, new(Forecasting.Frequency.Weekly, first))], null);
             else if (average == 0) found[loan.Id] = new([], null);

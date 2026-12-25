@@ -124,11 +124,13 @@ internal sealed class TaxLedger
         {
             if (day.Records.Accounts.FirstOrDefault(a => a.Id == id) is not { Terms: LoanTerms terms } loan) continue;
 
-            // A charge on 1 July is this year's, though its days are last year's, and one on the start is in the opening balance.
-            var days = DayContext.LastOnOrBefore(_plan.Start, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(from.AddDays(-1), terms.ChargeDay).DayNumber;
+            // A charge on 1 July is this year's, though its days are last year's. One on the start is in the opening balance, unless the
+            // balance is known not to go that far: the run charges what it lacks.
+            var charged = loan.Known is { } known && known.Through < _plan.Start ? known.Through : _plan.Start;
+            var days = DayContext.LastOnOrBefore(charged, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(from.AddDays(-1), terms.ChargeDay).DayNumber;
             var owed = LoanBehaviour.AccruesOn(day, loan) - LoanBehaviour.ChargedAndNotRepaid(day, loan);
             var interest = Rates.Interest(Rates.Accrue(owed, LoanBehaviour.RateOn(day.Records, terms, _plan.Start).RateBp) * days);
-            if (interest == 0) continue;
+            if (interest <= 0) continue;
             Posted(day, EventKind.InterestCharged, id, -interest);
             _partEstimated = true;
         }

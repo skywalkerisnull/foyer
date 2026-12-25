@@ -306,13 +306,16 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         long Spent(string label) => -ran.Result.Events.Where(e => e.Kind == EventKind.Spending && e.Label == label).Sum(e => e.AmountCents);
         Assert.Equal((126_91L, 67_45L, 734_66L), (Spent("Home loan"), Spent("Car loan"), Spent("Unit")));
         // That figure has what the transfer to Index funds leaves of its envelope as spent; it goes to Index funds too, and grows there.
-        // It is also without the late health insurance, and the tax on what was earned from July to the start.
+        // It is also without what the first day makes up for, a car loan's interest on what was owed until 15 December's repayment, and
+        // the tax on what was earned from July to the start.
         var plan = ran.Result.Plan;
-        Assert.Equal(("Health insurance", 368_00L), plan.Flows.Where(f => f.Schedule.Frequency == Prospera.Forecasting.Frequency.Once).Select(f => (f.Name, f.AmountCents)).Single());
+        Assert.Equal([("Health insurance", 368_00L), ("Index funds", 500_00L), ("Index funds", 500_00L), ("Transfer with Alex everyday", 500_00L), ("Transfer with Alex everyday", 500_00L)],
+            plan.Flows.Where(f => f.CaughtUp).Select(f => (f.Name, f.AmountCents)).Order());
         var spentInstead = Forecaster.Run(plan with
         {
             Spending = [.. plan.Spending.Select(l => l with { ToAccount = null })],
-            Flows = [.. plan.Flows.Where(f => f.Schedule.Frequency != Prospera.Forecasting.Frequency.Once)],
+            Flows = [.. plan.Flows.Where(f => !f.CaughtUp)],
+            Accounts = [.. plan.Accounts.Select(a => a with { Known = null })],
             RunBack = plan.RunBack! with { Earned = null },
         });
         Assert.Equal(1_860_958_57, spentInstead.Plan.Accounts.Sum(a => a.OpeningCents) + spentInstead.Events.Sum(e => e.AmountCents));

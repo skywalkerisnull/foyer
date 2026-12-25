@@ -959,6 +959,8 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_LATE_PAID_FIRST = 23;
   // What an account earned from 1 July to the start can't be told, so it isn't in the first year's tax.
   FORECAST_GAP_KIND_EARNED_BEFORE_LEFT_OUT = 24;
+  // Something due before the start, or that left an account and never reached the other, isn't in any balance and isn't counted.
+  FORECAST_GAP_KIND_DUE_LEFT_OUT = 25;
 }
 
 // Something a forecast lacks, took for granted or left out.
