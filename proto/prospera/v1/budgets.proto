@@ -301,6 +301,9 @@ message BudgetDue {
   LineKind counts_as = 7;
   // The id of the envelope that pays it; empty when none does.
   string envelope_id = 8;
+  // Whether the amount reserved for its spending envelope pays it, so that only what it is beyond that amount
+  // comes off as well. Only in SafeToSpend.scheduled.
+  bool from_reserve = 9;
 }
 
 // A budget for a week or a month.
@@ -360,16 +363,29 @@ message WeeklyPlan {
   int64 not_given_a_job_cents = 5;
 }
 
+// What a safe to spend figure stands on, and so what it can be called.
+enum SafeToSpendBasis {
+  // Not given.
+  SAFE_TO_SPEND_BASIS_UNSPECIFIED = 0;
+  // The next pay is known: this much is safe to spend until then.
+  SAFE_TO_SPEND_BASIS_NEXT_PAY = 1;
+  // No pay is due in the five weeks: this is what they leave spare, and isn't to be called safe to spend.
+  SAFE_TO_SPEND_BASIS_NO_PAY = 2;
+  // No pay, nothing due and no envelopes: there is only the cash, and no figure to show.
+  SAFE_TO_SPEND_BASIS_NOTHING_SET_UP = 3;
+}
+
 // How much can be spent until the next pay, and the working behind it.
 message SafeToSpend {
-  // The low point less what is held. Negative when the accounts would run short.
+  // The low point less what is held. Negative when the accounts would run short. Read basis first: it says what
+  // this is, and zero is given when there is nothing to work it out from.
   int64 safe_cents = 1;
   // The day it was worked out for: today.
   google.type.Date as_at = 2;
-  // The next day a pay or a transfer from outside the budget is due, after today; a week from today when none
-  // is known.
+  // The next day a pay or a transfer from outside the budget is due, after today and within the 35 days. Not set
+  // when there is none.
   google.type.Date next_pay = 3;
-  // Whether one is known.
+  // Whether there is one.
   bool next_pay_known = 4;
   // What the budget's accounts hold today, a card's debt being negative.
   int64 cash_cents = 5;
@@ -389,6 +405,10 @@ message SafeToSpend {
   repeated BudgetDue scheduled = 12;
   // What is left in the spending envelopes this week, leaving out those that are over.
   int64 left_in_envelopes_cents = 13;
+  // What the figure stands on.
+  SafeToSpendBasis basis = 14;
+  // The day from which the spending envelopes' amounts are reserved: the next pay, or tomorrow without one.
+  google.type.Date reserved_from = 15;
 }
 
 // What an account holds.
