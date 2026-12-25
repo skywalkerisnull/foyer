@@ -17,6 +17,8 @@ internal static class RecordTypes
     /// </summary>
     public const string Transfer = "transfer";
     public const string Import = "import";
+    /// <summary>A recurring item, including the corrections to its dates.</summary>
+    public const string Recurring = "recurring_item";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

@@ -17,9 +17,10 @@ internal sealed class Household : IDisposable
     /// <summary>Someone added after Alex, without a sign-in.</summary>
     public required Person Sam { get; init; }
 
-    public static async Task<Household> CreateAsync(ProsperaFixture fixture)
+    /// <param name="host">A host from <see cref="ProsperaFixture.NewHost"/>, where nobody else is; the shared one when left out.</param>
+    public static async Task<Household> CreateAsync(ProsperaFixture fixture, ProsperaFactory? host = null)
     {
-        var client = await fixture.ApiClientAsync(ProsperaRoles.Member, ProsperaFixture.NewSubject());
+        var client = await fixture.ApiClientAsync(ProsperaRoles.Member, ProsperaFixture.NewSubject(), host);
         return new Household
         {
             Client = client,

@@ -12,6 +12,8 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<CategoryRuleEntity> CategoryRules => Set<CategoryRuleEntity>();
     public DbSet<ImportEntity> Imports => Set<ImportEntity>();
     public DbSet<AccountCsvMappingEntity> AccountCsvMappings => Set<AccountCsvMappingEntity>();
+    public DbSet<RecurringItemEntity> RecurringItems => Set<RecurringItemEntity>();
+    public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>

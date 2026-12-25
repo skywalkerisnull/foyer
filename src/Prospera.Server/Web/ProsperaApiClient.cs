@@ -211,6 +211,37 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<GetMoneyInOutResponse> GetMoneyInOutAsync(int year, int month, string personId = "", CancellationToken ct = default) =>
         SendAsync<GetMoneyInOutResponse>(HttpMethod.Get, "v1/money-in-out" + Query(("year", Number(year)), ("month", Number(month)), ("person_id", personId)), null, ct);
 
+    /// <summary>Recurring income, bills and transfers, by kind and name.</summary>
+    public async Task<IReadOnlyList<RecurringItem>> ListRecurringItemsAsync(bool includeEnded = false, CancellationToken ct = default) =>
+        (await SendAsync<ListRecurringItemsResponse>(HttpMethod.Get, $"v1/recurring{Query(("include_ended", includeEnded ? "true" : ""))}", null, ct)).Items;
+
+    public Task<RecurringItem> CreateRecurringItemAsync(CreateRecurringItemRequest request, CancellationToken ct = default) =>
+        SendAsync<RecurringItem>(HttpMethod.Post, "v1/recurring", request, ct);
+
+    public Task<RecurringItem> UpdateRecurringItemAsync(UpdateRecurringItemRequest request, CancellationToken ct = default) =>
+        SendAsync<RecurringItem>(HttpMethod.Put, $"v1/recurring/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task<RecurringItem> EndRecurringItemAsync(EndRecurringItemRequest request, CancellationToken ct = default) =>
+        SendAsync<RecurringItem>(HttpMethod.Post, $"v1/recurring/{Uri.EscapeDataString(request.Id)}:end", request, ct);
+
+    public Task DeleteRecurringItemAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteRecurringItemResponse>(HttpMethod.Delete, $"v1/recurring/{Uri.EscapeDataString(id)}", null, ct);
+
+    /// <summary>What is due in a period, by date, paid or not.</summary>
+    public async Task<IReadOnlyList<Occurrence>> ListOccurrencesAsync(ListOccurrencesRequest request, CancellationToken ct = default) =>
+        (await SendAsync<ListOccurrencesResponse>(HttpMethod.Get, "v1/recurring/occurrences" + Query(
+            [.. Day("from", request.From), .. Day("to", request.To), ("account_id", request.AccountId)]), null, ct)).Occurrences;
+
+    public Task<Occurrence> SkipOccurrenceAsync(SkipOccurrenceRequest request, CancellationToken ct = default) =>
+        SendAsync<Occurrence>(HttpMethod.Post, $"v1/recurring/{Uri.EscapeDataString(request.Id)}:skip", request, ct);
+
+    public Task<Occurrence> MatchOccurrenceAsync(MatchOccurrenceRequest request, CancellationToken ct = default) =>
+        SendAsync<Occurrence>(HttpMethod.Post, $"v1/recurring/{Uri.EscapeDataString(request.Id)}:match", request, ct);
+
+    /// <summary>Takes back a skip or a chosen transaction.</summary>
+    public Task<Occurrence> ClearOccurrenceAsync(ClearOccurrenceRequest request, CancellationToken ct = default) =>
+        SendAsync<Occurrence>(HttpMethod.Post, $"v1/recurring/{Uri.EscapeDataString(request.Id)}:clear", request, ct);
+
     public Task<ListChangesResponse> ListChangesAsync(ListChangesRequest request, CancellationToken ct = default) =>
         SendAsync<ListChangesResponse>(HttpMethod.Get, $"v1/changes{Query(("record_id", request.RecordId), ("page_token", request.PageToken))}", null, ct);
 

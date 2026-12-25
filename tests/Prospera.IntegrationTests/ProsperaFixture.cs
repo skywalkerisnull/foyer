@@ -53,10 +53,17 @@ public sealed class ProsperaFixture : IAsyncLifetime
         await oidc.DisposeAsync();
     }
 
+    /// <summary>
+    /// Another host with an empty database of its own, where it is always <paramref name="today"/>: for what is worked out from
+    /// the whole household. The caller disposes it.
+    /// </summary>
+    public ProsperaFactory NewHost(DateOnly today) =>
+        new(new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"prospera_{Guid.NewGuid():N}" }.ConnectionString, Issuer, today);
+
     /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
-    internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work)
+    internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work, ProsperaFactory? host = null)
     {
-        await using var scope = Factory.Services.CreateAsyncScope();
+        await using var scope = (host ?? Factory).Services.CreateAsyncScope();
         return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
     }
 
@@ -67,9 +74,9 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// An API client whose token's <c>sub</c> and <c>name</c> are <paramref name="subject"/>. The role is
     /// <see cref="ProsperaRoles.Member"/> or <see cref="NoRole"/>; null sends no token.
     /// </summary>
-    public async Task<HttpClient> ApiClientAsync(string? role, string subject = "alex")
+    public async Task<HttpClient> ApiClientAsync(string? role, string subject = "alex", ProsperaFactory? host = null)
     {
-        var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var client = (host ?? Factory).CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         if (role is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(role, subject));
@@ -138,7 +145,8 @@ public sealed class ProsperaFixture : IAsyncLifetime
     }
 }
 
-public sealed class ProsperaFactory(string connectionString, string issuer) : WebApplicationFactory<Program>
+/// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
+public sealed class ProsperaFactory(string connectionString, string issuer, DateOnly? today = null) : WebApplicationFactory<Program>
 {
     /// <summary>The message of the failure <c>/_test/fail</c> throws: it must never reach a page or a log.</summary>
     public const string FailureSecret = "kaboom-internal-detail";
@@ -159,7 +167,17 @@ public sealed class ProsperaFactory(string connectionString, string issuer) : We
             services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
+            if (today is { } day)
+            {
+                services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(new Noon(day), sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));
+            }
         });
+    }
+
+    /// <summary>Midday in Sydney's winter time, which is the same date there all year.</summary>
+    private sealed class Noon(DateOnly day) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(day, new TimeOnly(2, 0), TimeSpan.Zero);
     }
 
     /// <summary>

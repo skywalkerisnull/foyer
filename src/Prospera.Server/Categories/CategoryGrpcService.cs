@@ -17,7 +17,8 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<ListCategoriesResponse> ListCategories(ListCategoriesRequest request, ServerCallContext context)
     {
         var categories = await db.Categories.AsNoTracking().Where(c => request.IncludeArchived || !c.Archived)
-            .Select(c => new { Category = c, InUse = db.Transactions.Any(t => t.CategoryId == c.Id) || db.CategoryRules.Any(r => r.CategoryId == c.Id) })
+            .Select(c => new { Category = c, InUse = db.Transactions.Any(t => t.CategoryId == c.Id) || db.CategoryRules.Any(r => r.CategoryId == c.Id)
+                || db.RecurringItems.Any(i => i.CategoryId == c.Id) })
             .ToListAsync(context.CancellationToken);
         return new()
         {
@@ -247,7 +248,8 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         [new("text", rule.Text), new("account", rule.Account?.Name), new("category", $"{rule.Category.Group}: {rule.Category.Name}")];
 
     private async Task<Category> ToMessageAsync(CategoryEntity category, CancellationToken ct) =>
-        ToMessage(category, await db.Transactions.AnyAsync(t => t.CategoryId == category.Id, ct) || await db.CategoryRules.AnyAsync(r => r.CategoryId == category.Id, ct));
+        ToMessage(category, await db.Transactions.AnyAsync(t => t.CategoryId == category.Id, ct) || await db.CategoryRules.AnyAsync(r => r.CategoryId == category.Id, ct)
+            || await db.RecurringItems.AnyAsync(i => i.CategoryId == category.Id, ct));
 
     private static Category ToMessage(CategoryEntity category, bool inUse) => new()
     {

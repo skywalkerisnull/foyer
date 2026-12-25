@@ -9,6 +9,7 @@ using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
+using Prospera.Server.Recurring;
 using Prospera.Server.Transactions;
 using Prospera.Server.Web;
 using Prospera.Server.Web.Components;
@@ -29,6 +30,7 @@ builder.Services.AddProsperaAuth(builder.Configuration);
 
 builder.Services.AddScoped<ChangeRecorder>();
 builder.Services.AddScoped<AccountBalances>();
+builder.Services.AddScoped<RecurringOccurrences>();
 
 // The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.
 builder.Services.AddGrpc(o => o.Interceptors.Add<RpcFailureInterceptor>()).AddJsonTranscoding(o =>
@@ -100,6 +102,7 @@ app.MapGrpcService<TransactionGrpcService>();
 app.MapGrpcService<CategoryGrpcService>();
 app.MapGrpcService<ImportGrpcService>();
 app.MapGrpcService<NetWorthGrpcService>();
+app.MapGrpcService<RecurringGrpcService>();
 app.MapGrpcService<ChangeGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
