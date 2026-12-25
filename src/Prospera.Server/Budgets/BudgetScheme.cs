@@ -1,0 +1,76 @@
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+
+namespace Prospera.Server.Budgets;
+
+/// <summary>What something counts as in a budget, and the envelope when that is one.</summary>
+public readonly record struct Counted(LineKind Kind, Guid? EnvelopeId = null);
+
+/// <summary>
+/// One budget as it is set up: its accounts, its envelopes and what they cover. The rules for what a transaction counts as are
+/// here and nowhere else.
+/// </summary>
+/// <param name="budget">The budget.</param>
+/// <param name="budgetByAccount">The budget each budget account is in. An account that isn't here is outside them all.</param>
+/// <param name="envelopes">The budget's envelopes, archived ones too, with everything they have.</param>
+/// <param name="categories">Every category's kind.</param>
+public sealed class BudgetScheme(
+    BudgetEntity budget, IReadOnlyDictionary<Guid, Guid> budgetByAccount, IReadOnlyList<EnvelopeEntity> envelopes, IReadOnlyDictionary<Guid, CategoryKind> categories)
+{
+    private readonly Dictionary<Guid, EnvelopeEntity> byCategory = envelopes.SelectMany(e => e.Categories.Select(c => (c.CategoryId, Envelope: e))).ToDictionary(c => c.CategoryId, c => c.Envelope);
+    private readonly Dictionary<Guid, EnvelopeEntity> byAccount = envelopes.SelectMany(e => e.Accounts.Select(a => (a.AccountId, Envelope: e))).ToDictionary(a => a.AccountId, a => a.Envelope);
+
+    public BudgetEntity Budget => budget;
+
+    /// <summary>By position, then name.</summary>
+    public IReadOnlyList<EnvelopeEntity> Envelopes { get; } =
+        [.. envelopes.OrderBy(e => e.Position).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Id)];
+
+    /// <summary>The accounts whose money this budget spends.</summary>
+    public IReadOnlyList<Guid> AccountIds { get; } = [.. budgetByAccount.Where(a => a.Value == budget.Id).Select(a => a.Key)];
+
+    /// <summary>The first day an envelope counts: its own start, or the budget's when that is later.</summary>
+    public DateOnly StartOf(EnvelopeEntity envelope) => envelope.StartWeek > budget.StartWeek ? envelope.StartWeek : budget.StartWeek;
+
+    /// <summary>The Mondays on which what something counts as may change.</summary>
+    public IEnumerable<DateOnly> Turns =>
+        Envelopes.SelectMany(e => new[] { StartOf(e), e.ArchivedFrom ?? budget.StartWeek }).Append(budget.StartWeek).Where(d => d >= budget.StartWeek).Distinct();
+
+    /// <summary>
+    /// What a transfer counts as, seen from one of this budget's accounts. Null between two of its own accounts, such as a
+    /// card's repayment: that is nothing.
+    /// </summary>
+    public Counted? OfTransfer(Guid otherAccountId, bool moneyIn, DateOnly date)
+    {
+        if (!budgetByAccount.TryGetValue(otherAccountId, out var other)) return In(byAccount.GetValueOrDefault(otherAccountId), date);
+        if (other == budget.Id) return null;
+        // Between a person and the household the contribution is always the person's, so what goes back reduces it.
+        if (budget.Id == BudgetEntity.JointId) return new(LineKind.ContributionIn);
+        if (other == BudgetEntity.JointId) return new(LineKind.ContributionOut);
+        return new(moneyIn ? LineKind.ContributionIn : LineKind.ContributionOut);
+    }
+
+    /// <summary>What anything but a transfer counts as.</summary>
+    public Counted OfCategory(Guid? categoryId, DateOnly date) => categoryId is not { } id ? new(LineKind.Unsorted)
+        : categories.GetValueOrDefault(id) == CategoryKind.Income ? new(LineKind.Income)
+        : In(byCategory.GetValueOrDefault(id), date);
+
+    /// <summary>
+    /// What a recurring item comes to in this budget, from its accounts' side, on a date it is due. Null when it isn't on one of
+    /// them, or only moves money between them.
+    /// </summary>
+    public (Counted Counted, long Cents)? OfItem(RecurringItemEntity item, DateOnly due)
+    {
+        var (own, other) = (IsOurs(item.AccountId), item.OtherAccountId is { } id && IsOurs(id));
+        if (item.Kind != RecurringKind.Transfer) return own ? (OfCategory(item.CategoryId, due), item.AmountCents) : null;
+        if (own == other) return null;
+        var (cents, otherId) = own ? (item.AmountCents, item.OtherAccountId!.Value) : (-item.AmountCents, item.AccountId);
+        return OfTransfer(otherId, cents > 0, due) is { } counted ? (counted, cents) : null;
+    }
+
+    private bool IsOurs(Guid accountId) => budgetByAccount.TryGetValue(accountId, out var id) && id == budget.Id;
+
+    /// <summary>In an envelope while it runs, otherwise in none.</summary>
+    private Counted In(EnvelopeEntity? envelope, DateOnly date) =>
+        envelope is null || date < StartOf(envelope) || envelope.ArchivedFrom <= date ? new(LineKind.NoEnvelope) : new(LineKind.Envelope, envelope.Id);
+}
