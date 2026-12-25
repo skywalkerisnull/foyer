@@ -114,8 +114,9 @@ public sealed partial class PlanBuilder
             var at = gaps.FindIndex(g => g.AccountId == loan.Id && g.Kind is ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount);
             gaps[at] = gaps[at] with
             {
-                Message = (gaps[at].Kind == ForecastGapKind.NoPayingAccount ? "The account it is paid from is closed. " : "")
-                    + "Without its rate and term it can't be projected properly, so what is owed goes on changing by the average of these weeks: repayments less interest and fees. Enter its rate and term.",
+                Message = (gaps[at].Kind == ForecastGapKind.NoPayingAccount ? "The account it is paid from is closed" : "Without its rate and term it can't be projected properly")
+                    + ", so what is owed goes on changing by the average of these weeks: repayments less interest and fees. "
+                    + (gaps[at].Kind == ForecastGapKind.NoPayingAccount ? "Choose an open account to pay it from." : "Enter its rate and term."),
                 WeeklyCents = net < 0 ? -average : average,
                 Over = weeks,
             };
@@ -148,12 +149,17 @@ public sealed partial class PlanBuilder
     private static Guid? MainOf(Guid account, IReadOnlyList<SpendingBudget> budgets) => budgets.FirstOrDefault(b => b.Accounts.Contains(account))?.Main;
 
     /// <summary>
-    /// A line for each envelope, at its weekly amounts, less the bills and transfers it pays for, which are in the forecast by
-    /// themselves. What is left changes on the day that one of those changes its amount, and the day after its last. The
-    /// repayments of the loans and cards it covers are taken off as the forecast goes, when they are paid from the budget.
+    /// Where each envelope's money goes, once. Its weekly amounts first pay the bills, transfers and repayments it covers, which
+    /// are in the forecast by themselves. Of what is left, an account it covers that nothing recurring pays gets its share, and
+    /// the rest is spent. An envelope that covers only accounts spends nothing: all that is left goes to them. What is left
+    /// changes on the day that a bill changes its amount, and the day after its last. Repayments are taken off as the forecast
+    /// goes, when they are paid from the budget.
     /// </summary>
-    private static IEnumerable<SpendingLine> EnvelopeLines(IReadOnlyList<SpendingBudget> budgets, IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<PlanAccount> accounts, DateOnly start)
+    /// <param name="averages">What lately went from a budget to an account that nothing recurring pays, a week.</param>
+    private static List<SpendingLine> EnvelopeLines(IReadOnlyList<SpendingBudget> budgets, IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<PlanAccount> accounts,
+        Dictionary<(Guid Budget, Guid Account), long> averages, DateOnly start, List<Gap> gaps)
     {
+        var lines = new List<SpendingLine>();
         // What a loan's or card's own terms repay is taken off as they say, so an item for it is not taken off as well.
         var repaid = accounts.Where(a => PaidFrom(a) is not null).ToList();
         items = [.. items.Where(i => i.Kind != RecurringKind.Transfer || repaid.All(a => a.Id != (i.AmountOn(start).AmountCents < 0 ? i.OtherAccountId : i.AccountId)))];
@@ -161,8 +167,10 @@ public sealed partial class PlanBuilder
         foreach (var budget in budgets)
         {
             if (budget is not { HasEnvelopes: true, Main: { } main }) continue;
+            var setAside = new List<(string Name, long Weekly)>();
             foreach (var envelope in budget.Scheme.Envelopes.Where(e => !(e.ArchivedFrom <= start)))
             {
+                var begins = budget.Scheme.StartOf(envelope);
                 var bills = new List<(DateOnly From, long Weekly)> { (start, budget.Scheme.BillsWeekly(envelope, items, start)) };
                 foreach (var day in changes)
                 {
@@ -170,10 +178,18 @@ public sealed partial class PlanBuilder
                     if (weekly != bills[^1].Weekly) bills.Add((day, weekly));
                 }
 
-                var covered = repaid.Where(a => budget.Scheme.IsOurs(PaidFrom(a)!.Value) && budget.Scheme.OfTransfer(a.Id, false, budget.Scheme.StartOf(envelope))?.EnvelopeId == envelope.Id).Select(a => a.Id).ToList();
-                var repays = covered.Count == 0 ? null : new Repays(covered);
+                var covered = accounts.Where(a => budget.Scheme.OfTransfer(a.Id, false, begins)?.EnvelopeId == envelope.Id).ToList();
+                var repayments = covered.Where(a => PaidFrom(a) is { } from && budget.Scheme.IsOurs(from)).Select(a => a.Id).ToList();
+                var repays = repayments.Count == 0 ? null : new Repays(repayments);
+                var assets = covered.Where(a => a.Type is not (AccountType.Loan or AccountType.Card or AccountType.OtherDebt)).ToList();
+                var unpaid = assets.Where(a => !items.Any(i => Pays(i, a.Id))).ToList();
+                // What is paid to a debt without terms leaves the everyday account as spending, so such an envelope spends some.
+                var onlyAccounts = envelope.Categories.Count == 0 && assets.Count > 0 && covered.All(a => assets.Contains(a) || repayments.Contains(a.Id));
+                var into = onlyAccounts && unpaid.Count == 0 ? assets : unpaid;
+                var went = into.Select(a => averages.GetValueOrDefault((budget.Scheme.Budget.Id, a.Id))).ToList();
+
                 var amounts = envelope.Amounts.OrderBy(a => a.FromWeek).ToList();
-                var begins = budget.Scheme.StartOf(envelope);
+                var said = false;
                 for (var i = 0; i < amounts.Count; i++)
                 {
                     var from = amounts[i].FromWeek > begins ? amounts[i].FromWeek : begins;
@@ -185,14 +201,61 @@ public sealed partial class PlanBuilder
                     {
                         var first = j > 0 && !(later > bills[j].From) ? bills[j].From : later;
                         var last = j + 1 < bills.Count && !(to < bills[j + 1].From) ? bills[j + 1].From.AddDays(-1) : to;
-                        if (last < (first ?? start) || amounts[i].WeeklyCents <= bills[j].Weekly) continue;
-                        yield return new(envelope.Id, envelope.Name, main, amounts[i].WeeklyCents - bills[j].Weekly, From: first, To: last, AmountAsAt: later, Repays: repays);
+                        var left = amounts[i].WeeklyCents - bills[j].Weekly;
+                        if (last < (first ?? start) || left <= 0) continue;
+                        var line = new SpendingLine(envelope.Id, envelope.Name, main, left, From: first, To: last, AmountAsAt: later, Repays: repays);
+                        var parts = Parts(left, went, onlyAccounts);
+                        var share = 10_000;
+                        foreach (var (account, cents) in into.Zip(parts).Where(p => p.Second > 0))
+                        {
+                            // The repayments come off each part by its size, so once from them all.
+                            var its = line.WeeklyCents == cents ? share : (int)Rates.Portion(10_000, cents, left);
+                            lines.Add(line with { WeeklyCents = cents, ToAccount = account.Id, Repays = repays is null ? null : repays with { ShareBp = its } });
+                            share -= its;
+                            line = line with { WeeklyCents = line.WeeklyCents - cents, Repays = repays is null ? null : repays with { ShareBp = share } };
+                            if (!said && unpaid.Contains(account))
+                            {
+                                gaps.Add(new(ForecastGapKind.EnvelopeTransfer, account.Name,
+                                    $"The envelope {envelope.Name} covers it and no recurring transfer pays it, so {(onlyAccounts ? "what the envelope has goes" : "what lately went there goes on going")} there. Add the transfer if it should be another amount.",
+                                    account.Id, WeeklyCents: cents));
+                            }
+                        }
+
+                        if (line.WeeklyCents > 0) lines.Add(line);
+                        if (!said && line.WeeklyCents > 0 && envelope.Kind == EnvelopeKind.SetAside && bills[j].Weekly == 0 && repays is null) setAside.Add((envelope.Name, line.WeeklyCents));
+                        said = true;
                     }
                 }
             }
+
+            if (setAside.Count > 0)
+            {
+                gaps.Add(new(ForecastGapKind.SetAsideSpent, budget.Name,
+                    $"What is set aside in {Web.AccountText.List([.. setAside.Select(e => e.Name)])} counts as spent week by week, because it is money to be spent. Until you spend it, your accounts hold more than this shows.",
+                    main, WeeklyCents: setAside.Sum(e => e.Weekly)));
+            }
         }
 
+        return lines;
+
         static Guid? PaidFrom(PlanAccount account) => account.Terms switch { LoanTerms loan => loan.PaidFrom, CardTerms card => card.PaidFrom, _ => null };
+
+        bool Pays(RecurringItemEntity item, Guid account) => item.Kind == RecurringKind.Transfer && item.Schedule.NextAfter(start.AddDays(-1)) is not null
+            && (item.AmountOn(start).AmountCents < 0 ? item.OtherAccountId : item.AccountId) == account;
+
+        // All of an amount, as the money lately went or else evenly; or what lately went, as far as the amount goes.
+        static List<long> Parts(long left, List<long> went, bool all)
+        {
+            var (parts, total, rest) = (new List<long>(), went.Sum(), left);
+            for (var i = 0; i < went.Count; i++)
+            {
+                var part = !all ? Math.Min(rest, went[i]) : i == went.Count - 1 ? rest : total > 0 ? Rates.Portion(left, went[i], total) : left / went.Count;
+                parts.Add(part = Math.Min(part, rest));
+                rest -= part;
+            }
+
+            return parts;
+        }
     }
 
     /// <summary>
@@ -200,7 +263,7 @@ public sealed partial class PlanBuilder
     /// recurring income, and transfers where nothing recurring makes them. What is like a recurring item's payments is left out of
     /// all three, even from before the item's first date, because the item is in the forecast by itself.
     /// </summary>
-    private async Task<(List<Flow> Flows, List<SpendingLine> Spending)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open,
+    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open,
         List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
         var (flows, spending) = (new List<Flow>(), new List<SpendingLine>());
@@ -211,14 +274,15 @@ public sealed partial class PlanBuilder
                 "There are no envelopes and no full week of transactions, so its spending isn't in the forecast. Import transactions or set up envelopes.", budget.Main));
         }
 
-        if (known.Count == 0) return (flows, spending);
+        var covered = new Dictionary<(Guid, Guid), long>();
+        if (known.Count == 0) return (flows, spending, covered);
         var (first, last) = (known.Min(b => b.History!.From), known.Max(b => b.History!.To));
         var matched = await RecurringAsync(every, first, last, ct);
         var recent = db.Transactions.AsNoTracking().Where(t => t.Date >= first && t.Date <= last);
         var lines = await (from l in CategoryLines.Query(db, recent.Where(t => t.TransferId == null && t.TransferAccountId == null))
                            join c in db.Categories on l.CategoryId equals c.Id into sorted
                            from c in sorted.DefaultIfEmpty()
-                           select new { l.TransactionId, l.AccountId, l.Date, l.AmountCents, Kind = (CategoryKind?)c!.Kind }).ToListAsync(ct);
+                           select new { l.TransactionId, l.AccountId, l.Date, l.AmountCents, l.CategoryId, Kind = (CategoryKind?)c!.Kind }).ToListAsync(ct);
         lines.RemoveAll(l => matched.Contains(l.TransactionId));
         var weekly = new Schedule(Forecasting.Frequency.Weekly, OnMonday(start));
         var unlinked = repaid.Count == 0 ? [] : (await UnlinkedAsync(repaid, ct)).Where(t => !matched.Contains(t.Id)).ToList();
@@ -245,6 +309,18 @@ public sealed partial class PlanBuilder
                     main, WeeklyCents: average, Over: weeks, TransferSuggestions: twice));
             }
 
+            else
+            {
+                var average = weeks.Average(own.Where(l => l.CategoryId is { } id && budget.Scheme.CanCoverCategory(id, start)).Sum(l => -l.AmountCents), moneyOut: true);
+                // What has no category yet may be in an envelope already, or be a transfer that isn't linked, so it is only told.
+                var unsorted = weeks.Average(own.Where(l => l.Kind is null && l.AmountCents < 0).Sum(l => -l.AmountCents), moneyOut: true);
+                if (average > 0) spending.Add(new(budget.Scheme.Budget.Id, "Spending outside the envelopes", main, average));
+                var told = new List<string>();
+                if (average > 0) told.Add("This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation. Give the categories an envelope to use your own plan instead.");
+                if (unsorted > 0) told.Add($"{(average > 0 ? "Another" : "About")} {Web.MoneyText.Dollars(unsorted)} a week has no category yet and isn't counted, because it may be in an envelope already or be a transfer that isn't linked. Sort it to be sure.");
+                if (told.Count > 0) gaps.Add(new(ForecastGapKind.SpendingOutsideEnvelopes, budget.Name, string.Join(" ", told), main, WeeklyCents: average, Over: average > 0 ? weeks : null));
+            }
+
             var hasIncome = items.Any(i => i.Kind == RecurringKind.Income && budget.Accounts.Contains(i.AccountId) && i.Schedule.NextAfter(start.AddDays(-1)) is not null);
             if (hasIncome || weeks.Average(income, moneyOut: false) is not (> 0 and var earned)) continue;
             flows.Add(new(budget.Scheme.Budget.Id, "Recent income", FlowKind.Income, main, null, earned, weekly, Indexation.Wages));
@@ -254,7 +330,7 @@ public sealed partial class PlanBuilder
         }
 
         await AddTransfersAsync();
-        return (flows, spending);
+        return (flows, spending, covered);
 
         async Task AddTransfersAsync()
         {
@@ -285,9 +361,14 @@ public sealed partial class PlanBuilder
                 var weeks = budget.History!;
                 var net = pair.Where(m => m.Date >= weeks.From && m.Date <= weeks.To).Sum(m => m.From == one ? m.Cents : -m.Cents);
                 var (from, to) = net >= 0 ? (one, two) : (two, one);
-                // An envelope that covers it has it in its own amount.
-                if (budgets.Any(b => b.HasEnvelopes && b.Main == from && b.Scheme.OfTransfer(to, false, start) is { Kind: LineKind.Envelope })) continue;
                 var average = weeks.Average(Math.Abs(net), moneyOut: true);
+                // An envelope that covers it has it in its own amount.
+                if (budgets.FirstOrDefault(b => b.HasEnvelopes && b.Main == from && b.Scheme.OfTransfer(to, false, start) is { Kind: LineKind.Envelope }) is { } covering)
+                {
+                    covered[(covering.Scheme.Budget.Id, to)] = average;
+                    continue;
+                }
+
                 var flow = new Flow(Between(one, two), $"Transfers to {open[to].Name}", FlowKind.Transfer, from, to, average, weekly);
                 if (average == 0 || Standing(flow, still, paidDown, budgets) is not { } kept) continue;
                 flows.Add(kept);

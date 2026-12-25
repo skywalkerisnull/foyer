@@ -121,6 +121,7 @@ public sealed class CashFlow(Plan plan)
 
     private (Guid Account, bool Once) OtherSide(Event e)
     {
+        if (e.OtherAccountId is { } stated) return (stated, false);
         if (e.Source == SourceKind.Flow)
         {
             var flow = _transfers[e.SourceId];

@@ -107,4 +107,61 @@ public class EnvelopeRepaymentTests
         Assert.Equal(30_769, Week(full, D(2027, 1, 18)));
         Assert.Equal(100_000, Week(full, D(2027, 2, 22)));
     }
+
+    // From here "HH" and "II".
+
+    private static readonly Guid Shares = Id(9);
+
+    private static Plan Putting(params SpendingLine[] lines) =>
+        Of(Start, D(2027, 12, 31), Account(Cash, AccountType.Cash, 100_000_000), Account(Loan, AccountType.Loan, -50_000_000, LoanJ), Account(Shares, AccountType.Shares, 0),
+            Account(Other, AccountType.Cash, 0)) with { Spending = lines };
+
+    [Fact]
+    public void An_envelope_puts_its_money_into_accounts_and_only_what_is_spent_or_leaves_cash_is_money_out()
+    {
+        var plan = Putting(new(Envelope, "Home", Cash, 30_000, Indexation.None, ToAccount: Shares), new(Envelope, "Home", Cash, 10_000, Indexation.None, ToAccount: Other));
+
+        var result = Run(plan);
+
+        AssertAddsUp(result);
+        Assert.Equal([132_857L, 44_285L], new[] { Shares, Other }.Select(a => result.Events.Where(e => e.AccountId == a && e.Date.Year == 2027 && e.Date.Month == 3).Sum(e => e.AmountCents)));
+        // Savings is cash too, so what goes there hasn't left. The loan's repayment has.
+        var march = MonthSeries.From(result).Single(m => m.Date == D(2027, 3, 31));
+        Assert.Equal((0L, 132_857L + 299_776L), (march.MoneyInCents, march.MoneyOutCents));
+    }
+
+    [Fact]
+    public void Repayments_come_off_the_parts_of_an_envelope_once()
+    {
+        SpendingLine Part(long weekly, Guid? to) => new(Envelope, "Home", Cash, weekly, Indexation.None, Repays: new([Loan], (int)(weekly / 10)), ToAccount: to);
+
+        var result = Run(Putting(Part(30_000, Shares), Part(10_000, Other), Part(60_000, null)));
+
+        long Into(EventKind kind, Guid account) => Math.Abs(result.Events.Where(e => e.Kind == kind && e.AccountId == account && e.Source == SourceKind.Spending && e.Date >= D(2027, 1, 4) && e.Date <= D(2027, 1, 10)).Sum(e => e.AmountCents));
+        Assert.Equal((9_246L, 3_082L, 18_492L), (Into(EventKind.TransferIn, Shares), Into(EventKind.TransferIn, Other), Into(EventKind.Spending, Cash)));
+    }
+
+    [Fact]
+    public void A_change_to_all_spending_leaves_what_goes_into_accounts()
+    {
+        var plan = Putting(new(Envelope, "Home", Cash, 30_000, ToAccount: Shares), new(Id(201), "Food", Cash, 20_000));
+
+        var changed = ScenarioApplier.Apply(plan, [new ChangeSpending(Change, null, Start, null, null, 5_000)]).Plan.Spending;
+
+        Assert.Equal([(30_000L, (Guid?)null), (10_000L, Change)], changed.Where(l => !(l.To < Start)).Select(l => (l.WeeklyCents, l.ChangeId)));
+    }
+
+    [Theory]
+    [InlineData(null, 240_000)]
+    [InlineData("2026-12-31", 1_311_123)]
+    public void Interest_that_no_terms_charge_comes_off_the_rent(string? until, long net)
+    {
+        var plan = Of(D(2026, 7, 1), D(2027, 12, 31), Account(Cash, AccountType.Cash, 0), Account(Shares, AccountType.Property, 80_000_000)) with
+        {
+            Flows = [Flow(FlowKind.Income, 200_000, Monthly(D(2026, 7, 1))) with { Index = Indexation.None, Tax = FlowTax.RentalIncome, RentalId = Id(60) }],
+            Rentals = [new(Id(60), Shares, null, 0, InterestYearlyCents: 2_160_000, InterestUntil: until is null ? null : DateOnly.Parse(until, System.Globalization.CultureInfo.InvariantCulture))],
+        };
+
+        Assert.Equal(net, Run(plan).TaxYears.First(y => y.EndsIn == 2027).Lines.Single(l => l.Kind == TaxLineKind.NetRent).Cents);
+    }
 }

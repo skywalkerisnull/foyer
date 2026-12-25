@@ -124,8 +124,10 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
 
-        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, start), .. history.Spending],
-            [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome))],
+        var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
+        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, start, gaps), .. history.Spending],
+            [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
+                InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
@@ -164,7 +166,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         if (kind == TermsKind.Savings) return new SavingsTerms(rates, stored.BonusBp ?? 0, Same<Prospera.Forecasting.BonusRule>(stored.BonusRule));
         if (stored.PaidFromAccountId is not { } paidFrom || !open.ContainsKey(paidFrom))
         {
-            gaps.Add(new(ForecastGapKind.NoPayingAccount, account.Name, $"The account it is paid from is closed. {WithoutTerms(kind.Value)}", account.Id));
+            gaps.Add(new(ForecastGapKind.NoPayingAccount, account.Name, WithoutTerms(kind.Value, closed: true), account.Id));
             return null;
         }
 
@@ -175,12 +177,22 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             [.. stored.Offsets.Select(o => o.OffsetId).Order()], stored.ChargeDay ?? 1, stored.FixedUntil);
     }
 
-    private static string WithoutTerms(TermsKind kind) => kind switch
+    /// <summary>What is done about an account whose terms are missing, or can't be used because the account that pays it is closed.</summary>
+    private static string WithoutTerms(TermsKind kind, bool closed = false)
     {
-        TermsKind.Loan => "Without its rate and term it can't be projected, so it stays at what is owed today. Its repayments are left out too, so there will be less in the account that pays them than this shows. Enter its rate and term.",
-        TermsKind.Card => "Without its terms it stays at what is owed today, and what is bought on it is taken straight from the everyday account. Enter how it is paid.",
-        _ => "Without a rate it earns no interest. Enter its rate.",
-    };
+        var (lead, ask) = closed ? ("The account it is paid from is closed, so", "Choose an open account to pay it from.") : kind switch
+        {
+            TermsKind.Loan => ("Without its rate and term it can't be projected, so", "Enter its rate and term."),
+            TermsKind.Card => ("Without its terms", "Enter how it is paid."),
+            _ => ("Without a rate", "Enter its rate."),
+        };
+        return kind switch
+        {
+            TermsKind.Loan => $"{lead} it stays at what is owed today. Its repayments are left out too, so there will be less in the account that pays them than this shows. {ask}",
+            TermsKind.Card => $"{lead} it stays at what is owed today, and what is bought on it is taken straight from the everyday account. {ask}",
+            _ => $"{lead} it earns no interest. {ask}",
+        };
+    }
 
     /// <summary>The engine's own enum has the contract's names. Not given is its first value.</summary>
     private static T Same<T>(Enum? value) where T : struct, Enum => Enum.TryParse<T>(value?.ToString(), out var same) ? same : default;

@@ -200,7 +200,8 @@ public static class ScenarioApplier
         foreach (var line in plan.Spending)
         {
             var (first, last) = (Later(line.From, c.From), Earlier(line.To, c.To));
-            if ((c.Spending is { } id && line.Id != id) || last < first)
+            // What goes into an account isn't spent, so a change to all spending leaves it.
+            if ((c.Spending is { } id ? line.Id != id : line.ToAccount is not null) || last < first)
             {
                 lines.Add(line);
                 continue;

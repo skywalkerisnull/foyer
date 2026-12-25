@@ -891,6 +891,17 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_NO_HISTORY = 10;
   // An item with pay details has a new amount from a date. The forecast uses the pay details, not that amount.
   FORECAST_GAP_KIND_PAY_AMOUNT_NOT_USED = 11;
+  // Spending in categories that no envelope covers goes on at the average of recent weeks, besides the envelopes. What has no
+  // category yet is only told in the message.
+  FORECAST_GAP_KIND_SPENDING_OUTSIDE_ENVELOPES = 12;
+  // An envelope covers transfers to an account that nothing recurring pays, so what it has goes there.
+  FORECAST_GAP_KIND_ENVELOPE_TRANSFER = 13;
+  // What envelopes set aside, with no bills to pay from it, counts as spent week by week. The names are in the message.
+  FORECAST_GAP_KIND_SET_ASIDE_SPENT = 14;
+  // A rental's loan has no terms and its interest can't be told, so none is taken off the rent and tax is too high.
+  FORECAST_GAP_KIND_RENTAL_INTEREST_LEFT_OUT = 15;
+  // A rental's loan has no terms, so the interest taken off the rent is what its records say.
+  FORECAST_GAP_KIND_RENTAL_INTEREST_FROM_HISTORY = 16;
 }
 
 // Something a forecast lacks, took for granted or left out.

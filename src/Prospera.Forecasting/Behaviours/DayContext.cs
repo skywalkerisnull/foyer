@@ -39,11 +39,11 @@ internal sealed class DayContext
     public long Balance(Guid account) => _accounts[account].Balance;
 
     /// <summary>Changes a balance and records why. Nothing is recorded for an amount of zero.</summary>
-    public void Post(EventKind kind, Guid account, long cents, SourceKind source, Guid sourceId, Guid? changeId, string label)
+    public void Post(EventKind kind, Guid account, long cents, SourceKind source, Guid sourceId, Guid? changeId, string label, Guid? other = null)
     {
         if (cents == 0) return;
         var balance = _accounts[account].Balance += cents;
-        _events.Add(new(_events.Count, Date, kind, account, cents, balance, source, sourceId, changeId, label));
+        _events.Add(new(_events.Count, Date, kind, account, cents, balance, source, sourceId, changeId, label, other));
         if (source == SourceKind.Account) Tax.Posted(this, kind, sourceId, cents);
     }
 

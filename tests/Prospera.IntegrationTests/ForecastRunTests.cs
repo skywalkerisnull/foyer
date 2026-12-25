@@ -422,6 +422,100 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Equal(paidElsewhere ? -100_000 : -(100_000 + Math.Floor(repaid * 12 / 52m)), (decimal)spent.Events.Sum(e => e.AmountCents));
     }
 
+    private static Task<Envelope> EnvelopeAsync(Household home, string name, EnvelopeKind kind, long weekly, string[]? categories = null, params Account[] accounts) =>
+        home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+            new CreateEnvelopeRequest { Name = name, Kind = kind, WeeklyCents = weekly, CategoryIds = { categories ?? [] }, AccountIds = { accounts.Select(a => a.Id) } });
+
+    private static async Task<BuiltPlan> BuiltAsync(ProsperaFactory host)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+    }
+
+    [Fact]
+    public async Task Spending_outside_every_envelope_goes_on()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
+        var (food, other) = ((await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id);
+        await home.SpendAsync(joint, Day(2026, 10, 5), -13_000, "Dentist", other);
+        await home.SpendAsync(joint, Day(2026, 11, 2), -13_000, "Dentist", other);
+        await home.SpendAsync(joint, Day(2026, 12, 1), -99_900, "Grocer", food);
+        await home.SpendAsync(joint, Day(2026, 12, 27), -1_300, "Not sorted yet");
+        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await EnvelopeAsync(home, "Groceries", EnvelopeKind.Spending, 25_000, [food]);
+
+        var built = await BuiltAsync(host);
+
+        // 26,000 over 13 weeks. The groceries are the envelope's, and what isn't sorted may be too: 1,300 over 13 weeks.
+        Assert.Equal([("Groceries", 25_000L), ("Spending outside the envelopes", 2_000L)], built.Plan.Spending.Select(s => (s.Name, s.WeeklyCents)));
+        var gap = Assert.Single(built.Gaps, g => g.Kind == ForecastGapKind.SpendingOutsideEnvelopes);
+        Assert.Equal(("Joint", 2_000L), (gap.Name, gap.WeeklyCents));
+        Assert.Contains("Another $1 a week has no category yet", gap.Message);
+    }
+
+    [Fact]
+    public async Task An_envelope_that_covers_an_account_puts_its_money_there()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
+        var (shares, savings) = (await home.AddAsync(AccountKind.Shares), await home.AddAsync(AccountKind.Savings));
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 0 } });
+        // 67,600 over 13 weeks is 5,200 a week to savings.
+        var (paid, saved) = (await home.SpendAsync(joint, Day(2026, 12, 27), -67_600), await home.SpendAsync(savings, Day(2026, 12, 27), 67_600));
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = saved.Id });
+        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await EnvelopeAsync(home, "Investing", EnvelopeKind.SetAside, 11_600, null, shares);
+        await EnvelopeAsync(home, "Travel", EnvelopeKind.SetAside, 11_600, [(await home.AddCategoryAsync()).Id], savings);
+
+        var built = await BuiltAsync(host);
+        var run = await RunAsync(home);
+
+        Assert.Equal([("Investing", 11_600L, Guid.Parse(shares.Id)), ("Travel", 5_200L, Guid.Parse(savings.Id)), ("Travel", 6_400L, (Guid?)null)],
+            built.Plan.Spending.Select(s => (s.Name, s.WeeklyCents, s.ToAccount)));
+        Assert.Equal([(shares.Name, 11_600L), (savings.Name, 5_200L)], run.Gaps.Where(g => g.Kind == ForecastGapKind.EnvelopeTransfer).Select(g => (g.Name, g.WeeklyCents)));
+        var set = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SetAsideSpent);
+        Assert.Contains("set aside in Travel counts as spent", set.Message);
+        Assert.Equal(6_400, set.WeeklyCents);
+        // 1 February to 30 April 2027 is 12 weeks and 5 days, Monday to Friday: 5/7 of 11,600 is 8,285.
+        Assert.Equal(12 * 11_600 + 8_285, At(shares, 4) - At(shares, 1));
+
+        // With a transfer of its own, nothing more is said, and what is left still goes there.
+        await AddItemAsync(home, joint, RecurringKind.Transfer, -50_000, "Index funds", Day(2027, 1, 5), other: shares);
+        built = await BuiltAsync(host);
+        // 50,000 a month is 11,538.5 a week, so 11,539.
+        Assert.Equal((61, Guid.Parse(shares.Id)), built.Plan.Spending.Where(s => s.Name == "Investing").Select(s => (s.WeeklyCents, s.ToAccount!.Value)).Single());
+        Assert.DoesNotContain(built.Gaps, g => g.Kind == ForecastGapKind.EnvelopeTransfer && g.AccountId == Guid.Parse(shares.Id));
+
+        long At(Account account, int month) => BalancesOf(run, account)[run.Points.Select(p => p.Date).ToList().FindIndex(d => d.Year == 2027 && d.Month == month)];
+    }
+
+    [Theory]
+    [InlineData("INTEREST CHARGED", "Repayment", 2_160_000, ForecastGapKind.RentalInterestFromHistory)]
+    [InlineData(null, "Unit loan interest", 2_160_000, ForecastGapKind.RentalInterestFromHistory)]
+    [InlineData(null, "Repayment", 0, ForecastGapKind.RentalInterestLeftOut)]
+    public async Task Interest_of_a_rental_loan_without_terms_is_deducted_when_it_can_be_told(string? charged, string item, long interest, ForecastGapKind said)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 90_000_000);
+        var unit = await home.AddAsync(AccountKind.Property);
+        await home.RecordAsync(unit, Day(2026, 12, 1), 50_000_000);
+        var loan = await AddLoanAsync(home, 40_000_000);
+        if (charged is not null) for (var month = 1; month <= 12; month++) await home.SpendAsync(loan, Day(2026, month, 1), -180_000, charged);
+        await AddItemAsync(home, everyday, RecurringKind.Transfer, -180_000, item, Day(2027, 1, 1), other: loan);
+        var rent = await AddItemAsync(home, everyday, RecurringKind.Income, 200_000, "Rent", Day(2027, 1, 10));
+        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id }, LoanAccountId = loan.Id, LossesReduceOtherIncome = true });
+
+        var run = await RunAsync(home);
+
+        // $1,800.00 a month.
+        Assert.Equal(interest, Assert.Single((await BuiltAsync(host)).Plan.Rentals).InterestYearlyCents);
+        Assert.Equal(loan.Name, Assert.Single(run.Gaps, g => g.Kind == said).Name);
+    }
+
     [Fact]
     public async Task A_later_amount_starts_on_its_date()
     {

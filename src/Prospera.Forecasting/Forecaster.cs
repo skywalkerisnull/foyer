@@ -101,8 +101,10 @@ public static class Forecaster
 
             foreach (var (line, weekly) in spending)
             {
-                if (day.Date >= (line.From ?? plan.Start) && day.Date <= (line.To ?? plan.End))
-                    day.Post(EventKind.Spending, line.Account, -DayPart(Left(line, weekly.Cents), day.Date), SourceKind.Spending, line.Id, line.ChangeId, line.Name);
+                if (day.Date < (line.From ?? plan.Start) || day.Date > (line.To ?? plan.End)) continue;
+                var part = DayPart(Left(line, weekly.Cents), day.Date);
+                day.Post(line.ToAccount is null ? EventKind.Spending : EventKind.TransferOut, line.Account, -part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.ToAccount);
+                if (line.ToAccount is { } into) day.Post(EventKind.TransferIn, into, part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.Account);
             }
 
             // 7. Cards.
@@ -178,6 +180,7 @@ public static class Forecaster
         foreach (var line in plan.Spending)
         {
             Need(line.Account, line.Name);
+            if (line.ToAccount is { } into) Need(into, line.Name);
             NotNegative(line.WeeklyCents, line.Name);
             foreach (var repaid in line.Repays?.Accounts ?? []) Need(repaid, line.Name);
         }

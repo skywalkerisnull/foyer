@@ -272,7 +272,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         var accounts = await AccountsAsync();
         var run = await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 5 });
-        Assert.All(run.Gaps, g => Assert.Equal(ForecastGapKind.RepaidByTerms, g.Kind));
+        Assert.All(run.Gaps, g => Assert.True(g.Kind is ForecastGapKind.RepaidByTerms or ForecastGapKind.SetAsideSpent or ForecastGapKind.SpendingOutsideEnvelopes, $"{g.Kind}: {g.Name}: {g.Message}"));
         Assert.DoesNotContain(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && (w.AccountId != accounts["Joint everyday"].Id || new DateOnly(w.Date.Year, w.Date.Month, w.Date.Day) < LoadedOn.AddYears(1)));
 
         // Each loan's next interest is within a twentieth of its last.

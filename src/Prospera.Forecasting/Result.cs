@@ -9,8 +9,9 @@ public enum EventKind
 public enum SourceKind { Pay, Flow, Spending, Account, TaxYear }
 
 /// <summary>One change to one balance, with what caused it. The amount is signed. For a tax year the source is the person.</summary>
+/// <param name="OtherAccountId">The other account of a transfer that spending makes, because one source can pay several accounts.</param>
 public sealed record Event(int Sequence, DateOnly Date, EventKind Kind, Guid AccountId, long AmountCents, long BalanceAfterCents,
-    SourceKind Source, Guid SourceId, Guid? ChangeId, string Label);
+    SourceKind Source, Guid SourceId, Guid? ChangeId, string Label, Guid? OtherAccountId = null);
 
 /// <summary>Something the household should know. For a shortfall the cents are the lowest balance, which is negative.</summary>
 public sealed record Warning(WarningKind Kind, DateOnly Date, Guid? AccountId, long Cents, string Label);

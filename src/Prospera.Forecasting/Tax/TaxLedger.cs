@@ -289,9 +289,11 @@ internal sealed class TaxLedger
     {
         var (from, end) = (new DateOnly(EndsIn - 1, 7, 1), new DateOnly(EndsIn, 6, 30));
         var owned = Math.Max(0, end.DayNumber + 1 - Math.Max(from.DayNumber, (rental.From ?? from).DayNumber));
+        var owing = Math.Max(0, Math.Min(end.DayNumber, (rental.InterestUntil ?? end).DayNumber) + 1 - from.DayNumber);
         return _books.Rent.GetValueOrDefault(rental.Id)
             + (rental.LoanAccount is { } loan ? _books.LoanInterest.GetValueOrDefault(loan) : 0)
-            - Rates.Portion(rental.CapitalWorksYearlyCents, owned, end.DayNumber + 1 - from.DayNumber);
+            - Rates.Portion(rental.CapitalWorksYearlyCents, owned, end.DayNumber + 1 - from.DayNumber)
+            - Rates.Portion(rental.InterestYearlyCents, owing, end.DayNumber + 1 - from.DayNumber);
     }
 
     /// <summary>The first settlement day after the year ends.</summary>
