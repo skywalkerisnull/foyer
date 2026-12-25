@@ -1,11 +1,11 @@
 @* The answer to htmx after a row's category is chosen: the row, and how many are left. *@
-<TransactionRow Row="Row" Names="Names" Filter="Filter" Offer="Offer" Saved="true" />
-<UncategorisedNotice Rows="Uncategorised" Filter="Filter" Again="true" />
+<TransactionRow Row="Row" Names="Names" Filter="Filter" Offer="Offer" Focus="true" />
+<UncategorisedNotice Count="Uncategorised" Filter="Filter" Again="true" />
 
 @code {
     [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
-    [Parameter, EditorRequired] public ListTransactionsResponse Uncategorised { get; set; } = null!;
+    [Parameter, EditorRequired] public int Uncategorised { get; set; }
     [Parameter] public RuleSuggestion? Offer { get; set; }
 }

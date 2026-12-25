@@ -1,6 +1,6 @@
 @* How many transactions still need a category. Saving a row sends it again, so it counts down. *@
-<div id="uncategorised" hidden="@(Rows.Transactions.Count == 0)" hx-swap-oob="@(Again ? "true" : null)">
-    @if (Rows.Transactions.Count > 0)
+<div id="uncategorised" hidden="@(Count == 0)" hx-swap-oob="@(Again ? "true" : null)">
+    @if (Count > 0)
     {
         <Notice Tone="Notice.NoticeTone.Warn" Icon="question">
             <p>@Words</p>
@@ -10,8 +10,7 @@
 </div>
 
 @code {
-    /// <summary>The first page of what <see cref="OnlyThese"/> finds.</summary>
-    [Parameter, EditorRequired] public ListTransactionsResponse Rows { get; set; } = null!;
+    [Parameter, EditorRequired] public int Count { get; set; }
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
     /// <summary>With an answer to htmx, to replace the one on the page.</summary>
     [Parameter] public bool Again { get; set; }
@@ -19,10 +18,5 @@
     /// <summary>The same filters, for those without a category.</summary>
     public static TransactionFilter OnlyThese(TransactionFilter filter) => filter with { CategoryId = "", Uncategorised = true, PageToken = "" };
 
-    private string Words => (Rows.NextPageToken.Length > 0, Rows.Transactions.Count) switch
-    {
-        (true, var count) => $"More than {count} transactions have no category.",
-        (_, 1) => "1 transaction has no category.",
-        (_, var count) => $"{count} transactions have no category.",
-    };
+    private string Words => Count == 1 ? "1 transaction has no category." : FormattableString.Invariant($"{Count:N0} transactions have no category.");
 }

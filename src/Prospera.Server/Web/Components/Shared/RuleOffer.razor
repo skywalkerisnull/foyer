@@ -4,7 +4,6 @@
     <Notice Icon="rule">
         <p>@if (Named) { <strong>@Offer.Row.Description</strong> }@(Named ? " is now " : "Saved as ")<strong>@Offer.CategoryName</strong>. Do the same for others like it?</p>
         <RevealForm Action="@($"/transactions/{Offer.Row.Id}/rule")" Label="Make a rule" Submit="Add rule" Swap="main">
-            <input type="hidden" name="offer_date" value="@DayText.ForInput(Offer.Row.Date.ToDay())" />
             <input type="hidden" name="category_id" value="@Offer.Row.CategoryId" />
             <div class="form-grid">
                 <Field Name="text" Label="Description contains" Value="@Offer.Text" Hint="Keep the part that is the same each time." autocomplete="off" />
@@ -18,7 +17,7 @@
             <p>Matching transactions become <strong>@Offer.CategoryName</strong>.</p>
             @if (Offer.Matches > 0)
             {
-                <p class="small soft">"@Offer.Text" is in @(Offer.MoreMatches ? "more than " : "")@Offer.Matches other @(Offer.Matches == 1 ? "transaction" : "transactions") without a category.</p>
+                <p class="small soft">"@Offer.Text" is in @Offer.Matches other @(Offer.Matches == 1 ? "transaction" : "transactions") without a category.</p>
             }
             <label class="check"><input type="checkbox" name="run" value="true" checked="@Run" /> Run all rules now on transactions without a category</label>
         </RevealForm>

@@ -62,22 +62,3 @@ internal static class DayText
     /// <summary><c>Friday 25 December</c>, with the year when it isn't this one.</summary>
     public static string Heading(DateOnly day, DateOnly today) => day.ToString(day.Year == today.Year ? "dddd d MMMM" : "dddd d MMMM yyyy", CultureInfo.InvariantCulture);
 }
-
-internal static class TransactionSearch
-{
-    /// <summary>
-    /// One transaction, by its id and date, which is how a page's address names it: the API lists transactions but doesn't get
-    /// one. Null when it isn't there.
-    /// </summary>
-    public static async Task<Transaction?> FindTransactionAsync(this ProsperaApiClient api, string id, Date day, CancellationToken ct = default)
-    {
-        var request = new ListTransactionsRequest { From = day, To = day };
-        while (true)
-        {
-            var page = await api.ListTransactionsAsync(request, ct);
-            if (page.Transactions.FirstOrDefault(t => t.Id == id) is { } row) return row;
-            if (page.NextPageToken.Length == 0) return null;
-            request.PageToken = page.NextPageToken;
-        }
-    }
-}
