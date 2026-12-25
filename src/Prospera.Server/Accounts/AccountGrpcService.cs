@@ -152,7 +152,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         }
         catch (DbUpdateException ex) when (RpcErrors.IsBrokenReference(ex))
         {
-            throw RpcErrors.Precondition("A rule or a transfer uses this account. Change that first.");
+            throw RpcErrors.Precondition("A rule, a transfer or another account's forecast details use this account. Change that first.");
         }
 
         await transaction.CommitAsync(ct);

@@ -214,6 +214,48 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<ListChangesResponse> ListChangesAsync(ListChangesRequest request, CancellationToken ct = default) =>
         SendAsync<ListChangesResponse>(HttpMethod.Get, $"v1/changes{Query(("record_id", request.RecordId), ("page_token", request.PageToken))}", null, ct);
 
+    /// <summary>An account's forecast terms; none are set when none have been entered.</summary>
+    public Task<AccountTerms> GetAccountTermsAsync(string accountId, CancellationToken ct = default) =>
+        SendAsync<AccountTerms>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/terms", null, ct);
+
+    /// <summary>Replaces an account's terms, or removes them when the request has none.</summary>
+    public Task<AccountTerms> SetAccountTermsAsync(SetAccountTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<AccountTerms>(HttpMethod.Put, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/terms", request, ct);
+
+    public Task<PayDetail> GetPayDetailAsync(string itemId, CancellationToken ct = default) =>
+        SendAsync<PayDetail>(HttpMethod.Get, $"v1/recurring/{Uri.EscapeDataString(itemId)}/pay", null, ct);
+
+    public Task<PayDetail> SetPayDetailAsync(SetPayDetailRequest request, CancellationToken ct = default) =>
+        SendAsync<PayDetail>(HttpMethod.Put, $"v1/recurring/{Uri.EscapeDataString(request.ItemId)}/pay", request, ct);
+
+    public Task ClearPayDetailAsync(string itemId, CancellationToken ct = default) =>
+        SendAsync<ClearPayDetailResponse>(HttpMethod.Delete, $"v1/recurring/{Uri.EscapeDataString(itemId)}/pay", null, ct);
+
+    public Task<RentalDetail> GetRentalDetailAsync(string accountId, CancellationToken ct = default) =>
+        SendAsync<RentalDetail>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/rental", null, ct);
+
+    public Task<RentalDetail> SetRentalDetailAsync(SetRentalDetailRequest request, CancellationToken ct = default) =>
+        SendAsync<RentalDetail>(HttpMethod.Put, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/rental", request, ct);
+
+    public Task ClearRentalDetailAsync(string accountId, CancellationToken ct = default) =>
+        SendAsync<ClearRentalDetailResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(accountId)}/rental", null, ct);
+
+    public Task<PersonTax> GetPersonTaxAsync(string personId, CancellationToken ct = default) =>
+        SendAsync<PersonTax>(HttpMethod.Get, $"v1/people/{Uri.EscapeDataString(personId)}/tax", null, ct);
+
+    public Task<PersonTax> SetPersonTaxAsync(SetPersonTaxRequest request, CancellationToken ct = default) =>
+        SendAsync<PersonTax>(HttpMethod.Put, $"v1/people/{Uri.EscapeDataString(request.PersonId)}/tax", request, ct);
+
+    /// <summary>The assumptions in force, and their defaults.</summary>
+    public Task<GetAssumptionsResponse> GetAssumptionsAsync(CancellationToken ct = default) =>
+        SendAsync<GetAssumptionsResponse>(HttpMethod.Get, "v1/forecast/assumptions", null, ct);
+
+    public Task<Assumptions> SetAssumptionsAsync(Assumptions assumptions, CancellationToken ct = default) =>
+        SendAsync<Assumptions>(HttpMethod.Put, "v1/forecast/assumptions", new SetAssumptionsRequest { Assumptions = assumptions }, ct);
+
+    public Task<Assumptions> ResetAssumptionsAsync(uint version, CancellationToken ct = default) =>
+        SendAsync<Assumptions>(HttpMethod.Post, "v1/forecast/assumptions:reset", new ResetAssumptionsRequest { Version = version }, ct);
+
     /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
     private static string Query(params IEnumerable<(string Name, string Value)> parameters)
     {
