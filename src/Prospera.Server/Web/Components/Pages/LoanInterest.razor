@@ -49,7 +49,11 @@
     {
         <p><span class="state state--maybe state--long"><Icon Name="alert" />@(extra.Count == 1 ? "1 charge came soon after another" : $"{extra.Count} charges came soon after another")</span></p>
     }
-    else if (check.Patterns.Count > 0) { }
+    @if (needYou > 0)
+    {
+        <p><span class="state state--seen state--long"><Icon Name="question" />@InterestText.NeedYou(needYou)</span></p>
+    }
+    else if (off.Count > 0 || extra.Count > 0 || check.Patterns.Count > 0) { }
     else if (right.Count > 0)
     {
         <p><span class="state state--new state--long"><Icon Name="check" />@(right.Count == 1 ? "The one charge that can be checked is right" : $"All {right.Count} charges that can be checked are right")</span></p>
@@ -62,6 +66,7 @@
         @if (timing.Count > 0) { <dt>@InterestText.DaysDiffer</dt><dd>@timing.Count</dd> }
         @if (extra.Count > 0) { <dt>@InterestText.SoonAfter</dt><dd>@extra.Count</dd> }
         @if (doubtful.Count > 0) { <dt>@InterestText.WaitingOnRate</dt><dd>@doubtful.Count</dd> }
+        @if (quiet.Count > 0) { <dt>@InterestText.WaitingOnOffset</dt><dd>@quiet.Count</dd> }
         <dt>@InterestText.Unknown</dt><dd>@unknown.Count</dd>
         @foreach (var correction in check.Corrections)
         {
@@ -85,7 +90,7 @@
             <ul class="list">
                 @foreach (var charge in extra.AsEnumerable().Reverse())
                 {
-                    <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom) It isn't in the total.</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
+                    <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom, names.AccountName) It isn't in the total.</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
                 }
             </ul>
         }
@@ -98,6 +103,19 @@
         <h2 id="rate-head">@InterestText.WaitingOnRate</h2>
         <p>These fit another rate, as it says at the top. @InterestText.AtRateEntered</p>
         <InterestCharges Charges="doubtful" AccountName="names.AccountName" />
+    </section>
+}
+@if (quiet.Count > 0)
+{
+    <section class="panel" aria-labelledby="quiet-head">
+        <h2 id="quiet-head">@InterestText.WaitingOnOffset</h2>
+        <p>@InterestText.IfNothingMoved(check)</p>
+        <ul class="list">
+            @foreach (var charge in quiet.AsEnumerable().Reverse())
+            {
+                <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom, names.AccountName)</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
+            }
+        </ul>
     </section>
 }
 @if (timing.Count > 0)
@@ -120,7 +138,7 @@
             }
             @foreach (var charge in unknown.AsEnumerable().Reverse())
             {
-                <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom)</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
+                <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom, names.AccountName)</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
             }
         </ul>
         @if (unknown.Any(c => c.UnknownReason == InterestUnknownReason.NoRate)) { <div class="actions"><a class="btn" href="/accounts/@Id#forecast">Go to the loan's rates</a></div> @if (closed) { <p>This loan is closed, so reopen it to add a rate, then close it again.</p> } }
@@ -154,7 +172,8 @@
     private HouseholdNames? names;
     private CheckLoanInterestResponse? check;
     private bool closed;
-    private List<InterestCharge> right = [], off = [], timing = [], extra = [], doubtful = [], unknown = [];
+    private List<InterestCharge> right = [], off = [], timing = [], extra = [], doubtful = [], quiet = [], unknown = [];
+    private int needYou;
 
     protected override async Task OnInitializedAsync()
     {
@@ -163,7 +182,9 @@
         (right, off, timing, unknown) = (In(InterestChargeState.Right), In(InterestChargeState.Out), In(InterestChargeState.Timing), In(InterestChargeState.Unknown));
         extra = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.ExtraCharge);
         doubtful = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.RateDoubtful);
-        unknown.RemoveAll(c => extra.Contains(c) || doubtful.Contains(c));
+        quiet = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.OffsetRecordsStop);
+        needYou = unknown.Count(InterestText.NeedsYou);
+        unknown.RemoveAll(c => extra.Contains(c) || doubtful.Contains(c) || quiet.Contains(c));
         names = await HouseholdNames.LoadAsync(Api);
         closed = names.Account($"{Id}")?.ClosedOn is not null;
         check = answer;

@@ -178,6 +178,8 @@ public static partial class InterestChecker
 
         Run? Balance(int from)
         {
+            // An offset whose records stop says more: what to import or record.
+            if (rows[from].Quiet.Count > 0) return null;
             const long Parts = Rates.UnitsPerCent * 366;
             var (low, high, fits, last) = (long.MinValue, long.MaxValue, new List<(Row Row, long Each)>(), from);
             foreach (var (at, row) in Telling(from))
@@ -262,7 +264,8 @@ public static partial class InterestChecker
         {
             if (row.State == ChargeState.Right) missing = false;
             else if (row.Reason is UnknownReason.ChargeMissing or UnknownReason.ExtraCharge) missing = true;
-            else if (missing && row.State == ChargeState.Out) row.IsUnknown(UnknownReason.RecordsIncomplete);
+            // One that waits on an offset's records says what it is out by, and what settles that comes first.
+            else if (missing && row.State == ChargeState.Out && row.Quiet.Count == 0) row.IsUnknown(UnknownReason.RecordsIncomplete);
         }
 
         foreach (var ledger in records.Offsets.Prepend(records.Loan))

@@ -15,6 +15,9 @@ internal static class DayText
 
     public static string Short(Date date) => Short(date.ToDay());
 
+    /// <summary>In a sentence: <c>25 December 2026</c>.</summary>
+    public static string Long(Date date) => date.ToDay().ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+
     /// <summary><c>25 Dec 2026, 8:14 pm</c>.</summary>
     public static string Time(DateTime time) =>
         time.ToString("d MMM yyyy, h:mm ", CultureInfo.InvariantCulture) + (time.Hour < 12 ? "am" : "pm");

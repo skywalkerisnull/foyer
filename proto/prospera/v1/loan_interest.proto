@@ -180,7 +180,8 @@ message InterestCharge {
   // Why it can't be checked.
   InterestUnknownReason unknown_reason = 10;
   // Whether expected_cents, difference_cents and stretches are given. A charge that can't be checked has them only
-  // when the reason is the rate, worked out at the rates entered, the earliest of them for days before it.
+  // when the reason is the rate, worked out at the rates entered, the earliest of them for days before it, or when an
+  // offset account's records stop, as if nothing has moved there since.
   bool has_expected = 11;
   // What it should have been.
   int64 expected_cents = 12;
@@ -196,6 +197,16 @@ message InterestCharge {
   repeated InterestStretch stretches = 17;
   // The likely reason it is out, or what makes it timing. Not set when none was found.
   InterestCause cause = 18;
+  // When the reason is that offset accounts' records stop, those accounts.
+  repeated InterestQuietOffset quiet_offsets = 19;
+}
+
+// An offset account whose records stop before a charge's last night.
+message InterestQuietOffset {
+  // The account's id.
+  string account_id = 1;
+  // The day of its latest transaction or statement balance, or the day it was opened here when it has none.
+  google.type.Date since = 2;
 }
 
 // Days that interest was due for and no charge is recorded for.

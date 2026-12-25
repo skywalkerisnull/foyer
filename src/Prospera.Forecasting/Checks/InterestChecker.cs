@@ -77,6 +77,8 @@ public static partial class InterestChecker
         public UnknownReason? Reason { get; set; }
         public Cause? Cause { get; set; }
         public Entry? Correction { get; set; }
+        /// <summary>The offset accounts whose records stop before its last night.</summary>
+        public IReadOnlyList<QuietOffset> Quiet { get; init; } = [];
         /// <summary>How far from what explains it the charge still is.</summary>
         public long? LeftCents { get; set; }
 
@@ -144,6 +146,8 @@ public static partial class InterestChecker
         FindIncomplete(records, nights, rows);
         foreach (var row in Out(rows)) row.Cause = CauseOf(records, nights, row.Charge, row.From, row.End);
         FindRecentRate(nights, rows);
+        // Last, so that a quiet offset hides nothing that has an explanation of its own.
+        foreach (var row in Out(rows).Where(r => r.Quiet.Count > 0).ToList()) row.IsUnknown(UnknownReason.OffsetRecordsStop);
 
         var hasTotal = Out(rows).Any() && patterns.TrueForAll(p => p.Kind != PatternKind.Rate);
         var total = hasTotal ? Out(rows).Sum(r => r.DifferenceCents) : 0;
@@ -156,13 +160,14 @@ public static partial class InterestChecker
 
     private static IEnumerable<Row> Out(IEnumerable<Row> rows) => rows.Where(r => r.State == ChargeState.Out);
 
-    /// <summary>What it should have been is only told when its days and balances are known.</summary>
+    /// <summary>What it should have been is only told when its days and balances are known, or are if nothing moved in a quiet offset.</summary>
     private static CheckedCharge ToChecked(Nights nights, Row row)
     {
-        var told = row.State != ChargeState.Unknown || row.Reason is UnknownReason.NoRate or UnknownReason.RateDoubtful;
+        var told = row.State != ChargeState.Unknown || row.Reason is UnknownReason.NoRate or UnknownReason.RateDoubtful or UnknownReason.OffsetRecordsStop;
         return new(row.Charge.On, row.From, row.Days, row.Charge.Cents, row.Charge.Count, row.Charge.Corrected + (row.Correction?.Cents ?? 0), row.Correction?.On ?? row.Charge.CorrectedOn,
             told ? row.ExpectedCents : null, row.Reason == UnknownReason.BeforeRecords ? 0 : row.ToleranceCents, row.State, row.Reason, row.Assumed,
-            told ? nights.Implied(row.From, row.End, row.Charge) : null, told ? nights.Stretches(row.From, row.End, row.Charge) : [], row.Cause);
+            told ? nights.Implied(row.From, row.End, row.Charge) : null, told ? nights.Stretches(row.From, row.End, row.Charge) : [], row.State == ChargeState.Unknown ? null : row.Cause,
+            row.Reason == UnknownReason.OffsetRecordsStop ? row.Quiet : []);
     }
 
     private sealed record Charge(DateOnly On, long Cents, int Count, long Corrected = 0, DateOnly? CorrectedOn = null)
@@ -238,13 +243,14 @@ public static partial class InterestChecker
 
         var (from, end) = (nights.First(start), nights.First(charge.On));
         // A rate that is only assumed comes last: the others mean that even the right rate wouldn't tell.
-        reason ??= records.Offsets.Any(o => o.Opened > from) ? UnknownReason.OffsetBeforeRecords
-            : records.Offsets.Any(o => o.QuietUntil < end.AddDays(-1)) ? UnknownReason.OffsetRecordsStop : null;
+        if (records.Offsets.Any(o => o.Opened > from)) reason ??= UnknownReason.OffsetBeforeRecords;
+        // With the rate known, a quiet offset is only the reason once nothing else is.
+        var quiet = records.Offsets.Where(o => o.QuietUntil < end.AddDays(-1)).Select(o => new QuietOffset(o.Id, o.QuietUntil!.Value)).ToList();
         var assumed = from < records.Rates.Min(r => r.From);
-        if (assumed) reason ??= UnknownReason.NoRate;
+        if (assumed) reason ??= quiet.Count > 0 ? UnknownReason.OffsetRecordsStop : UnknownReason.NoRate;
 
         var state = Fits(start) ? ChargeState.Right : reason is null ? ChargeState.Out : ChargeState.Unknown;
-        return (new(charge, from, end, Cents(nights.Units(from, end, charge)), assumed) { State = state, Reason = state == ChargeState.Unknown ? reason : null }, gap);
+        return (new(charge, from, end, Cents(nights.Units(from, end, charge)), assumed) { State = state, Reason = state == ChargeState.Unknown ? reason : null, Quiet = quiet }, gap);
 
         bool Fits(DateOnly after) => Math.Abs(charge.Net - Cents(nights.Units(nights.First(after), nights.First(charge.On), charge))) <= Tolerance(charge.On.DayNumber - after.DayNumber);
     }

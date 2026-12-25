@@ -211,7 +211,8 @@ public class InterestCheckerTests
 
         // Its file stops in August, and the bank knows what came after.
         var stops = InterestChecker.Check(records with { Offsets = [records.Offsets[0] with { Entries = [.. records.Offsets[0].Entries.Where(e => e.On < D(2026, 8, 1)), new(D(2026, 9, 2), 1)], QuietUntil = D(2026, 9, 9) }] });
-        Assert.Equal((UnknownReason.OffsetRecordsStop, 0L), (stops.Charges[^1].Reason, stops.Charges.Skip(9).Sum(c => c.DifferenceCents ?? 0)));
+        Assert.Equal((UnknownReason.OffsetRecordsStop, new QuietOffset(Saved, D(2026, 9, 9))), (stops.Charges[^1].Reason, Assert.Single(stops.Charges[^1].QuietOffsets)));
+        Assert.DoesNotContain(stops.Charges.Skip(9), c => c.State == ChargeState.Out);
     }
 
     [Fact]

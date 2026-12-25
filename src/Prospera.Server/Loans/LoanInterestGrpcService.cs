@@ -103,6 +103,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         },
         HasExpected = charge.ExpectedCents is not null, ExpectedCents = charge.ExpectedCents ?? 0, DifferenceCents = charge.DifferenceCents ?? 0, ToleranceCents = charge.ToleranceCents,
         RateAssumed = charge.RateAssumed, ImpliedRateBp = charge.ImpliedRateBp ?? 0, Cause = charge.Cause is { } cause ? ToMessage(cause) : null,
+        QuietOffsets = { charge.QuietOffsets.Select(q => new InterestQuietOffset { AccountId = q.Account.ToString(), Since = q.Since.ToProto() }) },
         Stretches = { charge.Stretches.Select(s => new InterestStretch { From = s.From.ToProto(), To = s.To.ToProto(), Days = s.Days, OwedCents = s.OwedCents, OffsetCents = s.OffsetCents, RateBp = s.RateBp, DaysInYear = s.DaysInYear, InterestUnits = s.Units }) },
     };
 
