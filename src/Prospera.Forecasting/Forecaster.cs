@@ -19,7 +19,7 @@ public static class Forecaster
         var incomes = flows.Where(f => f.Flow.Kind == FlowKind.Income).ToList();
         var transfers = flows.Where(f => f.Flow.Kind == FlowKind.Transfer).ToList();
         var bills = flows.Where(f => f.Flow.Kind == FlowKind.Bill).ToList();
-        var spending = plan.Spending.Select(line => (Line: line, Weekly: new Indexed(line.WeeklyCents, line.Index, 0, plan.Assumptions))).ToList();
+        var spending = plan.Spending.Select(line => (Line: line, Weekly: new Indexed(line.WeeklyCents, line.Index, 0, line.AmountAsAt, plan))).ToList();
         var behaving = plan.Accounts
             .Select(account => (Account: account, Behaviour: Behaviours.Behaviours.All.FirstOrDefault(b => b.Handles(account))!))
             .Where(pair => pair.Behaviour is not null).ToList();
@@ -31,8 +31,8 @@ public static class Forecaster
             day.Date = DateOnly.FromDayNumber(number);
             if (day.Date is { Month: 7, Day: 1 } && day.Date > plan.Start)
             {
-                foreach (var flow in flows) flow.Amount.Step();
-                foreach (var (_, weekly) in spending) weekly.Step();
+                foreach (var flow in flows) flow.Amount.Step(day.Date);
+                foreach (var (_, weekly) in spending) weekly.Step(day.Date);
             }
 
             // 1. Rates.
@@ -126,20 +126,37 @@ public static class Forecaster
         }
     }
 
-    /// <summary>An amount that steps once a year.</summary>
-    private sealed class Indexed(long cents, Indexation index, int ownRateBp, Assumptions assumptions)
+    /// <summary>An amount that steps on each 1 July after the date it is as at.</summary>
+    private sealed class Indexed
     {
-        private readonly int _rateBp = index switch
+        private readonly int _rateBp;
+        private readonly DateOnly _asAt;
+
+        public Indexed(long cents, Indexation index, int ownRateBp, DateOnly? asAt, Plan plan)
         {
-            Indexation.Inflation => assumptions.InflationBp,
-            Indexation.Wages => assumptions.WageGrowthBp,
-            Indexation.Own => ownRateBp,
-            _ => 0,
-        };
+            Cents = cents;
+            _asAt = asAt ?? plan.Start;
+            _rateBp = index switch
+            {
+                Indexation.Inflation => plan.Assumptions.InflationBp,
+                Indexation.Wages => plan.Assumptions.WageGrowthBp,
+                Indexation.Own => ownRateBp,
+                _ => 0,
+            };
 
-        public long Cents { get; private set; } = cents;
+            // Those before the run have already happened.
+            for (var year = _asAt.Year; year <= plan.Start.Year; year++)
+            {
+                if (new DateOnly(year, 7, 1) <= plan.Start) Step(new(year, 7, 1));
+            }
+        }
 
-        public void Step() => Cents = Rates.Index(Cents, _rateBp);
+        public long Cents { get; private set; }
+
+        public void Step(DateOnly firstOfJuly)
+        {
+            if (firstOfJuly > _asAt) Cents = Rates.Index(Cents, _rateBp);
+        }
     }
 
     /// <summary>The dates of a schedule within the run, taken one at a time as the days pass.</summary>
@@ -167,7 +184,7 @@ public static class Forecaster
 
         public Flow Flow => flow;
 
-        public Indexed Amount { get; } = new(flow.AmountCents, flow.Index, flow.OwnRateBp, plan.Assumptions);
+        public Indexed Amount { get; } = new(flow.AmountCents, flow.Index, flow.OwnRateBp, flow.AmountAsAt, plan);
 
         public bool IsDue(DateOnly date) => _dates.IsDue(date);
     }
