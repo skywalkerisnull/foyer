@@ -168,4 +168,58 @@ public class RecurringDetectorTests
 
         Assert.Equal((Frequency.Fortnightly, -230000L, "TRANSFER TO JOINT 4821", $"TRANSFER {Other} TRANSFER TO JOINT"), (found.Frequency, found.AmountCents, found.Text, found.Key));
     }
+
+    private static Seen[] Bills(string[] texts, params long[] amounts) => [.. texts.Select((text, i) => Row($"2026-{10 + i}-12", amounts[i % amounts.Length], text))];
+
+    [Fact]
+    public void The_text_is_never_only_the_banks_words()
+    {
+        string[] texts = ["DIRECT DEBIT 100200 AGL SALES", "DIRECT DEBIT 100311 AGL SALES", "DIRECT DEBIT 100422 AGL SALES"];
+
+        var found = Assert.Single(RecurringDetector.Suggest(Bills(texts, -24000, -20000, -26000)));
+
+        Assert.Equal(("AGL SALES", true), (found.Text, found.Varies));
+    }
+
+    [Fact]
+    public void The_text_is_one_that_no_other_transaction_of_the_account_has()
+    {
+        string[] texts = ["CITY COUNCIL 100200 RATES", "CITY COUNCIL 100311 RATES", "CITY COUNCIL 100422 RATES"];
+        var bills = Bills(texts, -24000, -20000, -26000);
+
+        // The longer words are on the parking as well.
+        Assert.Equal("RATES", Assert.Single(RecurringDetector.Suggest(bills, [.. bills, Row("2026-12-20", -1500, "CITY COUNCIL PARKING")])).Text);
+        // Money in never pays a bill, and another account's transactions don't either.
+        Assert.Equal("CITY COUNCIL", Assert.Single(RecurringDetector.Suggest(bills,
+            [.. bills, Row("2026-12-20", 1500, "CITY COUNCIL REFUND"), Row("2026-12-20", -1500, "CITY COUNCIL PARKING") with { AccountId = Other }])).Text);
+    }
+
+    [Theory]
+    [InlineData("DIRECT DEBIT")]
+    [InlineData("EFTPOS")]
+    [InlineData("PAYMENT TO")]
+    [InlineData("DIRECT CREDIT")]
+    [InlineData("CARD PURCHASE")]
+    public void Without_a_text_of_its_own_only_a_fixed_amount_is_suggested(string words)
+    {
+        string[] texts = [$"{words} 100200", $"{words} 100311", $"{words} 100422"];
+
+        Assert.Empty(RecurringDetector.Suggest(Bills(texts, -24000, -20000, -26000)));
+        var bills = Bills(texts, -24000);
+        var gym = Row("2026-12-20", -1500, $"{words} 777123 CITY GYM");
+        Assert.Equal((words, false), Assert.Single(RecurringDetector.Suggest(bills, [.. bills, gym])) is var fixedOne ? (fixedOne.Text, fixedOne.Varies) : default);
+        // Neither the text nor the amount tells it from this one.
+        Assert.Empty(RecurringDetector.Suggest(bills, [.. bills, gym with { AmountCents = -24100 }]));
+    }
+
+    [Fact]
+    public void A_transfer_is_told_from_those_to_other_accounts()
+    {
+        var steady = Bills(["TRANSFER TO XX1", "TRANSFER TO XX1", "TRANSFER TO XX1"], -24000, -20000, -26000);
+        var transfers = steady.Select(s => (Other, s)).ToList();
+        var elsewhere = Row("2026-12-01", -5000, "TRANSFER TO XX1");
+
+        Assert.Single(RecurringDetector.SuggestTransfers(transfers, steady));
+        Assert.Empty(RecurringDetector.SuggestTransfers(transfers, [.. steady, elsewhere]));
+    }
 }

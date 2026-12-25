@@ -2,10 +2,10 @@
 <div class="form-grid">
     <Field Name="name" Label="Name" Value="@Category?.Name" autocomplete="off" />
     <Field Name="group" Label="Group" Value="@Category?.Group" autocomplete="off" list="category-groups" Hint="Pick one, or type a new one." />
-    <Field Name="kind" Label="Kind" Value="@(Category?.Kind == CategoryKind.Income ? "income" : "spending")" Context="f">
+    <Field Name="kind" Label="Kind" Value="@(Category?.Kind == CategoryKind.Income ? "income" : "spending")" Hint="@(InUse ? "It is in use, so this can't change. To change it, make a new category instead." : null)" Context="f">
         <select class="select" @attributes="f.Attributes">
-            <option value="spending" selected="@(f.Value != "income")">Spending</option>
-            <option value="income" selected="@(f.Value == "income")">Income</option>
+            @if (!InUse || Category!.Kind != CategoryKind.Income) { <option value="spending" selected="@(f.Value != "income")">Spending</option> }
+            @if (!InUse || Category!.Kind == CategoryKind.Income) { <option value="income" selected="@(f.Value == "income")">Income</option> }
         </select>
     </Field>
 </div>
@@ -13,4 +13,6 @@
 @code {
     /// <summary>The category as it is saved; null for a new one.</summary>
     [Parameter] public Category? Category { get; set; }
+
+    private bool InUse => Category is { InUse: true };
 }

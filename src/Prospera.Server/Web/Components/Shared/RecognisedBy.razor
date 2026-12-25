@@ -1,0 +1,24 @@
+@* What a recurring item is recognised by when it is paid, with a warning when that isn't its own. *@
+@if (!OnlyDoubt)
+{
+    <p class="small soft">It will be recognised by <strong>@By.Text</strong> @(By.Varies ? "with any amount" : "and an amount within 5%").</p>
+}
+@if (By.IsDoubtful)
+{
+    <Notice Tone="Notice.NoticeTone.Warn">
+        <p>
+            @(By.IsOnlyBankWords ? $"Banks put these words on many payments: {By.Text}." : $"{Account} also has other transactions with that text, such as {By.Other}.")
+            @(By.Varies ? "Any of them could be taken for this one." : "Only the amount tells them apart.") Use words that only this one has.
+        </p>
+        @ChildContent
+    </Notice>
+}
+
+@code {
+    [Parameter, EditorRequired] public Recognition By { get; set; } = null!;
+    /// <summary>What the account is called.</summary>
+    [Parameter, EditorRequired] public string Account { get; set; } = "";
+    /// <summary>Leaves out what it goes by when nothing is wrong with it.</summary>
+    [Parameter] public bool OnlyDoubt { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -171,6 +171,8 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .sums dt { color: var(--c-ink-soft); }
 .sums dd { justify-content: flex-end; padding-left: var(--s-3); }
 .sums a { display: inline-flex; align-items: center; justify-content: flex-end; min-width: var(--tap); min-height: var(--tap); }
+.doubts { display: grid; gap: var(--s-2); margin-block: var(--s-3); }
+.sums .sums-note { grid-column: 1 / -1; justify-content: flex-start; padding-left: 0; }
 .sums .sums-total { font-weight: var(--fw-bold); color: var(--c-ink); border-bottom: 0; }
 
 /* owned against owed: debts are hatched as well as named */

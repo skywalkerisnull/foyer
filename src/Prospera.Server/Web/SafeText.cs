@@ -24,6 +24,30 @@ internal static class SafeText
         _ => SafeView.NotSetUp,
     };
 
+    /// <summary>How old an account's latest transaction can be before the figure is doubted.</summary>
+    private const int FreshDays = 7;
+
+    /// <summary>The accounts nothing has been brought into for more than a week, and how many days that is. None while there is no figure to doubt.</summary>
+    public static IReadOnlyList<(AccountCash Account, int Days)> Stale(SafeToSpend safe, IReadOnlyList<Account> accounts) =>
+        View(safe) == SafeView.NotSetUp ? [] : [.. from cash in safe.Accounts
+            let account = accounts.FirstOrDefault(a => a.Id == cash.AccountId)
+            where account is { ClosedOn: null }
+            let days = safe.AsAt.ToDay().DayNumber - (cash.LatestTransaction ?? account.OpeningDate).ToDay().DayNumber
+            where days > FreshDays
+            select (cash, days)];
+
+    /// <summary>In a line, why a figure may be wrong and what it leaves out; empty when there is nothing to say.</summary>
+    public static string Doubts(SafeToSpend safe, IReadOnlyList<Account> accounts)
+    {
+        List<string> wrong = [];
+        if (Stale(safe, accounts).Count > 0) wrong.Add("old balances");
+        if (safe.Missed.Count > 0 && View(safe) != SafeView.NotSetUp) wrong.Add(safe.Missed.Count == 1 ? "a missed bill" : $"{safe.Missed.Count} missed bills");
+        List<string> all = [];
+        if (wrong.Count > 0) all.Add($"May be wrong: {string.Join(" and ", wrong)}.");
+        if (safe.OnClosedAccounts.Count is > 0 and var closed) all.Add($"Leaves out {(closed == 1 ? "1 item on a closed account" : $"{closed} items on closed accounts")}.");
+        return string.Join(' ', all);
+    }
+
     /// <summary>"Thursday 31 December".</summary>
     public static string LongDay(DateOnly day) => day.ToString("dddd d MMMM", CultureInfo.InvariantCulture);
 

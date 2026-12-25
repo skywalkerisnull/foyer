@@ -45,6 +45,7 @@
     @if (!Adding) { <Field Name="last_due" Label="Last due (optional)" Type="date" Value="@(Item?.LastDue is { } last ? DayText.ForInput(last.ToDay()) : "")" /> }
     <Field Name="match_text" Label="Text on the statement" Hint="Used to recognise it when it is paid. A few words that are always there." Value="@Item?.MatchText" autocomplete="off" />
 </div>
+@if (By is not null) { <RecognisedBy By="By" Account="@Names.AccountName(By.AccountId)" /> }
 <label class="check"><input type="checkbox" name="varies" value="true" checked="@Varies" /> The amount varies</label>
 @if (Paid)
 {
@@ -66,6 +67,8 @@
     [Parameter] public RecurringItem? Item { get; set; }
     /// <summary>There is no such item yet.</summary>
     [Parameter] public bool Adding { get; set; }
+    /// <summary>What its text finds; null while there is no text.</summary>
+    [Parameter] public Recognition? By { get; set; }
 
     private bool IsTransfer => Kind == RecurringKind.Transfer;
     /// <summary>Something has paid it, so when it is due and its accounts stay as they are.</summary>

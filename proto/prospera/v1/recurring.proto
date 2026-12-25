@@ -402,7 +402,8 @@ message RecurringSuggestion {
   string other_account_id = 3;
   // What its transactions were grouped by. With the account, it says which suggestion this is.
   string key = 4;
-  // Text that every one of its transactions contains.
+  // Text that every one of its transactions contains. No other transaction in the account that goes the same way
+  // has it, unless the amount is fixed and tells them apart.
   string match_text = 5;
   // The category most of its transactions have; empty when none of them has a suitable one.
   string category_id = 6;

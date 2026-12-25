@@ -143,7 +143,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         using var added = await browser.SendFormAsync(form, "/recurring/add",
             ("name", "Internet Co"), ("account_id", found.AccountId), ("category_id", found.CategoryId), ("amount_cents", "89.00"), ("frequency", "Monthly"), ("first_due", "2027-01-08"), ("match_text", "INTERNET CO"));
 
-        Assert.Equal("/recurring?done=added", added.Headers.Location!.OriginalString);
+        Assert.StartsWith("/recurring?done=added&new=", added.Headers.Location!.OriginalString);
         var item = Assert.Single((await home.GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items);
         Assert.Equal(("Internet Co", found.AccountId, found.CategoryId, -8900L, Frequency.Monthly, Day(2027, 1, 8), "INTERNET CO"),
             (item.Name, item.AccountId, item.CategoryId, item.AmountCents, item.Frequency, item.FirstDue, item.MatchText));
@@ -180,5 +180,50 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         await home.PostRawAsync("/v1/recurring/suggestions:dismiss", new DismissRecurringSuggestionRequest { AccountId = account.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
         request.AccountId = Guid.NewGuid().ToString();
         await home.PostRawAsync("/v1/recurring/suggestions:dismiss", request).AssertRefusedAsync(StatusCode.NotFound);
+    }
+
+    /// <summary>A bill whose amount varies, known only by the bank's words, would be paid by any debit.</summary>
+    [Fact]
+    public async Task Another_direct_debit_does_not_pay_a_suggested_bill()
+    {
+        var category = await home.AddCategoryAsync();
+        foreach (var (month, cents) in new[] { (9, -24000), (10, -20000), (11, -26000) }) await home.SpendAsync(account, Day(2026, month, 24), cents, $"DIRECT DEBIT 100{month}00 AGL SALES", category.Id);
+        var found = Assert.Single(await SuggestionsAsync());
+        Assert.Equal(("AGL SALES", true, Day(2026, 12, 24)), (found.MatchText, found.Varies, found.NextDue));
+        await AddItemAsync(found, category.Id);
+
+        await home.SpendAsync(account, Day(2026, 12, 23), -1500, "DIRECT DEBIT 777123 CITY GYM");
+
+        var due = (await home.GetAsync<ListOccurrencesResponse>("/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=1&to.year=2026&to.month=12&to.day=31")).Occurrences;
+        Assert.Equal(OccurrenceState.Late, Assert.Single(due).State);
+    }
+
+    [Fact]
+    public async Task The_add_form_says_what_it_goes_by_and_what_else_has_that()
+    {
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var category = await home.AddCategoryAsync();
+        await SpendMonthlyAsync("City council rates", -61000, category.Id);
+        var form = $"/recurring?add=bill&from={Assert.Single(await SuggestionsAsync()).Evidence[^1].TransactionId}";
+
+        var page = await browser.ReadPageAsync(form);
+        Assert.Contains("It will be recognised by CITY COUNCIL RATES and an amount within 5%", Pages.Words(page));
+        Assert.DoesNotContain("also has", page);
+
+        await home.SpendAsync(account, Day(2026, 12, 20), -1500, "City council rates search fee");
+        Assert.Contains("also has other transactions with that text, such as City council rates search fee", Pages.Words(await browser.ReadPageAsync(form)));
+
+        // Typed by hand: said once it is added, with the way to change it.
+        using var added = await browser.SendFormAsync("/recurring?add=bill", "/recurring/add",
+            ("name", "Rates"), ("account_id", account.Id), ("category_id", category.Id), ("amount_cents", "610.00"), ("frequency", "Monthly"), ("first_due", "2027-01-08"), ("match_text", "city council"));
+        var item = Assert.Single((await home.GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items);
+        Assert.Equal($"/recurring?done=added&new={item.Id}", added.Headers.Location!.OriginalString);
+        page = await browser.ReadPageAsync(added.Headers.Location.OriginalString);
+        Assert.Contains("also has other transactions with that text", Pages.Words(page));
+        Assert.Contains($"href=\"/recurring?edit={item.Id}\"", page);
+
+        using var refused = await browser.SendFormAsync("/recurring?add=bill", "/recurring/add",
+            ("name", ""), ("account_id", account.Id), ("category_id", category.Id), ("amount_cents", "610.00"), ("frequency", "Monthly"), ("first_due", "2027-01-08"), ("match_text", "direct debit"));
+        Assert.Contains("Banks put these words on many payments", await refused.ReadHtmlAsync());
     }
 }

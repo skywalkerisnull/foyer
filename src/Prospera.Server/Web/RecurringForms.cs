@@ -16,12 +16,13 @@ internal static class RecurringForms
         app.MapForm("/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);
-            await typed.SaveAsync(() => api.CreateRecurringItemAsync(new()
+            var added = "";
+            await typed.SaveAsync(async () => added = (await api.CreateRecurringItemAsync(new()
             {
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
                 AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
-            }, ct));
-            return Back(context, "added");
+            }, ct)).Id);
+            return Back(context, "added", ("new", added));
         });
 
         app.MapForm("/recurring/{id}/edit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
@@ -121,7 +122,8 @@ internal static class RecurringForms
         return day;
     }
 
-    private static IResult Back(HttpContext context, string done) => Results.Redirect(LocalUrl.Safe(Url(context.Request.Query["who"], ("done", done))));
+    private static IResult Back(HttpContext context, string done, params (string Name, string Value)[] more) =>
+        Results.Redirect(LocalUrl.Safe(Url(context.Request.Query["who"], [("done", done), .. more])));
 }
 
 /// <summary>What was typed about a recurring item. A transfer's <c>account_id</c> is where the money leaves from. The amount has no sign: the kind, or which account is which, gives it.</summary>
