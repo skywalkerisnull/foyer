@@ -102,7 +102,7 @@ public static class Forecaster
             foreach (var (line, weekly) in spending)
             {
                 if (day.Date >= (line.From ?? plan.Start) && day.Date <= (line.To ?? plan.End))
-                    day.Post(EventKind.Spending, line.Account, -DayPart(weekly.Cents, day.Date), SourceKind.Spending, line.Id, line.ChangeId, line.Name);
+                    day.Post(EventKind.Spending, line.Account, -DayPart(Left(line, weekly.Cents), day.Date), SourceKind.Spending, line.Id, line.ChangeId, line.Name);
             }
 
             // 7. Cards.
@@ -122,6 +122,13 @@ public static class Forecaster
         foreach (var shortfall in shortfalls) shortfall.End(day);
         day.Tax.SayCapsPassed(day);
         return new(plan, day.Events, day.Tax.Years, day.Warnings);
+
+        long Left(SpendingLine line, long weekly)
+        {
+            if (line.Repays is not { } repays) return weekly;
+            var repaid = behaving.Where(b => repays.Accounts.Contains(b.Account.Id)).Sum(b => b.Behaviour.RepaidWeekly(day, b.Account));
+            return Math.Max(0, weekly - Rates.Portion(repaid, repays.ShareBp, 10_000));
+        }
     }
 
     /// <summary>A day's part of a weekly amount. The seven parts, from Monday, always add up to the week.</summary>
@@ -172,6 +179,7 @@ public static class Forecaster
         {
             Need(line.Account, line.Name);
             NotNegative(line.WeeklyCents, line.Name);
+            foreach (var repaid in line.Repays?.Accounts ?? []) Need(repaid, line.Name);
         }
 
         foreach (var account in plan.Accounts)

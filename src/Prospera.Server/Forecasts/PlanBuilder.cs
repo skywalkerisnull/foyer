@@ -124,7 +124,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
 
-        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, start), .. history.Spending],
+        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, start), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
