@@ -113,6 +113,22 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<int> CategoriseTransactionsAsync(CategoriseTransactionsRequest request, CancellationToken ct = default) =>
         (await SendAsync<CategoriseTransactionsResponse>(HttpMethod.Post, "v1/transactions:categorise", request, ct)).Count;
 
+    public async Task<IReadOnlyList<TransferSuggestion>> ListTransferSuggestionsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListTransferSuggestionsResponse>(HttpMethod.Get, "v1/transfers:suggest", null, ct)).Suggestions;
+
+    public Task<LinkTransferResponse> LinkTransferAsync(LinkTransferRequest request, CancellationToken ct = default) =>
+        SendAsync<LinkTransferResponse>(HttpMethod.Post, "v1/transfers", request, ct);
+
+    /// <summary>Returns how many pairs were linked.</summary>
+    public async Task<int> LinkUnambiguousTransfersAsync(CancellationToken ct = default) =>
+        (await SendAsync<LinkUnambiguousTransfersResponse>(HttpMethod.Post, "v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest(), ct)).Count;
+
+    public Task<Transaction> MarkTransferToAccountAsync(MarkTransferToAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.TransactionId)}:markTransfer", request, ct);
+
+    public Task<Transaction> UnlinkTransferAsync(string transactionId, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(transactionId)}:unlinkTransfer", new UnlinkTransferRequest(), ct);
+
     public async Task<IReadOnlyList<Category>> ListCategoriesAsync(bool includeArchived = false, CancellationToken ct = default) =>
         (await SendAsync<ListCategoriesResponse>(HttpMethod.Get, $"v1/categories{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Categories;
 
