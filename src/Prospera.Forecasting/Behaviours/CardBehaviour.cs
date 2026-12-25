@@ -24,7 +24,21 @@ namespace Prospera.Forecasting.Behaviours
             // that was already due comes off it today.
             var paid = day.Plan.Flows.Where(f => f.CaughtUp && (f.Kind == FlowKind.Transfer ? f.ToAccount : f.Kind == FlowKind.Income ? f.Account : null) == account.Id).Sum(f => f.AmountCents);
             state.Statement = Math.Max(0, Owed(day, account) - paid);
-            if (!terms.PaidInFull) state.Units = Rates.Accrue(Owed(day, account), Math.Max(0, terms.RateBp)) * day.DaysSinceLast(terms.StatementDay);
+            if (terms.PaidInFull) return;
+            var (rate, owed, charges) = (Math.Max(0, terms.RateBp), Owed(day, account), new List<long>());
+            if (account.Known is not { } known)
+            {
+                state.Units = Rates.Accrue(owed, rate) * day.DaysSinceLast(terms.StatementDay);
+                return;
+            }
+
+            var balance = day.Balance(account.Id);
+            state.Units = Rates.Accrue(InterestCatchUp.Of(day.Date, known, terms.StatementDay, atClose: false, more => Math.Max(0, -balance - more), (_, nights, _) =>
+            {
+                charges.Add(Rates.Interest(Rates.Accrue(nights, rate)));
+                return -charges[^1];
+            }), rate);
+            foreach (var cents in charges) day.Post(EventKind.InterestCharged, account.Id, -cents, SourceKind.Account, account.Id, account.ChangeId, account.Name);
         }
 
         public void CardStep(DayContext day, PlanAccount account)

@@ -89,14 +89,18 @@ namespace Prospera.Forecasting.Behaviours
                 return;
             }
 
-            var interest = LoanCatchUp.Of(day, recorded, terms, known);
-            state.Units = Rates.Accrue(interest.Waiting, rate);
+            var charges = new List<long>();
             var repaid = RepaidBefore(day.Records, terms);
-            foreach (var (on, cents) in interest.Charges)
+            var nights = InterestCatchUp.Of(day.Date, known, terms.ChargeDay, atClose: false, more => AccruesOn(day, recorded, -more), (on, owed, _) =>
             {
+                var cents = Rates.Interest(Rates.Accrue(owed, RateOn(day.Records, terms, on).RateBp));
                 if (on > repaid) state.ChargedSinceRepayment += cents;
-                day.Post(EventKind.InterestCharged, recorded.Id, -cents, SourceKind.Account, recorded.Id, recorded.ChangeId, recorded.Name);
-            }
+                charges.Add(cents);
+                return -cents;
+            });
+            state.Units = Rates.Accrue(nights, rate);
+            // Only now, because the nights go by the opening balance.
+            foreach (var cents in charges) day.Post(EventKind.InterestCharged, recorded.Id, -cents, SourceKind.Account, recorded.Id, recorded.ChangeId, recorded.Name);
         }
 
         public void LoanStep(DayContext day, PlanAccount account)

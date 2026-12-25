@@ -37,23 +37,27 @@ internal static class AccountTypes
 
 /// <summary>An account. Its balance is negative while money is owed. Without terms it only holds a balance.</summary>
 /// <param name="ChangeId">The scenario change that added it; its interest, growth and repayments carry it.</param>
-/// <param name="Known">For a loan or card, what its opening balance has in it. Without it, everything up to the start and a charge on that day.</param>
+/// <param name="Known">For an account with interest or repayments, what its opening balance has in it. Without it, everything up to the start and a charge on that day.</param>
 public sealed record PlanAccount(Guid Id, string Name, AccountType Type, long OpeningCents, IReadOnlyList<Owner> Owners,
     AccountTerms? Terms = null, Guid? ChangeId = null, Known? Known = null);
 
-/// <summary>How far a loan's or card's records go.</summary>
+/// <summary>How far an account's records go.</summary>
 /// <param name="Through">The last day the opening balance has in it.</param>
-/// <param name="Has">What was repaid before the start and is in the balance, back to the last charge that it has. With <paramref name="Lacks"/> it tells what was owed each night.</param>
-/// <param name="Lacks">What was repaid before the start and isn't in the balance: each is a flow on the first day.</param>
+/// <param name="Has">What moved before the start and is in the balance, back to the last interest that it has. With <paramref name="Lacks"/> it tells what the balance was each night.</param>
+/// <param name="Lacks">What moved before the start and isn't in the balance: each is a flow on the first day.</param>
 /// <param name="Early">The next due date from the start on, and what was repaid before the start that can only be for it.</param>
-public sealed record Known(DateOnly Through, IReadOnlyList<Repaid> Has, IReadOnlyList<Repaid> Lacks, IReadOnlyList<Repaid>? Early = null)
+public sealed record Known(DateOnly Through, IReadOnlyList<Moved> Has, IReadOnlyList<Moved> Lacks, IReadOnlyList<Moved>? Early = null)
 {
+    /// <summary>How much more the balance really was at the close of a day than the opening one says. Interest it lacks isn't in this.</summary>
+    internal long Since(DateOnly day) => Lacks.Where(m => m.On <= day).Sum(m => m.Cents) - Has.Where(m => m.On > day).Sum(m => m.Cents);
+
     /// <summary>Whether what is due on a day was paid before the start: all but 5% of it, as for any other payment. Twice as much is something else.</summary>
     internal bool Settles(DateOnly due, long cents) => Early?.Any(e => e.On == due && e.Cents >= cents - Rates.Portion(cents, 5, 100) && e.Cents < 2 * cents) == true;
 }
 
-/// <param name="On">The day it was repaid, or for one that is early, the day it is due.</param>
-public sealed record Repaid(DateOnly On, long Cents);
+/// <param name="On">The day it moved, or for a repayment that is early, the day it is due.</param>
+/// <param name="Cents">Positive when it added to the balance.</param>
+public sealed record Moved(DateOnly On, long Cents);
 
 public abstract record AccountTerms
 {

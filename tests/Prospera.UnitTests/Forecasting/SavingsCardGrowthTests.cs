@@ -146,4 +146,26 @@ public class SavingsCardGrowthTests
         Assert.Equal([84842, 89168], result.Amounts(EventKind.DividendIn, Other));
         Assert.Equal(4570296, result.BalanceOn(Other, D(2027, 9, 30)));
     }
+
+    // By hand: $10,000.00 at 4% is 30 x $1.0959 = $32.88 for November, and a 1% bonus $8.22 more. December is 31 nights of $10,032.88
+    // or $10,041.10, and 17 more of the $500.00 that came on the 15th: at 4% $35.02, and at 5%
+    // $43.77 or $43.80.
+    [Theory]
+    [InlineData(BonusRule.Never, 0, 32_88, 35_02)]
+    [InlineData(BonusRule.Always, 0, 41_10, 43_80)]
+    [InlineData(BonusRule.WhenBalanceGrew, 0, 32_88, 43_77)]      // not in November, which nothing came in; in December
+    [InlineData(BonusRule.WhenBalanceGrew, 1, 41_10, 43_80)]      // a cent on 10 November is growth
+    public void Savings_are_paid_what_their_records_lack(BonusRule rule, long came, long november, long december)
+    {
+        var start = D(2026, 12, 31);
+        var savings = Account(Other, AccountType.Savings, 1_000_000, new SavingsTerms([new(D(2026, 1, 1), 400)], 100, rule)) with
+        {
+            Known = new(D(2026, 11, 16), came == 0 ? [] : [new(D(2026, 11, 10), came)], [new(D(2026, 12, 15), 50_000)]),
+        };
+
+        var result = Forecaster.Run(Of(start, start, savings) with { Flows = [Flow(FlowKind.Income, 50_000, Once(start), Other) with { CaughtUp = true }] });
+
+        AssertAddsUp(result);
+        Assert.Equal([november, december], result.Amounts(EventKind.InterestEarned));
+    }
 }

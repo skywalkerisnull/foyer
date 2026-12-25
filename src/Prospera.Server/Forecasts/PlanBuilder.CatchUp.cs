@@ -9,6 +9,7 @@ using Prospera.Server.Transactions;
 using CardTerms = Prospera.Forecasting.CardTerms;
 using Indexation = Prospera.Forecasting.Indexation;
 using LoanTerms = Prospera.Forecasting.LoanTerms;
+using SavingsTerms = Prospera.Forecasting.SavingsTerms;
 
 namespace Prospera.Server.Forecasts;
 
@@ -60,7 +61,7 @@ public sealed partial class PlanBuilder
         new(start, await db.AccountRecordsAsync([.. open.Keys], start, ct), opening.Where(b => b.Value.ValueDate is not null).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value), open);
 
     /// <param name="Flows">What the opening balances lack, all on the first day.</param>
-    /// <param name="Known">For each loan and card that its own terms repay, how far its balance goes.</param>
+    /// <param name="Known">For each account with terms for interest or repayments, how far its balance goes.</param>
     private sealed record CaughtUp(IReadOnlyList<Flow> Flows, IReadOnlyDictionary<Guid, Known> Known);
 
     /// <summary>
@@ -77,14 +78,15 @@ public sealed partial class PlanBuilder
         var cards = accounts.Where(a => a.Terms is CardTerms).ToDictionary(a => a.Id, a => Math.Max(0, -a.OpeningCents));
         var ours = items.Select(i => i.Id).ToHashSet();
         var (flows, madeUp, leftOut) = (new List<Flow>(), new HashSet<Guid>(), new List<(RecurringItemEntity Item, DateOnly Due, long Cents, bool Moved)>());
-        // What reached an account that didn't show it, by the day it is for.
-        var arrived = new List<(Guid Account, DateOnly On, long Cents, bool Late)>();
+        // What an account lacks, from its own side, by the day it moved or was due.
+        var lacks = new List<(Guid Account, DateOnly On, long Cents, bool Late)>();
         foreach (var (item, occurrence) in due.Where(d => ours.Contains(d.Item.Id)))
         {
             if (occurrence.State == OccurrenceState.Paid) Shown(item, occurrence);
             else if (occurrence.State != OccurrenceState.Skipped && occurrence.Due < start && occurrence.Due.DayNumber >= start.DayNumber - CatchUpDays) NotShown(item, occurrence);
         }
 
+        var matched = due.SelectMany(d => new[] { d.Occurrence.TransactionId, d.Occurrence.Other?.Id }).OfType<Guid>().ToHashSet();
         await RecordedAsync();
         foreach (var missed in leftOut.GroupBy(m => (m.Item, m.Moved)))
         {
@@ -106,7 +108,7 @@ public sealed partial class PlanBuilder
                 + "Import a newer file.", id));
         }
 
-        return new(flows, await KnownAsync(items, accounts, records, arrived, gaps, ct));
+        return new(flows, await KnownAsync(items, accounts, records, lacks, matched, gaps, ct));
 
         // At least one account has shown it, so it is known when it moved and what it came to.
         void Shown(RecurringItemEntity item, DueOccurrence paid)
@@ -120,15 +122,15 @@ public sealed partial class PlanBuilder
             if (own && other) Move(item, cents);
             else if (own) Post(item.Id, item.Name, item.AccountId, cents);
             else if (other) Post(item.Id, item.Name, item.OtherAccountId!.Value, -cents);
-            if (own && cents > 0) arrived.Add((item.AccountId, moved, cents, false));
-            if (other && cents < 0) arrived.Add((item.OtherAccountId!.Value, moved, -cents, false));
+            if (own) lacks.Add((item.AccountId, moved, cents, false));
+            if (other) lacks.Add((item.OtherAccountId!.Value, moved, -cents, false));
 
             bool Goes(Guid account, DateOnly? shown)
             {
                 if (shown is { } day) return day >= start;
-                var lacks = records.Lacks(account, moved);
-                if (lacks is null) leftOut.Add((item, moved, cents, true));
-                return lacks == true;
+                var isLacking = records.Lacks(account, moved);
+                if (isLacking is null) leftOut.Add((item, moved, cents, true));
+                return isLacking == true;
             }
         }
 
@@ -162,7 +164,8 @@ public sealed partial class PlanBuilder
             }
 
             Move(item, planned);
-            if (into is { } account) arrived.Add((account, unpaid.Due, Math.Abs(planned), !unseen));
+            lacks.Add((item.AccountId, unpaid.Due, planned, !unseen));
+            if (item.OtherAccountId is { } far) lacks.Add((far, unpaid.Due, -planned, !unseen));
             if (unseen) madeUp.UnionWith(kept);
             else gaps.Add(new(ForecastGapKind.LatePaidFirst, item.Name, $"{Web.MoneyText.Format(Math.Abs(planned))} was due on {Date(unpaid.Due)} and isn't in your transactions yet, so it is paid on the first day.", item.AccountId, item.Id));
         }
@@ -170,15 +173,14 @@ public sealed partial class PlanBuilder
         // What was sent to an account that goes by recorded values, since its latest one, without a recurring item.
         async Task RecordedAsync()
         {
-            var used = due.SelectMany(d => new[] { d.Occurrence.TransactionId, d.Occurrence.Other?.Id }).OfType<Guid>().ToHashSet();
             var from = start.AddDays(-ShownDays);
             var valued = records.ValuedOn.Keys.Where(open.ContainsKey).ToList();
             var sent = await db.Transactions.AsNoTracking().Where(t => t.Date < start && t.Date >= from && t.TransferAccountId != null && valued.Contains(t.TransferAccountId.Value))
                 .OrderBy(t => t.Date).ThenBy(t => t.Id).Select(t => new { t.Id, t.AccountId, t.Date, t.AmountCents, To = t.TransferAccountId!.Value }).ToListAsync(ct);
-            foreach (var one in sent.Where(t => !used.Contains(t.Id) && records.Lacks(t.To, t.Date) == true))
+            foreach (var one in sent.Where(t => !matched.Contains(t.Id) && records.Lacks(t.To, t.Date) == true))
             {
                 Post(one.Id, open.TryGetValue(one.AccountId, out var there) ? $"Transfer with {there.Name}" : "Transfer", one.To, -one.AmountCents);
-                if (one.AmountCents < 0) arrived.Add((one.To, one.Date, -one.AmountCents, false));
+                lacks.Add((one.To, one.Date, -one.AmountCents, false));
             }
         }
 
@@ -196,67 +198,86 @@ public sealed partial class PlanBuilder
     }
 
     /// <summary>
-    /// How far the balance of each loan and card with terms goes, and what was repaid before the start, so that the run charges
-    /// the interest the balance lacks and doesn't repay again what was repaid early.
+    /// How far the balance of each loan, card and savings account with terms goes, and what it was each night since the last
+    /// interest it has, so that the run makes up the interest it lacks and doesn't repay again what was repaid early.
     /// </summary>
     private async Task<Dictionary<Guid, Known>> KnownAsync(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<PlanAccount> accounts, Records records,
-        IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool Late)> arrived, List<Gap> gaps, CancellationToken ct)
+        IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool Late)> lacks, HashSet<Guid> matched, List<Gap> gaps, CancellationToken ct)
     {
-        var start = records.Start;
+        var (start, before) = (records.Start, records.Start.AddDays(-1));
         var known = new Dictionary<Guid, Known>();
-        var debts = accounts.Where(a => a.Terms is LoanTerms or CardTerms).ToList();
-        var (ids, loans) = (debts.Select(a => a.Id).ToList(), debts.Where(a => a.Terms is LoanTerms).Select(a => a.Id).ToList());
-        var from = start.AddDays(-ShownDays);
-        // Money back on a card isn't a payment.
-        var shown = (await db.Transactions.AsNoTracking()
-            .Where(t => ids.Contains(t.AccountId) && t.Date >= from && t.Date < start && t.AmountCents > 0 && (loans.Contains(t.AccountId) || t.TransferId != null || t.TransferAccountId != null))
-            .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.AccountId, t => new Repaid(t.Date, t.AmountCents));
-        foreach (var account in debts)
+        var bearing = accounts.Where(a => a.Terms is LoanTerms or CardTerms or SavingsTerms).ToList();
+        var (ids, loans) = (bearing.Select(a => a.Id).ToList(), bearing.Where(a => a.Terms is LoanTerms).Select(a => a.Id).ToList());
+        // No night before the last interest that any of them has matters.
+        var from = bearing.Select(a => records.Through(a.Id)).Append(start.AddDays(-CatchUpDays)).Min().AddDays(-31);
+        if (from < start.AddDays(-ShownDays)) from = start.AddDays(-ShownDays);
+        var rows = db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date >= from && t.Date < start);
+        var has = (await rows.GroupBy(t => new { t.AccountId, t.Date }).Select(g => new { g.Key.AccountId, g.Key.Date, Cents = g.Sum(t => t.AmountCents) }).ToListAsync(ct))
+            .ToLookup(t => t.AccountId, t => new Moved(t.Date, t.Cents));
+        // Money back on a card isn't a payment, unless it is a transfer or what a recurring one is due to be.
+        var paid = (await rows.Where(t => t.AmountCents > 0 && (loans.Contains(t.AccountId) || t.TransferId != null || t.TransferAccountId != null || matched.Contains(t.Id)))
+            .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.AccountId, t => new Moved(t.Date, t.AmountCents));
+        foreach (var account in bearing)
         {
-            var came = arrived.Where(a => a.Account == account.Id && a.On < start).ToList();
+            var came = lacks.Where(a => a.Account == account.Id && a.On < start).ToList();
+            var isPaid = came.Any(a => a.Cents > 0);
+            var isItem = items.Any(i => i.Kind == RecurringKind.Transfer && (i.AccountId == account.Id || i.OtherAccountId == account.Id));
+            var typed = records.Of.TryGetValue(account.Id, out var record) && record.Latest is null;
+            var (through, next) = (records.Through(account.Id), (DateOnly?)null);
+            switch (account.Terms)
+            {
+                case LoanTerms loan:
+                    if (LastDay(loan.ChargeDay) > through && !isPaid && (typed || !isItem))
+                    {
+                        if (!typed) NotShown("so neither that nor the interest since is counted");
+                        through = before;
+                    }
+
+                    next = loan.Repayments.NextAfter(before);
+                    break;
+                case CardTerms card:
+                    // What was bought on it is owed whether or not anyone knows what was paid, and so is its interest.
+                    if (!card.PaidInFull && LastDay(card.DueDay) > through && !isPaid && !isItem && !typed) NotShown("so that isn't counted, though the interest since is");
+                    next = DateIn(start, card.DueDay) is var soon && soon >= start ? soon : DateIn(start.AddMonths(1), card.DueDay);
+                    break;
+            }
+
+            // A balance that was typed in has everything in it, unless something shows that it doesn't.
+            if (typed && came.Count == 0) through = before;
+            var repayments = account.Terms is LoanTerms { Repayments: var own } ? own : new Schedule(Forecasting.Frequency.Monthly, start);
+            var early = next is not { } due ? [] : Early([.. paid[account.Id].Concat(came.Where(a => a.Cents > 0).Select(a => new Moved(a.On, a.Cents)))],
+                (repayments with { First = due, Last = null, Starting = null }).BackTo(start.AddDays(-ShownDays)).Select(d => (DateOnly?)d).FirstOrDefault(), due);
             // One that is late was still owed until the start.
-            IReadOnlyList<Repaid> lacks = [.. came.Where(a => !a.Late).Select(a => new Repaid(a.On, a.Cents))];
-            var through = records.Through(account.Id);
-            var next = start;
-            if (account.Terms is LoanTerms loan)
-            {
-                var charge = DateIn(start.AddDays(-1), loan.ChargeDay);
-                if (charge >= start) charge = DateIn(start.AddMonths(-1), loan.ChargeDay);
-                var typed = records.Of.TryGetValue(account.Id, out var record) && record.Latest is null;
-                if (charge > through && came.Count == 0 && (typed || !items.Any(i => i.Kind == RecurringKind.Transfer && (i.AccountId == account.Id || i.OtherAccountId == account.Id))))
-                {
-                    if (!typed) gaps.Add(new(ForecastGapKind.DueLeftOut, account.Name, $"What is owed is from {Date(through)}, and nothing shows what has been repaid since, so neither that nor the interest since is counted. Import a newer file, or add its repayment as a recurring transfer.", account.Id));
-                    through = start.AddDays(-1);
-                }
+            known.Add(account.Id, new(through, [.. has[account.Id]], [.. came.Where(a => !a.Late).Select(a => new Moved(a.On, a.Cents))], early));
 
-                if (loan.Repayments.NextAfter(start.AddDays(-1)) is not { } due)
-                {
-                    known.Add(account.Id, new(through, [.. shown[account.Id]], lacks));
-                    continue;
-                }
-
-                next = due;
-            }
-            else if (account.Terms is CardTerms card)
-            {
-                next = DateIn(start.AddMonths(1), card.DueDay);
-                if (DateIn(start, card.DueDay) is var soon && soon >= start) next = soon;
-            }
-
-            var schedule = account.Terms is LoanTerms { Repayments: var own } ? own with { First = next, Last = null, Starting = null } : new Schedule(Forecasting.Frequency.Monthly, next);
-            var last = schedule.BackTo(start.AddDays(-ShownDays)).Select(d => (DateOnly?)d).FirstOrDefault();
-            known.Add(account.Id, new(through, [.. shown[account.Id]], lacks, Early(shown[account.Id].Concat(came.Select(a => new Repaid(a.On, a.Cents))), last, next)));
+            void NotShown(string then) => gaps.Add(new(ForecastGapKind.DueLeftOut, account.Name,
+                $"What is owed is from {Date(through)}, and nothing shows what has been repaid since, {then}. Import a newer file, or add its repayment as a recurring transfer.", account.Id));
         }
 
         return known;
 
+        // The latest one before the start.
+        DateOnly LastDay(int day) => DateIn(before, day) is var inMonth && inMonth <= before ? inMonth : DateIn(before.AddMonths(-1), day);
+
         static DateOnly DateIn(DateOnly month, int day) => new(month.Year, month.Month, Math.Min(day, DateTime.DaysInMonth(month.Year, month.Month)));
     }
 
-    /// <summary>What of these repayments was for the next due date: up to a week early, and nearer to it than to the one before.</summary>
-    private static List<Repaid> Early(IEnumerable<Repaid> repaid, DateOnly? last, DateOnly next) =>
-        [.. repaid.Where(r => next.DayNumber - r.On.DayNumber is > 0 and <= OccurrenceMatcher.LoanDaysBefore && !(r.On.DayNumber - last?.DayNumber <= next.DayNumber - r.On.DayNumber))
-            .Select(r => r with { On = next })];
+    /// <summary>
+    /// What of these repayments was for the next due date: up to a week early, and nearer to it than to the one before, unless that
+    /// one has another as near and not much smaller.
+    /// </summary>
+    private static List<Moved> Early(IReadOnlyList<Moved> repaid, DateOnly? last, DateOnly next)
+    {
+        return [.. repaid.Index().Where(r => next.DayNumber - r.Item.On.DayNumber is > 0 and <= OccurrenceMatcher.LoanDaysBefore && IsForNext(r.Index, r.Item)).Select(r => r.Item with { On = next })];
+
+        bool IsForNext(int index, Moved one)
+        {
+            if (last is not { } day || Days(one, day) > Days(one, next)) return true;
+            return repaid.Index().Any(o => o.Index != index && Days(o.Item, day) <= Days(one, day) && 2 * o.Item.Cents >= one.Cents);
+        }
+
+        static int Days(Moved one, DateOnly day) => Math.Abs(one.On.DayNumber - day.DayNumber);
+    }
 
     /// <summary>
     /// The interest and dividends since 1 July that the transactions show, by category or by what the bank called them, for the
@@ -291,7 +312,7 @@ public sealed partial class PlanBuilder
         foreach (var account in accounts)
         {
             var dividends = account.Terms is Forecasting.GrowthTerms { IncomeYieldBp: > 0 };
-            var interest = account is { OpeningCents: > 0, Terms: Forecasting.SavingsTerms savings } && (savings.BonusBp > 0 || savings.BaseRates.Any(r => r.RateBp > 0));
+            var interest = account is { OpeningCents: > 0, Terms: SavingsTerms savings } && (savings.BonusBp > 0 || savings.BaseRates.Any(r => r.RateBp > 0));
             if ((!dividends && !interest) || earned.Any(e => e.Account == account.Id && e.Dividends == dividends)) continue;
             gaps.Add(new(ForecastGapKind.EarnedBeforeLeftOut, account.Name,
                 $"No {(dividends ? "dividends" : "interest")} from it since 1 July can be told from your transactions, so none is in this year's tax, which may be a little low. Give what it paid the category {(dividends ? "Dividends" : "Interest")}.", account.Id));
