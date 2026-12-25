@@ -384,7 +384,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         var gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.PayAmountNotUsed);
         Assert.Equal((item.Id, "Salary"), (gap.ItemId, gap.Name));
-        Assert.Equal("The forecast uses the pay details, so the new amount from 28 January 2027 isn't used. Once it starts, change the pay before tax and after tax in its pay details.", gap.Message);
+        Assert.Equal("The forecast uses the pay details, so the new amount from 28 January 2027 isn't used. To see it now, add a pay change under What if. Once it starts, change the pay before tax and after tax in its pay details.", gap.Message);
     }
 
     [Theory]

@@ -194,7 +194,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         const string Uses = "The forecast uses the pay details, so the new amount from";
         var now = item.AmountNext(start);
         if (item.Amounts.Where(a => a.From > now.From).MinBy(a => a.From) is { } next)
-            return $"{Uses} {Day(next.From)} isn't used. Once it starts, change the pay before tax and after tax in its pay details.";
+            return $"{Uses} {Day(next.From)} isn't used. To see it now, add a pay change under What if. Once it starts, change the pay before tax and after tax in its pay details.";
         return item.Amounts.Count > 1 && !now.Varies && pay.NetPerPayCents is { } net && net != now.AmountCents && now.From > item.Amounts.Min(a => a.From)
             ? $"{Uses} {Day(now.From)} isn't used. Change the pay before tax and after tax in its pay details." : null;
 
