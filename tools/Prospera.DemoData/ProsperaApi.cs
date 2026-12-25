@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -6,7 +7,11 @@ using Google.Protobuf;
 namespace Prospera.DemoData;
 
 /// <summary>Prospera didn't do what was asked. The message is for the person running the tool.</summary>
-internal sealed class ApiException(string message, Exception? inner = null) : Exception(message, inner);
+internal sealed class ApiException(string message, Exception? inner = null, HttpStatusCode? status = null) : Exception(message, inner)
+{
+    /// <summary>What Prospera answered with; null when there was no answer.</summary>
+    public HttpStatusCode? Status => status;
+}
 
 /// <summary>Prospera's REST routes with the contract's messages, as any client would call them.</summary>
 internal sealed class ProsperaApi(HttpClient http, string token)
@@ -35,7 +40,7 @@ internal sealed class ProsperaApi(HttpClient http, string token)
         {
             using var response = await http.SendAsync(request, ct);
             var text = await response.Content.ReadAsStringAsync(ct);
-            if (!response.IsSuccessStatusCode) throw new ApiException($"Prospera answered {(int)response.StatusCode} to {method} {route}{Reason(text)}.");
+            if (!response.IsSuccessStatusCode) throw new ApiException($"Prospera answered {(int)response.StatusCode} to {method} {route}{Reason(text)}.", status: response.StatusCode);
             return Parser.Parse<T>(text);
         }
         catch (HttpRequestException ex)
