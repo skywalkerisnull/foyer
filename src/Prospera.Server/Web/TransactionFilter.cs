@@ -1,0 +1,116 @@
+using System.Globalization;
+using Google.Type;
+using Microsoft.AspNetCore.Http.Extensions;
+using Prospera.Contracts.V1;
+
+namespace Prospera.Server.Web;
+
+/// <summary>
+/// Which transactions /transactions shows: its query, named after ListTransactionsRequest. <see cref="Url"/> writes only what is
+/// set, so what a page was told once (what was just saved, which row is being edited) isn't carried on.
+/// </summary>
+public sealed record TransactionFilter
+{
+    /// <summary>The category filter's choice for transactions that have none.</summary>
+    public const string NoCategory = "none";
+
+    public string PersonId { get; init; } = "";
+    public string AccountId { get; init; } = "";
+    public string CategoryId { get; init; } = "";
+    public bool Uncategorised { get; init; }
+    /// <summary>A date as typed, <c>2026-12-25</c>.</summary>
+    public string From { get; init; } = "";
+    public string To { get; init; } = "";
+    public string Text { get; init; } = "";
+    public string PageToken { get; init; } = "";
+
+    /// <summary>Whether it leaves anything out. A later page of everything doesn't.</summary>
+    public bool IsSet => this with { PageToken = "" } != new TransactionFilter();
+
+    public static TransactionFilter Of(IQueryCollection query)
+    {
+        string Read(string name) => query[name].FirstOrDefault()?.Trim() ?? "";
+        var category = Read("category_id");
+        return new()
+        {
+            PersonId = Read("person_id"),
+            AccountId = Read("account_id"),
+            CategoryId = category == NoCategory ? "" : category,
+            Uncategorised = category == NoCategory || Read("uncategorised") == "true",
+            From = Read("from"),
+            To = Read("to"),
+            Text = Read("text"),
+            PageToken = Read("page_token"),
+        };
+    }
+
+    /// <summary>The page with these filters, and anything else to tell it once.</summary>
+    public string Url(params IEnumerable<(string Name, string Value)> more)
+    {
+        IEnumerable<(string Name, string Value)> own =
+        [
+            ("person_id", PersonId), ("account_id", AccountId), ("category_id", Uncategorised ? NoCategory : CategoryId),
+            ("from", From), ("to", To), ("text", Text), ("page_token", PageToken),
+        ];
+        var query = new QueryBuilder(own.Concat(more).Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value)));
+        return "/transactions" + query.ToQueryString();
+    }
+
+    /// <summary>Throws <see cref="ApiValidationException"/> when a date can't be read.</summary>
+    public ListTransactionsRequest ToRequest()
+    {
+        var typed = new TypedFields();
+        var request = new ListTransactionsRequest
+        {
+            PersonId = PersonId, AccountId = AccountId, CategoryId = CategoryId, Uncategorised = Uncategorised, Text = Text, PageToken = PageToken,
+            From = From.Length == 0 ? null : typed.Day("from", From),
+            To = To.Length == 0 ? null : typed.Day("to", To),
+        };
+        typed.ThrowIfWrong();
+        return request;
+    }
+}
+
+/// <summary>Reads what was typed into dates and amounts, keeping what is wrong with each so a form shows all of it at once.</summary>
+internal sealed class TypedFields
+{
+    private readonly Dictionary<string, string> errors = [];
+
+    public void Wrong(string field, string message) => errors.TryAdd(field, message);
+
+    /// <summary>A date from a date input.</summary>
+    public Date? Day(string field, string? text)
+    {
+        if (DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+        {
+            return new Date { Year = day.Year, Month = day.Month, Day = day.Day };
+        }
+
+        Wrong(field, string.IsNullOrWhiteSpace(text) ? "Enter a date." : "Enter a real date.");
+        return null;
+    }
+
+    /// <summary>An amount above zero: which way it went is chosen, not typed. With <paramref name="orZero"/>, zero will do.</summary>
+    public long PositiveCents(string field, string? text, bool orZero = false)
+    {
+        if (string.IsNullOrWhiteSpace(text)) Wrong(field, "Enter an amount.");
+        else if (!MoneyText.TryParse(text, out var cents)) Wrong(field, "Enter an amount in dollars, such as 45.00.");
+        else if (cents < 0 || (cents == 0 && !orZero)) Wrong(field, orZero ? "Enter an amount without a minus sign." : "Enter an amount above zero, without a minus sign.");
+        else return cents;
+        return 0;
+    }
+
+    /// <summary>The same, with the choice of money in or out giving its sign.</summary>
+    public long FlowCents(string field, string? text, string directionField, string? direction)
+    {
+        var cents = PositiveCents(field, text);
+        if (direction is "in") return cents;
+        if (direction is not "out") Wrong(directionField, "Choose money in or money out.");
+        return -cents;
+    }
+
+    public void ThrowIfWrong()
+    {
+        if (errors.Count > 0) throw new ApiValidationException("Something typed can't be read.", errors);
+    }
+}
