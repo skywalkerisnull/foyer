@@ -10,7 +10,7 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The tool's <c>catch-up</c>, days and weeks after a household was loaded on Christmas Day.</summary>
-[Collection(ProsperaCollection.Name)]
+[Collection(DemoDataCollection.Name)]
 public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifetime
 {
     private static readonly DateOnly LoadedOn = new(2026, 12, 25);
