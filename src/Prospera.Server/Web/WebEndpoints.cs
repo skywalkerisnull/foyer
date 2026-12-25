@@ -27,6 +27,7 @@ internal static class WebEndpoints
         app.MapRecurringForms();
         app.MapBudgetForms();
         app.MapForecastForms();
+        app.MapScenarioForms();
     }
 
     private static void MapPeopleForms(this WebApplication app)

@@ -1,0 +1,23 @@
+@* What a run could not do as asked: changes left out, and accounts' own rates that an assumption replaced. *@
+@if (Run.LeftOut.Count > 0)
+{
+    <Notice Tone="Notice.NoticeTone.Warn">
+        <div>
+            <p>@(Run.LeftOut.Count == 1 ? "One change isn't" : $"{Run.LeftOut.Count} changes aren't") in these figures:</p>
+            <ul>@foreach (var left in Run.LeftOut) { <li>@left.Summary: @left.Reason</li> }</ul>
+        </div>
+    </Notice>
+}
+@if (Run.ReplacedGrowthRates.Count > 0)
+{
+    <Notice>
+        <div>
+            <p>The assumption here is used instead of the rate you entered for:</p>
+            <ul>@foreach (var rate in Run.ReplacedGrowthRates) { <li>@rate.Name: @RateText.Format(rate.UsedBp) a year, not @RateText.Format(rate.EnteredBp)</li> }</ul>
+        </div>
+    </Notice>
+}
+
+@code {
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+}

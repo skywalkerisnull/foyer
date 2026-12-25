@@ -2,12 +2,13 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<a class="back" href="@ask.Page">Back to the forecast</a>
-<PageHead Title="Behind the forecast" Subtitle="@($"{Whose}, {Figure(figure).ToLowerInvariant()}{(names.Account(account) is { } one ? $" on {one.Name}" : "")}.")" />
+<a class="back" href="@ask.Page">@(scenario is null ? "Back to the forecast" : $"Back to {scenario.Name}")</a>
+<PageHead Title="Behind the forecast" Subtitle="@($"{(scenario is null ? "" : $"{scenario.Name}: ")}{Whose}, {Figure(figure).ToLowerInvariant()}{(names.Account(account) is { } one ? $" on {one.Name}" : "")}.")" />
 <section class="panel" aria-label="Choose events">
     <form method="get" action="/forecast/events">
         @if (ask.Years != 0) { <input type="hidden" name="years" value="@ask.Years" /> }
         @if (ask.PersonId.Length > 0) { <input type="hidden" name="who" value="@ask.PersonId" /> }
+        @if (scenario is not null) { <input type="hidden" name="whatif" value="@scenario.Id" /> }
         <div class="filters">
             <div class="field"><label for="account">Account</label>
                 <select class="select" id="account" name="account"><option value="">Every account</option>@foreach (var each in names.Accounts.Where(a => a.ClosedOn is null)) { <option value="@each.Id" selected="@(each.Id == account)">@each.Name</option> }</select></div>
@@ -38,7 +39,7 @@
                     <tr>
                         <th scope="row">@DayText.Short(each.Date)</th>
                         <Cell Label="What"><span>@Words(each.Kind)@if (each.Label.Length > 0) { <br /><span class="soft">@each.Label</span> }</span></Cell>
-                        <Cell Label="Account"><span>@names.AccountName(each.AccountId)</span></Cell>
+                        <Cell Label="Account"><span>@(names.Account(each.AccountId)?.Name ?? (scenario is null ? "Another account" : "Bought in this what-if"))</span></Cell>
                         <Cell Label="Amount" Right="true"><Money Cents="each.AmountCents" Flow="true" /></Cell>
                         <Cell Label="@(ask.PersonId.Length > 0 ? "Whole account after" : "Balance after")" Right="true"><Money Cents="each.BalanceAfterCents" /></Cell>
                     </tr>
@@ -54,6 +55,8 @@
 @code {
     [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
     [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
+    /// <summary>The scenario these are with, if any.</summary>
+    [SupplyParameterFromQuery(Name = "whatif")] private string? WhatIfId { get; set; }
     [SupplyParameterFromQuery(Name = "account")] private string? AccountId { get; set; }
     [SupplyParameterFromQuery(Name = "figure")] private string? FigureName { get; set; }
     [SupplyParameterFromQuery(Name = "kind")] private string? KindName { get; set; }
@@ -64,6 +67,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private HouseholdNames? names;
+    private Scenario? scenario;
     private ForecastAsk ask = null!;
     private string account = "";
     private ForecastFigure figure;
@@ -79,6 +83,12 @@
     {
         var known = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
         ask = ForecastAsk.Of(Years, Who, known);
+        if (Guid.TryParse(WhatIfId, out var id))
+        {
+            scenario = await Api.GetScenarioAsync(id.ToString(), Context.RequestAborted);
+            ask = ask with { ScenarioId = scenario.Id };
+        }
+
         account = known.Account(AccountId ?? "")?.Id ?? "";
         (figure, kind) = (Named<ForecastFigure>(FigureName), Named<ForecastEventKind>(KindName));
         if (Day(From, out from) && Day(To, out to))
@@ -87,7 +97,7 @@
             {
                 found = await Api.ListForecastEventsAsync(new()
                 {
-                    Years = ask.Years, PersonId = ask.PersonId, AccountId = account, Figure = figure, Kind = kind, From = from?.ToProto(), To = to?.ToProto(), PageToken = After ?? "",
+                    Years = ask.Years, PersonId = ask.PersonId, ScenarioIds = { scenario is null ? [] : new[] { scenario.Id } }, AccountId = account, Figure = figure, Kind = kind, From = from?.ToProto(), To = to?.ToProto(), PageToken = After ?? "",
                 }, Context.RequestAborted);
             }
             catch (ApiValidationException e)

@@ -1,0 +1,22 @@
+@* What a scenario comes to, in words, before any chart. *@
+<section class="panel" aria-labelledby="answer">
+    <h2 class="networth-label" id="answer">By @ScenarioOutcome.Month(Outcome.End)</h2>
+    @if (ScenarioOutcome.ToTheDollar(Outcome.NetWorth) == 0) { <span class="safe-figure">No difference</span> }
+    else { <span class="safe-figure">@MoneyText.Dollars(Math.Abs(Outcome.NetWorth)) @(Outcome.NetWorth > 0 ? "better off" : "worse off")</span> }
+    <ul class="stack stack--tight">
+        <li>Your net worth would be <span class="money">@MoneyText.Dollars(Outcome.Result.Summary.EndNetWorthCents)</span>. On today's plan it is <span class="money">@MoneyText.Dollars(Outcome.Plan.Summary.EndNetWorthCents)</span>.</li>
+        <li>@if (Outcome.Result.Summary.LowestCashCents < 0) { <span class="state state--maybe"><Icon Name="alert" />Runs short</span> @(" ") }@Outcome.CashInWords()</li>
+        @foreach (var loan in Outcome.LoanByLoan()) { <li>@loan.</li> }
+        @if (Outcome.LoansInWords() is { } loans) { <li>@loans</li> }
+        @if (ScenarioOutcome.ToTheDollar(Outcome.Interest) != 0) { <li>You'd be charged <span class="money">@MoneyText.Dollars(Math.Abs(Outcome.Interest))</span> @(Outcome.Interest > 0 ? "more" : "less") interest by then. <a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">See each charge</a></li> }
+        <ConcernList Outcome="Outcome" />
+    </ul>
+    <LeftOutChanges Run="Outcome.Result.Forecast" />
+    <p class="small soft">Cash is what is in your everyday, offset and savings accounts together.</p>
+    <EstimateNote />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    [Parameter, EditorRequired] public ScenarioOutcome Outcome { get; set; } = null!;
+}

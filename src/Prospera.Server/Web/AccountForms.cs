@@ -188,7 +188,11 @@ internal sealed class AccountFormReader(IFormCollection form)
         return (kind, sources.Count == 1 ? sources[0] : Enum.TryParse<BalanceSource>(Text("source"), out var source) ? source : BalanceSource.Unspecified);
     }
 
-    private IEnumerable<AccountOwner> Owners()
+    /// <summary>What was wrong with what has been read so far, by input name.</summary>
+    public IReadOnlyDictionary<string, string> Errors => errors;
+
+    /// <summary>Who owns it, as OwnersField asks.</summary>
+    public IEnumerable<AccountOwner> Owners()
     {
         var choice = Text("owners");
         var people = form.Keys.Where(k => k.StartsWith("share_", StringComparison.Ordinal)).Select(k => k["share_".Length..]).ToList();

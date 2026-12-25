@@ -189,6 +189,6 @@ public sealed class ForecastPageTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains($"{home.Sam.DisplayName}'s net worth in December 2036", html);
         Assert.DoesNotContain("Home loan", html);
         Assert.Matches("(?s)Looking ahead.*?href=\"/forecast\" aria-current=\"page\"", html);
-        Assert.DoesNotContain("What if", html);
+        Assert.Matches("(?s)Looking ahead.*?href=\"/whatif\"", html);
     }
 }

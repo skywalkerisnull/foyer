@@ -1,0 +1,10 @@
+@* How far an amount is from today's plan. Up and down are coloured only where up is better. *@
+@if (ScenarioOutcome.ToTheDollar(Cents) == 0) { <span>The same</span> }
+else if (Better) { <span class="delta @(Cents > 0 ? "delta--up" : "delta--down")">@(Cents > 0 ? "Up" : "Down") <span class="money">@MoneyText.Dollars(Math.Abs(Cents))</span></span> }
+else { <span class="soft"><span class="money">@MoneyText.Dollars(Math.Abs(Cents))</span> @(Cents > 0 ? "more" : "less")</span> }
+
+@code {
+    [Parameter, EditorRequired] public long Cents { get; set; }
+    /// <summary>For net worth and cash, where up is better.</summary>
+    [Parameter] public bool Better { get; set; }
+}

@@ -282,11 +282,11 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         Assert.Equal(["deleted", "changed", "change_removed", "change_moved", "change_added", "change_changed", "change_added", "created"], records.Select(r => r.Action));
         Assert.Equal(
             [
-                "deleted the scenario Stay", "changed the scenario Move", "removed \u201cSet the rate of Home loan\u201d from the scenario Move", "moved \u201cSet the rate of Home loan\u201d in the scenario Move from place 1 to place 2",
-                "added \u201cEnd Internet\u201d to the scenario Move", "changed \u201cSet the rate of Home loan\u201d in the scenario Move", "added \u201cSet the rate of Home loan\u201d to the scenario Move", "added the scenario Move",
+                "deleted the what-if Stay", "changed the what-if Move", "removed \u201cSet the rate of Home loan\u201d from the what-if Move", "moved \u201cSet the rate of Home loan\u201d in the what-if Move from place 1 to place 2",
+                "added \u201cEnd Internet\u201d to the what-if Move", "changed \u201cSet the rate of Home loan\u201d in the what-if Move", "added \u201cSet the rate of Home loan\u201d to the what-if Move", "added the what-if Move",
             ], records.Select(r => ChangeText.Describe(r, new Dictionary<string, string>()).Text));
         Assert.Equal([new ChangeLine("Interest rate", "5%", "5.25%")], ChangeText.Describe(records[5], new Dictionary<string, string>()).Lines);
-        Assert.Equal("copied the scenario Stay as Copy of Stay", ChangeText.Describe(Assert.Single(await scene.Home.ChangesAsync(copy.Id)), new Dictionary<string, string>()).Text);
+        Assert.Equal("copied the what-if Stay as Copy of Stay", ChangeText.Describe(Assert.Single(await scene.Home.ChangesAsync(copy.Id)), new Dictionary<string, string>()).Text);
     }
 
     [Fact]

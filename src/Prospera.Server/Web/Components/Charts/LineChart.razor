@@ -101,7 +101,7 @@
         // Labels at the ends, moved apart from the top down, then back up from the bottom of the drawing.
         var ends = Series.Select(s => (Series: s, At: Y(s.Points[^1].Cents), Label: Y(s.Points[^1].Cents) - 1)).OrderBy(e => e.At).ToArray();
         for (var i = 1; i < ends.Length; i++) ends[i].Label = Math.Max(ends[i].Label, ends[i - 1].Label + LabelHeight);
-        for (var i = ends.Length - 1; i >= 0; i--) ends[i].Label = Math.Min(ends[i].Label, i == ends.Length - 1 ? bottom - 6 : ends[i + 1].Label - LabelHeight);
+        for (var i = ends.Length - 1; i >= 0; i--) ends[i].Label = Math.Min(ends[i].Label, i == ends.Length - 1 ? bottom - 11 : ends[i + 1].Label - LabelHeight);
 
         return @<svg viewBox="0 0 @width @height" role="img" aria-labelledby="@id">
             <title id="@id">@Title</title>
@@ -122,7 +122,7 @@
             @foreach (var (series, end, label) in ends)
             {
                 <circle class="dot @series.Class" cx="@At(right)" cy="@At(end)" r="4" />
-                @if (named) { <g><text x="@At(right + 9)" y="@At(label)"><tspan class="value-label">@ChartScale.Label(series.Points[^1].Cents)</tspan><tspan x="@At(right + 9)" dy="12">@Shorten(series.Name, wide ? 17 : 11)</tspan></text></g> }
+                @if (named) { <g><text x="@At(right + 9)" y="@At(label)"><tspan class="value-label">@ChartScale.Label(series.Points[^1].Cents)</tspan><tspan x="@At(right + 9)" dy="12">@Shorten(series.Name, wide ? 17 : 12)</tspan></text></g> }
                 else { <g><text class="value-label" x="@At(right)" y="@At(FallsAtTheEnd(series) && end + 18 < bottom ? end + 18 : end - 10)" text-anchor="end">@ChartScale.Label(series.Points[^1].Cents)</text></g> }
             }
             @for (var i = 0; i < Dates.Count; i++)
