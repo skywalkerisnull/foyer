@@ -52,6 +52,7 @@ internal sealed class RentalFlowConfiguration : IEntityTypeConfiguration<RentalF
         e.ToTable("rental_flows");
         e.HasKey(f => f.RecurringItemId);
         e.Property(f => f.RecurringItemId).HasColumnName("recurring_item_id").ValueGeneratedNever();
+        e.HasOne<RecurringItemEntity>().WithOne().HasForeignKey<RentalFlowEntity>(f => f.RecurringItemId).OnDelete(DeleteBehavior.Cascade);
         e.Property(f => f.PropertyAccountId).HasColumnName("property_account_id");
     }
 }

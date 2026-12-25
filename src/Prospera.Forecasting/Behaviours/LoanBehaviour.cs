@@ -55,8 +55,12 @@ namespace Prospera.Forecasting.Behaviours
             if (before is not null && rate != state.RateBp) state.WorkOutAfter = true;
             state.RateBp = rate;
 
-            // What accrued before the start is still to be charged.
-            if (before is null) state.Units = Rates.Accrue(AccruesOn(day, account), rate) * day.DaysSinceLast(terms.ChargeDay);
+            if (before is null)
+            {
+                // What accrued before the start is still to be charged, and what was charged since the last repayment still to be repaid.
+                state.Units = Rates.Accrue(AccruesOn(day, account), rate) * day.DaysSinceLast(terms.ChargeDay);
+                state.ChargedSinceRepayment = ChargedAndNotRepaid(day, account);
+            }
 
             // The latest change in force is what the loan's events are put down to.
             state.ChangeId = account.ChangeId;
@@ -130,6 +134,26 @@ namespace Prospera.Forecasting.Behaviours
             }
 
             return Math.Max(0, owed);
+        }
+
+        /// <summary>
+        /// The interest charged since the last repayment before the start. It is taken to be in the opening balance, so it is
+        /// worked out from it: of a balance that is a debt and its interest for some days, the part that is the interest. What was
+        /// repaid before the start is taken to follow the same schedule. A repayment due on the start is the run's to make.
+        /// </summary>
+        internal static long ChargedAndNotRepaid(DayContext day, PlanAccount account)
+        {
+            var (terms, start) = ((LoanTerms)account.Terms!, day.Plan.Start);
+            var before = DateOnly.FromDayNumber(Math.Max(0, start.DayNumber - 1));
+            var dueToday = RepaidBy(start).CountBetween(start, start) > 0;
+            if (RepaidBy(before).LastBy(dueToday ? before : start) is not { } repaid) return 0;
+
+            var days = DayContext.LastOnOrBefore(start, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(repaid, terms.ChargeDay).DayNumber;
+            if (days <= 0) return 0;
+            var units = (long)RateOn(day.Plan, terms, start).RateBp * days;
+            return Rates.Portion(AccruesOn(day, account), units, Rates.UnitsPerCent + units);
+
+            Schedule RepaidBy(DateOnly date) => terms.Changes.InForce(date, c => c.From)?.Repayments ?? terms.Repayments;
         }
 
         /// <summary>A loan's rate on a date, with the step and the general shift that make it.</summary>

@@ -22,11 +22,12 @@ internal static class AppPages
     private static readonly MenuLink[] All =
     [
         new("/", "Overview", "home"),
+        new("/week", "This week", "week"),
         new("/accounts", "Accounts", "accounts"),
         new("/transactions", "Transactions", "list"),
         new("/recurring", "Bills and income", "repeat", NavPlace.MoreOnPhone),
         new("/transfers", "Transfers", "transfer", NavPlace.MoreOnPhone),
-        new("/import", "Import", "import"),
+        new("/import", "Import", "import", NavPlace.MoreOnPhone),
         new("/categories", "Categories", "tag", NavPlace.SetUp),
         new("/people", "People", "people", NavPlace.SetUp),
         new("/changes", "Changes", "history", NavPlace.SetUp),

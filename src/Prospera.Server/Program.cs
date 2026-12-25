@@ -34,6 +34,7 @@ builder.Services.AddScoped<ChangeRecorder>();
 builder.Services.AddScoped<AccountBalances>();
 builder.Services.AddScoped<RecurringOccurrences>();
 builder.Services.AddScoped<BudgetLines>();
+builder.Services.AddScoped<PlanBuilder>();
 builder.Services.AddScoped<RecurringSuggestions>();
 
 // The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.

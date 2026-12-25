@@ -190,22 +190,6 @@ public sealed partial class BudgetGrpcService
     private Task<List<EnvelopeMoveEntity>> MovesAsync(BudgetScheme scheme, CancellationToken ct) =>
         db.EnvelopeMoves.AsNoTracking().Where(m => m.BudgetId == scheme.Budget.Id && m.Date >= scheme.Budget.StartWeek).ToListAsync(ct);
 
-    /// <summary>What the recurring bills and transfers an envelope pays for come to a week, those that have ended left out.</summary>
-    private long BillsWeekly(EnvelopeEntity envelope, BudgetScheme scheme, IReadOnlyList<RecurringItemEntity> items)
-    {
-        long total = 0;
-        foreach (var item in items)
-        {
-            var schedule = item.Schedule;
-            if (schedule.NextAfter(clock.Today().AddDays(-1)) is null) continue;
-            // As it counts while the envelope runs, even one that is still to start.
-            if (scheme.OfItem(item, scheme.StartOf(envelope)) is not var (counted, cents) || counted.EnvelopeId != envelope.Id || cents >= 0) continue;
-            total += BudgetCalendar.WeeklyEquivalent(-cents, schedule.PerYear, moneyOut: true);
-        }
-
-        return total;
-    }
-
     private static EnvelopeLine ToLine(EnvelopeEntity envelope, EnvelopeFigures figures) => new()
     {
         EnvelopeId = envelope.Id.ToString(),

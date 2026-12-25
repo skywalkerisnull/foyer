@@ -376,6 +376,7 @@ public sealed class RecurringGrpcService(
             AmountCents = suggestion.AmountCents,
             Varies = suggestion.Varies,
             NextDue = suggestion.NextDue.ToProto(),
+            SameDayCount = suggestion.SameDay,
             Evidence = { suggestion.Evidence.Select(s => new SuggestionEvidence { TransactionId = s.Id.ToString(), Date = s.Date.ToProto(), AmountCents = s.AmountCents }) },
         };
     }

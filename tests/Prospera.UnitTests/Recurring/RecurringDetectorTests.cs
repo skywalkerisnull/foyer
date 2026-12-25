@@ -148,6 +148,16 @@ public class RecurringDetectorTests
     }
 
     [Fact]
+    public void Two_the_same_on_one_day_are_suggested_as_one_of_them()
+    {
+        var one = Every(14, 5, "2026-12-12", -4500, "PINGLE MOBILE");
+
+        var found = Assert.Single(RecurringDetector.Suggest([.. one, .. one]));
+
+        Assert.Equal((Frequency.Fortnightly, -4500L, 2, 5), (found.Frequency, found.AmountCents, found.SameDay, found.Evidence.Count));
+    }
+
+    [Fact]
     public void Extra_transfers_do_not_hide_a_steady_one()
     {
         var steady = Every(14, 6, "2026-12-17", -230000, "TRANSFER TO JOINT 4821");

@@ -1,0 +1,75 @@
+@page "/week/settings"
+@inject ProsperaApiClient Api
+@{
+    // Rendered before everything is read, too.
+    if (names is null) return;
+}
+<a class="back" href="/week">Back to this week</a>
+<PageHead Title="Budget settings" Subtitle="There is one joint budget, and one for each person." />
+<section class="panel" aria-labelledby="starts">
+    <h2 id="starts">When each budget starts</h2>
+    <p>Transactions before then are ignored.</p>
+    <ul class="list">
+        @foreach (var (index, budget) in budgets.Index())
+        {
+            <li>
+                <span class="list-main"><OwnerLabel Name="@budget.Name" Order="index" Joint="@(budget.PersonId.Length == 0)" /><small>Started in the week of @DayText.Short(budget.StartWeek)</small></span>
+                <RevealForm Action="@($"/week/settings/{budget.Id}/start")" Label="Change the start" Submit="Save start">
+                    <input type="hidden" name="version" value="@budget.Version" />
+                    <Field Name="start_week" Label="First week" Type="date" Value="@DayText.ForInput(budget.StartWeek.ToDay())" Hint="Any day in it. Weeks start on Monday." />
+                </RevealForm>
+            </li>
+        }
+    </ul>
+</section>
+<section class="panel" aria-labelledby="accounts">
+    <h2 id="accounts">Accounts the budgets spend from</h2>
+    <p>An account with one owner is in that person's budget. One with more is in the joint budget. Everyday accounts and credit cards are in unless you take them out.</p>
+    @if (accounts.Count == 0) { <p>There are no accounts with transactions yet. <a href="/accounts">Go to accounts</a></p> }
+    <ul class="list">
+        @foreach (var account in accounts)
+        {
+            var budget = budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
+            <li>
+                <span class="list-main">@account.Name<small>@AccountText.Name(account.Kind). @(budget is null ? "In no budget" : $"In {BudgetText.Budget(budget.Name)}")</small></span>
+                <RevealForm Action="@($"/week/settings/accounts/{account.Id}")" Label="@(budget is null ? "Put in" : "Take out")" Submit="@(budget is null ? "Put it in a budget" : "Take it out")">
+                    <input type="hidden" name="in_budget" value="@(budget is null ? "true" : "false")" />
+                    <p>@(budget is null
+                        ? $"Money spent from {account.Name} will count in its owners' budget, for earlier weeks too."
+                        : $"Money spent from {account.Name} will count in no budget, for earlier weeks too. Transfers to it will count as spending.")</p>
+                </RevealForm>
+            </li>
+        }
+    </ul>
+</section>
+@if (stopped.Count > 0)
+{
+    <section class="panel" aria-labelledby="stopped">
+        <h2 id="stopped">Envelopes that have stopped</h2>
+        <ul class="list">
+            @foreach (var (budget, envelope) in stopped)
+            {
+                <li><span class="list-main"><a class="env-name" href="/week/envelopes/@envelope.Id">@envelope.Name</a><small>In @BudgetText.Budget(budget.Name). Stops on @DayText.Short(envelope.ArchivedFrom)</small></span></li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private IReadOnlyList<Budget> budgets = [];
+    private IReadOnlyList<Account> accounts = [];
+    private readonly List<(Budget Budget, Envelope Envelope)> stopped = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        budgets = await Api.ListBudgetsAsync(ct);
+        foreach (var budget in budgets) stopped.AddRange((await Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct)).Where(e => e.ArchivedFrom is not null).Select(e => (budget, e)));
+        var read = await HouseholdNames.LoadAsync(Api, ct);
+        accounts = [.. read.TransactionAccounts];
+        names = read;
+    }
+}

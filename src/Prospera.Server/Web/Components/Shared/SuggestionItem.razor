@@ -8,6 +8,7 @@
         <PostButton Action="@($"/recurring/suggestions/{IdOf(Suggestion)}/dismiss")" Label="Not recurring" Says="@($"Not recurring: {NameOf(Suggestion, Names)}")" Quiet="true" />
     </div>
     <p class="evidence">@Evidence</p>
+    @if (Suggestion.SameDayCount > 1) { <p class="evidence">There are @Suggestion.SameDayCount the same on one day, and each is an item of its own. Add this one, and the next is suggested.</p> }
 </li>
 
 @code {

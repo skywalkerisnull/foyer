@@ -32,6 +32,9 @@ internal static class ChangeText
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer" : "linked a transfer", Lines(change)),
             "import" => Import(change, fields),
             "recurring_item" => Recurring(change, fields, names),
+            "budget" => Budget(change, fields),
+            "envelope" => Envelope(change, fields),
+            "envelope_move" => Move(change, fields),
             "assumptions" => change.Action == "reset" ? new("put the forecast's assumptions back to their defaults", Lines(change)) : Changed(change, "the forecast"),
             _ => new("made a change", Lines(change)),
         };
@@ -74,6 +77,8 @@ internal static class ChangeText
                 return new($"changed the rental details of {name}", Lines(change));
             case "rental_removed":
                 return new($"removed the rental details of {name}", Lines(change));
+            case "changed" when fields.Count == 1 && fields.TryGetValue("in_budget", out var inBudget):
+                return new(inBudget.NewValue == "Yes" ? $"put {name} in its owners' budget" : $"took {name} out of the budgets", []);
             default:
                 return fields.ContainsKey("name") && fields.Count == 1 ? Renamed(change.Fields[0], "an account's name") : Changed(change, name);
         }
@@ -136,8 +141,50 @@ internal static class ChangeText
             "skipped" => new($"skipped {name}{on}", []),
             "matched" => new($"chose the transaction that paid {name}{on}", []),
             "cleared" => new($"undid the choice made about {name}{on}", []),
+            "pay_changed" => new($"changed the pay details of {name}", Lines(change)),
+            "pay_removed" => new($"removed the pay details of {name}", Lines(change)),
             _ => fields.ContainsKey("name") && fields.Count == 1 ? Renamed(change.Fields[0], "a recurring item's name") : Changed(change, name),
         };
+    }
+
+    private static ChangeSentence Budget(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var what = BudgetText.Budget(Value(fields, "name"));
+        return fields.TryGetValue("start_week", out var start)
+            ? new($"changed when {what} starts from {Show("start_week", start.OldValue)} to {Show("start_week", start.NewValue)}", [])
+            : new($"changed {what}", Lines(change, "name"));
+    }
+
+    private static ChangeSentence Envelope(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var name = Value(fields, "name") is { } known ? $"the envelope {known}" : "an envelope";
+        // Where it sits among the others says nothing about a new one.
+        IReadOnlyList<ChangeLine> about = [.. change.Fields.Where(f => f.Field is not ("name" or "budget" or "position")).Select(Line)];
+        switch (change.Action)
+        {
+            case "created":
+                return new($"added {name} to {BudgetText.Budget(Value(fields, "budget"))}", about);
+            case "amount_set" when fields.TryGetValue("weekly_cents", out var weekly) && Value(fields, "from_week") is { } week:
+                return new($"changed {name} from {Show("weekly_cents", weekly.OldValue)} to {Show("weekly_cents", weekly.NewValue)} a week, from {Show("from_week", week)}", []);
+            case "archived":
+                return new(Value(fields, "archived_from") is { } stop ? $"stopped {name} from {Show("archived_from", stop)}" : $"stopped {name}", []);
+            case "restored":
+                return new($"brought back {name}", []);
+            default:
+                // The name is there with nothing changed about it, to say which envelope it is.
+                var changed = change.Fields.Where(f => f.OldValue != f.NewValue || f.HasOldValue != f.HasNewValue).ToList();
+                return changed is [{ Field: "name" } renamed] ? Renamed(renamed, "an envelope's name") : new($"changed {name}", [.. changed.Select(Line)]);
+        }
+    }
+
+    private static ChangeSentence Move(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var amount = Value(fields, "amount_cents") is { } cents ? Show("amount_cents", cents) : "money";
+        var from = Value(fields, "from_envelope") ?? "money not given a job";
+        var to = Value(fields, "to_envelope") ?? "money not given a job";
+        var move = $"{amount} from {from} to {to}, in {BudgetText.Budget(Value(fields, "budget"))}";
+        return new(change.Action == "deleted" ? $"took back a move of {move}" : $"moved {move}",
+            [.. change.Fields.Where(f => f.Field is "date" or "note").Select(Line)]);
     }
 
     private static ChangeSentence Renamed(ChangedField field, string what) => new($"changed {what} from {field.OldValue} to {field.NewValue}", []);
@@ -187,12 +234,20 @@ internal static class ChangeText
         "charge_day" => "Day interest is charged",
         "other_deductions_yearly_cents" => "Other deductions a year",
         "capital_works_yearly_cents" => "Capital works a year",
+        "gross_yearly_cents" => "Pay before tax a year",
+        "net_per_pay_cents" => "Each pay after tax",
+        "sacrifice_per_pay_cents" => "Before-tax super each pay",
         "years" => "Years ahead",
         "frequency" => "How often",
         "varies" => "Amount varies",
         "first_due" => "First due",
         "last_due" => "Last due",
         "match_text" => "Text on the statement",
+        "opening_cents" => "Already set aside",
+        "weekly_cents" => "A week",
+        "start_week" => "First week",
+        "accounts" => "Accounts outside the budgets",
+        "position" => "Place in the list",
         _ => InWords(field),
     };
 
@@ -207,7 +262,7 @@ internal static class ChangeText
     {
         if (field.EndsWith("_cents", StringComparison.Ordinal) && long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var cents)) return MoneyText.Format(cents);
         // Only these hold dates: a name may look like one.
-        if ((field is "date" or "due" or "first_due" or "last_due" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" || field.EndsWith("_date", StringComparison.Ordinal))
+        if ((field is "date" or "due" or "first_due" or "last_due" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" or "start_week" or "from_week" or "archived_from" || field.EndsWith("_date", StringComparison.Ordinal))
             && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Short(day);
         if (field == "kind" && Enum.TryParse<AccountKind>(value, out var kind)) return AccountText.Name(kind);
         if (field == "source" && Enum.TryParse<BalanceSource>(value, out var source)) return AccountText.Name(source);

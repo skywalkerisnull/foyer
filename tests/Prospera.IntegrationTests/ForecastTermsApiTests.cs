@@ -339,14 +339,86 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         Assert.Equal(["rental_removed", "rental_changed", "rental_changed", "created"], (await home.ChangesAsync(unit.Id)).Select(c => c.Action));
     }
 
+    private static async Task<RecurringItem> AddItemAsync(Household home, Account account, RecurringKind kind = RecurringKind.Income, Person? earner = null, string name = "Salary") =>
+        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = name, Kind = kind, AccountId = account.Id, PersonId = earner?.Id ?? "", AmountCents = kind == RecurringKind.Income ? 345077 : -4312,
+            CategoryId = (await home.AddCategoryAsync(kind: kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending)).Id,
+            Frequency = Frequency.Fortnightly, FirstDue = Household.Day(2027, 1, 7), MatchText = name,
+        });
+
     [Fact]
-    public async Task Pay_details_need_a_recurring_item()
+    public async Task Pay_details_are_kept_for_a_persons_income()
     {
         using var home = await CreateAsync(fixture);
-        var url = $"/v1/recurring/{Guid.NewGuid()}/pay";
+        var (everyday, super) = (await home.AddAsync(), await home.AddAsync(AccountKind.Super));
+        var salary = await AddItemAsync(home, everyday, earner: home.Alex);
+        var url = $"/v1/recurring/{salary.Id}/pay";
         await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
-        await home.PutRawAsync(url, new SetPayDetailRequest { GrossYearlyCents = 11800000 }).AssertRefusedAsync(StatusCode.NotFound);
+
+        var saved = await home.PutAsync<PayDetail>(url, new SetPayDetailRequest { GrossYearlyCents = 11800000, NetPerPayCents = 345077, SacrificePerPayCents = 5000, SuperAccountId = super.Id });
+        Assert.Equal((salary.Id, 11800000L, true, 345077L, 5000L, super.Id), (saved.ItemId, saved.GrossYearlyCents, saved.HasNetPerPayCents, saved.NetPerPayCents, saved.SacrificePerPayCents, saved.SuperAccountId));
+        Assert.Equal(saved, await home.GetAsync<PayDetail>(url));
+        await home.PutRawAsync(url, new SetPayDetailRequest { GrossYearlyCents = 1 }).AssertRefusedAsync(StatusCode.Aborted);
+
+        // The payslip's figure isn't known, which is not the same as nothing.
+        saved = await home.PutAsync<PayDetail>(url, new SetPayDetailRequest { Version = saved.Version, GrossYearlyCents = 11800000 });
+        Assert.Equal((false, 0L, ""), (saved.HasNetPerPayCents, saved.SacrificePerPayCents, saved.SuperAccountId));
+
+        await home.Client.CallAsync<ClearPayDetailResponse>(HttpMethod.Delete, url);
+        await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
         await home.DeleteRawAsync(url).AssertRefusedAsync(StatusCode.NotFound);
+        Assert.Equal(["pay_removed", "pay_changed", "pay_changed", "created"], (await home.ChangesAsync(salary.Id)).Select(c => c.Action));
+    }
+
+    [Fact]
+    public async Task Pay_details_are_checked()
+    {
+        using var home = await CreateAsync(fixture);
+        var everyday = await home.AddAsync();
+        var url = $"/v1/recurring/{(await AddItemAsync(home, everyday, earner: home.Alex)).Id}/pay";
+
+        async Task RefusedAsync(string[] fields, SetPayDetailRequest request) =>
+            Assert.Equal(fields, WrongFields(await home.PutRawAsync(url, request).AssertRefusedAsync(StatusCode.InvalidArgument)).Order());
+
+        await RefusedAsync(["gross_yearly_cents", "net_per_pay_cents", "sacrifice_per_pay_cents", "super_account_id"],
+            new() { NetPerPayCents = -1, SacrificePerPayCents = -1, SuperAccountId = everyday.Id });
+        // $118,000 is $4,538.46 a fortnight.
+        await RefusedAsync(["net_per_pay_cents"], new() { GrossYearlyCents = 11800000, NetPerPayCents = 453847 });
+        await RefusedAsync(["net_per_pay_cents"], new() { GrossYearlyCents = 11800000, NetPerPayCents = 453000, SacrificePerPayCents = 1000 });
+        await RefusedAsync(["sacrifice_per_pay_cents"], new() { GrossYearlyCents = 11800000, SacrificePerPayCents = 453847 });
+
+        await home.PutRawAsync($"/v1/recurring/{Guid.NewGuid()}/pay", new SetPayDetailRequest { GrossYearlyCents = 1 }).AssertRefusedAsync(StatusCode.NotFound);
+        foreach (var other in new[] { await AddItemAsync(home, everyday), await AddItemAsync(home, everyday, RecurringKind.Bill) })
+            await home.PutRawAsync($"/v1/recurring/{other.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11800000 }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+    }
+
+    [Fact]
+    public async Task Rent_and_costs_belong_to_one_rental()
+    {
+        using var home = await CreateAsync(fixture);
+        var (unit, other, everyday) = (await home.AddAsync(AccountKind.Property), await home.AddAsync(AccountKind.Property), await home.AddAsync());
+        var (rent, fees, salary) = (await AddItemAsync(home, everyday, name: "Rent"), await AddItemAsync(home, everyday, RecurringKind.Bill, name: "Agent"), await AddItemAsync(home, everyday, earner: home.Alex));
+        await home.PutAsync<PayDetail>($"/v1/recurring/{salary.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11800000 });
+        var url = $"/v1/accounts/{unit.Id}/rental";
+
+        var saved = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { ItemIds = { rent.Id } });
+        var both = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { Version = saved.Version, ItemIds = { rent.Id, fees.Id, fees.Id } });
+        Assert.Equal(new[] { rent.Id, fees.Id }.Order(), both.ItemIds.Order());
+        // The items are part of what a version covers.
+        Assert.NotEqual(saved.Version, both.Version);
+        Assert.Equal(both, await home.GetAsync<RentalDetail>(url));
+        await home.PutRawAsync(url, new SetRentalDetailRequest { Version = saved.Version }).AssertRefusedAsync(StatusCode.Aborted);
+        Assert.Contains((await home.ChangesAsync(unit.Id))[0].Fields, f => f.Field == "rent_and_costs" && f.NewValue == "Agent, Rent");
+
+        foreach (var wrong in new[] { rent.Id, salary.Id, Guid.NewGuid().ToString(), "nothing" })
+        {
+            Assert.Equal(["item_ids"], WrongFields(await home.PutRawAsync($"/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { ItemIds = { wrong } })
+                .AssertRefusedAsync(StatusCode.InvalidArgument)));
+        }
+
+        await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { Version = both.Version, ItemIds = { fees.Id } });
+        Assert.Equal([rent.Id], (await home.PutAsync<RentalDetail>($"/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } })).ItemIds);
     }
 
     [Fact]
@@ -487,10 +559,11 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         await api.ClearRentalDetailAsync(property.Id, ct);
         var tax = await api.SetPersonTaxAsync(new() { PersonId = home.Alex.Id, OtherDeductionsYearlyCents = 5 }, ct);
         Assert.Equal(tax, await api.GetPersonTaxAsync(home.Alex.Id, ct));
-        var item = Guid.NewGuid().ToString();
+        var item = (await AddItemAsync(home, await home.AddAsync(), earner: home.Alex)).Id;
+        var pay = await api.SetPayDetailAsync(new() { ItemId = item, GrossYearlyCents = 11800000 }, ct);
+        Assert.Equal(pay, await api.GetPayDetailAsync(item, ct));
+        await api.ClearPayDetailAsync(item, ct);
         await Assert.ThrowsAsync<ApiNotFoundException>(() => api.GetPayDetailAsync(item, ct));
-        await Assert.ThrowsAsync<ApiNotFoundException>(() => api.SetPayDetailAsync(new() { ItemId = item }, ct));
-        await Assert.ThrowsAsync<ApiNotFoundException>(() => api.ClearPayDetailAsync(item, ct));
         var assumptions = (await api.GetAssumptionsAsync(ct)).Assumptions;
         assumptions.InflationBp = 300;
         assumptions = await api.SetAssumptionsAsync(assumptions, ct);

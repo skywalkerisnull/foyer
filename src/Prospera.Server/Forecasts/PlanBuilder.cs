@@ -1,0 +1,213 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Forecasting;
+using Prospera.Server.Accounts;
+using Prospera.Server.Budgets;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+using Prospera.Server.Recurring;
+using CardTerms = Prospera.Forecasting.CardTerms;
+using GrowthTerms = Prospera.Forecasting.GrowthTerms;
+using LoanTerms = Prospera.Forecasting.LoanTerms;
+using PlanAssumptions = Prospera.Forecasting.Assumptions;
+using RateStep = Prospera.Forecasting.RateStep;
+using SavingsTerms = Prospera.Forecasting.SavingsTerms;
+
+namespace Prospera.Server.Forecasts;
+
+/// <summary>Something the forecast had to do without, take for granted or leave out, that the household can put right.</summary>
+/// <param name="Message">What was done about it, and what to enter instead.</param>
+/// <param name="WeeklyCents">For an average, what it comes to a week.</param>
+/// <param name="Over">For an average, the days it is of.</param>
+internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null);
+
+/// <param name="ValuedOn">The date of the recorded value an account's opening balance is from, for those that go by values.</param>
+/// <param name="Kinds">What each of the household's accounts is.</param>
+internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, IReadOnlyDictionary<Guid, AccountKind> Kinds,
+    AssumptionsEntity Assumptions);
+
+/// <summary>
+/// Builds the plan a forecast runs from: accounts as they stood when the first day began, recurring items, and the terms and
+/// details entered for forecasting. Where nothing was entered it goes by recent transactions, and says so. It only reads.
+/// </summary>
+public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines)
+{
+    internal async Task<BuiltPlan> BuildAsync(DateOnly start, DateOnly end, CancellationToken ct)
+    {
+        // Everything is read as at one moment, so a change saved meanwhile is all in or all out.
+        await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var gaps = new List<Gap>();
+        var assumptions = await db.Assumptions.AsNoTracking().SingleOrDefaultAsync(ct) ?? new();
+        var deductions = await db.PersonTax.AsNoTracking().ToDictionaryAsync(p => p.PersonId, p => p.OtherDeductionsYearlyCents, ct);
+        var people = (await db.People.AsNoTracking().OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct))
+            .Select((p, i) => new PlanPerson(p.Id, p.DisplayName, i, deductions.GetValueOrDefault(p.Id))).ToList();
+
+        var stored = await db.Accounts.AsNoTracking().Include(a => a.Shares).Where(a => a.ClosedOn == null).OrderBy(a => a.Id).ToListAsync(ct);
+        var opening = await balances.DetailAsync(db.Accounts, start.AddDays(-1), ct);
+        // One that opens on the first day has no balance the day before.
+        var first = await balances.DetailAsync(db.Accounts, start, ct);
+        var terms = await db.AccountTerms.AsNoTracking().Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().ToDictionaryAsync(t => t.AccountId, ct);
+        var order = people.ToDictionary(p => p.Id, p => p.CreatedOrder);
+        var open = stored.ToDictionary(a => a.Id);
+        var accounts = new List<PlanAccount>();
+        foreach (var account in stored)
+        {
+            var balance = opening.GetValueOrDefault(account.Id) ?? OpeningOf(account, start, first.GetValueOrDefault(account.Id));
+            if (balance is null) gaps.Add(new(ForecastGapKind.NoBalance, account.Name, "It has no balance yet, so it starts from zero. Record what it is worth.", account.Id));
+            var own = terms.GetValueOrDefault(account.Id) is { } t && t.Kind == account.Kind.Terms() ? t : null;
+            accounts.Add(new(account.Id, account.Name, account.Kind.PlanType(), balance?.Cents ?? 0,
+                [.. account.Shares.Select(s => new Owner(s.PersonId, s.BasisPoints, order[s.PersonId]))], Terms(account, own, assumptions, open, gaps)));
+        }
+
+        var items = await occurrences.ItemsAsync(ct);
+        var skipped = await SkippedAsync(items, start, ct);
+        var pays = await db.PayDetails.AsNoTracking().ToDictionaryAsync(p => p.RecurringItemId, ct);
+        var rentals = await db.RentalDetails.AsNoTracking().Include(r => r.Flows).ToListAsync(ct);
+        rentals.RemoveAll(r => !open.ContainsKey(r.PropertyAccountId));
+        var rentalOf = rentals.SelectMany(r => r.Flows).ToDictionary(f => f.RecurringItemId, f => f.PropertyAccountId);
+        // What a loan's or card's own terms repay isn't paid again by an item.
+        var repaid = accounts.Where(a => a.Terms is LoanTerms or CardTerms).Select(a => a.Id).ToHashSet();
+
+        // One without terms stays at what is owed today, so nothing may be put on it or taken off it.
+        var still = accounts.Where(a => a is { Type: AccountType.Loan or AccountType.Card, Terms: null }).Select(a => a.Id).ToHashSet();
+        // An item on a closed account is over. Its past still belongs to the first tax year, but its account isn't in the plan.
+        items.RemoveAll(i => !open.ContainsKey(i.AccountId) || (i.OtherAccountId is { } other && !open.ContainsKey(other)));
+        var budgets = await BudgetsAsync(open, start, ct);
+
+        var (planPays, flows) = (new List<Pay>(), new List<Flow>());
+        foreach (var item in items.OrderBy(i => i.Id))
+        {
+            var schedules = Without(item.Schedule, skipped.GetValueOrDefault(item.Id, []));
+            if (pays.GetValueOrDefault(item.Id) is { } pay)
+            {
+                if (item is { Kind: RecurringKind.Income, PersonId: { } earner })
+                {
+                    var super = pay.SuperAccountId is { } id && open.ContainsKey(id) ? pay.SuperAccountId : null;
+                    planPays.AddRange(schedules.Select(s => new Pay(item.Id, earner, item.Name, item.AccountId, pay.GrossYearlyCents, s, pay.NetPerPayCents, pay.SacrificePerPayCents, super)));
+                    continue;
+                }
+
+                gaps.Add(new(ForecastGapKind.PayWithoutPerson, item.Name, "It has pay details but isn't a person's income, so no tax or super is worked out for it. Say whose income it is.", ItemId: item.Id));
+            }
+
+            var flow = ToFlow(item, rentalOf.TryGetValue(item.Id, out var property) ? property : null);
+            if (flow is { Kind: FlowKind.Transfer, ToAccount: { } to } && repaid.Contains(to))
+            {
+                if (item.Schedule.NextAfter(start.AddDays(-1)) is not null) gaps.Add(new(ForecastGapKind.RepaidByTerms, item.Name, $"{open[to].Name} is repaid by its own terms, so this transfer is left out.", to, item.Id));
+                continue;
+            }
+
+            if (item is { Kind: RecurringKind.Income, PersonId: not null } && flow.RentalId is null && item.Schedule.NextAfter(start.AddDays(-1)) is not null)
+            {
+                gaps.Add(new(ForecastGapKind.NoPayDetails, item.Name,
+                    "It is taken to be after tax and to rise with wages. If it is a pay, enter the pay before tax so that tax and super can be worked out.", ItemId: item.Id));
+            }
+
+            if (Standing(flow, still, budgets) is { } kept) flows.AddRange(schedules.Select(s => kept with { Schedule = s }));
+        }
+
+        var history = await HistoryAsync(budgets, open, items, repaid, still, start, gaps, ct);
+        flows.AddRange(history.Flows);
+
+        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, start), .. history.Spending],
+            [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome))],
+            new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay));
+        var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
+        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions);
+    }
+
+    /// <summary>What an account that wasn't open the day before began the first day with; null when nothing says.</summary>
+    private static AccountBalance? OpeningOf(AccountEntity account, DateOnly start, AccountBalance? onFirstDay) =>
+        onFirstDay is null ? null : account.Source == BalanceSource.Transactions && account.OpeningDate == start ? new(account.OpeningBalanceCents, null) : onFirstDay;
+
+    /// <summary>The terms an account runs on, or null for one that only holds its balance. What is missing is added to the gaps.</summary>
+    private static Prospera.Forecasting.AccountTerms? Terms(AccountEntity account, AccountTermsEntity? stored, AssumptionsEntity assumptions, Dictionary<Guid, AccountEntity> open, List<Gap> gaps)
+    {
+        var kind = account.Kind.Terms();
+        if (kind == TermsKind.Growth)
+        {
+            int? assumed = account.Kind switch
+            {
+                AccountKind.Property => assumptions.PropertyGrowthBp,
+                AccountKind.Shares => assumptions.SharesGrowthBp,
+                AccountKind.Super => assumptions.SuperGrowthBp,
+                AccountKind.Vehicle => assumptions.VehicleGrowthBp,
+                _ => null,
+            };
+            var paidTo = stored?.IncomePaidToAccountId is { } to && open.ContainsKey(to) ? stored.IncomePaidToAccountId : null;
+            return (stored?.YearlyRateBp ?? assumed) is { } rate ? new GrowthTerms(rate, stored?.IncomeYieldBp ?? 0, paidTo) : null;
+        }
+
+        if (kind is null) return null;
+        if (stored is null)
+        {
+            gaps.Add(new(ForecastGapKind.NoTerms, account.Name, WithoutTerms(kind.Value), account.Id));
+            return null;
+        }
+
+        IReadOnlyList<RateStep> rates = [.. stored.RateSteps.OrderBy(s => s.From).Select(s => new RateStep(s.From, s.RateBp))];
+        if (kind == TermsKind.Savings) return new SavingsTerms(rates, stored.BonusBp ?? 0, Same<Prospera.Forecasting.BonusRule>(stored.BonusRule));
+        if (stored.PaidFromAccountId is not { } paidFrom || !open.ContainsKey(paidFrom))
+        {
+            gaps.Add(new(ForecastGapKind.NoPayingAccount, account.Name, $"The account it is paid from is closed. {WithoutTerms(kind.Value)}", account.Id));
+            return null;
+        }
+
+        if (kind == TermsKind.Card)
+            return new CardTerms(stored.CardRateBp ?? 0, stored.StatementDay!.Value, stored.DueDay!.Value, stored.PaidInFull == true, stored.SetPaymentCents ?? 0, paidFrom);
+        return new LoanTerms(rates, Same<Prospera.Forecasting.RepaymentType>(stored.RepaymentType), stored.InterestOnlyUntil, stored.TermEnds!.Value,
+            new(Frequencies.FromProto(stored.RepaymentFrequency!.Value)!.Value, stored.FirstRepayment!.Value), stored.SetRepaymentCents ?? 0, paidFrom,
+            [.. stored.Offsets.Select(o => o.OffsetId).Order()], stored.ChargeDay ?? 1, stored.FixedUntil);
+    }
+
+    private static string WithoutTerms(TermsKind kind) => kind switch
+    {
+        TermsKind.Loan => "Without its rate and term it can't be projected: it stays at what is owed today, no interest is added, and repayments don't bring it down. Enter its terms.",
+        TermsKind.Card => "Without its terms it stays at what is owed today, and what is bought on it is taken straight from the everyday account. Enter how it is paid.",
+        _ => "Without a rate it earns no interest. Enter its rate.",
+    };
+
+    /// <summary>The engine's own enum has the contract's names. Not given is its first value.</summary>
+    private static T Same<T>(Enum? value) where T : struct, Enum => Enum.TryParse<T>(value?.ToString(), out var same) ? same : default;
+
+    private static Flow ToFlow(RecurringItemEntity item, Guid? rental)
+    {
+        var amount = Math.Abs(item.AmountCents);
+        if (item.Kind == RecurringKind.Transfer)
+        {
+            var (from, to) = item.AmountCents < 0 ? (item.AccountId, item.OtherAccountId!.Value) : (item.OtherAccountId!.Value, item.AccountId);
+            return new(item.Id, item.Name, FlowKind.Transfer, from, to, amount, item.Schedule);
+        }
+
+        var income = item.Kind == RecurringKind.Income;
+        var tax = rental is null ? FlowTax.None : income ? FlowTax.RentalIncome : FlowTax.RentalCost;
+        return new(item.Id, item.Name, income ? FlowKind.Income : FlowKind.Bill, item.AccountId, null, amount, item.Schedule,
+            // A person's income is most likely a pay. Nothing says that any other rises.
+            !income || rental is not null ? Indexation.Inflation : item.PersonId is null ? Indexation.None : Indexation.Wages, 0, tax, rental);
+    }
+
+    /// <summary>The dates from the start that someone skipped, or that were paid before it, by item: the opening balances have those already.</summary>
+    private async Task<Dictionary<Guid, List<DateOnly>>> SkippedAsync(List<RecurringItemEntity> items, DateOnly start, CancellationToken ct)
+    {
+        if (items.Count == 0) return [];
+        var skipped = await db.RecurringExceptions.AsNoTracking().Where(x => x.Kind == ExceptionKind.Skipped && x.Due >= start).Select(x => new { x.ItemId, x.Due }).ToListAsync(ct);
+        var paid = (await occurrences.BetweenAsync(start, start.AddDays(OccurrenceMatcher.Margin), ct)).Where(o => o.Occurrence.PaidOn < start);
+        return skipped.Select(x => (x.ItemId, x.Due)).Concat(paid.Select(o => (ItemId: o.Item.Id, o.Occurrence.Due))).Distinct()
+            .GroupBy(x => x.ItemId).ToDictionary(g => g.Key, g => g.Select(x => x.Due).Order().ToList());
+    }
+
+    /// <summary>A schedule as parts that leave some of its dates out.</summary>
+    internal static IReadOnlyList<Schedule> Without(Schedule schedule, IReadOnlyList<DateOnly> dates)
+    {
+        var parts = new List<Schedule>();
+        foreach (var date in dates)
+        {
+            var before = schedule with { Last = date.AddDays(-1) };
+            if (before.CountBetween(DateOnly.MinValue, DateOnly.MaxValue) > 0) parts.Add(before);
+            schedule = schedule with { Starting = date.AddDays(1) };
+        }
+
+        return [.. parts, schedule];
+    }
+}

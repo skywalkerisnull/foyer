@@ -3,7 +3,7 @@ using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// Expected values come from sections AA to DD of docs/superpowers/plans/2026-12-26-forecast-figures.py, unless a test says otherwise.
+// Expected values come from sections AA to EE of docs/superpowers/plans/2026-12-26-forecast-figures.py, unless a test says otherwise.
 public class ReviewFindingsTests
 {
     private static readonly Guid Card = Id(5);
@@ -175,14 +175,14 @@ public class ReviewFindingsTests
     }
 
     [Theory]
-    [InlineData("2026-12-25", 1334847, 6)]    // the six charges from July to December; the run makes the six from January
-    [InlineData("2027-07-01", 218827, 11)]    // June's, charged that day in the new year; the run makes the other eleven
-    public void AA_the_tax_year_counts_each_charge_once(string from, long before, int charges)
+    [InlineData("2026-12-25", 41600000, 1334847, 6)]    // the six charges from July to December; the run makes the six from January
+    [InlineData("2027-07-01", 41818827, 218827, 11)]    // June's, charged that day in the new year and still owed; the run makes the other eleven
+    public void AA_the_tax_year_counts_each_charge_once(string from, long owed, long before, int charges)
     {
         var start = DateOnly.Parse(from, System.Globalization.CultureInfo.InvariantCulture);
         var terms = Terms with { Rates = [new(DateOnly.MinValue, 640)], Type = RepaymentType.InterestOnly };
         var end = D(start.Month >= 7 ? start.Year + 1 : start.Year, 6, 30);
-        var plan = Of(start, end, Account(Cash, AccountType.Cash, 1_000_000_00), Account(Loan, AccountType.Loan, -41600000, terms), Account(Id(9), AccountType.Property, 80000000)) with
+        var plan = Of(start, end, Account(Cash, AccountType.Cash, 1_000_000_00), Account(Loan, AccountType.Loan, -owed, terms), Account(Id(9), AccountType.Property, 80000000)) with
         {
             Rentals = [new(Id(60), Id(9), Loan, 0)],
         };
@@ -194,6 +194,61 @@ public class ReviewFindingsTests
         Assert.True(year.PartEstimated);
         Assert.Equal(-before + result.Amounts(EventKind.InterestCharged).Sum(), Assert.Single(year.Lines, l => l.Kind == TaxLineKind.NetRent).Cents);
         Assert.Equal(charges, result.Amounts(EventKind.InterestCharged).Count());
+    }
+
+    private static readonly LoanTerms ChargedThenRepaid = Terms with
+    {
+        Rates = [new(DateOnly.MinValue, 640)], Type = RepaymentType.InterestOnly, TermEnds = D(2053, 1, 1), Repayments = Monthly(D(2026, 1, 15)),
+    };
+
+    private static (long Cents, DateOnly On)[] Repayments(ForecastResult result) =>
+        [.. result.Events.Where(e => e.Kind == EventKind.Repayment).Select(e => (e.AmountCents, e.Date))];
+
+    [Theory]
+    [InlineData(1, 0, 41826122, 226122, 226677)]     // the charge day: the balance is taken to have the charge in it
+    [InlineData(10, 0, 41826122, 226122, 226677)]
+    [InlineData(15, 0, 41826122, 226122, 226677)]    // the repayment's own day: the run makes it
+    [InlineData(10, 4000000, 41804379, 204379, 204881)]
+    public void EE_interest_charged_before_the_start_is_in_the_first_repayment(int startDay, long offset, long owed, long first, long second)
+    {
+        var plan = LoanFrom(D(2027, 1, startDay), D(2027, 2, 15), ChargedThenRepaid with { Offsets = [Other] }, Account(Other, AccountType.Offset, offset));
+        plan = plan with { Accounts = [plan.Accounts[0], plan.Accounts[1] with { OpeningCents = -owed }, plan.Accounts[2]] };
+
+        var result = Run(plan);
+
+        Assert.Equal([(first, D(2027, 1, 15)), (second, D(2027, 2, 15))], Repayments(result));
+        Assert.Equal([-second], result.Amounts(EventKind.InterestCharged));   // the charge before the start isn't made again
+        Assert.Equal((-41600000, -41600000), (result.BalanceOn(Loan, D(2027, 1, 15)), result.BalanceOn(Loan, D(2027, 2, 15))));
+    }
+
+    [Fact]
+    public void EE_interest_already_repaid_before_the_start_is_not_repaid_again()
+    {
+        ForecastResult From(LoanTerms terms) => Run(Of(D(2027, 1, 20), D(2027, 2, 15), Account(Cash, AccountType.Cash, 100000000), Account(Loan, AccountType.Loan, -41600000, terms)));
+
+        Assert.Equal([(226122, D(2027, 2, 15))], Repayments(From(ChargedThenRepaid)));
+        // The same when the terms give the next repayment as the first: the ones before it are taken to have been made on the same dates.
+        Assert.Equal([(226122, D(2027, 2, 15))], Repayments(From(ChargedThenRepaid with { Repayments = Monthly(D(2027, 2, 15)) })));
+    }
+
+    [Fact]
+    public void EE_the_next_repayment_as_the_first_still_covers_an_earlier_charge()
+    {
+        var plan = Of(D(2027, 1, 10), D(2027, 1, 31), Account(Cash, AccountType.Cash, 100000000),
+            Account(Loan, AccountType.Loan, -41826122, ChargedThenRepaid with { Repayments = Monthly(D(2027, 1, 15)) }));
+
+        Assert.Equal([(226122, D(2027, 1, 15))], Repayments(Run(plan)));
+    }
+
+    [Fact]
+    public void EE_the_tax_year_counts_it_on_what_was_owed_before_it()
+    {
+        var plan = Of(D(2027, 1, 10), D(2027, 6, 30), Account(Cash, AccountType.Cash, 100000000), Account(Loan, AccountType.Loan, -41826122, ChargedThenRepaid),
+            Account(Id(9), AccountType.Property, 80000000)) with { Rentals = [new(Id(60), Id(9), Loan, 0)] };
+
+        var result = Run(plan);
+
+        Assert.Equal(-1560969 + result.Amounts(EventKind.InterestCharged).Sum(), Assert.Single(Assert.Single(result.TaxYears).Lines, l => l.Kind == TaxLineKind.NetRent).Cents);
     }
 
     // 5. Tax with no pay to settle through.
