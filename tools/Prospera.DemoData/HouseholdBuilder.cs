@@ -15,7 +15,7 @@ internal sealed class HouseholdBuilder
     private const long JointLow = 700_00;
     private const long TopUpStep = 500_00;
     // One of the first person's paydays, a Thursday; the others are a fortnight apart both ways.
-    private static readonly DateOnly APayday = new(2026, 12, 17);
+    public static readonly DateOnly APayday = new(2026, 12, 17);
 
     private readonly SplitMix64 random;
     private readonly DateOnly start;
@@ -53,34 +53,34 @@ internal sealed class HouseholdBuilder
         var cut = On(9, 1);
         DemoAccount[] all =
         [
-            new() { Key = Joint, Name = "Joint everyday", Institution = "Harbour Bank", Kind = AccountKind.Transaction, LastFour = "4821", FirstShare = both, OpeningCents = 3_850_00 },
-            new() { Key = First, Name = $"{first} everyday", Institution = "Harbour Bank", Kind = AccountKind.Transaction, LastFour = "1178", FirstShare = firstOnly, OpeningCents = 2_140_00 },
-            new() { Key = Second, Name = $"{second} everyday", Institution = "Wattle Mutual", Kind = AccountKind.Transaction, LastFour = "5530", FirstShare = secondOnly, OpeningCents = 1_620_00 },
-            new() { Key = Rainy, Name = "Rainy day", Institution = "Harbour Bank", Kind = AccountKind.Savings, FirstShare = both, OpeningCents = 9_200_00 },
-            new() { Key = Card, Name = "Rewards card", Institution = "Harbour Bank", Kind = AccountKind.CreditCard, LastFour = "9002", FirstShare = both, OpeningCents = -1_480_00 },
+            new() { Key = Joint, Name = AccountNames.Joint, Institution = AccountNames.FirstBank, Kind = AccountKind.Transaction, LastFour = "4821", FirstShare = both, OpeningCents = 3_850_00 },
+            new() { Key = First, Name = first + AccountNames.EverydayOf, Institution = AccountNames.FirstBank, Kind = AccountKind.Transaction, LastFour = "1178", FirstShare = firstOnly, OpeningCents = 2_140_00 },
+            new() { Key = Second, Name = second + AccountNames.EverydayOf, Institution = AccountNames.SecondBank, Kind = AccountKind.Transaction, LastFour = "5530", FirstShare = secondOnly, OpeningCents = 1_620_00 },
+            new() { Key = Rainy, Name = AccountNames.Rainy, Institution = AccountNames.FirstBank, Kind = AccountKind.Savings, FirstShare = both, OpeningCents = 9_200_00 },
+            new() { Key = Card, Name = AccountNames.Card, Institution = AccountNames.FirstBank, Kind = AccountKind.CreditCard, LastFour = "9002", FirstShare = both, OpeningCents = -1_480_00 },
             new()
             {
-                Key = HomeLoan, Name = "Home loan", Institution = "Harbour Bank", Kind = AccountKind.Mortgage, FirstShare = both, OpeningCents = -512_400_00,
+                Key = HomeLoan, Name = AccountNames.HomeLoan, Institution = AccountNames.FirstBank, Kind = AccountKind.Mortgage, FirstShare = both, OpeningCents = -512_400_00,
                 Terms = new([new(start, 609), new(cut, 584)], start.AddYears(27)),
             },
-            new() { Key = Offset, Name = "Home offset", Institution = "Harbour Bank", Kind = AccountKind.Offset, FirstShare = both, OpeningCents = 31_500_00 },
+            new() { Key = Offset, Name = AccountNames.Offset, Institution = AccountNames.FirstBank, Kind = AccountKind.Offset, FirstShare = both, OpeningCents = 31_500_00 },
             new() { Key = Home, Name = "Home", Kind = AccountKind.Property, FirstShare = both },
             new() { Key = Unit, Name = "Unit, 4/18 Carrow Street", Kind = AccountKind.Property, FirstShare = both },
             new()
             {
-                Key = UnitLoan, Name = "Unit loan", Institution = "Harbour Bank", Kind = AccountKind.Mortgage, FirstShare = both, OpeningCents = -416_000_00,
+                Key = UnitLoan, Name = AccountNames.UnitLoan, Institution = AccountNames.FirstBank, Kind = AccountKind.Mortgage, FirstShare = both, OpeningCents = -416_000_00,
                 Terms = new([new(start, 640), new(cut, 615)], On(28 * 12 + 1, 1), On(37, 1)),
             },
             new() { Key = Car, Name = $"{second}'s car", Kind = AccountKind.Vehicle, FirstShare = secondOnly },
             new()
             {
-                Key = CarLoan, Name = "Car loan", Institution = "Wattle Mutual", Kind = AccountKind.CarLoan, FirstShare = secondOnly, OpeningCents = -24_600_00,
+                Key = CarLoan, Name = AccountNames.CarLoan, Institution = AccountNames.SecondBank, Kind = AccountKind.CarLoan, FirstShare = secondOnly, OpeningCents = -24_600_00,
                 Terms = new([new(start, 749)], start.AddYears(4)),
             },
             new() { Key = FirstSuper, Name = $"{first}'s super", Institution = "Banksia Super", Kind = AccountKind.Super, FirstShare = firstOnly },
             new() { Key = SecondSuper, Name = $"{second}'s super", Institution = "Kestrel Super", Kind = AccountKind.Super, FirstShare = secondOnly },
-            new() { Key = Funds, Name = "Index funds", Institution = "Tallow Street Invest", Kind = AccountKind.Shares, FirstShare = firstOnly },
-            new() { Key = OldSaver, Name = "Old saver", Institution = "Wattle Mutual", Kind = AccountKind.Savings, FirstShare = secondOnly, OpeningCents = 842_16, ClosedOn = On(2, 12) },
+            new() { Key = Funds, Name = AccountNames.Funds, Institution = "Tallow Street Invest", Kind = AccountKind.Shares, FirstShare = firstOnly },
+            new() { Key = OldSaver, Name = "Old saver", Institution = AccountNames.SecondBank, Kind = AccountKind.Savings, FirstShare = secondOnly, OpeningCents = 842_16, ClosedOn = On(2, 12) },
         ];
         RecordValues(all);
         return all;

@@ -21,21 +21,24 @@ internal sealed record Options
     public const string Usage = """
         Fills an empty Prospera with an invented household.
 
-          plan   prints what it would create, and calls nothing
-          load   creates it
+          plan    prints what it would create, and calls nothing
+          load    creates it
+          extend  adds the budget to one that was loaded before there were budgets
 
-          --as NAME        the name you sign in with (needed by load)
+          --as NAME        the name you sign in with (needed by load and extend)
           --server URL     Prospera; http://localhost:8093 when left out
           --authority URL  its mock sign-in; http://localhost:8092/prospera when left out
           --yes            agrees to write to a server that isn't on this machine
           --seed NUMBER    another number gives another household; 20261225 when left out
           --today DATE     the last day of the history, yyyy-MM-dd; today in Sydney when left out
           --out FOLDER     where to put the bank file to import yourself; demo-import when left out
+
+        extend goes by the server's date and adds no history, so it takes no --seed, --today or --out.
         """;
 
     public static Options Parse(IReadOnlyList<string> args, TimeProvider clock)
     {
-        if (args.Count == 0 || args[0] is not ("load" or "plan")) throw new RefusedException("Start with a command, load or plan.");
+        if (args.Count == 0 || args[0] is not ("load" or "extend" or "plan")) throw new RefusedException("Start with a command: load, extend or plan.");
         var options = new Options { Command = args[0], Today = SydneyToday(clock) };
         for (var i = 1; i < args.Count; i++)
         {
@@ -45,6 +48,8 @@ internal sealed record Options
                 options = options with { Yes = true };
                 continue;
             }
+
+            if (options.Command == "extend" && name is ("--seed" or "--today" or "--out")) throw new RefusedException($"extend takes no {name}: it goes by the server's date and adds no history.");
 
             string Value() => ++i < args.Count && !args[i].StartsWith("--", StringComparison.Ordinal) ? args[i] : throw new RefusedException($"{name} needs a value.");
             options = name switch
@@ -64,7 +69,7 @@ internal sealed record Options
             };
         }
 
-        if (options.Command == "load" && string.IsNullOrWhiteSpace(options.As)) throw new RefusedException("Say who you sign in as with --as.");
+        if (options.Command != "plan" && string.IsNullOrWhiteSpace(options.As)) throw new RefusedException("Say who you sign in as with --as.");
         return options;
     }
 
