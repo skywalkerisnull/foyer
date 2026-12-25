@@ -77,12 +77,38 @@ public class EnvelopeRepaymentTests
     }
 
     [Fact]
-    public void A_scenario_sets_what_is_spent_besides_the_repayment()
+    public void A_scenario_sets_an_envelopes_whole_amount()
     {
         var from = D(2027, 6, 7);
-        Assert.Equal(20_000, Week(Run(Covering(LoanJ, 50_000_000), new ChangeSpending(Change, Envelope, from, null, 20_000, null)), from));
+        // The repayment is $691.80 of it.
+        var enough = Run(Covering(LoanJ, 50_000_000), new ChangeSpending(Change, Envelope, from, null, 80_000, null));
+        Assert.Equal(10_820, Week(enough, from));
+        Assert.DoesNotContain(enough.Warnings, w => w.Kind == WarningKind.BillsPassAmount);
+        // It comes to more than the amount, so it is paid and nothing is spent.
+        var short_ = Run(Covering(LoanJ, 50_000_000), new ChangeSpending(Change, Envelope, from, null, 20_000, null));
+        Assert.Equal(0, Week(short_, from));
+        Assert.Equal((from, 69_180L, "Home"), short_.Warnings.Where(w => w.Kind == WarningKind.BillsPassAmount).Select(w => (w.Date, w.Cents, w.Label)).Single());
         // Half of the 30,820 that is left.
         Assert.Equal(15_410, Week(Run(Covering(LoanJ, 50_000_000), new ChangeSpending(Change, Envelope, from, null, null, 5_000)), from));
+    }
+
+    [Theory]
+    [InlineData(12_000, 3_507, null)]
+    [InlineData(5_000, 0, 8_493)]
+    public void An_amount_that_is_set_has_the_bills_in_it(long set, long spent, int? needed)
+    {
+        // $368.00 a month is $84.93 a week, of $100.00.
+        var plan = Of(Start, D(2027, 12, 31), Account(Cash, AccountType.Cash, 100_000_000)) with
+        {
+            Flows = [Flow(FlowKind.Bill, 36_800, Monthly(D(2027, 1, 20)))],
+            Spending = [new(Envelope, "Health", Cash, 1_507, Indexation.None, Kept: new(8_493))],
+        };
+
+        var result = Run(plan, new ChangeSpending(Change, Envelope, D(2027, 3, 1), null, set, null));
+
+        Assert.Equal((1_507L, spent), (Week(result, D(2027, 2, 1)), Week(result, D(2027, 3, 8))));
+        Assert.Equal(needed, result.Warnings.Where(w => w.Kind == WarningKind.BillsPassAmount).Select(w => (int?)w.Cents).SingleOrDefault());
+        Assert.Equal(12, result.Amounts(EventKind.BillOut).Count());
     }
 
     [Fact]

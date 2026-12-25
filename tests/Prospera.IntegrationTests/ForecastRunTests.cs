@@ -8,6 +8,7 @@ using Prospera.Forecasting;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Web;
+using Prospera.Server.Web.Components.Forecast;
 using static Prospera.IntegrationTests.Household;
 using Contract = Prospera.Contracts.V1;
 using Frequency = Prospera.Contracts.V1.Frequency;
@@ -87,6 +88,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
             [
                 (loan.Name, ForecastGapKind.NoTerms, 20_000L), (savings.Name, ForecastGapKind.NoTerms, 0L), (home.Alex.DisplayName, ForecastGapKind.SpendingFromHistory, 50_001L),
                 (home.Alex.DisplayName, ForecastGapKind.IncomeFromHistory, 100_000L), (loan.Name, ForecastGapKind.TransfersFromHistory, 20_000L),
+                (loan.Name, ForecastGapKind.OldRecords, 0L),
             ],
             gaps.OrderBy(g => g.Item2).ThenBy(g => g.Item1 == loan.Name ? 0 : 1));
         Assert.All(run.Gaps, g => Assert.NotEmpty(g.Message));
@@ -452,7 +454,8 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Equal([("Groceries", 25_000L), ("Spending outside the envelopes", 2_000L)], built.Plan.Spending.Select(s => (s.Name, s.WeeklyCents)));
         var gap = Assert.Single(built.Gaps, g => g.Kind == ForecastGapKind.SpendingOutsideEnvelopes);
         Assert.Equal(("Joint", 2_000L), (gap.Name, gap.WeeklyCents));
-        Assert.Contains("Another $1 a week has no category yet", gap.Message);
+        var unsorted = Assert.Single(built.Gaps, g => g.Kind == ForecastGapKind.UnsortedSpending);
+        Assert.Equal((100L, 0), (unsorted.WeeklyCents, unsorted.TransferSuggestions));
     }
 
     [Fact]
@@ -514,6 +517,145 @@ public class ForecastRunTests(ProsperaFixture fixture)
         // $1,800.00 a month.
         Assert.Equal(interest, Assert.Single((await BuiltAsync(host)).Plan.Rentals).InterestYearlyCents);
         Assert.Equal(loan.Name, Assert.Single(run.Gaps, g => g.Kind == said).Name);
+    }
+
+    [Fact]
+    public async Task Unsorted_spending_that_looks_like_a_transfer_says_so()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
+        var savings = await home.AddAsync(AccountKind.Savings);
+        await home.SpendAsync(joint, Day(2026, 12, 20), -52_000, "Moved to savings");
+        await home.SpendAsync(savings, Day(2026, 12, 20), 52_000, "From joint");
+        await home.SpendAsync(joint, Day(2026, 12, 27), -13_000, "Hardware");
+        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await EnvelopeAsync(home, "Groceries", EnvelopeKind.Spending, 25_000, [(await home.AddCategoryAsync()).Id]);
+
+        // 65,000 over 13 weeks.
+        var run = await RunAsync(home);
+        var gap = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.UnsortedSpending);
+        Assert.Equal((5_000L, 1), (gap.WeeklyCents, gap.TransferSuggestions));
+        Assert.Contains("may be a transfer to your own account", gap.Message);
+        // From $50 a week it is among the next steps, and below that among the assumptions.
+        var names = await HouseholdNames.LoadAsync(new ProsperaApiClient(home.Client), Ct);
+        Assert.Contains(gap, NextSteps.Steps(run.Gaps, names));
+        gap.WeeklyCents = 4_999;
+        Assert.DoesNotContain(gap, NextSteps.Steps(run.Gaps, names));
+    }
+
+    [Fact]
+    public async Task What_is_late_is_paid_on_the_first_day_and_late_income_is_not_counted()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 900_000);
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -1_300, "Up to date");
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -215_000, "Home insurance", Day(2026, 12, 23), Frequency.Yearly);
+        await AddItemAsync(home, everyday, RecurringKind.Income, 40_000, "Rent from Kit", Day(2026, 12, 22));
+        // Missed, not late: 15 days ago.
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -7_000, "Gym", Day(2026, 12, 13), Frequency.Yearly);
+
+        var built = await BuiltAsync(host);
+        var events = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, To = Day(2027, 1, 31) }, Ct);
+
+        Assert.Equal([("Home insurance", Day(2026, 12, 28), -215_000L), ("Rent from Kit", Day(2027, 1, 22), 40_000L)],
+            events.Events.Where(e => e.Kind is ForecastEventKind.BillOut or ForecastEventKind.IncomeIn).Select(e => (e.Label, e.Date, e.AmountCents)));
+        Assert.Equal(["Home insurance"], built.Gaps.Where(g => g.Kind == ForecastGapKind.LatePaidFirst).Select(g => g.Name));
+        var late = Assert.Single(built.Gaps, g => g.Kind == ForecastGapKind.LateIncome);
+        Assert.Contains("$400.00 was due on 22 December 2026 and hasn't arrived", late.Message);
+        Assert.DoesNotContain(built.Gaps, g => g.Kind == ForecastGapKind.OldRecords);
+    }
+
+    [Fact]
+    public async Task Old_records_are_said_and_what_was_due_since_then_is_counted_once()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 900_000);
+        var savings = await home.AddAsync(AccountKind.Savings, 100_000);
+        // Every other day until 10 December, so 18 days without any is unusual.
+        for (var day = 2; day <= 10; day += 2) await home.SpendAsync(everyday, Day(2026, 12, day), -1_000, "Shop");
+        // Savings has shown its side of the transfer, and is up to date.
+        await home.SpendAsync(savings, Day(2026, 12, 15), 20_000, "To savings");
+        await home.SpendAsync(savings, Day(2026, 12, 27), 5, "Rounding");
+        await AddItemAsync(home, everyday, RecurringKind.Income, 300_000, "Employer", Day(2026, 12, 11), Frequency.Fortnightly);
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -9_000, "Internet", Day(2026, 12, 9));
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -4_000, "Phone", Day(2026, 12, 12));
+        await AddItemAsync(home, everyday, RecurringKind.Transfer, -20_000, "To savings", Day(2026, 12, 15), other: savings);
+
+        var built = await BuiltAsync(host);
+        var events = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, To = Day(2026, 12, 28) }, Ct);
+
+        // Pays on 11 and 25 December, the phone, and everyday's side of the transfer. Internet was due before the records end, and is 19 days late.
+        Assert.Equal([("Employer", 300_000L), ("Employer", 300_000L), ("Phone", -4_000L), ("To savings", -20_000L)],
+            events.Events.Where(e => e.AccountId == everyday.Id && e.Kind != ForecastEventKind.Spending).Select(e => (e.Label, e.AmountCents)).Order());
+        Assert.DoesNotContain(events.Events, e => e.AccountId == savings.Id);
+        var gap = Assert.Single(built.Gaps, g => g.Kind == ForecastGapKind.OldRecords);
+        Assert.Equal(everyday.Name, gap.Name);
+        Assert.Contains("Its latest transaction is from 10 December 2026. The regular bills, pays and transfers due since then are counted", gap.Message);
+    }
+
+    [Fact]
+    public async Task Super_and_dividends_that_went_to_a_closed_account_are_said()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, other) = (await home.AddAsync(opening: 900_000), await home.AddAsync());
+        var (super, shares) = (await home.AddAsync(AccountKind.Super), await home.AddAsync(AccountKind.Shares));
+        var pay = await AddItemAsync(home, everyday, RecurringKind.Income, 345_077, "Employer", Day(2027, 1, 7), Frequency.Fortnightly, home.Alex);
+        await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, SuperAccountId = super.Id });
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 400, IncomeYieldBp = 250, IncomePaidToAccountId = other.Id } });
+        ForecastGapKind[] kinds = [ForecastGapKind.SuperLeftOut, ForecastGapKind.DividendsReinvested];
+        Assert.DoesNotContain((await BuiltAsync(host)).Gaps, g => kinds.Contains(g.Kind));
+
+        await home.CloseAsync(await home.AccountAsync(super.Id));
+        await home.CloseAsync(await home.AccountAsync(other.Id));
+
+        Assert.Equal([(pay.Name, kinds[0]), (shares.Name, kinds[1])], (await BuiltAsync(host)).Gaps.Where(g => kinds.Contains(g.Kind)).Select(g => (g.Name, g.Kind)).OrderBy(g => g.Kind));
+    }
+
+    [Fact]
+    public async Task Interest_and_dividends_since_July_are_in_the_first_years_tax()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 900_000);
+        var savings = await home.AddAsync(AccountKind.Savings, 100_000);
+        var shares = await home.AddAsync(AccountKind.Shares);
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 0, IncomeYieldBp = 250, IncomePaidToAccountId = everyday.Id } });
+        await home.SpendAsync(savings, Day(2026, 6, 30), 900, "CREDIT INTEREST");
+        await home.SpendAsync(savings, Day(2026, 7, 31), 1_100, "CREDIT INTEREST");
+        await home.SpendAsync(savings, Day(2026, 8, 31), 1_200, "CREDIT INTEREST");
+        await home.SpendAsync(everyday, Day(2026, 9, 24), 64_000, "TALLOW DISTRIBUTION");
+
+        var earned = (await BuiltAsync(host)).Plan.RunBack!.Earned!;
+
+        Assert.Equal([(Guid.Parse(savings.Id), false, 2_300L), (Guid.Parse(shares.Id), true, 64_000L)], earned.OrderBy(e => e.Dividends).Select(e => (e.Account, e.Dividends, e.Cents)));
+    }
+
+    [Fact]
+    public async Task Details_of_an_accounts_old_kind_are_not_used()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, offset, shares) = (await home.AddAsync(opening: 900_000), await home.AddAsync(AccountKind.Offset, 5_000_000), await home.AddAsync(AccountKind.Shares));
+        var loan = await AddLoanAsync(home, 40_000_000);
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday, offset) });
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 400, IncomeYieldBp = 250 } });
+        Assert.Equal((1, 250), Used((await BuiltAsync(host)).Plan));
+
+        foreach (var (account, kind) in new[] { (offset, AccountKind.Savings), (shares, AccountKind.Property) })
+        {
+            var edit = Household.Edit(await home.AccountAsync(account.Id));
+            edit.Kind = kind;
+            await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        }
+
+        Assert.Equal((0, 0), Used((await BuiltAsync(host)).Plan));
+
+        static (int, int) Used(Prospera.Forecasting.Plan plan) => (plan.Accounts.Select(a => a.Terms).OfType<Prospera.Forecasting.LoanTerms>().Single().Offsets.Count,
+            plan.Accounts.Select(a => a.Terms).OfType<Prospera.Forecasting.GrowthTerms>().Sum(g => g.IncomeYieldBp));
     }
 
     [Fact]
@@ -592,7 +734,9 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await using var scope = host.Services.CreateAsyncScope();
         var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
 
-        Assert.Equal([(Guid.Parse(other.Id), 2_000L)], built.Plan.Spending.Select(s => (s.Id, s.WeeklyCents)));
+        Assert.Equal([(Guid.Parse(other.Id), 2_000L)], built.Plan.Spending.Where(s => s.WeeklyCents > 0).Select(s => (s.Id, s.WeeklyCents)));
+        // The others are there for a scenario to set, with what their bills come to.
+        Assert.Equal([("Bills", 10_189L), ("Food", 5_000L), ("Repairs", 1_000L)], built.Plan.Spending.Select(s => (s.Name, s.Kept!.BillsWeekly)).Order());
         Assert.Equal(["Garden", "Insurance", "Meal kit"], built.Plan.Flows.Select(f => f.Name).Order());
     }
 

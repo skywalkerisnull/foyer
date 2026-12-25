@@ -66,10 +66,13 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         }
 
         var items = await occurrences.ItemsAsync(ct);
-        var skipped = await SkippedAsync(items, start, ct);
+        // Back far enough for what is late, and for what old records lack.
+        var due = await occurrences.BetweenAsync(start.AddDays(-CatchUpDays), start.AddDays(OccurrenceMatcher.Margin), ct);
+        var skipped = await SkippedAsync(items, due, start, ct);
         var pays = await db.PayDetails.AsNoTracking().ToDictionaryAsync(p => p.RecurringItemId, ct);
         var rentals = await db.RentalDetails.AsNoTracking().Include(r => r.Flows).ToListAsync(ct);
-        rentals.RemoveAll(r => !open.ContainsKey(r.PropertyAccountId));
+        // What an account of another kind had is kept, but isn't used.
+        rentals.RemoveAll(r => open.GetValueOrDefault(r.PropertyAccountId)?.Kind != AccountKind.Property);
         var rentalOf = rentals.SelectMany(r => r.Flows).ToDictionary(f => f.RecurringItemId, f => f.PropertyAccountId);
         // What a loan's or card's own terms repay isn't paid again by an item.
         var repaid = accounts.Where(a => a.Terms is LoanTerms or CardTerms).Select(a => a.Id).ToHashSet();
@@ -92,7 +95,12 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             {
                 if (item is { Kind: RecurringKind.Income, PersonId: { } earner })
                 {
-                    var super = pay.SuperAccountId is { } id && open.ContainsKey(id) ? pay.SuperAccountId : null;
+                    var super = pay.SuperAccountId is { } id && open.GetValueOrDefault(id)?.Kind == AccountKind.Super ? pay.SuperAccountId : null;
+                    if (super is null && pay.SuperAccountId is not null && item.Schedule.NextAfter(start.AddDays(-1)) is not null)
+                    {
+                        gaps.Add(new(ForecastGapKind.SuperLeftOut, item.Name, "The super account it pays into is closed or isn't a super account any more, so its super isn't in the forecast. Choose an open one in its pay details.", ItemId: item.Id));
+                    }
+
                     var plain = new Pay(item.Id, earner, item.Name, item.AccountId, pay.GrossYearlyCents, item.Schedule, pay.NetPerPayCents, pay.SacrificePerPayCents, super);
                     planPays.AddRange(schedules.Select(s => plain with { Schedule = s }));
                     if (before.TryGetValue(item.Id, out var paid)) paysBefore.Add(new(plain, paid.Times, paid.Assumed));
@@ -123,12 +131,13 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
         var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
+        flows.AddRange((await CatchUpAsync(items, due, pays, open, accounts, start, gaps, ct)).Select(f => Standing(f, still, paidDown, budgets)).OfType<Flow>());
 
         var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
         var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, history.Spends, start, end, gaps), .. history.Spending],
-            [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
+            [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.GetValueOrDefault(loan)?.Kind.Terms() == TermsKind.Loan ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
-            new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore));
+            new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
     }
@@ -151,8 +160,12 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 AccountKind.Vehicle => assumptions.VehicleGrowthBp,
                 _ => null,
             };
-            var paidTo = stored?.IncomePaidToAccountId is { } to && open.ContainsKey(to) ? stored.IncomePaidToAccountId : null;
-            return (stored?.YearlyRateBp ?? assumed) is { } rate ? new GrowthTerms(rate, stored?.IncomeYieldBp ?? 0, paidTo) : null;
+            // Only shares pay an income. What was entered while the account was of that kind isn't used for another.
+            var yield = account.Kind == AccountKind.Shares ? stored?.IncomeYieldBp ?? 0 : 0;
+            var paidTo = yield > 0 && stored!.IncomePaidToAccountId is { } to && open.ContainsKey(to) ? stored.IncomePaidToAccountId : null;
+            if (yield > 0 && paidTo is null && stored!.IncomePaidToAccountId is not null)
+                gaps.Add(new(ForecastGapKind.DividendsReinvested, account.Name, "The account its dividends are paid to is closed, so they stay invested here in the forecast. Choose an open account for them.", account.Id));
+            return (stored?.YearlyRateBp ?? assumed) is { } rate ? new GrowthTerms(rate, yield, paidTo) : null;
         }
 
         if (kind is null) return null;
@@ -174,7 +187,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             return new CardTerms(stored.CardRateBp ?? 0, stored.StatementDay!.Value, stored.DueDay!.Value, stored.PaidInFull == true, stored.SetPaymentCents ?? 0, paidFrom);
         return new LoanTerms(rates, Same<Prospera.Forecasting.RepaymentType>(stored.RepaymentType), stored.InterestOnlyUntil, stored.TermEnds!.Value,
             new(Frequencies.FromProto(stored.RepaymentFrequency!.Value)!.Value, stored.FirstRepayment!.Value), stored.SetRepaymentCents ?? 0, paidFrom,
-            [.. stored.Offsets.Select(o => o.OffsetId).Order()], stored.ChargeDay ?? 1, stored.FixedUntil);
+            [.. stored.Offsets.Select(o => o.OffsetId).Where(o => open.GetValueOrDefault(o)?.Kind == AccountKind.Offset).Order()], stored.ChargeDay ?? 1, stored.FixedUntil);
     }
 
     /// <summary>What is done about an account whose terms are missing, or can't be used because the account that pays it is closed.</summary>
@@ -248,11 +261,11 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
     }
 
     /// <summary>The dates from the start that someone skipped, or that were paid before it, by item: the opening balances have those already.</summary>
-    private async Task<Dictionary<Guid, List<DateOnly>>> SkippedAsync(List<RecurringItemEntity> items, DateOnly start, CancellationToken ct)
+    private async Task<Dictionary<Guid, List<DateOnly>>> SkippedAsync(List<RecurringItemEntity> items, IReadOnlyList<ItemOccurrence> due, DateOnly start, CancellationToken ct)
     {
         if (items.Count == 0) return [];
         var skipped = await db.RecurringExceptions.AsNoTracking().Where(x => x.Kind == ExceptionKind.Skipped && x.Due >= start).Select(x => new { x.ItemId, x.Due }).ToListAsync(ct);
-        var paid = (await occurrences.BetweenAsync(start, start.AddDays(OccurrenceMatcher.Margin), ct)).Where(o => o.Occurrence.PaidOn < start);
+        var paid = due.Where(o => o.Occurrence.Due >= start && o.Occurrence.PaidOn < start);
         return skipped.Select(x => (x.ItemId, x.Due)).Concat(paid.Select(o => (ItemId: o.Item.Id, o.Occurrence.Due))).Distinct()
             .GroupBy(x => x.ItemId).ToDictionary(g => g.Key, g => g.Select(x => x.Due).Order().ToList());
     }

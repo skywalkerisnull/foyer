@@ -66,7 +66,7 @@ internal sealed class ScenarioText(ScenarioHousehold home)
                 var usual = all ? home.Spending.Sum(s => s.WeeklyCents) : on?.WeeklyCents;
                 var name = all ? "all spending" : on?.Name ?? Gone(change);
                 return spending.HasPercentBp ? ($"Spend {MoreOrLess(spending.PercentBp)} on {name}", $"{Becomes(usual, spending.PercentBp, " a week")}{Between(spending.From, spending.To)}")
-                    : ($"Spend {MoneyText.Format(spending.WeeklyCents)} a week on {name}", $"{(usual is { } weekly ? $"It is {MoneyText.Format(weekly)} now. " : "")}{Between(spending.From, spending.To)}");
+                    : ($"Spend {MoneyText.Format(spending.WeeklyCents)} a week on {name}", $"{(on?.WholeCents is { } weekly ? $"It is {MoneyText.Format(weekly)} now, with its bills. " : "")}{Between(spending.From, spending.To)}");
             case Case.ChangePay:
                 var pay = change.ChangePay;
                 var of = Item(pay.PayId);
