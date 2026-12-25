@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225120039_AddRecurringDismissals";
+    public override string LastMigrationId => "20261225120542_AddForecastItemLinks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1591,6 +1591,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Prospera.Server.Data.PayDetailEntity", b =>
             {
+                b.HasOne("Prospera.Server.Data.RecurringItemEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.PayDetailEntity", "RecurringItemId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
                     .WithMany()
                     .HasForeignKey("SuperAccountId")
@@ -1689,6 +1695,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Prospera.Server.Data.RentalDetailEntity", null)
                     .WithMany("Flows")
                     .HasForeignKey("PropertyAccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.RecurringItemEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.RentalFlowEntity", "RecurringItemId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

@@ -451,7 +451,7 @@ public sealed partial class BudgetGrpcService(
         AccountIds = { envelope.Accounts.Select(a => a.AccountId).Order().Select(id => id.ToString()) },
         Amounts = { envelope.Amounts.OrderBy(a => a.FromWeek).Select(a => new EnvelopeAmount { FromWeek = a.FromWeek.ToProto(), WeeklyCents = a.WeeklyCents }) },
         WeeklyCents = EnvelopeLedger.WeeklyOn(Input(envelope, scheme, [], []), clock.Today()),
-        BillsWeeklyCents = BillsWeekly(envelope, scheme, items),
+        BillsWeeklyCents = scheme.BillsWeekly(envelope, items, clock.Today()),
         Version = envelope.Version,
     };
 }
