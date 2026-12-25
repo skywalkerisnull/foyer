@@ -30,7 +30,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
 
         // The menu under More: the theme choices sit side by side, each wholly inside the menu.
         await phone.Locator(".nav-more > summary").ClickAsync();
-        Assert.Equal([], await phone.EvaluateAsync<string[]>("""
+        Assert.Empty(await phone.EvaluateAsync<string[]>("""
             () => {
                 const menu = document.querySelector('.nav-menu').getBoundingClientRect(), choices = [...document.querySelectorAll('.nav-menu .segmented > *')];
                 const top = choices[0].getBoundingClientRect().top;
