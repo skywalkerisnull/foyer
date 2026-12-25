@@ -3,7 +3,7 @@
 @if (debts.Count == 0) { return; }
 <section class="panel" aria-labelledby="debts-ahead">
     <div class="panel-head"><h2 id="debts-ahead">Debts</h2><a href="@Ask.Events()">See the events behind these</a></div>
-    <p>Owed goes from <span class="money money--debt">@MoneyText.Dollars(-Run.Points[0].DebtsCents)</span> to <span class="money money--debt">@MoneyText.Dollars(-Run.Points[^1].DebtsCents)</span>@if (Interest > 0) { <text>, with <a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Interest) of interest</a> charged on the way</text> }.@Cleared</p>
+    <p>Owed goes from <span class="money money--debt">@MoneyText.Dollars(-Run.Points[0].DebtsCents)</span> to <span class="money money--debt">@MoneyText.Dollars(-Run.Points[^1].DebtsCents)</span>@if (Interest > 0) { <text>, with <a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Interest) of interest</a> charged on the way</text> }.@Cleared@(Overdrawn > 0 ? $" {MoneyText.Dollars(Overdrawn)} of what is owed at the end is in other accounts that have gone below zero." : "")</p>
     @if (unrated.Count > 0) { <p>No interest is shown for @AccountText.List(unrated), because @(unrated.Count == 1 ? "its rate isn't" : "their rates aren't") entered.</p> }
     <LineChart Id="debts" Title="Amount owed on each debt at each month's end" Series="@([.. drawn.Select((d, i) => new ChartSeries(d.Account.Name, $"s-{i + 1}", Shown.Line(p => Owed(p, d.At))))])" Marks="Marks" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
         <Notes>@if (drawn.Count < debts.Count) { <text>@AccountText.List([.. debts.Except(drawn).Select(d => d.Account.Name)]) @(debts.Count - drawn.Count == 1 ? "isn't" : "aren't") drawn, because the others are much larger. The table has every debt.</text> }</Notes>
@@ -43,6 +43,9 @@
     private List<string> unrated = [];
 
     private long Interest => Run.Points.Sum(p => p.InterestChargedCents);
+
+    /// <summary>Below zero at the end in accounts that aren't debts, which the total owed counts too.</summary>
+    private long Overdrawn => Run.Points[^1].DebtsCents - debts.Sum(d => Owed(Run.Points[^1], d.At));
 
     private string Cleared => string.Concat(debts.Select(d => ClearedIn(d) is { } month ? $" {d.Account.Name} is cleared in {ForecastShown.MonthName(month)}." : ""));
 

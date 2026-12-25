@@ -5,25 +5,10 @@
     {
         <p>No tax is worked out yet. Give each pay its amount before tax in <a href="/recurring">Bills and income</a>, and each year's tax and any refund show here.</p>
     }
-    @foreach (var (index, year) in Run.TaxYears.GroupBy(y => y.EndsIn).OrderBy(y => y.Key).Index())
+    @foreach (var (index, year) in years.Take(FewYears).Index()) { @Table(year, index == 0) }
+    @if (years.Count > FewYears)
     {
-        var each = names.Where(p => year.Any(y => y.PersonId == p.Id)).Select(p => (Person: p, Year: year.First(y => y.PersonId == p.Id))).ToList();
-        <details class="data-table" open="@(index == 0)">
-            <summary>Tax year @TaxFigures.YearName(year.Key)@(year.Any(y => y.Assumed) || year.Key > latest ? ", assumed rates" : "")</summary>
-            @if (year.Any(y => y.PartEstimated)) { <p class="small soft">The part before today is estimated from your schedule.</p> }
-            <StackedTable Columns="@([new("Item"), .. each.Select(e => new StackedTable.Column(e.Person.DisplayName, true))])">
-                @foreach (var line in year.SelectMany(y => y.Lines).Select(l => (l.Kind, l.Label)).Distinct().OrderBy(l => l.Kind)) { @Row(Words(line.Kind, line.Label), each.Select(e => (e.Person, Sum(e.Year.Lines.Where(l => (l.Kind, l.Label) == line).Select(l => l.Cents))))) }
-                @Row("Taxable income", each.Select(e => (e.Person, (long?)e.Year.TaxableCents)))
-                @foreach (var name in year.SelectMany(y => y.Components).Select(c => c.Name).Distinct()) { @Row(name, each.Select(e => (e.Person, Sum(e.Year.Components.Where(c => c.Name == name).Select(c => c.Cents))))) }
-                @Row("Tax for the year", each.Select(e => (e.Person, (long?)e.Year.PayableCents)))
-                @Row("Taken from pay", each.Select(e => (e.Person, (long?)e.Year.WithheldCents)))
-                <tr>
-                    <th scope="row"><strong>Refund, or tax to pay</strong></th>
-                    @foreach (var (person, own) in each) { <Cell Label="@person.DisplayName" Right="true">@Settled(own)</Cell> }
-                </tr>
-            </StackedTable>
-            <p class="small"><a href="@Ask.Events(from: Later(new(year.Key - 1, 7, 1)), to: new(year.Key, 6, 30))">See that year's events</a></p>
-        </details>
+        <details class="data-table"><summary>Show @(years.Count - FewYears) more years</summary>@foreach (var year in years.Skip(FewYears)) { @Table(year, false) }</details>
     }
     @if (Run.TaxYears.Count > 0)
     {
@@ -34,13 +19,15 @@
 </section>
 
 @code {
+    private const int FewYears = 5;
+
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
     [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
     [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
     /// <summary>The years published, oldest first.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<TaxTable> Tables { get; set; } = [];
 
-    private IReadOnlyList<Person> names => People;
+    private List<IGrouping<int, ForecastTaxYear>> years => [.. Run.TaxYears.GroupBy(y => y.EndsIn).OrderBy(y => y.Key)];
     private int latest => Tables.Count == 0 ? int.MaxValue : Tables[^1].EndsIn;
 
     private List<string> Unconfirmed =>
@@ -55,6 +42,31 @@
     private DateOnly Later(DateOnly day) => day < Run.Start.ToDay() ? Run.Start.ToDay() : day;
 
     private static long? Sum(IEnumerable<long> cents) => cents.ToList() is { Count: > 0 } some ? some.Sum() : null;
+
+    private List<(Person Person, ForecastTaxYear Year)> Each(IEnumerable<ForecastTaxYear> year) =>
+        [.. People.Where(p => year.Any(y => y.PersonId == p.Id)).Select(p => (p, year.First(y => y.PersonId == p.Id)))];
+
+    private RenderFragment Table(IGrouping<int, ForecastTaxYear> year, bool open)
+    {
+        var each = Each(year);
+        return
+        @<details class="data-table" open="@open">
+        <summary>Tax year @TaxFigures.YearName(year.Key)@(year.Any(y => y.Assumed) || year.Key > latest ? ", assumed rates" : "")</summary>
+        @if (year.Any(y => y.PartEstimated)) { <p class="small soft">The part before today is estimated from your schedule.</p> }
+        <StackedTable Columns="@([new("Item"), .. each.Select(e => new StackedTable.Column(e.Person.DisplayName, true))])">
+            @foreach (var line in year.SelectMany(y => y.Lines).Select(l => (l.Kind, l.Label)).Distinct().OrderBy(l => l.Kind)) { @Row(Words(line.Kind, line.Label), each.Select(e => (e.Person, Sum(e.Year.Lines.Where(l => (l.Kind, l.Label) == line).Select(l => l.Cents))))) }
+            @Row("Taxable income", each.Select(e => (e.Person, (long?)e.Year.TaxableCents)))
+            @foreach (var name in year.SelectMany(y => y.Components).Select(c => c.Name).Distinct()) { @Row(name, each.Select(e => (e.Person, Sum(e.Year.Components.Where(c => c.Name == name).Select(c => c.Cents))))) }
+            @Row("Tax for the year", each.Select(e => (e.Person, (long?)e.Year.PayableCents)))
+            @Row("Taken from pay", each.Select(e => (e.Person, (long?)e.Year.WithheldCents)))
+            <tr>
+                <th scope="row"><strong>Refund, or tax to pay</strong></th>
+                @foreach (var (person, own) in each) { <Cell Label="@person.DisplayName" Right="true">@Settled(own)</Cell> }
+            </tr>
+        </StackedTable>
+        <p class="small"><a href="@Ask.Events(from: Later(new(year.Key - 1, 7, 1)), to: new(year.Key, 6, 30))">See that year's events</a></p>
+    </details>;
+    }
 
     private static RenderFragment Row(string name, IEnumerable<(Person Person, long? Cents)> amounts) =>
         @<tr>

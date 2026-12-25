@@ -7,6 +7,7 @@
         else { <span class="delta @(Change > 0 ? "delta--up" : "delta--down")">@(Change > 0 ? "Up" : "Down") <span class="money">@MoneyText.Dollars(Math.Abs(Change))</span></span> }
         @(" ")<span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <a href="@Ask.Events()">See the events behind this</a>
     </p>
+    <p class="small soft">In the dollars of that time, when prices will be higher too.</p>
     @if (Rough > 0) { <p>This is a rough start: <a href="#next">@(Rough == 1 ? "one detail" : $"{Rough} details") would make it more accurate</a>.</p> }
     <LineChart Id="net-worth" Title="@($"{Whose} net worth at each month's end")" Series="Lines" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
         <Table>
