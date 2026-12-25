@@ -1,0 +1,35 @@
+@* The transactions behind a figure, by day. Each opens where it can be sorted, split or changed. *@
+@foreach (var day in Lines.GroupBy(l => l.Date.ToDay()))
+{
+    <div>
+        <h3 class="tx-day">@DayText.Heading(day.Key, Today)</h3>
+        <ul>
+            @foreach (var line in day)
+            {
+                <li class="tx">
+                    <a class="tx-desc env-name" href="@Address(line)">@line.Description</a>
+                    <span class="tx-amount"><Money Cents="line.AmountCents" Flow="true" /></span>
+                    <span class="tx-meta"><span>@Names.AccountName(line.AccountId)</span>@if (line.Part > 0) { <span>Part of a split transaction</span> }</span>
+                    <span class="tx-cat-fixed">@if (line.Kind == LineKind.Unsorted) { <Icon Name="question" /> }@Category(line)</span>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BudgetLine> Lines { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private string Category(BudgetLine line) => line.Kind == LineKind.Unsorted ? "No category"
+        : line.CategoryId.Length == 0 ? (line.AmountCents < 0 ? "Transfer out" : "Transfer in")
+        : Names.Category(line.CategoryId)?.Name ?? "A deleted category";
+
+    /// <summary>That account's transactions on that day, opened at this one.</summary>
+    private static string Address(BudgetLine line)
+    {
+        var day = DayText.ForInput(line.Date.ToDay());
+        return new TransactionFilter { AccountId = line.AccountId, From = day, To = day }.Url((RowView.Edit, line.TransactionId)) + "#tx-" + line.TransactionId;
+    }
+}

@@ -1,0 +1,39 @@
+@* An envelope in the list: what is left, a bar of what was spent, and moving money. *@
+<li class="env" id="env-@Line.EnvelopeId">
+    <a class="env-name" href="@At.Envelope(Line.EnvelopeId)">@Line.Name</a>
+    <span class="env-left"><EnvelopeLeft Line="Line" /></span>
+    @if (Line.Kind != EnvelopeKind.SetAside)
+    {
+        <div class="env-bar" aria-hidden="true">
+            <span class="env-spent @(Line.OverCents > 0 ? "hatch" : "")" style="width:@Width"></span>
+            @if (Pace is { } pace) { <span class="env-pace" style="width:@BudgetText.Percent(pace)"></span> }
+        </div>
+    }
+    <div class="env-meta">
+        <span><a href="@(At.Envelope(Line.EnvelopeId) + "#transactions")">Spent <Money Cents="Line.SpentCents" /></a>@if (Held >= 0) { <text> of <Money Cents="Held" /></text> }
+            (<Money Cents="Line.BudgetCents" /> <text>budget</text>@if (Line.CarriedInCents != 0) { <text>, <Money Cents="Line.CarriedInCents" /> carried in</text> }@if (Moved.Length > 0) { <text>, <Money Cents="Math.Abs(Line.MovedCents)" /> @Moved</text> }<text>)</text></span>
+        @ChildContent
+        <RevealForm Action="@($"/week/move/{Line.EnvelopeId}")" Label="Move money">
+            <MoveFields BudgetId="@At.Budget.Id" Envelope="Line" Names="Names" Date="Date" />
+        </RevealForm>
+    </div>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public EnvelopeLine Line { get; set; } = null!;
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>What the envelopes that money can move between are called, by id, in order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Name)> Names { get; set; } = [];
+    /// <summary>What moves did to it, in words to follow the amount; empty when nothing moved.</summary>
+    [Parameter, EditorRequired] public string Moved { get; set; } = "";
+    /// <summary>How far through the period today is, from 0 to 1; null when today isn't in it.</summary>
+    [Parameter] public double? Pace { get; set; }
+    /// <summary>The day a move counts from, unless another is chosen.</summary>
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+    /// <summary>Anything else to say about it.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private long Held => Line.CarriedInCents + Line.BudgetCents + Line.MovedCents;
+
+    private string Width => BudgetText.Percent(Line.OverCents > 0 ? 1 : Held <= 0 ? 0 : (double)Line.SpentCents / Held);
+}
