@@ -30,6 +30,7 @@ internal static class ChangeText
             "rule" => Rule(change, fields),
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer" : "linked a transfer", Lines(change)),
             "import" => Import(change, fields),
+            "assumptions" => change.Action == "reset" ? new("put the forecast's assumptions back to their defaults", Lines(change)) : Changed(change, "the forecast"),
             _ => new("made a change", Lines(change)),
         };
     }
@@ -55,6 +56,14 @@ internal static class ChangeText
                     : $"recorded a balance of {now} for {name} on {on}", []);
             case "value_deleted" when Value(fields, "amount_cents") is { } removed && Value(fields, "date") is { } date:
                 return new($"removed the balance of {Show("amount_cents", removed)} recorded for {name} on {Show("date", date)}", []);
+            case "terms_changed":
+                return new($"changed the forecast terms of {name}", Lines(change));
+            case "terms_removed":
+                return new($"removed the forecast terms of {name}", Lines(change));
+            case "rental_changed":
+                return new($"changed the rental details of {name}", Lines(change));
+            case "rental_removed":
+                return new($"removed the rental details of {name}", Lines(change));
             default:
                 return fields.ContainsKey("name") && fields.Count == 1 ? Renamed(change.Fields[0], "an account's name") : Changed(change, name);
         }
@@ -145,6 +154,14 @@ internal static class ChangeText
         "from_account" => "From",
         "to_account" => "To",
         "transfer_account" => "Other account",
+        "term_ends" => "End of the term",
+        "first_repayment" => "A repayment date",
+        "set_repayment_cents" => "Chosen repayment",
+        "set_payment_cents" => "Payment each month",
+        "charge_day" => "Day interest is charged",
+        "other_deductions_yearly_cents" => "Other deductions a year",
+        "capital_works_yearly_cents" => "Capital works a year",
+        "years" => "Years ahead",
         _ => InWords(field),
     };
 
@@ -159,7 +176,7 @@ internal static class ChangeText
     {
         if (field.EndsWith("_cents", StringComparison.Ordinal) && long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var cents)) return MoneyText.Format(cents);
         // Only these hold dates: a name may look like one.
-        if ((field is "date" or "closed_on" || field.EndsWith("_date", StringComparison.Ordinal))
+        if ((field is "date" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" || field.EndsWith("_date", StringComparison.Ordinal))
             && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Short(day);
         if (field == "kind" && Enum.TryParse<AccountKind>(value, out var kind)) return AccountText.Name(kind);
         if (field == "source" && Enum.TryParse<BalanceSource>(value, out var source)) return AccountText.Name(source);

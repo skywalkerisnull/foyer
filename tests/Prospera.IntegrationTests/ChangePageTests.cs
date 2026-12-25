@@ -60,6 +60,24 @@ public class ChangePageTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Forecast_details_are_described_too()
+    {
+        using var home = await Household.CreateAsync(fixture);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var unit = await home.AddAsync(AccountKind.Property);
+        await home.PutAsync<AccountTerms>($"/v1/accounts/{unit.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = -150 } });
+        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 520000 });
+        await home.PutAsync<PersonTax>($"/v1/people/{home.Sam.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = 45000 });
+
+        var account = await browser.ReadPageAsync($"/changes?record_id={unit.Id}");
+        Assert.Contains("changed the forecast terms of Test account", account);
+        Assert.Contains("-1.5%", account);
+        Assert.Contains("changed the rental details of Test account", account);
+        Assert.Contains("$5,200.00", account);
+        Assert.Contains($"changed the other deductions a year of {home.Sam.DisplayName} from $0.00 to $450.00", await browser.ReadPageAsync($"/changes?record_id={home.Sam.Id}"));
+    }
+
+    [Fact]
     public async Task Older_changes_are_a_link_away_and_a_broken_address_still_opens()
     {
         using var home = await Household.CreateAsync(fixture);
