@@ -111,7 +111,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                     "It is taken to be after tax and to rise with wages. If it is a pay, enter the pay before tax so that tax and super can be worked out.", ItemId: item.Id));
             }
 
-            if (Standing(flow, still, paidDown, budgets) is { } kept) flows.AddRange(schedules.Select(s => kept with { Schedule = Until(s, kept.Schedule.Last) }));
+            if (Standing(flow, still, paidDown, budgets) is { } kept) flows.AddRange(schedules.SelectMany(s => Stepped(kept with { Schedule = Until(s, kept.Schedule.Last) }, item, start)));
         }
 
         var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
@@ -177,6 +177,23 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
     /// <summary>The engine's own enum has the contract's names. Not given is its first value.</summary>
     private static T Same<T>(Enum? value) where T : struct, Enum => Enum.TryParse<T>(value?.ToString(), out var same) ? same : default;
+
+    /// <summary>A flow at the amount in force on its next due date, and then at each amount that is to start later.</summary>
+    private static IEnumerable<Flow> Stepped(Flow flow, RecurringItemEntity item, DateOnly start)
+    {
+        var later = item.Amounts.Where(a => a.From > item.AmountNext(start).From).OrderBy(a => a.From).ToList();
+        if (later.Count == 0) return [flow];
+        List<Flow> parts = [flow with { Schedule = Until(flow.Schedule, later[0].From.AddDays(-1)) }];
+        for (var i = 0; i < later.Count; i++)
+        {
+            var (from, schedule) = (later[i].From, flow.Schedule);
+            if (!(schedule.Starting > from)) schedule = schedule with { Starting = from };
+            if (i + 1 < later.Count) schedule = Until(schedule, later[i + 1].From.AddDays(-1));
+            parts.Add(flow with { AmountCents = Math.Abs(later[i].AmountCents), AmountAsAt = from, Schedule = schedule });
+        }
+
+        return parts.Where(p => p.Schedule.NextAfter(start.AddDays(-1)) is not null);
+    }
 
     private static Flow ToFlow(RecurringItemEntity item, DateOnly start, Guid? rental)
     {
