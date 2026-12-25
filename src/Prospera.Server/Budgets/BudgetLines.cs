@@ -12,6 +12,10 @@ public sealed record BudgetLine(Guid TransactionId, int Part, DateOnly Date, lon
 /// <summary>What a budget's lines of one kind come to, from a date until the next total's.</summary>
 public sealed record BudgetTotal(DateOnly From, LineKind Kind, Guid? EnvelopeId, long AmountCents, int Count);
 
+/// <summary>What was spent on a category, or on transfers to an account outside the budgets, less what came back.</summary>
+/// <param name="Weeks">In how many weeks money went out.</param>
+public sealed record BudgetSpending(Guid? CategoryId, Guid? AccountId, long Cents, int Count, int Weeks);
+
 /// <summary>Reads what a budget's transactions count as. <see cref="BudgetScheme"/> has the rules.</summary>
 public sealed class BudgetLines(ProsperaDbContext db)
 {
@@ -54,6 +58,7 @@ public sealed class BudgetLines(ProsperaDbContext db)
     /// <summary>The same for a budget that is already loaded.</summary>
     public async Task<IReadOnlyList<BudgetLine>> ForAsync(BudgetScheme scheme, DateOnly from, DateOnly to, CancellationToken ct)
     {
+        if (from < scheme.Budget.StartWeek) from = scheme.Budget.StartWeek;
         var sorted = await CategoryLines.Query(db, Others(scheme, from, to))
             .Select(l => new { l.TransactionId, l.Part, l.Date, l.AmountCents, l.CategoryId }).ToListAsync(ct);
         var transfers = await Transfers(scheme, from, to).ToListAsync(ct);
@@ -96,6 +101,31 @@ public sealed class BudgetLines(ProsperaDbContext db)
         BudgetTotal Total(Counted counted, int stretch, long cents, int count) => new(from[stretch - 1], counted.Kind, counted.EnvelopeId, cents, count);
     }
 
+    /// <summary>The date of the first transaction on any of the budget's accounts, also from before it starts.</summary>
+    public Task<DateOnly?> FirstDateAsync(BudgetScheme scheme, CancellationToken ct) => Own(scheme, DateOnly.MinValue, DateOnly.MaxValue).MinAsync(t => (DateOnly?)t.Date, ct);
+
+    /// <summary>
+    /// What was spent between two dates on what no envelope of the budget has yet, also from before the budget starts. Income,
+    /// what has no category and transfers to other budgets aren't in it.
+    /// </summary>
+    public async Task<IReadOnlyList<BudgetSpending>> UncoveredAsync(BudgetScheme scheme, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var weeks = Enumerable.Range(0, (to.DayNumber - from.DayNumber) / 7 + 1).Select(week => from.AddDays(7 * week)).ToArray();
+        var sorted = await CategoryLines.Query(db, Others(scheme, from, to)).Where(l => l.CategoryId != null)
+            .GroupBy(l => new { Week = WidthBucket(l.Date, weeks), l.CategoryId })
+            .Select(g => new { Id = g.Key.CategoryId!.Value, Cents = g.Sum(l => l.AmountCents), Count = g.Count(), Out = g.Count(l => l.AmountCents < 0) }).ToListAsync(ct);
+        var transfers = await Transfers(scheme, from, to)
+            .GroupBy(t => new { Week = WidthBucket(t.Date, weeks), t.OtherAccountId })
+            .Select(g => new { Id = g.Key.OtherAccountId, Cents = g.Sum(t => t.AmountCents), Count = g.Count(), Out = g.Count(t => t.AmountCents < 0) }).ToListAsync(ct);
+        return
+        [
+            .. sorted.Where(s => scheme.CanCoverCategory(s.Id)).GroupBy(s => s.Id)
+                .Select(g => new BudgetSpending(g.Key, null, -g.Sum(s => s.Cents), g.Sum(s => s.Count), g.Count(s => s.Out > 0))),
+            .. transfers.Where(t => scheme.CanCoverAccount(t.Id)).GroupBy(t => t.Id)
+                .Select(g => new BudgetSpending(null, g.Key, -g.Sum(t => t.Cents), g.Sum(t => t.Count), g.Count(t => t.Out > 0))),
+        ];
+    }
+
     /// <summary>PostgreSQL's width_bucket: how many of the ascending dates are on or before this one.</summary>
     internal static int WidthBucket(DateOnly date, DateOnly[] from) => throw new NotSupportedException("Only the database can do this.");
 
@@ -117,8 +147,8 @@ public sealed class BudgetLines(ProsperaDbContext db)
 
     private IQueryable<TransactionEntity> Own(BudgetScheme scheme, DateOnly from, DateOnly to)
     {
-        var (accounts, start) = (scheme.AccountIds, from > scheme.Budget.StartWeek ? from : scheme.Budget.StartWeek);
-        return db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= start && t.Date <= to);
+        var accounts = scheme.AccountIds;
+        return db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= from && t.Date <= to);
     }
 
     private sealed class TransferSide
