@@ -1,0 +1,21 @@
+@* How far ahead, and whose. *@
+<div class="switches">
+    <nav class="segmented" aria-label="Period">
+        @foreach (var years in ForecastAsk.Periods) { <a href="@Address(Ask with { Years = years })" aria-current="@(years == Years ? "true" : null)">@(years == 1 ? "1 year" : $"{years} years")</a> }
+    </nav>
+    @if (Names.People.Count > 1)
+    {
+        <nav class="segmented" aria-label="Whose">
+            <a href="@Address(Ask with { PersonId = "" })" aria-current="@(Ask.PersonId.Length == 0 ? "true" : null)">Household</a>
+            @foreach (var person in Names.People) { <a href="@Address(Ask with { PersonId = person.Id })" aria-current="@(person.Id == Ask.PersonId ? "true" : null)"><OwnerLabel Name="@person.DisplayName" Order="Names.OrderOf(person.Id)" /></a> }
+        </nav>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    /// <summary>The years shown, which may be the assumptions' own.</summary>
+    [Parameter, EditorRequired] public int Years { get; set; }
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<ForecastAsk, string> Address { get; set; } = null!;
+}

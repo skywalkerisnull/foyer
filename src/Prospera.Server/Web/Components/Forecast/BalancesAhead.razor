@@ -1,0 +1,46 @@
+@using Prospera.Server.Web.Components.Charts
+@if (accounts.Count == 0) { return; }
+<section class="panel" aria-labelledby="balances-ahead">
+    <div class="panel-head"><h2 id="balances-ahead">Account balances</h2><span class="soft small">Today to @ForecastShown.MonthName(Shown.Dates[^1]). Each has its own scale.</span></div>
+    <div class="multiples">
+        @foreach (var (at, account) in accounts)
+        {
+            <figure class="multiple">
+                <h3><a href="@Ask.Events(account: account.Id)">@account.Name</a></h3>
+                <p><span class="now">@MoneyText.Dollars(Run.Points[^1].BalancesCents[at])</span> <span class="then">from @MoneyText.Dollars(Run.Points[0].BalancesCents[at])</span></p>
+                <LineChart Small="true" Id="@($"balance-{at}")" Title="@($"{account.Name} at each month's end")" Series="@([new ChartSeries(account.Name, "s-base", Shown.Line(p => p.BalancesCents[at]))])" />
+            </figure>
+        }
+    </div>
+    <DataTable Columns="@([new("Account"), new("Today", true), .. Years.Select(y => new StackedTable.Column(ForecastShown.MonthName(y.Date.ToDay()), true))])">
+        @foreach (var (at, account) in accounts)
+        {
+            <tr>
+                <th scope="row"><a href="@Ask.Events(account: account.Id)">@account.Name</a></th>
+                <Cell Label="Today" Right="true"><span class="money">@MoneyText.Dollars(Run.Points[0].BalancesCents[at])</span></Cell>
+                @foreach (var year in Years) { <Cell Label="@ForecastShown.MonthName(year.Date.ToDay())" Right="true"><span class="money">@MoneyText.Dollars(year.BalancesCents[at])</span></Cell> }
+            </tr>
+        }
+    </DataTable>
+    <EstimateNote />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+    [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;
+
+    private List<(int At, ForecastAccount Account)> accounts = [];
+
+    protected override void OnParametersSet() => accounts = [.. Run.Accounts.Index().Where(a => !DebtsAhead.IsDebt(a.Item.Kind)).Select(a => (a.Index, a.Item))];
+
+    /// <summary>About five dates, evenly apart, back from the end.</summary>
+    private IEnumerable<ForecastPoint> Years
+    {
+        get
+        {
+            var apart = Run.Points.Count switch { > 200 => 72, > 70 => 24, > 20 => 12, _ => 3 };
+            return Run.Points.Where((_, i) => i > 0 && (Run.Points.Count - 1 - i) % apart == 0);
+        }
+    }
+}

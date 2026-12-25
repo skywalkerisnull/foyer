@@ -1,0 +1,51 @@
+@using Prospera.Server.Web.Components.Charts
+<section class="panel" aria-labelledby="ahead">
+    <h2 class="networth-label" id="ahead">@Whose net worth in @LongMonth(Last.Date.ToDay())</h2>
+    <span class="safe-figure">@MoneyText.Dollars(Last.NetWorthCents)</span>
+    <p>
+        @if (Change == 0) { <span>No change</span> }
+        else { <span class="delta @(Change > 0 ? "delta--up" : "delta--down")">@(Change > 0 ? "Up" : "Down") <span class="money">@MoneyText.Dollars(Math.Abs(Change))</span></span> }
+        @(" ")<span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <a href="@Ask.Events()">See the events behind this</a>
+    </p>
+    <p class="small soft">In the dollars of that time, when prices will be higher too.</p>
+    @if (Rough > 0) { <p>This is a rough start: <a href="#next">@(Rough == 1 ? "one detail" : $"{Rough} details") would make it more accurate</a>.</p> }
+    <LineChart Id="net-worth" Title="@($"{Whose} net worth at each month's end")" Series="Lines" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
+        <Table>
+            <DataTable Columns="@([new("Month end"), .. People.Select(p => new StackedTable.Column(p.Person.DisplayName, true)), new("Assets", true), new("Debts", true), new("Net worth", true)])">
+                @for (var i = 0; i < Shown.Dates.Count; i++)
+                {
+                    var (row, point) = (i, Shown.Point(i));
+                    <tr>
+                        <th scope="row">@if (row == 0) { @Shown.RowName(row) } else { <a href="@Ask.Events(from: Shown.Days(row).From, to: Shown.Days(row).To)">@Shown.RowName(row)</a> }</th>
+                        @foreach (var (person, shown) in People) { <Cell Label="@person.DisplayName" Right="true"><span class="money">@MoneyText.Dollars(shown.Point(row).NetWorthCents)</span></Cell> }
+                        <Cell Label="Assets" Right="true"><span class="money">@MoneyText.Dollars(point.AssetsCents)</span></Cell>
+                        <Cell Label="Debts" Right="true"><span class="money">@MoneyText.Dollars(-point.DebtsCents)</span></Cell>
+                        <Cell Label="Net worth" Right="true"><span class="money">@MoneyText.Dollars(point.NetWorthCents)</span></Cell>
+                    </tr>
+                }
+            </DataTable>
+        </Table>
+    </LineChart>
+    <EstimateNote />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;
+    /// <summary>Each person's own share, when the household's is shown.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(Person Person, ForecastShown Shown)> People { get; set; } = [];
+    /// <summary>"Household", or "Alex's".</summary>
+    [Parameter, EditorRequired] public string Whose { get; set; } = "";
+    /// <summary>How many details are missing.</summary>
+    [Parameter] public int Rough { get; set; }
+
+    private ForecastPoint First => Shown.Point(0);
+    private ForecastPoint Last => Shown.Point(Shown.Dates.Count - 1);
+    private long Change => Last.NetWorthCents - First.NetWorthCents;
+
+    // At most four lines can be told apart.
+    private List<ChartSeries> Lines => [new(People.Count > 0 ? "Household" : Whose, "s-base", Shown.Line(p => p.NetWorthCents)),
+        .. People.Take(3).Select((p, i) => new ChartSeries(p.Person.DisplayName, $"s-p{i + 1}", p.Shown.Line(x => x.NetWorthCents)))];
+
+    private static string LongMonth(DateOnly day) => day.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+}

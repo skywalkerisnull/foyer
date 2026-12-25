@@ -3,11 +3,12 @@ using Microsoft.AspNetCore.Components;
 
 namespace Prospera.Server.Web;
 
-/// <summary>Where a link sits: always in view, in the rail but under "More" on a phone, or in the "Set up" group.</summary>
+/// <summary>Where a link sits: always in view, in the rail but under "More" on a phone, or in the "Looking ahead" or "Set up" group.</summary>
 internal enum NavPlace
 {
     Main,
     MoreOnPhone,
+    LookingAhead,
     SetUp,
 }
 
@@ -28,6 +29,8 @@ internal static class AppPages
         new("/recurring", "Bills and income", "repeat", NavPlace.MoreOnPhone),
         new("/transfers", "Transfers", "transfer", NavPlace.MoreOnPhone),
         new("/import", "Import", "import", NavPlace.MoreOnPhone),
+        new("/forecast", "Forecast", "ahead", NavPlace.LookingAhead),
+        new("/whatif", "What if", "branch", NavPlace.LookingAhead),
         new("/categories", "Categories", "tag", NavPlace.SetUp),
         new("/people", "People", "people", NavPlace.SetUp),
         new("/changes", "Changes", "history", NavPlace.SetUp),

@@ -1,0 +1,76 @@
+@using System.Globalization
+@using Prospera.Server.Web.Components.Charts
+@if (debts.Count == 0) { return; }
+<section class="panel" aria-labelledby="debts-ahead">
+    <div class="panel-head"><h2 id="debts-ahead">Debts</h2><a href="@Ask.Events()">See the events behind these</a></div>
+    <p>Owed goes from <span class="money money--debt">@MoneyText.Dollars(-Run.Points[0].DebtsCents)</span> to <span class="money money--debt">@MoneyText.Dollars(-Run.Points[^1].DebtsCents)</span>@if (Interest > 0) { <text>, with <a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Interest) of interest</a> charged on the way</text> }.@Cleared@(Overdrawn > 0 ? $" {MoneyText.Dollars(Overdrawn)} of what is owed at the end is in other accounts that have gone below zero." : "")</p>
+    @if (unrated.Count > 0) { <p>No interest is shown for @AccountText.List(unrated), because @(unrated.Count == 1 ? "its rate isn't" : "their rates aren't") entered.</p> }
+    <LineChart Id="debts" Title="Amount owed on each debt at each month's end" Series="@([.. drawn.Select((d, i) => new ChartSeries(d.Account.Name, $"s-{i + 1}", Shown.Line(p => Owed(p, d.At))))])" Marks="Marks" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
+        <Notes>@if (drawn.Count < debts.Count) { <text>@AccountText.List([.. debts.Except(drawn).Select(d => d.Account.Name)]) @(debts.Count - drawn.Count == 1 ? "isn't" : "aren't") drawn, because the others are much larger. The table has every debt.</text> }</Notes>
+        <Table>
+            <DataTable Columns="@([new("Month end"), .. debts.Select(d => new StackedTable.Column(d.Account.Name, true)), new(InterestName, true)])">
+                @for (var i = 0; i < Shown.Dates.Count; i++)
+                {
+                    var row = i;
+                    var (from, to) = Shown.Days(row);
+                    <tr>
+                        <th scope="row">@Shown.RowName(row)</th>
+                        @foreach (var debt in debts)
+                        {
+                            <Cell Label="@debt.Account.Name" Right="true">
+                                @if (row == 0) { <span class="money">@MoneyText.Dollars(Owed(Shown.Point(row), debt.At))</span> }
+                                else { <a class="money" href="@Ask.Events(account: debt.Account.Id, from: from, to: to)">@MoneyText.Dollars(Owed(Shown.Point(row), debt.At))</a> }
+                            </Cell>
+                        }
+                        <Cell Label="@InterestName" Right="true">@if (row > 0) { <a class="money" href="@Ask.Events(figure: ForecastFigure.InterestCharged, from: from, to: to)">@MoneyText.Dollars(Shown.Since(row, p => p.InterestChargedCents))</a> }</Cell>
+                    </tr>
+                }
+            </DataTable>
+        </Table>
+    </LineChart>
+    <EstimateNote />
+</section>
+
+@code {
+    private sealed record Debt(int At, ForecastAccount Account, long Most);
+
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+    [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;
+
+    private List<Debt> debts = [];
+    private List<Debt> drawn = [];
+    private List<string> unrated = [];
+
+    private long Interest => Run.Points.Sum(p => p.InterestChargedCents);
+
+    /// <summary>Below zero at the end in accounts that aren't debts, which the total owed counts too.</summary>
+    private long Overdrawn => Run.Points[^1].DebtsCents - debts.Sum(d => Owed(Run.Points[^1], d.At));
+
+    private string Cleared => string.Concat(debts.Select(d => ClearedIn(d) is { } month ? $" {d.Account.Name} is cleared in {ForecastShown.MonthName(month)}." : ""));
+
+    protected override void OnParametersSet()
+    {
+        debts = [.. Run.Accounts.Index().Where(a => IsDebt(a.Item.Kind)).Select(a => new Debt(a.Index, a.Item, Run.Points.Max(p => Owed(p, a.Index)))).Where(d => d.Most > 0).OrderByDescending(d => d.Most)];
+        unrated = [.. debts.Where(d => Run.Gaps.Any(g => g.AccountId == d.Account.Id && g.Kind is ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount)).Select(d => d.Account.Name)];
+        // One below a tenth of the largest would lie on the axis.
+        drawn = [.. debts.Where(d => d.Most >= debts[0].Most / 10).Take(3)];
+    }
+
+    public static bool IsDebt(AccountKind kind) => kind is AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan or AccountKind.CreditCard;
+
+    private static long Owed(ForecastPoint point, int at) => Math.Max(0, -point.BalancesCents[at]);
+
+    /// <summary>The month a loan is paid off for good. A card is paid off again and again.</summary>
+    private DateOnly? ClearedIn(Debt debt)
+    {
+        if (debt.Account.Kind == AccountKind.CreditCard || Owed(Run.Points[^1], debt.At) > 0) return null;
+        return Run.Points[Run.Points.ToList().FindLastIndex(p => Owed(p, debt.At) > 0) + 1].Date.ToDay();
+    }
+
+    private List<ChartMark> Marks =>
+        [.. Run.Warnings.Where(w => w.Kind == ForecastWarningKind.InterestOnlyEnded && drawn.Any(d => d.Account.Id == w.AccountId))
+            .Select(w => new ChartMark(w.Date.ToDay(), $"{drawn.First(d => d.Account.Id == w.AccountId).Account.Name}: interest only ends"))];
+
+    private string InterestName => Shown.Step switch { 12 => "Interest that year", 3 => "Interest in three months", _ => "Interest that month" };
+}
