@@ -73,7 +73,7 @@
             <h2 id="paid">@choosing.Name, due @DayText.Short(choosing.Due)</h2>
             <a class="btn btn--quiet" href="@RecurringForms.Url(Who)">Close</a>
         </div>
-        @if (choosing.State == OccurrenceState.Paid) { <p>Paid by the transaction of @DayText.Short(choosing.PaidOn), <Money Cents="choosing.ActualCents" Flow="true" />.</p> }
+        @if (choosing.State == OccurrenceState.Paid) { <p>Paid by the transaction of @DayText.Short(choosing.PaidOn), <Money Cents="choosing.ActualCents" Flow="true" />.@if (OneSided is { } oneSided) { @($" {oneSided}") }</p> }
         else if (choosing.State == OccurrenceState.Skipped) { <p>It was skipped, so it isn't counted as due.</p> }
         else { <p>No transaction has paid it yet. <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
         <div class="actions">
@@ -81,13 +81,13 @@
             @if (choosing.State != OccurrenceState.Skipped) { <PostButton Action="@(ChoosingAddress + "/skip")" Label="Skip this one" /> }
         </div>
         <h3>@(choosing.State == OccurrenceState.Paid ? "Something else paid it?" : "What paid it?")</h3>
-        <p class="small soft">From @names.AccountName(choosing.AccountId), around that date. The closest amounts are first.</p>
+        <p class="small soft">From @names.AccountName(choosing.AccountId)@(choosing.OtherAccountId.Length > 0 ? $" and {names.AccountName(choosing.OtherAccountId)}" : ""), around that date. The closest amounts are first.</p>
         @if (payments.Count == 0) { <p>There are none. The account's file may not be <a href="/import">imported</a> yet.</p> }
         <ul class="list">
             @foreach (var payment in payments)
             {
                 <li>
-                    <span class="list-main">@payment.Description<small>@DayText.Short(payment.Date)</small></span>
+                    <span class="list-main">@payment.Description<small>@DayText.Short(payment.Date)@(choosing.OtherAccountId.Length > 0 ? $", {names.AccountName(payment.AccountId)}" : "")</small></span>
                     <Money Cents="payment.AmountCents" Flow="true" />
                     <PostButton Action="@($"{ChoosingAddress}/paid/{payment.Id}")" Label="This paid it" Says="@($"This paid it: {payment.Description}, {DayText.Short(payment.Date)}")" />
                 </li>
@@ -229,6 +229,12 @@
     private Occurrence? choosing;
     private List<Transaction> payments = [];
 
+    /// <summary>Where a transfer has been seen, when that is only one of its two accounts.</summary>
+    private string? OneSided => choosing is not { OtherAccountId.Length: > 0 } || choosing.InAccount == choosing.InOtherAccount ? null
+        : choosing.InAccount == choosing.PlannedCents < 0 ? $"It left {SeenIn} and isn't in {NotIn} yet." : $"It arrived in {SeenIn} and hasn't been seen leaving {NotIn} yet.";
+    private string SeenIn => names!.AccountName(choosing!.InAccount ? choosing.AccountId : choosing.OtherAccountId);
+    private string NotIn => names!.AccountName(choosing!.InAccount ? choosing.OtherAccountId : choosing.AccountId);
+
     private string ChoosingAddress => $"/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
 
     /// <summary>What the add form starts with.</summary>
@@ -281,16 +287,22 @@
     private async Task<List<Transaction>> PaymentsAsync(Occurrence occurrence, CancellationToken ct)
     {
         var day = occurrence.Due.ToDay();
-        var request = new ListTransactionsRequest { AccountId = occurrence.AccountId, From = day.AddDays(-30).ToProto(), To = day.AddDays(45).ToProto() };
         var found = new List<Transaction>();
-        do
+        foreach (var account in new[] { occurrence.AccountId, occurrence.OtherAccountId }.Where(a => a.Length > 0))
         {
-            var page = await Api.ListTransactionsAsync(request, ct);
-            found.AddRange(page.Transactions.Where(t => t.Id != occurrence.TransactionId && t.AmountCents < 0 == occurrence.PlannedCents < 0));
-            request.PageToken = page.NextPageToken;
+            // At the other end of a transfer it goes the opposite way.
+            var moneyOut = occurrence.PlannedCents < 0 == (account == occurrence.AccountId);
+            var request = new ListTransactionsRequest { AccountId = account, From = day.AddDays(-30).ToProto(), To = day.AddDays(45).ToProto() };
+            do
+            {
+                var page = await Api.ListTransactionsAsync(request, ct);
+                found.AddRange(page.Transactions.Where(t => t.Id != occurrence.TransactionId && t.AmountCents < 0 == moneyOut));
+                request.PageToken = page.NextPageToken;
+            }
+            while (request.PageToken.Length > 0);
         }
-        while (request.PageToken.Length > 0);
-        return [.. found.OrderBy(t => Math.Abs(t.AmountCents - occurrence.PlannedCents)).ThenBy(t => Math.Abs(t.Date.ToDay().DayNumber - day.DayNumber)).Take(MostPayments)];
+
+        return [.. found.OrderBy(t => Math.Abs(Math.Abs(t.AmountCents) - Math.Abs(occurrence.PlannedCents))).ThenBy(t => Math.Abs(t.Date.ToDay().DayNumber - day.DayNumber)).Take(MostPayments)];
     }
 
     /// <summary>Whether either of its accounts is the chosen person's alone, or joint.</summary>

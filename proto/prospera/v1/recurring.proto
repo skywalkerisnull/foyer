@@ -205,14 +205,19 @@ message Occurrence {
   int64 planned_cents = 8;
   // Whether it has happened.
   OccurrenceState state = 9;
-  // The id of the transaction that paid it; empty unless it is paid.
+  // The id of the transaction that paid it; empty unless it is paid. A transfer is paid once either account has
+  // shown it: this is the item's account's transaction if there is one, otherwise the other account's.
   string transaction_id = 10;
-  // That transaction's amount; not set unless it is paid.
+  // That transaction's amount, from the side of the item's account; not set unless it is paid.
   optional int64 actual_cents = 11;
   // That transaction's date; not set unless it is paid.
   google.type.Date paid_on = 12;
   // Whether someone chose its transaction or skipped it, so ClearOccurrence would change it.
   bool corrected = 13;
+  // Whether the item's account has shown it.
+  bool in_account = 14;
+  // Whether the account at the other end of a transfer has shown it.
+  bool in_other_account = 15;
 }
 
 // Asks for recurring items.
@@ -368,7 +373,8 @@ message MatchOccurrenceRequest {
   string id = 1;
   // The date it was due.
   google.type.Date due = 2;
-  // The transaction's id. It is in the item's account and goes the same way.
+  // The transaction's id. It is in the item's account and goes the same way, or for a transfer in the other account
+  // and goes the opposite way.
   string transaction_id = 3;
 }
 

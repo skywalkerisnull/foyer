@@ -186,8 +186,9 @@ public sealed class RecurringGrpcService(
             Occurrence = await CorrectAsync(request.Id, request.Due, "matched", async item =>
             {
                 var paid = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == transactionId, ct) ?? throw RpcErrors.NotFound("Transaction");
-                if (paid.AccountId != item.AccountId) throw RpcErrors.Invalid("transaction_id", "Choose a transaction in this item's account.");
-                if (paid.AmountCents < 0 != item.Amounts[0].AmountCents < 0) throw RpcErrors.Invalid("transaction_id", "Choose a transaction that goes the same way as this item.");
+                var there = paid.AccountId == item.OtherAccountId;
+                if (paid.AccountId != item.AccountId && !there) throw RpcErrors.Invalid("transaction_id", "Choose a transaction in one of this item's accounts.");
+                if ((paid.AmountCents < 0) != ((item.Amounts[0].AmountCents < 0) != there)) throw RpcErrors.Invalid("transaction_id", "Choose a transaction that goes the same way as this item.");
                 return (ExceptionKind.PaidBy, transactionId);
             }, ct),
         };
@@ -443,6 +444,8 @@ public sealed class RecurringGrpcService(
             TransactionId = occurrence.TransactionId?.ToString() ?? "",
             PaidOn = occurrence.PaidOn.ToProto(),
             Corrected = occurrence.Corrected,
+            InAccount = occurrence.InAccount,
+            InOtherAccount = occurrence.Other is not null,
         };
         if (occurrence.ActualCents is { } actual) message.ActualCents = actual;
         return message;
