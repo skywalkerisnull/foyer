@@ -277,8 +277,9 @@ message EnvelopeLine {
 
 // How far an envelope will fall short of its bills.
 message EnvelopeShortfall {
-  // By how much, more than zero: what its unpaid bills up to that day need, less what is left now and its
-  // weekly amount for each Monday until then.
+  // By how much, more than zero: what its unpaid bills up to that day need, less what is left now and the
+  // amount set for each week that starts until then. Its bills paid by transactions without a category are
+  // taken off what is left.
   int64 cents = 1;
   // The bill it is for, the largest when several are due that day.
   BudgetDue bill = 2;
@@ -292,7 +293,7 @@ message BudgetDue {
   string name = 2;
   // What the item is.
   RecurringKind kind = 3;
-  // The date it is due. One that is late counts today.
+  // The date it is due.
   google.type.Date due = 4;
   // Whether that has passed. Not when other_account_has_it, because it clearly happened.
   bool late = 5;
@@ -308,6 +309,9 @@ message BudgetDue {
   // Whether the account at the other end of the transfer has shown it, and this budget's hasn't yet. Each budget goes
   // by its own accounts: money out still counts as owing, and money in isn't counted.
   bool other_account_has_it = 10;
+  // The day it counts from in SafeToSpend.days, and only set in SafeToSpend.scheduled: its due date, today when
+  // it is late, and tomorrow when it is money in that is due today and isn't here yet.
+  google.type.Date counted_on = 11;
 }
 
 // A budget for a week or a month.
@@ -387,7 +391,7 @@ message SafeToSpend {
   // The day it was worked out for: today.
   google.type.Date as_at = 2;
   // The next day a pay or a transfer from outside the budget is due, after today and within the 35 days. Not set
-  // when there is none.
+  // when there is none. One due today that isn't here yet counts from tomorrow, so this is tomorrow then.
   google.type.Date next_pay = 3;
   // Whether there is one.
   bool next_pay_known = 4;
@@ -438,7 +442,7 @@ message HeldEnvelope {
   string envelope_id = 1;
   // What it is called.
   string name = 2;
-  // What is left in it this week.
+  // What is left in it this week, less its bills paid by transactions that have no category yet.
   int64 left_cents = 3;
   // Its unpaid bills in the five weeks from today.
   int64 due_cents = 4;

@@ -101,6 +101,10 @@ public sealed class BudgetLines(ProsperaDbContext db)
         BudgetTotal Total(Counted counted, int stretch, long cents, int count) => new(from[stretch - 1], counted.Kind, counted.EnvelopeId, cents, count);
     }
 
+    /// <summary>The dates of the budget's transactions that nobody has given a category or confirmed as a transfer, from its start to a date.</summary>
+    public Task<Dictionary<Guid, DateOnly>> UnsortedAsync(BudgetScheme scheme, DateOnly to, CancellationToken ct) =>
+        Others(scheme, scheme.Budget.StartWeek, to).Where(t => t.CategoryId == null && !t.IsSplit).ToDictionaryAsync(t => t.Id, t => t.Date, ct);
+
     /// <summary>The date of the first transaction on any of the budget's accounts, also from before it starts.</summary>
     public Task<DateOnly?> FirstDateAsync(BudgetScheme scheme, CancellationToken ct) => Own(scheme, DateOnly.MinValue, DateOnly.MaxValue).MinAsync(t => (DateOnly?)t.Date, ct);
 

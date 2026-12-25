@@ -107,7 +107,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         {
             var bills = due.Where(o => o.PlannedCents < 0 && (envelope.CategoryIds.Contains(o.CategoryId) || envelope.AccountIds.Contains(o.OtherAccountId)))
                 .Select(o => (new DateOnly(o.Due.Year, o.Due.Month, o.Due.Day), -o.PlannedCents)).ToList();
-            var shortfall = EnvelopeLedger.Shortfall(week.Envelopes.Single(e => e.EnvelopeId == envelope.Id).LeftCents, envelope.WeeklyCents, LoadedOn, bills);
+            var shortfall = EnvelopeLedger.Shortfall(week.Envelopes.Single(e => e.EnvelopeId == envelope.Id).LeftCents, _ => envelope.WeeklyCents, LoadedOn, bills);
             if (envelope.Name != "Bills")
             {
                 Assert.True(shortfall is null, $"{envelope.Name} is short.");
