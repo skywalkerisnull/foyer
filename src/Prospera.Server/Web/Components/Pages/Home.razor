@@ -95,21 +95,21 @@
     }
     else
     {
-        <HistoryChart Points="points" People="names" />
-        @if (points.Any(p => p.AddedAccountIds.Count > 0))
-        {
-            <p class="chart-notes">Accounts added: @string.Join("; ", points.Where(p => p.AddedAccountIds.Count > 0).Select(Added)).</p>
-        }
-        <DataTable Columns="@([new("Date"), .. worth.People.Select(p => new StackedTable.Column(p.DisplayName, Right: true)), new("Household", Right: true)])">
-            @foreach (var point in points.Reverse())
-            {
-                <tr>
-                    <th scope="row">@(point == points[^1] ? "Today" : DayText.Short(point.Date))</th>
-                    @foreach (var (person, part) in worth.People.Zip(point.People)) { <Cell Label="@person.DisplayName" Right="true"><Money Cents="part.AmountCents" /></Cell> }
-                    <Cell Label="Household" Right="true"><Money Cents="point.HouseholdCents" /></Cell>
-                </tr>
-            }
-        </DataTable>
+        <HistoryChart Points="points" People="names">
+            <Notes>@if (points.Any(p => p.AddedAccountIds.Count > 0)) { <text>Accounts added: @string.Join("; ", points.Where(p => p.AddedAccountIds.Count > 0).Select(Added)).</text> }</Notes>
+            <Table>
+                <DataTable Columns="@([new("Date"), .. worth.People.Select(p => new StackedTable.Column(p.DisplayName, Right: true)), new("Household", Right: true)])">
+                    @foreach (var point in points.Reverse())
+                    {
+                        <tr>
+                            <th scope="row">@(point == points[^1] ? "Today" : DayText.Short(point.Date))</th>
+                            @foreach (var (person, part) in worth.People.Zip(point.People)) { <Cell Label="@person.DisplayName" Right="true"><Money Cents="part.AmountCents" /></Cell> }
+                            <Cell Label="Household" Right="true"><Money Cents="point.HouseholdCents" /></Cell>
+                        </tr>
+                    }
+                </DataTable>
+            </Table>
+        </HistoryChart>
     }
 </section>
 

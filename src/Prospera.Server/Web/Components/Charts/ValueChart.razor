@@ -18,12 +18,12 @@
     private RenderFragment Draw(string id, int width, int height)
     {
         var (right, bottom) = (width - 8d, height - 22d);
-        var axis = ChartAxis.Of(Values.Min(v => v.Cents), Values.Max(v => v.Cents));
+        var axis = ChartScale.Nice(Values.Min(v => v.Cents), Values.Max(v => v.Cents), 5);
         var first = Values[0].Date;
         var days = Math.Max(1, End.DayNumber - first.DayNumber);
         double X(DateOnly day) => Left + (right - Left) * (day.DayNumber - first.DayNumber) / days;
         double Y(long cents) => axis.Y(cents, Top, bottom);
-        string At(double position) => ChartAxis.At(position);
+        string At(double position) => ChartScale.At(position);
         var last = Values[^1];
         var path = new System.Text.StringBuilder($"M{At(Left)} {At(Y(Values[0].Cents))}");
         foreach (var (date, cents) in Values.Skip(1)) path.Append(CultureInfo.InvariantCulture, $"H{At(X(date))}V{At(Y(cents))}");
@@ -33,14 +33,14 @@
             <title id="@id">@($"Recorded value of {Name} over time. Each value holds until the next. The table below has every figure.")</title>
             @foreach (var tick in axis.Ticks)
             {
-                <g><line class="@(tick == 0 ? "axis" : "grid")" x1="@At(Left)" x2="@At(right)" y1="@At(Y(tick))" y2="@At(Y(tick))" /><text x="@At(Left - 6)" y="@At(Y(tick) + 4)" text-anchor="end">@axis.Label(tick)</text></g>
+                <g><line class="@(tick == 0 ? "axis" : "grid")" x1="@At(Left)" x2="@At(right)" y1="@At(Y(tick))" y2="@At(Y(tick))" /><text x="@At(Left - 6)" y="@At(Y(tick) + 4)" text-anchor="end">@axis.TickLabel(tick)</text></g>
             }
             <path class="line" d="@path.ToString()" />
             @foreach (var (date, cents) in Values)
             {
                 <circle class="dot" cx="@At(X(date))" cy="@At(Y(cents))" r="5"><title>@DayText.Short(date): @MoneyText.Format(cents)</title></circle>
             }
-            <g><text x="@At(Left)" y="@At(height - 4)">@DayText.Short(first)</text><text x="@At(right)" y="@At(height - 4)" text-anchor="end">@EndLabel</text><text class="value-label" x="@At(right)" y="@At(Y(last.Cents) - 10)" text-anchor="end">@ChartAxis.Rounded(last.Cents)</text></g>
+            <g><text x="@At(Left)" y="@At(height - 4)">@DayText.Short(first)</text><text x="@At(right)" y="@At(height - 4)" text-anchor="end">@EndLabel</text><text class="value-label" x="@At(right)" y="@At(Y(last.Cents) - 10)" text-anchor="end">@ChartScale.Label(last.Cents)</text></g>
         </svg>;
     }
 }
