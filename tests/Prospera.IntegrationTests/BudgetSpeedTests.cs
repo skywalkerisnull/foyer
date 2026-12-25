@@ -33,6 +33,15 @@ public class BudgetSpeedTests(ProsperaFixture fixture)
             if (i == 0) first = envelope.Id;
         }
 
+        for (var i = 0; i < 12; i++)
+        {
+            await scene.Api.CreateRecurringItemAsync(new()
+            {
+                Name = $"Bill {i}", Kind = RecurringKind.Bill, AccountId = scene.Card.Id, CategoryId = categories[i].ToString(), AmountCents = -5000 - i, Frequency = Frequency.Weekly,
+                FirstDue = Day(2025, 7, 1 + i), MatchText = $"row {i}",
+            }, ct);
+        }
+
         // Once each while there is nothing to read, so that starting up isn't timed.
         await ReadAsync(timed: false);
         // From 1 July 2025, 540 days of 37 or 38 rows. One in thirteen has no category; the others come to 186452355 cents.
@@ -53,6 +62,7 @@ public class BudgetSpeedTests(ProsperaFixture fixture)
         {
             await TimeAsync("week", () => scene.WeekAsync(), timed);
             await TimeAsync("suggestions", () => scene.Api.SuggestEnvelopesAsync(joint.Id, ct), timed);
+            await TimeAsync("safe to spend", () => scene.Api.GetSafeToSpendAsync(joint.Id, ct), timed);
             await TimeAsync("envelope", () => scene.Api.GetEnvelopeAsync(new() { Id = first }, ct), timed);
             return await TimeAsync("month", () => scene.MonthAsync(), timed);
         }
