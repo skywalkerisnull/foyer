@@ -88,7 +88,7 @@ public sealed partial class BudgetGrpcService
             if (from < thisWeek.AddDays(-7 * WeeksSuggestedFrom)) from = thisWeek.AddDays(-7 * WeeksSuggestedFrom);
             var closed = await db.Accounts.Where(a => a.ClosedOn != null).Select(a => a.Id).ToListAsync(ct);
             var archived = await db.Categories.Where(c => c.Archived).Select(c => c.Id).ToListAsync(ct);
-            var paying = (await occurrences.ItemsAsync(ct)).Where(i => i.AmountCents < 0 && scheme.IsOurs(i.AccountId) && i.Schedule.NextAfter(clock.Today().AddDays(-1)) is not null).ToList();
+            var paying = (await occurrences.ItemsAsync(ct)).Where(i => i.AmountNext(clock.Today()).AmountCents < 0 && scheme.IsOurs(i.AccountId) && i.Schedule.NextAfter(clock.Today().AddDays(-1)) is not null).ToList();
             var found = (await lines.UncoveredAsync(scheme, from, to, ct))
                 .Where(s => s.Cents > 0 && !(s.CategoryId is { } category && archived.Contains(category)) && !(s.AccountId is { } account && closed.Contains(account)));
             var weeks = (thisWeek.DayNumber - from.DayNumber) / 7;

@@ -258,6 +258,7 @@ internal static class ChangeText
         "years" => "Years ahead",
         "frequency" => "How often",
         "varies" => "Amount varies",
+        "amount_from" => "New amount from",
         "first_due" => "First due",
         "last_due" => "Last due",
         "match_text" => "Text on the statement",
@@ -280,7 +281,7 @@ internal static class ChangeText
     {
         if (field.EndsWith("_cents", StringComparison.Ordinal) && long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var cents)) return MoneyText.Format(cents);
         // Only these hold dates: a name may look like one.
-        if ((field is "date" or "due" or "first_due" or "last_due" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" or "start_week" or "from_week" or "archived_from" || field.EndsWith("_date", StringComparison.Ordinal))
+        if ((field is "date" or "due" or "first_due" or "last_due" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" or "start_week" or "from_week" or "archived_from" or "amount_from" || field.EndsWith("_date", StringComparison.Ordinal))
             && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Short(day);
         if (field == "kind" && Enum.TryParse<AccountKind>(value, out var kind)) return AccountText.Name(kind);
         if (field == "source" && Enum.TryParse<BalanceSource>(value, out var source)) return AccountText.Name(source);

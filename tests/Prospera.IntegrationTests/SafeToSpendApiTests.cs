@@ -40,6 +40,17 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         // 230000 x 26 / 52, and 420000 x 12 / 52 rounded down; 28000 + 9000 + 10189 + 10000.
         var plan = week.WeeklyPlan;
         Assert.Equal((0, 115000 + 96923, 0, 57189, 154734), (plan.IncomeCents, plan.ContributionsInCents, plan.ContributionsOutCents, plan.EnvelopesCents, plan.NotGivenAJobCents));
+
+        // Internet goes up by 600 from 12 January, and everything after it by as much.
+        var internet = (await scene.Api.ListRecurringItemsAsync(ct: Ct)).Single(i => i.Name == "Internet");
+        await scene.Api.UpdateRecurringItemAsync(new()
+        {
+            Id = internet.Id, Version = internet.Version, Name = internet.Name, Kind = internet.Kind, AccountId = internet.AccountId, CategoryId = internet.CategoryId, AmountCents = -9500,
+            Frequency = internet.Frequency, FirstDue = internet.FirstDue, MatchText = internet.MatchText,
+        }, Ct);
+        week = await scene.WeekAsync();
+        Assert.Equal((143646, 63646, 37041),
+            (week.SafeToSpend.LowPointCents, week.SafeToSpend.SafeCents, week.Envelopes.Single(e => e.EnvelopeId == bills.Envelope.Id).Shortfall.Cents));
     }
 
     [Fact]

@@ -264,6 +264,105 @@ public class RecurringApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task A_new_amount_leaves_earlier_payments_alone()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (api, ct) = (new ProsperaApiClient(home.Client), TestContext.Current.CancellationToken);
+        var account = await home.AddAsync();
+        var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 11, 12)));
+        Assert.False(item.HasPayments);
+        await home.SpendAsync(account, Day(2026, 11, 12), -8900, "Internet Co");
+        await home.SpendAsync(account, Day(2026, 12, 12), -8900, "Internet Co");
+
+        // 8900 is more than 5% away from 9500.
+        item = await SetAsync(-9500);
+
+        // 9500 x 12 / 52 is 2192.3, rounded up.
+        Assert.Equal((-9500, 2193, true), (item.AmountCents, item.WeeklyCents, item.HasPayments));
+        Assert.Equal([(Day(2026, 11, 12), -8900), (Day(2027, 1, 12), -9500)], item.Amounts.Select(a => (a.From, a.AmountCents)));
+        Assert.Equal([(-8900, OccurrenceState.Paid), (-8900, OccurrenceState.Paid), (-9500, OccurrenceState.Due), (-9500, OccurrenceState.Due)], await SeenAsync());
+
+        // One further on leaves what is due before it, so what the item comes to now stays.
+        item = await SetAsync(-12000, Day(2027, 2, 12), varies: true);
+        Assert.Equal((-9500, false, 3), (item.AmountCents, item.Varies, item.Amounts.Count));
+        Assert.Equal([-8900, -8900, -9500, -12000], (await SeenAsync()).Select(o => o.Item1));
+        // Saving something else as it is shown keeps it.
+        var edit = Edit(item);
+        edit.Name = "Broadband";
+        item = await api.UpdateRecurringItemAsync(edit, ct);
+        Assert.Equal(3, item.Amounts.Count);
+
+        // An earlier date replaces what came after it, and the same as before goes on without a row of its own.
+        item = await SetAsync(-8900, Day(2027, 1, 12));
+        Assert.Equal([(Day(2026, 11, 12), -8900)], item.Amounts.Select(a => (a.From, a.AmountCents)));
+        // From the first date it is as though it always was so.
+        item = await SetAsync(-9500, Day(2026, 11, 12));
+        Assert.Equal((-9500, Day(2026, 11, 12)), Assert.Single(item.Amounts) is var only ? (only.AmountCents, only.From) : default);
+        Assert.Equal([OccurrenceState.Missed, OccurrenceState.Late], (await SeenAsync()).Take(2).Select(o => o.Item2));
+
+        async Task<RecurringItem> SetAsync(long cents, Date? from = null, bool varies = false)
+        {
+            var change = Edit(item);
+            (change.AmountCents, change.AmountFrom, change.Varies) = (cents, from, varies);
+            return await api.UpdateRecurringItemAsync(change, ct);
+        }
+
+        async Task<List<(long, OccurrenceState)>> SeenAsync() => [.. (await DueAsync(home, item, Day(2026, 11, 1), Day(2027, 2, 28))).Select(o => (o.PlannedCents, o.State))];
+    }
+
+    [Fact]
+    public async Task What_a_new_amount_may_be_and_when()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var account = await home.AddAsync();
+        var item = await AddAsync(home, new()
+        {
+            Name = "Savings", Kind = RecurringKind.Transfer, AccountId = account.Id, OtherAccountId = (await home.AddAsync(AccountKind.Savings)).Id, AmountCents = -100,
+            Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 12), LastDue = Day(2026, 12, 20), MatchText = "savings",
+        });
+
+        await RefusedAsync("amount_cents", e => (e.AmountCents, e.AmountFrom) = (100, Day(2026, 12, 12)));
+        await RefusedAsync("amount_from", e => (e.AmountCents, e.AmountFrom) = (-200, Day(2026, 12, 13)));
+        await RefusedAsync("amount_from", e => (e.AmountCents, e.AmountFrom) = (-200, Day(2027, 1, 12)));
+        // It ended before today, so there is no next date to take.
+        await RefusedAsync("amount_from", e => e.AmountCents = -200);
+
+        async Task RefusedAsync(string field, Action<UpdateRecurringItemRequest> change)
+        {
+            var edit = Edit(item);
+            change(edit);
+            var error = await home.PutRawAsync($"/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.InvalidArgument);
+            Assert.Equal([field], error.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()));
+        }
+    }
+
+    [Fact]
+    public async Task When_it_is_due_and_its_accounts_stay_once_paid()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (account, other) = (await home.AddAsync(), await home.AddAsync());
+        var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 12, 12)));
+        var edit = Edit(item);
+        (edit.Frequency, edit.FirstDue, edit.AccountId) = (Frequency.Quarterly, Day(2026, 12, 11), other.Id);
+        item = await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", edit);
+        Assert.Equal((other.Id, Day(2026, 12, 11)), (item.AccountId, item.FirstDue));
+
+        await home.SpendAsync(other, Day(2026, 12, 11), -8900, "Internet Co");
+        edit = Edit(item);
+        (edit.Frequency, edit.FirstDue, edit.AccountId) = (Frequency.Monthly, Day(2026, 12, 12), account.Id);
+        var error = await home.PutRawAsync($"/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.InvalidArgument);
+        Assert.Equal(["account_id", "first_due", "frequency"], error.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()).Order());
+
+        // The rest may change.
+        edit = Edit(item);
+        (edit.Name, edit.LastDue) = ("Broadband", Day(2027, 6, 11));
+        Assert.True((await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", edit)).HasPayments);
+    }
+
+    [Fact]
     public async Task Stale_version_is_refused()
     {
         using var home = await CreateAsync(fixture);
@@ -295,6 +394,6 @@ public class RecurringApiTests(ProsperaFixture fixture)
         // Saving without a change, or skipping again, isn't one.
         Assert.Equal(["deleted", "cleared", "skipped", "changed", "created"], changes.Select(c => c.Action));
         Assert.All(changes, c => Assert.Equal((home.Alex.Id, "recurring_item"), (c.PersonId, c.RecordType)));
-        Assert.Equal(("amount_cents", "-8900", "-9900"), Assert.Single(changes[3].Fields) is var field ? (field.Field, field.OldValue, field.NewValue) : default);
+        Assert.Equal([("amount_cents", "-8900", "-9900"), ("amount_from", "", "2027-01-12")], changes[3].Fields.Select(f => (f.Field, f.OldValue, f.NewValue)));
     }
 }

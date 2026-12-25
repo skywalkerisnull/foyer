@@ -94,7 +94,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 gaps.Add(new(ForecastGapKind.PayWithoutPerson, item.Name, "It has pay details but isn't a person's income, so no tax or super is worked out for it. Say whose income it is.", ItemId: item.Id));
             }
 
-            var flow = ToFlow(item, rentalOf.TryGetValue(item.Id, out var property) ? property : null);
+            var flow = ToFlow(item, start, rentalOf.TryGetValue(item.Id, out var property) ? property : null);
             if (flow is { Kind: FlowKind.Transfer, ToAccount: { } to } && repaid.Contains(to))
             {
                 if (item.Schedule.NextAfter(start.AddDays(-1)) is not null) gaps.Add(new(ForecastGapKind.RepaidByTerms, item.Name, $"{open[to].Name} is repaid by its own terms, so this transfer is left out.", to, item.Id));
@@ -174,12 +174,13 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
     /// <summary>The engine's own enum has the contract's names. Not given is its first value.</summary>
     private static T Same<T>(Enum? value) where T : struct, Enum => Enum.TryParse<T>(value?.ToString(), out var same) ? same : default;
 
-    private static Flow ToFlow(RecurringItemEntity item, Guid? rental)
+    private static Flow ToFlow(RecurringItemEntity item, DateOnly start, Guid? rental)
     {
-        var amount = Math.Abs(item.AmountCents);
+        var cents = item.AmountNext(start).AmountCents;
+        var amount = Math.Abs(cents);
         if (item.Kind == RecurringKind.Transfer)
         {
-            var (from, to) = item.AmountCents < 0 ? (item.AccountId, item.OtherAccountId!.Value) : (item.OtherAccountId!.Value, item.AccountId);
+            var (from, to) = cents < 0 ? (item.AccountId, item.OtherAccountId!.Value) : (item.OtherAccountId!.Value, item.AccountId);
             return new(item.Id, item.Name, FlowKind.Transfer, from, to, amount, item.Schedule);
         }
 
