@@ -156,6 +156,15 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
             Name = "Mortgage", Kind = RecurringKind.Transfer, AccountId = accounts["Home loan"].Id, OtherAccountId = accounts["Joint everyday"].Id, AmountCents = 3_300_00,
             Frequency = Frequency.Monthly, FirstDue = Household.Day(2027, 1, 1), MatchText = "REPAYMENT RECEIVED",
         });
+        var theirTerms = await api.CallAsync<AccountTerms>(HttpMethod.Put, $"/v1/accounts/{accounts["Home loan"].Id}/terms", new SetAccountTermsRequest
+        {
+            AccountId = accounts["Home loan"].Id,
+            Loan = new()
+            {
+                Rates = { new Contracts.V1.RateStep { From = Household.Day(2026, 12, 1), RateBp = 599 } }, RepaymentType = RepaymentType.PrincipalAndInterest, TermEnds = Household.Day(2050, 1, 1),
+                RepaymentFrequency = Frequency.Monthly, FirstRepayment = Household.Day(2027, 1, 1), SetRepaymentCents = 3_500_00, PaidFromAccountId = accounts["Joint everyday"].Id,
+            },
+        });
         // A category moved to another group, a shop split, another sorted, a lunch added, the draft confirmed and the suggested transfers linked.
         var medical = (await GetAsync<ListCategoriesResponse>("/v1/categories")).Categories.Single(c => c.Name == "Medical");
         await api.CallAsync<Category>(HttpMethod.Put, $"/v1/categories/{medical.Id}", new UpdateCategoryRequest { Id = medical.Id, Version = medical.Version, Name = medical.Name, Group = "Wellbeing", Kind = medical.Kind });
@@ -194,8 +203,15 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         // After weeks with nothing imported, the envelopes hold money for bills nobody recorded as paid, and Joint is rightly short.
         if (day != "2027-01-31") await AssertSafeToSpendIsBelievableAsync();
 
-        // A second time it finds the envelopes.
-        Assert.Contains("Nothing was written, because these budgets already have envelopes: Joint (Groceries, ", await RefusedAsync());
+        // Their rate, their deductions and their pay details are theirs.
+        Assert.Equal(theirTerms, await GetAsync<AccountTerms>($"/v1/accounts/{accounts["Home loan"].Id}/terms"));
+        Assert.Contains("Home loan: terms", output.ToString());
+
+        // A second time there is nothing left to do.
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+        Assert.Contains("Skipped the budget, and changed nothing in it: there are envelopes already. Joint (Groceries, ", output.ToString());
+        Assert.Contains("had all of its details already", output.ToString());
     }
 
     [Fact]
@@ -233,15 +249,56 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     }
 
     [Fact]
-    public async Task Refuses_when_an_envelope_exists_even_an_archived_one()
+    public async Task Skips_the_budget_when_an_envelope_exists_even_an_archived_one()
     {
         var joint = (await GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId.Length == 0);
         var mine = await api.CallAsync<Envelope>(HttpMethod.Post, $"/v1/budgets/{joint.Id}/envelopes", new CreateEnvelopeRequest { BudgetId = joint.Id, Name = "Mine", Kind = EnvelopeKind.Spending, WeeklyCents = 10_00 });
         await api.CallAsync<Envelope>(HttpMethod.Post, $"/v1/envelopes/{mine.Id}:archive", new ArchiveEnvelopeRequest { Id = mine.Id, Version = mine.Version });
 
-        Assert.Contains("Nothing was written, because these budgets already have envelopes: Joint (Mine, archived).", await RefusedAsync());
+        Assert.True(await ExtendAsync() == 0, output.ToString());
 
+        Assert.Contains("Skipped the budget, and changed nothing in it: there are envelopes already. Joint (Mine, archived).", output.ToString());
         Assert.Empty((await GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items);
+        Assert.Contains("Alex's pay: it isn't among the recurring items", output.ToString());
+        Assert.True((await GetAsync<AccountTerms>($"/v1/accounts/{(await AccountsAsync())["Unit loan"].Id}/terms")).Version > 0);
+    }
+
+    [Fact]
+    public async Task The_forecast_carries_on_from_the_history()
+    {
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Contains("Alex's extra for shared costs: $400.00 a month", output.ToString());
+        Assert.Contains("Why the new transfers", output.ToString());
+
+        var accounts = await AccountsAsync();
+        var run = await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 5 });
+        Assert.All(run.Gaps, g => Assert.Equal(ForecastGapKind.RepaidByTerms, g.Kind));
+        Assert.DoesNotContain(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && (w.AccountId != accounts["Joint everyday"].Id || new DateOnly(w.Date.Year, w.Date.Month, w.Date.Day) < LoadedOn.AddYears(1)));
+
+        // Each loan's next interest is within a twentieth of its last.
+        foreach (var name in new[] { "Home loan", "Unit loan", "Car loan" })
+        {
+            var id = accounts[name].Id;
+            var last = (await GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={id}&text=INTEREST%20CHARGED")).Transactions.MaxBy(t => (t.Date.Year, t.Date.Month))!.AmountCents;
+            var next = (await GetAsync<ListForecastEventsResponse>($"/v1/forecast/events?years=1&account_id={id}&kind=FORECAST_EVENT_KIND_INTEREST_CHARGED")).Events[0].AmountCents;
+            Assert.InRange(next * 100 / last, 95, 105);
+        }
+
+        // Refunds like the ones there have been.
+        Assert.All(run.TaxYears.Where(y => !y.PartEstimated && y.EndsIn <= 2028), y => Assert.InRange(y.SettledCents, -3_500_00, -500_00));
+        await AssertSafeToSpendIsBelievableAsync();
+    }
+
+    [Fact]
+    public async Task Refuses_when_a_loan_was_not_charged_its_rate_and_writes_nothing()
+    {
+        var loan = (await AccountsAsync())["Unit loan"];
+        await api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = loan.Id, Date = Household.Day(2026, 12, 2), AmountCents = -900_00, Description = "Interest charged" });
+
+        var message = await RefusedAsync();
+
+        Assert.Contains("\"Unit loan\" was charged $900.00 interest on 2026-12-02", message);
+        Assert.Equal(0, sent.Budgets);
     }
 
     [Fact]
@@ -253,7 +310,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.True(await ExtendAsync() == 0, output.ToString());
 
         var items = (await GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items;
-        Assert.Equal(BudgetDesign.Recurring("Alex", "Sam").Count, items.Count);
+        Assert.Equal(BudgetDesign.Recurring("Alex", "Sam").Count + ForecastDesign.Extras("Alex", "Sam").Count, items.Count);
         Assert.Equal(items.Count, items.Select(i => i.Name).Distinct().Count());
     }
 
@@ -269,7 +326,8 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Method != HttpMethod.Get) Writes++;
+            // Running a forecast stores nothing.
+            if (request.Method != HttpMethod.Get && !request.RequestUri!.AbsolutePath.EndsWith("/forecast:run", StringComparison.Ordinal)) Writes++;
             if (request.RequestUri!.AbsolutePath.StartsWith("/v1/budgets", StringComparison.Ordinal)) Budgets++;
             return base.SendAsync(request, cancellationToken);
         }
