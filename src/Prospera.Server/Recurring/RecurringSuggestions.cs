@@ -43,7 +43,8 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
 
         var payments = rows.Where(r => r.TransferId is null && r.TransferAccountId is null && open.TryGetValue(r.AccountId, out var kind) && !IsLoanCost(kind, r) && !IsKnown(r)).ToList();
         var byKey = payments.ToLookup(r => (r.AccountId, RecurringDetector.KeyOf(r.MatchText)));
-        var found = RecurringDetector.Suggest([.. payments.Select(ToSeen)]).Select(s =>
+        var everything = rows.Select(ToSeen).ToList();
+        var found = RecurringDetector.Suggest([.. payments.Select(ToSeen)], everything).Select(s =>
         {
             var kind = s.AmountCents > 0 ? RecurringKind.Income : RecurringKind.Bill;
             var wanted = kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending;
@@ -51,7 +52,7 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
                 .GroupBy(r => r.CategoryId).MaxBy(g => g.Count())?.Key;
             return new FoundSuggestion(s, kind, category);
         });
-        var transfers = RecurringDetector.SuggestTransfers([.. Transfers(rows, IsKnown).Where(t => open.ContainsKey(t.Seen.AccountId) && open.ContainsKey(t.OtherAccountId))])
+        var transfers = RecurringDetector.SuggestTransfers([.. Transfers(rows, IsKnown).Where(t => open.ContainsKey(t.Seen.AccountId) && open.ContainsKey(t.OtherAccountId))], everything)
             .Select(s => new FoundSuggestion(s, RecurringKind.Transfer, null));
 
         var dismissed = (await db.RecurringDismissals.AsNoTracking().ToListAsync(ct)).Select(d => (d.AccountId, d.Key)).ToHashSet();

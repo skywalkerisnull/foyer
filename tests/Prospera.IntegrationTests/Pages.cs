@@ -43,4 +43,10 @@ internal static partial class Pages
 
     [GeneratedRegex("""<input type="hidden" name="(?<name>[^"]*)" value="(?<value>[^"]*)" ?/?>""")]
     private static partial Regex HiddenInput();
+
+    /// <summary>What a page says, without its tags and with single spaces.</summary>
+    public static string Words(string html) => Spaces().Replace(Tags().Replace(html, " "), " ").Replace(" .", ".").Replace(" ,", ",");
+
+    [GeneratedRegex("<[^>]*>")] private static partial Regex Tags();
+    [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
 }

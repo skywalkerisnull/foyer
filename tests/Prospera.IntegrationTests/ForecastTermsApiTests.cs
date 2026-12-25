@@ -116,7 +116,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         Assert.Equal([624, 650], saved.Loan.Rates.Select(r => r.RateBp));
 
         terms.Rates.Add(new RateStep { From = Day(2027, 7, 1), RateBp = 675 });
-        Assert.Equal(["rates"], await RefusedAsync(home, loan, new() { Version = saved.Version, Loan = terms }));
+        Assert.Equal(["rates[2].from"], await RefusedAsync(home, loan, new() { Version = saved.Version, Loan = terms }));
         terms.Rates.Clear();
         Assert.Equal(["rates"], await RefusedAsync(home, loan, new() { Version = saved.Version, Loan = terms }));
 
@@ -140,7 +140,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         var request = new SetAccountTermsRequest { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = rate } } } };
 
         if (allowed) Assert.Equal(rate, (await SetAsync(home, savings, request)).Savings.Rates.Single().RateBp);
-        else Assert.Equal(["rates"], await RefusedAsync(home, savings, request));
+        else Assert.Equal(["rates[0].rate_bp"], await RefusedAsync(home, savings, request));
     }
 
     [Fact]
@@ -334,7 +334,9 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         Assert.Equal(["capital_works_yearly_cents", "item_ids", "loan_account_id"], WrongFields(await home.PutRawAsync($"/v1/accounts/{other.Id}/rental",
             new SetRentalDetailRequest { LoanAccountId = everyday.Id, CapitalWorksYearlyCents = -1, ItemIds = { Guid.NewGuid().ToString() } }).AssertRefusedAsync(StatusCode.InvalidArgument)).Order());
 
-        await home.Client.CallAsync<ClearRentalDetailResponse>(HttpMethod.Delete, url);
+        await home.DeleteRawAsync(url).AssertRefusedAsync(StatusCode.Aborted);
+        await home.DeleteRawAsync($"{url}?version={saved.Version + 1}").AssertRefusedAsync(StatusCode.Aborted);
+        await home.Client.CallAsync<ClearRentalDetailResponse>(HttpMethod.Delete, $"{url}?version={saved.Version}");
         await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
         Assert.Equal(["rental_removed", "rental_changed", "rental_changed", "created"], (await home.ChangesAsync(unit.Id)).Select(c => c.Action));
     }
@@ -365,7 +367,9 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         saved = await home.PutAsync<PayDetail>(url, new SetPayDetailRequest { Version = saved.Version, GrossYearlyCents = 11800000 });
         Assert.Equal((false, 0L, ""), (saved.HasNetPerPayCents, saved.SacrificePerPayCents, saved.SuperAccountId));
 
-        await home.Client.CallAsync<ClearPayDetailResponse>(HttpMethod.Delete, url);
+        await home.DeleteRawAsync(url).AssertRefusedAsync(StatusCode.Aborted);
+        await home.DeleteRawAsync($"{url}?version={saved.Version + 1}").AssertRefusedAsync(StatusCode.Aborted);
+        await home.Client.CallAsync<ClearPayDetailResponse>(HttpMethod.Delete, $"{url}?version={saved.Version}");
         await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
         await home.DeleteRawAsync(url).AssertRefusedAsync(StatusCode.NotFound);
         Assert.Equal(["pay_removed", "pay_changed", "pay_changed", "created"], (await home.ChangesAsync(salary.Id)).Select(c => c.Action));
@@ -556,13 +560,13 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         Assert.Equal(terms, await api.GetAccountTermsAsync(property.Id, ct));
         var rental = await api.SetRentalDetailAsync(new() { AccountId = property.Id }, ct);
         Assert.Equal(rental, await api.GetRentalDetailAsync(property.Id, ct));
-        await api.ClearRentalDetailAsync(property.Id, ct);
+        await api.ClearRentalDetailAsync(property.Id, rental.Version, ct);
         var tax = await api.SetPersonTaxAsync(new() { PersonId = home.Alex.Id, OtherDeductionsYearlyCents = 5 }, ct);
         Assert.Equal(tax, await api.GetPersonTaxAsync(home.Alex.Id, ct));
         var item = (await AddItemAsync(home, await home.AddAsync(), earner: home.Alex)).Id;
         var pay = await api.SetPayDetailAsync(new() { ItemId = item, GrossYearlyCents = 11800000 }, ct);
         Assert.Equal(pay, await api.GetPayDetailAsync(item, ct));
-        await api.ClearPayDetailAsync(item, ct);
+        await api.ClearPayDetailAsync(item, pay.Version, ct);
         await Assert.ThrowsAsync<ApiNotFoundException>(() => api.GetPayDetailAsync(item, ct));
         var assumptions = (await api.GetAssumptionsAsync(ct)).Assumptions;
         assumptions.InflationBp = 300;

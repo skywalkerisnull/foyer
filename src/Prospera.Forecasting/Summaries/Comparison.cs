@@ -45,19 +45,27 @@ public static class Comparison
     private static (long Cents, DateOnly On) LowestCash(ForecastResult result)
     {
         var cash = result.Plan.Accounts.Where(a => a.Type.HoldsCash()).ToDictionary(a => a.Id);
-        var total = cash.Values.Sum(a => a.OpeningCents);
-        var (lowest, on) = ((long?)null, result.Plan.Start);
-        var events = result.Events;
+        return LowestClose(result.Plan.Start, cash.Values.Sum(a => a.OpeningCents), result.Events.Where(e => cash.ContainsKey(e.AccountId)).Select(e => (e.Date, e.AmountCents)));
+    }
 
-        // The first day may have no events, and closes as it opened.
-        if (events.Count == 0 || events[0].Date > on) lowest = total;
-        for (var i = 0; i < events.Count; i++)
+    /// <summary>The least something held at the close of a day, and the first day it did.</summary>
+    /// <param name="changes">Its changes from the start on, in order of date.</param>
+    public static (long Cents, DateOnly On) LowestClose(DateOnly start, long openingCents, IEnumerable<(DateOnly Date, long Cents)> changes)
+    {
+        var (total, day) = (openingCents, start);
+        var (lowest, on) = ((long?)null, start);
+        foreach (var (date, cents) in changes)
         {
-            if (cash.ContainsKey(events[i].AccountId)) total += events[i].AmountCents;
-            var closes = i == events.Count - 1 || events[i + 1].Date > events[i].Date;
-            if (closes && !(total >= lowest)) (lowest, on) = (total, events[i].Date);
+            if (date > day) Close();
+            (total, day) = (total + cents, date);
         }
 
-        return (lowest ?? total, on);
+        Close();
+        return (lowest!.Value, on);
+
+        void Close()
+        {
+            if (!(total >= lowest)) (lowest, on) = (total, day);
+        }
     }
 }

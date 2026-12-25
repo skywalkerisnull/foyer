@@ -277,8 +277,9 @@ message EnvelopeLine {
 
 // How far an envelope will fall short of its bills.
 message EnvelopeShortfall {
-  // By how much, more than zero: what its unpaid bills up to that day need, less what is left now and its
-  // weekly amount for each Monday until then.
+  // By how much, more than zero: what its unpaid bills up to that day need, less what is left now and the
+  // amount set for each week that starts until then. Its bills paid by transactions without a category are
+  // taken off what is left.
   int64 cents = 1;
   // The bill it is for, the largest when several are due that day.
   BudgetDue bill = 2;
@@ -292,9 +293,9 @@ message BudgetDue {
   string name = 2;
   // What the item is.
   RecurringKind kind = 3;
-  // The date it is due. One that is late counts today.
+  // The date it is due.
   google.type.Date due = 4;
-  // Whether that has passed.
+  // Whether that has passed. Not when other_account_has_it, because it clearly happened.
   bool late = 5;
   // How much, from the side of the budget's accounts: positive for money in, negative for money out.
   int64 amount_cents = 6;
@@ -305,6 +306,12 @@ message BudgetDue {
   // Whether the amount reserved for its spending envelope pays it, so that only what it is beyond that amount
   // comes off as well. Only in SafeToSpend.scheduled.
   bool from_reserve = 9;
+  // Whether the account at the other end of the transfer has shown it, and this budget's hasn't yet. Each budget goes
+  // by its own accounts: money out still counts as owing, and money in isn't counted.
+  bool other_account_has_it = 10;
+  // The day it counts from in SafeToSpend.days, and only set in SafeToSpend.scheduled: its due date, today when
+  // it is late, and tomorrow when it is money in that is due today and isn't here yet.
+  google.type.Date counted_on = 11;
 }
 
 // A budget for a week or a month.
@@ -384,7 +391,7 @@ message SafeToSpend {
   // The day it was worked out for: today.
   google.type.Date as_at = 2;
   // The next day a pay or a transfer from outside the budget is due, after today and within the 35 days. Not set
-  // when there is none.
+  // when there is none. One due today that isn't here yet counts from tomorrow, so this is tomorrow then.
   google.type.Date next_pay = 3;
   // Whether there is one.
   bool next_pay_known = 4;
@@ -402,7 +409,7 @@ message SafeToSpend {
   repeated HeldEnvelope held = 10;
   // What the accounts would hold at the end of each of the 35 days from today.
   repeated CashDay days = 11;
-  // What is still due in those days and what is late, by date.
+  // What is still due in those days and the money out that is late, by date.
   repeated BudgetDue scheduled = 12;
   // What is left in the spending envelopes this week, leaving out those that are over.
   int64 left_in_envelopes_cents = 13;
@@ -410,6 +417,13 @@ message SafeToSpend {
   SafeToSpendBasis basis = 14;
   // The day from which the spending envelopes' amounts are reserved: the next pay, or tomorrow without one.
   google.type.Date reserved_from = 15;
+  // Money out that was due in the 35 days before today and is too late to count, because no transaction was found
+  // for it. The figure is too high if it was paid. By date.
+  repeated BudgetDue missed = 16;
+  // The next date of each item that isn't counted only because an account it uses is closed. By date.
+  repeated BudgetDue on_closed_accounts = 17;
+  // Money in that isn't here yet and isn't counted, by date: what is late, and what another account shows as sent.
+  repeated BudgetDue awaited = 18;
 }
 
 // What an account holds.
@@ -418,6 +432,8 @@ message AccountCash {
   string account_id = 1;
   // Its balance today; negative for a debt.
   int64 balance_cents = 2;
+  // The date of its latest transaction up to today; not set when it has none.
+  google.type.Date latest_transaction = 3;
 }
 
 // What a set aside envelope keeps for later bills.
@@ -426,7 +442,7 @@ message HeldEnvelope {
   string envelope_id = 1;
   // What it is called.
   string name = 2;
-  // What is left in it this week.
+  // What is left in it this week, less its bills paid by transactions that have no category yet.
   int64 left_cents = 3;
   // Its unpaid bills in the five weeks from today.
   int64 due_cents = 4;
@@ -639,7 +655,8 @@ message CreateEnvelopeRequest {
   int64 weekly_cents = 4;
   // What is already set aside for it, zero or more.
   int64 opening_cents = 5;
-  // The week it starts in: not before the budget does, and at most ten years from now. Not set for this week.
+  // The week it starts in: not before the budget does, and at most ten years from now. Not set for this week, or
+  // for the budget's first when that is later.
   google.type.Date start_week = 6;
   // The ids of the spending categories it covers. None is in another envelope of this
   // budget that runs in any of the same weeks.

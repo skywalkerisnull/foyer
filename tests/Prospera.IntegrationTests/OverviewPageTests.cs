@@ -136,7 +136,7 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         var page = await browser.ReadPageAsync("/");
 
         Assert.Contains($"Beach <b>house</b> was last valued on {DayText.Short(old)}, more than 90 days ago.", page);
-        Assert.Contains($"""<a href="/accounts/{valued.Id}">Record a new value</a>""", page);
+        Assert.Contains($"""href="/accounts/{valued.Id}">Record a new value</a>""", page);
         Assert.DoesNotContain("Fresh fund was last valued", page);
         Assert.Contains("Unvalued shares has no value yet", page);
         Assert.DoesNotContain("<b>house</b>", await browser.GetStringAsync("/", TestContext.Current.CancellationToken));

@@ -119,4 +119,66 @@ public class OccurrenceMatcherTests
         Assert.Equal(OccurrenceState.Missed, MatchOne(Bill(DateOnly.MinValue)).State);
         Assert.Equal(OccurrenceState.Due, MatchOne(Bill(DateOnly.MaxValue)).State);
     }
+
+    private static readonly Guid Joint = Guid.NewGuid();
+
+    private static ItemDue Contribution(DateOnly? due = null, long cents = -230000, bool varies = false, Guid? item = null) =>
+        new(item ?? Item, due ?? Due, cents, varies, Account, "TO JOINT", Joint);
+
+    private static Candidate Row(Guid account, int day, long cents, string text = "OSKO", Guid? transfer = null, Guid? pair = null, bool sorted = false) =>
+        new(Guid.NewGuid(), account, new(2026, 12, day), cents, text, transfer, pair, sorted);
+
+    private static (bool, bool) Sides(DueOccurrence found) => (found.InAccount, found.Other is not null);
+
+    [Fact]
+    public void Each_account_of_a_transfer_shows_its_own_transaction()
+    {
+        var (left, arrived) = (Row(Account, 11, -230000, "TO JOINT"), Row(Joint, 13, 230000));
+
+        var both = MatchOne(Contribution(), left, arrived);
+        Assert.Equal((left.Id, -230000L, left.Date, arrived), (both.TransactionId, both.ActualCents, both.PaidOn, both.Other));
+        Assert.Equal((true, false), Sides(MatchOne(Contribution(), left)));
+        var only = MatchOne(Contribution(), arrived);
+        Assert.Equal((OccurrenceState.Paid, arrived.Id, -230000L, arrived.Date), (only.State, only.TransactionId, only.ActualCents, only.PaidOn));
+        Assert.Equal((false, true), Sides(only));
+    }
+
+    [Fact]
+    public void What_arrives_is_known_by_its_text_its_link_or_its_exact_amount()
+    {
+        Assert.Equal(OccurrenceState.Paid, MatchOne(Contribution(), Row(Joint, 12, 235000, "TO JOINT")).State);
+        Assert.Equal(OccurrenceState.Paid, MatchOne(Contribution(), Row(Joint, 12, 235000, transfer: Account)).State);
+        Assert.Equal(OccurrenceState.Late, MatchOne(Contribution(), Row(Joint, 12, 235000)).State);
+        Assert.Equal(OccurrenceState.Late, MatchOne(Contribution(), Row(Joint, 12, 230000, sorted: true)).State);
+        Assert.Equal(OccurrenceState.Late, MatchOne(Contribution(), Row(Joint, 12, 230000, transfer: Guid.NewGuid())).State);
+        Assert.Equal(OccurrenceState.Late, MatchOne(Contribution(), Row(Joint, 12, -230000, "TO JOINT")).State);
+    }
+
+    [Fact]
+    public void A_transfer_confirmed_to_another_account_pays_nothing()
+    {
+        Assert.Equal(OccurrenceState.Late, MatchOne(Contribution(), Row(Account, 12, -230000, "TO JOINT", transfer: Guid.NewGuid())).State);
+        Assert.Equal(OccurrenceState.Paid, MatchOne(Contribution(), Row(Account, 12, -230000, "TO JOINT", transfer: Joint)).State);
+    }
+
+    [Fact]
+    public void The_other_half_comes_with_a_chosen_transaction()
+    {
+        var arrived = Row(Joint, 28, 99900);
+        var left = Row(Account, 27, -99900, "SOMETHING ELSE", Joint, arrived.Id);
+        arrived = arrived with { TransferAccountId = Account, PairId = left.Id };
+        foreach (var chosen in new[] { left, arrived })
+        {
+            var found = Assert.Single(OccurrenceMatcher.Match([Contribution()], [left, arrived], [new(Item, Due, ExceptionKind.PaidBy, chosen.Id)], Today));
+            Assert.Equal((left.Id, arrived.Id, true), (found.TransactionId, found.Other?.Id, found.Corrected));
+        }
+    }
+
+    [Fact]
+    public void One_arrival_settles_one_of_two_contributions_alike()
+    {
+        ItemDue[] dues = [Contribution(), Contribution(item: Guid.NewGuid()) with { AccountId = Guid.NewGuid() }];
+
+        Assert.Single(OccurrenceMatcher.Match(dues, [Row(Joint, 12, 230000)], [], Today), o => o.State == OccurrenceState.Paid);
+    }
 }

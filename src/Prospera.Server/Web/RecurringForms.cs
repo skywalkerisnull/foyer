@@ -16,12 +16,13 @@ internal static class RecurringForms
         app.MapForm("/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);
-            await typed.SaveAsync(() => api.CreateRecurringItemAsync(new()
+            var added = "";
+            await typed.SaveAsync(async () => added = (await api.CreateRecurringItemAsync(new()
             {
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
                 AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
-            }, ct));
-            return Back(context, "added");
+            }, ct)).Id);
+            return Back(context, "added", ("new", added));
         });
 
         app.MapForm("/recurring/{id}/edit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
@@ -105,8 +106,8 @@ internal static class RecurringForms
     /// <summary>"Every four weeks".</summary>
     public static string Words(this Frequency frequency) => Frequencies.FromProto(frequency)?.Words() ?? "";
 
-    /// <summary>The amounts that take over after the next date it is due, earliest first.</summary>
-    public static IReadOnlyList<RecurringAmount> Coming(this RecurringItem item) => item.NextDue is not { } next ? []
+    /// <summary>The amounts that take over after the first date it is waited for, earliest first.</summary>
+    public static IReadOnlyList<RecurringAmount> Coming(this RecurringItem item) => item.NextUnpaid is not { } next ? []
         : [.. item.Amounts.Skip(1).Where(a => a.From.ToDay() > next.ToDay() && (item.LastDue is null || a.From.ToDay() <= item.LastDue.ToDay()))];
 
     /// <summary>"$95.00 from 12 Jan 2027".</summary>
@@ -121,7 +122,8 @@ internal static class RecurringForms
         return day;
     }
 
-    private static IResult Back(HttpContext context, string done) => Results.Redirect(LocalUrl.Safe(Url(context.Request.Query["who"], ("done", done))));
+    private static IResult Back(HttpContext context, string done, params (string Name, string Value)[] more) =>
+        Results.Redirect(LocalUrl.Safe(Url(context.Request.Query["who"], [("done", done), .. more])));
 }
 
 /// <summary>What was typed about a recurring item. A transfer's <c>account_id</c> is where the money leaves from. The amount has no sign: the kind, or which account is which, gives it.</summary>
@@ -139,7 +141,7 @@ internal sealed class RecurringInput(IFormCollection form)
         var since = string.IsNullOrWhiteSpace(Typed("amount_from")) ? null : typed.Day("amount_from", Typed("amount_from"));
         typed.ThrowIfWrong();
         // The date the form came with is left to the API: it is another one when the dates change too.
-        if (since is not null && since.Equals(saved?.NextDue)) since = null;
+        if (since is not null && since.Equals(saved?.NextUnpaid)) since = null;
 
         var wasReceived = saved is { AmountCents: > 0 };
         var (from, to) = saved is null || form.ContainsKey("account_id") ? (Typed("account_id"), Typed("other_account_id"))

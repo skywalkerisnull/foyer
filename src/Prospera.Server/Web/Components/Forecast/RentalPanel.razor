@@ -40,6 +40,7 @@
         @if (rental is not null)
         {
             <RevealForm Action="@($"/accounts/{Account.Id}/rental/remove")" Label="It isn't rented out" Submit="Remove rental details" Danger="true">
+                <input type="hidden" name="version" value="@rental.Version" />
                 <p>The rent and costs stay in Bills and income, but no longer count in anyone's tax.</p>
             </RevealForm>
         }

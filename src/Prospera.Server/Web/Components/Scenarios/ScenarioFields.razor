@@ -17,7 +17,7 @@
     case Case.SetRate:
         var rate = Change.SetRate;
         <div class="form-grid">
-            <PickField Name="account_id" Label="Account" Value="@rate.AccountId" Options="@Rated(Home.Loans.Concat(Home.Savings))" />
+            <PickField Name="account_id" Label="Account" Value="@rate.AccountId" Options="@Rated(Home.Loans.Concat(Home.Savings), rate.AccountId)" />
             <Field Name="rate_bp" Label="New rate, % a year" Value="@RateText.ForInput(rate.RateBp)" inputmode="decimal" autocomplete="off" />
             <Field Name="from" Label="From" Type="date" Value="@DayOf(rate.From)" />
         </div>
@@ -25,7 +25,7 @@
     case Case.SetRepayment:
         var repay = Change.SetRepayment;
         <div class="form-grid">
-            <PickField Name="loan_id" Label="Loan" Value="@repay.LoanId" Options="@Rated(Home.Loans)" />
+            <PickField Name="loan_id" Label="Loan" Value="@repay.LoanId" Options="@Rated(Home.Loans, repay.LoanId)" />
             <Field Name="repayment_cents" Label="Repay each time" Money="true" Value="@Amount(repay.RepaymentCents)" Hint="@Repaid(repay.LoanId)" autocomplete="off" />
             <PickField Name="frequency" Label="How often" Value="@repay.Frequency.ToString()" Options="@([("Unspecified", "As often as now"), .. Often()])" />
             <Field Name="from" Label="From" Type="date" Value="@DayOf(repay.From)" />
@@ -34,7 +34,7 @@
     case Case.SetRepaymentType:
         var type = Change.SetRepaymentType;
         <div class="form-grid">
-            <PickField Name="loan_id" Label="Loan" Value="@type.LoanId" Options="@Rated(Home.Loans)" />
+            <PickField Name="loan_id" Label="Loan" Value="@type.LoanId" Options="@Rated(Home.Loans, type.LoanId)" />
             <PickField Name="repayment_type" Label="Each repayment covers" Value="@type.RepaymentType.ToString()" Options="Covers" />
             <Field Name="from" Label="From" Type="date" Value="@DayOf(type.From)" />
             <div class="for-interest-only"><Field Name="interest_only_until" Label="Interest only until (optional)" Type="date" Value="@DayOf(type.InterestOnlyUntil)" Hint="Leave empty for the rest of the term." /></div>
@@ -43,7 +43,7 @@
     case Case.Refinance:
         var refinance = Change.Refinance;
         <div class="form-grid">
-            <PickField Name="loan_id" Label="Loan" Value="@refinance.LoanId" Options="@Rated(Home.Loans)" />
+            <PickField Name="loan_id" Label="Loan" Value="@refinance.LoanId" Options="@Rated(Home.Loans, refinance.LoanId)" />
             <Field Name="on" Label="On" Type="date" Value="@DayOf(refinance.On)" />
             <Field Name="rate_bp" Label="New rate, % a year" Value="@RateText.ForInput(refinance.RateBp)" Hint="A guess, a little under your rate now. Use the one you are offered." inputmode="decimal" autocomplete="off" />
             <Field Name="term_ends" Label="Must be paid off by" Type="date" Value="@DayOf(refinance.TermEnds)" />
@@ -74,12 +74,12 @@
         break;
     case Case.AddPay:
         var job = Change.AddPay;
-        <p>This is on top of the pay you have. To leave a job for this one, change that pay instead.</p>
+        <p>This is on top of the pay you have. To leave a job for this one, change that pay instead. For a bonus, choose Once.</p>
         <div class="form-grid">
             <Field Name="name" Label="What to call it" Value="@job.Name" Hint="Such as: Weekend job." maxlength="100" />
             <PickField Name="person_id" Label="Who earns it" Value="@job.PersonId" Options="@(Home.Names.People.Select(p => (p.Id, p.DisplayName)))" />
-            <Field Name="gross_yearly_cents" Label="Pay before tax a year" Money="true" Value="@Amount(job.GrossYearlyCents)" autocomplete="off" />
-            <PickField Name="frequency" Label="How often it is paid" Value="@job.Frequency.ToString()" Options="Often()" />
+            <Field Name="gross_yearly_cents" Label="Pay before tax a year" Money="true" Value="@Amount(job.GrossYearlyCents)" Hint="All of it, if it comes once." autocomplete="off" />
+            <PickField Name="frequency" Label="How often it is paid" Value="@job.Frequency.ToString()" Options="@([.. Often(), ("Once", "Once")])" />
             <CashAccountField Name="account_id" Label="Paid into" Names="Home.Names" Value="@job.AccountId" />
             <Field Name="first" Label="First pay" Type="date" Value="@DayOf(job.First)" />
             <Field Name="last" Label="Last pay (optional)" Type="date" Value="@DayOf(job.Last)" />
@@ -201,8 +201,9 @@
 
     private IEnumerable<(string, string)> Items => Home.Items.Where(i => !i.IsPay).Select(i => (i.Id, $"{i.Name}, {MoneyText.Format(i.Cents)} {i.Frequency.Words().ToLowerInvariant()}"));
 
-    private IEnumerable<(string, string)> Rated(IEnumerable<ScenarioAccount> accounts) =>
-        accounts.Select(a => (a.Id, ScenarioDefaults.RateOf(a, Home.Today) is { } now ? $"{a.Name}, {RateText.Format(now)} now" : a.Name));
+    /// <summary>Those that can change, and the one a saved change names.</summary>
+    private IEnumerable<(string, string)> Rated(IEnumerable<ScenarioAccount> accounts, string named) =>
+        accounts.Where(a => a.CanChange || (!New && a.Id == named)).Select(a => (a.Id, ScenarioDefaults.RateOf(a, Home.Today) is { } now ? $"{a.Name}, {RateText.Format(now)} now" : a.Name));
 
     private string? Repaid(string loan) => Home.Loans.FirstOrDefault(l => l.Id == loan)?.Repaid is { } now ? $"{Home.Names.AccountName(loan)} is repaid {MoneyText.Format(now)} each time now." : "The minimum is repaid if this is less.";
 

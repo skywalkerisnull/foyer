@@ -47,8 +47,14 @@ internal static class ScenarioForms
         app.MapForm("/whatif/{id:guid}/rename", ScenarioPage, (Guid id, [FromForm] uint version, [FromForm] string? name, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.UpdateScenarioAsync(new() { Id = id.ToString(), Version = version, Name = name ?? "", Note = note ?? "" }, ct));
 
-        app.MapForm("/whatif/{id:guid}/copy", ScenarioPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
-            Results.Redirect(Url((await api.CopyScenarioAsync(new() { Id = id.ToString() }, ct)).Id)));
+        app.MapForm("/whatif/{id:guid}/copy", ScenarioPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var copy = Url((await api.CopyScenarioAsync(new() { Id = id.ToString() }, ct)).Id);
+            if (!context.Request.IsHtmx()) return Results.Redirect(copy);
+            // htmx follows a redirect without changing the address, which would stay the original's.
+            context.Response.GoTo(copy);
+            return Results.Ok();
+        });
 
         app.MapForm("/whatif/{id:guid}/delete", ScenarioPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {

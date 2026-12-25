@@ -1,13 +1,13 @@
 @* The account's balance after importing the ticked rows, beside the file's. A button of the rows' form counts the ticks again. *@
 <section class="@($"balance-check stack stack--tight {(Difference switch { null => "", 0 => "balance-check--matches", _ => "balance-check--differs" })}".TrimEnd())" aria-labelledby="balance-check">
-    <h3 id="balance-check">
+    <h2 id="balance-check">
         @switch (Difference)
         {
             case null: <Icon Name="info" /><span>The file has no balance to check against</span> break;
             case 0: <Icon Name="check" /><span>The balance matches the file</span> break;
             default: <Icon Name="alert" /><span>Balance is out by <Money Cents="Math.Abs(Difference.Value)" /></span> break;
         }
-    </h3>
+    </h2>
     <dl class="sums">
         <dt>Balance on @ImportWords.Day(Check.AsOf) now</dt><dd><Money Cents="Check.BalanceNowCents" /></dd>
         <dt>@ImportWords.Count(Selection.TickedCount, "ticked row")</dt><dd><Money Cents="Selection.TickedCents" /></dd>

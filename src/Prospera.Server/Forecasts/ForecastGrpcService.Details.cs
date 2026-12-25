@@ -69,6 +69,7 @@ public sealed partial class ForecastGrpcService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockItemsAsync([id], ct);
         var pay = await db.PayDetails.SingleOrDefaultAsync(p => p.RecurringItemId == id, ct) ?? throw RpcErrors.NotFound("Pay details");
+        if (pay.Version != request.Version) throw RpcErrors.Stale();
         var names = await db.Accounts.ToDictionaryAsync(a => a.Id, a => a.Name, ct);
         changes.Record(RecordTypes.Recurring, id, "pay_removed", FieldChange.Between(Describe(pay, names), []));
         db.PayDetails.Remove(pay);
@@ -190,6 +191,7 @@ public sealed partial class ForecastGrpcService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         (await db.LockAccountAsync(id, ct)).RequireOpen();
         var rental = await db.RentalDetails.Include(r => r.Flows).SingleOrDefaultAsync(r => r.PropertyAccountId == id, ct) ?? throw RpcErrors.NotFound("Rental details");
+        if (rental.Version != request.Version) throw RpcErrors.Stale();
         var names = await db.Accounts.ToDictionaryAsync(a => a.Id, a => a.Name, ct);
         changes.Record(RecordTypes.Account, id, "rental_removed", FieldChange.Between(Describe(rental, names, await ItemNamesAsync(ct)), []));
         db.RentalDetails.Remove(rental);

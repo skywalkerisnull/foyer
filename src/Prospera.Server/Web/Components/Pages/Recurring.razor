@@ -8,6 +8,10 @@
     @if (names.TransactionAccounts.Any() && adding is null) { <a class="btn btn--primary" href="@RecurringForms.Url(Who, ("add", "bill"))"><Icon Name="plus" />Add item</a> }
 </PageHead>
 @if (Told is { } told) { <Notice Icon="check"><p>@told</p></Notice> }
+@if (added is not null && by is { IsDoubtful: true })
+{
+    <RecognisedBy By="by" Account="@names.AccountName(by.AccountId)" OnlyDoubt="true"><a class="btn" href="@RecurringForms.Url(Who, ("edit", added.Id))">Change @added.Name</a></RecognisedBy>
+}
 @if (adding is { } kind)
 {
     <section class="panel" aria-labelledby="add">
@@ -19,9 +23,9 @@
         </div>
         <PostForm Action="/recurring/add" Submit="Add item" Swap="main">
             <input type="hidden" name="kind" value="@KindName(kind)" />
-            <RecurringFields Kind="kind" Names="names" Item="Prefilled" Adding="true" />
+            <RecurringFields Kind="kind" Names="names" Item="Prefilled" Adding="true" By="by" />
         </PostForm>
-        <p><a href="@RecurringForms.Url(Who)">Cancel</a></p>
+        <p><a class="tap" href="@RecurringForms.Url(Who)">Cancel</a></p>
     </section>
 }
 @if (editing is not null)
@@ -52,7 +56,7 @@
         }
         <PostForm Action="@($"/recurring/{editing.Id}/edit")" Submit="Save changes" Swap="main">
             <input type="hidden" name="version" value="@editing.Version" />
-            <RecurringFields Kind="editing.Kind" Names="names" Item="editing" />
+            <RecurringFields Kind="editing.Kind" Names="names" Item="editing" By="by" />
         </PostForm>
         <div class="actions">
             <RevealForm Action="@($"/recurring/{editing.Id}/end")" Label="End it" Swap="main">
@@ -73,7 +77,7 @@
             <h2 id="paid">@choosing.Name, due @DayText.Short(choosing.Due)</h2>
             <a class="btn btn--quiet" href="@RecurringForms.Url(Who)">Close</a>
         </div>
-        @if (choosing.State == OccurrenceState.Paid) { <p>Paid by the transaction of @DayText.Short(choosing.PaidOn), <Money Cents="choosing.ActualCents" Flow="true" />.</p> }
+        @if (choosing.State == OccurrenceState.Paid) { <p>Paid by the transaction of @DayText.Short(choosing.PaidOn), <Money Cents="choosing.ActualCents" Flow="true" />.@if (OneSided is { } oneSided) { @($" {oneSided}") }</p> }
         else if (choosing.State == OccurrenceState.Skipped) { <p>It was skipped, so it isn't counted as due.</p> }
         else { <p>No transaction has paid it yet. <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
         <div class="actions">
@@ -81,13 +85,13 @@
             @if (choosing.State != OccurrenceState.Skipped) { <PostButton Action="@(ChoosingAddress + "/skip")" Label="Skip this one" /> }
         </div>
         <h3>@(choosing.State == OccurrenceState.Paid ? "Something else paid it?" : "What paid it?")</h3>
-        <p class="small soft">From @names.AccountName(choosing.AccountId), around that date. The closest amounts are first.</p>
+        <p class="small soft">From @names.AccountName(choosing.AccountId)@(choosing.OtherAccountId.Length > 0 ? $" and {names.AccountName(choosing.OtherAccountId)}" : ""), around that date. The closest amounts are first.</p>
         @if (payments.Count == 0) { <p>There are none. The account's file may not be <a href="/import">imported</a> yet.</p> }
         <ul class="list">
             @foreach (var payment in payments)
             {
                 <li>
-                    <span class="list-main">@payment.Description<small>@DayText.Short(payment.Date)</small></span>
+                    <span class="list-main">@payment.Description<small>@DayText.Short(payment.Date)@(choosing.OtherAccountId.Length > 0 ? $", {names.AccountName(payment.AccountId)}" : "")</small></span>
                     <Money Cents="payment.AmountCents" Flow="true" />
                     <PostButton Action="@($"{ChoosingAddress}/paid/{payment.Id}")" Label="This paid it" Says="@($"This paid it: {payment.Description}, {DayText.Short(payment.Date)}")" />
                 </li>
@@ -128,7 +132,7 @@
         }
     </EmptyState>
 }
-@if (current.Count > 0)
+@if (current.Count > 0 || due.Count + missed.Count > 0)
 {
     <section class="panel" aria-labelledby="due">
         <div class="panel-head">
@@ -168,7 +172,7 @@
                         <th scope="row"><a href="@RecurringForms.Url(Who, ("edit", item.Id))">@item.Name</a>@if (item.Varies) { <span class="soft"> varies</span> }<br />@Whose(item)</th>
                         <td class="r" data-label="Amount"><div><Money Cents="Math.Abs(item.AmountCents)" />@foreach (var change in item.Coming()) { <br /><span class="small soft">@change.Words()</span> }</div></td>
                         <td class="r" data-label="How often">@item.Frequency.Words()</td>
-                        <td class="r" data-label="Next">@(item.NextDue is null ? "None" : DayText.Short(item.NextDue))</td>
+                        <td class="r" data-label="Next">@(NextOf(item) is { } next ? DayText.Short(next) : "None")</td>
                         <td class="r" data-label="A week"><Money Cents="item.WeeklyCents" /></td>
                     </tr>
                 }
@@ -185,7 +189,7 @@
     <details class="reveal">
         <summary class="btn">Ended (@(items.Count - current.Count))</summary>
         <ul class="list">
-            @foreach (var item in items.Except(current)) { <li><span class="list-main"><a href="@RecurringForms.Url(Who, ("edit", item.Id))">@item.Name</a><small>Last due @DayText.Short(item.LastDue)</small></span><Money Cents="Math.Abs(item.AmountCents)" /></li> }
+            @foreach (var item in items.Except(current)) { <li><span class="list-main"><a href="@RecurringForms.Url(Who, ("edit", item.Id))">@item.Name</a><small>@Ended(item)</small></span><Money Cents="Math.Abs(item.AmountCents)" /></li> }
         </ul>
     </details>
 }
@@ -215,6 +219,8 @@
     [SupplyParameterFromQuery(Name = "due")] private string? ChooseDue { get; set; }
     /// <summary>What was just done.</summary>
     [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
+    /// <summary>With <c>done=added</c>, the item that was.</summary>
+    [SupplyParameterFromQuery(Name = "new")] private string? New { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private HouseholdNames? names;
@@ -226,8 +232,17 @@
     private IReadOnlyList<RecurringSuggestion> suggestions = [];
     private RecurringKind? adding;
     private RecurringItem? editing;
+    private RecurringItem? added;
+    /// <summary>What the item being added or changed, or the one just added, is recognised by.</summary>
+    private Recognition? by;
     private Occurrence? choosing;
     private List<Transaction> payments = [];
+
+    /// <summary>Where a transfer has been seen, when that is only one of its two accounts.</summary>
+    private string? OneSided => choosing is not { OtherAccountId.Length: > 0 } || choosing.InAccount == choosing.InOtherAccount ? null
+        : choosing.InAccount == choosing.PlannedCents < 0 ? $"It left {SeenIn} and isn't in {NotIn} yet." : $"It arrived in {SeenIn} and hasn't been seen leaving {NotIn} yet.";
+    private string SeenIn => names!.AccountName(choosing!.InAccount ? choosing.AccountId : choosing.OtherAccountId);
+    private string NotIn => names!.AccountName(choosing!.InAccount ? choosing.OtherAccountId : choosing.AccountId);
 
     private string ChoosingAddress => $"/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
 
@@ -264,7 +279,7 @@
         suggestions = await found;
         var known = await loading;
         items = await all;
-        current = [.. items.Where(i => i.LastDue is null || i.LastDue.ToDay() >= today)];
+        current = [.. items.Where(i => i.NextDue is not null)];
         editing = items.FirstOrDefault(i => i.Id == Edit);
         adding = RecurringInput.KindOf(Add) is var kind && kind != RecurringKind.Unspecified ? kind : null;
 
@@ -274,23 +289,48 @@
         due = [.. shown.Where(o => o.State == OccurrenceState.Late || o.State != OccurrenceState.Missed && o.Due.ToDay() >= today.AddDays(-DaysSettled)).OrderBy(o => o.State != OccurrenceState.Late)];
         choosing = (await dates).FirstOrDefault(o => o.ItemId == ChooseItem && DayText.ForInput(o.Due.ToDay()) == ChooseDue);
         if (choosing is not null) payments = await PaymentsAsync(choosing, ct);
+        added = State.Refused is null && Done == "added" ? items.FirstOrDefault(i => i.Id == New) : null;
         names = known;
+        by = await RecogniseAsync(await dates, ct);
+    }
+
+    /// <summary>Looks for what else has the text: as it was typed, when the form was refused.</summary>
+    private Task<Recognition?> RecogniseAsync(IReadOnlyList<Occurrence> dates, CancellationToken ct)
+    {
+        var item = adding is null ? editing ?? added : Prefilled;
+        IReadOnlyCollection<string> known = item is null ? [] : adding is null
+            ? [.. dates.Where(o => o.ItemId == item.Id && o.TransactionId.Length > 0).Select(o => o.TransactionId)]
+            : [.. suggestions.First(s => SuggestionItem.IdOf(s) == From).Evidence.Select(e => e.TransactionId)];
+        if (State.Refused is { } refused && refused.Values.ContainsKey("match_text"))
+        {
+            var account = refused.Values.TryGetValue("account_id", out var typed) ? typed.ToString() : item?.AccountId ?? "";
+            var moneyOut = item is null || item.AccountId != account ? adding != RecurringKind.Income : item.AmountCents < 0;
+            return Recognition.LoadAsync(Api, account, refused.Values["match_text"].ToString(), refused.Values.ContainsKey("varies"), moneyOut, known, ct);
+        }
+
+        return item is null ? Task.FromResult<Recognition?>(null) : Recognition.LoadAsync(Api, item.AccountId, item.MatchText, item.Varies, item.AmountCents < 0, known, ct);
     }
 
     /// <summary>Transactions that go the same way within a month either side; the closest amounts first, then the closest dates.</summary>
     private async Task<List<Transaction>> PaymentsAsync(Occurrence occurrence, CancellationToken ct)
     {
         var day = occurrence.Due.ToDay();
-        var request = new ListTransactionsRequest { AccountId = occurrence.AccountId, From = day.AddDays(-30).ToProto(), To = day.AddDays(45).ToProto() };
         var found = new List<Transaction>();
-        do
+        foreach (var account in new[] { occurrence.AccountId, occurrence.OtherAccountId }.Where(a => a.Length > 0))
         {
-            var page = await Api.ListTransactionsAsync(request, ct);
-            found.AddRange(page.Transactions.Where(t => t.Id != occurrence.TransactionId && t.AmountCents < 0 == occurrence.PlannedCents < 0));
-            request.PageToken = page.NextPageToken;
+            // At the other end of a transfer it goes the opposite way.
+            var moneyOut = occurrence.PlannedCents < 0 == (account == occurrence.AccountId);
+            var request = new ListTransactionsRequest { AccountId = account, From = day.AddDays(-30).ToProto(), To = day.AddDays(45).ToProto() };
+            do
+            {
+                var page = await Api.ListTransactionsAsync(request, ct);
+                found.AddRange(page.Transactions.Where(t => t.Id != occurrence.TransactionId && t.AmountCents < 0 == moneyOut));
+                request.PageToken = page.NextPageToken;
+            }
+            while (request.PageToken.Length > 0);
         }
-        while (request.PageToken.Length > 0);
-        return [.. found.OrderBy(t => Math.Abs(t.AmountCents - occurrence.PlannedCents)).ThenBy(t => Math.Abs(t.Date.ToDay().DayNumber - day.DayNumber)).Take(MostPayments)];
+
+        return [.. found.OrderBy(t => Math.Abs(Math.Abs(t.AmountCents) - Math.Abs(occurrence.PlannedCents))).ThenBy(t => Math.Abs(t.Date.ToDay().DayNumber - day.DayNumber)).Take(MostPayments)];
     }
 
     /// <summary>Whether either of its accounts is the chosen person's alone, or joint.</summary>
@@ -311,6 +351,16 @@
             ? @<span class="soft">@names!.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId) to @names!.AccountName(item.AmountCents < 0 ? item.OtherAccountId : item.AccountId)</span>
         : names!.People.FirstOrDefault(p => p.Id == item.PersonId) is { } person ? @<OwnerLabel Name="@person.DisplayName" Order="names!.OrderOf(person.Id)" />
         : @<span class="soft">@names!.AccountName(item.AccountId)</span>;
+
+    /// <summary>The next date from today on, leaving out what is paid already.</summary>
+    private static DateOnly? NextOf(RecurringItem item) => item.NextUnpaid?.ToDay() > item.NextDue?.ToDay() ? item.NextUnpaid.ToDay() : item.NextDue?.ToDay();
+
+    /// <summary>Why nothing more is due: its last date has passed, or an account it uses is closed.</summary>
+    private string Ended(RecurringItem item)
+    {
+        var closed = new[] { item.AccountId, item.OtherAccountId }.Select(id => names!.Account(id)?.ClosedOn?.ToDay()).Min();
+        return closed is { } day && (item.LastDue is null || item.LastDue.ToDay() > day) ? $"Its account is closed, since {DayText.Short(day)}" : $"Last due {DayText.Short(item.LastDue)}";
+    }
 
     private static string KindName(RecurringKind kind) => kind.ToString().ToLowerInvariant();
 

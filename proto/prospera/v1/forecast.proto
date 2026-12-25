@@ -52,7 +52,7 @@ service ForecastService {
     };
   }
 
-  // Removes the salary details, so the item is ordinary income again.
+  // Removes the salary details, so the item is ordinary income again. ABORTED when they changed since the version given.
   rpc ClearPayDetail(ClearPayDetailRequest) returns (ClearPayDetailResponse) {
     option (google.api.http) = {delete: "/v1/recurring/{item_id}/pay"};
   }
@@ -75,7 +75,8 @@ service ForecastService {
     };
   }
 
-  // Removes the rental details, so the property is not treated as rented out.
+  // Removes the rental details, so the property is not treated as rented out. ABORTED when they changed since the version
+  // given.
   rpc ClearRentalDetail(ClearRentalDetailRequest) returns (ClearRentalDetailResponse) {
     option (google.api.http) = {delete: "/v1/accounts/{account_id}/rental"};
   }
@@ -347,6 +348,8 @@ message SetPayDetailResponse {
 message ClearPayDetailRequest {
   // The recurring item's id.
   string item_id = 1;
+  // The version read before.
+  uint32 version = 2;
 }
 
 // The pay details were removed.
@@ -407,6 +410,8 @@ message SetRentalDetailResponse {
 message ClearRentalDetailRequest {
   // The property account's id.
   string account_id = 1;
+  // The version read before.
+  uint32 version = 2;
 }
 
 // The rental details were removed.
@@ -669,6 +674,11 @@ message RunForecastResponse {
   repeated ForecastLeftOut left_out = 10;
   // The accounts whose own growth rate a scenario's assumption replaced.
   repeated ReplacedGrowthRate replaced_growth_rates = 11;
+  // The least that the everyday, offset and savings accounts hold together at the close of a day. For a person, their
+  // share.
+  int64 lowest_cash_cents = 12;
+  // The first day they do. Not set when there is no such account.
+  google.type.Date lowest_cash_on = 13;
 }
 
 // An assumption that a scenario can set.
@@ -782,6 +792,9 @@ message ForecastTaxYear {
   // The recurring items taken to have been paid since 1 July, before the day they were first entered for, though no
   // transactions go back far enough to show it. Only in the first year.
   repeated string assumed_since_july = 12;
+  // The account it is paid from or refunded to. Empty when that is after the forecast ends, when there is no such
+  // account, and when there is nothing to settle.
+  string settled_account_id = 13;
 }
 
 // What a line of taxable income is.
@@ -860,6 +873,11 @@ message ForecastWarning {
   int64 cents = 4;
   // What it is about in words, or the account's name.
   string label = 5;
+  // For contributions over the cap: the first day of the account's contributions that add up to the amount. Not set
+  // when they don't, because some went in before the forecast began or into another account.
+  google.type.Date events_from = 6;
+  // The last day of them.
+  google.type.Date events_to = 7;
 }
 
 // What a forecast lacks, took for granted or left out.
@@ -991,7 +1009,7 @@ message ForecastEvent {
   ForecastEventKind kind = 3;
   // The account's id.
   string account_id = 4;
-  // How much the balance changed. For a person, their share.
+  // How much the balance changed. For a person, how much their share of it did.
   int64 amount_cents = 5;
   // The whole account's balance after it.
   int64 balance_after_cents = 6;
@@ -1021,6 +1039,8 @@ message ListForecastEventsRequest {
   google.type.Date to = 8;
   // The next_page_token of the page before, or empty.
   string page_token = 9;
+  // Only the refunds and bills of this person's tax, when given.
+  string tax_person_id = 10;
 }
 
 // A page of events.

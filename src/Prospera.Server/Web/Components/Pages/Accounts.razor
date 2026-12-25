@@ -33,7 +33,7 @@ else
             <strong><Money Cents="open.Sum(r => r.Cents ?? 0)" Debt="@(sign == "debts")" /></strong>
         </div>
         @if (who is not null) { <p class="small soft">Joint accounts count @(who.DisplayName)'s share only.</p> }
-        @if (sign is not null) { <p><a href="@Link(who?.Id, null)">Show assets and debts together</a></p> }
+        @if (sign is not null) { <p><a class="tap" href="@Link(who?.Id, null)">Show assets and debts together</a></p> }
         @if (open.Count == 0) { <p>There are none.</p> }
     </section>
     @foreach (var group in open.GroupBy(r => AccountText.Group(r.Account.Kind)).OrderBy(g => Array.IndexOf(GroupOrder, g.Key)))
@@ -65,7 +65,7 @@ else
     }
     @if (closed.Count > 0 && Closed != "true")
     {
-        <p><a href="@Link(who?.Id, sign, closed: true)">Show closed accounts (@closed.Count)</a></p>
+        <p><a class="tap" href="@Link(who?.Id, sign, closed: true)">Show closed accounts (@closed.Count)</a></p>
     }
     else if (closed.Count > 0)
     {

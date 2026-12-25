@@ -5,14 +5,15 @@ namespace Prospera.Forecasting;
 
 /// <summary>
 /// Turns a plan and a list of changes into the plan with them made. Each change works on what the one before left, and touches
-/// nothing before its date. One that can't be made is left out with the reason; it never stops the rest.
+/// nothing before its date. Assumptions hold for the whole run, so they are made last, wherever they are in the list. One that
+/// can't be made is left out with the reason; it never stops the rest.
 /// </summary>
 public static class ScenarioApplier
 {
     public static Applied Apply(Plan baseline, IReadOnlyList<Change> changes)
     {
         var (plan, leftOut) = (baseline, new List<LeftOut>());
-        foreach (var change in changes)
+        foreach (var change in changes.OrderBy(c => c is SetAssumption))
         {
             try
             {
@@ -162,6 +163,7 @@ public static class ScenarioApplier
         if (c.Pay.SuperAccount is { } super) NeedAccount(plan, super);
         if (plan.People.All(p => p.Id != c.Pay.PersonId)) throw new CannotApplyException("The person it is paid to is not in the plan.");
         if (plan.Pays.Any(p => p.Id == c.Pay.Id)) throw AlreadyMade();
+        if (c.Pay.Schedule.Frequency == Frequency.Once) NotPast(plan, c.Pay.Schedule.First);
         return plan with { Pays = [.. plan.Pays, c.Pay with { ChangeId = c.Id, AmountAsAt = c.Pay.AmountAsAt ?? AsAt(plan, c.Pay.Schedule) }] };
     }
 
@@ -341,8 +343,11 @@ public static class ScenarioApplier
         return plan with
         {
             Accounts = [.. plan.Accounts.Select(a => a.Type == type && a.Terms is GrowthTerms growth
-                ? a with { Terms = growth with { YearlyRateBp = c.ValueBp }, ChangeId = c.Id } : a)],
+                ? a with { Terms = growth with { YearlyRateBp = c.ValueBp }, ChangeId = BoughtBy(a) ?? c.Id } : a)],
         };
+
+        // What was bought still comes from its purchase.
+        static Guid? BoughtBy(PlanAccount account) => account.ChangeId is { } by && account.Id == Part(by, "bought") ? by : null;
     }
 
     // Helpers.
@@ -357,12 +362,17 @@ public static class ScenarioApplier
     private static Flow[] Paid(Guid change, string part, string name, FlowKind kind, Guid account, Guid? to, long cents, DateOnly on) =>
         cents == 0 ? [] : [new(Part(change, part), name, kind, account, to, cents, new(Frequency.Once, on), ChangeId: change, AmountAsAt: on)];
 
+    /// <summary>Everything a change can add besides what has its own id. Later changes can name any of them.</summary>
+    public static readonly IReadOnlyList<string> Parts = ["bought", "loan", "deposit", "borrowed", "costs", "rental", "rent", "running costs", "one-off"];
+
     /// <summary>
-    /// The id of one of the things a change adds, always the same for the same change and part. A purchase adds the accounts
-    /// "bought" and "loan", which later changes can name.
+    /// The id of one of the <see cref="Parts"/> a change adds, always the same for the same change and part. A purchase adds the
+    /// accounts "bought" and "loan".
     /// </summary>
     public static Guid Part(Guid change, string part)
     {
+        if (!Parts.Contains(part)) throw new ArgumentException($"'{part}' is not one of the parts.", nameof(part));
+
         // FNV-1a, over the change's id and then the part's name, for each half.
         Span<byte> bytes = stackalloc byte[16];
         change.TryWriteBytes(bytes);

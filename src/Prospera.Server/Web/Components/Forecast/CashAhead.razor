@@ -2,9 +2,9 @@
 @using Prospera.Server.Web.Components.Charts
 <section class="panel" aria-labelledby="cash-ahead">
     <div class="panel-head"><h2 id="cash-ahead">Cash flow, next 12 months</h2><span class="soft small">Transfers between your own everyday, offset and savings accounts are left out.</span></div>
-    @if (cash.Count > 0)
+    @if (Run.LowestCashOn is not null)
     {
-        <p><strong>Lowest cash, total across @(cash.Count == 1 ? "one account" : $"{cash.Count} accounts"):</strong> <a class="money" href="@Ask.Events(from: Month(low.Date), to: low.Date.ToDay())">@MoneyText.Dollars(Total(low))</a> @(low == Run.Points[0] ? "today" : $"at the end of {ForecastShown.MonthName(low.Date.ToDay())}"), of every month's end to @ForecastShown.MonthName(Shown.Dates[^1]). One account can be lower than the total suggests.</p>
+        <p><strong>Lowest cash, total across @(cash == 1 ? "one account" : $"{cash} accounts"):</strong> <span class="money">@MoneyText.Dollars(Run.LowestCashCents)</span> @(Run.LowestCashOn.Equals(Run.Start) ? "today" : $"on {DayText.Short(Run.LowestCashOn)}"), of every day to @ForecastShown.MonthName(Shown.Dates[^1]). One account can be lower than the total suggests.</p>
     }
     <ColumnChart Id="cash-flow" Title="Money in and money out each month" DateFormat="MMM" Series="@([new("Money in", "col-in", [.. months.Select(m => (m.Date.ToDay(), m.MoneyInCents))]), new("Money out", "col-out", [.. months.Select(m => (m.Date.ToDay(), m.MoneyOutCents))])])">
         <Notes>Money out includes loan repayments.@(months.Any(m => m.OneOffCents != 0) ? " One-off transfers are only in the table." : "")</Notes>
@@ -34,20 +34,16 @@
     [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;
 
     private List<ForecastPoint> months = [];
-    private List<int> cash = [];
-    private ForecastPoint low = null!;
+    private int cash;
 
     protected override void OnParametersSet()
     {
         // The rest of this month isn't a whole one, unless it begins today.
         months = [.. Run.Points.Skip(Run.Start.Day == 1 ? 1 : 2).Take(12)];
-        cash = [.. Run.Accounts.Index().Where(a => a.Item.Kind.HoldsCash()).Select(a => a.Index)];
-        low = Run.Points.MinBy(Total)!;
+        cash = Run.Accounts.Count(a => a.Kind.HoldsCash());
     }
 
     private List<StackedTable.Column> OneOff => months.Any(m => m.OneOffCents != 0) ? [new("One-off transfers", true)] : [];
-
-    private long Total(ForecastPoint point) => cash.Sum(at => point.BalancesCents[at]);
 
     private static DateOnly Month(Google.Type.Date end) => new(end.Year, end.Month, 1);
 }

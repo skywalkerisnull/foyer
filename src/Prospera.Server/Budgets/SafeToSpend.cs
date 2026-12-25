@@ -12,8 +12,8 @@ public sealed record SafeDay(DateOnly Date, long Cents);
 public sealed record SafeToSpendResult(
     long SafeCents, long CashCents, long LowPointCents, DateOnly LowPointOn, long HeldCents, DateOnly? NextPay, DateOnly ReservedFrom, IReadOnlyList<SafeDay> Days);
 
-/// <summary>A Spending envelope: its weekly amount, and its unpaid bills as positive amounts.</summary>
-public sealed record SpendingReserve(long WeeklyCents, IReadOnlyList<(DateOnly Due, long Cents)> Bills);
+/// <summary>A Spending envelope: what its amounts come to between two days, and its unpaid bills as positive amounts.</summary>
+public sealed record SpendingReserve(Func<DateOnly, DateOnly, long> BudgetBetween, IReadOnlyList<(DateOnly Due, long Cents)> Bills);
 
 /// <summary>
 /// How much can be spent before the next pay without the accounts running short in the five weeks from today, if the plan is
@@ -31,7 +31,7 @@ public static class SafeToSpend
     /// <param name="nextPay">The next day money comes in after today; null when none is known.</param>
     /// <param name="scheduled">
     /// What is still to come in, positive, and go out, negative, apart from the Spending envelopes' bills. Anything before today
-    /// counts today.
+    /// counts today, and money in that is due today is given as tomorrow's until it arrives.
     /// </param>
     /// <param name="spending">
     /// The Spending envelopes. From the next pay on, each takes the larger of its amount so far and its bills so far, because the
@@ -51,7 +51,7 @@ public static class SafeToSpend
         return new(low.Cents - held, cashCents, low.Cents, low.Date, held, Within(today, nextPay), from, days);
 
         long Taken(SpendingReserve e, DateOnly day) => e.Bills.Where(b => b.Due < from && b.Due <= day).Sum(b => b.Cents)
-            + Math.Max(BudgetCalendar.PartsBetween(e.WeeklyCents, from, day), e.Bills.Where(b => b.Due >= from && b.Due <= day).Sum(b => b.Cents));
+            + Math.Max(e.BudgetBetween(from, day), e.Bills.Where(b => b.Due >= from && b.Due <= day).Sum(b => b.Cents));
     }
 
     private static DateOnly? Within(DateOnly today, DateOnly? pay) => pay > today && pay < today.AddDays(WindowDays) ? pay : null;

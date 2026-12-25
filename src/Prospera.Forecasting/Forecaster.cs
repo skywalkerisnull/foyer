@@ -62,7 +62,7 @@ public static class Forecaster
             foreach (var due in pays)
             {
                 if (!due.IsDue(day.Date)) continue;
-                var (pay, slip) = (due.Pay, PayMaths.Slip(due.Pay, due.Gross.Cents, due.Net?.Cents, day.Tax.Table));
+                var (pay, slip) = (due.Pay, PayMaths.Slip(due.Pay, due.Gross.Cents, due.Net?.Cents, day.Tax.Table, Besides(pays, due, day.Date)));
                 day.Post(EventKind.PayIn, pay.Account, slip.NetCents, SourceKind.Pay, pay.Id, pay.ChangeId, pay.Name);
                 paidToday.Add((pay, slip));
             }
@@ -131,6 +131,17 @@ public static class Forecaster
             var repaid = behaving.Where(b => repays.Accounts.Contains(b.Account.Id)).Sum(b => b.Behaviour.RepaidWeekly(day, b.Account));
             return Math.Max(0, weekly - Rates.Portion(repaid, repays.ShareBp, 10_000));
         }
+    }
+
+    /// <summary>For a pay that comes once: what the person's regular pays in force that day come to in a year, less what is sacrificed.</summary>
+    private static long Besides(List<DuePay> pays, DuePay once, DateOnly date)
+    {
+        if (once.Pay.Schedule.Frequency != Frequency.Once) return 0;
+        return pays.Where(p => p.Pay.PersonId == once.Pay.PersonId && InForce(p.Pay.Schedule)).DistinctBy(p => p.Pay.Id)
+            .Sum(p => Rates.Portion(p.Gross.Cents - p.Pay.SacrificePerPayCents * p.Pay.Schedule.PerYear, p.Pay.PercentOfPayBp, 10_000));
+
+        // One whose next pay is no more than a period away.
+        bool InForce(Schedule schedule) => schedule.PerYear > 0 && schedule.NextAfter(date.AddDays(-1)) is { } next && next.DayNumber - date.DayNumber <= 366 / schedule.PerYear;
     }
 
     /// <summary>A day's part of a weekly amount. The seven parts, from Monday, always add up to the week.</summary>

@@ -107,7 +107,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         {
             var bills = due.Where(o => o.PlannedCents < 0 && (envelope.CategoryIds.Contains(o.CategoryId) || envelope.AccountIds.Contains(o.OtherAccountId)))
                 .Select(o => (new DateOnly(o.Due.Year, o.Due.Month, o.Due.Day), -o.PlannedCents)).ToList();
-            var shortfall = EnvelopeLedger.Shortfall(week.Envelopes.Single(e => e.EnvelopeId == envelope.Id).LeftCents, envelope.WeeklyCents, LoadedOn, bills);
+            var shortfall = EnvelopeLedger.Shortfall(week.Envelopes.Single(e => e.EnvelopeId == envelope.Id).LeftCents, _ => envelope.WeeklyCents, LoadedOn, bills);
             if (envelope.Name != "Bills")
             {
                 Assert.True(shortfall is null, $"{envelope.Name} is short.");
@@ -130,8 +130,9 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         foreach (var budget in (await GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets)
         {
-            var safe = (await GetAsync<Contracts.V1.SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend")).SafeCents;
-            Assert.True(safe is > 300_00 and < 5_000_00, $"{(budget.PersonId.Length == 0 ? "Joint" : "Personal")} has {safe} safe to spend.\n{output}");
+            var safe = await GetAsync<Contracts.V1.SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend");
+            // While a pay or a contribution hasn't arrived it isn't counted, though the late bills are, so a budget may rightly be short.
+            Assert.True((safe.SafeCents > 300_00 || safe.Awaited.Count > 0) && safe.SafeCents < 5_000_00, $"{(budget.PersonId.Length == 0 ? "Joint" : "Personal")} has {safe.SafeCents} safe to spend.\n{output}");
         }
     }
 

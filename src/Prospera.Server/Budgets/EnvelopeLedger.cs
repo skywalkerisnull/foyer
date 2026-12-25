@@ -50,26 +50,28 @@ public static class EnvelopeLedger
 
     /// <summary>
     /// The most an envelope will fall short of its bills, taken in date order, and the day that is for; null when it keeps up.
-    /// It gets its weekly amount on each Monday after today.
+    /// It gets the amount set for the week on each Monday after today.
     /// </summary>
     /// <param name="leftCents">What is left now, this week's amount included.</param>
+    /// <param name="weeklyOn">Its amount for the week that starts on a Monday.</param>
     /// <param name="bills">Unpaid bills, as positive amounts.</param>
-    public static (long Cents, DateOnly Due)? Shortfall(long leftCents, long weeklyCents, DateOnly today, IReadOnlyList<(DateOnly Due, long Cents)> bills)
+    public static (long Cents, DateOnly Due)? Shortfall(long leftCents, Func<DateOnly, long> weeklyOn, DateOnly today, IReadOnlyList<(DateOnly Due, long Cents)> bills)
     {
         (long Cents, DateOnly Due)? worst = null;
-        long needed = 0;
+        var (needed, held, monday) = (0L, leftCents, BudgetCalendar.WeekStart(today).AddDays(7));
         foreach (var day in bills.GroupBy(b => b.Due).OrderBy(g => g.Key))
         {
             needed += day.Sum(b => b.Cents);
-            var mondays = Math.Max(0, day.Key.DayNumber / 7 - today.DayNumber / 7);
-            var missing = needed - leftCents - weeklyCents * mondays;
+            for (; monday <= day.Key; monday = monday.AddDays(7)) held += weeklyOn(monday);
+            var missing = needed - held;
             if (missing > (worst?.Cents ?? 0)) worst = (missing, day.Key);
         }
 
         return worst;
     }
 
-    private static long BudgetBetween(EnvelopeInput e, DateOnly from, DateOnly to)
+    /// <summary>Its day parts between two days: each day's from the amount in force then, and none before it starts or once it is archived.</summary>
+    public static long BudgetBetween(EnvelopeInput e, DateOnly from, DateOnly to)
     {
         if (from < e.StartWeek) from = e.StartWeek;
         long total = 0;
