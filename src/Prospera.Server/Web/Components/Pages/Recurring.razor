@@ -352,15 +352,15 @@
         : names!.People.FirstOrDefault(p => p.Id == item.PersonId) is { } person ? @<OwnerLabel Name="@person.DisplayName" Order="names!.OrderOf(person.Id)" />
         : @<span class="soft">@names!.AccountName(item.AccountId)</span>;
 
+    /// <summary>The next date from today on, leaving out what is paid already.</summary>
+    private static DateOnly? NextOf(RecurringItem item) => item.NextUnpaid?.ToDay() > item.NextDue?.ToDay() ? item.NextUnpaid.ToDay() : item.NextDue?.ToDay();
+
     /// <summary>Why nothing more is due: its last date has passed, or an account it uses is closed.</summary>
     private string Ended(RecurringItem item)
     {
         var closed = new[] { item.AccountId, item.OtherAccountId }.Select(id => names!.Account(id)?.ClosedOn?.ToDay()).Min();
         return closed is { } day && (item.LastDue is null || item.LastDue.ToDay() > day) ? $"Its account is closed, since {DayText.Short(day)}" : $"Last due {DayText.Short(item.LastDue)}";
     }
-
-    /// <summary>The next date from today on, leaving out what is paid already.</summary>
-    private static DateOnly? NextOf(RecurringItem item) => item.NextUnpaid?.ToDay() > item.NextDue?.ToDay() ? item.NextUnpaid.ToDay() : item.NextDue?.ToDay();
 
     private static string KindName(RecurringKind kind) => kind.ToString().ToLowerInvariant();
 

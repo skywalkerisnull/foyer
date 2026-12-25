@@ -169,65 +169,6 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task It_says_how_old_the_accounts_are_and_what_was_missed()
-    {
-        await using var scene = await BudgetScene.CreateAsync(fixture);
-        var rent = (await scene.Home.AddCategoryAsync()).Id;
-        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 1), 500000);
-        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 7), -1000);
-        await scene.ItemAsync("Rent", RecurringKind.Bill, scene.Everyday, -200000, Day(2026, 12, 10), categoryId: rent);
-        // 36 days ago, and late but still counted.
-        await scene.ItemAsync("Old", RecurringKind.Bill, scene.Everyday, -1000, Day(2026, 11, 19), categoryId: rent, last: Day(2026, 11, 19));
-        await scene.ItemAsync("Late", RecurringKind.Bill, scene.Everyday, -1000, Day(2026, 12, 11), categoryId: rent, last: Day(2026, 12, 11));
-        await scene.ItemAsync("Pay", RecurringKind.Income, scene.Everyday, 1000, Day(2026, 12, 9), categoryId: (await scene.Home.AddCategoryAsync(CategoryKind.Income)).Id, last: Day(2026, 12, 9));
-
-        var safe = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
-
-        Assert.Equal([(scene.Everyday.Id, Day(2026, 12, 7)), (scene.Card.Id, null)], safe.Accounts.OrderBy(a => a.LatestTransaction is null).Select(a => (a.AccountId, (Date?)a.LatestTransaction)));
-        Assert.Equal(("Rent", Day(2026, 12, 10), -200000), Assert.Single(safe.Missed) is var missed ? (missed.Name, missed.Due, missed.AmountCents) : default);
-        Assert.Equal(safe, (await scene.WeekAsync()).SafeToSpend);
-        // Nobody else's budget is told.
-        Assert.Empty((await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct)).Missed);
-    }
-
-    [Fact]
-    public async Task It_says_what_a_closed_account_leaves_out()
-    {
-        await using var scene = await BudgetScene.CreateAsync(fixture);
-        var rent = (await scene.Home.AddCategoryAsync()).Id;
-        var closing = await scene.Home.AddAsync(scene.Home.NewJointAccount());
-        await scene.ItemAsync("Rent", RecurringKind.Bill, closing, -200000, Day(2026, 12, 28), categoryId: rent);
-        await scene.ItemAsync("Over", RecurringKind.Bill, closing, -200000, Day(2026, 12, 1), categoryId: rent, last: Day(2026, 12, 1));
-        await scene.ItemAsync("Top up", RecurringKind.Transfer, scene.AlexEveryday, -5000, Day(2027, 1, 3), other: closing);
-        Assert.Empty((await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct)).OnClosedAccounts);
-
-        await scene.Home.CloseAsync(closing);
-
-        var safe = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
-        Assert.Empty(safe.Scheduled);
-        Assert.Equal([("Rent", Day(2026, 12, 28), -200000L), ("Top up", Day(2027, 1, 3), 5000L)], safe.OnClosedAccounts.Select(d => (d.Name, d.Due, d.AmountCents)));
-        Assert.Equal(["Top up"], (await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct)).OnClosedAccounts.Select(d => d.Name));
-    }
-
-    [Fact]
-    public async Task Records_are_old_by_what_is_usual_for_the_account()
-    {
-        await using var scene = await BudgetScene.CreateAsync(fixture);
-        var (savings, closed) = (await scene.Home.AddAsync(scene.Home.NewJointAccount(AccountKind.Savings)), await scene.Home.AddAsync(scene.Home.NewJointAccount()));
-        foreach (var day in new[] { 1, 4, 7 }) await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, day), 1000);
-        await scene.Api.SetBudgetAccountAsync(new() { AccountId = savings.Id, InBudget = true }, Ct);
-        // Once a month, so 24 days is nothing.
-        foreach (var month in new[] { 10, 11, 12 }) await scene.Home.SpendAsync(savings, Day(2026, month, 1), 1000);
-        await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 20), -1000);
-        await scene.Home.CloseAsync(closed);
-
-        var accounts = (await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct)).Accounts.ToDictionary(a => a.AccountId, a => a.RecordsOld);
-
-        Assert.Equal((true, false, false), (accounts[scene.Everyday.Id], accounts[savings.Id], accounts[scene.Card.Id]));
-        Assert.False(accounts.GetValueOrDefault(closed.Id));
-    }
-
-    [Fact]
     public async Task Envelope_amounts_are_reserved_as_dated()
     {
         await using var scene = await BudgetScene.CreateAsync(fixture);
@@ -417,5 +358,64 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         var safe = await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct);
         Assert.Equal((-56000, Day(2027, 1, 28)), (safe.SafeCents, Assert.Single(safe.Scheduled).Due));
         Assert.Equal((-56000, Day(2027, 1, 28)), (item.AmountCents, item.NextUnpaid));
+    }
+
+    [Fact]
+    public async Task It_says_how_old_the_accounts_are_and_what_was_missed()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var rent = (await scene.Home.AddCategoryAsync()).Id;
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 1), 500000);
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 7), -1000);
+        await scene.ItemAsync("Rent", RecurringKind.Bill, scene.Everyday, -200000, Day(2026, 12, 10), categoryId: rent);
+        // 36 days ago, and late but still counted.
+        await scene.ItemAsync("Old", RecurringKind.Bill, scene.Everyday, -1000, Day(2026, 11, 19), categoryId: rent, last: Day(2026, 11, 19));
+        await scene.ItemAsync("Late", RecurringKind.Bill, scene.Everyday, -1000, Day(2026, 12, 11), categoryId: rent, last: Day(2026, 12, 11));
+        await scene.ItemAsync("Pay", RecurringKind.Income, scene.Everyday, 1000, Day(2026, 12, 9), categoryId: (await scene.Home.AddCategoryAsync(CategoryKind.Income)).Id, last: Day(2026, 12, 9));
+
+        var safe = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
+
+        Assert.Equal([(scene.Everyday.Id, Day(2026, 12, 7)), (scene.Card.Id, null)], safe.Accounts.OrderBy(a => a.LatestTransaction is null).Select(a => (a.AccountId, (Date?)a.LatestTransaction)));
+        Assert.Equal(("Rent", Day(2026, 12, 10), -200000), Assert.Single(safe.Missed) is var missed ? (missed.Name, missed.Due, missed.AmountCents) : default);
+        Assert.Equal(safe, (await scene.WeekAsync()).SafeToSpend);
+        // Nobody else's budget is told.
+        Assert.Empty((await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct)).Missed);
+    }
+
+    [Fact]
+    public async Task It_says_what_a_closed_account_leaves_out()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var rent = (await scene.Home.AddCategoryAsync()).Id;
+        var closing = await scene.Home.AddAsync(scene.Home.NewJointAccount());
+        await scene.ItemAsync("Rent", RecurringKind.Bill, closing, -200000, Day(2026, 12, 28), categoryId: rent);
+        await scene.ItemAsync("Over", RecurringKind.Bill, closing, -200000, Day(2026, 12, 1), categoryId: rent, last: Day(2026, 12, 1));
+        await scene.ItemAsync("Top up", RecurringKind.Transfer, scene.AlexEveryday, -5000, Day(2027, 1, 3), other: closing);
+        Assert.Empty((await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct)).OnClosedAccounts);
+
+        await scene.Home.CloseAsync(closing);
+
+        var safe = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
+        Assert.Empty(safe.Scheduled);
+        Assert.Equal([("Rent", Day(2026, 12, 28), -200000L), ("Top up", Day(2027, 1, 3), 5000L)], safe.OnClosedAccounts.Select(d => (d.Name, d.Due, d.AmountCents)));
+        Assert.Equal(["Top up"], (await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct)).OnClosedAccounts.Select(d => d.Name));
+    }
+
+    [Fact]
+    public async Task Records_are_old_by_what_is_usual_for_the_account()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var (savings, closed) = (await scene.Home.AddAsync(scene.Home.NewJointAccount(AccountKind.Savings)), await scene.Home.AddAsync(scene.Home.NewJointAccount()));
+        foreach (var day in new[] { 1, 4, 7 }) await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, day), 1000);
+        await scene.Api.SetBudgetAccountAsync(new() { AccountId = savings.Id, InBudget = true }, Ct);
+        // Once a month, so 24 days is nothing.
+        foreach (var month in new[] { 10, 11, 12 }) await scene.Home.SpendAsync(savings, Day(2026, month, 1), 1000);
+        await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 20), -1000);
+        await scene.Home.CloseAsync(closed);
+
+        var accounts = (await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct)).Accounts.ToDictionary(a => a.AccountId, a => a.RecordsOld);
+
+        Assert.Equal((true, false, false), (accounts[scene.Everyday.Id], accounts[savings.Id], accounts[scene.Card.Id]));
+        Assert.False(accounts.GetValueOrDefault(closed.Id));
     }
 }

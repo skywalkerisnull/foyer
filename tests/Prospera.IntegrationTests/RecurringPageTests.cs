@@ -303,26 +303,6 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task What_a_closed_account_paid_has_ended()
-    {
-        await AddBillAsync("Gym", cents: -1000, frequency: Frequency.Weekly, month: 12, day: 28);
-        var closing = await home.AddAsync();
-        account = closing;
-        await AddBillAsync("Rent", cents: -200000, month: 12, day: 28);
-
-        var before = Pages.Words(await browser.ReadPageAsync($"/accounts/{closing.Id}"));
-        Assert.Contains("This recurring item uses it: Rent Next due 28 Dec 2026", before);
-        Assert.Contains("won't be counted in safe to spend or the forecast", before);
-
-        await home.CloseAsync(closing);
-
-        var page = await browser.ReadPageAsync("/recurring");
-        Assert.Contains("Ended (1)", page);
-        Assert.Contains("Its account is closed", page);
-        Assert.Contains("All bills $10.00", Pages.Words(page));
-    }
-
-    [Fact]
     public async Task What_paid_a_transfer_is_chosen_from_either_account()
     {
         var savings = await home.AddAsync(AccountKind.Savings);
@@ -343,5 +323,25 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Equal("/recurring?done=matched", matched.Headers.Location!.OriginalString);
         Assert.Contains($"It arrived in {savings.Name} and hasn't been seen leaving {account.Name} yet.", await browser.ReadPageAsync(choose));
+    }
+
+    [Fact]
+    public async Task What_a_closed_account_paid_has_ended()
+    {
+        await AddBillAsync("Gym", cents: -1000, frequency: Frequency.Weekly, month: 12, day: 28);
+        var closing = await home.AddAsync();
+        account = closing;
+        await AddBillAsync("Rent", cents: -200000, month: 12, day: 28);
+
+        var before = Pages.Words(await browser.ReadPageAsync($"/accounts/{closing.Id}"));
+        Assert.Contains("This recurring item uses it: Rent Next due 28 Dec 2026", before);
+        Assert.Contains("won't be counted in safe to spend or the forecast", before);
+
+        await home.CloseAsync(closing);
+
+        var page = await browser.ReadPageAsync("/recurring");
+        Assert.Contains("Ended (1)", page);
+        Assert.Contains("Its account is closed", page);
+        Assert.Contains("All bills $10.00", Pages.Words(page));
     }
 }

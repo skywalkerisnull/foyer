@@ -28,7 +28,7 @@ public sealed partial class BudgetGrpcService
         {
             if (due.State != OccurrenceState.Missed || due.Cents >= 0) continue;
             var missed = ToMessage(due);
-            missed.Late = true;
+            missed.Late = !due.OtherHasIt;
             safe.Missed.Add(missed);
         }
 
