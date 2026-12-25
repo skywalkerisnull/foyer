@@ -158,7 +158,7 @@ internal static class ChangeText
 
     private static ChangeSentence Scenario(Change change, Dictionary<string, ChangedField> fields)
     {
-        var name = $"the scenario {Value(fields, "scenario") ?? Value(fields, "name") ?? "since deleted"}";
+        var name = $"the what-if {Value(fields, "scenario") ?? Value(fields, "name") ?? "since deleted"}";
         // The first two say which change it is. The rest are its figures.
         IReadOnlyList<ChangeLine> about = [.. change.Fields.Where(f => f.Field is not ("scenario" or "change" or "position")).Select(Line)];
         var what = Value(fields, "change") is { } summary ? $"\u201c{summary}\u201d" : "a change";
@@ -166,7 +166,7 @@ internal static class ChangeText
         {
             "created" => new($"added {name}", Lines(change, "name")),
             "deleted" => new($"deleted {name}", Lines(change, "name")),
-            "copied" => new($"copied the scenario {Value(fields, "copied_from")} as {Value(fields, "name")}", []),
+            "copied" => new($"copied the what-if {Value(fields, "copied_from")} as {Value(fields, "name")}", []),
             "change_added" => new($"added {what} to {name}", about),
             "change_changed" => new($"changed {what} in {name}", about),
             "change_removed" => new($"removed {what} from {name}", about),

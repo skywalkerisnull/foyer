@@ -1,0 +1,138 @@
+@page "/whatif/{id:guid}"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Scenarios
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (scenario is null) { return; } @* still loading *@
+<a class="back" href="@ScenarioForms.Page">Back to What if</a>
+<PageHead Title="@scenario.Name" Subtitle="@Subtitle">
+    <RevealForm Action="@($"/whatif/{Id}/rename")" Label="Rename" Submit="Save name">
+        <input type="hidden" name="version" value="@scenario.Version" />
+        <div class="form-grid">
+            <Field Name="name" Label="Name" Value="@scenario.Name" maxlength="60" />
+            <Field Name="note" Label="Note (optional)" Value="@scenario.Note" maxlength="500" />
+        </div>
+    </RevealForm>
+    <PostButton Action="@($"/whatif/{Id}/copy")" Label="Make a copy" />
+</PageHead>
+@if (scenario.Note.Length > 0) { <p>@scenario.Note</p> }
+@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+@if (outcome is not null && scenario.Changes.Count > 0)
+{
+    <div class="switches">
+        <PeriodSwitch Years="shownYears" Address="y => ScenarioForms.Url(scenario.Id, y)" />
+        <a class="btn btn--quiet" href="@(ScenarioForms.Page + ScenarioForms.Query(("with", scenario.Id), ("years", $"{shownYears}")))">Compare with other what-ifs</a>
+    </div>
+    <ScenarioAnswer Ask="Ask" Outcome="outcome" />
+}
+<section class="panel" id="changes" aria-labelledby="changes-head">
+    <h2 id="changes-head">Changes</h2>
+    @if (scenario.Changes.Count > 0)
+    {
+        <ol class="steps">
+            @foreach (var (at, change) in scenario.Changes.Index())
+            {
+                var (what, when) = text?.Of(change) ?? (change.Summary, "");
+                var action = $"/whatif/{Id}/changes/{change.Id}";
+                var editing = change.Id == Edit;
+                <li id="@($"change-{change.Id}")">
+                    <span class="step-what">@what<small>@when</small></span>
+                    <div class="actions">
+                        @if (at > 0) { <PostButton Action="@(action + "/up")" Label="Move up" Says="@($"Move up: {what}")" Icon="up" /> }
+                        @if (at < scenario.Changes.Count - 1) { <PostButton Action="@(action + "/down")" Label="Move down" Says="@($"Move down: {what}")" Icon="down" /> }
+                        @if (!editing) { <a class="btn" href="@(ScenarioForms.Url(scenario.Id, Period, ("edit", change.Id)) + "#edit")" aria-label="@($"Edit: {what}")">Edit</a> }
+                        <RevealForm Action="@(action + "/remove")" Label="Remove" Submit="Remove change" Danger="true"><p>Remove this change from the what-if?</p></RevealForm>
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+    @if (home is not null && scenario.Changes.FirstOrDefault(c => c.Id == Edit) is { } edited)
+    {
+        var editedKind = ScenarioKinds.Of(edited.ChangeCase);
+        <div class="stack" id="edit">
+            <h3>Edit: @text!.Of(edited).What</h3>
+            <PostForm Action="@($"/whatif/{Id}/changes/{edited.Id}/save")" Submit="Save change">
+                <input type="hidden" name="version" value="@edited.Version" />
+                <ScenarioFields Kind="editedKind" Change="edited" Home="home" />
+            </PostForm>
+            <p><a href="@ScenarioForms.Url(scenario.Id, Period)">Leave it as it is</a></p>
+        </div>
+    }
+    else if (home is not null)
+    {
+        <div class="stack" id="add-change">
+            <h3>@(scenario.Changes.Count == 0 ? "Choose what to change" : "Add a change")</h3>
+            <KindChoice Kind="adding" Address="@(slug => ScenarioForms.Url(scenario.Id, Period, ("add", slug)) + "#add-change")" />
+            @if (adding is not null)
+            {
+                if (home.Missing(adding) is { } needed) { <NeededFirst Needed="needed" /> }
+                else
+                {
+                    <PostForm Action="@($"/whatif/{Id}/changes/add")" Submit="Add change">
+                        <ScenarioFields Kind="adding" Change="ScenarioDefaults.For(adding, home)" Home="home" New="true" />
+                    </PostForm>
+                    <p><a href="@ScenarioForms.Url(scenario.Id, Period)">Close this form</a></p>
+                }
+            }
+        </div>
+    }
+</section>
+@if (outcome is not null && scenario.Changes.Count > 0)
+{
+    <ScenarioCharts Outcome="outcome" />
+    <WorthALook Ask="Ask" Run="outcome.Result.Forecast" CapConfirmed="capConfirmed">
+        <Note>
+            <p>This is everything to know about the forecast with this what-if in it.@(outcome.Concerns().Count == 0 ? " Today's plan has the same." : "")</p>
+            @if (outcome.Result.Forecast.Gaps.Count > 0) { <p>Your forecast also has <a href="/forecast#next">details missing</a>, which make both sides less exact.</p> }
+        </Note>
+    </WorthALook>
+}
+<div><RevealForm Action="@($"/whatif/{Id}/delete")" Label="Delete this what-if" Submit="Delete what-if" Danger="true"><p>Delete @scenario.Name and its changes? Your accounts and budget stay as they are.</p></RevealForm></div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
+    /// <summary>The kind of change being added.</summary>
+    [SupplyParameterFromQuery(Name = "add")] private string? Add { get; set; }
+    /// <summary>The change being edited.</summary>
+    [SupplyParameterFromQuery(Name = "edit")] private string? Edit { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private Scenario? scenario;
+    private ScenarioOutcome? outcome;
+    private ScenarioHousehold? home;
+    private ScenarioText? text;
+    private ScenarioKind? adding;
+    private bool capConfirmed;
+    private string? refused;
+    private int shownYears;
+
+    private ForecastAsk Ask => new(Period, "") { ScenarioId = Id.ToString() };
+    private int Period => WhatIf.PeriodOf(Years);
+
+    private string Subtitle => (scenario!.Changes.Count switch { 0 => "No changes yet.", 1 => "One change on top of your real figures.", var n => $"{n} changes, made in order on top of your real figures." })
+        + " Nothing here changes your accounts or budget.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        adding = ScenarioKinds.Of(Add);
+        var (names, tables, found) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTaxTablesAsync(ct), await Api.GetScenarioAsync(Id.ToString(), ct));
+        await Task.WhenAll(names, tables);
+        capConfirmed = (await tables) is [{ ConcessionalCapSource.Standing: FigureStanding.Confirmed }, ..];
+        try
+        {
+            outcome = (await ScenarioComparison.RunAsync(Api, Period, [[found.Id]], ct)).Results[0];
+            shownYears = Period == 0 ? outcome.Plan.Forecast.Assumptions.Years : Period;
+            home = await ScenarioHousehold.LoadAsync(Api, await names, Clock.Today(), outcome.Plan.Forecast, found, outcome.Result.Forecast, ct);
+            text = new(home);
+        }
+        catch (ApiPreconditionException e)
+        {
+            refused = e.Message;
+        }
+
+        scenario = found;
+    }
+}

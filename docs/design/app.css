@@ -354,7 +354,12 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .form:not(:has(option[data-kind~="loan"]:checked)) .for-loan,
   .form:has(option[data-kind~="values"]:checked) .for-transactions,
   .form:has(option[data-kind~="loan"]:checked):has(input[name="source"][value="Values"]:checked) .for-transactions,
-  .form:not(:has(input[name="owners"][value="shares"]:checked)) .for-shares { display: none; }
+  .form:not(:has(input[name="owners"][value="shares"]:checked)) .for-shares,
+  .form:not(:has(input[name="investment"]:checked)) .for-let,
+  .form:not(:has(select[name="repayment_type"] option[value="InterestOnly"]:checked)) .for-interest-only,
+  .form:not(:has(select[name="flow_kind"] option[value="Transfer"]:checked)) .for-transfer,
+  .form:not(:has(select[name="flow_kind"] option[value="Income"]:checked)) .for-income,
+  .form:not(:has(select[name="indexation"] option[value="Own"]:checked)) .for-own-rate { display: none; }
 }
 /* long names wrap instead of running under the balance or off a phone */
 :is(.account-meta, .check, .share-row) .owner { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
@@ -497,11 +502,13 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .kinds a[aria-current] { background: var(--c-accent-wash); border-color: var(--c-accent); color: var(--c-accent); font-weight: var(--fw-bold); }
 .pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--c-line); }
 .pick .check { flex: 1 1 14rem; min-width: 0; }
+.pick a, .list--starts a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .pick small { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); }
 
 @media (max-width: 47.99rem) { .table--stack td:empty { display: none; } }
 @media (min-width: 48rem) {
   .period-nav a, .env-name, .kinds a { min-height: var(--control); }
+  .pick a, .list--starts a { min-height: 0; }
   .steps > li { grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; }
   .steps .actions { grid-column: 3; }
 }

@@ -3,7 +3,7 @@
 <form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
     <AntiforgeryToken />
     @ChildContent
-    <button class="@(Quiet ? "btn btn--quiet" : "btn")" type="submit" aria-label="@Says">@Label</button>
+    <button class="@(Icon is not null ? "btn btn--icon" : Quiet ? "btn btn--quiet" : "btn")" type="submit" aria-label="@(Says ?? (Icon is null ? null : Label))">@if (Icon is null) {@Label} else {<Icon Name="@Icon" />}</button>
 </form>
 
 @code {
@@ -13,6 +13,8 @@
     /// <summary>The label with what it is about, where several buttons on a page say the same.</summary>
     [Parameter] public string? Says { get; set; }
     [Parameter] public bool Quiet { get; set; }
+    /// <summary>Shown instead of the label, which is still read out.</summary>
+    [Parameter] public string? Icon { get; set; }
     /// <summary>Hidden inputs.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 

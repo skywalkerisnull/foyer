@@ -1,0 +1,72 @@
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Web.Components.Charts
+@* A scenario beside today's plan, month by month: net worth, then loans and cash when they differ. *@
+<section class="panel" aria-labelledby="worth">
+    <h2 id="worth">Net worth against today's plan</h2>
+    <LineChart Id="worth-chart" Title="How far net worth is from today's plan at each month's end" Series="@Two(Difference, plan: _ => 0)" LastLabel="@last">
+        <Notes>The line for today's plan is flat, at zero. The other is how far ahead or behind it you'd be.</Notes>
+        <Table>
+            <DataTable Columns="@([new("Month end"), new("Today's plan", true), new("This what-if", true), new("Difference", true)])">
+                @for (var i = 0; i < plan.Dates.Count; i++)
+                {
+                    var (then, now) = (shown.Point(i).NetWorthCents, plan.Point(i).NetWorthCents);
+                    <tr>
+                        <th scope="row">@plan.RowName(i)</th>
+                        <Cell Label="Today's plan" Right="true"><span class="money">@MoneyText.Dollars(now)</span></Cell>
+                        <Cell Label="This what-if" Right="true"><span class="money">@MoneyText.Dollars(then)</span></Cell>
+                        <Cell Label="Difference" Right="true"><span class="money">@MoneyText.Dollars(then - now)</span></Cell>
+                    </tr>
+                }
+            </DataTable>
+        </Table>
+    </LineChart>
+    <EstimateNote />
+</section>
+<div class="columns columns--2">
+    @if (Differ(Owed, Outcome.Plan.Forecast, Outcome.Result.Forecast))
+    {
+        <section class="panel" aria-labelledby="owed">
+            <h2 id="owed">What you owe on loans</h2>
+            <LineChart Id="owed-chart" Title="Amount owed on loans at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, Owed), Line(plan, Outcome.Plan.Forecast, Owed))" LastLabel="@last" />
+            <EstimateNote />
+        </section>
+    }
+    @if (Differ(Cash, Outcome.Plan.Forecast, Outcome.Result.Forecast))
+    {
+        <section class="panel" aria-labelledby="cash">
+            <h2 id="cash">Your cash</h2>
+            <LineChart Id="cash-chart" Title="Everyday, offset and savings accounts together at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, Cash), Line(plan, Outcome.Plan.Forecast, Cash))" LastLabel="@last" />
+            <EstimateNote />
+        </section>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ScenarioOutcome Outcome { get; set; } = null!;
+
+    private ForecastShown plan = null!, shown = null!;
+    private string last = "";
+
+    protected override void OnParametersSet()
+    {
+        (plan, shown) = (new(Outcome.Plan.Forecast), new(Outcome.Result.Forecast));
+        last = plan.RowName(plan.Dates.Count - 1);
+    }
+
+    private IReadOnlyList<(DateOnly, long)> Difference => [.. plan.Dates.Select((d, i) => (d, shown.Point(i).NetWorthCents - plan.Point(i).NetWorthCents))];
+
+    private IReadOnlyList<ChartSeries> Two(IReadOnlyList<(DateOnly, long)> scenario, Func<int, long> plan) => Two(scenario, [.. this.plan.Dates.Select((d, i) => (d, plan(i)))]);
+
+    private static IReadOnlyList<ChartSeries> Two(IReadOnlyList<(DateOnly, long)> scenario, IReadOnlyList<(DateOnly, long)> plan) => [new("Today's plan", "s-base", plan), new("This what-if", "s-2", scenario)];
+
+    private static IReadOnlyList<(DateOnly, long)> Line(ForecastShown shown, RunForecastResponse run, Func<RunForecastResponse, ForecastPoint, long> figure) => shown.Line(p => figure(run, p));
+
+    private static bool Differ(Func<RunForecastResponse, ForecastPoint, long> figure, RunForecastResponse plan, RunForecastResponse then) =>
+        plan.Points.Zip(then.Points).Any(p => ScenarioOutcome.ToTheDollar(figure(plan, p.First) - figure(then, p.Second)) != 0);
+
+    private static long Owed(RunForecastResponse run, ForecastPoint point) => -Total(run, point, k => k is AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan);
+
+    private static long Cash(RunForecastResponse run, ForecastPoint point) => Total(run, point, k => k.HoldsCash());
+
+    private static long Total(RunForecastResponse run, ForecastPoint point, Func<AccountKind, bool> which) => run.Accounts.Zip(point.BalancesCents).Where(b => which(b.First.Kind)).Sum(b => b.Second);
+}
