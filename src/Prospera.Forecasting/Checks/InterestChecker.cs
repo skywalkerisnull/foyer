@@ -6,7 +6,8 @@ namespace Prospera.Forecasting.Checks;
 /// Checks the interest a bank charged on a loan by the forecast's own rule: each night's closing debt less what the offset
 /// accounts hold, times the rate, 365 days to every year, added up exactly and rounded once. A charge covers the nights from
 /// the day of the charge before it to the night before its own day. A bank that charges at the end of a day counts that night
-/// and not the first; that is taken to be its way when at least three more charges come out right with it.
+/// and not the first, and some divide a leap year's nights by 366. Either is taken to be its way when at least three more charges
+/// come out right with it.
 /// </summary>
 public static class InterestChecker
 {
@@ -33,20 +34,37 @@ public static class InterestChecker
 
     public static InterestCheck Check(InterestRecords records)
     {
-        var (before, after) = (Check(records, ownNight: false), Check(records, ownNight: true));
-        return Right(after) >= Right(before) + ToChangeWay ? after : before;
+        var usual = Check(records, ownNight: false, leapYears: false);
+        var ownNight = Check(records, ownNight: true, leapYears: false);
+        if (!TouchesLeapYear(records)) return Better(usual, ownNight);
+
+        var leapYears = Check(records, ownNight: false, leapYears: true);
+        var one = Better(usual, Right(leapYears) > Right(ownNight) ? leapYears : ownNight);
+        return Better(one, Check(records, ownNight: true, leapYears: true));
+
+        // One more way of its own has to earn its place.
+        static InterestCheck Better(InterestCheck now, InterestCheck other) => Right(other) >= Right(now) + ToChangeWay ? other : now;
 
         static int Right(InterestCheck check) => check.Charges.Count(c => c.State == ChargeState.Right);
     }
 
-    private static InterestCheck Check(InterestRecords records, bool ownNight)
+    private static bool TouchesLeapYear(InterestRecords records) =>
+        records.Charges.Count > 0 && Enumerable.Range(records.Loan.Opened.Year, Math.Max(0, records.Charges.Max(c => c.On).Year - records.Loan.Opened.Year) + 1).Any(DateTime.IsLeapYear);
+
+    /// <summary>
+    /// Interest is added up in parts of a cent that nights of 365 and of 366 to the year both come to exactly: 366 times
+    /// <see cref="Rates.UnitsPerCent"/>.
+    /// </summary>
+    private static long Cents(long parts) => Rates.Portion(parts, 1, Rates.UnitsPerCent * 366);
+
+    private static InterestCheck Check(InterestRecords records, bool ownNight, bool leapYears)
     {
         var (charges, corrections) = Fold(records);
         var gaps = new List<ChargeGap>();
         var found = new List<CheckedCharge>();
         if (records.Rates.Count > 0)
         {
-            var nights = new Nights(records, ownNight ? 1 : 0);
+            var nights = new Nights(records, ownNight ? 1 : 0, leapYears);
             var usual = Usual(charges);
             // A loan that began in the records is charged from the day it was drawn.
             var (since, afterCharge) = (records.Loan.OpeningCents >= 0 ? nights.Drawn() : null, false);
@@ -63,7 +81,7 @@ public static class InterestChecker
         }
 
         var loose = Attach(found, corrections);
-        return new(found, gaps, loose, ownNight, found.Where(c => c.State == ChargeState.Out).Sum(c => c.DifferenceCents!.Value) - loose.Sum(c => c.Cents));
+        return new(found, gaps, loose, ownNight, leapYears, found.Where(c => c.State == ChargeState.Out).Sum(c => c.DifferenceCents!.Value) - loose.Sum(c => c.Cents));
     }
 
     private sealed record Charge(DateOnly On, long Cents, int Count, long Corrected = 0, DateOnly? CorrectedOn = null)
@@ -149,11 +167,11 @@ public static class InterestChecker
         var state = Fits(start) ? ChargeState.Right : reason is null ? ChargeState.Out : ChargeState.Unknown;
         // What it should have been is only told when its days and balances are known.
         var told = state != ChargeState.Unknown || reason == UnknownReason.NoRate;
-        return (new(charge.On, from, length, charge.Cents, charge.Count, charge.Corrected, charge.CorrectedOn, told ? Rates.Interest(nights.Units(from, end, charge)) : null, Tolerance(length), state,
+        return (new(charge.On, from, length, charge.Cents, charge.Count, charge.Corrected, charge.CorrectedOn, told ? Cents(nights.Units(from, end, charge)) : null, Tolerance(length), state,
             state == ChargeState.Unknown ? reason : null, assumed, told ? nights.Implied(from, end, charge) : null,
             told ? nights.Stretches(from, end, charge) : [], state == ChargeState.Out ? CauseOf(records, nights, charge, from, end) : null), gap);
 
-        bool Fits(DateOnly after) => Math.Abs(charge.Net - Rates.Interest(nights.Units(nights.First(after), nights.First(charge.On), charge))) <= Tolerance(charge.On.DayNumber - after.DayNumber);
+        bool Fits(DateOnly after) => Math.Abs(charge.Net - Cents(nights.Units(nights.First(after), nights.First(charge.On), charge))) <= Tolerance(charge.On.DayNumber - after.DayNumber);
     }
 
     /// <summary>
@@ -164,15 +182,15 @@ public static class InterestChecker
     {
         var (charged, tolerance) = (charge.Net, Tolerance(end.DayNumber - from.DayNumber));
         var units = nights.Units(from, end, charge);
-        var difference = Math.Abs(charged - Rates.Interest(units));
-        return RateDates().Concat(Offsets()).Concat(OtherDays()).Concat(TransactionDays()).Where(Explains).MinBy(Left) ?? OtherRate();
+        var difference = Math.Abs(charged - Cents(units));
+        return RateDates().Concat(Offsets()).Concat(LeapYear()).Concat(OtherDays()).Concat(TransactionDays()).Where(Explains).MinBy(Left) ?? OtherRate();
 
         long Left(Cause cause) => Math.Abs(charged - cause.ExpectedCents);
 
         bool Explains(Cause cause) => Left(cause) <= tolerance && Left(cause) * 4 <= difference;
 
         // A step so small that a figure picked at random would land within rounding of one often explains nothing.
-        bool TellsApart(long stepUnits) => Rates.Interest(stepUnits) >= 5 * (2 * tolerance + 1);
+        bool TellsApart(long stepUnits) => Cents(stepUnits) >= 5 * (2 * tolerance + 1);
 
         IEnumerable<Cause> RateDates()
         {
@@ -186,7 +204,7 @@ public static class InterestChecker
                 {
                     if (day == step.From || day <= steps[i - 1].From || (i + 1 < steps.Count && day >= steps[i + 1].From)) continue;
                     var moved = steps.Select((s, at) => at == i ? s with { From = day } : s).ToList();
-                    yield return new(CauseKind.RateDate, Rates.Interest(nights.Units(from, end, charge, rates: moved)), step.RateBp, day);
+                    yield return new(CauseKind.RateDate, Cents(nights.Units(from, end, charge, rates: moved)), step.RateBp, day);
                 }
             }
         }
@@ -195,7 +213,14 @@ public static class InterestChecker
         {
             var all = records.Offsets.Select(o => o.Id).ToList();
             var sets = all.Select(id => (IReadOnlyList<Guid>)[id]);
-            foreach (var without in all.Count > 1 ? sets.Prepend(all) : sets) yield return new(CauseKind.OffsetIgnored, Rates.Interest(nights.Units(from, end, charge, without: without)), Accounts: without);
+            foreach (var without in all.Count > 1 ? sets.Prepend(all) : sets) yield return new(CauseKind.OffsetIgnored, Cents(nights.Units(from, end, charge, without: without)), Accounts: without);
+        }
+
+        // The other way from the one the rest of the charges go by.
+        IEnumerable<Cause> LeapYear()
+        {
+            if (Days(from, end.AddDays(-1)).Any(d => DateTime.IsLeapYear(d.Year)))
+                yield return new(CauseKind.LeapYear, Cents(nights.Units(from, end, charge, leapYears: !nights.LeapYears)), DaysInYear: nights.LeapYears ? 365 : 366);
         }
 
         IEnumerable<Cause> OtherDays()
@@ -206,7 +231,7 @@ public static class InterestChecker
             {
                 var (first, last) = (from.AddDays(start), end.AddDays(stop));
                 if (first < records.Loan.Opened || last <= first || last > nights.End) continue;
-                yield return new(CauseKind.OtherDays, Rates.Interest(nights.Units(first, last, charge)), From: first, To: last.AddDays(-1));
+                yield return new(CauseKind.OtherDays, Cents(nights.Units(first, last, charge)), From: first, To: last.AddDays(-1));
             }
         }
 
@@ -226,7 +251,7 @@ public static class InterestChecker
 
         // Counted a day later it isn't there on its own night; a day earlier, it is on the night before.
         Cause Moved(Guid account, Entry entry, DateOnly night, int days) =>
-            new(CauseKind.TransactionDay, Rates.Interest(units + nights.Changed(night, charge, account, -days * entry.Cents)), Accounts: [account], Moved: entry, Days: days);
+            new(CauseKind.TransactionDay, Cents(units + nights.Changed(night, charge, account, -days * entry.Cents)), Accounts: [account], Moved: entry, Days: days);
 
         Cause? OtherRate()
         {
@@ -234,7 +259,7 @@ public static class InterestChecker
             if (used.Count != 1 || nights.Implied(from, end, charge) is not { } implied || implied > 10_000) return null;
             var rate = used[0] + (int)Rates.Portion(implied - used[0], 1, RateMoveBp) * RateMoveBp;
             var bearing = nights.Units(from, end, charge, rates: [new(from, 1)]);
-            var cause = new Cause(CauseKind.OtherRate, Rates.Interest(bearing * rate), rate);
+            var cause = new Cause(CauseKind.OtherRate, Cents(bearing * rate), rate);
             return rate != used[0] && rate >= 0 && TellsApart(bearing * RateMoveBp) && Explains(cause) ? cause : null;
         }
     }
@@ -272,15 +297,23 @@ public static class InterestChecker
         private readonly long[][] offsets;
 
         /// <param name="shift">1 when a charge counts the night of its own day, and not that of the charge before it.</param>
-        public Nights(InterestRecords records, int shift)
+        /// <param name="leapYears">Whether a leap year's nights are divided by 366.</param>
+        public Nights(InterestRecords records, int shift, bool leapYears)
         {
-            (this.records, this.shift) = (records, shift);
+            (this.records, this.shift, LeapYears) = (records, shift, leapYears);
             first = records.Loan.Opened.DayNumber;
             var last = records.Charges.Select(c => c.On.DayNumber).Append(records.Through.DayNumber).Append(first).Max() + DaysTried + 1;
             End = DateOnly.FromDayNumber(Math.Min(last, DateOnly.MaxValue.DayNumber));
             loan = Closing(records.Loan);
             offsets = [.. records.Offsets.Select(Closing)];
         }
+
+        public bool LeapYears { get; }
+
+        private static int DaysInYear(DateOnly night, bool leapYears) => leapYears && DateTime.IsLeapYear(night.Year) ? 366 : 365;
+
+        /// <summary>One night's interest, in parts.</summary>
+        private static long Accrue(long bearing, int rateBp, int daysInYear) => Rates.Accrue(bearing, rateBp) * (daysInYear == 366 ? 365 : 366);
 
         /// <summary>The day after the last one there are balances for.</summary>
         public DateOnly End { get; }
@@ -323,20 +356,20 @@ public static class InterestChecker
             return held;
         }
 
-        /// <summary>The interest for the nights from one day to the one before another, exactly.</summary>
-        public long Units(DateOnly from, DateOnly to, Charge? charge, IReadOnlyList<RateStep>? rates = null, IReadOnlyList<Guid>? without = null)
+        /// <summary>The interest for the nights from one day to the one before another, exactly, in parts.</summary>
+        public long Units(DateOnly from, DateOnly to, Charge? charge, IReadOnlyList<RateStep>? rates = null, IReadOnlyList<Guid>? without = null, bool? leapYears = null)
         {
             var units = 0L;
             for (var night = from; night < to; night = night.AddDays(1))
             {
-                units += Rates.Accrue(Bears(Owed(night, charge), Offset(night.DayNumber - first, without)), (rates ?? records.Rates).RateOn(night)!.RateBp);
+                units += Accrue(Bears(Owed(night, charge), Offset(night.DayNumber - first, without)), (rates ?? records.Rates).RateOn(night)!.RateBp, DaysInYear(night, leapYears ?? LeapYears));
             }
 
             return units;
         }
 
         /// <summary>Whether leaving these days out would show.</summary>
-        public bool IsCharged(DateOnly from, DateOnly to) => Rates.Interest(Units(from, to, null)) > Tolerance(to.DayNumber - from.DayNumber);
+        public bool IsCharged(DateOnly from, DateOnly to) => Cents(Units(from, to, null)) > Tolerance(to.DayNumber - from.DayNumber);
 
         /// <summary>How the interest changes when an account closed one night with this much more in it.</summary>
         public long Changed(DateOnly night, Charge charge, Guid account, long more)
@@ -351,14 +384,14 @@ public static class InterestChecker
                 held += Math.Max(0, balance + more) - Math.Max(0, balance);
             }
 
-            return Rates.Accrue(Bears(owed, held) - before, records.Rates.RateOn(night)!.RateBp);
+            return Accrue(Bears(owed, held) - before, records.Rates.RateOn(night)!.RateBp, DaysInYear(night, LeapYears));
         }
 
         /// <summary>The rate that gives an amount of interest, to the nearest basis point.</summary>
         public int? Implied(DateOnly from, DateOnly to, Charge charge)
         {
             var bearing = Units(from, to, charge, rates: [new(from, 1)]);
-            return bearing > 0 && charge.Net >= 0 && Rates.Portion(charge.Net, Rates.UnitsPerCent, bearing) is var rate and <= int.MaxValue ? (int)rate : null;
+            return bearing > 0 && charge.Net >= 0 && Rates.Portion(charge.Net, Rates.UnitsPerCent * 366, bearing) is var rate and <= int.MaxValue ? (int)rate : null;
         }
 
         public IReadOnlyList<Stretch> Stretches(DateOnly from, DateOnly to, Charge charge)
@@ -366,10 +399,10 @@ public static class InterestChecker
             var stretches = new List<Stretch>();
             for (var night = from; night < to; night = night.AddDays(1))
             {
-                var (owed, held, rate) = (Owed(night, charge), Offset(night.DayNumber - first), records.Rates.RateOn(night)!.RateBp);
+                var (owed, held, rate, year) = (Owed(night, charge), Offset(night.DayNumber - first), records.Rates.RateOn(night)!.RateBp, DaysInYear(night, LeapYears));
                 var units = Rates.Accrue(Bears(owed, held), rate);
-                if (stretches is [.., var last] && (last.OwedCents, last.OffsetCents, last.RateBp) == (owed, held, rate)) stretches[^1] = last with { To = night, Days = last.Days + 1, Units = last.Units + units };
-                else stretches.Add(new(night, night, 1, owed, held, rate, units));
+                if (stretches is [.., var last] && (last.OwedCents, last.OffsetCents, last.RateBp, last.DaysInYear) == (owed, held, rate, year)) stretches[^1] = last with { To = night, Days = last.Days + 1, Units = last.Units + units };
+                else stretches.Add(new(night, night, 1, owed, held, rate, year, units));
             }
 
             return stretches;

@@ -18,10 +18,11 @@ internal static class InterestText
         return string.Join(", then ", rates.Select(RateText.Format));
     }
 
-    /// <summary>A stretch's interest, or a charge's before it is rounded: to a hundredth of a cent, which is still a rounded figure.</summary>
-    public static string Exact(long units)
+    /// <summary>What some stretches' interest adds up to before it is rounded: to a hundredth of a cent, which is still a rounded figure.</summary>
+    public static string Exact(params IEnumerable<InterestStretch> stretches)
     {
-        var parts = Forecasting.Rates.Portion(units, 100, Forecasting.Rates.UnitsPerCent);
+        // Parts that nights of 365 and of 366 to the year both come to exactly.
+        var parts = Forecasting.Rates.Portion(stretches.Sum(s => s.InterestUnits * (s.DaysInYear == 366 ? 365 : 366)), 100, Forecasting.Rates.UnitsPerCent * 366);
         return $"{MoneyText.Format(parts / 100)}{parts % 100:00}";
     }
 
@@ -56,10 +57,12 @@ internal static class InterestText
             InterestCauseKind.RateDate => $"the {RateText.Format(cause.RateBp)} rate had started on {DayText.Short(cause.From)}"
                 + (cause.From.ToDay() <= charge.From.ToDay() ? " or earlier" : cause.From.ToDay() > charge.To.ToDay() ? " or later" : ""),
             InterestCauseKind.OffsetIgnored => $"{accounts} wasn't taken off what was owed",
+            InterestCauseKind.LeapYear => $"the days in the leap year were divided by {cause.DaysInYear}, not {(cause.DaysInYear == 366 ? 365 : 366)}",
             InterestCauseKind.OtherDays => $"it covers {Days(cause.From, cause.To)}, not {Days(charge.From, charge.To)}",
             InterestCauseKind.TransactionDay => $"{MoneyText.Format(Math.Abs(cause.TransactionCents))} {(cause.TransactionCents > 0 ? "into" : "out of")} {accounts} on {DayText.Short(cause.TransactionDate)} counted a day {(cause.DaysMoved > 0 ? "later" : "earlier")}",
             _ => $"the rate was {RateText.Format(cause.RateBp)}, not {Rates(charge)}",
         };
-        return $"Likely cause: the charge is what it would be if {what}." + (cause.Kind is InterestCauseKind.RateDate or InterestCauseKind.OtherRate ? " Check the rate you entered against the bank's letters first." : "");
+        return $"Likely cause: the charge is what it would be if {what}." + (cause.Kind is InterestCauseKind.RateDate or InterestCauseKind.OtherRate ? " Check the rate you entered against the bank's letters first."
+            : cause.Kind == InterestCauseKind.LeapYear ? " Some banks do that. Your loan contract says which." : "");
     }
 }

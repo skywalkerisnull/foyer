@@ -91,6 +91,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         {
             Assert.Equal(c.Days, c.Stretches.Sum(s => s.Days));
             Assert.All(c.Stretches, s => Assert.Equal(Math.Max(0, s.OwedCents - s.OffsetCents) * s.RateBp * s.Days, s.InterestUnits));
+            Assert.All(c.Stretches, s => Assert.Equal(365, s.DaysInYear));
             Assert.Equal(c.ExpectedCents, (long)Math.Round(c.Stretches.Sum(s => s.InterestUnits) / 3_650_000m, MidpointRounding.AwayFromZero));
         });
     }

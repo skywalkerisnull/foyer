@@ -66,7 +66,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
     {
         var response = new CheckLoanInterestResponse
         {
-            OverchargedCents = check.OverchargedCents, CountsOwnNight = check.CountsOwnNight, FirstRateFrom = firstRate.ToProto(),
+            OverchargedCents = check.OverchargedCents, CountsOwnNight = check.CountsOwnNight, CountsLeapYears = check.CountsLeapYears, FirstRateFrom = firstRate.ToProto(),
             OffsetAccountIds = { offsets.Select(o => o.Id.ToString()) },
         };
         response.Charges.AddRange(check.Charges.Select(ToMessage));
@@ -93,7 +93,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         },
         HasExpected = charge.ExpectedCents is not null, ExpectedCents = charge.ExpectedCents ?? 0, DifferenceCents = charge.DifferenceCents ?? 0, ToleranceCents = charge.ToleranceCents,
         RateAssumed = charge.RateAssumed, ImpliedRateBp = charge.ImpliedRateBp ?? 0, Cause = charge.Cause is { } cause ? ToMessage(cause) : null,
-        Stretches = { charge.Stretches.Select(s => new InterestStretch { From = s.From.ToProto(), To = s.To.ToProto(), Days = s.Days, OwedCents = s.OwedCents, OffsetCents = s.OffsetCents, RateBp = s.RateBp, InterestUnits = s.Units }) },
+        Stretches = { charge.Stretches.Select(s => new InterestStretch { From = s.From.ToProto(), To = s.To.ToProto(), Days = s.Days, OwedCents = s.OwedCents, OffsetCents = s.OffsetCents, RateBp = s.RateBp, DaysInYear = s.DaysInYear, InterestUnits = s.Units }) },
     };
 
     private static InterestCause ToMessage(Cause cause) => new()
@@ -102,11 +102,12 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         {
             CauseKind.RateDate => InterestCauseKind.RateDate,
             CauseKind.OffsetIgnored => InterestCauseKind.OffsetIgnored,
+            CauseKind.LeapYear => InterestCauseKind.LeapYear,
             CauseKind.OtherDays => InterestCauseKind.OtherDays,
             CauseKind.TransactionDay => InterestCauseKind.TransactionDay,
             _ => InterestCauseKind.OtherRate,
         },
         ExpectedCents = cause.ExpectedCents, RateBp = cause.RateBp, From = cause.From.ToProto(), To = cause.To.ToProto(),
-        AccountIds = { (cause.Accounts ?? []).Select(a => a.ToString()) }, TransactionDate = cause.Moved?.On.ToProto(), TransactionCents = cause.Moved?.Cents ?? 0, DaysMoved = cause.Days,
+        AccountIds = { (cause.Accounts ?? []).Select(a => a.ToString()) }, TransactionDate = cause.Moved?.On.ToProto(), TransactionCents = cause.Moved?.Cents ?? 0, DaysMoved = cause.Days, DaysInYear = cause.DaysInYear,
     };
 }

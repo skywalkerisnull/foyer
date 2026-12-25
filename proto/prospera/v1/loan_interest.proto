@@ -77,10 +77,12 @@ enum InterestCauseKind {
   INTEREST_CAUSE_KIND_TRANSACTION_DAY = 4;
   // Another rate for all of its days.
   INTEREST_CAUSE_KIND_OTHER_RATE = 5;
+  // A leap year divided by 366 and not 365, or the other way round when the bank's other charges are by 366.
+  INTEREST_CAUSE_KIND_LEAP_YEAR = 6;
 }
 
 // Days in a row with the same balances and rate. Its interest is
-// max(0, owed_cents - offset_cents) x rate_bp x days / 3,650,000 cents.
+// max(0, owed_cents - offset_cents) x rate_bp x days / (10,000 x days_in_year) cents.
 message InterestStretch {
   // The first night counted.
   google.type.Date from = 1;
@@ -94,9 +96,12 @@ message InterestStretch {
   int64 offset_cents = 5;
   // The yearly rate in basis points.
   int32 rate_bp = 6;
-  // The interest before rounding, in cents x basis points x days. 3,650,000 of them are a cent: 10,000 x 365.
-  // A charge should be the sum over its stretches, rounded once, half a cent up.
+  // The interest before rounding, in cents x basis points x days. 10,000 x days_in_year of them are a cent:
+  // 3,650,000, or 3,660,000. A charge should be the sum over its stretches of units / (10,000 x days_in_year),
+  // rounded once, half a cent up.
   int64 interest_units = 7;
+  // What the yearly rate is divided by: 365, or 366 for days in a leap year when counts_leap_years is set.
+  int32 days_in_year = 8;
 }
 
 // A likely reason for a charge that is out. With it, the interest comes to within rounding of what was charged. It
@@ -120,6 +125,8 @@ message InterestCause {
   int64 transaction_cents = 8;
   // 1 when it was counted a day later, -1 for a day earlier.
   int32 days_moved = 9;
+  // For a leap year, what it would have been divided by: 366 or 365.
+  int32 days_in_year = 10;
 }
 
 // Interest the bank charged on one day, and what it should have been.
@@ -205,4 +212,6 @@ message CheckLoanInterestResponse {
   google.type.Date first_rate_from = 7;
   // The offset accounts taken off what is owed.
   repeated string offset_account_ids = 8;
+  // Whether this bank divides a leap year by 366 and not 365. That is worked out like counts_own_night.
+  bool counts_leap_years = 9;
 }

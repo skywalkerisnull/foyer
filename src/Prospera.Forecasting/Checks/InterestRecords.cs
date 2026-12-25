@@ -53,8 +53,9 @@ public enum UnknownReason
 /// <param name="To">The last.</param>
 /// <param name="OwedCents">What was owed when each of those days closed.</param>
 /// <param name="OffsetCents">What the offset accounts held then.</param>
-/// <param name="Units">The interest, exactly: <see cref="Rates.UnitsPerCent"/> to a cent.</param>
-public sealed record Stretch(DateOnly From, DateOnly To, int Days, long OwedCents, long OffsetCents, int RateBp, long Units);
+/// <param name="DaysInYear">What the yearly rate is divided by: 365, or 366 for a leap year's days when the bank does.</param>
+/// <param name="Units">The interest, exactly: 10,000 times <paramref name="DaysInYear"/> to a cent.</param>
+public sealed record Stretch(DateOnly From, DateOnly To, int Days, long OwedCents, long OffsetCents, int RateBp, int DaysInYear, long Units);
 
 public enum CauseKind
 {
@@ -62,6 +63,8 @@ public enum CauseKind
     RateDate,
     /// <summary>Offset accounts that weren't counted.</summary>
     OffsetIgnored,
+    /// <summary>A leap year's days divided by 366, or by 365 when the bank's other charges are by 366.</summary>
+    LeapYear,
     /// <summary>Interest for other days.</summary>
     OtherDays,
     /// <summary>One transaction counted a day earlier or later.</summary>
@@ -78,7 +81,8 @@ public enum CauseKind
 /// <param name="Accounts">The offset accounts not counted, or the account the transaction is in.</param>
 /// <param name="Moved">The transaction.</param>
 /// <param name="Days">1 when it was counted a day later, -1 for a day earlier.</param>
-public sealed record Cause(CauseKind Kind, long ExpectedCents, int RateBp = 0, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<Guid>? Accounts = null, Entry? Moved = null, int Days = 0);
+/// <param name="DaysInYear">What a leap year would have been divided by.</param>
+public sealed record Cause(CauseKind Kind, long ExpectedCents, int RateBp = 0, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<Guid>? Accounts = null, Entry? Moved = null, int Days = 0, int DaysInYear = 0);
 
 /// <summary>One charge beside what it should have been.</summary>
 /// <param name="From">The first night it covers, of as many in a row as there are days.</param>
@@ -100,5 +104,6 @@ public sealed record ChargeGap(DateOnly From, DateOnly To);
 /// <param name="Charges">In date order.</param>
 /// <param name="Corrections">Those that don't put one charge right.</param>
 /// <param name="CountsOwnNight">Whether this bank counts the night of the day it charges, and not that of the charge before.</param>
+/// <param name="CountsLeapYears">Whether this bank divides a leap year by 366.</param>
 /// <param name="OverchargedCents">The charges that are out, added up, less those corrections. Negative when too little was charged.</param>
-public sealed record InterestCheck(IReadOnlyList<CheckedCharge> Charges, IReadOnlyList<ChargeGap> Gaps, IReadOnlyList<Entry> Corrections, bool CountsOwnNight, long OverchargedCents);
+public sealed record InterestCheck(IReadOnlyList<CheckedCharge> Charges, IReadOnlyList<ChargeGap> Gaps, IReadOnlyList<Entry> Corrections, bool CountsOwnNight, bool CountsLeapYears, long OverchargedCents);

@@ -47,7 +47,7 @@ public class InterestCheckerTests
 
         var january = check.Charges[0];
         Assert.Equal((D(2026, 1, 1), 31), (january.From, january.Days));
-        Assert.Equal([new(D(2026, 1, 1), D(2026, 1, 21), 21, 50000000, 4000000, 609, 46000000L * 609 * 21), new(D(2026, 1, 22), D(2026, 1, 31), 10, 50000000, 4100000, 609, 45900000L * 609 * 10)],
+        Assert.Equal([new(D(2026, 1, 1), D(2026, 1, 21), 21, 50000000, 4000000, 609, 365, 46000000L * 609 * 21), new(D(2026, 1, 22), D(2026, 1, 31), 10, 50000000, 4100000, 609, 365, 45900000L * 609 * 10)],
             january.Stretches);
     }
 
@@ -298,6 +298,56 @@ public class InterestCheckerTests
         var records = Records(Correct);
         Assert.Empty(InterestChecker.Check(records with { Rates = [] }).Charges);
         Assert.Empty(InterestChecker.Check(records with { Charges = [], Loan = records.Loan with { Entries = [] } }).Charges);
+    }
+
+    /// <summary>The same loan from 1 October 2027 at 6.09% throughout, so 2028's nights are in a leap year.</summary>
+    private static InterestRecords LeapRecords(params long[] charged)
+    {
+        Entry[] charges = [.. charged.Select((c, i) => new Entry(D(2027, 11, 1).AddMonths(i), c))];
+        var offset = new Ledger(Saved, D(2027, 10, 1), 4000000, [.. Enumerable.Range(0, 12).Select(m => new Entry(D(2027, 10, 22).AddMonths(m), 100000))]);
+        var entries = charges.SelectMany(c => new[] { c with { Cents = -c.Cents }, c with { Cents = 330000 } });
+        return new(new(Loan, D(2027, 10, 1), -50000000, [.. entries]), [offset], [new(D(2027, 10, 1), 609)], 1, charges, [], charges[^1].On);
+    }
+
+    [Fact]
+    public void A_bank_that_divides_a_leap_year_by_366_is_not_wrong()
+    {
+        var check = InterestChecker.Check(LeapRecords(237760, 229140, 235727, 234081, 218056, 231977, 223517, 229891, 221487));
+
+        Assert.Equal((true, false), (check.CountsLeapYears, check.CountsOwnNight));
+        Assert.All(check.Charges, c => Assert.Equal((ChargeState.Right, 0L), (c.State, c.DifferenceCents)));
+        Assert.All(check.Charges, c => Assert.All(c.Stretches, s => Assert.Equal(s.From.Year == 2028 ? 366 : 365, s.DaysInYear)));
+
+        // One that counts its own night too has a charge with nights in both years.
+        var both = InterestChecker.Check(LeapRecords(237689, 229068, 235634, 234008, 217983, 231904, 223443, 229816, 221412));
+        Assert.Equal((true, true), (both.CountsLeapYears, both.CountsOwnNight));
+        Assert.All(both.Charges, c => Assert.Equal((ChargeState.Right, 0L), (c.State, c.DifferenceCents)));
+        Assert.Equal([365, 366], both.Charges[2].Stretches.Select(s => s.DaysInYear).Distinct());
+    }
+
+    [Fact]
+    public void A_bank_that_divides_a_leap_year_by_365_is_right_as_ever()
+    {
+        var check = InterestChecker.Check(LeapRecords(237760, 229140, 235727, 234722, 218657, 232619, 224138, 230533, 222110));
+
+        Assert.False(check.CountsLeapYears);
+        Assert.All(check.Charges, c => Assert.Equal((ChargeState.Right, 0L), (c.State, c.DifferenceCents)));
+    }
+
+    [Fact]
+    public void Too_few_charges_to_tell_a_way_by_give_it_as_the_cause()
+    {
+        var check = InterestChecker.Check(LeapRecords(237760, 229140, 235727, 234081, 218056));
+
+        Assert.False(check.CountsLeapYears);
+        Assert.Equal([(234722L, -641L), (218653L, -597L)], check.Charges.Skip(3).Select(c => (c.ExpectedCents!.Value, c.DifferenceCents!.Value)));
+        Assert.All(check.Charges.Skip(3), c => Assert.Equal((CauseKind.LeapYear, 366, c.ChargedCents), (c.Cause!.Kind, c.Cause.DaysInYear, c.Cause.ExpectedCents)));
+
+        // March alone by 365, when the others are by 366.
+        var one = InterestChecker.Check(LeapRecords(237760, 229140, 235727, 234081, 218056, 232613, 223520, 229894, 221490));
+        Assert.True(one.CountsLeapYears);
+        var march = OnlyOut(one, 5);
+        Assert.Equal((CauseKind.LeapYear, 365, 232613L), (march.Cause!.Kind, march.Cause.DaysInYear, march.Cause.ExpectedCents));
     }
 
     private static readonly long[] OwnNight = [237689, 213815, 235576, 227012, 233520, 224707, 221941, 220909, 212788, 218795, 210732];

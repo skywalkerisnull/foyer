@@ -260,6 +260,30 @@ internal static class DemoProgram
         }
 
         output.WriteLine(goals.Done.Count > 0 ? "The goals are added." : "The goals were there already, so nothing was changed.");
+        return await AddOldLoanAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddOldLoanAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var loan = new OldLoanStage(ready, output);
+        try
+        {
+            if (!await loan.IsOfferedAsync(ct))
+            {
+                output.WriteLine($"Skipped \"{OldLoan.Name}\": this Prospera doesn't check interest yet. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync($"\"{OldLoan.Name}\"", ready, () => loan.AddAsync(ct), () => (loan.Current, loan.Done),
+                "To have it whole, undo the import of old-car-loan.csv if it is there, delete that account, and run extend again.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but not \"{OldLoan.Name}\". {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(loan.Done.Count > 0 ? $"\"{OldLoan.Name}\" is added, for the interest check." : $"\"{OldLoan.Name}\" was there already, so nothing was changed.");
         return 0;
     }
 

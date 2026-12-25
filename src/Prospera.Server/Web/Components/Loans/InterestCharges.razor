@@ -4,6 +4,7 @@
     {
         var isOut = charge.State == InterestChargeState.Out;
         var offsets = charge.Stretches.Any(s => s.OffsetCents > 0);
+        var leap = charge.Stretches.Any(s => s.DaysInYear == 366);
         <tr>
             <th scope="row">@DayText.Short(charge.ChargedOn)</th>
             <Cell Label="Days" Right="true">@charge.Days</Cell>
@@ -23,7 +24,7 @@
                 @if (charge.TransactionCount > 1) { <p>It is @charge.TransactionCount transactions on that day, added up.</p> }
                 <details class="data-table">
                     <summary>Show the working<span class="visually-hidden"> for @DayText.Short(charge.ChargedOn)</span></summary>
-                    <StackedTable Columns="@([new("Days"), new("How many", Right: true), new("Owed", Right: true), .. offsets ? Offset : [], new("Rate", Right: true), new("Interest", Right: true)])">
+                    <StackedTable Columns="@([new("Days"), new("How many", Right: true), new("Owed", Right: true), .. offsets ? Offset : [], new("Rate", Right: true), .. leap ? Year : [], new("Interest", Right: true)])">
                         @foreach (var stretch in charge.Stretches)
                         {
                             <tr>
@@ -32,11 +33,12 @@
                                 <Cell Label="Owed" Right="true"><Money Cents="stretch.OwedCents" /></Cell>
                                 @if (offsets) { <Cell Label="In offset" Right="true"><Money Cents="stretch.OffsetCents" /></Cell> }
                                 <Cell Label="Rate" Right="true">@RateText.Format(stretch.RateBp)</Cell>
-                                <Cell Label="Interest" Right="true"><span class="money">@InterestText.Exact(stretch.InterestUnits)</span></Cell>
+                                @if (leap) { <Cell Label="Days in year" Right="true">@stretch.DaysInYear</Cell> }
+                                <Cell Label="Interest" Right="true"><span class="money">@InterestText.Exact(stretch)</span></Cell>
                             </tr>
                         }
                     </StackedTable>
-                    <p>In all @InterestText.Exact(charge.Stretches.Sum(s => s.InterestUnits)), which rounds to @MoneyText.Format(charge.ExpectedCents). Up to @MoneyText.Format(charge.ToleranceCents) either way counts as rounding.</p>
+                    <p>In all @InterestText.Exact(charge.Stretches), which rounds to @MoneyText.Format(charge.ExpectedCents). Up to @MoneyText.Format(charge.ToleranceCents) either way counts as rounding.</p>
                 </details>
             </td>
         </tr>
@@ -45,6 +47,7 @@
 
 @code {
     private static readonly StackedTable.Column[] Offset = [new("In offset", Right: true)];
+    private static readonly StackedTable.Column[] Year = [new("Days in year", Right: true)];
 
     /// <summary>In date order, each with what it should have been.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<InterestCharge> Charges { get; set; } = [];
