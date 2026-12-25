@@ -48,7 +48,10 @@ public class ApiClientTests(ProsperaFixture fixture)
         var paid = await AddAsync(from, -8_123_123);
         var received = await AddAsync(to, 8_123_123);
         Assert.Contains(await api.ListTransferSuggestionsAsync(ct), s => s.Outgoing.Id == paid.Id && s.Incoming.Id == received.Id);
+        Assert.Equal(received, Assert.Single(await api.ListOtherHalvesAsync(paid.Id, ct)));
         await api.LinkTransferAsync(new LinkTransferRequest { OutId = paid.Id, InId = received.Id }, ct);
+        Assert.Equal(received.Id, (await api.GetTransactionAsync(paid.Id, ct)).TransferTransactionId);
+        Assert.True((await api.ListTransfersAsync(new ListTransfersRequest(), ct)).TotalCount >= 1);
         paid = await api.UnlinkTransferAsync(paid.Id, ct);
         Assert.True(await api.LinkUnambiguousTransfersAsync(ct) >= 1);
         await api.UnlinkTransferAsync(paid.Id, ct);
@@ -59,7 +62,7 @@ public class ApiClientTests(ProsperaFixture fixture)
 
         var found = await api.ListTransactionsAsync(new ListTransactionsRequest
         {
-            PersonId = home.Alex.Id, AccountId = from.Id, CategoryId = category.Id, From = Day(2026, 2, 1), To = Day(2026, 2, 1), Text = "a & b",
+            PersonId = home.Alex.Id, AccountId = from.Id, CategoryId = category.Id, From = Day(2026, 2, 1), To = Day(2026, 2, 1), Text = "a & b", RuleText = "A  &",
         }, ct);
         Assert.Equal(paid.Id, Assert.Single(found.Transactions).Id);
         Assert.Equal(-8_123_123, (await api.GetMoneyInOutAsync(2026, 2, home.Alex.Id, ct)).SpendingCents);

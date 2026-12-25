@@ -51,6 +51,8 @@ public sealed class ImportEntity
     public int AlreadyImportedCount { get; set; }
     public int DuplicatesLeftOutCount { get; set; }
     public int ProblemCount { get; set; }
+    /// <summary>New rows left out by choice.</summary>
+    public int LeftOutCount { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -89,6 +91,7 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
         e.Property(i => i.AlreadyImportedCount).HasColumnName("already_imported_count");
         e.Property(i => i.DuplicatesLeftOutCount).HasColumnName("duplicates_left_out_count");
         e.Property(i => i.ProblemCount).HasColumnName("problem_count");
+        e.Property(i => i.LeftOutCount).HasColumnName("left_out_count");
         e.Property(i => i.Version).IsRowVersion();
         // Transactions keep their import, so only an account without any can go, and its old imports with it.
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);

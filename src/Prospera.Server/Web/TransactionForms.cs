@@ -39,13 +39,22 @@ internal static class TransactionForms
         {
             var saved = await api.UpdateTransactionAsync(new() { Id = id, Version = version, CategoryId = Chosen(categoryId) }, ct);
             var filter = TransactionFilter.Of(context.Request.Query);
-            if (!context.Request.IsHtmx()) return Back(context, ("offer", id), ("day", DayText.ForInput(saved.Date.ToDay())));
+            if (!context.Request.IsHtmx()) return Back(context, ("offer", id));
 
             var names = await HouseholdNames.LoadAsync(api, ct);
-            var (offer, left) = (RuleSuggestion.ForAsync(api, saved, names, ct), api.ListTransactionsAsync(UncategorisedNotice.OnlyThese(filter).ToRequest(), ct));
+            var (offer, left) = (RuleSuggestion.ForAsync(api, saved, names, ct), api.ListTransactionsAsync(filter.ToRequest(), ct));
             await Task.WhenAll(offer, left);
-            return new RazorComponentResult<TransactionSaved>(new { Row = saved, Names = names, Filter = filter, Uncategorised = await left, Offer = await offer });
+            return new RazorComponentResult<TransactionSaved>(new { Row = saved, Names = names, Filter = filter, Uncategorised = (await left).UncategorisedCount, Offer = await offer });
         });
+
+        // One row alone for htmx, opened to what the query says. Anything else goes to the page, which shows the same.
+        app.MapGet("/transactions/{id}/row", async Task<IResult> (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            if (!context.Request.IsHtmx()) return Results.Redirect(FormPage.Of(context));
+            var (row, names, view) = (api.GetTransactionAsync(id, ct), HouseholdNames.LoadAsync(api, ct), RowView.OfAsync(context.Request.Query, api, ct));
+            await Task.WhenAll(row, names, view);
+            return new RazorComponentResult<TransactionRow>(new { Row = await row, Names = await names, Filter = TransactionFilter.Of(context.Request.Query), View = await view, Focus = true });
+        }).WithMetadata(new FormPageMetadata(Page));
 
         app.MapForm("/transactions/categorise", Page, async (HttpContext context, [FromForm] string[]? ids,
             [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
@@ -98,6 +107,14 @@ internal static class TransactionForms
             typed.ThrowIfWrong();
             await api.MarkTransferToAccountAsync(new() { TransactionId = id, AccountId = accountId }, ct);
             return Back(context, ("marked", accountId!));
+        });
+
+        // The two halves of a transfer, found from either.
+        app.MapForm("/transactions/{id}/link/{otherId}", Page, async (HttpContext context, string id, string otherId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var isOut = (await api.GetTransactionAsync(id, ct)).AmountCents < 0;
+            await api.LinkTransferAsync(isOut ? new() { OutId = id, InId = otherId } : new() { OutId = otherId, InId = id }, ct);
+            return Back(context, ("linked", "true"));
         });
 
         app.MapForm("/transactions/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>

@@ -17,39 +17,41 @@
         }
         @if (Row.Note.Length > 0) { <span class="tx-note">@Row.Note</span> }
     </span>
-    @if (Editing && IsOpen)
+    @if (View is { Kind: RowView.Edit or RowView.Find } && IsOpen)
     {
-        <TransactionEdit Row="Row" Names="Names" Filter="Filter" />
+        <TransactionEdit Row="Row" Names="Names" Filter="Filter" View="View" />
     }
     else if (CanCategorise)
     {
-        <details class="@($"tx-cat {(category is null ? "tx-cat--none" : "")}".TrimEnd())" open="@(error is not null)">
-            <summary autofocus="@Saved">
-                @if (category is not null) { <span class="visually-hidden">Category: </span> }
+        <div class="@("tx-cat" + (category is null ? " tx-cat--none" : "") + (IsChoosing ? " tx-cat--open" : ""))">
+            <RowLink Row="Row" Filter="Filter" View="@(IsChoosing ? null : RowView.Choose)" PlainView="@(IsChoosing ? null : RowView.Edit)" Css="tx-cat-link" Expanded="@(IsChoosing ? "true" : "false")" Focus="Focus">
                 @(category?.Name ?? "Choose category")@if (Row.CategorisedByRule) { <span class="soft"> by a rule</span> }<Icon Name="down" />
-            </summary>
-            <form class="tx-choose" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML">
-                <AntiforgeryToken />
-                <input type="hidden" name="version" value="@Row.Version" />
-                @if (error is not null) { <p class="field-error" role="alert"><Icon Name="alert" />@error</p> }
-                @foreach (var group in Choices.GroupBy(c => c.Group))
-                {
-                    <div class="tx-choices" role="group" aria-label="@group.Key">
-                        <span class="small soft" aria-hidden="true">@group.Key</span>
-                        @foreach (var choice in group)
-                        {
-                            <button class="btn" type="submit" name="category_id" value="@choice.Id" aria-current="@(choice.Id == Row.CategoryId ? "true" : null)">@choice.Name</button>
-                        }
-                    </div>
-                }
-            </form>
-            <EditLink Row="Row" Filter="Filter" Label="@(Row.AmountCents > 0 ? "Spending, note or transfer" : "Note, transfer and more")" />
-        </details>
+            </RowLink>
+            @if (IsChoosing)
+            {
+                <form class="tx-choose" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="version" value="@Row.Version" />
+                    @if (error is not null) { <p class="field-error" role="alert"><Icon Name="alert" />@error</p> }
+                    @foreach (var group in Choices.GroupBy(c => c.Group))
+                    {
+                        <div class="tx-choices" role="group" aria-label="@group.Key">
+                            <span class="small soft" aria-hidden="true">@group.Key</span>
+                            @foreach (var choice in group)
+                            {
+                                <button class="btn" type="submit" name="category_id" value="@choice.Id" aria-current="@(choice.Id == Row.CategoryId ? "true" : null)">@choice.Name</button>
+                            }
+                        </div>
+                    }
+                </form>
+                <RowLink Row="Row" Filter="Filter" View="@RowView.Edit">@(Row.AmountCents > 0 ? "Spending, note or transfer" : "Note, transfer and more")</RowLink>
+            }
+        </div>
     }
     else if (IsTransfer)
     {
         <span class="tx-cat-fixed"><Icon Name="transfer" /><span>Transfer @(Row.AmountCents < 0 ? "to" : "from") @Names.AccountName(Row.TransferAccountId)</span>
-            @if (IsOpen) { <EditLink Row="Row" Filter="Filter" Label="Change" /> }
+            @if (IsOpen) { <RowLink Row="Row" Filter="Filter" View="@RowView.Edit">Change</RowLink> }
         </span>
     }
     else
@@ -63,16 +65,17 @@
     [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
-    /// <summary>Shows everything that can be changed about it.</summary>
-    [Parameter] public bool Editing { get; set; }
+    /// <summary>What it is opened to; null, or another row's, for the row alone.</summary>
+    [Parameter] public RowView? View { get; set; }
     [Parameter] public bool Ticked { get; set; }
-    /// <summary>It was just saved with htmx, so the keyboard stays on it.</summary>
-    [Parameter] public bool Saved { get; set; }
+    /// <summary>It was just fetched or saved with htmx, so the keyboard stays on it.</summary>
+    [Parameter] public bool Focus { get; set; }
     [Parameter] public RuleSuggestion? Offer { get; set; }
 
     private Category? category;
     private string? error;
 
+    private bool IsChoosing => View is { Kind: RowView.Choose };
     private bool IsOpen => Names.IsOpen(Row.AccountId);
     private bool CanCategorise => IsOpen && !IsTransfer;
     private bool IsTransfer => Row.TransferAccountId.Length > 0;

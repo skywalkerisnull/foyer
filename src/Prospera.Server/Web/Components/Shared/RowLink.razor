@@ -1,0 +1,21 @@
+@* Shows a transaction's row another way: htmx fetches only the row, and without a script the page opens at it. It sits in a
+   list that says what htmx replaces (hx-target, hx-swap). *@
+<a class="@(Css ?? "btn btn--quiet")" href="@(Filter.Url(Told) + "#tx-" + Row.Id)" hx-get="@Fragment" aria-expanded="@Expanded" autofocus="@Focus">@ChildContent</a>
+
+@code {
+    [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
+    [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
+    /// <summary>What to show in it, as RowView names it; null for the row alone.</summary>
+    [Parameter] public string? View { get; set; }
+    /// <summary>What the page shows instead when there is no script; the same when left out.</summary>
+    [Parameter] public string? PlainView { get; set; }
+    [Parameter] public string? Css { get; set; }
+    /// <summary>"true" or "false" when it opens and closes something.</summary>
+    [Parameter] public string? Expanded { get; set; }
+    [Parameter] public bool Focus { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    private (string, string)[] Told => (PlainView ?? View) is { } view ? [(view, Row.Id)] : [];
+    // The same query as the page's, so a form in the row goes back to a page that shows it.
+    private string Fragment => $"/transactions/{Row.Id}/row{Filter.Url(View is null ? [] : [(View, Row.Id)])["/transactions".Length..]}";
+}

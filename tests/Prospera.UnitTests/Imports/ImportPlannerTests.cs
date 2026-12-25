@@ -35,6 +35,17 @@ public class ImportPlannerTests
     }
 
     [Fact]
+    public void Leaving_one_of_several_out_leaves_no_gap()
+    {
+        var plan = ImportPlanner.Plan([Row(1, -500), Row(1, -500), Row(1, -500), Row(1, -500)], [Here(1, -500)]);
+
+        var chosen = ImportPlanner.Choose(plan, p => p.State == RowState.New && p.Occurrence != 2);
+
+        Assert.Equal([2, 3], chosen.Select(p => p.Occurrence));
+        Assert.Equal([plan[2].Row, plan[3].Row], chosen.Select(p => p.Row));
+    }
+
+    [Fact]
     public void The_banks_id_decides_when_there_is_one()
     {
         var plan = ImportPlanner.Plan(
