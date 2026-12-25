@@ -411,4 +411,72 @@ public class ScenarioApplierTests
         Assert.Equal(ScenarioApplier.Part(One, "loan"), ScenarioApplier.Part(One, "loan"));
         Assert.Equal(6, new[] { ScenarioApplier.Part(One, "loan"), ScenarioApplier.Part(One, "bought"), ScenarioApplier.Part(One, "rent"), ScenarioApplier.Part(One, "rental"), ScenarioApplier.Part(Two, "loan"), One }.Distinct().Count());
     }
+
+    [Fact]
+    public void A_growth_assumption_holds_for_what_is_bought_whichever_comes_first()
+    {
+        var plan = Of(Start, D(2027, 12, 31), Account(Cash, AccountType.Cash, 10000000));
+        var buy = new BuyCar(One, Start, "Wagon", 4000000, 4000000, Cash, 0, 12, Frequency.Monthly, Cash, 1500, AnnOnly);
+        var assume = new SetAssumption(Two, AssumptionKey.VehicleGrowth, -1000);
+
+        // $40,000 less a twelfth of 10% at each of twelve month ends, each rounded to a cent. At the car's own 15% it would be $34,395.80.
+        foreach (var changes in new Change[][] { [buy, assume], [assume, buy] })
+            Assert.Equal(3617834, Run(plan, changes).BalanceOn(ScenarioApplier.Part(One, "bought"), D(2027, 12, 31)));
+    }
+
+    [Theory]
+    // On a salary of $118,000 all of it is taxed at 30%, and 2% for Medicare.
+    [InlineData(1000000, 0, 680000, 0)]
+    // $17,000 of it at 30% and $3,000 at 37%, above $135,000, and 2% for Medicare on it all: $6,610. The standard deduction,
+    // claimed in the return, then takes $1,000 out of the 37%.
+    [InlineData(2000000, 0, 1339000, -7000)]
+    // $2,000 goes to super before tax. The other $8,000 less 32%.
+    [InlineData(1000000, 200000, 544000, 0)]
+    public void A_bonus_is_paid_once_after_the_tax_it_adds(long bonus, long sacrificed, long arrives, long settledLater)
+    {
+        var pay = new Pay(Id(51), Ann, "Bonus", Cash, bonus, Once(D(2027, 3, 15)), null, sacrificed, Super);
+        // 13 pays before the start and 13 after it make a whole year.
+        var salary = Household.Pays[0] with { NetPerPayCents = null };
+        var estimated = Household with { Pays = [salary], RunBack = new([new(salary, 13, false)], []) };
+
+        var (before, after) = (Run(estimated), Run(estimated, new AddPay(One, pay)));
+
+        var paid = after.Events.Where(e => e.SourceId == pay.Id).ToList();
+        // The employer adds 12%, and the fund takes 15% of all that goes in.
+        var guarantee = bonus * 12 / 100;
+        long[] amounts = [arrives, guarantee, sacrificed, -(guarantee + sacrificed) * 15 / 100];
+        Assert.Equal(amounts.Where(a => a != 0), paid.Select(e => e.AmountCents));
+        Assert.All(paid, e => Assert.Equal(D(2027, 3, 15), e.Date));
+        // What was taken from it is the tax it adds to the year, so nothing more is settled for it.
+        var (year, with) = (before.TaxYears.First(y => y.PersonId == Ann), after.TaxYears.First(y => y.PersonId == Ann));
+        Assert.Equal(bonus - sacrificed - arrives, with.WithheldCents - year.WithheldCents);
+        Assert.Equal(settledLater, with.SettledCents - year.SettledCents);
+    }
+
+    [Fact]
+    public void A_bonus_of_someone_without_a_job_is_under_the_threshold_and_one_in_the_past_is_left_out()
+    {
+        var pay = new Pay(Id(51), Ben, "Bonus", Cash, 1000000, Once(D(2027, 3, 15)), null);
+        Assert.Equal(1000000, Assert.Single(Run(Household, new AddPay(One, pay)).Events, e => e.SourceId == pay.Id).AmountCents);
+        Assert.Contains("before the forecast begins", Refused(Household, new AddPay(One, pay with { Schedule = Once(D(2026, 12, 31)) })));
+    }
+
+    [Fact]
+    public void Whatever_a_change_adds_can_be_found_again_in_a_copy()
+    {
+        Change[] adding =
+        [
+            new OneOff(One, July, Cash, null, 1, "Trip"), new BuyCar(Two, July, "Wagon", 3, 1, Cash, 700, 12, Frequency.Monthly, Cash, 1500, AnnOnly), new Refinance(Id(903), Loan, July, 650, D(2057, 1, 1), 1, Cash),
+            new BuyProperty(Id(904), July, "Unit", 3, 1, Cash, 1, 650, 30, RepaymentType.PrincipalAndInterest, 0, Cash, AnnOnly, true, 1, 12, 1, false, 400),
+        ];
+        var plan = ScenarioApplier.Apply(Mortgage, adding).Plan;
+        var known = adding.SelectMany(c => ScenarioApplier.Parts.Select(p => ScenarioApplier.Part(c.Id, p))).ToHashSet();
+
+        var added = plan.Accounts.Select(a => a.Id).Concat(plan.Flows.Select(f => f.Id)).Concat(plan.Rentals.Select(r => r.Id)).Except(Mortgage.Accounts.Select(a => a.Id)).ToList();
+
+        // The trip 1, the car 4, refinancing 1, the unit 8.
+        Assert.Equal(14, added.Count);
+        Assert.All(added, id => Assert.Contains(id, known));
+        Assert.Throws<ArgumentException>(() => ScenarioApplier.Part(One, "something else"));
+    }
 }

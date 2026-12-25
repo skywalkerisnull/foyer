@@ -4,8 +4,8 @@ using Prospera.Forecasting;
 namespace Prospera.Server.Forecasts;
 
 /// <summary>
-/// A run as the household sees it, or as one person does: then every amount is their share of the account it is on. Each event is
-/// shared by itself, so a person's money in and out are what their events add up to.
+/// A run as the household sees it, or as one person does: then every amount is their share of the account it is on. Their share of
+/// an event is how far it moves their share of the balance, so what they have always is what they began with and their events.
 /// </summary>
 internal sealed class ForecastView
 {
@@ -32,7 +32,30 @@ internal sealed class ForecastView
 
     /// <summary>The events on these accounts, with the amounts shared.</summary>
     public IEnumerable<(Event Event, long Cents)> Events =>
-        _result.Events.Where(e => _accounts.ContainsKey(e.AccountId)).Select(e => (e, Share(_accounts[e.AccountId], e.AmountCents)));
+        _result.Events.Where(e => _accounts.ContainsKey(e.AccountId)).Select(e => (e, Share(_accounts[e.AccountId], e.BalanceAfterCents) - Share(_accounts[e.AccountId], e.BalanceAfterCents - e.AmountCents)));
+
+    /// <summary>The least that the everyday, offset and savings accounts hold together at the close of a day, and the first day they do; null without any.</summary>
+    public (long Cents, DateOnly On)? LowestCash()
+    {
+        var cash = Accounts.Where(a => a.Type is AccountType.Cash or AccountType.Offset or AccountType.Savings).ToDictionary(a => a.Id);
+        if (cash.Count == 0) return null;
+        return Comparison.LowestClose(_result.Plan.Start, cash.Values.Sum(a => Share(a, a.OpeningCents)), Events.Where(e => cash.ContainsKey(e.Event.AccountId)).Select(e => (e.Event.Date, e.Cents)));
+    }
+
+    /// <summary>
+    /// The days whose contributions to the account a warning about the cap is of; null when they don't add up to its amount, because
+    /// some went in before the start or somewhere else.
+    /// </summary>
+    public (DateOnly From, DateOnly To)? DaysOf(Warning warning)
+    {
+        if (warning.Kind != WarningKind.ConcessionalCapPassed || warning.AccountId is not { } account) return null;
+        var (plan, year) = (_result.Plan, TaxTables.YearEndingFor(warning.Date));
+        var (from, to) = (new DateOnly(year - 1, 7, 1), new DateOnly(year, 6, 30));
+        if (from < plan.Start) from = plan.Start;
+        if (to > plan.End) to = plan.End;
+        var cents = Events.Where(e => e.Event.Kind == EventKind.SuperContribution && e.Event.AccountId == account && e.Event.Date >= from && e.Event.Date <= to).Sum(e => e.Cents);
+        return cents == warning.Cents ? (from, to) : null;
+    }
 
     /// <summary>Whether an event is one of those a figure adds up.</summary>
     public bool Counts(Event e, ForecastFigure figure) => figure switch

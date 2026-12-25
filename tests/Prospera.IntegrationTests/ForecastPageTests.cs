@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
 using Prospera.Contracts.V1;
@@ -8,7 +9,7 @@ namespace Prospera.IntegrationTests;
 
 /// <summary>/forecast and /forecast/events. Each test has a database of its own, because a forecast is of everything in it.</summary>
 [Collection(ProsperaCollection.Name)]
-public sealed class ForecastPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 25));
     private Household home = null!;
@@ -84,7 +85,6 @@ public sealed class ForecastPageTests(ProsperaFixture fixture) : IAsyncLifetime
             Assert.Contains($">{MoneyText.Dollars(month.MoneyOutCents)}</a>", cash);
         }
 
-        Assert.Contains($">{MoneyText.Dollars(run.Points.Min(p => p.BalancesCents[run.Accounts.Select(a => a.Id).ToList().IndexOf(everyday.Id)]))}</a>", cash);
         Assert.Contains("Lowest cash, total across one account:", cash);
         Assert.Contains("Money out includes loan repayments.", cash);
         var tax = Assert.Single(run.TaxYears);
@@ -190,5 +190,114 @@ public sealed class ForecastPageTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.DoesNotContain("Home loan", html);
         Assert.Matches("(?s)Looking ahead.*?href=\"/forecast\" aria-current=\"page\"", html);
         Assert.Matches("(?s)Looking ahead.*?href=\"/whatif\"", html);
+    }
+
+    /// <summary>
+    /// Two people paid into one joint account, so that both their tax settles there on one day, with odd amounts, a loan, money
+    /// moved once, and more into super than the cap allows from before the forecast begins.
+    /// </summary>
+    private async Task ArrangeTwoAsync()
+    {
+        everyday = await home.AddAsync(home.NewJointAccount(opening: 2_000_001));
+        var request = home.NewJointAccount(AccountKind.Mortgage, -50_000_001);
+        (request.Name, request.Source) = ("Home loan", BalanceSource.Transactions);
+        loan = await home.AddAsync(request);
+        foreach (var (person, name, gross, extra) in new[] { (home.Alex, "Day job", 13_000_000L, 150_000L), (home.Sam, "Other job", 9_100_000L, 0L) })
+        {
+            var super = home.NewAccount(AccountKind.Super);
+            (super.Name, super.Owners[0].PersonId) = ($"{name} super", person.Id);
+            var fund = await home.AddAsync(super);
+            await home.RecordAsync(fund, Day(2026, 12, 1), 5_000_001);
+            pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+            {
+                Name = name, Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = person.Id, AmountCents = 300_000,
+                CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id, Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = name,
+            });
+            await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = gross, NetPerPayCents = 250_001, SacrificePerPayCents = extra, SuperAccountId = fund.Id });
+        }
+
+        await home.PutAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
+        {
+            Loan = new()
+            {
+                Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 600 } }, RepaymentType = RepaymentType.PrincipalAndInterest, TermEnds = Day(2050, 6, 30),
+                RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(2027, 1, 1), PaidFromAccountId = everyday.Id,
+            },
+        });
+    }
+
+    [GeneratedRegex("""<a [^>]*href="(?<href>/forecast/events[^"]*)"[^>]*>(?<text>[^<]*\$[^<]*)</a>""")] private static partial Regex Figures();
+    [GeneratedRegex("""They add up to <strong class="money">(?<total>[^<]*)</strong>""")] private static partial Regex Totals();
+    [GeneratedRegex(@"\$\d{1,3}(,\d{3})*(\.\d\d)?")] private static partial Regex Dollars();
+
+    /// <summary>What the events at an address add up to, without its sign, in whole dollars.</summary>
+    private async Task<string> AddedUpAsync(string href)
+    {
+        var html = WebUtility.HtmlDecode(await browser.ReadPageAsync(WebUtility.HtmlDecode(href)));
+        if (html.Contains("No events", StringComparison.Ordinal)) return "$0";
+        var total = Dollars().Match(Totals().Match(html).Groups["total"].Value).Value;
+        return MoneyText.Dollars((long)(decimal.Parse(total[1..], NumberStyles.Number, CultureInfo.InvariantCulture) * 100));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Alex")]
+    [InlineData("Sam")]
+    public async Task Every_figure_leads_to_events_that_add_up_to_it(string who)
+    {
+        await ArrangeTwoAsync();
+        var person = who.Length == 0 ? "" : $"&who={(who == "Alex" ? home.Alex : home.Sam).Id}";
+        var html = await browser.ReadPageAsync($"/forecast?years=1{person}");
+        // Settled in the second year of a longer run too.
+        html += string.Concat(PanelsOf(await browser.ReadPageAsync($"/forecast?years=5{person}")).Where(p => p.Contains("id=\"tax-ahead\"")));
+
+        var links = Figures().Matches(html).Select(m => (Href: m.Groups["href"].Value, Text: WebUtility.HtmlDecode(m.Groups["text"].Value))).Distinct().ToList();
+
+        var wrong = new List<string>();
+        foreach (var (href, text) in links)
+        {
+            var added = await AddedUpAsync(href);
+            if (added != Dollars().Match(text).Value) wrong.Add($"{text} leads to {added}: {href}");
+        }
+
+        Assert.Empty(wrong);
+        Assert.Contains(links, l => l.Text.Contains("Refund of") || l.Text.StartsWith("Pay ", StringComparison.Ordinal));
+        Assert.True(links.Count > 24);
+    }
+
+    [Fact]
+    public async Task What_goes_over_the_cap_is_shown_when_the_events_are_all_of_it()
+    {
+        await ArrangeTwoAsync();
+        var warnings = (await RunAsync(5)).Warnings.Where(w => w.Kind == ForecastWarningKind.ConcessionalCapPassed).ToList();
+        Assert.True(warnings.Count >= 5);
+
+        var look = PanelsOf(await browser.ReadPageAsync("/forecast?years=5")).Single(p => p.Contains("id=\"look-head\""));
+
+        // The first year began before the forecast, so its events aren't all of what went in.
+        var links = Regex.Matches(look, "<a href=\"(/forecast/events[^\"]*)\">See what goes in</a>").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(warnings.Count - 1, links.Count);
+        foreach (var (warning, href) in warnings.Skip(1).Zip(links)) Assert.Equal(MoneyText.Dollars(warning.Cents), await AddedUpAsync(href));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Lowest_cash_is_the_lowest_day_with_its_date(bool alex)
+    {
+        everyday = await home.AddAsync(home.NewJointAccount(opening: 1_000_001));
+        async Task ItemAsync(RecurringKind kind, long cents, string name, int day) => await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = name, Kind = kind, AccountId = everyday.Id, AmountCents = cents, CategoryId = (await home.AddCategoryAsync(kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending)).Id,
+            Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, day), MatchText = name,
+        });
+        await ItemAsync(RecurringKind.Bill, -300_000, "Rent", 5);
+        await ItemAsync(RecurringKind.Income, 310_000, "Board", 20);
+
+        var html = await browser.ReadPageAsync($"/forecast?years=1{(alex ? $"&who={home.Alex.Id}" : "")}");
+
+        // $10,000.01 less $3,000 on 5 January. Every later month begins $100 better off.
+        var cash = Regex.Replace(PanelsOf(html).Single(p => p.Contains("id=\"cash-ahead\"")), "<[^>]*>|\\s+", " ");
+        Assert.Matches($@"Lowest cash, total across one account: +\${(alex ? "3,500" : "7,000")} +on 5 Jan 2027", cash);
     }
 }

@@ -332,8 +332,8 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<PayDetail> SetPayDetailAsync(SetPayDetailRequest request, CancellationToken ct = default) =>
         SendAsync<PayDetail>(HttpMethod.Put, $"v1/recurring/{Uri.EscapeDataString(request.ItemId)}/pay", request, ct);
 
-    public Task ClearPayDetailAsync(string itemId, CancellationToken ct = default) =>
-        SendAsync<ClearPayDetailResponse>(HttpMethod.Delete, $"v1/recurring/{Uri.EscapeDataString(itemId)}/pay", null, ct);
+    public Task ClearPayDetailAsync(string itemId, uint version, CancellationToken ct = default) =>
+        SendAsync<ClearPayDetailResponse>(HttpMethod.Delete, $"v1/recurring/{Uri.EscapeDataString(itemId)}/pay?version={version}", null, ct);
 
     public Task<RentalDetail> GetRentalDetailAsync(string accountId, CancellationToken ct = default) =>
         SendAsync<RentalDetail>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/rental", null, ct);
@@ -341,8 +341,8 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<RentalDetail> SetRentalDetailAsync(SetRentalDetailRequest request, CancellationToken ct = default) =>
         SendAsync<RentalDetail>(HttpMethod.Put, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/rental", request, ct);
 
-    public Task ClearRentalDetailAsync(string accountId, CancellationToken ct = default) =>
-        SendAsync<ClearRentalDetailResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(accountId)}/rental", null, ct);
+    public Task ClearRentalDetailAsync(string accountId, uint version, CancellationToken ct = default) =>
+        SendAsync<ClearRentalDetailResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(accountId)}/rental?version={version}", null, ct);
 
     public Task<PersonTax> GetPersonTaxAsync(string personId, CancellationToken ct = default) =>
         SendAsync<PersonTax>(HttpMethod.Get, $"v1/people/{Uri.EscapeDataString(personId)}/tax", null, ct);
@@ -372,7 +372,7 @@ public sealed class ProsperaApiClient(HttpClient http)
         [
             ("years", $"{request.Years}"), .. request.ScenarioIds.Select(id => ("scenario_ids", id)), ("person_id", request.PersonId), ("account_id", request.AccountId),
             ("kind", request.Kind == default ? "" : $"{(int)request.Kind}"), ("figure", request.Figure == default ? "" : $"{(int)request.Figure}"),
-            .. Day("from", request.From), .. Day("to", request.To), ("page_token", request.PageToken),
+            .. Day("from", request.From), .. Day("to", request.To), ("page_token", request.PageToken), ("tax_person_id", request.TaxPersonId),
         ]), null, ct);
 
     public async Task<IReadOnlyList<Scenario>> ListScenariosAsync(CancellationToken ct = default) =>

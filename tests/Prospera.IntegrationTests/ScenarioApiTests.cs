@@ -378,4 +378,165 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         await scene.Api.UpdateScenarioAsync(new() { Id = scenario.Id, Version = scenario.Version, Name = "Other" }, Ct);
         await scene.Home.PutRawAsync($"/v1/scenarios/{scenario.Id}", new UpdateScenarioRequest { Version = scenario.Version, Name = "Third" }).AssertRefusedAsync(StatusCode.Aborted);
     }
+
+    [Fact]
+    public async Task A_copy_changes_what_its_own_purchase_brought()
+    {
+        await using var scene = await Scene.CreateAsync(fixture);
+        var scenario = await scene.ScenarioAsync("Terrace", new ScenarioChange
+        {
+            BuyProperty = new()
+            {
+                On = Day(2027, 2, 1), Name = "Terrace", PriceCents = 60_000_000, DepositCents = 12_000_000, DepositFromAccountId = scene.Everyday.Id, CostsCents = 2_500_000, RateBp = 640, Years = 30,
+                RepaymentType = RepaymentType.PrincipalAndInterest, PaidFromAccountId = scene.Everyday.Id, Owners = { new AccountOwner { PersonId = scene.Home.Alex.Id, BasisPoints = 10000 } }, GrowthBp = 400,
+                YearlyCostsCents = 600_000, Investment = true, WeeklyRentCents = 53_300,
+            },
+        });
+        var id = Guid.Parse(scenario.Changes[0].Id);
+        foreach (var part in new[] { "rent", "running costs" })
+        {
+            scenario = await scene.Api.AddChangeAsync(new()
+            {
+                ScenarioId = scenario.Id, Change = new() { ChangeFlow = new() { FlowId = ScenarioApplier.Part(id, part).ToString(), From = Day(2027, 3, 1), PercentBp = 9000 } },
+            }, Ct);
+        }
+
+        var copy = await scene.Api.CopyScenarioAsync(new() { Id = scenario.Id, Name = "Terrace again" }, Ct);
+
+        var (first, second) = (await scene.RunAsync(scenario), await scene.RunAsync(copy));
+        Assert.Empty(second.LeftOut);
+        Assert.Equal(first.Points, second.Points);
+        // 90% of $533.00.
+        var rent = await scene.Api.ListForecastEventsAsync(new() { Years = 1, ScenarioIds = { copy.Id }, Kind = ForecastEventKind.IncomeIn, From = Day(2027, 3, 1), To = Day(2027, 3, 31) }, Ct);
+        Assert.NotEmpty(rent.Events);
+        Assert.All(rent.Events, e => Assert.Equal(47_970, e.AmountCents));
+    }
+
+    [Fact]
+    public async Task A_pay_that_comes_once_can_be_added()
+    {
+        await using var scene = await Scene.CreateAsync(fixture);
+        var scenario = await scene.ScenarioAsync("Bonus", new ScenarioChange
+        {
+            AddPay = new() { Name = "Bonus", PersonId = scene.Home.Alex.Id, AccountId = scene.Everyday.Id, GrossYearlyCents = 1_000_000, Frequency = Frequency.Once, First = Day(2027, 3, 15) },
+        });
+
+        // On a salary of $96,000: $10,000 less 30% and 2% for Medicare.
+        var paid = (await scene.Api.ListForecastEventsAsync(new() { Years = 1, ScenarioIds = { scenario.Id }, Kind = ForecastEventKind.PayIn }, Ct)).Events.Where(e => e.ChangeId == scenario.Changes[0].Id);
+        Assert.Equal((680_000L, Day(2027, 3, 15)), (Assert.Single(paid).AmountCents, paid.Single().Date));
+        Assert.Equal(1_000_000, (await scene.RunAsync(scenario)).TaxYears.Single().Lines.Single(l => l.Label == "Bonus").Cents);
+        Assert.Equal(["net_per_pay_cents"], WrongFields(await scene.Home.PostRawAsync($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest
+        {
+            Change = new() { AddPay = new() { Name = "Bonus", PersonId = scene.Home.Alex.Id, AccountId = scene.Everyday.Id, GrossYearlyCents = 1_000_000, Frequency = Frequency.Once, First = Day(2027, 3, 15), NetPerPayCents = 1_000_001 } },
+        }).AssertRefusedAsync(StatusCode.InvalidArgument)));
+    }
+
+    /// <summary>Whatever is typed is saved, refused with a reason, or left out: never an unexpected error.</summary>
+    [Fact]
+    public async Task Extreme_figures_and_dates_never_break_a_change()
+    {
+        await using var scene = await Scene.CreateAsync(fixture);
+        var (everyday, loan) = (scene.Everyday.Id, scene.Loan.Id);
+        long[] amounts = [long.MinValue, -1, 0, 1, 10_000_000_000_000, long.MaxValue];
+        int[] numbers = [int.MinValue, -5000, 0, 1, 5000, int.MaxValue];
+        Date[] days = [Day(1900, 1, 1), Day(2027, 1, 1), Day(9999, 12, 31)];
+        AccountOwner[] owner = [new() { PersonId = scene.Home.Alex.Id, BasisPoints = 10000 }];
+        var asked = new List<ScenarioChange>();
+        for (var i = 0; i < 6; i++)
+        {
+            var (cents, number) = (amounts[i], numbers[i]);
+            foreach (var on in days)
+            {
+                foreach (var often in new[] { Frequency.Once, Frequency.Weekly, Frequency.Yearly })
+                {
+                    asked.Add(new() { AddPay = new() { Name = "Pay", PersonId = scene.Home.Alex.Id, AccountId = everyday, GrossYearlyCents = cents, SacrificePerPayCents = i % 2, NetPerPayCents = cents, Frequency = often, First = on, Last = on } });
+                    asked.Add(new() { AddPay = new() { Name = "Pay", PersonId = scene.Home.Alex.Id, AccountId = everyday, GrossYearlyCents = 100, SacrificePerPayCents = cents, NetPerPayCents = cents, Frequency = often, First = on } });
+                    asked.Add(new() { AddFlow = new() { Name = "Flow", Kind = RecurringKind.Bill, AccountId = everyday, AmountCents = cents, Frequency = often, First = on, Indexation = Indexation.Own, OwnRateBp = number } });
+                    asked.Add(new() { SetRepayment = new() { LoanId = loan, From = on, RepaymentCents = cents, Frequency = often } });
+                    asked.Add(new() { BuyCar = new() { On = on, Name = "Car", PriceCents = cents, DepositCents = i % 3, DepositFromAccountId = everyday, RateBp = number, Months = number, Frequency = often, PaidFromAccountId = everyday, DepreciationBp = number, Owners = { owner } } });
+                }
+
+                asked.Add(new() { SetRate = new() { AccountId = loan, From = on, RateBp = number } });
+                asked.Add(new() { ShiftRates = new() { Scope = RateScope.Both, From = on, DeltaBp = number } });
+                asked.Add(new() { SetRepaymentType = new() { LoanId = loan, From = on, RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = on } });
+                asked.Add(new() { Refinance = new() { LoanId = loan, On = on, RateBp = number, TermEnds = Day(9999, 12, 31), CostsCents = cents, CostsFromAccountId = everyday } });
+                asked.Add(new() { OneOff = new() { On = on, FromAccountId = everyday, AmountCents = cents, Name = "Once" } });
+                asked.Add(new() { ChangeFlow = new() { FlowId = scene.Bill.Id, From = on, PercentBp = number } });
+                asked.Add(new() { EndFlow = new() { FlowId = scene.Bill.Id, On = on } });
+                asked.Add(new() { ChangeSpending = new() { From = on, To = on, PercentBp = number } });
+                asked.Add(new() { ChangePay = new() { PayId = scene.Pay.Id, From = on, GrossYearlyCents = cents, PercentBp = number } });
+                asked.Add(new()
+                {
+                    BuyProperty = new()
+                    {
+                        On = on, Name = "Home", PriceCents = cents, DepositCents = i % 3, DepositFromAccountId = everyday, CostsCents = cents, RateBp = number, Years = number, RepaymentType = RepaymentType.InterestOnly,
+                        InterestOnlyYears = number, PaidFromAccountId = everyday, Owners = { owner }, GrowthBp = number, YearlyCostsCents = cents, Investment = true, WeeklyRentCents = cents, CapitalWorksYearlyCents = cents,
+                    },
+                });
+            }
+
+            asked.Add(new() { SetAssumption = new() { Assumption = AssumptionKey.Inflation, ValueBp = number } });
+        }
+
+        var broken = new List<string>();
+        var kept = 0;
+        foreach (var change in asked)
+        {
+            var scenario = await scene.ScenarioAsync("Extreme");
+            using var added = await scene.Home.PostRawAsync($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change });
+            if ((int)added.StatusCode >= 500) broken.Add($"{(int)added.StatusCode} adding {change}");
+            if (added.IsSuccessStatusCode)
+            {
+                kept++;
+                using var run = await scene.Home.PostRawAsync("/v1/forecast:run", new RunForecastRequest { Years = 1, ScenarioIds = { scenario.Id } });
+                if ((int)run.StatusCode >= 500) broken.Add($"{(int)run.StatusCode} running {change}");
+            }
+
+            await scene.Api.DeleteScenarioAsync(scenario.Id, Ct);
+        }
+
+        Assert.Empty(broken);
+        Assert.InRange(kept, 50, asked.Count - 50);
+    }
+
+    [Fact]
+    public async Task Rates_and_repayments_need_a_loan_with_its_terms_entered()
+    {
+        await using var scene = await Scene.CreateAsync(fixture);
+        var asked = scene.Home.NewAccount(AccountKind.CarLoan, -1_000_000);
+        asked.Source = BalanceSource.Transactions;
+        var bare = await scene.Home.AddAsync(asked);
+        var saver = await scene.Home.AddAsync(AccountKind.Savings);
+        var scenario = await scene.ScenarioAsync("Any");
+        var from = Day(2027, 3, 1);
+        (ScenarioChange, string)[] wrong =
+        [
+            (new() { SetRate = new() { AccountId = bare.Id, From = from, RateBp = 500 } }, "account_id"),
+            (new() { SetRate = new() { AccountId = saver.Id, From = from, RateBp = 500 } }, "account_id"),
+            (new() { SetRepayment = new() { LoanId = bare.Id, From = from, RepaymentCents = 100 } }, "loan_id"),
+            (new() { SetRepaymentType = new() { LoanId = bare.Id, From = from, RepaymentType = RepaymentType.PrincipalAndInterest } }, "loan_id"),
+            (new() { Refinance = new() { LoanId = bare.Id, On = from, RateBp = 500, TermEnds = Day(2040, 1, 1) } }, "loan_id"),
+        ];
+
+        foreach (var (change, field) in wrong)
+        {
+            var refusal = await scene.Home.PostRawAsync($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change }).AssertRefusedAsync(StatusCode.InvalidArgument);
+            Assert.Equal([field], WrongFields(refusal));
+            Assert.Contains("terms", refusal.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task A_persons_everyday_spending_is_called_that()
+    {
+        await using var scene = await Scene.CreateAsync(fixture);
+        var own = await scene.Home.AddAsync(opening: 5_000_000);
+        await scene.Home.SpendAsync(own, Day(2026, 12, 1), -10_000);
+        await scene.Home.SpendAsync(own, Day(2026, 12, 20), -10_000);
+
+        var scenario = await scene.ScenarioAsync("Less", new ScenarioChange { ChangeSpending = new() { SpendingId = scene.Home.Alex.Id, From = Day(2027, 3, 1), PercentBp = 9000 } });
+
+        Assert.Equal($"Change {scene.Home.Alex.DisplayName}'s everyday spending", scenario.Changes[0].Summary);
+        Assert.Contains((await scene.Home.ChangesAsync(scenario.Id)).SelectMany(c => c.Fields), f => f.NewValue == $"{scene.Home.Alex.DisplayName}'s everyday spending");
+    }
 }

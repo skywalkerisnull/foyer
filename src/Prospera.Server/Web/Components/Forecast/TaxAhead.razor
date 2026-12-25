@@ -79,8 +79,10 @@
     {
         var words = $"{(year.SettledCents > 0 ? "Pay" : "Refund of")} {MoneyText.Dollars(Math.Abs(year.SettledCents))}, {DayText.Short(year.SettledOn)}";
         if (year.SettledCents == 0) return @<span>Nothing</span>;
-        if (year.SettledOn.ToDay() > Run.End.ToDay()) return @<strong>@words</strong>;
-        return @<strong><a href="@Ask.Events(kind: year.SettledCents > 0 ? ForecastEventKind.TaxBill : ForecastEventKind.TaxRefund, from: year.SettledOn.ToDay(), to: year.SettledOn.ToDay())">@words</a></strong>;
+        if (year.SettledAccountId.Length == 0) return @<strong>@words</strong>;
+        // All of it is this person's, though the account may be shared: their share of its events would be less.
+        var whole = Ask with { PersonId = "" };
+        return @<strong><a href="@whole.Events(kind: year.SettledCents > 0 ? ForecastEventKind.TaxBill : ForecastEventKind.TaxRefund, from: year.SettledOn.ToDay(), to: year.SettledOn.ToDay(), tax: year.PersonId)">@words</a></strong>;
     }
 
     private static string Words(ForecastTaxLineKind kind, string label) => kind switch

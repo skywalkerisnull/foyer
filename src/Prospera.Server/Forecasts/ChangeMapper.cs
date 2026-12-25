@@ -37,7 +37,7 @@ internal static class ChangeMapper
             {
                 case ScenarioChange.ChangeOneofCase.SetRate:
                     var rate = asked.SetRate;
-                    Subject("account_id", rate.AccountId, Accounts(a => a.Type is AccountType.Loan or AccountType.Savings), "Choose a loan or savings account.");
+                    Subject("account_id", rate.AccountId, Accounts(a => a.Terms is Forecasting.LoanTerms or Forecasting.SavingsTerms), "Choose a loan or savings account that has its terms entered.");
                     (change.From, change.RateBp) = (Day("from", rate.From), Rate("rate_bp", rate.RateBp));
                     break;
                 case ScenarioChange.ChangeOneofCase.ShiftRates:
@@ -119,12 +119,12 @@ internal static class ChangeMapper
                     change.Name = Name(added.Name);
                     change.PersonId = read.Id("person_id", added.PersonId);
                     if (change.PersonId is { } earner && plan.People.All(p => p.Id != earner)) read.Wrong("person_id", "Choose someone in the household.");
-                    (change.ToAccountId, change.Frequency) = (Cash("account_id", added.AccountId, needed: true), Often(added.Frequency, once: false));
+                    (change.ToAccountId, change.Frequency) = (Cash("account_id", added.AccountId, needed: true), Often(added.Frequency, once: true));
                     Period("first", added.First, "last", added.Last);
                     (change.GrossYearlyCents, change.SacrificePerPayCents) = (Amount("gross_yearly_cents", added.GrossYearlyCents), Cents("sacrifice_per_pay_cents", added.SacrificePerPayCents));
                     change.NetPerPayCents = added.HasNetPerPayCents ? Cents("net_per_pay_cents", added.NetPerPayCents) : null;
                     change.SuperAccountId = Of("super_account_id", added.SuperAccountId, a => a.Type == AccountType.Super, "Choose a super account.");
-                    if (change.Frequency is { } often && change.NetPerPayCents + change.SacrificePerPayCents > change.GrossYearlyCents / new Schedule(often, default).PerYear)
+                    if (change.Frequency is { } often && change.NetPerPayCents + change.SacrificePerPayCents > PayMaths.GrossPerPay(change.GrossYearlyCents ?? 0, new Schedule(often, default).PerYear))
                         read.Wrong("net_per_pay_cents", "This and what goes to super are more than the pay before tax.");
                     break;
                 case ScenarioChange.ChangeOneofCase.BuyCar:
@@ -160,7 +160,7 @@ internal static class ChangeMapper
 
         IEnumerable<(Guid, string)> Accounts(Func<PlanAccount, bool> which) => plan.Accounts.Where(which).Select(a => (a.Id, a.Name));
         IEnumerable<(Guid, string)> Flows() => plan.Flows.Select(f => (f.Id, f.Name));
-        void Loan(string id) => Subject("loan_id", id, Accounts(a => a.Type == AccountType.Loan), "Choose a loan.");
+        void Loan(string id) => Subject("loan_id", id, Accounts(a => a.Terms is Forecasting.LoanTerms), "Choose a loan that has its terms entered.");
 
         void Subject(string field, string id, IEnumerable<(Guid Id, string Name)> all, string missing)
         {
@@ -270,7 +270,7 @@ internal static class ChangeMapper
 
     // What the contract shows.
 
-    public static ScenarioChange ToMessage(ScenarioChangeEntity c, IReadOnlyDictionary<Guid, string> names)
+    public static ScenarioChange ToMessage(ScenarioChangeEntity c, PlanNames names)
     {
         var message = new ScenarioChange { Id = c.Id.ToString(), Summary = Summary(c, names), Version = c.Version };
         var (subject, from, to) = ($"{c.SubjectId}", c.From.ToProto(), c.To.ToProto());
@@ -356,9 +356,9 @@ internal static class ChangeMapper
     }
 
     /// <summary>What a change does, in a few words. Something it names is called what it is now, or what it was when it has gone.</summary>
-    public static string Summary(ScenarioChangeEntity c, IReadOnlyDictionary<Guid, string> names)
+    public static string Summary(ScenarioChangeEntity c, PlanNames names)
     {
-        var subject = c.SubjectId is { } id ? names.GetValueOrDefault(id) ?? c.SubjectName : null;
+        var subject = names.Subject(c);
         return c.Kind switch
         {
             ChangeKind.SetRate => $"Set the rate of {subject}",
@@ -431,11 +431,11 @@ internal static class ChangeMapper
     // What the change record keeps.
 
     /// <summary>Every figure of a change, whatever its kind, so that two of them can be compared.</summary>
-    public static IReadOnlyList<RecordedField> Describe(ScenarioChangeEntity c, IReadOnlyDictionary<Guid, string> names)
+    public static IReadOnlyList<RecordedField> Describe(ScenarioChangeEntity c, PlanNames names)
     {
         return
         [
-            new("subject", c.SubjectId is { } id ? names.GetValueOrDefault(id) ?? c.SubjectName : null),
+            new("subject", names.Subject(c)),
             new("name", c.Name),
             RecordedField.Date("from_date", c.From),
             RecordedField.Date("to_date", c.To),
@@ -472,7 +472,7 @@ internal static class ChangeMapper
             RecordedField.Percent("assumed", c.ValueBp),
         ];
 
-        string? NameOf(Guid? id) => id is { } given ? names.GetValueOrDefault(given, "Something since deleted") : null;
+        string? NameOf(Guid? id) => id is { } given ? names.Of(given) ?? "Something since deleted" : null;
         static string? YesNo(bool? value) => value is { } given ? given ? "Yes" : "No" : null;
     }
 }

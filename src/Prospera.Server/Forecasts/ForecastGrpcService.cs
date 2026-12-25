@@ -236,11 +236,16 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
 
     private static List<AccountRateStepEntity> Read(Fields read, IReadOnlyCollection<RateStep> rates, Guid accountId)
     {
-        const string field = "rates";
-        if (rates.Count == 0) read.Wrong(field, "Enter the rate.");
-        foreach (var step in rates) Rate(read, field, step.RateBp);
-        var days = rates.Select(s => read.Day(field, s.From, "Enter the date each rate starts.")).ToList();
-        if (days.Distinct().Count() != days.Count) read.Wrong(field, "Enter one rate for each date.");
+        if (rates.Count == 0) read.Wrong("rates", "Enter the rate.");
+        var days = new List<DateOnly?>();
+        foreach (var (i, step) in rates.Index())
+        {
+            Rate(read, $"rates[{i}].rate_bp", step.RateBp);
+            var day = read.Day($"rates[{i}].from", step.From, "Enter the date the rate starts.");
+            if (day is not null && days.Contains(day)) read.Wrong($"rates[{i}].from", "Enter one rate for each date.");
+            days.Add(day);
+        }
+
         return [.. rates.Zip(days, (s, day) => new AccountRateStepEntity { AccountId = accountId, From = day.GetValueOrDefault(), RateBp = s.RateBp }).OrderBy(s => s.From)];
     }
 
