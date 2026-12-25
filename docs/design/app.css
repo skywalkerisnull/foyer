@@ -432,6 +432,10 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .env-left--page { font-size: var(--fs-l); }
 .env-left--page strong { font-size: var(--fs-2xl); line-height: var(--lh-tight); }
 .cover { gap: 0 var(--s-3); grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); }   /* tick boxes for what an envelope covers */
+/* an envelope to add: its tick, its weekly amount, and the rest when asked for */
+.offer { display: grid; grid-template-columns: minmax(0, 1fr) 8rem; gap: 0 var(--s-3); align-items: end; padding: var(--s-2) 0; border-bottom: 1px solid var(--c-line); }
+.offer small { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); }
+.offer .data-table { grid-column: 1 / -1; }
 .pace-key { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-s); color: var(--c-ink-soft); }
 .pace-key::before { content: ""; height: 1rem; border-right: 2px solid var(--c-accent); }
 

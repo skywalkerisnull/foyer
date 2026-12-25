@@ -519,9 +519,14 @@ public class BudgetApiTests(ProsperaFixture fixture)
         await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 1200 }, ct);
         await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 1200 }, ct);
         envelope = await scene.Api.ArchiveEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version }, ct);
-        await scene.Api.RestoreEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version }, ct);
+        envelope = await scene.Api.RestoreEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version }, ct);
+        var moved = Rename(envelope.Name);
+        moved.Position = 7;
+        await scene.Api.UpdateEnvelopeAsync(moved, ct);
 
         var changes = await scene.Home.ChangesAsync(envelope.Id);
+        Assert.Equal([("name", "Food", "Food"), ("position", "1", "7")], changes[0].Fields.Select(f => (f.Field, f.OldValue, f.NewValue)));
+        changes = [.. changes.Skip(1)];
         Assert.Equal(["restored", "archived", "amount_set", "changed", "created"], changes.Select(c => c.Action));
         Assert.All(changes, c => Assert.Equal("envelope", c.RecordType));
         Assert.Contains(changes[2].Fields, f => (f.Field, f.OldValue, f.NewValue) == ("weekly_cents", "1000", "1200"));

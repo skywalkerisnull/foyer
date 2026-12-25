@@ -4,6 +4,7 @@ package prospera.v1;
 
 import "google/api/annotations.proto";
 import "google/type/date.proto";
+import "prospera/v1/recurring.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
@@ -47,6 +48,15 @@ service BudgetService {
     option (google.api.http) = {
       get: "/v1/budgets/{budget_id}/period"
       response_body: "period"
+    };
+  }
+
+  // Works out how much can be spent until the next pay without the budget's accounts running short in the five
+  // weeks from today, if the plan is otherwise followed. An estimate, from recurring items and envelopes.
+  rpc GetSafeToSpend(GetSafeToSpendRequest) returns (GetSafeToSpendResponse) {
+    option (google.api.http) = {
+      get: "/v1/budgets/{budget_id}/safeToSpend"
+      response_body: "safe_to_spend"
     };
   }
 
@@ -256,6 +266,41 @@ message EnvelopeLine {
   int64 left_cents = 8;
   // By how much it is over; zero when it isn't.
   int64 over_cents = 9;
+  // The most it will fall short of its bills in the next 12 months, for a set aside envelope in the period that
+  // holds today. Not set when it keeps up. Only in GetBudgetPeriod.
+  EnvelopeShortfall shortfall = 10;
+  // Its unpaid bills due in the five weeks from today, or the next one after that when there are none. Given
+  // when shortfall can be.
+  repeated BudgetDue next_bills = 11;
+}
+
+// How far an envelope will fall short of its bills.
+message EnvelopeShortfall {
+  // By how much, more than zero: what its unpaid bills up to that day need, less what is left now and its
+  // weekly amount for each Monday until then.
+  int64 cents = 1;
+  // The bill it is for, the largest when several are due that day.
+  BudgetDue bill = 2;
+}
+
+// An unpaid occurrence of a recurring item, as a budget counts it.
+message BudgetDue {
+  // The item's id.
+  string item_id = 1;
+  // What the item is called.
+  string name = 2;
+  // What the item is.
+  RecurringKind kind = 3;
+  // The date it is due. One that is late counts today.
+  google.type.Date due = 4;
+  // Whether that has passed.
+  bool late = 5;
+  // How much, from the side of the budget's accounts: positive for money in, negative for money out.
+  int64 amount_cents = 6;
+  // What it counts as.
+  LineKind counts_as = 7;
+  // The id of the envelope that pays it; empty when none does.
+  string envelope_id = 8;
 }
 
 // A budget for a week or a month.
@@ -285,6 +330,95 @@ message BudgetPeriod {
   // For a month, its weeks in order. Their amounts total the month's for its spending envelopes. Empty for a
   // week.
   repeated PeriodWeek weeks = 12;
+  // Income due in the period, paid or not, leaving out what was skipped.
+  int64 income_planned_cents = 13;
+  // The same for transfers from other budgets, less those that go back.
+  int64 contributions_in_planned_cents = 14;
+  // The same for transfers to other budgets, less those that come back.
+  int64 contributions_out_planned_cents = 15;
+  // The same for bills, and for transfers out to accounts outside the budgets.
+  int64 bills_planned_cents = 16;
+  // What was paid for those, at the real amounts, whenever it was paid.
+  int64 bills_actual_cents = 17;
+  // How the plan adds up a week as things stand today, whatever the period.
+  WeeklyPlan weekly_plan = 18;
+  // How much can be spent until the next pay. Only set for the period that holds today.
+  SafeToSpend safe_to_spend = 19;
+}
+
+// Whether the plan adds up, as weekly amounts. Money in is rounded down and money out up.
+message WeeklyPlan {
+  // Recurring income.
+  int64 income_cents = 1;
+  // Recurring transfers from other budgets, less those that go back.
+  int64 contributions_in_cents = 2;
+  // Recurring transfers to other budgets, less those that come back.
+  int64 contributions_out_cents = 3;
+  // The envelopes' amounts for this week.
+  int64 envelopes_cents = 4;
+  // What comes in and isn't given a job; negative when more is planned to be spent than comes in.
+  int64 not_given_a_job_cents = 5;
+}
+
+// How much can be spent until the next pay, and the working behind it.
+message SafeToSpend {
+  // The low point less what is held. Negative when the accounts would run short.
+  int64 safe_cents = 1;
+  // The day it was worked out for: today.
+  google.type.Date as_at = 2;
+  // The next day a pay or a transfer from outside the budget is due, after today; a week from today when none
+  // is known.
+  google.type.Date next_pay = 3;
+  // Whether one is known.
+  bool next_pay_known = 4;
+  // What the budget's accounts hold today, a card's debt being negative.
+  int64 cash_cents = 5;
+  // The same for each account.
+  repeated AccountCash accounts = 6;
+  // The least the accounts would hold on any of the days.
+  int64 low_point_cents = 7;
+  // The first day they would.
+  google.type.Date low_point_on = 8;
+  // What is kept for bills after these days.
+  int64 held_cents = 9;
+  // The set aside envelopes that hold it.
+  repeated HeldEnvelope held = 10;
+  // What the accounts would hold at the end of each of the 35 days from today.
+  repeated CashDay days = 11;
+  // What is still due in those days and what is late, by date.
+  repeated BudgetDue scheduled = 12;
+  // What is left in the spending envelopes this week, leaving out those that are over.
+  int64 left_in_envelopes_cents = 13;
+}
+
+// What an account holds.
+message AccountCash {
+  // The account's id.
+  string account_id = 1;
+  // Its balance today; negative for a debt.
+  int64 balance_cents = 2;
+}
+
+// What a set aside envelope keeps for later bills.
+message HeldEnvelope {
+  // The envelope's id.
+  string envelope_id = 1;
+  // What it is called.
+  string name = 2;
+  // What is left in it this week.
+  int64 left_cents = 3;
+  // Its unpaid bills in the five weeks from today.
+  int64 due_cents = 4;
+  // What is left beyond those, more than zero.
+  int64 held_cents = 5;
+}
+
+// What the accounts would hold at the end of a day.
+message CashDay {
+  // The day.
+  google.type.Date date = 1;
+  // How much.
+  int64 cents = 2;
 }
 
 // The part of a week that is in a month, for the spending envelopes together.
@@ -392,6 +526,18 @@ message GetBudgetPeriodRequest {
 message GetBudgetPeriodResponse {
   // The figures.
   BudgetPeriod period = 1;
+}
+
+// Asks how much can be spent.
+message GetSafeToSpendRequest {
+  // The budget's id.
+  string budget_id = 1;
+}
+
+// How much can be spent.
+message GetSafeToSpendResponse {
+  // The figure and its working.
+  SafeToSpend safe_to_spend = 1;
 }
 
 // Asks for the transactions behind a budget's figures.

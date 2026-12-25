@@ -4,6 +4,7 @@ package prospera.v1;
 
 import "google/api/annotations.proto";
 import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
 import "prospera/v1/frequency.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
@@ -123,6 +124,21 @@ service ForecastService {
   rpc ListTaxTables(ListTaxTablesRequest) returns (ListTaxTablesResponse) {
     option (google.api.http) = {get: "/v1/forecast/taxTables"};
   }
+
+  // Works out where today's accounts, recurring items and terms lead. Nothing is stored. FAILED_PRECONDITION when the
+  // amounts are too large to forecast.
+  rpc RunForecast(RunForecastRequest) returns (RunForecastResponse) {
+    option (google.api.http) = {
+      post: "/v1/forecast:run"
+      body: "*"
+    };
+  }
+
+  // Lists the events behind a forecast's figures, in order, 200 at a time. The forecast is worked out again for each
+  // page, so start from the first page when anything has changed since.
+  rpc ListForecastEvents(ListForecastEventsRequest) returns (ListForecastEventsResponse) {
+    option (google.api.http) = {get: "/v1/forecast/events"};
+  }
 }
 
 // An interest rate from a date.
@@ -143,7 +159,8 @@ enum RepaymentType {
   REPAYMENT_TYPE_INTEREST_ONLY = 2;
 }
 
-// The terms of a mortgage, car loan or other loan.
+// The terms of a mortgage, car loan or other loan. The account's balance is what is owed today, with any interest already
+// charged in it.
 message LoanTerms {
   // The rates, one or more, each from a different date. Kept and returned in date order.
   repeated RateStep rates = 1;
@@ -156,7 +173,7 @@ message LoanTerms {
   google.type.Date term_ends = 4;
   // How often it is repaid; not once.
   Frequency repayment_frequency = 5;
-  // The date of any one repayment, which the others are counted from.
+  // The date of any one repayment, which the others are counted from. The next one will do.
   google.type.Date first_repayment = 6;
   // What the household chooses to repay each time. The minimum is repaid when this is less, or zero.
   int64 set_repayment_cents = 7;
@@ -615,4 +632,335 @@ message ListTaxTablesRequest {}
 message ListTaxTablesResponse {
   // One table for each financial year there are figures for, in order. Later years use the last one's.
   repeated TaxTable tables = 1;
+}
+
+// Asks for a forecast from today.
+message RunForecastRequest {
+  // How far ahead: 1, 5, 10 or 30 years, to the end of that month. The assumptions' own when zero.
+  int32 years = 1;
+  // What-if scenarios to add, in order. None gives the baseline.
+  repeated string scenario_ids = 2;
+  // A person's id for their share of everything, or empty for the household. Their share is by what they own of each
+  // account.
+  string person_id = 3;
+}
+
+// Where everything leads. All of it is an estimate.
+message RunForecastResponse {
+  // The first day, which is today. Balances are as it began.
+  google.type.Date start = 1;
+  // The last day.
+  google.type.Date end = 2;
+  // The accounts, in the order each point's balances are.
+  repeated ForecastAccount accounts = 3;
+  // The start, each month end, and the end.
+  repeated ForecastPoint points = 4;
+  // Each person's tax for each financial year that ends by the last day.
+  repeated ForecastTaxYear tax_years = 5;
+  // What to know about this forecast, by date.
+  repeated ForecastWarning warnings = 6;
+  // What it had to do without, and what it took for granted instead.
+  repeated ForecastGap gaps = 7;
+  // The assumptions it was worked out with.
+  Assumptions assumptions = 8;
+}
+
+// An account in a forecast.
+message ForecastAccount {
+  // The account's id. One that a scenario adds has an id that is nowhere else.
+  string id = 1;
+  // Its name.
+  string name = 2;
+  // What it is.
+  AccountKind kind = 3;
+  // The date of the recorded value its first balance is from. Not set when that comes from transactions.
+  google.type.Date valued_on = 4;
+  // The id of the scenario change that added it. Empty for an account of the household's.
+  string change_id = 5;
+}
+
+// Where everything stands at the end of a day, and what happened since the point before.
+message ForecastPoint {
+  // The day. The first point is as the first day began.
+  google.type.Date date = 1;
+  // Each account's balance, in the order of the forecast's accounts. A person's are their share.
+  repeated int64 balances_cents = 2;
+  // The balances above zero added up.
+  int64 assets_cents = 3;
+  // The balances below zero added up, as a positive amount.
+  int64 debts_cents = 4;
+  // Assets less debts.
+  int64 net_worth_cents = 5;
+  // What came into everyday, offset and savings accounts from outside them: pays, other income, interest, dividends paid
+  // out, tax refunds, and regular transfers from other accounts.
+  int64 money_in_cents = 6;
+  // What left them for outside: bills, spending, tax bills, loan repayments, and regular transfers to other accounts.
+  // What is bought on a card counts when it is bought, so the card's repayments are left out.
+  int64 money_out_cents = 7;
+  // The part of money out that loans' terms repay.
+  int64 loan_repayments_cents = 8;
+  // Interest charged on loans and cards.
+  int64 interest_charged_cents = 9;
+  // Interest earned on savings, which is in money in too.
+  int64 interest_earned_cents = 10;
+  // Transfers made once between those accounts and the others, such as a deposit on a home: in, less out.
+  int64 one_off_cents = 11;
+}
+
+// A person's tax for one financial year.
+message ForecastTaxYear {
+  // The person's id.
+  string person_id = 1;
+  // The year it ends in: 2027 is 1 July 2026 to 30 June 2027.
+  int32 ends_in = 2;
+  // What makes up their taxable income.
+  repeated ForecastTaxLine lines = 3;
+  // The lines added up, or zero when that is less.
+  int64 taxable_cents = 4;
+  // The parts of the tax. An offset is negative.
+  repeated ForecastTaxComponent components = 5;
+  // The parts added up.
+  int64 payable_cents = 6;
+  // What was taken from their pay.
+  int64 withheld_cents = 7;
+  // Tax less what was withheld: negative for a refund.
+  int64 settled_cents = 8;
+  // The day that is paid or refunded, which may be after the forecast ends.
+  google.type.Date settled_on = 9;
+  // Whether the days before the forecast began were worked out from the recurring items.
+  bool part_estimated = 10;
+  // Whether its rates stand in for some that are not published yet.
+  bool assumed = 11;
+}
+
+// What a line of taxable income is.
+enum ForecastTaxLineKind {
+  // Not given.
+  FORECAST_TAX_LINE_KIND_UNSPECIFIED = 0;
+  // Pay before tax.
+  FORECAST_TAX_LINE_KIND_PAY = 1;
+  // Pay put into super before tax. Negative.
+  FORECAST_TAX_LINE_KIND_SALARY_SACRIFICE = 2;
+  // Rent less its costs. Negative for a loss.
+  FORECAST_TAX_LINE_KIND_NET_RENT = 3;
+  // A rental loss that must wait for later rent, or one from before that is used now.
+  FORECAST_TAX_LINE_KIND_RENTAL_LOSS_CARRIED = 4;
+  // Interest earned.
+  FORECAST_TAX_LINE_KIND_INTEREST = 5;
+  // Income from shares.
+  FORECAST_TAX_LINE_KIND_DIVIDENDS = 6;
+  // The deductions the person entered. Negative.
+  FORECAST_TAX_LINE_KIND_OTHER_DEDUCTION = 7;
+  // Other taxable income.
+  FORECAST_TAX_LINE_KIND_OTHER_INCOME = 8;
+  // What the standard deduction for work expenses adds. Negative.
+  FORECAST_TAX_LINE_KIND_STANDARD_DEDUCTION = 9;
+}
+
+// One amount in a person's taxable income.
+message ForecastTaxLine {
+  // What it is.
+  ForecastTaxLineKind kind = 1;
+  // How much, negative for what reduces the income.
+  int64 cents = 2;
+  // What it is from, such as the pay's or account's name.
+  string label = 3;
+}
+
+// One part of a year's tax.
+message ForecastTaxComponent {
+  // What it is called.
+  string name = 1;
+  // How much. An offset is negative.
+  int64 cents = 2;
+}
+
+// What a warning is about.
+enum ForecastWarningKind {
+  // Something without a kind of its own here: its label says what.
+  FORECAST_WARNING_KIND_UNSPECIFIED = 0;
+  // An account is below zero from this day. The amount is the lowest it gets.
+  FORECAST_WARNING_KIND_SHORTFALL = 1;
+  // A loan still owes this at the end of its term.
+  FORECAST_WARNING_KIND_LOAN_NOT_CLEARED = 2;
+  // A loan's interest-only period ends. The amount is the new repayment.
+  FORECAST_WARNING_KIND_INTEREST_ONLY_ENDED = 3;
+  // Super contributions before tax pass the year's cap. The amount is what they come to.
+  FORECAST_WARNING_KIND_CONCESSIONAL_CAP_PASSED = 4;
+  // Tax from here uses the rates of the last year published.
+  FORECAST_WARNING_KIND_ASSUMED_TAX_YEAR = 5;
+  // A scenario's change could not be made.
+  FORECAST_WARNING_KIND_CHANGE_LEFT_OUT = 6;
+  // The refund or bill for the tax year before the forecast isn't in it.
+  FORECAST_WARNING_KIND_LAST_TAX_YEAR_LEFT_OUT = 7;
+  // There is no account to pay a person's tax from, or refund it to. The amount is the tax, negative for a refund.
+  FORECAST_WARNING_KIND_TAX_NOT_SETTLED = 8;
+}
+
+// Something to know about a forecast.
+message ForecastWarning {
+  // What it is about.
+  ForecastWarningKind kind = 1;
+  // The day.
+  google.type.Date date = 2;
+  // The account's id, or empty.
+  string account_id = 3;
+  // The amount, or zero.
+  int64 cents = 4;
+  // What it is about in words, or the account's name.
+  string label = 5;
+}
+
+// What a forecast lacks, took for granted or left out.
+enum ForecastGapKind {
+  // Not given.
+  FORECAST_GAP_KIND_UNSPECIFIED = 0;
+  // A loan, savings account or card has no terms. A loan or card stays at what is owed today, though what is paid to a
+  // loan still leaves the account it comes from. Savings earn nothing.
+  FORECAST_GAP_KIND_NO_TERMS = 1;
+  // The account a loan or card is paid from is closed, so its terms can't be used. It is as if it had none.
+  FORECAST_GAP_KIND_NO_PAYING_ACCOUNT = 2;
+  // An open account has no balance yet. It starts from zero.
+  FORECAST_GAP_KIND_NO_BALANCE = 3;
+  // Pay details are on an item that is no longer a person's income, so it isn't taxed or paid super on.
+  FORECAST_GAP_KIND_PAY_WITHOUT_PERSON = 4;
+  // A recurring transfer to a loan or card is left out, because the account's own terms repay it.
+  FORECAST_GAP_KIND_REPAID_BY_TERMS = 5;
+  // A person's income has no pay details: it is taken to be after tax, and to rise with wages. No tax or super is
+  // worked out for it.
+  FORECAST_GAP_KIND_NO_PAY_DETAILS = 6;
+  // A budget has no envelopes, so its spending is the average of recent weeks.
+  FORECAST_GAP_KIND_SPENDING_FROM_HISTORY = 7;
+  // A budget has no recurring income, so its income is the average of recent weeks, rising with wages.
+  FORECAST_GAP_KIND_INCOME_FROM_HISTORY = 8;
+  // Nothing recurring moves money between two accounts, so transfers are the average of recent weeks.
+  FORECAST_GAP_KIND_TRANSFERS_FROM_HISTORY = 9;
+  // A budget has neither envelopes nor a full week of transactions, so its spending isn't in the forecast.
+  FORECAST_GAP_KIND_NO_HISTORY = 10;
+}
+
+// Something a forecast lacks, took for granted or left out.
+message ForecastGap {
+  // What it is.
+  ForecastGapKind kind = 1;
+  // The name of the account, item or budget. The joint budget is "Joint".
+  string name = 2;
+  // The account's id, or empty.
+  string account_id = 3;
+  // The recurring item's id, or empty.
+  string item_id = 4;
+  // What was done about it and what to enter instead, in plain words.
+  string message = 5;
+  // For an average, what it comes to a week.
+  int64 weekly_cents = 6;
+  // For an average, the first day it is of. Not set otherwise.
+  google.type.Date history_from = 7;
+  // For an average, the last day it is of. Not set otherwise.
+  google.type.Date history_to = 8;
+}
+
+// What happened in an event.
+enum ForecastEventKind {
+  // Not given.
+  FORECAST_EVENT_KIND_UNSPECIFIED = 0;
+  // A pay, after tax.
+  FORECAST_EVENT_KIND_PAY_IN = 1;
+  // Other income.
+  FORECAST_EVENT_KIND_INCOME_IN = 2;
+  // Interest earned.
+  FORECAST_EVENT_KIND_INTEREST_EARNED = 3;
+  // Income from shares.
+  FORECAST_EVENT_KIND_DIVIDEND_IN = 4;
+  // A year's tax refunded.
+  FORECAST_EVENT_KIND_TAX_REFUND = 5;
+  // Money put into super, by an employer or from pay before tax.
+  FORECAST_EVENT_KIND_SUPER_CONTRIBUTION = 6;
+  // The fund's tax on that.
+  FORECAST_EVENT_KIND_CONTRIBUTIONS_TAX = 7;
+  // Money moved out to another account, a loan or card included.
+  FORECAST_EVENT_KIND_TRANSFER_OUT = 8;
+  // Money moved in from another account.
+  FORECAST_EVENT_KIND_TRANSFER_IN = 9;
+  // Interest charged on a loan or card.
+  FORECAST_EVENT_KIND_INTEREST_CHARGED = 10;
+  // A repayment reaching a loan.
+  FORECAST_EVENT_KIND_REPAYMENT = 11;
+  // A bill.
+  FORECAST_EVENT_KIND_BILL_OUT = 12;
+  // Everyday spending.
+  FORECAST_EVENT_KIND_SPENDING = 13;
+  // A repayment reaching a card.
+  FORECAST_EVENT_KIND_CARD_PAYMENT = 14;
+  // A year's tax still to pay.
+  FORECAST_EVENT_KIND_TAX_BILL = 15;
+  // A change in what something is worth.
+  FORECAST_EVENT_KIND_GROWTH = 16;
+}
+
+// A figure of a forecast's points that events add up to.
+enum ForecastFigure {
+  // Every event.
+  FORECAST_FIGURE_UNSPECIFIED = 0;
+  // Money in.
+  FORECAST_FIGURE_MONEY_IN = 1;
+  // Money out.
+  FORECAST_FIGURE_MONEY_OUT = 2;
+  // Interest charged.
+  FORECAST_FIGURE_INTEREST_CHARGED = 3;
+  // Interest earned.
+  FORECAST_FIGURE_INTEREST_EARNED = 4;
+  // One-off transfers.
+  FORECAST_FIGURE_ONE_OFF = 5;
+}
+
+// One change to one balance.
+message ForecastEvent {
+  // Its place in the forecast, from 0.
+  int32 sequence = 1;
+  // The day.
+  google.type.Date date = 2;
+  // What happened.
+  ForecastEventKind kind = 3;
+  // The account's id.
+  string account_id = 4;
+  // How much the balance changed. For a person, their share.
+  int64 amount_cents = 5;
+  // The whole account's balance after it.
+  int64 balance_after_cents = 6;
+  // What caused it, such as the item's or account's name.
+  string label = 7;
+  // The id of the scenario change that added or altered it, or empty.
+  string change_id = 8;
+}
+
+// Asks for a forecast's events. The first three fields are the forecast's own.
+message ListForecastEventsRequest {
+  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  int32 years = 1;
+  // The scenarios it was run with, in order.
+  repeated string scenario_ids = 2;
+  // The person whose share it is, or empty for the household.
+  string person_id = 3;
+  // Only this account's, when given.
+  string account_id = 4;
+  // Only the events of one kind, when given.
+  ForecastEventKind kind = 5;
+  // Only the events one figure adds up, when given.
+  ForecastFigure figure = 6;
+  // The first day wanted, or not set.
+  google.type.Date from = 7;
+  // The last day wanted, or not set.
+  google.type.Date to = 8;
+  // The next_page_token of the page before, or empty.
+  string page_token = 9;
+}
+
+// A page of events.
+message ListForecastEventsResponse {
+  // The events, in the order they happen.
+  repeated ForecastEvent events = 1;
+  // Send this back for the next page. Empty on the last one.
+  string next_page_token = 2;
+  // What every event asked for adds up to, over all pages. Money out and interest charged are negative here.
+  int64 total_cents = 3;
 }

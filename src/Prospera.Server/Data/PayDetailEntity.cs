@@ -23,6 +23,7 @@ internal sealed class PayDetailConfiguration : IEntityTypeConfiguration<PayDetai
         e.ToTable("pay_details", t => t.HasCheckConstraint("ck_pay_details_amounts", "gross_yearly_cents > 0 AND net_per_pay_cents >= 0 AND sacrifice_per_pay_cents >= 0"));
         e.HasKey(p => p.RecurringItemId);
         e.Property(p => p.RecurringItemId).HasColumnName("recurring_item_id").ValueGeneratedNever();
+        e.HasOne<RecurringItemEntity>().WithOne().HasForeignKey<PayDetailEntity>(p => p.RecurringItemId).OnDelete(DeleteBehavior.Cascade);
         e.Property(p => p.GrossYearlyCents).HasColumnName("gross_yearly_cents");
         e.Property(p => p.NetPerPayCents).HasColumnName("net_per_pay_cents");
         e.Property(p => p.SacrificePerPayCents).HasColumnName("sacrifice_per_pay_cents");

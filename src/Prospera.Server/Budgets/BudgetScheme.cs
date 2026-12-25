@@ -77,6 +77,22 @@ public sealed class BudgetScheme(
     /// <summary>Whether the budget spends an account's money.</summary>
     public bool IsOurs(Guid accountId) => budgetByAccount.TryGetValue(accountId, out var id) && id == budget.Id;
 
+    /// <summary>What the recurring bills and transfers an envelope pays for come to a week, those that have ended left out.</summary>
+    public long BillsWeekly(EnvelopeEntity envelope, IEnumerable<RecurringItemEntity> items, DateOnly today)
+    {
+        long total = 0;
+        foreach (var item in items)
+        {
+            var schedule = item.Schedule;
+            if (schedule.NextAfter(today.AddDays(-1)) is null) continue;
+            // As it counts while the envelope runs, even one that is still to start.
+            if (OfItem(item, StartOf(envelope)) is not var (counted, cents) || counted.EnvelopeId != envelope.Id || cents >= 0) continue;
+            total += BudgetCalendar.WeeklyEquivalent(-cents, schedule.PerYear, moneyOut: true);
+        }
+
+        return total;
+    }
+
     /// <summary>In an envelope while it runs, otherwise in none.</summary>
     private Counted In(EnvelopeEntity? envelope, DateOnly date) =>
         envelope is null || date < StartOf(envelope) || envelope.ArchivedFrom <= date ? new(LineKind.NoEnvelope) : new(LineKind.Envelope, envelope.Id);

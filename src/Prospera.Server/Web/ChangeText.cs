@@ -141,6 +141,8 @@ internal static class ChangeText
             "skipped" => new($"skipped {name}{on}", []),
             "matched" => new($"chose the transaction that paid {name}{on}", []),
             "cleared" => new($"undid the choice made about {name}{on}", []),
+            "pay_changed" => new($"changed the pay details of {name}", Lines(change)),
+            "pay_removed" => new($"removed the pay details of {name}", Lines(change)),
             _ => fields.ContainsKey("name") && fields.Count == 1 ? Renamed(change.Fields[0], "a recurring item's name") : Changed(change, name),
         };
     }
@@ -250,6 +252,9 @@ internal static class ChangeText
         "charge_day" => "Day interest is charged",
         "other_deductions_yearly_cents" => "Other deductions a year",
         "capital_works_yearly_cents" => "Capital works a year",
+        "gross_yearly_cents" => "Pay before tax a year",
+        "net_per_pay_cents" => "Each pay after tax",
+        "sacrifice_per_pay_cents" => "Before-tax super each pay",
         "years" => "Years ahead",
         "frequency" => "How often",
         "varies" => "Amount varies",
