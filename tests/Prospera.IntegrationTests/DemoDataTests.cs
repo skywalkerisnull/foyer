@@ -54,7 +54,7 @@ public sealed class DemoDataTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.False(people[1].HasSignIn);
 
         var accounts = (await GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts;
-        Assert.Equal(16, accounts.Count);
+        Assert.Equal(17, accounts.Count);
         Assert.Contains(accounts, a => a.Name == "Alex everyday");
         Assert.NotNull(accounts.Single(a => a.Name == "Old saver").ClosedOn);
         var worth = await GetAsync<GetNetWorthResponse>("/v1/net-worth");
@@ -77,7 +77,7 @@ public sealed class DemoDataTests(ProsperaFixture fixture) : IAsyncLifetime
 
         // And a second load adds nothing to it.
         await Assert.ThrowsAsync<RefusedException>(() => LoadAsync());
-        Assert.Equal(16, (await GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts.Count);
+        Assert.Equal(17, (await GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts.Count);
     }
 
     [Fact]

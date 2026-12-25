@@ -18,9 +18,6 @@ namespace Prospera.Server.Loans;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock clock) : LoanInterestService.LoanInterestServiceBase
 {
-    /// <summary>However busy an offset account is, a week without a transaction doesn't mean its records stop.</summary>
-    private const int QuietDays = 7;
-
     public override async Task<CheckLoanInterestResponse> CheckLoanInterest(CheckLoanInterestRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -40,6 +37,9 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         var entries = (await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date <= today).OrderBy(t => t.Date).ThenBy(t => t.Id)
             .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.AccountId, t => new Entry(t.Date, t.AmountCents));
 
+        var stated = (await db.RecordedValues.AsNoTracking().Where(v => ids.Contains(v.AccountId) && v.Date <= today).OrderBy(v => v.Date).Select(v => new { v.AccountId, v.Date, v.AmountCents }).ToListAsync(ct))
+            .ToLookup(v => v.AccountId, v => new Entry(v.Date, v.AmountCents));
+
         var lines = await (from l in CategoryLines.Query(db, db.Transactions.AsNoTracking().Where(t => t.AccountId == id && t.Date <= today && t.TransferId == null && t.TransferAccountId == null))
                            join t in db.Transactions on l.TransactionId equals t.Id
                            join c in db.Categories on l.CategoryId equals c.Id into sorted
@@ -50,15 +50,15 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         if (charges.Count == 0) return new() { Block = InterestCheckBlock.NoCharges };
 
         var check = InterestChecker.Check(new(Ledger(loan), [.. offsets.Select(Ledger)], [.. terms.RateSteps.OrderBy(s => s.From).Select(s => new RateStep(s.From, s.RateBp))],
-            terms.ChargeDay ?? 1, charges, corrections, entries[id].Max(e => e.On)));
+            terms.ChargeDay ?? 1, charges, corrections, entries[id].Max(e => e.On), terms.FixedUntil));
         return ToMessage(check, terms.RateSteps.Min(s => s.From), offsets);
 
         Ledger Ledger(AccountEntity account)
         {
             var own = entries[account.Id].ToList();
-            var records = AccountRecords.Of(account.OpeningDate, own.Select(e => e.On), today);
+            // Even a few days after an open account's last transaction, its next file may have something.
             return new(account.Id, account.OpeningDate, account.OpeningBalanceCents, own,
-                account.ClosedOn is null ? (records.Latest ?? account.OpeningDate).AddDays(Math.Max(QuietDays, records.UsualDays)) : null);
+                account.ClosedOn is null ? own.Select(e => e.On).Concat(stated[account.Id].Select(s => s.On)).Append(account.OpeningDate).Max() : null, [.. stated[account.Id]]);
         }
     }
 
@@ -66,11 +66,15 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
     {
         var response = new CheckLoanInterestResponse
         {
-            OverchargedCents = check.OverchargedCents, CountsOwnNight = check.CountsOwnNight, FirstRateFrom = firstRate.ToProto(),
+            HasTotal = check.HasTotal, OverchargedCents = check.OverchargedCents, CountsOwnNight = check.CountsOwnNight, CountsLeapYears = check.CountsLeapYears, FirstRateFrom = firstRate.ToProto(),
             OffsetAccountIds = { offsets.Select(o => o.Id.ToString()) },
         };
         response.Charges.AddRange(check.Charges.Select(ToMessage));
         response.Gaps.AddRange(check.Gaps.Select(g => new InterestGap { From = g.From.ToProto(), To = g.To.ToProto() }));
+        response.Patterns.AddRange(check.Patterns.Select(p => new InterestPattern
+        {
+            Kind = p.Kind == PatternKind.Rate ? InterestPatternKind.Rate : InterestPatternKind.RecordsOut, From = p.From.ToProto(), To = p.To.ToProto(), ChargeCount = p.Charges, BalanceCents = p.BalanceCents, RateBp = p.RateBp,
+        }));
         response.Corrections.AddRange(check.Corrections.Select(c => new InterestCorrection { Date = c.On.ToProto(), AmountCents = c.Cents }));
         return response;
     }
@@ -79,7 +83,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
     {
         ChargedOn = charge.On.ToProto(), From = charge.From.ToProto(), To = charge.From.AddDays(charge.Days - 1).ToProto(), Days = charge.Days,
         ChargedCents = charge.ChargedCents, TransactionCount = charge.Count, CorrectedCents = charge.CorrectedCents, CorrectedOn = charge.CorrectedOn.ToProto(),
-        State = charge.State switch { ChargeState.Right => InterestChargeState.Right, ChargeState.Out => InterestChargeState.Out, _ => InterestChargeState.Unknown },
+        State = charge.State switch { ChargeState.Right => InterestChargeState.Right, ChargeState.Out => InterestChargeState.Out, ChargeState.Timing => InterestChargeState.Timing, _ => InterestChargeState.Unknown },
         UnknownReason = charge.Reason switch
         {
             null => InterestUnknownReason.Unspecified,
@@ -89,11 +93,17 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
             UnknownReason.ExtraCharge => InterestUnknownReason.ExtraCharge,
             UnknownReason.OffsetBeforeRecords => InterestUnknownReason.OffsetBeforeRecords,
             UnknownReason.OffsetRecordsStop => InterestUnknownReason.OffsetRecordsStop,
+            UnknownReason.RecordsIncomplete => InterestUnknownReason.RecordsIncomplete,
+            UnknownReason.StatementDiffers => InterestUnknownReason.StatementDiffers,
+            UnknownReason.FixedRate => InterestUnknownReason.FixedRate,
+            UnknownReason.CountingUndecided => InterestUnknownReason.CountingUndecided,
+            UnknownReason.RecordsOut => InterestUnknownReason.RecordsOut,
+            UnknownReason.RateDoubtful => InterestUnknownReason.RateDoubtful,
             _ => InterestUnknownReason.NoRate,
         },
         HasExpected = charge.ExpectedCents is not null, ExpectedCents = charge.ExpectedCents ?? 0, DifferenceCents = charge.DifferenceCents ?? 0, ToleranceCents = charge.ToleranceCents,
         RateAssumed = charge.RateAssumed, ImpliedRateBp = charge.ImpliedRateBp ?? 0, Cause = charge.Cause is { } cause ? ToMessage(cause) : null,
-        Stretches = { charge.Stretches.Select(s => new InterestStretch { From = s.From.ToProto(), To = s.To.ToProto(), Days = s.Days, OwedCents = s.OwedCents, OffsetCents = s.OffsetCents, RateBp = s.RateBp, InterestUnits = s.Units }) },
+        Stretches = { charge.Stretches.Select(s => new InterestStretch { From = s.From.ToProto(), To = s.To.ToProto(), Days = s.Days, OwedCents = s.OwedCents, OffsetCents = s.OffsetCents, RateBp = s.RateBp, DaysInYear = s.DaysInYear, InterestUnits = s.Units }) },
     };
 
     private static InterestCause ToMessage(Cause cause) => new()
@@ -102,11 +112,13 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         {
             CauseKind.RateDate => InterestCauseKind.RateDate,
             CauseKind.OffsetIgnored => InterestCauseKind.OffsetIgnored,
+            CauseKind.LeapYear => InterestCauseKind.LeapYear,
             CauseKind.OtherDays => InterestCauseKind.OtherDays,
             CauseKind.TransactionDay => InterestCauseKind.TransactionDay,
+            CauseKind.Weekend => InterestCauseKind.Weekend,
             _ => InterestCauseKind.OtherRate,
         },
         ExpectedCents = cause.ExpectedCents, RateBp = cause.RateBp, From = cause.From.ToProto(), To = cause.To.ToProto(),
-        AccountIds = { (cause.Accounts ?? []).Select(a => a.ToString()) }, TransactionDate = cause.Moved?.On.ToProto(), TransactionCents = cause.Moved?.Cents ?? 0, DaysMoved = cause.Days,
+        AccountIds = { (cause.Accounts ?? []).Select(a => a.ToString()) }, TransactionDate = cause.Moved?.On.ToProto(), TransactionCents = cause.Moved?.Cents ?? 0, DaysMoved = cause.Days, DaysInYear = cause.DaysInYear,
     };
 }

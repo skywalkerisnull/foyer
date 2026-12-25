@@ -13,7 +13,7 @@ public class InterestSheetsTests
     private static Date On(int month, int day) => new() { Year = 2026, Month = month, Day = day };
 
     private static InterestStretch Stretch(Date from, Date to, int days, long owed, long offset, int bp) =>
-        new() { From = from, To = to, Days = days, OwedCents = owed, OffsetCents = offset, RateBp = bp, InterestUnits = Math.Max(0, owed - offset) * bp * days };
+        new() { From = from, To = to, Days = days, OwedCents = owed, OffsetCents = offset, RateBp = bp, DaysInYear = 365, InterestUnits = Math.Max(0, owed - offset) * bp * days };
 
     private static InterestCharge Charge(Date on, InterestChargeState state, long charged, long expected, long tolerance, params InterestStretch[] stretches) => new()
     {
@@ -33,45 +33,83 @@ public class InterestSheetsTests
         var assumed = Charge(On(5, 1), InterestChargeState.Unknown, 150_00, 120_00, 16, Stretch(On(4, 1), On(4, 30), 30, 2_000_000, 0, 730));
         (assumed.UnknownReason, assumed.RateAssumed) = (InterestUnknownReason.NoRate, true);
         var first = new InterestCharge { ChargedOn = On(6, 1), From = On(5, 1), To = On(5, 31), Days = 31, ChargedCents = 99_00, TransactionCount = 1, State = InterestChargeState.Unknown, UnknownReason = InterestUnknownReason.OffsetBeforeRecords };
+        // Not in the total: it only covers other days, and one that may be charged twice.
+        var timing = Charge(On(7, 1), InterestChargeState.Timing, 116_00, 120_00, 16, Stretch(On(6, 1), On(6, 30), 30, 2_000_000, 0, 730));
+        timing.Cause = new() { Kind = InterestCauseKind.OtherDays, ExpectedCents = 116_00, From = On(6, 1), To = On(6, 29) };
+        var again = new InterestCharge { ChargedOn = On(7, 6), From = On(7, 1), To = On(7, 5), Days = 5, ChargedCents = 116_00, TransactionCount = 1, State = InterestChargeState.Unknown, UnknownReason = InterestUnknownReason.ExtraCharge };
         return new()
         {
-            Charges = { covered, tooLittle, half, putRight, assumed, first }, Corrections = { new InterestCorrection { Date = On(6, 5), AmountCents = 3_00 }, new InterestCorrection { Date = On(6, 6), AmountCents = -50 } },
-            Gaps = { new InterestGap { From = On(6, 1), To = On(6, 30) } }, OverchargedCents = 5_00 - 12_00 - 2_50, CountsOwnNight = true, FirstRateFrom = On(1, 1), OffsetAccountIds = { "offset" },
+            HasTotal = true, Charges = { covered, tooLittle, half, putRight, assumed, first, timing, again }, Corrections = { new InterestCorrection { Date = On(6, 5), AmountCents = 3_00 }, new InterestCorrection { Date = On(6, 6), AmountCents = -50 } },
+            Gaps = { new InterestGap { From = On(6, 1), To = On(6, 30) } }, OverchargedCents = 5_00 - 12_00, CountsOwnNight = true, FirstRateFrom = On(1, 1), OffsetAccountIds = { "offset" },
         };
     }
 
-    private static Workbook Book()
+    private static ExcelFile File(CheckLoanInterestResponse check)
     {
         var book = new Workbook();
-        book.AddInterest(Sample(), id => id == "loan" ? "=Home loan" : "Rainy offset", "loan", new(2026, 12, 26));
-        return book;
+        book.AddInterest(check, id => id == "loan" ? "=Home loan" : "Rainy offset", "loan", new(2026, 12, 26));
+        return new(book.ToStream().ToArray());
     }
 
     [Fact]
     public void Each_figure_is_a_formula_that_holds_what_the_check_found()
     {
-        var file = new ExcelFile(Book().ToStream().ToArray());
+        var file = File(Sample());
 
         Assert.Equal(["Summary", "Charges", "Working", "Corrections", "Missing charges"], file.Names);
         var working = file["Working"].Rows;
-        Assert.Equal(("C5-B5+1", "MAX(0,E5-F5)*G5*D5/365", "0.0000"), (working[1]["Days"].Formula, working[1]["Interest"].Formula, working[1]["Interest"].Text));
+        Assert.Equal(("C5-B5+1", "MAX(0,E5-F5)*G5*D5/H5", "0.0000"), (working[1]["Days"].Formula, working[1]["Interest"].Formula, working[1]["Interest"].Text));
         Assert.Equal("0.005", working[3]["Interest"].Text.TrimEnd('0'));
 
         var charges = file["Charges"].Rows;
-        Assert.Equal([40_00, 112_00, 1, 120_00, 120_00, null], charges.Select(r => r["Should be"].Cents));
-        Assert.Equal([5_00, -12_00, 0, 0, 30_00, null], charges.Select(r => r["Difference"].Cents));
-        Assert.Equal(["Out", "Out", "Right", "Right", "Can't be checked", "Can't be checked"], charges.Select(r => r["Result"].Text));
-        Assert.Equal([5_00, -12_00, 0, 0, 0, null], charges.Select(r => r["In the total"].Cents));
-        Assert.Equal(["Yes", "Yes", "Yes", "Yes", "No", "No"], charges.Select(r => r["Count it?"].Text));
+        Assert.Equal([40_00, 112_00, 1, 120_00, 120_00, null, 120_00, null], charges.Select(r => r["Should be"].Cents));
+        Assert.Equal([5_00, -12_00, 0, 0, 30_00, null, -4_00, null], charges.Select(r => r["Difference"].Cents));
+        Assert.Equal(["Out", "Out", "Right", "Right", "Can't be checked", "Can't be checked", "Only the days differ", "Soon after another"], charges.Select(r => r["Result"].Text));
+        Assert.Equal([5_00, -12_00, 0, 0, 0, null, 0, null], charges.Select(r => r["In the total"].Cents));
+        Assert.Equal(["Yes", "Yes", "Yes", "Yes", "No", "No", "No", "No"], charges.Select(r => r["Count it?"].Text));
         Assert.All(charges.Take(5), r => Assert.All(new[] { "Days", "Average rate", "Should be", "Difference", "Result", "In the total" }, c => Assert.NotNull(r[c].Formula)));
         Assert.Contains("The bank corrected it on 9 Apr 2026. It is 2 transactions on that day, added up.", charges[3]["Note"].Text);
 
+        Assert.Contains("It is right if it covers 1 Jun 2026 to 29 Jun 2026.", charges[6]["Note"].Text);
+        Assert.Equal("IF(K11=\"No\",\"Only the days differ\",IF(ABS(I11)<=J11,\"Right\",\"Out\"))", charges[6]["Result"].Formula);
+
         var summary = Enumerable.Range(1, 30).Select(i => (Label: file["Summary"][$"A{i}"].Text, Value: file["Summary"][$"B{i}"])).ToList();
         ExcelFile.ExcelCell Fact(string label) => summary.Single(s => s.Label == label).Value;
-        Assert.Equal((-7_00, 2_50, -9_50), (Fact("Those out, added up").Cents, Fact("Given back by the bank besides").Cents, Fact("Overcharged in all").Cents));
+        Assert.Equal((-7_00, 3_00, -7_00), (Fact("Those out, added up").Cents, Fact("Given back by the bank since").Cents, Fact(InterestText.TotalLabel).Cents));
         Assert.Equal(("2", "2", "2"), (Fact("Charges that are right").Text, Fact("Charges out by more than rounding").Text, Fact("Charges that can't be checked").Text));
+        Assert.Equal(("1", "1"), (Fact("Charges where only the days differ").Text, Fact("Charges soon after another").Text));
+        Assert.Equal("IF($B$10>0,MAX(0,ROUND($B$10-$B$11,2)),$B$10)", Fact(InterestText.TotalLabel).Formula);
+        Assert.Equal([3_00, 0], file["Corrections"].Rows.Select(r => r["Comes off the total"].Cents));
         Assert.Contains(summary, s => s.Label.StartsWith("This bank's charges fit when each one counts the night of its own day", StringComparison.Ordinal));
         Assert.All(file.Names, n => Assert.DoesNotContain("Home loan", string.Concat(file[n].Rows.Select(r => r[file[n].Headings[0]].Formula)), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_rate_in_doubt_leaves_no_total_until_it_is_settled()
+    {
+        var check = Sample();
+        (check.HasTotal, check.OverchargedCents) = (false, 0);
+        check.Patterns.Add(new InterestPattern { Kind = InterestPatternKind.Rate, From = On(1, 1), To = On(4, 30), ChargeCount = 3, RateBp = 621 });
+
+        var summary = File(check)["Summary"];
+
+        Assert.StartsWith("Check the rate first. 3 charges for 1 Jan 2026 to 30 Apr 2026 all fit 6.21%.", summary["A2"].Text, StringComparison.Ordinal);
+        var lines = Enumerable.Range(1, 30).ToDictionary(i => i, i => summary[$"A{i}"].Text);
+        var (settled, total) = (summary[$"B{lines.Single(l => l.Value == "Is the rate settled?").Key}"], summary[$"B{lines.Single(l => l.Value == InterestText.TotalLabel).Key}"]);
+        Assert.Equal(("No", InterestText.NoTotal), (settled.Text, total.Text));
+        Assert.EndsWith(",\"No total until the rate is settled\")", total.Formula, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_night_of_a_leap_year_is_divided_by_what_the_bank_does()
+    {
+        var check = Sample();
+        // $18,300 at 0.01% for a night by 366 is exactly half a cent.
+        check.Charges[2].Stretches[0].MergeFrom(new InterestStretch { DaysInYear = 366, OwedCents = 1_830_000, InterestUnits = 1_830_000 });
+
+        var row = File(check)["Working"].Rows[3];
+
+        Assert.Equal(("366", "0.005"), (row["Days in year"].Text, row["Interest"].Text.TrimEnd('0')));
     }
 
     /// <summary>

@@ -6,7 +6,8 @@ public sealed record Entry(DateOnly On, long Cents);
 /// <summary>An account as its records have it: a balance at the start of a day, and what has moved since.</summary>
 /// <param name="Opened">The first day there are records for.</param>
 /// <param name="QuietUntil">The last day that no entry means nothing happened, not that the records stop. Null when that is every day.</param>
-public sealed record Ledger(Guid Id, DateOnly Opened, long OpeningCents, IReadOnlyList<Entry> Entries, DateOnly? QuietUntil = null);
+/// <param name="Stated">Balances from the bank's statements, each at a day's end.</param>
+public sealed record Ledger(Guid Id, DateOnly Opened, long OpeningCents, IReadOnlyList<Entry> Entries, DateOnly? QuietUntil = null, IReadOnlyList<Entry>? Stated = null);
 
 /// <summary>Everything a loan's interest is checked against.</summary>
 /// <param name="Loan">What is owed is negative. Its entries include the interest.</param>
@@ -16,8 +17,9 @@ public sealed record Ledger(Guid Id, DateOnly Opened, long OpeningCents, IReadOn
 /// <param name="Charges">The interest the bank charged, positive.</param>
 /// <param name="Corrections">What the bank corrected: positive is money back.</param>
 /// <param name="Through">The last day the loan's records go to.</param>
+/// <param name="FixedUntil">The day the rate is fixed until. Null when it isn't.</param>
 public sealed record InterestRecords(Ledger Loan, IReadOnlyList<Ledger> Offsets, IReadOnlyList<RateStep> Rates, int ChargeDay,
-    IReadOnlyList<Entry> Charges, IReadOnlyList<Entry> Corrections, DateOnly Through);
+    IReadOnlyList<Entry> Charges, IReadOnlyList<Entry> Corrections, DateOnly Through, DateOnly? FixedUntil = null);
 
 public enum ChargeState
 {
@@ -27,6 +29,8 @@ public enum ChargeState
     Out,
     /// <summary>The records don't say enough to call it wrong.</summary>
     Unknown,
+    /// <summary>Right once some days are counted with the next charge, or weekend money on the Monday. It isn't in the total.</summary>
+    Timing,
 }
 
 /// <summary>Why a charge can't be checked.</summary>
@@ -46,15 +50,47 @@ public enum UnknownReason
     OffsetRecordsStop,
     /// <summary>No rate was entered for some of its days.</summary>
     NoRate,
+    /// <summary>A charge is missing somewhere before it, or an extra one is there, and none has come out right since.</summary>
+    RecordsIncomplete,
+    /// <summary>A statement balance around it isn't what the records come to.</summary>
+    StatementDiffers,
+    /// <summary>It fits without the offset, and the rate was fixed: many banks don't count an offset then.</summary>
+    FixedRate,
+    /// <summary>It fits when the night of the charge's own day is counted, and there are too few charges to say which way this bank does it.</summary>
+    CountingUndecided,
+    /// <summary>It is part of a <see cref="PatternKind.RecordsOut"/>.</summary>
+    RecordsOut,
+    /// <summary>It is part of a <see cref="PatternKind.Rate"/>.</summary>
+    RateDoubtful,
 }
+
+public enum PatternKind
+{
+    /// <summary>The charges fit a balance that is out by one amount all along.</summary>
+    RecordsOut,
+    /// <summary>The charges fit one other rate.</summary>
+    Rate,
+}
+
+/// <summary>
+/// One thing that explains three or more charges in a row. It is as likely in the records or the rates as at the bank, so none
+/// of them is called wrong.
+/// </summary>
+/// <param name="From">The first night of the first of them.</param>
+/// <param name="To">The last night of the last.</param>
+/// <param name="Charges">How many fit.</param>
+/// <param name="BalanceCents">How much more was owed, less offsets, than the records say; negative for less.</param>
+/// <param name="RateBp">The rate.</param>
+public sealed record Pattern(PatternKind Kind, DateOnly From, DateOnly To, int Charges, long BalanceCents = 0, int RateBp = 0);
 
 /// <summary>Days in a row with the same balances and rate.</summary>
 /// <param name="From">The first night counted.</param>
 /// <param name="To">The last.</param>
 /// <param name="OwedCents">What was owed when each of those days closed.</param>
 /// <param name="OffsetCents">What the offset accounts held then.</param>
-/// <param name="Units">The interest, exactly: <see cref="Rates.UnitsPerCent"/> to a cent.</param>
-public sealed record Stretch(DateOnly From, DateOnly To, int Days, long OwedCents, long OffsetCents, int RateBp, long Units);
+/// <param name="DaysInYear">What the yearly rate is divided by: 365, or 366 for a leap year's days when the bank does.</param>
+/// <param name="Units">The interest, exactly: 10,000 times <paramref name="DaysInYear"/> to a cent.</param>
+public sealed record Stretch(DateOnly From, DateOnly To, int Days, long OwedCents, long OffsetCents, int RateBp, int DaysInYear, long Units);
 
 public enum CauseKind
 {
@@ -62,12 +98,16 @@ public enum CauseKind
     RateDate,
     /// <summary>Offset accounts that weren't counted.</summary>
     OffsetIgnored,
+    /// <summary>A leap year's days divided by 366, or by 365 when the bank's other charges are by 366.</summary>
+    LeapYear,
     /// <summary>Interest for other days.</summary>
     OtherDays,
     /// <summary>One transaction counted a day earlier or later.</summary>
     TransactionDay,
     /// <summary>Another rate for all of its days.</summary>
     OtherRate,
+    /// <summary>What moved in the offset accounts on a weekend, counted on the Monday.</summary>
+    Weekend,
 }
 
 /// <summary>What would explain a charge: with it, the interest comes to within rounding of what was charged.</summary>
@@ -78,7 +118,8 @@ public enum CauseKind
 /// <param name="Accounts">The offset accounts not counted, or the account the transaction is in.</param>
 /// <param name="Moved">The transaction.</param>
 /// <param name="Days">1 when it was counted a day later, -1 for a day earlier.</param>
-public sealed record Cause(CauseKind Kind, long ExpectedCents, int RateBp = 0, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<Guid>? Accounts = null, Entry? Moved = null, int Days = 0);
+/// <param name="DaysInYear">What a leap year would have been divided by.</param>
+public sealed record Cause(CauseKind Kind, long ExpectedCents, int RateBp = 0, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<Guid>? Accounts = null, Entry? Moved = null, int Days = 0, int DaysInYear = 0);
 
 /// <summary>One charge beside what it should have been.</summary>
 /// <param name="From">The first night it covers, of as many in a row as there are days.</param>
@@ -100,5 +141,12 @@ public sealed record ChargeGap(DateOnly From, DateOnly To);
 /// <param name="Charges">In date order.</param>
 /// <param name="Corrections">Those that don't put one charge right.</param>
 /// <param name="CountsOwnNight">Whether this bank counts the night of the day it charges, and not that of the charge before.</param>
-/// <param name="OverchargedCents">The charges that are out, added up, less those corrections. Negative when too little was charged.</param>
-public sealed record InterestCheck(IReadOnlyList<CheckedCharge> Charges, IReadOnlyList<ChargeGap> Gaps, IReadOnlyList<Entry> Corrections, bool CountsOwnNight, long OverchargedCents);
+/// <param name="CountsLeapYears">Whether this bank divides a leap year by 366.</param>
+/// <param name="Patterns">In date order.</param>
+/// <param name="HasTotal">Whether there is a total: something is out, and no pattern puts the rate in doubt.</param>
+/// <param name="OverchargedCents">
+/// The charges that are out, added up, less money given back since the first of them, but not below zero for that. Negative when too
+/// little was charged. Zero without a total.
+/// </param>
+public sealed record InterestCheck(IReadOnlyList<CheckedCharge> Charges, IReadOnlyList<ChargeGap> Gaps, IReadOnlyList<Entry> Corrections, IReadOnlyList<Pattern> Patterns,
+    bool CountsOwnNight, bool CountsLeapYears, bool HasTotal, long OverchargedCents);
