@@ -2,6 +2,7 @@
 @using Prospera.Server.Budgets
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
+@using Prospera.Server.Web.Components.Goals
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @{
@@ -53,6 +54,7 @@
                 <RevealForm Action="@($"{Address}/stop")" Label="Stop envelope" Danger="true">
                     <input type="hidden" name="version" value="@envelope.Version" />
                     <p>Its history stays. What it holds then, or owes, goes back to @BudgetText.NoJob.ToLowerInvariant(), and later spending is in no envelope.</p>
+                    @if (goals.Count > 0) { <p>@(goals.Count == 1 ? "Its goal stays" : "Its goals stay") too, but without anything to follow.</p> }
                     <Field Name="from_week" Label="First week without it" Type="date" Value="@DayText.ForInput(NextStart)" Hint="Any day in it." />
                 </RevealForm>
             }
@@ -63,6 +65,7 @@
                     <p>It goes on as though it had never stopped, with its weekly amount for the weeks between.</p>
                 </RevealForm>
             }
+            @if (goals.Count == 0 && envelope is { Kind: EnvelopeKind.SetAside } && !HasStopped) { <a class="btn btn--quiet" href="@GoalForms.AddFor(envelope.Id)">Set a goal</a> }
             <a class="btn btn--quiet" href="/changes?record_id=@envelope.Id">Changes to this envelope</a>
         </div>
     </section>
@@ -76,6 +79,14 @@
         </ul>
     </section>
 </div>
+@if (goals.Count > 0)
+{
+    <section class="panel" aria-labelledby="goals">
+        <div class="panel-head"><h2 id="goals">@(goals.Count == 1 ? "Goal" : "Goals")</h2><a href="@GoalForms.AddFor(envelope.Id)">Add another</a></div>
+        <ul>@foreach (var goal in goals) { <GoalGlance Goal="goal" Today="at.Today" /> }</ul>
+        <p class="small soft">By what is left this week and the weekly amounts going on, less known bills.</p>
+    </section>
+}
 <section class="panel" aria-labelledby="transactions">
     <h2 id="transactions">Transactions @BudgetText.Within(at)</h2>
     @if (read.Lines.Count == 0) { <p>None came out of this envelope.</p> }
@@ -119,6 +130,7 @@
     private GetEnvelopeResponse read = new();
     private IReadOnlyList<Envelope> envelopes = [];
     private IReadOnlyList<EnvelopeMove> moves = [];
+    private IReadOnlyList<GoalProgress> goals = [];
     private HashSet<string> budgetAccounts = [];
     private IReadOnlyList<(string Id, string Name)> choices = [];
 
@@ -147,7 +159,9 @@
             Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct),
             Api.ListMovesAsync(new() { BudgetId = budget.Id, From = asked.From.ToProto(), To = asked.To.ToProto() }, ct),
             HouseholdNames.LoadAsync(Api, ct));
-        await Task.WhenAll(envelopesRead, movesRead, namesRead);
+        var goalsRead = Api.ListGoalProgressAsync(read.Envelope.Id, ct);
+        await Task.WhenAll(envelopesRead, movesRead, namesRead, goalsRead);
+        goals = (await goalsRead).Goals;
         (envelopes, names) = (await envelopesRead, await namesRead);
         moves = [.. (await movesRead).Where(m => m.FromEnvelopeId == read.Envelope.Id || m.ToEnvelopeId == read.Envelope.Id)];
         choices = [.. envelopes.Where(e => !(e.ArchivedFrom?.ToDay() <= asked.Today)).Select(e => (e.Id, e.Name))];

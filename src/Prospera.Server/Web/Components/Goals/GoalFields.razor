@@ -1,16 +1,26 @@
-@* A goal's fields. The account is chosen once. *@
+@* A goal's fields. The account or envelope is chosen once. *@
 @using Prospera.Server.Accounts
 <Field Name="name" Label="What is it for?" Value="@Goal?.Name" maxlength="60" autocomplete="off" />
 @if (Goal is null)
 {
-    <Field Name="account_id" Label="Account" Hint="Where the money is saved, or the debt to pay down." Context="f">
+    <Field Name="account_id" Label="Account or envelope" Value="@(Envelope is null ? null : GoalForms.EnvelopePrefix + Envelope)" Hint="Where the money is saved, or the debt to pay down." Context="f">
         <select class="select" @attributes="f.Attributes">
-            <option value="">Choose an account</option>
+            <option value="">Choose one</option>
             @foreach (var (label, isDebt) in new[] { ("Save in", false), ("Pay down", true) })
             {
                 var some = Names.Accounts.Where(a => a.ClosedOn is null && a.Kind.CanHaveGoal() && a.Kind.IsDebt() == isDebt).ToList();
                 if (some.Count == 0) continue;
                 <optgroup label="@label">@foreach (var account in some) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }</optgroup>
+            }
+            @if (Envelopes.Open.Count > 0)
+            {
+                <optgroup label="From the budget">
+                    @foreach (var envelope in Envelopes.Open)
+                    {
+                        var value = GoalForms.EnvelopePrefix + envelope.Id;
+                        <option value="@value" selected="@(value == f.Value)">@envelope.Name (@Envelopes.BudgetOf(envelope.Id))</option>
+                    }
+                </optgroup>
             }
         </select>
     </Field>
@@ -21,4 +31,7 @@
 @code {
     [Parameter] public Goal? Goal { get; set; }
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public GoalEnvelopes Envelopes { get; set; } = null!;
+    /// <summary>The id of an envelope to have chosen already.</summary>
+    [Parameter] public string? Envelope { get; set; }
 }

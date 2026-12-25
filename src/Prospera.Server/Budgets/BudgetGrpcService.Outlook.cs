@@ -34,7 +34,10 @@ public sealed partial class BudgetGrpcService
     }
 
     /// <summary>What was read about the days around today, and what came of it.</summary>
-    private sealed record Outlook(IReadOnlyList<Due> Dues, Contracts.V1.SafeToSpend Safe, IReadOnlyDictionary<Guid, (EnvelopeShortfall? Shortfall, IReadOnlyList<Due> Next)> Bills);
+    /// <param name="SetAside">What each set aside envelope has for its unpaid bills, and those bills. One still to start has nothing yet.</param>
+    private sealed record Outlook(
+        IReadOnlyList<Due> Dues, Contracts.V1.SafeToSpend Safe, IReadOnlyDictionary<Guid, (EnvelopeShortfall? Shortfall, IReadOnlyList<Due> Next)> Bills,
+        IReadOnlyDictionary<Guid, (long LeftCents, IReadOnlyList<Due> Bills)> SetAside);
 
     public override async Task<GetSafeToSpendResponse> GetSafeToSpend(GetSafeToSpendRequest request, ServerCallContext context)
     {
@@ -137,7 +140,8 @@ public sealed partial class BudgetGrpcService
             },
             Awaited = { awaited.Select(d => ToMessage(d)) },
             LeftInEnvelopesCents = spending.Sum(e => Math.Max(0, e.Left)),
-        }, setAside.Where(e => e.Started).ToDictionary(e => e.Envelope.Id, e => (ToShortfall(e.Left, e.Input, e.Bills), Next(e.Bills))));
+        }, setAside.Where(e => e.Started).ToDictionary(e => e.Envelope.Id, e => (ToShortfall(e.Left, e.Input, e.Bills), Next(e.Bills))),
+            setAside.ToDictionary(e => e.Envelope.Id, e => (e.Left, (IReadOnlyList<Due>)e.Bills)));
 
         bool IsSpending(Due due) => due.Cents < 0 && due.Counted.EnvelopeId is { } id && spends.Contains(id);
 

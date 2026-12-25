@@ -91,6 +91,26 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         });
 
     [Fact]
+    public async Task Goals_on_envelopes_are_added_to_a_household_that_has_the_others()
+    {
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        var goals = (await GetAsync<ListGoalProgressResponse>("/v1/goals:progress")).Goals;
+        Assert.Equal(["Emergency fund", "Trip to Japan", "Clear the car loan", "New kitchen", "Two weeks away"], goals.Select(g => g.Goal.Name));
+        var saving = goals.Where(g => g.Goal.EnvelopeId.Length > 0).ToList();
+        Assert.Equal(2, saving.Count);
+        // One of each is worth looking at: some of the way there, and one that needs more a week.
+        Assert.All(saving, g => Assert.InRange(g.ProgressBp, 500, 9_500));
+        Assert.Equal([GoalStatus.Behind, GoalStatus.OnTrack], saving.Select(g => g.Status));
+
+        // As a household extended before envelopes could have goals.
+        foreach (var goal in saving) await api.CallRawAsync(HttpMethod.Delete, $"/v1/goals/{goal.Goal.Id}");
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(2, sent.Writes);
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+    }
+
+    [Fact]
     public async Task This_week_shows_an_overspent_envelope_a_move_and_a_bill_it_is_short_for()
     {
         Assert.True(await ExtendAsync() == 0, output.ToString());

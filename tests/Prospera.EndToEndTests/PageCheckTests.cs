@@ -26,7 +26,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ClickAsync("button:text-is('Upload and check')");
         await phone.WaitForURLAsync("**/import/*-*");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([$"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}"]).ToList();
+            .Concat([scene.SetAside, $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}"]).ToList();
 
         // The menu under More: the theme choices sit side by side, each wholly inside the menu.
         await phone.Locator(".nav-more > summary").ClickAsync();

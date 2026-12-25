@@ -86,7 +86,8 @@ service BudgetService {
     };
   }
 
-  // Changes what an envelope is and covers, for its past too. ABORTED when it changed since the version given.
+  // Changes what an envelope is and covers, for its past too. One with a goal stays set aside. ABORTED when it
+  // changed since the version given.
   rpc UpdateEnvelope(UpdateEnvelopeRequest) returns (UpdateEnvelopeResponse) {
     option (google.api.http) = {
       put: "/v1/envelopes/{id}"
@@ -106,7 +107,8 @@ service BudgetService {
   }
 
   // Stops an envelope from a week on. Its history stays, and what it held goes out that week. Its spending
-  // after that is in no envelope, unless another one covers it from then on. FAILED_PRECONDITION when this is a
+  // after that is in no envelope, unless another one covers it from then on. Its goals stay, with nothing to follow
+  // from then until it is restored. FAILED_PRECONDITION when this is a
   // later week than before and such a one is in the way. ABORTED when it changed since the version given.
   rpc ArchiveEnvelope(ArchiveEnvelopeRequest) returns (ArchiveEnvelopeResponse) {
     option (google.api.http) = {
