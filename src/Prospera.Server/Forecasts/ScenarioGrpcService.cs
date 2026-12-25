@@ -1,0 +1,290 @@
+using System.Globalization;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Forecasting;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+using ScenarioSummary = Prospera.Contracts.V1.ScenarioSummary;
+
+namespace Prospera.Server.Forecasts;
+
+/// <summary>What-if scenarios, and how they compare.</summary>
+[Authorize(Policy = ProsperaPolicies.Member)]
+public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner) : ScenarioService.ScenarioServiceBase
+{
+    private const int CombinationsMax = 3;
+
+    public override async Task<ListScenariosResponse> ListScenarios(ListScenariosRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var scenarios = await db.Scenarios.AsNoTracking().Include(s => s.Changes).ThenInclude(c => c.Owners).AsSplitQuery().ToListAsync(ct);
+        var names = await runner.NamesAsync(scenarios.SelectMany(s => s.Changes), ct);
+        return new() { Scenarios = { scenarios.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id).Select(s => ToMessage(s, names)) } };
+    }
+
+    public override async Task<GetScenarioResponse> GetScenario(GetScenarioRequest request, ServerCallContext context) =>
+        new() { Scenario = await ReadAsync(RpcErrors.ParseId("id", request.Id), context.CancellationToken) };
+
+    public override async Task<CreateScenarioResponse> CreateScenario(CreateScenarioRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var (name, note) = (ReadName(read, request.Name), ReadNote(read, request.Note));
+        read.ThrowIfInvalid();
+        var author = await current.RequireAsync(ct);
+        var scenario = new ScenarioEntity { Id = Guid.CreateVersion7(), Name = name, Note = note, CreatedBy = author.Id };
+        db.Scenarios.Add(scenario);
+        changes.Record(RecordTypes.Scenario, scenario.Id, "created", FieldChange.Between([], Describe(scenario)));
+        await db.SaveChangesAsync(ct);
+        return new() { Scenario = await ReadAsync(scenario.Id, ct) };
+    }
+
+    public override async Task<UpdateScenarioResponse> UpdateScenario(UpdateScenarioRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var id = read.Id("id", request.Id);
+        var (name, note) = (ReadName(read, request.Name), ReadNote(read, request.Note));
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var scenario = await LockAsync(id!.Value, ct);
+        if (scenario.Version != request.Version) throw RpcErrors.Stale();
+        var before = Describe(scenario);
+        (scenario.Name, scenario.Note) = (name, note);
+        var fields = FieldChange.Between(before, Describe(scenario));
+        if (fields.Count > 0) changes.Record(RecordTypes.Scenario, scenario.Id, "changed", [new("scenario", before[0].Value, before[0].Value), .. fields]);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Scenario = await ReadAsync(scenario.Id, ct) };
+    }
+
+    public override async Task<DeleteScenarioResponse> DeleteScenario(DeleteScenarioRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("id", request.Id);
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var scenario = await LockAsync(id, ct);
+        changes.Record(RecordTypes.Scenario, id, "deleted", FieldChange.Between(Describe(scenario), []));
+        db.Scenarios.Remove(scenario);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new();
+    }
+
+    public override async Task<CopyScenarioResponse> CopyScenario(CopyScenarioRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var id = read.Id("id", request.Id);
+        var name = read.Line("name", request.Name, ScenarioEntity.NameMax);
+        read.ThrowIfInvalid();
+        var author = await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var from = await LockAsync(id!.Value, ct);
+        var suggested = $"Copy of {from.Name}";
+        if (name.Length == 0) name = suggested.Length > ScenarioEntity.NameMax ? suggested[..ScenarioEntity.NameMax].TrimEnd() : suggested;
+        var copy = new ScenarioEntity { Id = Guid.CreateVersion7(), Name = name, Note = from.Note, CreatedBy = author.Id };
+
+        // A change may name what an earlier one added. In the copy it names what the copy's own one adds.
+        var added = new Dictionary<Guid, Guid>();
+        foreach (var change in from.Changes)
+        {
+            var newId = Guid.CreateVersion7();
+            added[change.Id] = newId;
+            foreach (var part in new[] { "bought", "loan" }) added[ScenarioApplier.Part(change.Id, part)] = ScenarioApplier.Part(newId, part);
+        }
+
+        foreach (var change in from.Changes.OrderBy(c => c.Position))
+        {
+            var entry = db.Entry(change);
+            var twin = (ScenarioChangeEntity)entry.CurrentValues.ToObject();
+            (twin.Id, twin.ScenarioId) = (added[change.Id], copy.Id);
+            (twin.SubjectId, twin.FromAccountId, twin.ToAccountId) = (Own(change.SubjectId), Own(change.FromAccountId), Own(change.ToAccountId));
+            (twin.PaidFromAccountId, twin.SuperAccountId) = (Own(change.PaidFromAccountId), Own(change.SuperAccountId));
+            twin.Owners = [.. change.Owners.Select(o => new ScenarioChangeOwnerEntity { ChangeId = twin.Id, PersonId = o.PersonId, BasisPoints = o.BasisPoints })];
+            copy.Changes.Add(twin);
+        }
+
+        db.Scenarios.Add(copy);
+        changes.Record(RecordTypes.Scenario, copy.Id, "copied", [new("name", null, copy.Name), new("copied_from", null, from.Name)]);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Scenario = await ReadAsync(copy.Id, ct) };
+
+        Guid? Own(Guid? named) => named is { } given && added.TryGetValue(given, out var own) ? own : named;
+    }
+
+    public override async Task<AddChangeResponse> AddChange(AddChangeRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("scenario_id", request.ScenarioId);
+        if (ChangeMapper.KindOf(request.Change) is not { } kind) throw RpcErrors.Invalid("change", "Choose what to change.");
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var scenario = await LockAsync(id, ct);
+        if (scenario.Changes.Count >= ScenarioEntity.ChangesMax) throw RpcErrors.Precondition($"A scenario can have at most {ScenarioEntity.ChangesMax} changes.");
+        var change = new ScenarioChangeEntity { Id = Guid.CreateVersion7(), ScenarioId = id, Kind = kind, Position = scenario.Changes.Count + 1 };
+        await ReadChangeAsync(request.Change, change, scenario, ct);
+        db.ScenarioChanges.Add(change);
+        var names = await runner.NamesAsync(scenario.Changes, ct);
+        Record("change_added", scenario, change, names, FieldChange.Between([], ChangeMapper.Describe(change, names)));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Scenario = await ReadAsync(id, ct) };
+    }
+
+    public override async Task<UpdateChangeResponse> UpdateChange(UpdateChangeRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var (id, changeId) = (RpcErrors.ParseId("scenario_id", request.ScenarioId), RpcErrors.ParseId("id", request.Id));
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var scenario = await LockAsync(id, ct);
+        var change = Find(scenario, changeId);
+        if (change.Version != (request.Change?.Version ?? 0)) throw RpcErrors.Stale();
+        var names = await runner.NamesAsync(scenario.Changes, ct);
+        var before = ChangeMapper.Describe(change, names);
+        await ReadChangeAsync(request.Change!, change, scenario, ct);
+        names = await runner.NamesAsync(scenario.Changes, ct);
+        var fields = FieldChange.Between(before, ChangeMapper.Describe(change, names));
+        if (fields.Count > 0) Record("change_changed", scenario, change, names, fields);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Scenario = await ReadAsync(id, ct) };
+    }
+
+    public override async Task<RemoveChangeResponse> RemoveChange(RemoveChangeRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var (id, changeId) = (RpcErrors.ParseId("scenario_id", request.ScenarioId), RpcErrors.ParseId("id", request.Id));
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var scenario = await LockAsync(id, ct);
+        var change = Find(scenario, changeId);
+        var names = await runner.NamesAsync(scenario.Changes, ct);
+        Record("change_removed", scenario, change, names, FieldChange.Between(ChangeMapper.Describe(change, names), []));
+        db.ScenarioChanges.Remove(change);
+        InOrder(scenario.Changes.Where(c => c.Id != changeId).OrderBy(c => c.Position));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Scenario = await ReadAsync(id, ct) };
+    }
+
+    public override async Task<MoveChangeResponse> MoveChange(MoveChangeRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var (id, changeId) = (RpcErrors.ParseId("scenario_id", request.ScenarioId), RpcErrors.ParseId("id", request.Id));
+        if (request.Position < 1) throw RpcErrors.Invalid("position", "Enter a place from 1.");
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var scenario = await LockAsync(id, ct);
+        var change = Find(scenario, changeId);
+        var (from, to) = (change.Position, Math.Min(request.Position, scenario.Changes.Count));
+        if (from != to)
+        {
+            var ordered = scenario.Changes.OrderBy(c => c.Position).ToList();
+            ordered.Remove(change);
+            ordered.Insert(to - 1, change);
+            InOrder(ordered);
+            Record("change_moved", scenario, change, await runner.NamesAsync(scenario.Changes, ct),
+                [new("position", from.ToString(CultureInfo.InvariantCulture), to.ToString(CultureInfo.InvariantCulture))]);
+            await db.SaveChangesAsync(ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        return new() { Scenario = await ReadAsync(id, ct) };
+    }
+
+    public override async Task<CompareScenariosResponse> CompareScenarios(CompareScenariosRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var years = await runner.ReadYearsAsync(read, request.Years, ct);
+        if (request.Combinations.Count > CombinationsMax) read.Wrong("combinations", $"Compare at most {CombinationsMax} at once.");
+        var combinations = new List<IReadOnlyList<Guid>> { Array.Empty<Guid>() };
+        foreach (var combination in request.Combinations.Take(CombinationsMax)) combinations.Add(await runner.ReadScenariosAsync(read, "combinations", combination.ScenarioIds, ct));
+        read.ThrowIfInvalid();
+
+        var runs = await runner.RunAsync(years, combinations, ct);
+        var results = runs.Select((run, i) => new ScenarioResult
+        {
+            ScenarioIds = { combinations[i].Select(id => id.ToString()) },
+            Summary = Summarise(runs[0].Result, run.Result),
+            Forecast = ForecastRunner.ToMessage(run),
+        }).ToList();
+        return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
+    }
+
+    private static ScenarioSummary Summarise(ForecastResult baseline, ForecastResult run)
+    {
+        var summary = Comparison.Summarise(baseline, run);
+        return new()
+        {
+            EndNetWorthCents = summary.EndNetWorthCents,
+            NetWorthDifferenceCents = summary.NetWorthDifferenceCents,
+            InterestChargedCents = summary.InterestChargedCents,
+            Debts =
+            {
+                run.Plan.Accounts.Where(a => summary.DebtClearedOn.ContainsKey(a.Id))
+                    .Select(a => new DebtCleared { AccountId = a.Id.ToString(), Name = a.Name, ClearedOn = summary.DebtClearedOn[a.Id].ToProto() }),
+            },
+            LowestCashCents = summary.LowestCashCents,
+            LowestCashOn = summary.LowestCashOn.ToProto(),
+            TaxSettledCents = summary.TaxSettledCents,
+        };
+    }
+
+    /// <summary>Reads a change against the plan as the scenario's earlier changes leave it.</summary>
+    private async Task ReadChangeAsync(ScenarioChange asked, ScenarioChangeEntity change, ScenarioEntity scenario, CancellationToken ct)
+    {
+        // How far ahead doesn't matter to what there is to name.
+        var built = await runner.BuildAsync(1, ct);
+        var read = new Fields();
+        ChangeMapper.Read(read, asked, change, ForecastRunner.Apply(built.Plan, scenario.Changes.Where(c => c.Position < change.Position).OrderBy(c => c.Position)).Plan);
+        read.ThrowIfInvalid();
+    }
+
+    private void Record(string action, ScenarioEntity scenario, ScenarioChangeEntity change, IReadOnlyDictionary<Guid, string> names, IEnumerable<FieldChange> fields)
+    {
+        // Neither of these has changed: they say which change of which scenario it is.
+        var summary = ChangeMapper.Summary(change, names);
+        changes.Record(RecordTypes.Scenario, scenario.Id, action, [new("scenario", scenario.Name, scenario.Name), new("change", summary, summary), .. fields]);
+    }
+
+    private static void InOrder(IEnumerable<ScenarioChangeEntity> ordered)
+    {
+        foreach (var (i, change) in ordered.Index()) change.Position = i + 1;
+    }
+
+    /// <summary>Locks a scenario, so that its changes keep their order, and reads it with them.</summary>
+    private async Task<ScenarioEntity> LockAsync(Guid id, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM scenarios WHERE id = {id} FOR UPDATE", ct);
+        return await db.Scenarios.Include(s => s.Changes).ThenInclude(c => c.Owners).AsSplitQuery().SingleOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Scenario");
+    }
+
+    private static ScenarioChangeEntity Find(ScenarioEntity scenario, Guid id) => scenario.Changes.Find(c => c.Id == id) ?? throw RpcErrors.NotFound("Change");
+
+    private async Task<Scenario> ReadAsync(Guid id, CancellationToken ct)
+    {
+        var scenario = await db.Scenarios.AsNoTracking().Include(s => s.Changes).ThenInclude(c => c.Owners).AsSplitQuery().SingleOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Scenario");
+        return ToMessage(scenario, await runner.NamesAsync(scenario.Changes, ct));
+    }
+
+    private static Scenario ToMessage(ScenarioEntity s, IReadOnlyDictionary<Guid, string> names) => new()
+    {
+        Id = s.Id.ToString(), Name = s.Name, Note = s.Note, CreatedByPersonId = $"{s.CreatedBy}", Version = s.Version,
+        Changes = { s.Changes.OrderBy(c => c.Position).Select(c => ChangeMapper.ToMessage(c, names)) },
+    };
+
+    private static string ReadName(Fields read, string name) => read.Line("name", name, ScenarioEntity.NameMax, "Enter a name.");
+
+    private static string ReadNote(Fields read, string note) => read.Line("note", note, ScenarioEntity.NoteMax);
+
+    private static RecordedField[] Describe(ScenarioEntity s) => [new("name", s.Name), new("note", s.Note.Length == 0 ? null : s.Note)];
+}

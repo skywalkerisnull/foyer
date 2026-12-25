@@ -79,7 +79,7 @@ public sealed partial class ForecastGrpcService
         new("tax_settlement", $"{a.SettlementDay} {System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(a.SettlementMonth)}"),
     ];
 
-    private static Assumptions ToMessage(AssumptionsEntity a) => new()
+    internal static Assumptions ToMessage(AssumptionsEntity a) => new()
     {
         Years = a.Years,
         InflationBp = a.InflationBp,

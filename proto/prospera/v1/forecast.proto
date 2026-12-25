@@ -661,8 +661,56 @@ message RunForecastResponse {
   repeated ForecastWarning warnings = 6;
   // What it had to do without, and what it took for granted instead.
   repeated ForecastGap gaps = 7;
-  // The assumptions it was worked out with.
+  // The assumptions it was worked out with, a scenario's included.
   Assumptions assumptions = 8;
+  // The ones of them that a scenario set.
+  repeated AssumptionKey changed_assumptions = 9;
+  // The scenarios' changes that could not be made, and why.
+  repeated ForecastLeftOut left_out = 10;
+  // The accounts whose own growth rate a scenario's assumption replaced.
+  repeated ReplacedGrowthRate replaced_growth_rates = 11;
+}
+
+// An assumption that a scenario can set.
+enum AssumptionKey {
+  // Not given.
+  ASSUMPTION_KEY_UNSPECIFIED = 0;
+  // Inflation.
+  ASSUMPTION_KEY_INFLATION = 1;
+  // Wage growth.
+  ASSUMPTION_KEY_WAGE_GROWTH = 2;
+  // What property gains in value.
+  ASSUMPTION_KEY_PROPERTY_GROWTH = 3;
+  // What shares gain in value.
+  ASSUMPTION_KEY_SHARES_GROWTH = 4;
+  // What super earns.
+  ASSUMPTION_KEY_SUPER_GROWTH = 5;
+  // What vehicles gain in value: negative.
+  ASSUMPTION_KEY_VEHICLE_GROWTH = 6;
+}
+
+// A scenario's change that could not be made.
+message ForecastLeftOut {
+  // The scenario's id.
+  string scenario_id = 1;
+  // The change's id.
+  string change_id = 2;
+  // What it was to do, in a few words.
+  string summary = 3;
+  // Why it could not be made, in plain words.
+  string reason = 4;
+}
+
+// An account whose own growth rate a scenario's assumption replaced.
+message ReplacedGrowthRate {
+  // The account's id.
+  string account_id = 1;
+  // Its name.
+  string name = 2;
+  // The yearly rate entered for it.
+  int32 entered_bp = 3;
+  // The yearly rate used instead.
+  int32 used_bp = 4;
 }
 
 // An account in a forecast.

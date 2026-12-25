@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225123825_AddRecurringAmounts";
+    public override string LastMigrationId => "20261225130454_AddScenarios";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1137,6 +1137,297 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("rental_flows");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioChangeEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<long?>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<string>("Assumption")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("assumption");
+
+                b.Property<long?>("CapitalWorksYearlyCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("capital_works_yearly_cents");
+
+                b.Property<long?>("CostsCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("costs_cents");
+
+                b.Property<int?>("DeltaBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("delta_bp");
+
+                b.Property<long?>("DepositCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("deposit_cents");
+
+                b.Property<string>("FlowKind")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("flow_kind");
+
+                b.Property<string>("Frequency")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("frequency");
+
+                b.Property<DateOnly?>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<Guid?>("FromAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_account_id");
+
+                b.Property<long?>("GrossYearlyCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("gross_yearly_cents");
+
+                b.Property<int?>("GrowthBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("growth_bp");
+
+                b.Property<string>("Indexation")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("indexation");
+
+                b.Property<DateOnly?>("InterestOnlyUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("interest_only_until");
+
+                b.Property<int?>("InterestOnlyYears")
+                    .HasColumnType("integer")
+                    .HasColumnName("interest_only_years");
+
+                b.Property<bool?>("Investment")
+                    .HasColumnType("boolean")
+                    .HasColumnName("investment");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<int?>("Months")
+                    .HasColumnType("integer")
+                    .HasColumnName("months");
+
+                b.Property<string>("Name")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name");
+
+                b.Property<long?>("NetPerPayCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("net_per_pay_cents");
+
+                b.Property<bool?>("NewBuild")
+                    .HasColumnType("boolean")
+                    .HasColumnName("new_build");
+
+                b.Property<int?>("OwnRateBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("own_rate_bp");
+
+                b.Property<Guid?>("PaidFromAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("paid_from_account_id");
+
+                b.Property<int?>("PercentBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("percent_bp");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<long?>("PriceCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("price_cents");
+
+                b.Property<int?>("RateBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("rate_bp");
+
+                b.Property<string>("RepaymentType")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("repayment_type");
+
+                b.Property<long?>("SacrificePerPayCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("sacrifice_per_pay_cents");
+
+                b.Property<Guid>("ScenarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("scenario_id");
+
+                b.Property<string>("Scope")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("rate_scope");
+
+                b.Property<Guid?>("SubjectId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("subject_id");
+
+                b.Property<string>("SubjectName")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("subject_name");
+
+                b.Property<Guid?>("SuperAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("super_account_id");
+
+                b.Property<bool?>("Taxable")
+                    .HasColumnType("boolean")
+                    .HasColumnName("taxable");
+
+                b.Property<DateOnly?>("TermEnds")
+                    .HasColumnType("date")
+                    .HasColumnName("term_ends");
+
+                b.Property<DateOnly?>("To")
+                    .HasColumnType("date")
+                    .HasColumnName("to_date");
+
+                b.Property<Guid?>("ToAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("to_account_id");
+
+                b.Property<int?>("ValueBp")
+                    .HasColumnType("integer")
+                    .HasColumnName("value_bp");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<long?>("WeeklyRentCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("weekly_rent_cents");
+
+                b.Property<long?>("YearlyCostsCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("yearly_costs_cents");
+
+                b.Property<int?>("Years")
+                    .HasColumnType("integer")
+                    .HasColumnName("years");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ScenarioId", "Position");
+
+                b.ToTable("scenario_changes", t =>
+                    {
+                        t.HasCheckConstraint("ck_scenario_changes_amount", "kind NOT IN ('SetRepayment', 'OneOff', 'AddFlow') OR num_nulls(amount_cents) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_assumption", "kind NOT IN ('SetAssumption') OR num_nulls(assumption, value_bp) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_bought", "kind NOT IN ('BuyCar', 'BuyProperty') OR num_nulls(price_cents, deposit_cents, growth_bp) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_car", "kind NOT IN ('BuyCar') OR num_nulls(months, frequency) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_flow", "kind NOT IN ('AddFlow') OR num_nulls(flow_kind, frequency, indexation, taxable) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_from", "kind NOT IN ('SetRate', 'ShiftRates', 'SetRepayment', 'SetRepaymentType', 'Refinance', 'OneOff', 'AddFlow', 'ChangeFlow', 'EndFlow', 'ChangeSpending', 'ChangePay', 'AddPay', 'BuyCar', 'BuyProperty') OR num_nulls(from_date) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_named", "kind NOT IN ('OneOff', 'AddFlow', 'AddPay', 'BuyCar', 'BuyProperty') OR num_nulls(name) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_new_amount", "kind NOT IN ('ChangeFlow', 'ChangeSpending') OR num_nonnulls(amount_cents, percent_bp) = 1");
+
+                        t.HasCheckConstraint("ck_scenario_changes_new_pay", "kind <> 'ChangePay' OR num_nonnulls(gross_yearly_cents, percent_bp) > 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_pay", "kind NOT IN ('AddPay') OR num_nulls(person_id, to_account_id, gross_yearly_cents, sacrifice_per_pay_cents, frequency) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_property", "kind NOT IN ('BuyProperty') OR num_nulls(years, interest_only_years, costs_cents, yearly_costs_cents, investment, weekly_rent_cents, capital_works_yearly_cents, new_build) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_rate", "kind NOT IN ('SetRate', 'Refinance', 'BuyCar', 'BuyProperty') OR num_nulls(rate_bp) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_refinance", "kind NOT IN ('Refinance') OR num_nulls(term_ends, costs_cents) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_repayment_type", "kind NOT IN ('SetRepaymentType', 'BuyProperty') OR num_nulls(repayment_type) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_shift", "kind NOT IN ('ShiftRates') OR num_nulls(delta_bp, rate_scope) = 0");
+
+                        t.HasCheckConstraint("ck_scenario_changes_subject", "kind NOT IN ('SetRate', 'SetRepayment', 'SetRepaymentType', 'Refinance', 'ChangeFlow', 'EndFlow', 'ChangePay') OR num_nulls(subject_id) = 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioChangeOwnerEntity", b =>
+            {
+                b.Property<Guid>("ChangeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("change_id");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<int>("BasisPoints")
+                    .HasColumnType("integer")
+                    .HasColumnName("basis_points");
+
+                b.HasKey("ChangeId", "PersonId");
+
+                b.ToTable("scenario_change_owners", t =>
+                    {
+                        t.HasCheckConstraint("ck_scenario_change_owners_share", "basis_points BETWEEN 1 AND 10000");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("CreatedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedBy");
+
+                b.ToTable("scenarios");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1718,6 +2009,32 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioChangeEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ScenarioEntity", null)
+                    .WithMany("Changes")
+                    .HasForeignKey("ScenarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioChangeOwnerEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ScenarioChangeEntity", null)
+                    .WithMany("Owners")
+                    .HasForeignKey("ChangeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CreatedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -1791,6 +2108,16 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Prospera.Server.Data.RentalDetailEntity", b =>
             {
                 b.Navigation("Flows");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioChangeEntity", b =>
+            {
+                b.Navigation("Owners");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ScenarioEntity", b =>
+            {
+                b.Navigation("Changes");
             });
 #pragma warning restore 612, 618
     }

@@ -5,6 +5,7 @@ using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Recurring;
 using Prospera.Server.Transactions;
+using Indexation = Prospera.Forecasting.Indexation;
 
 namespace Prospera.Server.Forecasts;
 
@@ -144,15 +145,25 @@ public sealed partial class PlanBuilder
 
     private static Guid? MainOf(Guid account, IReadOnlyList<SpendingBudget> budgets) => budgets.FirstOrDefault(b => b.Accounts.Contains(account))?.Main;
 
-    /// <summary>A line for each envelope, at its weekly amounts, less the bills that are in the forecast by themselves.</summary>
+    /// <summary>
+    /// A line for each envelope, at its weekly amounts, less the bills and transfers it pays for, which are in the forecast by
+    /// themselves. What is left changes on the day that one of those changes its amount, and the day after its last.
+    /// </summary>
     private static IEnumerable<SpendingLine> EnvelopeLines(IReadOnlyList<SpendingBudget> budgets, IReadOnlyList<RecurringItemEntity> items, DateOnly start)
     {
+        var changes = items.SelectMany(i => i.Amounts.Select(a => a.From).Concat(i.LastDue is { } last ? [last.AddDays(1)] : [])).Where(d => d > start).Distinct().Order().ToList();
         foreach (var budget in budgets)
         {
             if (budget is not { HasEnvelopes: true, Main: { } main }) continue;
             foreach (var envelope in budget.Scheme.Envelopes.Where(e => !(e.ArchivedFrom <= start)))
             {
-                var bills = envelope.Kind == EnvelopeKind.SetAside ? budget.Scheme.BillsWeekly(envelope, items, start) : 0;
+                var bills = new List<(DateOnly From, long Weekly)> { (start, budget.Scheme.BillsWeekly(envelope, items, start)) };
+                foreach (var day in changes)
+                {
+                    var weekly = budget.Scheme.BillsWeekly(envelope, items, day);
+                    if (weekly != bills[^1].Weekly) bills.Add((day, weekly));
+                }
+
                 var amounts = envelope.Amounts.OrderBy(a => a.FromWeek).ToList();
                 var begins = budget.Scheme.StartOf(envelope);
                 for (var i = 0; i < amounts.Count; i++)
@@ -160,10 +171,15 @@ public sealed partial class PlanBuilder
                     var from = amounts[i].FromWeek > begins ? amounts[i].FromWeek : begins;
                     DateOnly? to = i + 1 < amounts.Count ? amounts[i + 1].FromWeek.AddDays(-1) : null;
                     if (envelope.ArchivedFrom is { } archived && !(to < archived)) to = archived.AddDays(-1);
-                    if (to < start || to < from || amounts[i].WeeklyCents <= bills) continue;
                     // An amount that is still to come was decided as at its own week.
                     DateOnly? later = from > start ? from : null;
-                    yield return new(envelope.Id, envelope.Name, main, amounts[i].WeeklyCents - bills, From: later, To: to, AmountAsAt: later);
+                    for (var j = 0; j < bills.Count; j++)
+                    {
+                        var first = j > 0 && !(later > bills[j].From) ? bills[j].From : later;
+                        var last = j + 1 < bills.Count && !(to < bills[j + 1].From) ? bills[j + 1].From.AddDays(-1) : to;
+                        if (last < (first ?? start) || amounts[i].WeeklyCents <= bills[j].Weekly) continue;
+                        yield return new(envelope.Id, envelope.Name, main, amounts[i].WeeklyCents - bills[j].Weekly, From: first, To: last, AmountAsAt: later);
+                    }
                 }
             }
         }
@@ -290,14 +306,13 @@ public sealed partial class PlanBuilder
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToLookup(t => t.AccountId);
         foreach (var item in items.OrderBy(i => i.Id))
         {
-            var dues = RecurringOccurrences.ToDues(item);
             foreach (var row in rows[item.AccountId])
             {
-                if (dues.Any(due => OccurrenceMatcher.Recognises(due, row)) && !taken.Contains(row.Id) && had.Add((item.Id, row.Date))) taken.Add(row.Id);
+                if (Like(item, row) && !taken.Contains(row.Id) && had.Add((item.Id, row.Date))) taken.Add(row.Id);
             }
 
             if (item.OtherAccountId is not { } other) continue;
-            foreach (var row in rows[item.AccountId].Where(r => taken.Contains(r.Id) && dues.Any(due => OccurrenceMatcher.Recognises(due, r))))
+            foreach (var row in rows[item.AccountId].Where(r => taken.Contains(r.Id) && Like(item, r)))
             {
                 var half = rows[other].Where(r => r.AmountCents == -row.AmountCents && !taken.Contains(r.Id) && Math.Abs(r.Date.DayNumber - row.Date.DayNumber) <= TransferMatcher.MaxDaysApart)
                     .MinBy(r => Math.Abs(r.Date.DayNumber - row.Date.DayNumber));
@@ -306,6 +321,10 @@ public sealed partial class PlanBuilder
         }
 
         return taken;
+
+        // By the amount in force when it was paid, or on a date it could have been early or late for.
+        static bool Like(RecurringItemEntity item, Recurring.Candidate row) =>
+            new[] { -OccurrenceMatcher.DaysAfter, 0, OccurrenceMatcher.DaysBefore }.Any(days => OccurrenceMatcher.Recognises(RecurringOccurrences.ToDue(item, row.Date.AddDays(days)), row));
     }
 
     /// <summary>What was paid to a loan or card that its own terms repay, and is suggested as a transfer but not linked yet.</summary>
