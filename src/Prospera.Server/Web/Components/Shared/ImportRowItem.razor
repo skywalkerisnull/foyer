@@ -10,7 +10,7 @@
     }
     @if (Row.State == ImportRowState.Problem)
     {
-        <span class="imp-desc">Line @Row.Line of the file</span>
+        <span class="imp-desc">@(Format == ImportFileFormat.Ofx ? $"Transaction {Row.Line} of the file" : $"Line {Row.Line} of the file")</span>
     }
     else
     {
@@ -24,12 +24,18 @@
     }
     else if (Row.Similar is { } similar)
     {
-        <span class="imp-why">Looks like “@similar.Description” on @ImportWords.Day(similar.Date), for the same amount.@(Pick.CanPick ? " Tick it only if it is a different transaction." : "")</span>
+        <span class="imp-why">Looks like “@similar.Description” on @ImportWords.Day(similar.Date), for the same amount. Tick it only if it is a different transaction.</span>
+    }
+    else if (Row.SkippedReason.Length > 0)
+    {
+        <span class="imp-why">@Row.SkippedReason</span>
     }
 </li>
 
 @code {
     [Parameter, EditorRequired] public ImportPick Pick { get; set; } = null!;
+    /// <summary>An OFX row is numbered by its place in the file, the others by their line.</summary>
+    [Parameter, EditorRequired] public ImportFileFormat Format { get; set; }
 
     private ImportRow Row => Pick.Row;
 

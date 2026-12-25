@@ -192,9 +192,11 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
     private async Task<(IReadOnlyList<TransactionEntity> Rows, IReadOnlyDictionary<Guid, AccountEntity> Accounts)> LockAsync(
         IReadOnlyList<Guid> ids, CancellationToken ct, bool bothSides = false)
     {
-        var accountIds = await db.Transactions
-            .Where(t => ids.Contains(t.Id) || (bothSides && t.TransferId != null && db.Transactions.Any(r => ids.Contains(r.Id) && r.TransferId == t.TransferId)))
-            .Select(t => t.AccountId).Distinct().ToListAsync(ct);
+        // Asked in two steps, because one query for both could look for the other side of every transfer there is.
+        var found = await db.Transactions.Where(t => ids.Contains(t.Id)).Select(t => new { t.AccountId, t.TransferId }).ToListAsync(ct);
+        var accountIds = found.Select(t => t.AccountId).ToList();
+        var transferIds = found.Where(t => bothSides && t.TransferId is not null).Select(t => t.TransferId).ToList();
+        if (transferIds.Count > 0) accountIds.AddRange(await db.Transactions.Where(t => transferIds.Contains(t.TransferId)).Select(t => t.AccountId).ToListAsync(ct));
         var accounts = await db.LockAccountsAsync(accountIds, ct);
         foreach (var account in accounts.Values) account.RequireOpen();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToListAsync(ct);

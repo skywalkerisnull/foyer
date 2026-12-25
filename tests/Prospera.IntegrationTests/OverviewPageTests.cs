@@ -10,7 +10,7 @@ namespace Prospera.IntegrationTests;
 [Collection(ProsperaCollection.Name)]
 public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncLifetime
 {
-    private readonly ProsperaFactory host = fixture.NewHost();
+    private readonly ProsperaFactory host = fixture.OnNewDatabase();
     private Household home = null!;
     private HttpClient browser = null!;
 
