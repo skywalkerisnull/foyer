@@ -1,0 +1,16 @@
+@* The questions to start a scenario from. *@
+<section class="panel" aria-labelledby="starts">
+    <h2 id="starts">@(Any ? "Start another" : "What would you like to see?")</h2>
+    <p>Each one is filled in from your own accounts. Change what you like, then add more to it.</p>
+    <ul class="list list--starts">
+        @foreach (var start in ScenarioKinds.Starts)
+        {
+            <li><span class="list-main"><a href="@(ScenarioForms.StartPage + ScenarioForms.Query(("start", start.Slug)))">@start.Question</a><small>@start.About</small></span></li>
+        }
+    </ul>
+</section>
+
+@code {
+    /// <summary>Whether there are scenarios already.</summary>
+    [Parameter] public bool Any { get; set; }
+}

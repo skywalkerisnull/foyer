@@ -1,0 +1,124 @@
+using Prospera.Contracts.V1;
+using Date = Google.Type.Date;
+using Microsoft.Playwright;
+using Prospera.IntegrationTests;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>
+/// An invented household on a server of its own, on Friday 25 December 2026: one person with an everyday account, a home loan, and
+/// three months of pays, groceries and power bills. Nothing is set up from them yet. It is made through the API, because
+/// other journeys enter accounts and transactions by hand.
+/// </summary>
+public sealed class Scene : IAsyncDisposable
+{
+    public static readonly DateOnly Today = new(2026, 12, 25);
+    private const string Username = "alex";
+
+    public required E2eHost Host { get; init; }
+    public required HttpClient Api { get; init; }
+    public required Person Alex { get; init; }
+    public Account Everyday { get; private set; } = null!;
+    public Account Loan { get; private set; } = null!;
+    private Dictionary<string, string> categories = [];
+
+    public static async Task<Scene> StartAsync(E2eFixture fixture)
+    {
+        var host = await fixture.OwnHostAsync(Today);
+        var api = await host.ApiAsync(Username);
+        var scene = new Scene { Host = host, Api = api, Alex = await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex" }) };
+        scene.categories = (await api.CallAsync<ListCategoriesResponse>(HttpMethod.Get, "/v1/categories")).Categories.ToDictionary(c => c.Name, c => c.Id);
+        scene.Everyday = await scene.AddAccountAsync("Everyday", AccountKind.Transaction, 400_000);
+        scene.Loan = await scene.AddAccountAsync("Home loan", AccountKind.Mortgage, -30_000_000);
+        await Task.WhenAll(scene.History());
+        // The rule sorts what is imported later.
+        await api.CallAsync<CategoryRule>(HttpMethod.Post, "/v1/rules", new CreateRuleRequest { Text = "Corner Grocer", CategoryId = scene.Category("Groceries") });
+        return scene;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Api.Dispose();
+        await Host.DisposeAsync();
+    }
+
+    public string Category(string name) => categories[name];
+
+    public Task<IPage> SignInAsync(bool javaScript = true, bool phone = false, ColorScheme? colorScheme = null) =>
+        phone ? Host.SignInAsync(Username, javaScript, 390, 844, colorScheme) : Host.SignInAsync(Username, javaScript, colorScheme: colorScheme);
+
+    public static Date Day(DateOnly day) => new() { Year = day.Year, Month = day.Month, Day = day.Day };
+
+    public Task<Account> AddAccountAsync(string name, AccountKind kind, long opening) =>
+        Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+        {
+            Name = name, Kind = kind, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening,
+            Source = kind is AccountKind.Property or AccountKind.Super ? BalanceSource.Values : BalanceSource.Transactions, Owners = { new AccountOwner { PersonId = Alex.Id, BasisPoints = 10000 } },
+        });
+
+    public Task<Transaction> SpendAsync(DateOnly day, long cents, string description, string category) =>
+        Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+        {
+            AccountId = Everyday.Id, Date = Day(day), AmountCents = cents, Description = description, CategoryId = category.Length == 0 ? "" : Category(category),
+        });
+
+    /// <summary>The pay as a recurring item, without what it is before tax.</summary>
+    public Task<RecurringItem> AddPayAsync() =>
+        Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Employer Pay", Kind = RecurringKind.Income, AccountId = Everyday.Id, PersonId = Alex.Id, CategoryId = Category("Salary"), AmountCents = 300_000,
+            Frequency = Frequency.Fortnightly, FirstDue = Day(new(2027, 1, 1)), MatchText = "EMPLOYER PAY",
+        });
+
+    /// <summary>Everything else set up too: every page then has all it can show.</summary>
+    /// <returns>The addresses of an envelope's page and a what-if's.</returns>
+    public async Task<(string Envelope, string Scenario)> SetUpAsync()
+    {
+        var pay = await AddPayAsync();
+        var (super, unit) = (await AddAccountAsync("Super", AccountKind.Super, 0), await AddAccountAsync("Unit", AccountKind.Property, 0));
+        foreach (var (account, cents) in new[] { (super, 9_000_000), (unit, 50_000_000) })
+            await Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = new() { Year = 2026, Month = 6, Day = 30 }, AmountCents = cents });
+        await AddAccountAsync("Card", AccountKind.CreditCard, -50_000);
+        await AddItemAsync("Power Company", "Electricity and gas", -12_000);
+        var rent = await AddItemAsync("Rent for the unit", "Other income", 200_000);
+        await Api.CallAsync<PayDetail>(HttpMethod.Put, $"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000, SuperAccountId = super.Id });
+        await Api.CallAsync<RentalDetail>(HttpMethod.Put, $"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } });
+        await Api.CallAsync<AccountTerms>(HttpMethod.Put, $"/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest
+        {
+            Loan = new()
+            {
+                Rates = { new RateStep { From = new() { Year = 2026, Month = 1, Day = 1 }, RateBp = 584 } }, RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = Day(new(2028, 7, 1)),
+                TermEnds = Day(new(2050, 6, 30)), RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(new(2027, 1, 1)), PaidFromAccountId = Everyday.Id,
+            },
+        });
+        // One with no category, and a week that is over.
+        await SpendAsync(Today, -4_550, "Bus Fares", "");
+        await SpendAsync(Today, -40_000, "Corner Grocer", "Groceries");
+        var budget = (await Api.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/v1/budgets")).Budgets.Single(b => b.PersonId == Alex.Id);
+        await Api.CallAsync<Budget>(HttpMethod.Put, $"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = Day(new(2026, 12, 14)) });
+        var groceries = await AddEnvelopeAsync("Groceries", EnvelopeKind.Spending, "Groceries", 15_000);
+        await AddEnvelopeAsync("Bills", EnvelopeKind.SetAside, "Electricity and gas", 3_000);
+        var scenario = await Api.CallAsync<Scenario>(HttpMethod.Post, "/v1/scenarios", new CreateScenarioRequest { Name = "Rates rise 0.5" });
+        await Api.CallAsync<Scenario>(HttpMethod.Post, $"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { ShiftRates = new() { Scope = RateScope.Both, From = Day(new(2027, 2, 1)), DeltaBp = 50 } } });
+        return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
+
+        Task<RecurringItem> AddItemAsync(string name, string category, long cents) =>
+            Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+            {
+                Name = name, Kind = cents < 0 ? RecurringKind.Bill : RecurringKind.Income, AccountId = Everyday.Id, CategoryId = Category(category), AmountCents = cents,
+                Frequency = Frequency.Monthly, FirstDue = Day(new(2026, 12, 10)), MatchText = name,
+            });
+        Task<Envelope> AddEnvelopeAsync(string name, EnvelopeKind kind, string category, long weekly) =>
+            Api.CallAsync<Envelope>(HttpMethod.Post, $"/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
+            {
+                BudgetId = budget.Id, Name = name, Kind = kind, WeeklyCents = weekly, StartWeek = Day(new(2026, 12, 14)), CategoryIds = { Category(category) },
+            });
+    }
+
+    private IEnumerable<Task> History()
+    {
+        for (var pay = new DateOnly(2026, 9, 18); pay < Today; pay = pay.AddDays(14)) yield return SpendAsync(pay, 300_000, "Employer Pay", "Salary");
+        for (var shop = new DateOnly(2026, 9, 16); shop < Today; shop = shop.AddDays(7)) yield return SpendAsync(shop, -15_000, "Corner Grocer", "Groceries");
+        for (var bill = new DateOnly(2026, 9, 10); bill < Today; bill = bill.AddMonths(1)) yield return SpendAsync(bill, -12_000, "Power Company", "Electricity and gas");
+    }
+}

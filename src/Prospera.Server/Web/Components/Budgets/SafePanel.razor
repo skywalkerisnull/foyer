@@ -5,6 +5,7 @@
     {
         <h2 id="safe">Safe to spend</h2>
         <p><Money Cents="Safe.CashCents" /> is in these accounts. Add your pay, your bills and some envelopes to see what is safe to spend.</p>
+        @if (HasDoubts) { @Doubts }
         <div class="actions">
             <a class="btn" href="/recurring">Add pay and bills</a>
             <a class="btn" href="#@(Offered ? "offers" : "envelopes")">@(Offered ? "Start envelopes from what you spend" : "Go to envelopes")</a>
@@ -29,6 +30,7 @@
                     @if (Known) { <p>That leaves enough for everything due, and for your weekly envelopes, up to @LastDay.</p> }
                 }
                 @if (!Known) { <p>No pay is entered for the next five weeks, so this counts only what is in the accounts now, less everything due and your envelopes to @LastDay. <a href="/recurring">Add your pay</a> to see what is safe to spend until payday.</p> }
+                @if (HasDoubts) { @Doubts }
             <LineChart Id="safe-days" Title="@($"What the accounts would hold each day for the next five weeks if the plan is followed. The lowest point is {MoneyText.Format(Safe.LowPointCents)} on {SafeText.LongDay(low)}.")"
                            Series="@([new ChartSeries("Accounts would hold", "s-base", [.. Safe.Days.Select(d => (d.Date.ToDay(), d.Cents))])])"
                            Marks="@([new ChartMark(low, $"Lowest, {BudgetText.Day(low)}")])" Daily="true" Stepped="true">
@@ -83,10 +85,12 @@
 </section>
 
 @code {
+    private const int MostNamed = 3;
     private SafeView view;
     /// <summary>The spending envelopes' names, by id. The bills they pay come out of them.</summary>
     private Dictionary<string, string> spending = [];
     private DateOnly today, low, last;
+    private IReadOnlyList<(AccountCash Account, int Days)> stale = [];
 
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
     /// <summary>The week with today in it, whatever the page shows.</summary>
@@ -102,15 +106,49 @@
     private IReadOnlyList<string> LeftIn => [.. Week.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending && e.LeftCents > 0).Select(e => e.Name)];
 
     private RenderFragment Accounts => @<text>
-        @foreach (var account in Safe.Accounts)
+        @foreach (var account in Safe.Accounts.Where(a => Names.Account(a.AccountId)?.ClosedOn is null))
         {
-            <dt>@(account.BalanceCents < 0 ? "Owed on" : "In") @Names.AccountName(account.AccountId)</dt><dd><a href="/accounts/@account.AccountId"><Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /></a></dd>
+            <dt><span>@(account.BalanceCents < 0 ? "Owed on" : "In") @Names.AccountName(account.AccountId)<br /><span class="small">@(account.LatestTransaction is null ? "No transactions" : $"Latest transaction {DayText.Short(account.LatestTransaction)}")</span></span></dt><dd><a href="/accounts/@account.AccountId"><Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /></a></dd>
         }
     </text>;
+
+    private bool HasDoubts => stale.Count + Safe.Missed.Count + Safe.OnClosedAccounts.Count > 0;
+
+    /// <summary>Why the figure may be wrong, beside it. The figure stays as it is.</summary>
+    private RenderFragment Doubts => @<div class="doubts">
+        @if (stale.Count > 0)
+        {
+            <Notice Tone="Notice.NoticeTone.Warn">
+                <p><strong>This may be wrong.</strong> @string.Join(' ', stale.Select(s => s.Account.LatestTransaction is null
+                    ? $"{Names.AccountName(s.Account.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(s.Account.AccountId)} is {s.Days} days old."))</p>
+                <a class="btn" href="/import">Import</a>
+            </Notice>
+        }
+        @if (Safe.Missed.Count > 0)
+        {
+            <Notice Tone="Notice.NoticeTone.Warn">
+                <p>No payment was found for @AccountText.List(Named(Safe.Missed, d => $"{d.Name} ({BudgetText.Day(d.Due.ToDay())})")). If @(Safe.Missed.Count == 1 ? "it was" : "they were") paid, this is too high.</p>
+                <a class="btn" href="/recurring#due">Bills and income</a>
+            </Notice>
+        }
+        @if (Safe.OnClosedAccounts.Count > 0)
+        {
+            var one = Safe.OnClosedAccounts.Count == 1;
+            <Notice Tone="Notice.NoticeTone.Warn">
+                <p>@AccountText.List(Named(Safe.OnClosedAccounts, d => d.Name)) @(one ? "isn't counted, because its account is" : "aren't counted, because their accounts are") closed. End @(one ? "it" : "them"), or add @(one ? "it" : "them") again on an open account.</p>
+                <a class="btn" href="/recurring">Bills and income</a>
+            </Notice>
+        }
+    </div>;
+
+    /// <summary>The first few, and how many more there are.</summary>
+    private static List<string> Named(IReadOnlyList<BudgetDue> dues, Func<BudgetDue, string> name) =>
+        [.. dues.Take(MostNamed).Select(name), .. dues.Count > MostNamed ? [$"{dues.Count - MostNamed} more"] : Array.Empty<string>()];
 
     protected override void OnParametersSet()
     {
         view = SafeText.View(Safe);
+        stale = SafeText.Stale(Safe, Names.Accounts);
         spending = Week.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).ToDictionary(e => e.EnvelopeId, e => e.Name);
         (today, low, last) = (Safe.AsAt.ToDay(), Safe.LowPointOn.ToDay(), Safe.Days[^1].Date.ToDay());
     }

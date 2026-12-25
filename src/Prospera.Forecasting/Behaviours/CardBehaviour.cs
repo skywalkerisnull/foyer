@@ -35,9 +35,16 @@ namespace Prospera.Forecasting.Behaviours
             }
 
             if (!day.IsDayOfMonth(terms.DueDay)) return;
-            var pay = Math.Min(Owed(day, account), terms.PaidInFull ? state.Statement!.Value : Math.Max(0, terms.SetPaymentCents));
+            var pay = state.Paid = Math.Min(Owed(day, account), terms.PaidInFull ? state.Statement!.Value : Math.Max(0, terms.SetPaymentCents));
             day.Post(EventKind.TransferOut, terms.PaidFrom, -pay, SourceKind.Account, account.Id, account.ChangeId, account.Name);
             day.Post(EventKind.CardPayment, account.Id, pay, SourceKind.Account, account.Id, account.ChangeId, account.Name);
+        }
+
+        /// <summary>A set payment while anything is owed. Paid in full, each payment differs, so the last one goes until the next.</summary>
+        public long RepaidWeekly(DayContext day, PlanAccount account)
+        {
+            var terms = (CardTerms)account.Terms!;
+            return Rates.Weekly(12 * (terms.PaidInFull ? day.State<CardState>(account).Paid : Math.Min(Owed(day, account), Math.Max(0, terms.SetPaymentCents))));
         }
 
         public void Close(DayContext day, PlanAccount account)
@@ -54,6 +61,7 @@ namespace Prospera.Forecasting.Behaviours
             /// <summary>What was owed at the close of the last statement day.</summary>
             public long? Statement;
             public long Units;
+            public long Paid;
         }
     }
 }

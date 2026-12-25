@@ -38,6 +38,7 @@ public sealed partial class BudgetGrpcService
         var scheme = await SchemeAsync(id, ct);
         var totals = await lines.TotalsAsync(scheme, [BudgetCalendar.WeekStart(today)], today, ct);
         var outlook = await OutlookAsync(scheme, totals, await MovesAsync(scheme, ct), today, ct);
+        await WarnAsync(outlook.Safe, scheme, ct);
         await moment.CommitAsync(ct);
         return new() { SafeToSpend = outlook.Safe };
     }

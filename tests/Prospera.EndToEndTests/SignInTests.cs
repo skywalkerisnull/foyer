@@ -2,7 +2,6 @@ using Microsoft.Playwright;
 
 namespace Prospera.EndToEndTests;
 
-[Collection(E2eCollection.Name)]
 public class SignInTests(E2eFixture fixture)
 {
     [Theory]

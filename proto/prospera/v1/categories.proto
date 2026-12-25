@@ -25,8 +25,8 @@ service CategoryService {
     };
   }
 
-  // Changes a category, including for the transactions already in it. ABORTED when it changed since the
-  // version given.
+  // Changes a category, including for the transactions already in it. Its kind can't change once anything uses
+  // it. ABORTED when it changed since the version given.
   rpc UpdateCategory(UpdateCategoryRequest) returns (UpdateCategoryResponse) {
     option (google.api.http) = {
       put: "/v1/categories/{id}"
@@ -187,7 +187,7 @@ message UpdateCategoryRequest {
   string name = 3;
   // The group it is shown in, 1 to 60 characters.
   string group = 4;
-  // Whether it is for money earned or spent.
+  // Whether it is for money earned or spent. The same as before when the category is in use.
   CategoryKind kind = 5;
 }
 

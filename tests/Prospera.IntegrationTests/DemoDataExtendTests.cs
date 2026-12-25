@@ -130,8 +130,9 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         foreach (var budget in (await GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets)
         {
-            var safe = (await GetAsync<Contracts.V1.SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend")).SafeCents;
-            Assert.True(safe is > 300_00 and < 5_000_00, $"{(budget.PersonId.Length == 0 ? "Joint" : "Personal")} has {safe} safe to spend.\n{output}");
+            var safe = await GetAsync<Contracts.V1.SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend");
+            // While a pay or a contribution hasn't arrived it isn't counted, though the late bills are, so a budget may rightly be short.
+            Assert.True((safe.SafeCents > 300_00 || safe.Awaited.Count > 0) && safe.SafeCents < 5_000_00, $"{(budget.PersonId.Length == 0 ? "Joint" : "Personal")} has {safe.SafeCents} safe to spend.\n{output}");
         }
     }
 

@@ -1,13 +1,10 @@
-using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Components;
 using Microsoft.Playwright;
 
 namespace Prospera.EndToEndTests;
 
 /// <summary>What the two people came to do, from start to finish in a browser. Every name and amount is invented.</summary>
-[Collection(E2eCollection.Name)]
 public partial class JourneyTests(E2eFixture fixture)
 {
     // Letters only: an import masks long runs of digits, which could be an account number.
@@ -117,7 +114,7 @@ public partial class JourneyTests(E2eFixture fixture)
 
         var newcomer = await fixture.SignInAsync($"newcomer-{tag}", width: 390, height: 844, choose: false);
         Assert.StartsWith(fixture.BaseUrl + "/choose", newcomer.Url, StringComparison.Ordinal);
-        Assert.Empty(await newcomer.EvaluateAsync<string[]>(TooWide));
+        Assert.Empty(await newcomer.EvaluateAsync<string[]>(Checks.TooWide));
 
         var account = $"Everyday spending and household bills {tag}";
         await AddAccountAsync(page, account, "1234567.89");
@@ -132,17 +129,27 @@ public partial class JourneyTests(E2eFixture fixture)
         await page.Locator(".account", new() { HasText = account }).ClickAsync();
         await page.WaitForURLAsync("**/accounts/*");
 
-        // Each @page there is (/choose, seen above, sends on anyone already linked), so a new one is covered without being listed. One with a parameter needs an address here.
-        var addresses = new Dictionary<string, string>
-        {
-            ["/accounts/{id:guid}"] = page.Url,
-            ["/import/{id:guid}"] = draft,
-            ["/error/{Status:int}"] = "/error/404",
-        };
-        var urls = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)
-            .Where(t => t != "/choose").Select(t => addresses.GetValueOrDefault(t, t)).Append(imported).Append("/no-such-page").ToList();
+        var accountPage = page.Url;
+        await page.GotoAsync(fixture.BaseUrl + "/week");
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "alex-" + tag }).ClickAsync();
+        await page.ClickAsync("summary:has-text('Add envelope')");
+        var adding = page.Locator("form[action^='/week/add']");
+        await adding.GetByLabel("Name", new() { Exact = true }).FillAsync("Householdgoodsandgroceriesandeverythingelse " + tag);
+        await adding.GetByLabel("Each week").FillAsync("1234567.89");
+        await adding.GetByLabel("Groceries", new() { Exact = true }).CheckAsync();
+        await adding.GetByRole(AriaRole.Button, new() { Name = "Add envelope" }).ClickAsync();
+        await page.Locator(".env .env-name").First.ClickAsync();
+        await page.WaitForURLAsync("**/week/envelopes/*");
+        var envelopePage = page.Url;
 
-        Assert.DoesNotContain(urls, u => u.Contains('{', StringComparison.Ordinal));
+        await page.GotoAsync(fixture.BaseUrl + "/whatif");
+        await page.ClickAsync("summary:has-text('New what-if')");
+        await page.Locator("form[action^='/whatif/add'] input[name=name]").FillAsync(new string('w', 40) + tag);
+        await page.ClickAsync("button:text-is('Create what-if')");
+        await page.WaitForURLAsync(url => url.Contains("/whatif/", StringComparison.Ordinal));
+        var whatIf = page.Url;
+
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf).Append(imported).ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));
@@ -154,35 +161,14 @@ public partial class JourneyTests(E2eFixture fixture)
                 var address = url.StartsWith('/') ? fixture.BaseUrl + url : url;
                 await tab.GotoAsync(address);
                 Assert.StartsWith(fixture.BaseUrl, tab.Url, StringComparison.Ordinal);
-                problems.AddRange((await tab.EvaluateAsync<string[]>(TooWide)).Select(p => $"{browser} {url}: {p}"));
-                await tab.EvaluateAsync("document.querySelectorAll('main details').forEach(d => d.open = true)");
-                problems.AddRange((await tab.EvaluateAsync<string[]>(TooWide)).Select(p => $"{browser} {url}, forms open: {p}"));
+                problems.AddRange((await tab.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{browser} {url}: {p}"));
+                await tab.EvaluateAsync(Checks.OpenEverything);
+                problems.AddRange((await tab.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{browser} {url}, forms open: {p}"));
             }
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
-
-    /// <summary>The page if it is wider than the phone, and each control that sticks out of its column, form or panel.</summary>
-    private const string TooWide = """
-        () => {
-            const found = document.documentElement.scrollWidth > 390 ? [`the page is ${document.documentElement.scrollWidth} wide, with ${[...document.querySelectorAll('body *')]
-                .filter(e => e.checkVisibility() && e.getBoundingClientRect().right > 390).map(e => e.tagName + '.' + e.classList).slice(0, 5)}`] : [];
-            for (const control of document.querySelectorAll('main :is(input, select, textarea):not([type=hidden], .visually-hidden)')) {
-                if (!control.checkVisibility()) continue;
-                const box = control.getBoundingClientRect();
-                for (let around = control.parentElement; around; around = around.parentElement) {
-                    if (!around.matches('.field, .reveal-body, .panel, main')) continue;
-                    const edge = around.getBoundingClientRect();
-                    if (box.left < edge.left - 1 || box.right > edge.right + 1) {
-                        found.push(`${control.name || control.id} sticks out of ${around.className || 'main'}`);
-                        break;
-                    }
-                }
-            }
-            return found;
-        }
-        """;
 
     /// <summary>An everyday account of the person signed in alone, open since 1 January 2026.</summary>
     private async Task AddAccountAsync(IPage page, string name, string balance, string kind = "Transaction")

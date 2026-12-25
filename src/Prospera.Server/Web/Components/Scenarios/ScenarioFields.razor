@@ -1,0 +1,216 @@
+@using Case = Prospera.Contracts.V1.ScenarioChange.ChangeOneofCase
+@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Forecast
+@* The fields of one change, in a PostForm: a saved one, or one from ScenarioDefaults. ScenarioInput reads them. *@
+<input type="hidden" name="kind" value="@Kind.Slug" />
+@switch (Change.ChangeCase)
+{
+    case Case.ShiftRates:
+        var shift = Change.ShiftRates;
+        <div class="form-grid">
+            <PickField Name="scope" Label="Whose rates" Value="@shift.Scope.ToString()" Options="@([("Both", "Variable loans and savings"), ("VariableLoans", "Variable loans"), ("Savings", "Savings")])" Hint="A fixed loan keeps its rate until that ends." />
+            <PickField Name="direction" Label="Up or down" Value="@(shift.DeltaBp < 0 ? "down" : "up")" Options="@([("up", "Up"), ("down", "Down")])" />
+            <Field Name="delta_bp" Label="How far, in percentage points" Value="@AccountText.Percent(Math.Abs(shift.DeltaBp))" Hint="0.5 takes 6% to 6.5%." inputmode="decimal" autocomplete="off" />
+            <Field Name="from" Label="From" Type="date" Value="@DayOf(shift.From)" />
+        </div>
+        break;
+    case Case.SetRate:
+        var rate = Change.SetRate;
+        <div class="form-grid">
+            <PickField Name="account_id" Label="Account" Value="@rate.AccountId" Options="@Rated(Home.Loans.Concat(Home.Savings))" />
+            <Field Name="rate_bp" Label="New rate, % a year" Value="@RateText.ForInput(rate.RateBp)" inputmode="decimal" autocomplete="off" />
+            <Field Name="from" Label="From" Type="date" Value="@DayOf(rate.From)" />
+        </div>
+        break;
+    case Case.SetRepayment:
+        var repay = Change.SetRepayment;
+        <div class="form-grid">
+            <PickField Name="loan_id" Label="Loan" Value="@repay.LoanId" Options="@Rated(Home.Loans)" />
+            <Field Name="repayment_cents" Label="Repay each time" Money="true" Value="@Amount(repay.RepaymentCents)" Hint="@Repaid(repay.LoanId)" autocomplete="off" />
+            <PickField Name="frequency" Label="How often" Value="@repay.Frequency.ToString()" Options="@([("Unspecified", "As often as now"), .. Often()])" />
+            <Field Name="from" Label="From" Type="date" Value="@DayOf(repay.From)" />
+        </div>
+        break;
+    case Case.SetRepaymentType:
+        var type = Change.SetRepaymentType;
+        <div class="form-grid">
+            <PickField Name="loan_id" Label="Loan" Value="@type.LoanId" Options="@Rated(Home.Loans)" />
+            <PickField Name="repayment_type" Label="Each repayment covers" Value="@type.RepaymentType.ToString()" Options="Covers" />
+            <Field Name="from" Label="From" Type="date" Value="@DayOf(type.From)" />
+            <div class="for-interest-only"><Field Name="interest_only_until" Label="Interest only until (optional)" Type="date" Value="@DayOf(type.InterestOnlyUntil)" Hint="Leave empty for the rest of the term." /></div>
+        </div>
+        break;
+    case Case.Refinance:
+        var refinance = Change.Refinance;
+        <div class="form-grid">
+            <PickField Name="loan_id" Label="Loan" Value="@refinance.LoanId" Options="@Rated(Home.Loans)" />
+            <Field Name="on" Label="On" Type="date" Value="@DayOf(refinance.On)" />
+            <Field Name="rate_bp" Label="New rate, % a year" Value="@RateText.ForInput(refinance.RateBp)" Hint="A guess, a little under your rate now. Use the one you are offered." inputmode="decimal" autocomplete="off" />
+            <Field Name="term_ends" Label="Must be paid off by" Type="date" Value="@DayOf(refinance.TermEnds)" />
+            <Field Name="costs_cents" Label="What it costs (optional)" Money="true" Value="@Amount(refinance.CostsCents)" autocomplete="off" />
+            <CashAccountField Name="costs_from_account_id" Label="Costs paid from" Names="Home.Names" Value="@refinance.CostsFromAccountId" />
+        </div>
+        break;
+    case Case.OneOff:
+        var once = Change.OneOff;
+        <p>Choose only where it comes from for something you buy, only where it goes for money you are given, and both to move your own, such as a lump sum onto a loan.</p>
+        <div class="form-grid">
+            <Field Name="name" Label="What it is" Value="@once.Name" Hint="Such as: Holiday, or Bonus onto the loan." maxlength="100" />
+            <Field Name="amount_cents" Label="How much" Money="true" Value="@Amount(once.AmountCents)" autocomplete="off" />
+            <PickField Name="from_account_id" Label="Comes from" Value="@once.FromAccountId" Options="Open" None="Outside, such as a gift" />
+            <PickField Name="to_account_id" Label="Goes to" Value="@once.ToAccountId" Options="Open" None="Outside: it is spent" />
+            <Field Name="on" Label="On" Type="date" Value="@DayOf(once.On)" />
+        </div>
+        break;
+    case Case.ChangePay:
+        var pay = Change.ChangePay;
+        <div class="form-grid">
+            <PickField Name="pay_id" Label="Which pay" Value="@pay.PayId" Options="@(Home.Items.Where(i => i.IsPay).Select(i => (i.Id, $"{i.Name}, {MoneyText.Dollars(i.Cents)} a year")))" />
+            <Field Name="gross_yearly_cents" Label="@(Kind.Slug == "leave" ? "New pay before tax a year (optional)" : "Pay before tax a year")" Money="true" Value="@(pay.HasGrossYearlyCents ? MoneyText.ForInput(pay.GrossYearlyCents) : "")" Hint="Leave empty to keep the salary. Tax and super are worked out again." autocomplete="off" />
+            <Field Name="percent_bp" Label="Part of it worked, %" Value="@(pay.HasPercentBp ? RateText.ForInput(pay.PercentBp) : "")" Hint="0 is no pay at all, 60 is three days in five. Leave empty for all of it." inputmode="decimal" autocomplete="off" />
+            <Field Name="from" Label="From" Type="date" Value="@DayOf(pay.From)" />
+            <Field Name="to" Label="Until (optional)" Type="date" Value="@DayOf(pay.To)" Hint="Leave empty if it lasts." />
+        </div>
+        break;
+    case Case.AddPay:
+        var job = Change.AddPay;
+        <p>This is on top of the pay you have. To leave a job for this one, change that pay instead.</p>
+        <div class="form-grid">
+            <Field Name="name" Label="What to call it" Value="@job.Name" Hint="Such as: Weekend job." maxlength="100" />
+            <PickField Name="person_id" Label="Who earns it" Value="@job.PersonId" Options="@(Home.Names.People.Select(p => (p.Id, p.DisplayName)))" />
+            <Field Name="gross_yearly_cents" Label="Pay before tax a year" Money="true" Value="@Amount(job.GrossYearlyCents)" autocomplete="off" />
+            <PickField Name="frequency" Label="How often it is paid" Value="@job.Frequency.ToString()" Options="Often()" />
+            <CashAccountField Name="account_id" Label="Paid into" Names="Home.Names" Value="@job.AccountId" />
+            <Field Name="first" Label="First pay" Type="date" Value="@DayOf(job.First)" />
+            <Field Name="last" Label="Last pay (optional)" Type="date" Value="@DayOf(job.Last)" />
+            <Field Name="net_per_pay_cents" Label="What arrives each time (optional)" Money="true" Value="@(job.HasNetPerPayCents ? MoneyText.ForInput(job.NetPerPayCents) : "")" Hint="Worked out for you when left empty." autocomplete="off" />
+            <Field Name="sacrifice_per_pay_cents" Label="Extra into super each time (optional)" Money="true" Value="@Amount(job.SacrificePerPayCents)" autocomplete="off" />
+            <PickField Name="super_account_id" Label="Super goes to" Value="@job.SuperAccountId" None="No account here" Options="@(Home.Names.Accounts.Where(a => a.ClosedOn is null && a.Kind == AccountKind.Super).Select(a => (a.Id, a.Name)))" />
+        </div>
+        break;
+    case Case.ChangeSpending:
+        var spending = Change.ChangeSpending;
+        <div class="form-grid">
+            <PickField Name="spending_id" Label="Spending on" Value="@spending.SpendingId" None="@($"Everything, {MoneyText.Format(Home.Spending.Sum(s => s.WeeklyCents))} a week")" Options="@(Home.Spending.Select(s => (s.Id, $"{s.Name}, {MoneyText.Format(s.WeeklyCents)} a week")))" />
+            <MoreOrLessFields PercentBp="@(spending.HasPercentBp ? spending.PercentBp : null)" Cents="@(spending.HasWeeklyCents ? spending.WeeklyCents : null)" AmountName="weekly_cents" AmountLabel="Or a new amount a week" />
+            <Field Name="from" Label="From" Type="date" Value="@DayOf(spending.From)" />
+            <Field Name="to" Label="Until (optional)" Type="date" Value="@DayOf(spending.To)" Hint="Leave empty if it lasts." />
+        </div>
+        <p class="small soft">What you don't spend stays in the account it was spent from. To move it to savings or a loan, add that as another change.</p>
+        break;
+    case Case.AddFlow:
+        var flow = Change.AddFlow;
+        <div class="form-grid">
+            <Field Name="name" Label="What it is" Value="@flow.Name" Hint="Such as: School fees." maxlength="100" />
+            <PickField Name="flow_kind" Label="Kind" Value="@flow.Kind.ToString()" Options="@([("Bill", "A bill"), ("Income", "Income"), ("Transfer", "A transfer between your accounts")])" />
+            <Field Name="amount_cents" Label="How much each time" Money="true" Value="@Amount(flow.AmountCents)" autocomplete="off" />
+            <PickField Name="frequency" Label="How often" Value="@flow.Frequency.ToString()" Options="@([.. Often(), ("Once", "Once")])" />
+            <PickField Name="account_id" Label="Account" Value="@flow.AccountId" Options="Open" Hint="Where a bill or transfer comes from, or income goes." />
+            <div class="for-transfer"><PickField Name="to_account_id" Label="Transferred to" Value="@flow.ToAccountId" Options="Open" None="Choose an account" /></div>
+            <Field Name="first" Label="First on" Type="date" Value="@DayOf(flow.First)" />
+            <Field Name="last" Label="Last on (optional)" Type="date" Value="@DayOf(flow.Last)" />
+            <PickField Name="indexation" Label="Each July it rises" Value="@flow.Indexation.ToString()" Options="@([("None", "Not at all"), ("Inflation", "With inflation"), ("Wages", "With wages"), ("Own", "By a rate of its own")])" />
+            <div class="for-own-rate"><Field Name="own_rate_bp" Label="Rises by, % a year" Value="@(flow.Indexation == Indexation.Own ? RateText.ForInput(flow.OwnRateBp) : "")" inputmode="decimal" autocomplete="off" /></div>
+        </div>
+        <label class="check for-income"><input type="checkbox" name="taxable" value="true" checked="@Ticked("taxable", flow.Taxable)" /> It is taxed as income</label>
+        break;
+    case Case.ChangeFlow:
+        var altered = Change.ChangeFlow;
+        <div class="form-grid">
+            <PickField Name="flow_id" Label="Which one" Value="@altered.FlowId" Options="Items" />
+            <MoreOrLessFields PercentBp="@(altered.HasPercentBp ? altered.PercentBp : null)" Cents="@(altered.HasAmountCents ? altered.AmountCents : null)" AmountName="amount_cents" AmountLabel="Or a new amount each time" />
+            <Field Name="from" Label="From" Type="date" Value="@DayOf(altered.From)" />
+        </div>
+        break;
+    case Case.EndFlow:
+        <div class="form-grid">
+            <PickField Name="flow_id" Label="Which one" Value="@Change.EndFlow.FlowId" Options="Items" />
+            <Field Name="on" Label="First day without it" Type="date" Value="@DayOf(Change.EndFlow.On)" />
+        </div>
+        break;
+    case Case.BuyCar:
+        var car = Change.BuyCar;
+        <div class="form-grid">
+            <Field Name="name" Label="What to call it" Value="@car.Name" maxlength="100" />
+            <Field Name="price_cents" Label="Price" Money="true" Value="@Amount(car.PriceCents)" autocomplete="off" />
+            <Field Name="on" Label="Bought on" Type="date" Value="@DayOf(car.On)" />
+            <Field Name="deposit_cents" Label="Paid on the day" Money="true" Value="@Amount(car.DepositCents)" Hint="A loan covers the rest. Leave empty to borrow it all." autocomplete="off" />
+            <CashAccountField Name="deposit_from_account_id" Label="Paid from" Names="Home.Names" Value="@car.DepositFromAccountId" />
+            <Field Name="rate_bp" Label="Loan rate, % a year" Value="@RateText.ForInput(car.RateBp)" Hint="@RateHint" inputmode="decimal" autocomplete="off" />
+            <Field Name="months" Label="Loan term, months" Value="@($"{car.Months}")" inputmode="numeric" autocomplete="off" />
+            <PickField Name="frequency" Label="Repaid" Value="@car.Frequency.ToString()" Options="Often()" />
+            <CashAccountField Name="paid_from_account_id" Label="Repaid from" Names="Home.Names" Value="@car.PaidFromAccountId" />
+            <Field Name="depreciation_bp" Label="Loses in value, % a year" Value="@RateText.ForInput(car.DepreciationBp)" inputmode="decimal" autocomplete="off" />
+        </div>
+        <OwnersField People="Home.Names.People" Owners="car.Owners" />
+        <p class="small soft">Selling the car you have now, its running costs and insurance aren't in this. Add them as other changes.</p>
+        break;
+    case Case.BuyProperty:
+        var property = Change.BuyProperty;
+        @if (New && property.PriceCents > 0) { <p>The price, deposit and costs are filled in from what is in @Home.Names.AccountName(property.DepositFromAccountId): a fifth of the price down, and a twentieth for stamp duty and other costs. Change them to suit.</p> }
+        <div class="form-grid">
+            <Field Name="name" Label="What to call it" Value="@property.Name" maxlength="100" />
+            <Field Name="price_cents" Label="Price" Money="true" Value="@Amount(property.PriceCents)" autocomplete="off" />
+            <Field Name="on" Label="Bought on" Type="date" Value="@DayOf(property.On)" />
+            <Field Name="deposit_cents" Label="Deposit" Money="true" Value="@Amount(property.DepositCents)" Hint="A loan covers the rest." autocomplete="off" />
+            <Field Name="costs_cents" Label="Stamp duty and other costs" Money="true" Value="@Amount(property.CostsCents)" Hint="These differ by state. Look yours up." autocomplete="off" />
+            <CashAccountField Name="deposit_from_account_id" Label="Deposit and costs come from" Names="Home.Names" Value="@property.DepositFromAccountId" />
+            <Field Name="rate_bp" Label="Loan rate, % a year" Value="@RateText.ForInput(property.RateBp)" Hint="@RateHint" inputmode="decimal" autocomplete="off" />
+            <Field Name="years" Label="Loan term, years" Value="@($"{property.Years}")" inputmode="numeric" autocomplete="off" />
+            <PickField Name="repayment_type" Label="Each repayment covers" Value="@property.RepaymentType.ToString()" Options="Covers" />
+            <div class="for-interest-only"><Field Name="interest_only_years" Label="Interest only for, years" Value="@(property.InterestOnlyYears == 0 ? "" : $"{property.InterestOnlyYears}")" Hint="Leave empty for the whole term." inputmode="numeric" autocomplete="off" /></div>
+            <CashAccountField Name="paid_from_account_id" Label="Repaid from" Names="Home.Names" Value="@property.PaidFromAccountId" Hint="Its running costs and any rent use this account too." />
+            <Field Name="yearly_costs_cents" Label="Running costs a year" Money="true" Value="@Amount(property.YearlyCostsCents)" Hint="Rates, insurance, repairs and any strata." autocomplete="off" />
+            <Field Name="growth_bp" Label="Gains in value, % a year" Value="@RateText.ForInput(property.GrowthBp)" Hint="Use a minus if it falls." inputmode="decimal" autocomplete="off" />
+        </div>
+        <OwnersField People="Home.Names.People" Owners="property.Owners" />
+        <label class="check"><input type="checkbox" name="investment" value="true" checked="@Ticked("investment", property.Investment)" /> It is an investment that will be rented out</label>
+        <div class="form-grid for-let">
+            <Field Name="weekly_rent_cents" Label="Rent a week" Money="true" Value="@Amount(property.WeeklyRentCents)" autocomplete="off" />
+            <Field Name="capital_works_yearly_cents" Label="Capital works deduction a year (optional)" Money="true" Value="@Amount(property.CapitalWorksYearlyCents)" autocomplete="off" />
+        </div>
+        <label class="check for-let"><input type="checkbox" name="new_build" value="true" checked="@Ticked("new_build", property.NewBuild)" /> It is newly built</label>
+        <p class="small soft">Rent you would stop paying, or a home you would sell, isn't in this. Add those as other changes.</p>
+        break;
+    case Case.SetAssumption:
+        var assumed = Change.SetAssumption;
+        <div class="form-grid">
+            <PickField Name="assumption" Label="Assumption" Value="@assumed.Assumption.ToString()"
+                       Options="@(Enum.GetValues<AssumptionKey>().Where(k => k != default).Select(k => (k.ToString(), $"{ScenarioText.NameOf(k)}, {RateText.Format(ScenarioText.NowOf(k, Home.Assumptions))} now")))" />
+            <Field Name="value_bp" Label="Use instead, % a year" Value="@RateText.ForInput(assumed.ValueBp)" Hint="Use a minus for something that loses value." inputmode="decimal" autocomplete="off" />
+        </div>
+        <p class="small soft">It holds for the whole forecast. A growth rate is used for every account of its kind, even one with a rate of its own.</p>
+        break;
+}
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ScenarioKind Kind { get; set; } = null!;
+    /// <summary>What the fields start with.</summary>
+    [Parameter, EditorRequired] public ScenarioChange Change { get; set; } = null!;
+    [Parameter, EditorRequired] public ScenarioHousehold Home { get; set; } = null!;
+    /// <summary>Whether what they start with is only suggested.</summary>
+    [Parameter] public bool New { get; set; }
+
+    private static readonly (string, string)[] Covers = [("PrincipalAndInterest", "Interest and part of the loan"), ("InterestOnly", "Only the interest")];
+
+    private string? RateHint => !New ? null : ScenarioDefaults.RateIsGuessed(Kind, Home) ? "A guess. Use the rate you are offered." : "What you pay on your own loan now. Use the rate you are offered.";
+
+    private IEnumerable<(string, string)> Open => Home.Names.Accounts.Where(a => a.ClosedOn is null).Select(a => (a.Id, a.Name));
+
+    private IEnumerable<(string, string)> Items => Home.Items.Where(i => !i.IsPay).Select(i => (i.Id, $"{i.Name}, {MoneyText.Format(i.Cents)} {i.Frequency.Words().ToLowerInvariant()}"));
+
+    private IEnumerable<(string, string)> Rated(IEnumerable<ScenarioAccount> accounts) =>
+        accounts.Select(a => (a.Id, ScenarioDefaults.RateOf(a, Home.Today) is { } now ? $"{a.Name}, {RateText.Format(now)} now" : a.Name));
+
+    private string? Repaid(string loan) => Home.Loans.FirstOrDefault(l => l.Id == loan)?.Repaid is { } now ? $"{Home.Names.AccountName(loan)} is repaid {MoneyText.Format(now)} each time now." : "The minimum is repaid if this is less.";
+
+    private bool Ticked(string field, bool saved) => Form.Refused is { } refused ? refused.Values[field] == "true" : saved;
+
+    private static IEnumerable<(string, string)> Often() => Enum.GetValues<Frequency>().Where(f => f > Frequency.Once).Select(f => (f.ToString(), f.Words()));
+
+    private static string Amount(long cents) => cents == 0 ? "" : MoneyText.ForInput(cents);
+
+    private static string DayOf(Google.Type.Date? date) => date is null ? "" : DayText.ForInput(date.ToDay());
+}

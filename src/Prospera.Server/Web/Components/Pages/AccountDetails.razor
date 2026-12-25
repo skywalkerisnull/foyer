@@ -159,6 +159,12 @@
         {
             <p>It can't be closed yet: its balance must be zero, and it is <Money Cents="account.BalanceCents" />.@(fromValues ? " Record a value of 0 for the day it ended first." : "")</p>
         }
+        @if (account.BalanceCents == 0 && items.Count > 0)
+        {
+            <p>@(items.Count == 1 ? "This recurring item uses" : "These recurring items use") it:</p>
+            <ul class="list">@foreach (var item in items) { <li><span class="list-main"><a class="tap" href="/recurring?edit=@item.Id">@item.Name</a><small>Next due @DayText.Short(item.NextDue)</small></span><Money Cents="Math.Abs(item.AmountCents)" /></li> }</ul>
+            <p>Once the account is closed, @(items.Count == 1 ? "it ends: it" : "they end: they") won't be counted in safe to spend or the forecast. If another account takes over, add @(items.Count == 1 ? "it" : "them") again there.</p>
+        }
         <p>@(HasEntries
             ? $"It can't be deleted, because it has {(transactions.Count > 0 ? "transactions" : fromValues ? "recorded values" : "statement balances")}. {(account.BalanceCents == 0 ? "Close it instead." : "Close it once its balance is zero.")}"
             : "Deleting is only for an account added by mistake. It has no transactions or values, so nothing else goes with it.")</p>
@@ -180,6 +186,8 @@
 
 @code {
     private const int Recent = 8;
+    /// <summary>The recurring items with a date to come that would end if it closed.</summary>
+    private IReadOnlyList<RecurringItem> items = [];
 
     [Parameter] public Guid Id { get; set; }
 
@@ -211,6 +219,7 @@
         fromValues = account.Source == BalanceSource.Values;
         names = await HouseholdNames.LoadAsync(Api);
         values = await Api.ListValuesAsync(account.Id);
+        if (account.ClosedOn is null && account.BalanceCents == 0) items = [.. (await Api.ListRecurringItemsAsync()).Where(i => i.NextDue is not null && (i.AccountId == account.Id || i.OtherAccountId == account.Id))];
         if (fromValues) return;
 
         transactions = (await Api.ListTransactionsAsync(new() { AccountId = account.Id })).Transactions;

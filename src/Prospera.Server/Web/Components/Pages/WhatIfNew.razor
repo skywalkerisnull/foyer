@@ -1,0 +1,48 @@
+@page "/whatif/new"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Scenarios
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (home is null && refused is null) { return; } @* still loading *@
+<a class="back" href="@ScenarioForms.Page">Back to What if</a>
+<PageHead Title="@start.Question" Subtitle="@start.About" />
+<section class="panel" aria-label="@start.Question">
+    @if (home is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+    else if (home.Missing(kind) is { } needed) { <NeededFirst Needed="needed" /> }
+    else
+    {
+        <p>These are places to start, filled in from your own accounts. Nothing here changes your accounts or budget.</p>
+        <PostForm Action="/whatif/new/add" Submit="See where it leads">
+            <Field Name="@ScenarioForms.NameField" Label="What to call this what-if" Value="@start.Question" maxlength="60" />
+            <ScenarioFields Kind="kind" Change="ScenarioDefaults.For(kind, home)" Home="home" New="true" />
+        </PostForm>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "start")] private string? Start { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private ScenarioStart start = null!;
+    private ScenarioKind kind = null!;
+    private ScenarioHousehold? home;
+    private string? refused;
+
+    protected override async Task OnInitializedAsync()
+    {
+        start = ScenarioKinds.Starts.FirstOrDefault(s => s.Slug == Start) ?? ScenarioKinds.Starts[0];
+        kind = ScenarioKinds.Of(start.Kind)!;
+        var ct = Context.RequestAborted;
+        var names = HouseholdNames.LoadAsync(Api, ct);
+        try
+        {
+            var plan = Api.RunForecastAsync(new() { Years = 1 }, ct);
+            await Task.WhenAll(names, plan);
+            home = await ScenarioHousehold.LoadAsync(Api, await names, Clock.Today(), await plan, ct: ct);
+        }
+        catch (ApiPreconditionException e)
+        {
+            refused = e.Message;
+        }
+    }
+}

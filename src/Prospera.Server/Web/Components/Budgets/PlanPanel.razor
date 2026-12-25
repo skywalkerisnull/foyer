@@ -3,7 +3,7 @@
     <div class="panel-head"><h2 id="plan">Does the plan add up?</h2><a href="/week/settings">Budget settings</a></div>
     @if (Plan.IncomeCents == 0 && Plan.ContributionsInCents == 0)
     {
-        <p>No regular pay or contribution is known, so this can't be said yet. <a href="/recurring">Add it to bills and income</a></p>
+        <p>No regular pay or contribution is known, so this can't be said yet. <a class="tap tap--after" href="/recurring">Add it to bills and income</a></p>
         @if (Plan.EnvelopesCents > 0) { <p>Your envelopes come to <Money Cents="Plan.EnvelopesCents" /> a week.</p> }
     }
     else
