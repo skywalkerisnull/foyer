@@ -104,7 +104,8 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         await home.SpendAsync(account, Day(2026, 2, 10), -99_99, "Typed in");
         var file = new StringBuilder("Date,Amount,Description\n");
-        for (var i = 0; i < 4_999; i++) file.Append(CultureInfo.InvariantCulture, $"{1 + (i / 200):00}/01/2026,-1.00,Shop {i}\n");
+        // An amount each, so none looks like a transfer to or from another test's account.
+        for (var i = 0; i < 4_999; i++) file.Append(CultureInfo.InvariantCulture, $"{1 + (i / 200):00}/01/2026,-{70_000 + i}.37,Shop {i}\n");
         file.Append("10/02/2026,-99.99,Looks the same\n");
 
         var page = await DraftAsync(browser, account, file.ToString());
@@ -127,6 +128,10 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var import = Assert.Single((await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports);
         Assert.Equal(new ImportResult { Saved = 4_998, LeftOut = 2 }, import.Result);
         Assert.Contains("New, left out by you", await browser.ReadPageAsync(page));
+
+        // Until PostgreSQL has counted this many new rows, which it does by itself within minutes, finding transfers takes it
+        // many seconds. The tests after this one share the database.
+        await fixture.WithDatabaseAsync(db => db.Database.ExecuteSqlRawAsync("ANALYZE transactions", Ct));
     }
 
     [Fact]
@@ -289,7 +294,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         using var browser = await BrowserAsync();
-        var account = await home.AddAsync();
+        var account = await home.AddAsync(opening: 30_00); // which the file spends, so the account can close
         var page = await DraftAsync(browser, account, February);
         AddressOf(await SendRowsAsync(browser, await browser.ReadPageAsync(page)));
         await home.CloseAsync(await home.AccountAsync(account.Id));

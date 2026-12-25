@@ -111,7 +111,7 @@ public sealed class ImportSelection
         TickedCount = ticked.Count;
         TickedCents = ticked.Sum(r => r.Row.AmountCents);
         BeforeOpening = ticked.Count(r => r.Row.BeforeOpening);
-        Earliest = ticked.Count == 0 ? null : ticked.Min(r => new DateOnly(r.Row.Date.Year, r.Row.Date.Month, r.Row.Date.Day));
+        Earliest = ticked.Count == 0 ? null : ticked.Min(r => r.Row.Date.ToDay());
     }
 
     /// <summary>Every row, in the file's order.</summary>

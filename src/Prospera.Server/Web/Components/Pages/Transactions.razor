@@ -1,0 +1,248 @@
+@page "/transactions"
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PageHead Title="Transactions" Subtitle="@Summary">
+    @if (names.Accounts.Any(a => a.Source == BalanceSource.Transactions))
+    {
+        <details class="reveal" open="@(badDates is not null)">
+            <summary class="btn"><Icon Name="list" />Filter</summary>
+            <div class="reveal-body">
+                <form class="filters" method="get" action="/transactions" role="search">
+                    <div class="field field--wide"><label for="f-text">Description or note</label><input class="input" id="f-text" name="text" type="search" value="@filter.Text" /></div>
+                    <div class="field">
+                        <label for="f-person">Person</label>
+                        <select class="select" id="f-person" name="person_id">
+                            <option value="">Everyone</option>
+                            @foreach (var person in names.People) { <option value="@person.Id" selected="@(person.Id == filter.PersonId)">@person.DisplayName</option> }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="f-account">Account</label>
+                        <select class="select" id="f-account" name="account_id">
+                            <option value="">All accounts</option>
+                            @foreach (var account in names.Accounts.Where(a => a.Source == BalanceSource.Transactions || a.Id == filter.AccountId))
+                            {
+                                <option value="@account.Id" selected="@(account.Id == filter.AccountId)">@(account.Name + (account.ClosedOn is null ? "" : " (closed)"))</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="f-category">Category</label>
+                        <select class="select" id="f-category" name="category_id">
+                            <option value="">All categories</option>
+                            <option value="@TransactionFilter.NoCategory" selected="@filter.Uncategorised">No category</option>
+                            <CategoryOptions Categories="names.Categories" Selected="@filter.CategoryId" />
+                        </select>
+                    </div>
+                    @FilterDay("from", "From", filter.From)
+                    @FilterDay("to", "To", filter.To)
+                    <div class="actions"><button class="btn btn--primary" type="submit">Show</button><a class="btn btn--quiet" href="/transactions">Clear</a></div>
+                </form>
+            </div>
+        </details>
+        <RevealForm Action="/transactions/add" Label="Add" Submit="Add transaction" Title="Add a transaction" Icon="plus" Primary="true" Swap="main">
+            <Field Name="description" Label="Description" autocomplete="off" />
+            <div class="form-grid">
+                <DirectionField />
+                <Field Name="amount_cents" Label="Amount" Money="true" autocomplete="off" />
+                <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(today)" />
+                <Field Name="account_id" Label="Account" Value="@filter.AccountId" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">Choose an account</option>
+                        @foreach (var account in names.TransactionAccounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                    </select>
+                </Field>
+                <Field Name="category_id" Label="Category (optional)" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">No category</option>
+                        <CategoryOptions Categories="names.Categories" Selected="@f.Value" />
+                    </select>
+                </Field>
+                <Field Name="note" Label="Note (optional)" autocomplete="off" />
+            </div>
+        </RevealForm>
+    }
+</PageHead>
+@if (State.Refused is null)
+{
+    if (Categorised is > 0) { <Notice Icon="check"><p>@(Categorised == 1 ? "1 transaction was" : $"{Categorised} transactions were") saved.</p></Notice> }
+    if (Ran is { } ran) { <Notice Icon="check"><p>Rule added. @(ran < 0 ? "It works on later imports." : RulesRan(ran))</p></Notice> }
+}
+@if (Recorded == true && State.Refused is null) { <Notice Icon="check"><p>Value recorded.</p></Notice> }
+@if (marked is not null)
+{
+    <Notice Icon="transfer">
+        <p>Marked as a transfer. The value of <strong>@marked.Name</strong> hasn't changed@(marked.ValueDate is { } asAt ? $" since {DayText.Short(asAt.ToDay())}" : "").</p>
+        <RevealForm Action="@($"/transactions/value/{marked.Id}")" Label="Record its new value" Submit="Record value" Swap="main">
+            <div class="form-grid">
+                <Field Name="amount_cents" Label="@(marked.IsDebt ? "Owed in total" : "Worth in total")" Money="true" autocomplete="off" />
+                <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(today)" />
+            </div>
+        </RevealForm>
+    </Notice>
+}
+@if (offer is not null) { <RuleOffer Offer="offer" Named="true" /> }
+@if (elsewhere is not null)
+{
+    <section class="panel"><ul><TransactionRow Row="elsewhere" Names="names" Filter="filter" Editing="true" /></ul></section>
+}
+@if (badDates is null) { <UncategorisedNotice Rows="uncategorised" Filter="filter" /> }
+@if (filter.IsSet)
+{
+    <p class="row"><span>Showing only: @FilterWords(names)</span><a class="btn btn--quiet" href="/transactions">Clear filters</a></p>
+}
+@if (list.Transactions.Count > 0)
+{
+    <section class="panel tx-list" aria-label="Transactions">
+        @foreach (var day in list.Transactions.GroupBy(t => t.Date.ToDay()))
+        {
+            <h2 class="tx-day">@DayText.Heading(day.Key, today)</h2>
+            <ul>
+                @foreach (var row in day) { <TransactionRow @key="row.Id" Row="row" Names="names" Filter="filter" Editing="row.Id == Edit" Ticked="IsTicked(row)" /> }
+            </ul>
+        }
+        <div class="tx-bulk">
+            <PostForm Action="/transactions/categorise" Submit="Save ticked" Swap="main" id="bulk">
+                <Field Name="category_id" Label="Category for the ticked transactions" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">Choose a category</option>
+                        <CategoryOptions Categories="names.Categories" Selected="@f.Value" />
+                        <option value="@TransactionFilter.NoCategory" selected="@(f.Value == TransactionFilter.NoCategory)">No category</option>
+                    </select>
+                </Field>
+            </PostForm>
+        </div>
+    </section>
+    <div class="pager">
+        <span class="actions"><a href="@filter.Url(("tick", "all"))" class="btn btn--quiet">Tick all on this page</a></span>
+        <span class="actions">
+            <a class="btn" href="@(filter.PageToken.Length > 0 ? (filter with { PageToken = "" }).Url() : null)" aria-disabled="@(filter.PageToken.Length == 0 ? "true" : null)">Newest</a>
+            <a class="btn" href="@(list.NextPageToken.Length > 0 ? (filter with { PageToken = list.NextPageToken }).Url() : null)" aria-disabled="@(list.NextPageToken.Length == 0 ? "true" : null)">Older</a>
+        </span>
+    </div>
+}
+else if (names.TransactionAccounts.Any() is false)
+{
+    <EmptyState Title="No accounts with transactions yet">
+        <p>Add a bank account, credit card or loan first. Then add its transactions, or import a file from your bank.</p>
+        @if (AppPages.Exists("/accounts")) { <a class="btn btn--primary" href="/accounts">Go to accounts</a> }
+    </EmptyState>
+}
+else if (filter.Uncategorised && badDates is null)
+{
+    <EmptyState Title="Everything here has a category"><a class="btn" href="/transactions">Show all transactions</a></EmptyState>
+}
+else if (filter.IsSet)
+{
+    <EmptyState Title="@(badDates ?? "Nothing matches")"><p>Change the filters, or clear them.</p></EmptyState>
+}
+else
+{
+    <EmptyState Title="No transactions yet">
+        <p>Import a file from your bank, or add one by hand with the button above.</p>
+        @if (AppPages.Exists("/import")) { <a class="btn btn--primary" href="/import">Import a file</a> }
+    </EmptyState>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    /// <summary>The id of the transaction being edited.</summary>
+    [SupplyParameterFromQuery(Name = "edit")] private string? Edit { get; set; }
+    /// <summary>The id of one just saved, to offer a rule for.</summary>
+    [SupplyParameterFromQuery(Name = "offer")] private string? OfferId { get; set; }
+    /// <summary>The date of the one in <c>edit</c> or <c>offer</c>.</summary>
+    [SupplyParameterFromQuery(Name = "day")] private string? Day { get; set; }
+    /// <summary>"all" ticks every transaction shown.</summary>
+    [SupplyParameterFromQuery(Name = "tick")] private string? Tick { get; set; }
+    /// <summary>How many were just saved.</summary>
+    [SupplyParameterFromQuery(Name = "saved")] private int? Categorised { get; set; }
+    /// <summary>A rule was just added: how many transactions the rules then changed, or -1 when they weren't run.</summary>
+    [SupplyParameterFromQuery(Name = "ran")] private int? Ran { get; set; }
+
+    /// <summary>The id of the account a transaction was just marked as a transfer to or from.</summary>
+    [SupplyParameterFromQuery(Name = "marked")] private string? MarkedId { get; set; }
+    /// <summary>That account's value was just recorded.</summary>
+    [SupplyParameterFromQuery(Name = "recorded")] private bool? Recorded { get; set; }
+
+    private TransactionFilter filter = new();
+    private HouseholdNames? names;
+    private ListTransactionsResponse list = new();
+    private ListTransactionsResponse uncategorised = new();
+    private RuleSuggestion? offer;
+    private Transaction? elsewhere;
+    private Account? marked;
+    private string? badDates;
+    private DateOnly today;
+
+    private string Summary => filter.PageToken.Length > 0 && list.Transactions.Count > 0 ? $"From {DayText.Short(list.Transactions[0].Date.ToDay())}, newest first" : "Newest first";
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        filter = TransactionFilter.Of(Context.Request.Query);
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        try
+        {
+            var (rows, left) = (Api.ListTransactionsAsync(filter.ToRequest(), ct), Api.ListTransactionsAsync(UncategorisedNotice.OnlyThese(filter).ToRequest(), ct));
+            await Task.WhenAll(rows, left);
+            (list, uncategorised) = (await rows, await left);
+        }
+        catch (ApiValidationException ex)
+        {
+            // An address typed or kept by hand: the filters are open, to be put right.
+            badDates = ex.Fields.Values.FirstOrDefault() ?? ex.Message;
+        }
+
+        if (Edit is not null && list.Transactions.All(t => t.Id != Edit)) elsewhere = await FindAsync(Edit, Day);
+        if (Offered() is var (id, day) && await FindAsync(id, day) is { } saved) offer = await RuleSuggestion.ForAsync(Api, saved, known, ct);
+        if (MarkedId is not null && (State.Refused is null || State.Refused.Action == $"/transactions/value/{MarkedId}")) marked = known.Account(MarkedId);
+        names = known;
+
+        async Task<Transaction?> FindAsync(string? id, string? text)
+        {
+            var typed = new TypedFields();
+            return id is not null && typed.Day("day", text) is { } date ? await Api.FindTransactionAsync(id, date, ct) : null;
+        }
+    }
+
+    /// <summary>The transaction to offer a rule for: the one just saved, or the one whose rule was refused.</summary>
+    private (string? Id, string? Day)? Offered() => State.Refused switch
+    {
+        { } refused when refused.Action.Split('/') is ["", "transactions", var id, "rule"] => (id, refused.Values["offer_date"].ToString()),
+        null when OfferId is not null => (OfferId, Day),
+        _ => null,
+    };
+
+    private bool IsTicked(Transaction row) =>
+        State.Refused is { Action: "/transactions/categorise" } refused ? refused.Values["ids"].Contains(row.Id) : Tick == "all";
+
+    private static string RulesRan(int count) => count switch
+    {
+        0 => "No other transaction matched your rules.",
+        1 => "Your rules gave 1 transaction a category.",
+        _ => $"Your rules gave {count} transactions a category.",
+    };
+
+    private string FilterWords(HouseholdNames names)
+    {
+        var parts = new List<string>();
+        if (filter.Text.Length > 0) parts.Add($"“{filter.Text}”");
+        if (names.People.FirstOrDefault(p => p.Id == filter.PersonId) is { } person) parts.Add(person.DisplayName);
+        if (filter.AccountId.Length > 0) parts.Add(names.AccountName(filter.AccountId));
+        if (filter.Uncategorised) parts.Add("no category");
+        if (names.Category(filter.CategoryId) is { } category) parts.Add(category.Name);
+        if (filter.From.Length > 0) parts.Add("from " + Words(filter.From));
+        if (filter.To.Length > 0) parts.Add("to " + Words(filter.To));
+        return string.Join(", ", parts);
+
+        static string Words(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", out var day) ? DayText.Short(day) : text;
+    }
+
+    private static RenderFragment FilterDay(string name, string label, string value) =>
+        @<div class="field"><label for="@("f-" + name)">@label</label><input class="input" id="@("f-" + name)" name="@name" type="date" value="@value" /></div>;
+}

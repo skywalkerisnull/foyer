@@ -1,0 +1,11 @@
+@* Opens or closes what can be changed about a transaction, in its row. Without htmx it loads the page at that row. *@
+<a class="btn btn--quiet" href="@(Url + "#tx-" + Row.Id)" hx-get="@Url" hx-target="@("#tx-" + Row.Id)" hx-select="@("#tx-" + Row.Id)" hx-swap="outerHTML">@Label<span class="visually-hidden"> for @Row.Description</span></a>
+
+@code {
+    [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
+    [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Close { get; set; }
+
+    private string Url => Close ? Filter.Url() : Filter.Url(("edit", Row.Id), ("day", DayText.ForInput(Row.Date.ToDay())));
+}

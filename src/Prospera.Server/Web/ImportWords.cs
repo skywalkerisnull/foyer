@@ -6,10 +6,7 @@ namespace Prospera.Server.Web;
 /// <summary>The import pages' own words.</summary>
 internal static class ImportWords
 {
-    /// <summary><c>25 Dec 2026</c>.</summary>
-    public static string Day(Google.Type.Date date) => Day(new DateOnly(date.Year, date.Month, date.Day));
-
-    public static string Day(DateOnly day) => day.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+    public static string Day(Google.Type.Date date) => DayText.Short(date.ToDay());
 
     /// <summary><c>1 row</c>, <c>5,000 rows</c>.</summary>
     public static string Count(int count, string one, string? many = null) =>

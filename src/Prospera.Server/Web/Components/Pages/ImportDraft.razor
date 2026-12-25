@@ -179,15 +179,13 @@ else
 
     private static string Number(int count) => count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
-    private static string ForInput(Google.Type.Date? date) => date is null ? "" : $"{date.Year:0000}-{date.Month:00}-{date.Day:00}";
-
     private RenderFragment Opening =>
         @<div class="stack">
             @if (selection!.BeforeOpening > 0)
             {
                 <Notice Tone="Notice.NoticeTone.Warn">
                     <p><strong>@ImportWords.Count(selection.BeforeOpening, "ticked row is", "ticked rows are") before the account's opening date@(account?.OpeningDate is { } opened ? $", {ImportWords.Day(opened)}" : "").</strong>
-                        To import @(selection.BeforeOpening == 1 ? "it" : "them"), give an earlier opening date, @(selection.Earliest is { } earliest ? ImportWords.Day(earliest) : "") at the latest, and the balance at the start of that day.
+                        To import @(selection.BeforeOpening == 1 ? "it" : "them"), give an earlier opening date, @(selection.Earliest is { } earliest ? DayText.Short(earliest) : "") at the latest, and the balance at the start of that day.
                         The balance can't be checked until then.</p>
                 </Notice>
             }
@@ -200,7 +198,7 @@ else
                 <label class="check"><input type="checkbox" name="set_opening" value="true" checked="@(Sent?.ContainsKey("set_opening") ?? false)" />Change the opening date and balance to these</label>
             }
             <div class="form-grid">
-                <Field Name="new_opening" Label="Opening date" Type="date" Value="@(Sent?["new_opening"].ToString() ?? ForInput(preview!.SuggestedOpening?.Date))" />
+                <Field Name="new_opening" Label="Opening date" Type="date" Value="@(Sent?["new_opening"].ToString() ?? (preview!.SuggestedOpening is { } from ? DayText.ForInput(from.Date.ToDay()) : ""))" />
                 <Field Name="new_opening.balance_cents" Label="Balance at the start of that day" Money="true" autocomplete="off"
                        Value="@(Sent?["new_opening.balance_cents"].ToString() ?? (preview!.SuggestedOpening is { } balance ? MoneyText.ForInput(balance.BalanceCents) : ""))"
                        Hint="@(preview!.SuggestedOpening is null ? "Use a minus for money owed." : "Worked out from the file. Banks can get it wrong, so check it against a statement. Use a minus for money owed.")" />

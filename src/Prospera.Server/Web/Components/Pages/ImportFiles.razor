@@ -41,7 +41,7 @@ else
                 <li>
                     <span class="list-main">
                         <strong>@if (import.State == ImportState.Undone) { @import.FileName } else { <a href="@($"/import/{import.Id}")">@import.FileName</a> }</strong>
-                        <small>@AccountName(import), @ImportWords.Day(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset()))) by @people.GetValueOrDefault(import.CreatedBy, "someone")</small>
+                        <small>@AccountName(import), @DayText.Short(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset()))) by @people.GetValueOrDefault(import.CreatedBy, "someone")</small>
                         <small>@switch (import.State)
                         {
                             case ImportState.Draft: <text>Not imported yet. It is kept for a day.</text> break;

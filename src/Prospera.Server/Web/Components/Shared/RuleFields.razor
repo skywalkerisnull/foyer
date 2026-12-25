@@ -1,0 +1,25 @@
+@* What a rule says, in a PostForm. *@
+<div class="form-grid">
+    <Field Name="text" Label="Description contains" Value="@Rule?.Text" Hint="Capitals and extra spaces don't matter." autocomplete="off" />
+    <Field Name="account_id" Label="Only in this account" Value="@Rule?.AccountId" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            <option value="">Any account</option>
+            @foreach (var account in Names.Accounts.Where(a => (a.ClosedOn is null && a.Source == BalanceSource.Transactions) || a.Id == f.Value))
+            {
+                <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option>
+            }
+        </select>
+    </Field>
+    <Field Name="category_id" Label="Use this category" Value="@Rule?.CategoryId" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            <option value="">Choose a category</option>
+            <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
+        </select>
+    </Field>
+</div>
+
+@code {
+    /// <summary>The rule as it is saved; null for a new one.</summary>
+    [Parameter] public CategoryRule? Rule { get; set; }
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+}

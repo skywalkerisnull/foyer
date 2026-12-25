@@ -2,7 +2,7 @@
 @inject IHttpContextAccessor Accessor
 @* A form that posts to a MapForm endpoint. After a refusal it says which fields are wrong and its Fields keep
    what was typed. Only one form on a page may have a given Action: that is how the refused one is known. *@
-<form class="form" method="post" action="@Address" @attributes="Htmx" @attributes="Attributes">
+<form class="form" method="post" action="@Address" @attributes="All">
     <AntiforgeryToken />
     @if (Title is not null) { <h2>@Title</h2> }
     @if (Refused is { Errors.Count: > 0 } refused)
@@ -57,6 +57,9 @@
     private string Address => Action + Request.QueryString;
 
     private string Page => Request.Path + Request.QueryString;
+
+    // Razor takes one @attributes on an element, and writes a second out as text.
+    private Dictionary<string, object> All => new((Htmx ?? []).Concat(Attributes ?? new Dictionary<string, object>()));
 
     private Dictionary<string, object>? Htmx => Swap is null ? null : new()
     {

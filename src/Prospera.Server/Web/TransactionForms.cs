@@ -1,0 +1,130 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
+using Prospera.Contracts.V1;
+using Prospera.Server.Web.Components.Shared;
+
+namespace Prospera.Server.Web;
+
+/// <summary>The forms of /transactions. Each goes back to the page with its filters.</summary>
+internal static class TransactionForms
+{
+    private const string Page = "/transactions";
+
+    public static void MapTransactionForms(this WebApplication app)
+    {
+        app.MapForm("/transactions/add", Page, async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, [FromForm] string? date,
+            [FromForm] string? direction, [FromForm(Name = "amount_cents")] string? amount, [FromForm] string? description,
+            [FromForm(Name = "category_id")] string? categoryId, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            var request = new CreateTransactionRequest
+            {
+                AccountId = accountId ?? "",
+                Date = typed.Day("date", date),
+                AmountCents = typed.FlowCents("amount_cents", amount, "direction", direction),
+                Description = description ?? "",
+                CategoryId = categoryId ?? "",
+                Note = note ?? "",
+            };
+            if (request.AccountId.Length == 0) typed.Wrong("account_id", "Choose an account.");
+            if (string.IsNullOrWhiteSpace(description)) typed.Wrong("description", "Enter a description.");
+            typed.ThrowIfWrong();
+            await api.CreateTransactionAsync(request, ct);
+            return Back(context, ("saved", "1"));
+        });
+
+        // One row's category. The version is the one shown, so it isn't chosen over someone else's choice.
+        app.MapForm("/transactions/{id}/categorise", Page, async Task<IResult> (HttpContext context, string id, [FromForm] uint version,
+            [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var saved = await api.UpdateTransactionAsync(new() { Id = id, Version = version, CategoryId = Chosen(categoryId) }, ct);
+            var filter = TransactionFilter.Of(context.Request.Query);
+            if (!context.Request.IsHtmx()) return Back(context, ("offer", id), ("day", DayText.ForInput(saved.Date.ToDay())));
+
+            var names = await HouseholdNames.LoadAsync(api, ct);
+            var (offer, left) = (RuleSuggestion.ForAsync(api, saved, names, ct), api.ListTransactionsAsync(UncategorisedNotice.OnlyThese(filter).ToRequest(), ct));
+            await Task.WhenAll(offer, left);
+            return new RazorComponentResult<TransactionSaved>(new { Row = saved, Names = names, Filter = filter, Uncategorised = await left, Offer = await offer });
+        });
+
+        app.MapForm("/transactions/categorise", Page, async (HttpContext context, [FromForm] string[]? ids,
+            [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            if (ids is not { Length: > 0 }) typed.Wrong("ids", "Tick at least one transaction.");
+            if (string.IsNullOrEmpty(categoryId)) typed.Wrong("category_id", "Choose a category.");
+            typed.ThrowIfWrong();
+            var count = await api.CategoriseTransactionsAsync(new() { Ids = { ids }, CategoryId = categoryId == TransactionFilter.NoCategory ? "" : categoryId }, ct);
+            return Back(context, ("saved", Number(count)));
+        });
+
+        // An imported transaction's form has no date, amount or description, and a transfer's has no category: what isn't sent stays.
+        app.MapForm("/transactions/{id}/edit", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm] string? date,
+            [FromForm] string? direction, [FromForm(Name = "amount_cents")] string? amount, [FromForm] string? description,
+            [FromForm(Name = "category_id")] string? categoryId, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var form = context.Request.Form;
+            var typed = new TypedFields();
+            var request = new UpdateTransactionRequest { Id = id, Version = version };
+            if (form.ContainsKey("date")) request.Date = typed.Day("date", date);
+            if (form.ContainsKey("amount_cents")) request.AmountCents = typed.FlowCents("amount_cents", amount, "direction", direction);
+            if (form.ContainsKey("description")) request.Description = description ?? "";
+            if (form.ContainsKey("category_id")) request.CategoryId = categoryId ?? "";
+            if (form.ContainsKey("note")) request.Note = note ?? "";
+            typed.ThrowIfWrong();
+            await api.UpdateTransactionAsync(request, ct);
+            return Back(context, ("saved", "1"));
+        });
+
+        app.MapForm("/transactions/{id}/delete", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.DeleteTransactionAsync(id, ct);
+            return Back(context);
+        });
+
+        app.MapForm("/transactions/{id}/rule", Page, async (HttpContext context, string id, [FromForm] string? text,
+            [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm] bool? run,
+            ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "" }, ct);
+            return Back(context, ("ran", Number(run == true ? await api.ApplyRulesAsync(ct) : -1)));
+        });
+
+        // To or from an account with a recorded value. Between two transactions it is done in /transfers.
+        app.MapForm("/transactions/{id}/transfer", Page, async (HttpContext context, string id, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            if (string.IsNullOrEmpty(accountId)) typed.Wrong("account_id", "Choose an account.");
+            typed.ThrowIfWrong();
+            await api.MarkTransferToAccountAsync(new() { TransactionId = id, AccountId = accountId }, ct);
+            return Back(context, ("marked", accountId!));
+        });
+
+        app.MapForm("/transactions/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.UnlinkTransferAsync(id, ct);
+            return Back(context, ("saved", "1"));
+        });
+
+        app.MapForm("/transactions/value/{accountId}", Page, async (HttpContext context, string accountId, [FromForm(Name = "amount_cents")] string? amount,
+            [FromForm] string? date, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            var (cents, day) = (typed.PositiveCents("amount_cents", amount, orZero: true), typed.Day("date", date));
+            typed.ThrowIfWrong();
+            // What is owed is typed as it is said, and kept as a negative value.
+            var account = await api.GetAccountAsync(accountId, ct);
+            await api.RecordValueAsync(new() { AccountId = accountId, Date = day, AmountCents = account.IsDebt ? -cents : cents }, ct);
+            return Back(context, ("recorded", "true"));
+        });
+    }
+
+    /// <summary>The page with its filters, told once what happened.</summary>
+    private static IResult Back(HttpContext context, params (string Name, string Value)[] told) =>
+        Results.Redirect(LocalUrl.Safe(TransactionFilter.Of(context.Request.Query).Url(told)));
+
+    private static string Chosen(string? categoryId) =>
+        string.IsNullOrEmpty(categoryId) ? throw new ApiValidationException("Choose a category.", new Dictionary<string, string> { ["category_id"] = "Choose a category." }) : categoryId;
+
+    private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
