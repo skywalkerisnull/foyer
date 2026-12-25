@@ -86,7 +86,13 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("Contributions in $2,300.00 $0.00", Words(await browser.ReadPageAsync("/week?view=month")));
         Assert.DoesNotContain("Safe to spend", await browser.ReadPageAsync("/week?date=2026-12-16"));
 
-        Assert.Contains("Joint $642.46 until 31 Dec", Words(await browser.ReadPageAsync("/")));
+        // The overview leads with the budget: the same figure, envelopes and shortfall, before net worth.
+        var overview = Words(await browser.ReadPageAsync("/"));
+        Assert.Contains("Joint $642.46 until 31 Dec", overview);
+        Assert.Contains("will be short by $364.41 for Home insurance on 14 Jan", overview);
+        Assert.Contains("Health insurance $368.00 on 28 Dec", overview);
+        var (joint, groceries, worth) = (overview.IndexOf("Joint $642.46", StringComparison.Ordinal), overview.IndexOf("Groceries", StringComparison.Ordinal), overview.IndexOf("Household net worth", StringComparison.Ordinal));
+        Assert.True(joint < groceries && groceries < worth, $"{joint}, {groceries}, {worth}");
     }
 
     [Fact]

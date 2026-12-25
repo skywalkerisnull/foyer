@@ -1,5 +1,6 @@
 @page "/"
 @using System.Globalization
+@using Prospera.Server.Web.Components.Budgets
 @using Prospera.Server.Web.Components.Charts
 @inject ProsperaApiClient Api
 @{
@@ -10,12 +11,32 @@
 {
     <PageHead Title="Overview" />
     <EmptyState Title="Add your first account">
-        <p>Net worth, history and money in and out appear here once there is an account. Start with the one you use every day.</p>
+        <p>What you can spend, money in and out, and net worth appear here once there is an account. Start with the one you use every day.</p>
         <a class="btn btn--primary" href="/accounts"><Icon Name="plus" />Add account</a>
     </EmptyState>
     return;
 }
 <PageHead Title="Overview" Subtitle="@today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)" />
+
+@if (budgets.Count > 0)
+{
+    <section class="panel" aria-labelledby="safe">
+        <div class="panel-head"><h2 id="safe">Safe to spend</h2><a href="/week">This week's budget</a></div>
+        <div class="glances">
+            @foreach (var (budget, week) in budgets) { <BudgetGlance At="new(budget, BudgetView.Week, today, today)" Week="week" /> }
+        </div>
+        <p class="small soft">An estimate from your bills, pays and envelopes. The line on each bar is today.</p>
+    </section>
+}
+
+<section class="panel" aria-labelledby="money">
+    <div class="panel-head"><h2 id="money">Money in and out, household</h2><a href="@Transactions(lastStart, today)">See transactions</a></div>
+    <p class="soft small">@(today.Day == 1 ? "1" : $"1 to {today.Day}") @today.ToString("MMMM", CultureInfo.InvariantCulture) against all of @ThenName. Transfers between your own accounts are left out.</p>
+    <div class="columns columns--2">
+        @Flow("Money in", now.Income, then.Income, now.IncomeCents, then.IncomeCents, now.UncategorisedInCents, then.UncategorisedInCents, 1)
+        @Flow("Money out", now.Spending, then.Spending, now.SpendingCents, then.SpendingCents, now.UncategorisedOutCents, then.UncategorisedOutCents, -1)
+    </div>
+</section>
 
 <section class="panel" aria-labelledby="net-worth">
     <h2 class="networth-label" id="net-worth">Household net worth</h2>
@@ -58,50 +79,6 @@
     </div>
 </section>
 
-@if (budgets.Count > 0)
-{
-    <section class="panel" aria-labelledby="safe">
-        <div class="panel-head"><h2 id="safe">Safe to spend</h2><a href="/week">This week</a></div>
-        <dl class="sums">
-            @foreach (var (budget, week) in budgets)
-            {
-                var view = SafeText.View(week.SafeToSpend);
-                var (url, safe) = ($"/week{(budget.PersonId.Length > 0 ? $"?budget={budget.Id}" : "")}", week.SafeToSpend);
-                <dt>@budget.Name</dt>
-                <dd>
-                    @if (view == SafeView.NotSetUp) { <a href="@url">Add a pay, bills and envelopes</a> }
-                    else if (safe.SafeCents < 0) { <a href="@url"><span class="state state--problem"><Icon Name="alert" />Short by @MoneyText.Format(-safe.SafeCents)</span></a> }
-                    else { <a href="@url"><span><Money Cents="safe.SafeCents" /> @(SafeText.DueInToday(safe).Count > 0 ? "today" : view == SafeView.Safe ? $"until {BudgetText.Day(safe.NextPay.ToDay())}" : "spare over five weeks, no pay entered")</span></a> }
-                </dd>
-                @if (SafeText.Doubts(safe) is { Length: > 0 } doubts) { <dd class="sums-note"><span class="stale"><Icon Name="alert" />@doubts</span></dd> }
-            }
-        </dl>
-        <p class="small soft">An estimate from your bills, pays and envelopes.</p>
-    </section>
-}
-
-<section class="panel" aria-labelledby="assets-debts">
-    <div class="panel-head"><h2 id="assets-debts">Assets and debts</h2><a href="/accounts">See every account</a></div>
-    <div class="columns columns--2">
-        <div class="stack stack--tight">
-            <div class="row"><span>Assets</span><strong><a href="/accounts?show=assets"><Money Cents="worth.Household.AssetsCents" /></a></strong></div>
-            @if (worth.Household.AssetsCents > 0) { <div class="meter owned-bar" style="width:@Width(worth.Household.AssetsCents, Larger)" aria-hidden="true"></div> }
-        </div>
-        <div class="stack stack--tight">
-            <div class="row"><span>Debts</span><strong><a href="/accounts?show=debts"><Money Cents="worth.Household.DebtsCents" Debt="@(worth.Household.DebtsCents < 0)" /></a></strong></div>
-            @if (worth.Household.DebtsCents < 0) { <div class="meter hatch" style="width:@Width(-worth.Household.DebtsCents, Larger)" aria-hidden="true"></div> }
-        </div>
-    </div>
-    @foreach (var account in worth.Accounts.Where(a => a.ValueIsOld))
-    {
-        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a></p>
-    }
-    @foreach (var account in accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents))
-    {
-        <p class="small soft">@account.Name has no value yet, so it isn't counted. <a class="tap tap--after" href="/accounts/@account.Id">Record its value</a></p>
-    }
-</section>
-
 <section class="panel" aria-labelledby="history">
     <div class="panel-head">
         <h2 id="history">Net worth over time</h2>
@@ -135,13 +112,26 @@
     }
 </section>
 
-<section class="panel" aria-labelledby="money">
-    <div class="panel-head"><h2 id="money">Money in and out, household</h2><a href="@Transactions(lastStart, today)">See transactions</a></div>
-    <p class="soft small">@(today.Day == 1 ? "1" : $"1 to {today.Day}") @today.ToString("MMMM", CultureInfo.InvariantCulture) against all of @ThenName. Transfers between your own accounts are left out.</p>
+<section class="panel" aria-labelledby="assets-debts">
+    <div class="panel-head"><h2 id="assets-debts">Assets and debts</h2><a href="/accounts">See every account</a></div>
     <div class="columns columns--2">
-        @Flow("Money in", now.Income, then.Income, now.IncomeCents, then.IncomeCents, now.UncategorisedInCents, then.UncategorisedInCents, 1)
-        @Flow("Money out", now.Spending, then.Spending, now.SpendingCents, then.SpendingCents, now.UncategorisedOutCents, then.UncategorisedOutCents, -1)
+        <div class="stack stack--tight">
+            <div class="row"><span>Assets</span><strong><a href="/accounts?show=assets"><Money Cents="worth.Household.AssetsCents" /></a></strong></div>
+            @if (worth.Household.AssetsCents > 0) { <div class="meter owned-bar" style="width:@Width(worth.Household.AssetsCents, Larger)" aria-hidden="true"></div> }
+        </div>
+        <div class="stack stack--tight">
+            <div class="row"><span>Debts</span><strong><a href="/accounts?show=debts"><Money Cents="worth.Household.DebtsCents" Debt="@(worth.Household.DebtsCents < 0)" /></a></strong></div>
+            @if (worth.Household.DebtsCents < 0) { <div class="meter hatch" style="width:@Width(-worth.Household.DebtsCents, Larger)" aria-hidden="true"></div> }
+        </div>
     </div>
+    @foreach (var account in worth.Accounts.Where(a => a.ValueIsOld))
+    {
+        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a></p>
+    }
+    @foreach (var account in accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents))
+    {
+        <p class="small soft">@account.Name has no value yet, so it isn't counted. <a class="tap tap--after" href="/accounts/@account.Id">Record its value</a></p>
+    }
 </section>
 
 @code {
