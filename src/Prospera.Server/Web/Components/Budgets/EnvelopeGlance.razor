@@ -1,0 +1,12 @@
+@* An envelope on the overview: its name, what is left and the bar. *@
+<li class="env">
+    <a class="env-name" href="@At.Envelope(Line.EnvelopeId)">@Line.Name</a>
+    <span class="env-left"><EnvelopeLeft Line="Line" /></span>
+    <EnvelopeBar Line="Line" Pace="Pace" />
+</li>
+
+@code {
+    [Parameter, EditorRequired] public EnvelopeLine Line { get; set; } = null!;
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    [Parameter, EditorRequired] public double Pace { get; set; }
+}

@@ -1,0 +1,58 @@
+@* A budget on the overview: what is safe to spend, what its spending envelopes have left this week, and what is due next. *@
+<section class="glance" aria-labelledby="budget-@At.Budget.Id">
+    <h3 id="budget-@At.Budget.Id">@At.Budget.Name</h3>
+    @if (view == SafeView.NotSetUp) { <p><a class="tap" href="@At.Url">Add a pay, bills and envelopes</a></p> }
+    else
+    {
+        <p>
+            @if (Safe.SafeCents < 0) { <a class="big glance-short" href="@At.Url"><Icon Name="alert" />Short by @MoneyText.Format(-Safe.SafeCents)</a> }
+            else { <a class="big money" href="@At.Url"><Money Cents="Safe.SafeCents" /></a> }
+            <span class="soft">@(SafeText.DueInToday(Safe).Count > 0 ? "today" : view == SafeView.Safe ? $"until {BudgetText.Day(Safe.NextPay.ToDay())}" : "spare over five weeks, no pay entered")</span>
+        </p>
+    }
+    @if (SafeText.Doubts(Safe) is { Length: > 0 } doubts) { <p class="small"><span class="stale"><Icon Name="alert" />@doubts</span></p> }
+    @if (envelopes.Count > 0)
+    {
+        <ul aria-label="@At.Budget.Name envelopes this week">
+            @foreach (var line in envelopes) { <EnvelopeGlance Line="line" At="At" Pace="pace" /> }
+        </ul>
+    }
+    else if (view != SafeView.NotSetUp) { <p class="small soft">No spending envelopes this week. <a class="tap tap--after" href="@At.Url">Add one</a></p> }
+    @foreach (var line in Week.Envelopes.Where(e => e.Shortfall is not null))
+    {
+        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@line.Name will be short by @MoneyText.Format(line.Shortfall.Cents) for @line.Shortfall.Bill.Name on @BudgetText.Day(line.Shortfall.Bill.Due.ToDay())</span></p>
+    }
+    @if (due.Count > 0)
+    {
+        <p class="small">Due by @BudgetText.Day(At.Today.AddDays(DaysAhead)): @foreach (var (index, bill) in due.Take(MostBills).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="-bill.AmountCents" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(due.Count > MostBills ? $" and {due.Count - MostBills} more" : "")</p>
+    }
+    @if (Week.UnsortedCount > 0)
+    {
+        <p class="small soft">@(Week.UnsortedCount == 1 ? "1 transaction" : $"{Week.UnsortedCount} transactions") this week @(Week.UnsortedCount == 1 ? "isn't" : "aren't") sorted yet, so @(Week.UnsortedCount == 1 ? "it counts" : "they count") in no envelope. <a class="tap tap--after" href="@At.Url">Sort</a></p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>The figures of the week that holds today.</summary>
+    [Parameter, EditorRequired] public BudgetPeriod Week { get; set; } = null!;
+
+    private const int DaysAhead = 7;
+    /// <summary>How many of the bills due are named.</summary>
+    private const int MostBills = 3;
+
+    private SafeView view;
+    private double pace;
+    private List<EnvelopeLine> envelopes = [];
+    private List<BudgetDue> due = [];
+
+    private SafeToSpend Safe => Week.SafeToSpend;
+
+    protected override void OnParametersSet()
+    {
+        view = SafeText.View(Safe);
+        pace = (At.Today.DayNumber - At.From.DayNumber + 1) / 7d;
+        envelopes = [.. Week.Envelopes.Where(e => e.Kind != EnvelopeKind.SetAside)];
+        due = [.. Safe.Scheduled.Where(d => d.AmountCents < 0 && d.Due.ToDay() <= At.Today.AddDays(DaysAhead))];
+    }
+}

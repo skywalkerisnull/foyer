@@ -19,11 +19,11 @@
     <p><a class="tap" href="@ForecastForms.AssumptionsPage">See the assumptions</a></p>
     return;
 }
+<CashAhead Ask="ask" Run="run" Shown="shown" />
+<BalancesAhead Ask="ask" Run="run" Shown="shown" />
 <NetWorthAhead Ask="ask" Shown="shown" People="people" Whose="@Whose" Rough="@NextSteps.Steps(run.Gaps, names).Count" />
 <NextSteps Gaps="run.Gaps" Names="names" />
 <DebtsAhead Ask="ask" Run="run" Shown="shown" />
-<BalancesAhead Ask="ask" Run="run" Shown="shown" />
-<CashAhead Ask="ask" Run="run" Shown="shown" />
 <div class="columns columns--2">
     <section class="panel" aria-labelledby="assumed">
         <div class="panel-head"><h2 id="assumed">Assumptions</h2><a href="@ForecastForms.AssumptionsPage">Change assumptions</a></div>

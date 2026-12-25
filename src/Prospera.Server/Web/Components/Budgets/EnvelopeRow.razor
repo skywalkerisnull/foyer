@@ -2,13 +2,7 @@
 <li class="env" id="env-@Line.EnvelopeId">
     <a class="env-name" href="@At.Envelope(Line.EnvelopeId)">@Line.Name</a>
     <span class="env-left"><EnvelopeLeft Line="Line" /></span>
-    @if (Line.Kind != EnvelopeKind.SetAside)
-    {
-        <div class="env-bar" aria-hidden="true">
-            <span class="env-spent @(Line.OverCents > 0 ? "hatch" : "")" style="width:@Width"></span>
-            @if (Pace is { } pace) { <span class="env-pace" style="width:@BudgetText.Percent(pace)"></span> }
-        </div>
-    }
+    @if (Line.Kind != EnvelopeKind.SetAside) { <EnvelopeBar Line="Line" Pace="Pace" /> }
     <div class="env-meta">
         <span><a href="@(At.Envelope(Line.EnvelopeId) + "#transactions")">Spent <Money Cents="Line.SpentCents" /></a>@if (Held >= 0) { <text> of <Money Cents="Held" /></text> }
             (<Money Cents="Line.BudgetCents" /> <text>budget</text>@if (Line.CarriedInCents != 0) { <text>, <Money Cents="Line.CarriedInCents" /> carried in</text> }@if (Moved.Length > 0) { <text>, <Money Cents="Math.Abs(Line.MovedCents)" /> @Moved</text> }<text>)</text></span>
@@ -41,7 +35,5 @@
     /// <summary>How many of its next bills are named.</summary>
     private const int MostBills = 2;
 
-    private long Held => Line.CarriedInCents + Line.BudgetCents + Line.MovedCents;
-
-    private string Width => BudgetText.Percent(Line.OverCents > 0 ? 1 : Held <= 0 ? 0 : (double)Line.SpentCents / Held);
+    private long Held => EnvelopeBar.Held(Line);
 }
