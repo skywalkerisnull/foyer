@@ -86,13 +86,13 @@ public class EnvelopeRepaymentTests
     }
 
     [Fact]
-    public void Nothing_is_taken_off_once_the_loan_is_cleared()
+    public void What_a_cleared_loan_no_longer_takes_is_not_spent()
     {
         // Repaid on 1 January and 1 February, with nothing left after it.
         var result = Run(Covering(LoanJ with { SetRepaymentCents = 400_000 }, 600_000));
 
         Assert.Equal(7_692, Week(result, D(2027, 1, 4)));
-        Assert.Equal(100_000, Week(result, D(2027, 2, 8)));
+        Assert.Equal(7_692, Week(result, D(2027, 2, 8)));
     }
 
     [Fact]
@@ -100,11 +100,95 @@ public class EnvelopeRepaymentTests
     {
         var set = Run(Covering(new CardTerms(0, 1, 15, false, 20_000, Cash), 60_000, AccountType.Card));
         Assert.Equal(95_384, Week(set, D(2027, 1, 4)));
-        Assert.Equal(100_000, Week(set, D(2027, 3, 22)));
+        Assert.Equal(95_384, Week(set, D(2027, 3, 22)));
+        Assert.Equal(4_616, Assert.Single(set.Warnings, w => w.Kind == WarningKind.EnvelopeFreed).Cents);
 
         // Paid on 15 January, and there is nothing to pay on 15 February.
         var full = Run(Covering(new CardTerms(0, 1, 15, true, 0, Cash), 300_000, AccountType.Card));
         Assert.Equal(30_769, Week(full, D(2027, 1, 18)));
         Assert.Equal(100_000, Week(full, D(2027, 2, 22)));
+    }
+
+    [Fact]
+    public void Prices_raise_only_what_repayments_leave()
+    {
+        // $1,000.00 less $691.80 leaves $308.20, and 2.5% more is $315.91 (7.705 rounds up).
+        var plan = Covering(LoanJ, 50_000_000) with { Spending = [new(Envelope, "Home", Cash, 100_000, Repays: new([Loan]))] };
+
+        var result = Run(plan with { Assumptions = plan.Assumptions with { InflationBp = 250 } });
+
+        Assert.Equal((30_820L, 31_591L), (Week(result, D(2027, 6, 21)), Week(result, D(2027, 7, 5))));
+    }
+
+    [Theory]
+    [InlineData(false, 30_820, 69_180)]     // other spending goes on as it was
+    [InlineData(true, 0, 100_000)]          // nothing else to spend it on
+    public void A_cleared_loan_frees_its_money(bool only, long spent, long freed)
+    {
+        // $2,997.76 a month, and one repayment left after 1 January.
+        var plan = Covering(LoanJ with { SetRepaymentCents = 299_776 }, 500_000) with { Spending = [new(Envelope, "Home", Cash, 100_000, Indexation.None, Repays: new([Loan], Only: only))] };
+
+        var result = Run(plan);
+
+        Assert.Equal((30_820L, spent), (Week(result, D(2027, 1, 4)), Week(result, D(2027, 3, 1))));
+        var said = Assert.Single(result.Warnings, w => w.Kind == WarningKind.EnvelopeFreed);
+        Assert.Equal((D(2027, 2, 2), Loan, freed, "Home"), (said.Date, said.AccountId!.Value, said.Cents, said.Label));
+    }
+
+    // From here "HH" and "II".
+
+    private static readonly Guid Shares = Id(9);
+
+    private static Plan Putting(params SpendingLine[] lines) =>
+        Of(Start, D(2027, 12, 31), Account(Cash, AccountType.Cash, 100_000_000), Account(Loan, AccountType.Loan, -50_000_000, LoanJ), Account(Shares, AccountType.Shares, 0),
+            Account(Other, AccountType.Cash, 0)) with { Spending = lines };
+
+    [Fact]
+    public void An_envelope_puts_its_money_into_accounts_and_only_what_is_spent_or_leaves_cash_is_money_out()
+    {
+        var plan = Putting(new(Envelope, "Home", Cash, 30_000, Indexation.None, ToAccount: Shares), new(Envelope, "Home", Cash, 10_000, Indexation.None, ToAccount: Other));
+
+        var result = Run(plan);
+
+        AssertAddsUp(result);
+        Assert.Equal([132_857L, 44_285L], new[] { Shares, Other }.Select(a => result.Events.Where(e => e.AccountId == a && e.Date.Year == 2027 && e.Date.Month == 3).Sum(e => e.AmountCents)));
+        // Savings is cash too, so what goes there hasn't left. The loan's repayment has.
+        var march = MonthSeries.From(result).Single(m => m.Date == D(2027, 3, 31));
+        Assert.Equal((0L, 132_857L + 299_776L), (march.MoneyInCents, march.MoneyOutCents));
+    }
+
+    [Fact]
+    public void Repayments_come_off_the_parts_of_an_envelope_once()
+    {
+        SpendingLine Part(long weekly, Guid? to) => new(Envelope, "Home", Cash, weekly, Indexation.None, Repays: new([Loan], (int)(weekly / 10)), ToAccount: to);
+
+        var result = Run(Putting(Part(30_000, Shares), Part(10_000, Other), Part(60_000, null)));
+
+        long Into(EventKind kind, Guid account) => Math.Abs(result.Events.Where(e => e.Kind == kind && e.AccountId == account && e.Source == SourceKind.Spending && e.Date >= D(2027, 1, 4) && e.Date <= D(2027, 1, 10)).Sum(e => e.AmountCents));
+        Assert.Equal((9_246L, 3_082L, 18_492L), (Into(EventKind.TransferIn, Shares), Into(EventKind.TransferIn, Other), Into(EventKind.Spending, Cash)));
+    }
+
+    [Fact]
+    public void A_change_to_all_spending_leaves_what_goes_into_accounts()
+    {
+        var plan = Putting(new(Envelope, "Home", Cash, 30_000, ToAccount: Shares), new(Id(201), "Food", Cash, 20_000));
+
+        var changed = ScenarioApplier.Apply(plan, [new ChangeSpending(Change, null, Start, null, null, 5_000)]).Plan.Spending;
+
+        Assert.Equal([(30_000L, (Guid?)null), (10_000L, Change)], changed.Where(l => !(l.To < Start)).Select(l => (l.WeeklyCents, l.ChangeId)));
+    }
+
+    [Theory]
+    [InlineData(null, 240_000)]
+    [InlineData("2026-12-31", 1_311_123)]
+    public void Interest_that_no_terms_charge_comes_off_the_rent(string? until, long net)
+    {
+        var plan = Of(D(2026, 7, 1), D(2027, 12, 31), Account(Cash, AccountType.Cash, 0), Account(Shares, AccountType.Property, 80_000_000)) with
+        {
+            Flows = [Flow(FlowKind.Income, 200_000, Monthly(D(2026, 7, 1))) with { Index = Indexation.None, Tax = FlowTax.RentalIncome, RentalId = Id(60) }],
+            Rentals = [new(Id(60), Shares, null, 0, InterestYearlyCents: 2_160_000, InterestUntil: until is null ? null : DateOnly.Parse(until, System.Globalization.CultureInfo.InvariantCulture))],
+        };
+
+        Assert.Equal(net, Run(plan).TaxYears.First(y => y.EndsIn == 2027).Lines.Single(l => l.Kind == TaxLineKind.NetRent).Cents);
     }
 }

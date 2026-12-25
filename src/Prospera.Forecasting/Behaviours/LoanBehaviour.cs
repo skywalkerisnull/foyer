@@ -119,12 +119,12 @@ namespace Prospera.Forecasting.Behaviours
 
         public long RepaidWeekly(DayContext day, PlanAccount account) => day.State<LoanState>(account).Weekly;
 
-        /// <summary>The repayment in force, or a year's interest at today's debt and rate when that is all that is repaid, spread over the weeks.</summary>
+        /// <summary>The repayment in force, or a year's interest at today's debt and rate when that is all that is repaid, spread over the weeks. Interest that waits for the next repayment is no part of that debt.</summary>
         private static long Weekly(DayContext day, PlanAccount account, LoanState state)
         {
             if (Owed(day, account) == 0) return 0;
             var perYear = state.Repaying!.Repayments.PerYear;
-            var yearly = state.Minimum * perYear ?? Rates.Interest(Rates.Accrue(AccruesOn(day, account), state.RateBp) * 365);
+            var yearly = state.Minimum * perYear ?? Rates.Interest(Rates.Accrue(Math.Max(0, AccruesOn(day, account) - state.ChargedSinceRepayment), state.RateBp) * 365);
             return Rates.Weekly(Math.Max(yearly, state.Repaying.SetRepaymentCents * perYear));
         }
 

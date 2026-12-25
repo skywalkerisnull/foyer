@@ -139,7 +139,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             TaxYears = { view.TaxYears.Select(y => ToMessage(y, settled.TryGetValue((y.PersonId, y.SettledOn), out var through) ? through : null)) },
             Warnings =
             {
-                view.Warnings.Select(w => new ForecastWarning
+                view.Warnings.Where(w => w.Kind != WarningKind.EnvelopeFreed).Select(w => new ForecastWarning
                 {
                     // One the contract has no kind for yet is still shown, by its label.
                     Kind = Enum.TryParse<ForecastWarningKind>(w.Kind.ToString(), out var kind) ? kind : ForecastWarningKind.Unspecified,
@@ -153,6 +153,12 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 {
                     Kind = g.Kind, Name = g.Name, AccountId = $"{g.AccountId}", ItemId = $"{g.ItemId}", Message = g.Message, WeeklyCents = g.WeeklyCents,
                     HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions,
+                }),
+                // Only a run knows when a loan is cleared.
+                view.Warnings.Where(w => w.Kind == WarningKind.EnvelopeFreed).Select(w => new ForecastGap
+                {
+                    Kind = ForecastGapKind.EnvelopeFreed, Name = w.Label, AccountId = $"{w.AccountId}", WeeklyCents = w.Cents,
+                    Message = PlanBuilder.Freed(w.Cents, $"{view.Accounts.Single(a => a.Id == w.AccountId).Name} is cleared", w.Date),
                 }),
             },
             Assumptions = ForecastGrpcService.ToMessage(built.Assumptions),

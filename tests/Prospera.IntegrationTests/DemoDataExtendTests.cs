@@ -6,7 +6,10 @@ using Prospera.Contracts.V1;
 using Prospera.DemoData;
 using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
+using EventKind = Prospera.Forecasting.EventKind;
+using Forecaster = Prospera.Forecasting.Forecaster;
 
 namespace Prospera.IntegrationTests;
 
@@ -273,7 +276,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         var accounts = await AccountsAsync();
         var run = await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 5 });
-        Assert.All(run.Gaps, g => Assert.Equal(ForecastGapKind.RepaidByTerms, g.Kind));
+        Assert.All(run.Gaps, g => Assert.True(g.Kind is ForecastGapKind.RepaidByTerms or ForecastGapKind.SetAsideSpent or ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.EnvelopeFreed, $"{g.Kind}: {g.Name}: {g.Message}"));
         Assert.DoesNotContain(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && (w.AccountId != accounts["Joint everyday"].Id || new DateOnly(w.Date.Year, w.Date.Month, w.Date.Day) < LoadedOn.AddYears(1)));
 
         // Each loan's next interest is within a twentieth of its last.
@@ -288,6 +291,28 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         // Refunds like the ones there have been.
         Assert.All(run.TaxYears.Where(y => !y.PartEstimated && y.EndsIn <= 2028), y => Assert.InRange(y.SettledCents, -3_500_00, -500_00));
         await AssertSafeToSpendIsBelievableAsync();
+    }
+
+    [Fact]
+    public async Task Five_years_on_the_envelopes_that_pay_loans_have_spent_only_what_they_leave()
+    {
+        // The figures are from "JJ" of docs/superpowers/plans/2026-12-26-forecast-figures.py.
+        await GoToAsync(new(2026, 12, 26));
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+
+        await using var scope = later!.Services.CreateAsyncScope();
+        var ran = await scope.ServiceProvider.GetRequiredService<ForecastRunner>().RunAsync(5, Array.Empty<Guid>(), TestContext.Current.CancellationToken);
+
+        long Spent(string label) => -ran.Result.Events.Where(e => e.Kind == EventKind.Spending && e.Label == label).Sum(e => e.AmountCents);
+        Assert.Equal((126_91L, 67_45L, 734_66L), (Spent("Home loan"), Spent("Car loan"), Spent("Unit")));
+        // That figure has what the transfer to Index funds leaves of its envelope as spent. It goes to Index funds too, and grows there.
+        var spentInstead = Forecaster.Run(ran.Result.Plan with { Spending = [.. ran.Result.Plan.Spending.Select(l => l with { ToAccount = null })] });
+        Assert.Equal(1_860_958_57, spentInstead.Plan.Accounts.Sum(a => a.OpeningCents) + spentInstead.Events.Sum(e => e.AmountCents));
+        var invested = -ran.Result.Events.Where(e => e.Kind == EventKind.TransferOut && e.Label == "Investing").Sum(e => e.AmountCents);
+        Assert.Equal(-spentInstead.Events.Where(e => e.Kind == EventKind.Spending && e.Label == "Investing").Sum(e => e.AmountCents), invested);
+        var freed = Assert.Single(ForecastRunner.ToMessage(ran).Gaps, g => g.Kind == ForecastGapKind.EnvelopeFreed);
+        Assert.Equal(("Car loan", 139_00L), (freed.Name, freed.WeeklyCents));
+        Assert.StartsWith("$139.00 a week is freed once Car loan is cleared in May 2029", freed.Message);
     }
 
     [Fact]

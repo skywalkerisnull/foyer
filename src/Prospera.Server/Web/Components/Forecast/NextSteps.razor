@@ -86,6 +86,10 @@
         ForecastGapKind.IncomeFromHistory => $"Income, {gap.Name}",
         ForecastGapKind.TransfersFromHistory => $"Transfers, {gap.Name}",
         ForecastGapKind.NoHistory => $"Spending, {gap.Name}",
+        ForecastGapKind.SpendingOutsideEnvelopes => $"Spending outside the envelopes, {gap.Name}",
+        ForecastGapKind.EnvelopeTransfer => $"Transfers, {gap.Name}",
+        ForecastGapKind.SetAsideSpent => $"Money set aside, {gap.Name}",
+        ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => $"Interest, {gap.Name}",
         _ => gap.Name,
     };
 
@@ -93,12 +97,14 @@
     private (string Href, string Text) Link(ForecastGap gap) => gap.Kind switch
     {
         ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast",
-            IsLoan(gap, Names) ? "Add its rate and term" : Names.Account(gap.AccountId)?.Kind == AccountKind.CreditCard ? "Add how it is paid" : "Add its rate"),
+            gap.Kind == ForecastGapKind.NoPayingAccount ? "Choose what pays it" : IsLoan(gap, Names) ? "Add its rate and term" : Names.Account(gap.AccountId)?.Kind == AccountKind.CreditCard ? "Add how it is paid" : "Add its rate"),
         ForecastGapKind.NoBalance => ($"/accounts/{gap.AccountId}", "Record a value"),
+        ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast", "See its details"),
+        ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.SetAsideSpent or ForecastGapKind.EnvelopeFreed => ("/week/settings", "See the envelopes"),
         ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => ($"/recurring?edit={gap.ItemId}&{ForecastForms.FromForecast}{(gap.Kind is ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed ? "#pay" : "")}", gap.Kind == ForecastGapKind.PayAmountNotUsed ? "Change pay details" : gap.Kind == ForecastGapKind.NoPayDetails ? "Add pay details" : "Say whose it is"),
         ForecastGapKind.RepaidByTerms => ($"/accounts/{gap.AccountId}#forecast", "See its terms"),
         ForecastGapKind.IncomeFromHistory => ("/recurring?add=income", "Add a pay"),
-        ForecastGapKind.TransfersFromHistory => ("/recurring?add=transfer", "Add a transfer"),
+        ForecastGapKind.TransfersFromHistory or ForecastGapKind.EnvelopeTransfer => ("/recurring?add=transfer", "Add a transfer"),
         ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => ("/transfers", "Link transfers"),
         ForecastGapKind.NoHistory => ("/import", "Import transactions"),
         _ => ("/week", "Go to This week"),

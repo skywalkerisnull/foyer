@@ -9,13 +9,14 @@ public enum EventKind
 public enum SourceKind { Pay, Flow, Spending, Account, TaxYear }
 
 /// <summary>One change to one balance, with what caused it. The amount is signed. For a tax year the source is the person.</summary>
+/// <param name="OtherAccountId">The other account of a transfer that spending makes, because one source can pay several accounts.</param>
 public sealed record Event(int Sequence, DateOnly Date, EventKind Kind, Guid AccountId, long AmountCents, long BalanceAfterCents,
-    SourceKind Source, Guid SourceId, Guid? ChangeId, string Label);
+    SourceKind Source, Guid SourceId, Guid? ChangeId, string Label, Guid? OtherAccountId = null);
 
 /// <summary>Something the household should know. For a shortfall the cents are the lowest balance, which is negative.</summary>
 public sealed record Warning(WarningKind Kind, DateOnly Date, Guid? AccountId, long Cents, string Label);
 
-public enum WarningKind { Shortfall, LoanNotCleared, InterestOnlyEnded, ConcessionalCapPassed, AssumedTaxYear, ChangeLeftOut, LastTaxYearLeftOut, TaxNotSettled }
+public enum WarningKind { Shortfall, LoanNotCleared, InterestOnlyEnded, ConcessionalCapPassed, AssumedTaxYear, ChangeLeftOut, LastTaxYearLeftOut, TaxNotSettled, EnvelopeFreed }
 
 /// <summary>One person's tax for a financial year that ends in the run.</summary>
 /// <param name="EndsIn">The year it ends in: 2027 is 1 July 2026 to 30 June 2027.</param>
