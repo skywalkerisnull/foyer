@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+TestResults/
+.ci-trx/
+artifacts/
+.claude-offload/
+deploy/.env
+deploy/certs/
