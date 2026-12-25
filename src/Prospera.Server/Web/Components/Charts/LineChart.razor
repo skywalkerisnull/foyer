@@ -27,6 +27,8 @@
     private const double Left = 54, Top = 24;
     /// <summary>How far apart the labels at the lines' ends stay: each is two lines of text.</summary>
     private const double LabelHeight = 27;
+    /// <summary>How wide an amount at a line's end can be.</summary>
+    private const double LabelWidth = 48;
 
     /// <summary>Unique on the page.</summary>
     [Parameter, EditorRequired] public string Id { get; set; } = "";
@@ -73,8 +75,20 @@
         return path.ToString();
     }
 
-    /// <summary>Whether the last step comes down to its amount, where a label above it would be crossed by the line.</summary>
-    private bool FallsAtTheEnd(ChartSeries series) => Stepped && series.Points[^2].Cents > series.Points[^1].Cents;
+    /// <summary>
+    /// Where the last amount is written: above its dot, else below it, else above everything the line does over the label's width, so
+    /// that the line never crosses it.
+    /// </summary>
+    private double EndLabelAt(ChartSeries series, Func<DateOnly, double> x, Func<long, double> y, double right, double bottom)
+    {
+        var points = series.Points;
+        var end = y(points[^1].Cents);
+        // The point before the label's left edge counts too: the line comes from there.
+        var first = Math.Max(0, points.Count(p => x(p.Date) < right - LabelWidth) - 1);
+        var beside = points.Skip(first).Select(p => y(p.Cents)).ToList();
+        if (beside.Min() >= end - 5) return end - 10;
+        return beside.Max() <= end + 5 && end + 18 < bottom ? end + 18 : Math.Max(beside.Min() - 10, Top - 8);
+    }
 
     private Func<DateOnly, double> Across(double left, double right)
     {
@@ -123,7 +137,7 @@
             {
                 <circle class="dot @series.Class" cx="@At(right)" cy="@At(end)" r="4" />
                 @if (named) { <g><text x="@At(right + 9)" y="@At(label)"><tspan class="value-label">@ChartScale.Label(series.Points[^1].Cents)</tspan><tspan x="@At(right + 9)" dy="12">@Shorten(series.Name, wide ? 17 : 12)</tspan></text></g> }
-                else { <g><text class="value-label" x="@At(right)" y="@At(FallsAtTheEnd(series) && end + 18 < bottom ? end + 18 : end - 10)" text-anchor="end">@ChartScale.Label(series.Points[^1].Cents)</text></g> }
+                else { <g><text class="value-label" x="@At(right)" y="@At(EndLabelAt(series, x, Y, right, bottom))" text-anchor="end">@ChartScale.Label(series.Points[^1].Cents)</text></g> }
             }
             @for (var i = 0; i < Dates.Count; i++)
             {
