@@ -437,7 +437,8 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .due-date { grid-column: 1 / -1; font-variant-numeric: tabular-nums; color: var(--c-ink-soft); font-size: var(--fs-s); }
 .due-state { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .table .delta { white-space: nowrap; }
-.evidence { flex-basis: 100%; font-size: var(--fs-s); color: var(--c-ink-soft); }
+.evidence { flex-basis: 100%; max-width: none; font-size: var(--fs-s); color: var(--c-ink-soft); }
+.list-main:has(~ .evidence) { flex-basis: 12rem; }
 
 /* chart series. People keep their colours; the baseline is ink; scenarios and debts take s1 to s3 */
 .chart .line.s-base, .key .line.s-base { stroke: var(--c-ink); stroke-width: 2.5; }

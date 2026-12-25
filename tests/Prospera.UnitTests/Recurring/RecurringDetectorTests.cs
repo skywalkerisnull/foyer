@@ -146,4 +146,16 @@ public class RecurringDetectorTests
             (found.AccountId, found.OtherAccountId, found.Text, found.Frequency, found.AmountCents, found.NextDue));
         Assert.Contains(Other.ToString(), found.Key, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Extra_transfers_do_not_hide_a_steady_one()
+    {
+        var steady = Every(14, 6, "2026-12-17", -230000, "TRANSFER TO JOINT 4821");
+        string[] days = ["2026-10-20", "2026-11-01", "2026-12-08"];
+        var rows = steady.Concat(days.Select(d => new Seen(Account, DateOnly.Parse(d), -150000, "EXTRA TO JOINT 4821"))).Select(s => (Other, s)).ToList();
+
+        var found = Assert.Single(RecurringDetector.SuggestTransfers(rows));
+
+        Assert.Equal((Frequency.Fortnightly, -230000L, "TRANSFER TO JOINT 4821", $"TRANSFER {Other} TRANSFER TO JOINT"), (found.Frequency, found.AmountCents, found.Text, found.Key));
+    }
 }
