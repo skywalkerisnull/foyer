@@ -137,6 +137,78 @@ public class ImportApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Rows_left_out_are_counted_and_offered_again()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        const string threeCoffees = Header + "04/02/2026,-5.00,Coffee,\n04/02/2026,-5.00,Coffee,\n04/02/2026,-5.00,Coffee,\n05/02/2026,-1.00,Bus,\n";
+        var draft = await StartAsync(home, account, threeCoffees);
+
+        // The first of three identical rows, so the two saved must be numbered again from 1.
+        var done = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, ExcludeLines = { 2, 5 } });
+
+        Assert.Equal(new ImportResult { Saved = 2, LeftOut = 2 }, done.Result);
+        Assert.Equal(done.Result, Assert.Single((await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports).Result);
+        var occurrences = await OccurrencesAsync();
+        Assert.Equal([1, 2], occurrences);
+
+        var again = await StartAsync(home, account, threeCoffees);
+        Assert.Equal(
+            [ImportRowState.AlreadyImported, ImportRowState.AlreadyImported, ImportRowState.New, ImportRowState.New],
+            (await PreviewAsync(home, again)).Rows.Select(r => r.State));
+        Assert.Equal(new ImportResult { Saved = 2, AlreadyImported = 2 }, (await ConfirmAsync(home, again)).Result);
+        occurrences = await OccurrencesAsync();
+        Assert.Equal([1, 1, 2, 3], occurrences);
+
+        Task<List<int>> OccurrencesAsync() => fixture.WithDatabaseAsync(db =>
+            db.Transactions.Where(t => t.AccountId == Guid.Parse(account.Id)).Select(t => t.Occurrence).OrderBy(o => o).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Only_new_rows_can_be_left_out_and_not_all_of_them()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        await home.SpendAsync(account, Day(2026, 2, 3), -20_00, "Corner store");
+        await home.SpendAsync(account, Day(2026, 2, 5), -5_00, "Typed in");
+        // Line 2 is in the account, 3 is a possible duplicate, 4 is new and 5 is a problem.
+        var draft = await StartAsync(home, account, February + "nonsense,1.00,x,\n");
+
+        await RefusedAsync([], [2]);
+        await RefusedAsync([], [3]);
+        await RefusedAsync([], [5]);
+        await RefusedAsync([], [99]);
+        await RefusedAsync([4], [4]);
+        Assert.Contains("Nothing to import", await RefusedAsync([], [4]));
+        Assert.Equal(2, (await home.TransactionsAsync(account)).Count);
+
+        var done = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, IncludeLines = { 3 }, ExcludeLines = { 4 } });
+        Assert.Equal(new ImportResult { Saved = 1, AlreadyImported = 1, Problems = 1, LeftOut = 1 }, done.Result);
+
+        async Task<string> RefusedAsync(int[] include, int[] exclude)
+        {
+            var refusal = await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm",
+                new ConfirmImportRequest { Version = draft.Version, IncludeLines = { include }, ExcludeLines = { exclude } }).AssertRefusedAsync(StatusCode.InvalidArgument);
+            Assert.Equal("exclude_lines", Field(refusal));
+            return refusal.GetRawText();
+        }
+    }
+
+    [Fact]
+    public async Task Leaving_out_the_rows_before_the_opening_needs_no_new_one()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount();
+        request.OpeningDate = Day(2026, 2, 4);
+        var account = await home.AddAsync(request);
+        var draft = await StartAsync(home, account, February);
+
+        var done = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, ExcludeLines = { 2 } });
+
+        Assert.Equal((2, 1, false), (done.Result.Saved, done.Result.LeftOut, done.MovedOpening));
+    }
+
+    [Fact]
     public async Task Failed_confirm_saves_nothing()
     {
         using var home = await CreateAsync(fixture);

@@ -46,22 +46,3 @@ public sealed class HouseholdNames
     /// <summary>A person's place, from 1, which gives their colour.</summary>
     public int OrderOf(string personId) => People.Index().FirstOrDefault(p => p.Item.Id == personId, (-1, null!)).Index + 1;
 }
-
-internal static class TransactionSearch
-{
-    /// <summary>
-    /// One transaction, by its id and date, which is how a page's address names it: the API lists transactions but doesn't get
-    /// one. Null when it isn't there.
-    /// </summary>
-    public static async Task<Transaction?> FindTransactionAsync(this ProsperaApiClient api, string id, Date day, CancellationToken ct = default)
-    {
-        var request = new ListTransactionsRequest { From = day, To = day };
-        while (true)
-        {
-            var page = await api.ListTransactionsAsync(request, ct);
-            if (page.Transactions.FirstOrDefault(t => t.Id == id) is { } row) return row;
-            if (page.NextPageToken.Length == 0) return null;
-            request.PageToken = page.NextPageToken;
-        }
-    }
-}

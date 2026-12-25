@@ -1,8 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Prospera.Contracts.V1;
-using Prospera.Server.Data;
-using Prospera.Server.Transactions;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -59,7 +57,9 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         Assert.Contains("text=paged", older);
         Assert.Contains("value=\"2026-02-28\"", second);
 
-        using var saved = await browser.SendAsync(Pages.FormRequest(second, $"/transactions/{last}/categorise",
+        Assert.Contains("51 found, newest first", second);
+        Assert.Contains("51 transactions have no category.", second);
+        using var saved = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"{older}&choose={last}"), $"/transactions/{last}/categorise",
             ("category_id", (await home.AddCategoryAsync()).Id)), Ct);
         var back = saved.Headers.Location!.OriginalString;
         Assert.StartsWith(older, back);
@@ -124,7 +124,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100, $"Zz{Letters()} store 123");
         await home.SpendAsync(account, Day(2026, 2, 2), -200, row.Description.Replace("123", "456", StringComparison.Ordinal));
         using var browser = await BrowserAsync();
-        var post = Pages.FormRequest(await browser.ReadPageAsync(PageOf(account)), $"/transactions/{row.Id}/categorise", ("category_id", category.Id));
+        var post = Pages.FormRequest(await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}"), $"/transactions/{row.Id}/categorise", ("category_id", category.Id));
         if (htmx) post.Headers.Add("HX-Request", "true");
 
         using var saved = await browser.SendAsync(post, Ct);
@@ -154,7 +154,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var (one, two) = (await home.AddCategoryAsync(), await home.AddCategoryAsync());
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
         using var browser = await BrowserAsync();
-        var old = await browser.ReadPageAsync(PageOf(account));
+        var old = await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}");
         using var first = await browser.SendAsync(Pages.FormRequest(old, $"/transactions/{row.Id}/categorise", ("category_id", one.Id)), Ct);
         var second = Pages.FormRequest(old, $"/transactions/{row.Id}/categorise", ("category_id", two.Id));
         if (htmx) second.Headers.Add("HX-Request", "true");
@@ -174,15 +174,15 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var category = await home.AddCategoryAsync();
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
         using var browser = await BrowserAsync();
-        var old = await browser.ReadPageAsync(PageOf(account));
+        var old = await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}");
         Assert.Contains(category.Name, old);
         await home.PostAsync<Category>($"/v1/categories/{category.Id}:archive", new ArchiveCategoryRequest { Version = category.Version });
 
-        Assert.DoesNotContain(category.Name, await browser.ReadPageAsync(PageOf(account)));
+        Assert.DoesNotContain(category.Name, await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}"));
         using var refused = await browser.SendAsync(Pages.FormRequest(old, $"/transactions/{row.Id}/categorise", ("category_id", category.Id)), Ct);
         var html = await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity);
         Assert.Contains("Choose a category that isn't archived.", html);
-        Assert.Contains("<details class=\"tx-cat tx-cat--none\" open", html);
+        Assert.Contains("tx-cat--none tx-cat--open", html);
     }
 
     [Theory]
@@ -254,19 +254,15 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync();
         var category = await home.AddCategoryAsync();
-        await fixture.WithDatabaseAsync(db =>
+        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest
         {
-            db.Add(new TransactionEntity
-            {
-                Id = Guid.CreateVersion7(), AccountId = Guid.Parse(account.Id), Date = new(2026, 2, 1), AmountCents = -100,
-                Description = "Bank text", MatchText = MatchText.From("Bank text"), Note = "", ImportId = Guid.CreateVersion7(), Occurrence = 1,
-            });
-            return db.SaveChangesAsync();
+            AccountId = account.Id, FileName = "bank.csv", Content = Google.Protobuf.ByteString.CopyFromUtf8("01/02/2026,-1.00,Bank text\n"),
         });
+        await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
         var row = Assert.Single(await home.TransactionsAsync(account));
         using var browser = await BrowserAsync();
-        // Without the category filter's row in the list, its date finds it.
-        var page = $"{PageOf(account)}&category_id={category.Id}&edit={row.Id}&day=2026-02-01";
+        // The filter leaves it out of the list, and it shows above.
+        var page = $"{PageOf(account)}&category_id={category.Id}&edit={row.Id}";
 
         var html = await browser.ReadPageAsync(page);
         Assert.Contains("From a bank file, so its date, amount and description are fixed.", html);
@@ -289,7 +285,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100, name + " 1", category.Id);
         var other = await home.SpendAsync(account, Day(2026, 2, 2), -100, name + " 2");
         using var browser = await BrowserAsync();
-        var (page, action) = ($"{PageOf(account)}&offer={row.Id}&day=2026-02-01", $"/transactions/{row.Id}/rule");
+        var (page, action) = ($"{PageOf(account)}&offer={row.Id}", $"/transactions/{row.Id}/rule");
 
         using var refused = await browser.SendFormAsync(page, action, ("text", ""), ("account_id", account.Id));
         Assert.Contains("Enter the text to look for.", await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity));
@@ -300,6 +296,68 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         Assert.Equal((category.Id, true), (now.CategoryId, now.CategorisedByRule));
         // The rule exists now, so it isn't offered again.
         Assert.DoesNotContain(action, await browser.ReadPageAsync(page));
+    }
+
+    [Fact]
+    public async Task A_row_is_fetched_alone_with_htmx_and_opens_the_page_without()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
+        using var browser = await BrowserAsync();
+        var page = await browser.ReadPageAsync(PageOf(account));
+        Assert.DoesNotContain($"/transactions/{row.Id}/categorise", page);
+        Assert.Contains($"href=\"{PageOf(account)}&edit={row.Id}#tx-{row.Id}\"", page);
+        var fragment = $"/transactions/{row.Id}/row?account_id={account.Id}&choose={row.Id}";
+        Assert.Contains($"hx-get=\"{fragment}\"", page);
+
+        using var plain = await browser.GetAsync(fragment, Ct);
+        Assert.Equal($"{PageOf(account)}&choose={row.Id}", plain.Headers.Location!.OriginalString);
+        browser.DefaultRequestHeaders.Add("HX-Request", "true");
+        var alone = await browser.ReadPageAsync(fragment);
+        Assert.StartsWith("<li", alone.TrimStart());
+        Assert.Contains($"action=\"/transactions/{row.Id}/categorise?account_id={account.Id}&choose={row.Id}\"", alone);
+        using var gone = await browser.GetAsync($"/transactions/{Guid.NewGuid()}/row", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_full_page_is_light_enough_for_a_phone()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        for (var i = 0; i < 50; i++) await home.SpendAsync(account, Day(2026, 2, 1 + (i % 28)), -100 - i, "GUMLEAF GROCERS NEWTOWN");
+        using var browser = await BrowserAsync();
+
+        var page = await browser.GetByteArrayAsync(PageOf(account), Ct);
+
+        // Accounts and people that other tests added are in its selects, and aren't its own weight.
+        var own = Regex.Replace(System.Text.Encoding.UTF8.GetString(page), "<option.*?</option>", "", RegexOptions.Singleline);
+        Assert.True(own.Length < 70_000, $"{own.Length} characters");
+    }
+
+    [Fact]
+    public async Task The_other_half_is_found_from_a_transaction_and_linked()
+    {
+        using var home = await CreateAsync(fixture);
+        var (from, to) = (await home.AddAsync(), await home.AddAsync());
+        var cents = 91_000_000 + Random.Shared.Next(1_000_000);
+        var received = await home.SpendAsync(to, Day(2026, 3, 1), cents, "Arrived late");
+        var paid = await home.SpendAsync(from, Day(2026, 2, 1), -cents, "Sent");
+        using var browser = await BrowserAsync();
+        var list = $"/transactions?account_id={to.Id}";
+        Assert.Contains($"find={received.Id}", await browser.ReadPageAsync($"{list}&edit={received.Id}"));
+
+        var html = await browser.ReadPageAsync($"{list}&find={received.Id}");
+        Assert.Contains("28 days earlier", html);
+        var action = $"/transactions/{received.Id}/link/{paid.Id}";
+        using var linked = await browser.SendAsync(Pages.FormRequest(html, action), Ct);
+        using var twice = await browser.SendAsync(Pages.FormRequest(html, action), Ct);
+
+        Assert.Equal($"{list}&linked=true", linked.Headers.Location!.OriginalString);
+        Assert.Contains("This is already a transfer.", await RefusedAsync(twice, HttpStatusCode.UnprocessableEntity));
+        Assert.Equal(received.Id, (await home.ReadAsync(paid)).TransferTransactionId);
+        Assert.Contains("Unlink transfer", await browser.ReadPageAsync($"{list}&find={received.Id}"));
     }
 
     /// <summary>A shop name of letters only, which no other test uses.</summary>

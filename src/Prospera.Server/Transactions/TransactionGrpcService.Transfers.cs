@@ -9,6 +9,52 @@ namespace Prospera.Server.Transactions;
 /// <summary>Transfers between the household's own accounts, which are neither income nor spending.</summary>
 public sealed partial class TransactionGrpcService
 {
+    /// <summary>How far apart, either way, the two halves of a transfer someone looks for may be. Suggestions stay closer.</summary>
+    private const int OtherHalfDays = 45;
+    private const int OtherHalvesMax = 50;
+
+    public override async Task<ListTransfersResponse> ListTransfers(ListTransfersRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var after = ReadPageToken(read, request.PageToken);
+        read.ThrowIfInvalid();
+
+        // One transaction stands for each: the one that took money out, or the only one there is.
+        var query = db.Transactions.AsNoTracking().Where(t => t.TransferAccountId != null || (t.TransferId != null && t.AmountCents < 0));
+        var count = await query.CountAsync(ct);
+        var (page, next) = await PageAsync(query, after, ct);
+        var pairIds = page.Where(t => t.TransferId is not null).Select(t => t.TransferId).ToList();
+        var others = await db.Transactions.AsNoTracking().Where(t => pairIds.Contains(t.TransferId) && t.AmountCents > 0).ToListAsync(ct);
+        var messages = (await ToMessagesAsync([.. page, .. others], ct)).ToDictionary(m => m.Id);
+        var response = new ListTransfersResponse { NextPageToken = next, TotalCount = count };
+        foreach (var row in page)
+        {
+            var message = messages[row.Id.ToString()];
+            var other = messages.GetValueOrDefault(message.TransferTransactionId);
+            response.Transfers.Add(row.AmountCents < 0 ? new Transfer { Outgoing = message, Incoming = other } : new Transfer { Incoming = message });
+        }
+
+        return response;
+    }
+
+    public override async Task<ListOtherHalvesResponse> ListOtherHalves(ListOtherHalvesRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("transaction_id", request.TransactionId);
+        var row = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
+        if (row.IsTransfer) throw AlreadyTransfer();
+        (await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == row.AccountId, ct)).RequireOpen();
+
+        var (from, to) = (row.Date.AddDays(-OtherHalfDays), row.Date.AddDays(OtherHalfDays));
+        var found = row.AmountCents == 0 ? [] : await db.Transactions.AsNoTracking()
+            .Where(t => t.TransferId == null && t.TransferAccountId == null && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId
+                && t.Date >= from && t.Date <= to && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null))
+            .ToListAsync(ct);
+        var nearest = found.OrderBy(t => Math.Abs(t.Date.DayNumber - row.Date.DayNumber)).ThenByDescending(t => t.Date).ThenBy(t => t.Id).Take(OtherHalvesMax).ToList();
+        return new() { Transactions = { await ToMessagesAsync(nearest, ct) } };
+    }
+
     public override async Task<ListTransferSuggestionsResponse> ListTransferSuggestions(ListTransferSuggestionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

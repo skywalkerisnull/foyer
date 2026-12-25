@@ -38,7 +38,7 @@ public static class ImportPlanner
         var identical = existing.Where(e => e.BankId is null).GroupBy(e => (e.Date, e.AmountCents, e.MatchText))
             .ToDictionary(g => g.Key, g => new Identical([.. g.OrderBy(e => e.Occurrence)]));
         var unreliable = rows.Where(r => r.BankId is not null).GroupBy(r => r.BankId!, StringComparer.Ordinal)
-            .Where(g => g.Select(Content).Distinct().Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+            .Where(g => g.Select(Key).Distinct().Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var seen = new HashSet<(string BankId, (DateOnly, long, string) Content)>();
         var matched = new HashSet<Guid>();
 
@@ -51,9 +51,9 @@ public static class ImportPlanner
                 var here = byBankId.GetValueOrDefault(row.BankId);
                 var isUnreliable = unreliable.Contains(row.BankId);
                 // One that was saved under such an id, from a file that had it once, is still found by it.
-                if (isUnreliable && here is not null && (here.Date, here.AmountCents, here.MatchText) != Content(row)) here = null;
+                if (isUnreliable && here is not null && (here.Date, here.AmountCents, here.MatchText) != Key(row)) here = null;
                 if (here is not null) matched.Add(here.Id);
-                var repeats = !seen.Add((row.BankId, Content(row)));
+                var repeats = !seen.Add((row.BankId, Key(row)));
                 if (repeats || here is not null || !isUnreliable)
                 {
                     plan[i] = new(row, repeats || here is not null ? RowState.AlreadyImported : RowState.New, 1, null, repeats);
@@ -63,7 +63,7 @@ public static class ImportPlanner
                 row = row with { BankId = null };
             }
 
-            var key = Content(row);
+            var key = Key(row);
             if (!identical.TryGetValue(key, out var same)) identical[key] = same = new([]);
             if (same.TakeExisting() is { } match)
             {
@@ -80,7 +80,18 @@ public static class ImportPlanner
         return plan;
     }
 
-    private static (DateOnly Date, long AmountCents, string MatchText) Content(ParsedRow row) => (row.Date, row.AmountCents, MatchText.From(row.Description));
+    /// <summary>
+    /// The chosen rows of a plan, none of them already imported. Identical rows are numbered again without the gaps that the
+    /// ones not chosen would leave, so a later import counts them right.
+    /// </summary>
+    public static IReadOnlyList<PlannedRow> Choose(IReadOnlyList<PlannedRow> plan, Func<PlannedRow, bool> isChosen)
+    {
+        var numbers = plan.Where(p => p.State != RowState.AlreadyImported && p.Row.BankId is null).GroupBy(p => Key(p.Row))
+            .ToDictionary(g => g.Key, g => new Queue<int>(g.Select(p => p.Occurrence)));
+        return [.. plan.Where(isChosen).Select(p => p.Row.BankId is null ? p with { Occurrence = numbers[Key(p.Row)].Dequeue() } : p)];
+    }
+
+    private static (DateOnly Date, long AmountCents, string MatchText) Key(ParsedRow row) => (row.Date, row.AmountCents, MatchText.From(row.Description));
 
     /// <summary>Pairs new rows with transactions the file doesn't account for: the nearest dates first, and each only once.</summary>
     private static void MarkSimilar(PlannedRow[] plan, IEnumerable<ExistingRow> unmatched)

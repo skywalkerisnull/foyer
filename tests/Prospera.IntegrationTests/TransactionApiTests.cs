@@ -190,4 +190,45 @@ public class TransactionApiTests(ProsperaFixture fixture)
         Assert.Equal([a.Id], await ListAsync($"text={Uri.EscapeDataString("100% juice_")}"));
         Assert.Empty(await ListAsync($"text={Uri.EscapeDataString("juice%bar")}"));
     }
+
+    [Fact]
+    public async Task Counts_are_of_every_page_and_of_the_filters()
+    {
+        using var home = await CreateAsync(fixture);
+        var (account, category) = (await home.AddAsync(), await home.AddCategoryAsync());
+        for (var i = 0; i < 52; i++) await home.SpendAsync(account, Day(2026, 2, 1), -1 - i, i < 51 ? "Counted shop" : "Other");
+        await home.SpendAsync(account, Day(2026, 2, 1), -100, "Counted shop", category.Id);
+        async Task<(int, int, int)> CountAsync(string more)
+        {
+            var found = await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}{more}");
+            return (found.Transactions.Count, found.TotalCount, found.UncategorisedCount);
+        }
+
+        Assert.Equal((50, 53, 52), await CountAsync(""));
+        var next = (await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}")).NextPageToken;
+        Assert.Equal((3, 53, 52), await CountAsync("&page_token=" + next));
+        Assert.Equal((1, 1, 52), await CountAsync("&category_id=" + category.Id));
+        Assert.Equal((50, 51, 51), await CountAsync("&uncategorised=true&rule_text=counted%20%20SHOP"));
+        await home.CloseAsync(await ZeroAsync());
+        Assert.Equal((50, 54, 53), await CountAsync(""));
+        Assert.Equal((0, 0, 0), await CountAsync("&rule_text=counted"));
+
+        // An account closes only at zero.
+        async Task<Account> ZeroAsync()
+        {
+            await home.SpendAsync(account, Day(2026, 2, 1), -(await home.AccountAsync(account.Id)).BalanceCents, "Counted shop");
+            return await home.AccountAsync(account.Id);
+        }
+    }
+
+    [Fact]
+    public async Task One_transaction_is_found_by_its_id()
+    {
+        using var home = await CreateAsync(fixture);
+        var row = await home.SpendAsync(await home.AddAsync(), Day(2026, 2, 1), -100);
+
+        Assert.Equal(row, await home.GetAsync<Transaction>($"/v1/transactions/{row.Id}"));
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/transactions/{Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
+        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/transactions/x").AssertRefusedAsync(StatusCode.InvalidArgument);
+    }
 }

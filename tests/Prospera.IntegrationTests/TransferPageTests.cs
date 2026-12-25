@@ -57,6 +57,7 @@ public class TransferPageTests(ProsperaFixture fixture)
         var html = await browser.ReadPageAsync(Page);
         Assert.DoesNotContain(link, html);
         Assert.DoesNotContain($"/transfers/{incoming.Id}/unlink", html);
+        await browser.ReadPageAsync("/transfers?page_token=nonsense");
         using var unlinked = await browser.SendAsync(Pages.FormRequest(html, $"/transfers/{outgoing.Id}/unlink"), Ct);
         Assert.Equal(Page, unlinked.Headers.Location!.OriginalString);
         Assert.Equal("", (await home.ReadAsync(incoming)).TransferAccountId);

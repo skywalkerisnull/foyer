@@ -27,6 +27,9 @@ internal static class FormEndpoints
             .AddEndpointFilter(RunAsync);
     }
 
+    /// <summary>For a handler to return: the form's page, shown from this post. The page reads what was sent from the request.</summary>
+    public static IResult ShowPage() => new PageAgain(StatusCodes.Status200OK);
+
     private static async ValueTask<object?> RunAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
     {
         var context = invocation.HttpContext;
