@@ -293,8 +293,8 @@ message UpdateRecurringItemRequest {
   google.type.Date last_due = 13;
   // The text its transactions contain.
   string match_text = 14;
-  // The date it is due that the amount, and whether it varies, are from; earlier dates keep what they had, and
-  // later amounts are replaced. Not set for the next date from today on. When nothing differs from what is in
+  // The date it is due, or that one of its amounts is from, that the amount, and whether it varies, are from;
+  // earlier dates keep what they had, and later amounts are replaced. Not set for the next date from today on. When nothing differs from what is in
   // force on that date, no amount changes.
   google.type.Date amount_from = 15;
 }

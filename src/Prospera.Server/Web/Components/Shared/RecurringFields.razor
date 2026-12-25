@@ -1,16 +1,19 @@
 @* What there is to say about a recurring item, in a PostForm. Its kind is settled before the form opens. *@
 <div class="form-grid">
     <Field Name="name" Label="Name" Value="@Name" autocomplete="off" />
-    <Field Name="account_id" Label="@(IsTransfer ? "From" : Kind == RecurringKind.Income ? "Paid into" : "Paid from")" Value="@From" Context="f">
-        <select class="select" @attributes="f.Attributes">@Accounts(f.Value)</select>
-    </Field>
-    @if (IsTransfer)
+    @if (!Paid)
+    {
+        <Field Name="account_id" Label="@AccountLabel" Value="@From" Context="f">
+            <select class="select" @attributes="f.Attributes">@Accounts(f.Value)</select>
+        </Field>
+    }
+    @if (IsTransfer && !Paid)
     {
         <Field Name="other_account_id" Label="To" Value="@To" Context="f">
             <select class="select" @attributes="f.Attributes">@Accounts(f.Value)</select>
         </Field>
     }
-    else
+    @if (!IsTransfer)
     {
         <Field Name="category_id" Label="Category" Value="@Item?.CategoryId" Context="f">
             <select class="select" @attributes="f.Attributes">
@@ -29,16 +32,30 @@
         </Field>
     }
     <Field Name="amount_cents" Label="Amount each time" Money="true" Value="@(Item is null or { AmountCents: 0 } ? "" : MoneyText.ForInput(Math.Abs(Item.AmountCents)))" autocomplete="off" />
-    <Field Name="frequency" Label="How often" Value="@((Item?.Frequency ?? Frequency.Monthly).ToString())" Context="f">
-        <select class="select" @attributes="f.Attributes">
-            @foreach (var often in Enum.GetValues<Frequency>().Where(o => o > Frequency.Once)) { <option value="@often" selected="@(often.ToString() == f.Value)">@often.Words()</option> }
-        </select>
-    </Field>
-    <Field Name="first_due" Label="@(Adding ? "Next due" : "First due")" Type="date" Value="@(Item?.FirstDue is { } first ? DayText.ForInput(first.ToDay()) : "")" />
+    @if (!Adding) { <Field Name="amount_from" Label="New amount from" Hint="Earlier payments keep the old amount." Type="date" Value="@(Item?.NextDue is { } next ? DayText.ForInput(next.ToDay()) : "")" /> }
+    @if (!Paid)
+    {
+        <Field Name="frequency" Label="How often" Value="@((Item?.Frequency ?? Frequency.Monthly).ToString())" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                @foreach (var often in Enum.GetValues<Frequency>().Where(o => o > Frequency.Once)) { <option value="@often" selected="@(often.ToString() == f.Value)">@often.Words()</option> }
+            </select>
+        </Field>
+        <Field Name="first_due" Label="@(Adding ? "Next due" : "First due")" Type="date" Value="@(Item?.FirstDue is { } first ? DayText.ForInput(first.ToDay()) : "")" />
+    }
     @if (!Adding) { <Field Name="last_due" Label="Last due (optional)" Type="date" Value="@(Item?.LastDue is { } last ? DayText.ForInput(last.ToDay()) : "")" /> }
     <Field Name="match_text" Label="Text on the statement" Hint="Used to recognise it when it is paid. A few words that are always there." Value="@Item?.MatchText" autocomplete="off" />
 </div>
 <label class="check"><input type="checkbox" name="varies" value="true" checked="@Varies" /> The amount varies</label>
+@if (Paid)
+{
+    <dl class="form-grid fixed">
+        <div><dt>@AccountLabel</dt><dd>@Names.AccountName(From ?? "")</dd></div>
+        @if (IsTransfer) { <div><dt>To</dt><dd>@Names.AccountName(To ?? "")</dd></div> }
+        <div><dt>How often</dt><dd>@Item!.Frequency.Words()</dd></div>
+        <div><dt>First due</dt><dd>@DayText.Short(Item.FirstDue)</dd></div>
+    </dl>
+    <p class="small soft">This has payments already. To change when it is due, end it and add a new one.</p>
+}
 
 @code {
     [CascadingParameter] private PostForm Form { get; set; } = null!;
@@ -51,6 +68,9 @@
     [Parameter] public bool Adding { get; set; }
 
     private bool IsTransfer => Kind == RecurringKind.Transfer;
+    /// <summary>Something has paid it, so when it is due and its accounts stay as they are.</summary>
+    private bool Paid => !Adding && Item is { HasPayments: true };
+    private string AccountLabel => IsTransfer ? "From" : Kind == RecurringKind.Income ? "Paid into" : "Paid from";
     private string Name => Item?.Name ?? "";
     // An item that money comes into is kept from the account that gets it.
     private bool Received => IsTransfer && Item is { AmountCents: > 0 };
