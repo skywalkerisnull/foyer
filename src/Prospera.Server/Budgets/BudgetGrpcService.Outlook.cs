@@ -119,7 +119,7 @@ public sealed partial class BudgetGrpcService
         foreach (var item in items)
         {
             var schedule = item.Schedule;
-            if (schedule.NextAfter(today.AddDays(-1)) is null || scheme.OfItem(item, today) is not var (counted, cents)) continue;
+            if (schedule.NextAfter(today.AddDays(-1)) is not { } next || scheme.OfItem(item, next) is not var (counted, cents)) continue;
             var weekly = cents > 0 ? BudgetCalendar.WeeklyEquivalent(cents, schedule.PerYear, moneyOut: false) : -BudgetCalendar.WeeklyEquivalent(-cents, schedule.PerYear, moneyOut: true);
             if (counted.Kind == LineKind.Income) plan.IncomeCents += weekly;
             else if (counted.Kind == LineKind.ContributionIn) plan.ContributionsInCents += weekly;

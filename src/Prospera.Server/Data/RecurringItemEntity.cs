@@ -26,10 +26,8 @@ public sealed class RecurringItemEntity
     /// <summary>Who earns it, for income that is someone's.</summary>
     public Guid? PersonId { get; set; }
     public PersonEntity? Person { get; set; }
-    /// <summary>From the account's side: negative for a bill or a transfer out of it.</summary>
-    public long AmountCents { get; set; }
-    /// <summary>Whether any amount can pay it.</summary>
-    public bool Varies { get; set; }
+    /// <summary>At least one, always loaded. All have the same sign.</summary>
+    public List<RecurringAmountEntity> Amounts { get; set; } = [];
     /// <summary>Never <see cref="Frequency.Once"/>.</summary>
     public Frequency Frequency { get; set; }
     public DateOnly FirstDue { get; set; }
@@ -41,6 +39,23 @@ public sealed class RecurringItemEntity
 
     /// <summary>When it is due. Nothing is due once either account is closed, which must both be loaded.</summary>
     public Schedule Schedule => new(Frequency, FirstDue, new[] { LastDue, Account.ClosedOn, OtherAccount?.ClosedOn }.Min());
+
+    /// <summary>The amount in force on a date: the latest from then or before, and the earliest for anything before them all.</summary>
+    public RecurringAmountEntity AmountOn(DateOnly due) => Amounts.Where(a => a.From <= due).MaxBy(a => a.From) ?? Amounts.MinBy(a => a.From)!;
+
+    /// <summary>The amount in force on the next date it is due, a day itself included; on that day when nothing more is due.</summary>
+    public RecurringAmountEntity AmountNext(DateOnly day) => AmountOn(Schedule.NextAfter(day.AddDays(-1)) ?? day);
+}
+
+/// <summary>What a recurring item comes to each time, from a date until the next amount's.</summary>
+public sealed class RecurringAmountEntity
+{
+    public Guid ItemId { get; set; }
+    public DateOnly From { get; set; }
+    /// <summary>From the account's side: negative for a bill or a transfer out of it.</summary>
+    public long AmountCents { get; set; }
+    /// <summary>Whether any amount can pay it.</summary>
+    public bool Varies { get; set; }
 }
 
 /// <summary>What someone said about one of an item's dates.</summary>
@@ -68,7 +83,6 @@ internal sealed class RecurringItemConfiguration : IEntityTypeConfiguration<Recu
     {
         e.ToTable("recurring_items", t =>
         {
-            t.HasCheckConstraint("ck_recurring_items_sign", "CASE kind WHEN 'Income' THEN amount_cents > 0 WHEN 'Bill' THEN amount_cents < 0 ELSE amount_cents <> 0 END");
             t.HasCheckConstraint("ck_recurring_items_transfer_has_other_account", "(kind = 'Transfer') = (other_account_id IS NOT NULL) AND (kind = 'Transfer') = (category_id IS NULL)");
             t.HasCheckConstraint("ck_recurring_items_two_accounts", "other_account_id <> account_id");
             t.HasCheckConstraint("ck_recurring_items_match_text", "match_text <> ''");
@@ -83,8 +97,6 @@ internal sealed class RecurringItemConfiguration : IEntityTypeConfiguration<Recu
         e.Property(i => i.OtherAccountId).HasColumnName("other_account_id");
         e.Property(i => i.CategoryId).HasColumnName("category_id");
         e.Property(i => i.PersonId).HasColumnName("person_id");
-        e.Property(i => i.AmountCents).HasColumnName("amount_cents");
-        e.Property(i => i.Varies).HasColumnName("varies");
         e.Property(i => i.Frequency).HasColumnName("frequency").HasConversion<string>().HasMaxLength(20);
         e.Property(i => i.FirstDue).HasColumnName("first_due");
         e.Property(i => i.LastDue).HasColumnName("last_due");
@@ -95,6 +107,21 @@ internal sealed class RecurringItemConfiguration : IEntityTypeConfiguration<Recu
         e.HasOne(i => i.OtherAccount).WithMany().HasForeignKey(i => i.OtherAccountId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(i => i.Category).WithMany().HasForeignKey(i => i.CategoryId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(i => i.Person).WithMany().HasForeignKey(i => i.PersonId).OnDelete(DeleteBehavior.SetNull);
+        e.HasMany(i => i.Amounts).WithOne().HasForeignKey(a => a.ItemId).OnDelete(DeleteBehavior.Cascade);
+        e.Navigation(i => i.Amounts).AutoInclude();
+    }
+}
+
+internal sealed class RecurringAmountConfiguration : IEntityTypeConfiguration<RecurringAmountEntity>
+{
+    public void Configure(EntityTypeBuilder<RecurringAmountEntity> e)
+    {
+        e.ToTable("recurring_amounts", t => t.HasCheckConstraint("ck_recurring_amounts_amount", "amount_cents <> 0"));
+        e.HasKey(a => new { a.ItemId, a.From });
+        e.Property(a => a.ItemId).HasColumnName("item_id");
+        e.Property(a => a.From).HasColumnName("from_date");
+        e.Property(a => a.AmountCents).HasColumnName("amount_cents");
+        e.Property(a => a.Varies).HasColumnName("varies");
     }
 }
 

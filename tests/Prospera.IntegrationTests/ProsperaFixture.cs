@@ -62,11 +62,10 @@ public sealed class ProsperaFixture : IAsyncLifetime
 
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
     /// <param name="today">The household's date there; the real one when left out.</param>
-    public ProsperaFactory OnNewDatabase(DateOnly? today = null)
-    {
-        var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" };
-        return new ProsperaFactory(connection.ConnectionString, Issuer, today);
-    }
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null) => new(NewDatabase(), Issuer, today);
+
+    /// <summary>How to connect to a database that isn't there yet. The first migration makes it.</summary>
+    public string NewDatabase() => new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" }.ConnectionString;
 
     /// <summary>A sign-in no other test uses.</summary>
     public static string NewSubject(string name = "alex") => $"{name}-{Guid.NewGuid():N}";
