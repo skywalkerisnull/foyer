@@ -1,0 +1,171 @@
+@page "/week/envelopes/{id:guid}"
+@using Prospera.Server.Budgets
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@{
+    // Rendered before everything is read, too.
+    if (at is null || names is null) return;
+    var envelope = read.Envelope;
+    var figures = read.Figures;
+}
+<a class="back" href="@at.Url">Back to @(at.IsNow ? "this" : "that") @(at.IsMonth ? "month" : "week")</a>
+<PageHead Title="@envelope.Name" Subtitle="@($"{BudgetText.Name(envelope.Kind)}, in {BudgetText.Budget(at.Budget.Name)}")" />
+<BudgetSwitches At="at" To="a => a.Envelope(envelope.Id)" />
+@if (envelope.ArchivedFrom is { } stops)
+{
+    <Notice Icon="history"><p>@(stops.ToDay() <= at.Today ? "It stopped" : "It stops") on @DayText.Short(stops). What it holds then goes back to @BudgetText.NoJob.ToLowerInvariant().</p></Notice>
+}
+<div class="columns columns--aside">
+    <section class="panel" aria-labelledby="figures">
+        <h2 id="figures">@BudgetText.Title(at)</h2>
+        <p class="soft small">@BudgetText.Days(at)</p>
+        <p class="env-left--page"><EnvelopeLeft Line="figures" /></p>
+        <dl class="sums">
+            <dt>Carried in</dt><dd><Money Cents="figures.CarriedInCents" /></dd>
+            <dt>Budget</dt><dd><Money Cents="figures.BudgetCents" /></dd>
+            <dt>Spent</dt><dd><a href="#transactions"><Money Cents="figures.SpentCents" /></a></dd>
+            @if (figures.MovedCents != 0) { <dt>Moved @(figures.MovedCents > 0 ? "in" : "out")</dt><dd>@if (moves.Count > 0) { <a href="#moves"><Money Cents="figures.MovedCents" /></a> } else { <Money Cents="figures.MovedCents" /> }</dd> }
+            <dt class="sums-total">Left</dt><dd class="sums-total"><Money Cents="figures.LeftCents" /></dd>
+        </dl>
+        <div class="actions">
+            @if (!HasStopped)
+            {
+                <RevealForm Action="@($"{Address}/move")" Label="Move money"><MoveFields BudgetId="@at.Budget.Id" Envelope="figures" Names="choices" Date="AsAt" /></RevealForm>
+                <RevealForm Action="@($"{Address}/amount")" Label="Change the weekly amount" Submit="Save amount">
+                    <div class="form-grid">
+                        <Field Name="weekly_cents" Label="Each week" Money="true" Value="@MoneyText.ForInput(envelope.WeeklyCents)" autocomplete="off"
+                               Hint="@(envelope.BillsWeeklyCents > 0 ? $"Its regular bills come to {MoneyText.Format(envelope.BillsWeeklyCents)} a week." : null)" />
+                        <Field Name="from_week" Label="From the week of" Type="date" Value="@DayText.ForInput(NextStart)" Hint="Any day in it. Earlier weeks keep their amount." />
+                    </div>
+                </RevealForm>
+            }
+            <RevealForm Action="@($"{Address}/edit")" Label="Edit envelope" Submit="Save changes">
+                <input type="hidden" name="version" value="@envelope.Version" />
+                <p>Changes here apply to its earlier weeks too.</p>
+                <EnvelopeFields Envelope="envelope" All="envelopes" Names="names" BudgetAccounts="budgetAccounts">
+                    <Field Name="position" Label="Place in the list" Type="number" Value="@envelope.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)" min="0" max="10000" Hint="Lower numbers come first." />
+                </EnvelopeFields>
+            </RevealForm>
+            @if (envelope.ArchivedFrom is null)
+            {
+                <RevealForm Action="@($"{Address}/stop")" Label="Stop envelope" Danger="true">
+                    <input type="hidden" name="version" value="@envelope.Version" />
+                    <p>Its history stays. What it holds then, or owes, goes back to @BudgetText.NoJob.ToLowerInvariant(), and later spending is in no envelope.</p>
+                    <Field Name="from_week" Label="First week without it" Type="date" Value="@DayText.ForInput(NextStart)" Hint="Any day in it." />
+                </RevealForm>
+            }
+            else
+            {
+                <RevealForm Action="@($"{Address}/restore")" Label="Bring it back">
+                    <input type="hidden" name="version" value="@envelope.Version" />
+                    <p>It goes on as though it had never stopped, with its weekly amount for the weeks between.</p>
+                </RevealForm>
+            }
+            <a class="btn btn--quiet" href="/changes?record_id=@envelope.Id">Changes to this envelope</a>
+        </div>
+    </section>
+    <section class="panel" aria-labelledby="covers">
+        <h2 id="covers">What it covers</h2>
+        @if (Covered.Count == 0) { <p>Nothing yet, so no spending comes out of it. Choose its categories with "Edit envelope".</p> }
+        else { <ul class="list">@foreach (var name in Covered) { <li>@name</li> }</ul> }
+        <h3>Each week</h3>
+        <ul class="list">
+            @foreach (var amount in envelope.Amounts.Reverse()) { <li><span class="list-main">From @DayText.Short(amount.FromWeek)</span><Money Cents="amount.WeeklyCents" /></li> }
+        </ul>
+    </section>
+</div>
+<section class="panel" aria-labelledby="transactions">
+    <h2 id="transactions">Transactions @BudgetText.Within(at)</h2>
+    @if (read.Lines.Count == 0) { <p>None came out of this envelope.</p> }
+    <BudgetLineList Lines="read.Lines" Names="names" Today="at.Today" />
+</section>
+@if (moves.Count > 0)
+{
+    <section class="panel" aria-labelledby="moves">
+        <h2 id="moves">Money moved @BudgetText.Within(at)</h2>
+        <ul class="list">
+            @foreach (var move in moves)
+            {
+                var into = move.ToEnvelopeId == envelope.Id;
+                <li>
+                    <span class="list-main">@(into ? "In from" : "Out to") @Called(into ? move.FromEnvelopeId : move.ToEnvelopeId)<small>@DayText.Short(move.Date)@(move.Note.Length > 0 ? $". {move.Note}" : "")</small></span>
+                    <Money Cents="@(into ? move.AmountCents : -move.AmountCents)" Flow="true" />
+                    <RevealForm Action="@($"{Address}/moves/{move.Id}/delete")" Label="Take back" Submit="Take back this move" Danger="true"><p>The money goes back to where it was.</p></RevealForm>
+                </li>
+            }
+        </ul>
+    </section>
+}
+@if (read.Weeks.Count > 0)
+{
+    <section class="panel" aria-labelledby="weeks">
+        <h2 id="weeks">Week by week</h2>
+        @Weeks(read.Weeks.Take(Recent))
+        @if (read.Weeks.Count > Recent) { <details class="data-table"><summary>Earlier weeks</summary>@Weeks(read.Weeks.Skip(Recent))</details> }
+    </section>
+}
+
+@code {
+    /// <summary>How many weeks show without asking for more.</summary>
+    private const int Recent = 8;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private BudgetAddress? at;
+    private HouseholdNames? names;
+    private GetEnvelopeResponse read = new();
+    private IReadOnlyList<Envelope> envelopes = [];
+    private IReadOnlyList<EnvelopeMove> moves = [];
+    private HashSet<string> budgetAccounts = [];
+    private IReadOnlyList<(string Id, string Name)> choices = [];
+
+    private string Address => $"/week/envelopes/{Id}";
+    private DateOnly AsAt => at!.To < at.Today ? at.To : at.Today;
+    private bool HasStopped => read.Envelope.ArchivedFrom?.ToDay() <= at!.Today;
+
+    /// <summary>This week, or the envelope's first when that is still to come.</summary>
+    private DateOnly NextStart => new[] { BudgetCalendar.WeekStart(at!.Today), read.Envelope.StartWeek.ToDay() }.Max();
+
+    private IReadOnlyList<string> Covered =>
+        [.. read.Envelope.CategoryIds.Select(id => names!.Category(id)?.Name).OfType<string>().Order(StringComparer.OrdinalIgnoreCase), .. read.Envelope.AccountIds.Select(id => $"Transfers to {names!.AccountName(id)}")];
+
+    private string Called(string id) => id.Length == 0 ? BudgetText.NoJob.ToLowerInvariant() : envelopes.FirstOrDefault(e => e.Id == id)?.Name ?? "another envelope";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var budgets = await Api.ListBudgetsAsync(ct);
+        // The envelope says which budget it is, whatever the address does.
+        var asked = BudgetAddress.Of(Context.Request.Query, budgets[0], Clock.Today());
+        read = await Api.GetEnvelopeAsync(new() { Id = Id.ToString(), View = asked.View, Date = asked.Date.ToProto() }, ct);
+        var budget = budgets.FirstOrDefault(b => b.Id == read.Envelope.BudgetId) ?? throw new ApiNotFoundException();
+        budgetAccounts = [.. budgets.SelectMany(b => b.AccountIds)];
+        var (envelopesRead, movesRead, namesRead) = (
+            Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct),
+            Api.ListMovesAsync(new() { BudgetId = budget.Id, From = asked.From.ToProto(), To = asked.To.ToProto() }, ct),
+            HouseholdNames.LoadAsync(Api, ct));
+        await Task.WhenAll(envelopesRead, movesRead, namesRead);
+        (envelopes, names) = (await envelopesRead, await namesRead);
+        moves = [.. (await movesRead).Where(m => m.FromEnvelopeId == read.Envelope.Id || m.ToEnvelopeId == read.Envelope.Id)];
+        choices = [.. envelopes.Where(e => !(e.ArchivedFrom?.ToDay() <= asked.Today)).Select(e => (e.Id, e.Name))];
+        at = asked with { Budget = budget };
+    }
+
+    private RenderFragment Weeks(IEnumerable<EnvelopeWeek> weeks) =>
+        @<StackedTable Columns="@([new("Week of"), new("Carried in", Right: true), new("Budget", Right: true), new("Spent", Right: true), new("Moved", Right: true), new("Left", Right: true)])">
+            @foreach (var week in weeks)
+            {
+                <tr>
+                    <th scope="row"><a class="env-name" href="@((at! with { View = BudgetView.Week, Date = week.Week.ToDay() }).Envelope(read.Envelope.Id))">@DayText.Short(week.Week)</a></th>
+                    <Cell Label="Carried in" Right="true"><Money Cents="week.Figures.CarriedInCents" /></Cell>
+                    <Cell Label="Budget" Right="true"><Money Cents="week.Figures.BudgetCents" /></Cell>
+                    <Cell Label="Spent" Right="true"><Money Cents="week.Figures.SpentCents" /></Cell>
+                    <Cell Label="Moved" Right="true"><Money Cents="week.Figures.MovedCents" /></Cell>
+                    <Cell Label="Left" Right="true">@if (week.Figures.OverCents > 0) { <EnvelopeLeft Line="week.Figures" /> } else { <Money Cents="week.Figures.LeftCents" /> }</Cell>
+                </tr>
+            }
+        </StackedTable>;
+}

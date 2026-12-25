@@ -428,6 +428,10 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .env-pace { position: absolute; inset: -4px auto -4px 0; border-right: 2px solid var(--c-accent); }
 .env-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--fs-s); color: var(--c-ink-soft); }
 .env-meta .reveal { margin-left: auto; }
+.env-meta span > a { padding-block: .8rem; }   /* easy to touch, without taking more room */
+.env-left--page { font-size: var(--fs-l); }
+.env-left--page strong { font-size: var(--fs-2xl); line-height: var(--lh-tight); }
+.cover { gap: 0 var(--s-3); grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); }   /* tick boxes for what an envelope covers */
 .pace-key { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-s); color: var(--c-ink-soft); }
 .pace-key::before { content: ""; height: 1rem; border-right: 2px solid var(--c-accent); }
 
