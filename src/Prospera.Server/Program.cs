@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
+using Prospera.Server.Accounts;
 using Prospera.Server.Auth;
+using Prospera.Server.Changes;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.People;
@@ -20,6 +22,9 @@ builder.Services.AddProsperaForwardedHeaders(builder.Configuration);
 builder.Services.AddProsperaDataProtection(builder.Configuration);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProsperaAuth(builder.Configuration);
+
+builder.Services.AddScoped<ChangeRecorder>();
+builder.Services.AddScoped<AccountBalances>();
 
 // The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.
 builder.Services.AddGrpc(o => o.Interceptors.Add<RpcFailureInterceptor>()).AddJsonTranscoding(o =>
@@ -66,6 +71,8 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
 
 app.MapGrpcService<PeopleGrpcService>();
+app.MapGrpcService<AccountGrpcService>();
+app.MapGrpcService<ChangeGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
 

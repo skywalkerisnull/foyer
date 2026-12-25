@@ -1,7 +1,6 @@
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
@@ -11,7 +10,7 @@ namespace Prospera.Server.People;
 
 /// <summary>The people in the household and which sign-in each one uses.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson current, TimeProvider clock) : PeopleService.PeopleServiceBase
+public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock) : PeopleService.PeopleServiceBase
 {
     public override async Task<GetMeResponse> GetMe(GetMeRequest request, ServerCallContext context) => new()
     {
@@ -49,12 +48,15 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
             if (person.Subject is not null) throw Taken();
         }
 
+        var before = newName is null ? Describe(person) : [];
         (person.Issuer, person.Subject, _) = current.SignIn;
+        current.Became(person);
+        changes.Record(RecordTypes.Person, person.Id, newName is null ? "linked" : "created", FieldChange.Between(before, Describe(person)));
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || IsUniqueViolation(ex))
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || RpcErrors.IsDuplicate(ex))
         {
             // Something else was saved first: this same choice (a double click), another choice by this sign-in, or a
             // change to the person chosen.
@@ -85,7 +87,9 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
 
     public override async Task<CreatePersonResponse> CreatePerson(CreatePersonRequest request, ServerCallContext context)
     {
+        await current.GetAsync(context.CancellationToken);
         var person = NewPerson(ReadName("display_name", request.DisplayName));
+        changes.Record(RecordTypes.Person, person.Id, "created", FieldChange.Between([], Describe(person)));
         await db.SaveChangesAsync(context.CancellationToken);
         return new() { Person = ToMessage(person) };
     }
@@ -96,6 +100,9 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         var name = ReadName("display_name", request.DisplayName);
         var person = await FindAsync(id, context.CancellationToken);
         if (person.Version != request.Version) throw RpcErrors.Stale();
+        if (person.DisplayName == name) return new() { Person = ToMessage(person) };
+        await current.GetAsync(context.CancellationToken);
+        changes.Record(RecordTypes.Person, person.Id, "changed", [new("display_name", person.DisplayName, name)]);
         person.DisplayName = name;
         await db.SaveChangesAsync(context.CancellationToken);
         return new() { Person = ToMessage(person) };
@@ -105,8 +112,18 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
     {
         var person = await FindAsync(RpcErrors.ParseId("id", request.Id), context.CancellationToken);
         if (person.Subject is not null) throw RpcErrors.Precondition("Someone signs in as this person. Unlink the sign-in first.");
+        await current.GetAsync(context.CancellationToken);
+        changes.Record(RecordTypes.Person, person.Id, "deleted", FieldChange.Between(Describe(person), []));
         db.People.Remove(person);
-        await db.SaveChangesAsync(context.CancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(context.CancellationToken);
+        }
+        catch (DbUpdateException ex) when (RpcErrors.IsBrokenReference(ex))
+        {
+            throw RpcErrors.Precondition("This person owns an account. Change its owners first.");
+        }
+
         return new();
     }
 
@@ -114,7 +131,11 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
     {
         var person = await FindAsync(RpcErrors.ParseId("id", request.Id), context.CancellationToken);
         if (person.Version != request.Version) throw RpcErrors.Stale();
+        if (person.Subject is null) return new() { Person = ToMessage(person) };
+        await current.GetAsync(context.CancellationToken);
+        var before = Describe(person);
         (person.Issuer, person.Subject) = (null, null);
+        changes.Record(RecordTypes.Person, person.Id, "unlinked", FieldChange.Between(before, Describe(person)));
         await db.SaveChangesAsync(context.CancellationToken);
         return new() { Person = ToMessage(person) };
     }
@@ -138,8 +159,9 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         return name;
     }
 
-    private static bool IsUniqueViolation(DbUpdateException ex) =>
-        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+    /// <summary>What the change record keeps about a person. Which sign-in it is stays out of it.</summary>
+    private static RecordedField[] Describe(PersonEntity person) =>
+        [new("display_name", person.DisplayName), new("sign_in", person.Subject is null ? null : "linked")];
 
     private static Person ToMessage(PersonEntity person) => new()
     {

@@ -51,7 +51,7 @@ service PeopleService {
     };
   }
 
-  // Removes a person. FAILED_PRECONDITION while a sign-in is linked to them.
+  // Removes a person. FAILED_PRECONDITION while a sign-in is linked to them or they own an account.
   rpc DeletePerson(DeletePersonRequest) returns (DeletePersonResponse) {
     option (google.api.http) = {delete: "/v1/people/{id}"};
   }

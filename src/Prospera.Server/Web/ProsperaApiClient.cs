@@ -61,6 +61,52 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<Person> UnlinkPersonAsync(UnlinkPersonRequest request, CancellationToken ct = default) =>
         SendAsync<Person>(HttpMethod.Post, $"v1/people/{Uri.EscapeDataString(request.Id)}:unlink", request, ct);
 
+    public async Task<IReadOnlyList<Account>> ListAccountsAsync(bool includeClosed = false, CancellationToken ct = default) =>
+        (await SendAsync<ListAccountsResponse>(HttpMethod.Get, $"v1/accounts{Query(("include_closed", includeClosed ? "true" : ""))}", null, ct)).Accounts;
+
+    public Task<Account> GetAccountAsync(string id, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(id)}", null, ct);
+
+    public Task<Account> CreateAccountAsync(CreateAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Post, "v1/accounts", request, ct);
+
+    public Task<Account> UpdateAccountAsync(UpdateAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Put, $"v1/accounts/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task<Account> CloseAccountAsync(CloseAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.Id)}:close", request, ct);
+
+    public Task<Account> ReopenAccountAsync(ReopenAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.Id)}:reopen", request, ct);
+
+    public Task DeleteAccountAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteAccountResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(id)}", null, ct);
+
+    public async Task<IReadOnlyList<RecordedValue>> ListValuesAsync(string accountId, CancellationToken ct = default) =>
+        (await SendAsync<ListValuesResponse>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/values", null, ct)).Values;
+
+    public Task<RecordedValue> RecordValueAsync(RecordValueRequest request, CancellationToken ct = default) =>
+        SendAsync<RecordedValue>(HttpMethod.Put, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values", request, ct);
+
+    public Task DeleteValueAsync(DeleteValueRequest request, CancellationToken ct = default) =>
+        SendAsync<DeleteValueResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values{Query(Day("date", request.Date))}", null, ct);
+
+    public Task<ListChangesResponse> ListChangesAsync(ListChangesRequest request, CancellationToken ct = default) =>
+        SendAsync<ListChangesResponse>(HttpMethod.Get, $"v1/changes{Query(("record_id", request.RecordId), ("page_token", request.PageToken))}", null, ct);
+
+    /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
+    private static string Query(params IEnumerable<(string Name, string Value)> parameters)
+    {
+        var given = parameters.Where(p => p.Value.Length > 0).Select(p => $"{p.Name}={Uri.EscapeDataString(p.Value)}").ToList();
+        return given.Count == 0 ? "" : $"?{string.Join('&', given)}";
+    }
+
+    /// <summary>A date as the query parameters the REST route reads it from; none when there is no date.</summary>
+    private static IEnumerable<(string Name, string Value)> Day(string name, Google.Type.Date? date) =>
+        date is null ? [] : [($"{name}.year", Number(date.Year)), ($"{name}.month", Number(date.Month)), ($"{name}.day", Number(date.Day))];
+
+    private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
     {
         using var request = new HttpRequestMessage(method, url);

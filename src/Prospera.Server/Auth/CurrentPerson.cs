@@ -30,12 +30,23 @@ public sealed class CurrentPerson(IHttpContextAccessor accessor, ProsperaDbConte
             ? signIn
             : throw RpcErrors.PermissionDenied("The access token does not say who it is for.");
 
+    /// <summary>
+    /// Who <see cref="ChangeRecorder"/> says made a change: the person's id, null when the sign-in is linked to nobody, and
+    /// what they are called. Null until <see cref="GetAsync"/> has asked.
+    /// </summary>
+    public (Guid? PersonId, string Name)? Author { get; private set; }
+
     /// <summary>The person linked to the caller's sign-in, tracked by the request's context; null when there is none.</summary>
-    public Task<PersonEntity?> GetAsync(CancellationToken ct)
+    public async Task<PersonEntity?> GetAsync(CancellationToken ct)
     {
-        var (issuer, subject, _) = SignIn;
-        return db.People.SingleOrDefaultAsync(p => p.Issuer == issuer && p.Subject == subject, ct);
+        var (issuer, subject, name) = SignIn;
+        var person = await db.People.SingleOrDefaultAsync(p => p.Issuer == issuer && p.Subject == subject, ct);
+        Author = person is null ? (null, name) : (person.Id, person.DisplayName);
+        return person;
     }
+
+    /// <summary>Says who the caller is from here on, when this request links their sign-in.</summary>
+    public void Became(PersonEntity person) => Author = (person.Id, person.DisplayName);
 
     /// <summary>The person linked to the caller's sign-in. FAILED_PRECONDITION when there is none.</summary>
     public async Task<PersonEntity> RequireAsync(CancellationToken ct) =>

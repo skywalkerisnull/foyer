@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225100002_Initial";
+    public override string LastMigrationId => "20261225101811_Accounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,167 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateOnly?>("ClosedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("closed_on");
+
+                b.Property<string>("Institution")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("institution");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("LastFour")
+                    .HasMaxLength(4)
+                    .HasColumnType("character varying(4)")
+                    .HasColumnName("last_four");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name");
+
+                b.Property<long>("OpeningBalanceCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("opening_balance_cents");
+
+                b.Property<DateOnly>("OpeningDate")
+                    .HasColumnType("date")
+                    .HasColumnName("opening_date");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("source");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.ToTable("accounts", t =>
+                    {
+                        t.HasCheckConstraint("ck_accounts_closed_after_opening", "closed_on IS NULL OR source = 'Values' OR closed_on >= opening_date");
+
+                        t.HasCheckConstraint("ck_accounts_values_have_no_opening", "source <> 'Values' OR opening_balance_cents = 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountShareEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<int>("BasisPoints")
+                    .HasColumnType("integer")
+                    .HasColumnName("basis_points");
+
+                b.HasKey("AccountId", "PersonId");
+
+                b.HasIndex("PersonId");
+
+                b.ToTable("account_shares", t =>
+                    {
+                        t.HasCheckConstraint("ck_account_shares_basis_points", "basis_points BETWEEN 1 AND 10000");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ChangeEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(id);
+
+                b.Property<string>("Action")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("action");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("PersonName")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("person_name");
+
+                b.Property<Guid>("RecordId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("record_id");
+
+                b.Property<string>("RecordType")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("record_type");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RecordId", "Id");
+
+                b.ToTable("changes");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ChangedFieldEntity", b =>
+            {
+                b.Property<long>("ChangeId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("change_id");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<string>("Field")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("field");
+
+                b.Property<string>("New")
+                    .HasColumnType("text")
+                    .HasColumnName("new");
+
+                b.Property<string>("Old")
+                    .HasColumnType("text")
+                    .HasColumnName("old");
+
+                b.HasKey("ChangeId", "Position");
+
+                b.ToTable("changed_fields");
+            });
 
         modelBuilder.Entity("Prospera.Server.Data.PersonEntity", b =>
             {
@@ -68,6 +229,70 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_people_sign_in_whole", "(issuer IS NULL) = (subject IS NULL)");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RecordedValueEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.HasKey("AccountId", "Date");
+
+                b.ToTable("recorded_values");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountShareEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany("Shares")
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.PersonEntity", "Person")
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Person");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ChangedFieldEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ChangeEntity", null)
+                    .WithMany("Fields")
+                    .HasForeignKey("ChangeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RecordedValueEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AccountEntity", b =>
+            {
+                b.Navigation("Shares");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ChangeEntity", b =>
+            {
+                b.Navigation("Fields");
             });
 #pragma warning restore 612, 618
     }

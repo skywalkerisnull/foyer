@@ -25,8 +25,9 @@ internal static class SafeFailures
 }
 
 /// <summary>
-/// The API's last word on failures: a save that lost a race is <see cref="RpcErrors.Stale"/>, a deliberate
-/// <see cref="RpcException"/> passes through, and anything else is a bare INTERNAL.
+/// The API's last word on failures: a save that lost a race is <see cref="RpcErrors.Stale"/>, whether the record itself
+/// changed or one it refers to was removed after it was checked; a deliberate <see cref="RpcException"/> passes through, and
+/// anything else is a bare INTERNAL.
 /// </summary>
 internal sealed class RpcFailureInterceptor(ILogger<RpcFailureInterceptor> logger) : Interceptor
 {
@@ -37,7 +38,7 @@ internal sealed class RpcFailureInterceptor(ILogger<RpcFailureInterceptor> logge
         {
             return await continuation(request, context);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || RpcErrors.IsBrokenReference(ex))
         {
             throw RpcErrors.Stale();
         }
