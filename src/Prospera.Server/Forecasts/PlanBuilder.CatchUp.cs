@@ -49,7 +49,8 @@ public sealed partial class PlanBuilder
             var unseen = kept.Count > 0 && kept.All(a => records[a] is { IsOld: true, Latest: { } latest } && latest < occurrence.Due);
             if (!unseen)
             {
-                if (occurrence.State == OccurrenceState.Missed) continue;
+                // An account that has never had a transaction can't show that something is late.
+                if (occurrence.State == OccurrenceState.Missed || kept.All(a => records[a].Latest is null)) continue;
                 if (item.Kind == RecurringKind.Income)
                 {
                     gaps.Add(new(ForecastGapKind.LateIncome, item.Name, $"{Web.MoneyText.Format(occurrence.PlannedCents)} was due on {Date(occurrence.Due)} and hasn't arrived, so it isn't counted. It will be once its transaction is here.", item.AccountId, item.Id));
