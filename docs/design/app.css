@@ -172,7 +172,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .meter { height: .625rem; border-radius: var(--r-1); }
 
 /* ---------- charts ---------- */
-.chart { margin: 0; }
+.chart { margin: 0; container-type: inline-size; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart text { fill: var(--c-ink-soft); font: var(--fs-xs) var(--font); font-variant-numeric: tabular-nums; }
 .chart .value-label { fill: var(--c-ink); font-weight: var(--fw-bold); }
@@ -185,6 +185,8 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .chart g:hover > .hit { fill: var(--c-ink); fill-opacity: .06; }
 .chart--narrow { display: block; }
 .chart--wide { display: none; }
+/* the wide drawing is used when the chart itself has room, wherever it sits on the page */
+@container (min-width: 36rem) { .chart--narrow { display: none; } .chart--wide { display: block; } }
 .legend { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); font-size: var(--fs-s); }
 .legend-marker::before { content: "\25C6" / ""; margin-right: .35em; font-size: .8em; }
 .chart-notes { font-size: var(--fs-s); color: var(--c-ink-soft); }
@@ -324,8 +326,6 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .panel { padding: var(--s-5); }
   .columns--2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .columns--aside { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-  .chart--narrow { display: none; }
-  .chart--wide { display: block; }
   .tx { grid-template-columns: minmax(0, 1fr) 13rem 8rem 7rem; grid-template-areas: "desc cat amount balance" "meta cat amount balance"; }
   .tx-cat > summary, .tx-cat--none > summary { min-height: var(--control); }
   .tx:has(> .tx-cat[open]) { grid-template-areas: "desc . amount balance" "meta . amount balance" "cat cat cat cat"; }
@@ -338,3 +338,88 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 @media print { .nav, .btn, .reveal { display: none; } .shell { display: block; } }
+
+/* ---------- planning: this week, bills and income, forecast, what if ---------- */
+.estimate { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--fs-s); color: var(--c-ink-soft); }
+.estimate .icon { width: 1rem; height: 1rem; margin-top: .2em; }
+.switches { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; justify-content: space-between; }
+.period-nav { display: flex; align-items: center; gap: var(--s-1); font-size: var(--fs-s); }
+.period-nav a { display: inline-flex; align-items: center; min-height: var(--tap); padding-inline: var(--s-2); }
+
+/* safe to spend: the one large figure on the page */
+.safe-figure { display: block; font-size: var(--fs-total); font-weight: 800; line-height: 1.05; letter-spacing: -.025em; font-variant-numeric: tabular-nums; margin-block: var(--s-1) var(--s-2); }
+.safe-figure--short { color: var(--c-fall); }
+
+/* envelopes: a bar of what was spent against what the envelope held, with a tick for today */
+.env { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--c-line); }
+.env:last-child { border-bottom: 0; }
+.env-name { font-weight: var(--fw-medium); display: inline-flex; align-items: center; min-height: var(--tap); }
+.env-left { text-align: right; font-variant-numeric: tabular-nums; }
+.env-left strong { font-size: var(--fs-l); }
+.env-bar { grid-column: 1 / -1; position: relative; height: .625rem; background: var(--c-sunken); border-radius: var(--r-1); }
+.env-spent { display: block; height: 100%; max-width: 100%; background: var(--c-ink); border-radius: var(--r-1); }
+.env-spent.hatch { background-color: var(--c-fall-wash); }
+.env-pace { position: absolute; inset: -4px auto -4px 0; border-right: 2px solid var(--c-accent); }
+.env-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--fs-s); color: var(--c-ink-soft); }
+.env-meta .reveal { margin-left: auto; }
+.pace-key { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-s); color: var(--c-ink-soft); }
+.pace-key::before { content: ""; height: 1rem; border-right: 2px solid var(--c-accent); }
+
+/* what is due: a date column, then the item, amount and state */
+.due { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--c-line); }
+.due:last-child { border-bottom: 0; }
+.due-date { grid-column: 1 / -1; font-variant-numeric: tabular-nums; color: var(--c-ink-soft); font-size: var(--fs-s); }
+.due-state { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.table .delta { white-space: nowrap; }
+.evidence { flex-basis: 100%; font-size: var(--fs-s); color: var(--c-ink-soft); }
+
+/* chart series. People keep their colours; the baseline is ink; scenarios and debts take s1 to s3 */
+.chart .line.s-base, .key .line.s-base { stroke: var(--c-ink); stroke-width: 2.5; }
+.chart .line.s-p1, .key .line.s-p1 { stroke: var(--c-p1); }
+.chart .line.s-p2, .key .line.s-p2 { stroke: var(--c-p2); stroke-dasharray: 7 3; }
+.chart .line.s-1, .key .line.s-1 { stroke: var(--c-s1); }
+.chart .line.s-2, .key .line.s-2 { stroke: var(--c-s2); stroke-dasharray: 7 3; }
+.chart .line.s-3, .key .line.s-3 { stroke: var(--c-s3); stroke-dasharray: 2 3; }
+.chart .dot.s-base { fill: var(--c-ink); }
+.chart .dot.s-p1 { fill: var(--c-p1); }
+.chart .dot.s-p2 { fill: var(--c-p2); }
+.chart .dot.s-1 { fill: var(--c-s1); }
+.chart .dot.s-2 { fill: var(--c-s2); }
+.chart .dot.s-3 { fill: var(--c-s3); }
+.chart .mark-line { stroke: var(--c-line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .col-in { fill: var(--c-ink); }
+.chart .col-out { fill: var(--c-fall-wash); stroke: var(--c-fall); stroke-width: 1; }
+.chart .col-out-hatch { stroke: var(--c-fall); stroke-width: 1.5; }
+.key { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
+.key svg { width: 1.625rem; height: .5rem; flex: none; }
+.key .line { fill: none; stroke-width: 2; }
+.key-box { width: .8rem; height: .8rem; flex: none; border-radius: 2px; background: var(--c-ink); }
+.key-box.hatch { background-color: var(--c-fall-wash); }
+
+/* small multiples: one small chart per kind of account, each on its own scale */
+.multiples { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr)); }
+.multiple { margin: 0; border-top: 1px solid var(--c-line); padding-top: var(--s-2); }
+.multiple h3 { font-size: var(--fs-s); font-weight: var(--fw-medium); }
+.multiple .now { font-size: var(--fs-l); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+.multiple .then { font-size: var(--fs-s); color: var(--c-ink-soft); }
+
+/* a scenario's changes are applied in order, so they are numbered */
+.steps { counter-reset: step; }
+.steps > li { counter-increment: step; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--c-line); }
+.steps > li::before { content: counter(step); display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--c-sunken); font-weight: var(--fw-bold); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.steps .step-what { font-weight: var(--fw-medium); }
+.steps .step-what small { display: block; font-weight: var(--fw); color: var(--c-ink-soft); font-size: var(--fs-s); }
+.steps .actions { grid-column: 2; }
+.kinds { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.kinds a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-3); border: 1px solid var(--c-line-strong); border-radius: var(--r-pill); font-size: var(--fs-s); text-decoration: none; color: var(--c-ink); }
+.kinds a[aria-current] { background: var(--c-accent-wash); border-color: var(--c-accent); color: var(--c-accent); font-weight: var(--fw-bold); }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--c-line); }
+.pick .check { flex: 1 1 14rem; min-width: 0; }
+.pick small { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); }
+
+@media (max-width: 47.99rem) { .table--stack td:empty { display: none; } }
+@media (min-width: 48rem) {
+  .period-nav a, .env-name, .kinds a { min-height: var(--control); }
+  .steps > li { grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; }
+  .steps .actions { grid-column: 3; }
+}
