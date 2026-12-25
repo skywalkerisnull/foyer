@@ -105,7 +105,7 @@ public sealed class BudgetLines(ProsperaDbContext db)
     public Task<DateOnly?> FirstDateAsync(BudgetScheme scheme, CancellationToken ct) => Own(scheme, DateOnly.MinValue, DateOnly.MaxValue).MinAsync(t => (DateOnly?)t.Date, ct);
 
     /// <summary>
-    /// What was spent between two dates on what no envelope of the budget has yet, also from before the budget starts. Income,
+    /// What was spent between two dates on what no envelope of the budget has after them, also from before the budget starts. Income,
     /// what has no category and transfers to other budgets aren't in it.
     /// </summary>
     public async Task<IReadOnlyList<BudgetSpending>> UncoveredAsync(BudgetScheme scheme, DateOnly from, DateOnly to, CancellationToken ct)
@@ -119,9 +119,9 @@ public sealed class BudgetLines(ProsperaDbContext db)
             .Select(g => new { Id = g.Key.OtherAccountId, Cents = g.Sum(t => t.AmountCents), Count = g.Count(), Out = g.Count(t => t.AmountCents < 0) }).ToListAsync(ct);
         return
         [
-            .. sorted.Where(s => scheme.CanCoverCategory(s.Id)).GroupBy(s => s.Id)
+            .. sorted.Where(s => scheme.CanCoverCategory(s.Id, to.AddDays(1))).GroupBy(s => s.Id)
                 .Select(g => new BudgetSpending(g.Key, null, -g.Sum(s => s.Cents), g.Sum(s => s.Count), g.Count(s => s.Out > 0))),
-            .. transfers.Where(t => scheme.CanCoverAccount(t.Id)).GroupBy(t => t.Id)
+            .. transfers.Where(t => scheme.CanCoverAccount(t.Id, to.AddDays(1))).GroupBy(t => t.Id)
                 .Select(g => new BudgetSpending(null, g.Key, -g.Sum(t => t.Cents), g.Sum(t => t.Count), g.Count(t => t.Out > 0))),
         ];
     }

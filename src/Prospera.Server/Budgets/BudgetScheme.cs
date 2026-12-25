@@ -17,8 +17,9 @@ public readonly record struct Counted(LineKind Kind, Guid? EnvelopeId = null);
 public sealed class BudgetScheme(
     BudgetEntity budget, IReadOnlyDictionary<Guid, Guid> budgetByAccount, IReadOnlyList<EnvelopeEntity> envelopes, IReadOnlyDictionary<Guid, CategoryKind> categories)
 {
-    private readonly Dictionary<Guid, EnvelopeEntity> byCategory = envelopes.SelectMany(e => e.Categories.Select(c => (c.CategoryId, Envelope: e))).ToDictionary(c => c.CategoryId, c => c.Envelope);
-    private readonly Dictionary<Guid, EnvelopeEntity> byAccount = envelopes.SelectMany(e => e.Accounts.Select(a => (a.AccountId, Envelope: e))).ToDictionary(a => a.AccountId, a => a.Envelope);
+    // Several may have had the same one, though no two in the same week.
+    private readonly ILookup<Guid, EnvelopeEntity> byCategory = envelopes.SelectMany(e => e.Categories.Select(c => (c.CategoryId, Envelope: e))).ToLookup(c => c.CategoryId, c => c.Envelope);
+    private readonly ILookup<Guid, EnvelopeEntity> byAccount = envelopes.SelectMany(e => e.Accounts.Select(a => (a.AccountId, Envelope: e))).ToLookup(a => a.AccountId, a => a.Envelope);
 
     public BudgetEntity Budget => budget;
 
@@ -42,7 +43,7 @@ public sealed class BudgetScheme(
     /// </summary>
     public Counted? OfTransfer(Guid otherAccountId, bool moneyIn, DateOnly date)
     {
-        if (!budgetByAccount.TryGetValue(otherAccountId, out var other)) return In(byAccount.GetValueOrDefault(otherAccountId), date);
+        if (!budgetByAccount.TryGetValue(otherAccountId, out var other)) return In(byAccount[otherAccountId], date);
         if (other == budget.Id) return null;
         // Between a person and the household the contribution is always the person's, so what goes back reduces it.
         if (budget.Id == BudgetEntity.JointId) return new(LineKind.ContributionIn);
@@ -53,7 +54,7 @@ public sealed class BudgetScheme(
     /// <summary>What anything but a transfer counts as.</summary>
     public Counted OfCategory(Guid? categoryId, DateOnly date) => categoryId is not { } id ? new(LineKind.Unsorted)
         : categories.GetValueOrDefault(id) == CategoryKind.Income ? new(LineKind.Income)
-        : In(byCategory.GetValueOrDefault(id), date);
+        : In(byCategory[id], date);
 
     /// <summary>
     /// What a recurring item comes to in this budget, from its accounts' side, on a date it is due. Null when it isn't on one of
@@ -68,11 +69,11 @@ public sealed class BudgetScheme(
         return OfTransfer(otherId, cents > 0, due) is { } counted ? (counted, cents) : null;
     }
 
-    /// <summary>Whether a new envelope could have a category: one for spending that no envelope of the budget has, an archived one included.</summary>
-    public bool CanCoverCategory(Guid categoryId) => categories.GetValueOrDefault(categoryId) == CategoryKind.Spending && !byCategory.ContainsKey(categoryId);
+    /// <summary>Whether a new envelope could have a category from a week on: one for spending that no envelope has then or later.</summary>
+    public bool CanCoverCategory(Guid categoryId, DateOnly from) => categories.GetValueOrDefault(categoryId) == CategoryKind.Spending && byCategory[categoryId].All(e => e.ArchivedFrom <= from);
 
     /// <summary>The same for the transfers to an account: one outside the budgets.</summary>
-    public bool CanCoverAccount(Guid accountId) => !budgetByAccount.ContainsKey(accountId) && !byAccount.ContainsKey(accountId);
+    public bool CanCoverAccount(Guid accountId, DateOnly from) => !budgetByAccount.ContainsKey(accountId) && byAccount[accountId].All(e => e.ArchivedFrom <= from);
 
     /// <summary>Whether the budget spends an account's money.</summary>
     public bool IsOurs(Guid accountId) => budgetByAccount.TryGetValue(accountId, out var id) && id == budget.Id;
@@ -93,7 +94,7 @@ public sealed class BudgetScheme(
         return total;
     }
 
-    /// <summary>In an envelope while it runs, otherwise in none.</summary>
-    private Counted In(EnvelopeEntity? envelope, DateOnly date) =>
-        envelope is null || date < StartOf(envelope) || envelope.ArchivedFrom <= date ? new(LineKind.NoEnvelope) : new(LineKind.Envelope, envelope.Id);
+    /// <summary>In the envelope that runs then, otherwise in none.</summary>
+    private Counted In(IEnumerable<EnvelopeEntity> covering, DateOnly date) =>
+        covering.FirstOrDefault(e => date >= StartOf(e) && !(e.ArchivedFrom <= date)) is { } envelope ? new(LineKind.Envelope, envelope.Id) : new(LineKind.NoEnvelope);
 }

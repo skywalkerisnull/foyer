@@ -21,6 +21,7 @@ public sealed partial class BudgetGrpcService(
     : BudgetService.BudgetServiceBase
 {
     private const int PositionMax = 10_000;
+    private const string Taken = "One of these is already in another envelope of this budget. Each can be in one envelope at a time.";
 
     public override async Task<ListBudgetsResponse> ListBudgets(ListBudgetsRequest request, ServerCallContext context)
     {
@@ -278,6 +279,12 @@ public sealed partial class BudgetGrpcService(
                 new("archived_from", RecordedField.Date("archived_from", envelope.ArchivedFrom).Value, RecordedField.Date("archived_from", week).Value),
             ];
             envelope.ArchivedFrom = week;
+            var (categoryIds, accountIds) = (envelope.Categories.Select(c => c.CategoryId).ToList(), envelope.Accounts.Select(a => a.AccountId).ToList());
+            if (await RunningAlongside(envelope).AnyAsync(e => e.Categories.Any(c => categoryIds.Contains(c.CategoryId)) || e.Accounts.Any(a => accountIds.Contains(a.AccountId)), ct))
+            {
+                throw RpcErrors.Precondition("Another envelope now covers some of what this one did. Take those out of that envelope, or archive it, first.");
+            }
+
             await SaveAsync(envelope, action, fields, ct);
         }
 
@@ -335,7 +342,7 @@ public sealed partial class BudgetGrpcService(
 
     /// <summary>
     /// Makes an envelope cover exactly these categories and accounts. What it already covers may be archived or closed since;
-    /// anything new may not, and may not be in another envelope of the budget.
+    /// anything new may not, and may not be in another envelope of the budget that runs in any of the same weeks.
     /// </summary>
     private async Task CoverAsync(EnvelopeEntity envelope, IReadOnlyList<Guid> categoryIds, IReadOnlyList<Guid> accountIds, CancellationToken ct)
     {
@@ -344,26 +351,29 @@ public sealed partial class BudgetGrpcService(
         var categories = await db.Categories.Where(c => newCategories.Contains(c.Id)).ToListAsync(ct);
         // The errors don't say which: the API's messages are logged, and never quote a name.
         if (categories.Count < newCategories.Count || categories.Exists(c => c.Archived || c.Kind != CategoryKind.Spending)) read.Wrong("category_ids", "Choose spending categories that aren't archived.");
-        else if (await db.EnvelopeCategories.AnyAsync(c => c.BudgetId == envelope.BudgetId && newCategories.Contains(c.CategoryId), ct))
-        {
-            read.Wrong("category_ids", "One of these is already in another envelope of this budget, perhaps an archived one. Each can be in one envelope at a time.");
-        }
+        else if (await RunningAlongside(envelope).AnyAsync(e => e.Categories.Any(c => newCategories.Contains(c.CategoryId)), ct)) read.Wrong("category_ids", Taken);
 
         var newAccounts = accountIds.Except(envelope.Accounts.Select(a => a.AccountId)).ToList();
         var accounts = await db.Accounts.Where(a => newAccounts.Contains(a.Id)).ToListAsync(ct);
         var inBudgets = newAccounts.Count == 0 ? [] : (await lines.AccountsAsync(ct)).Keys.ToHashSet();
         if (accounts.Count < newAccounts.Count || accounts.Exists(a => a.ClosedOn is not null)) read.Wrong("account_ids", "Choose accounts that are open.");
         else if (accounts.Exists(a => inBudgets.Contains(a.Id))) read.Wrong("account_ids", "Choose accounts that no budget spends from, such as a loan.");
-        else if (await db.EnvelopeAccounts.AnyAsync(a => a.BudgetId == envelope.BudgetId && newAccounts.Contains(a.AccountId), ct))
-        {
-            read.Wrong("account_ids", "One of these is already in another envelope of this budget, perhaps an archived one. Each can be in one envelope at a time.");
-        }
+        else if (await RunningAlongside(envelope).AnyAsync(e => e.Accounts.Any(a => newAccounts.Contains(a.AccountId)), ct)) read.Wrong("account_ids", Taken);
 
         read.ThrowIfInvalid();
         envelope.Categories.RemoveAll(c => !categoryIds.Contains(c.CategoryId));
-        envelope.Categories.AddRange(categories.Select(c => new EnvelopeCategoryEntity { BudgetId = envelope.BudgetId, EnvelopeId = envelope.Id, CategoryId = c.Id, Category = c }));
+        envelope.Categories.AddRange(categories.Select(c => new EnvelopeCategoryEntity { EnvelopeId = envelope.Id, CategoryId = c.Id, Category = c }));
         envelope.Accounts.RemoveAll(a => !accountIds.Contains(a.AccountId));
-        envelope.Accounts.AddRange(accounts.Select(a => new EnvelopeAccountEntity { BudgetId = envelope.BudgetId, EnvelopeId = envelope.Id, AccountId = a.Id, Account = a }));
+        envelope.Accounts.AddRange(accounts.Select(a => new EnvelopeAccountEntity { EnvelopeId = envelope.Id, AccountId = a.Id, Account = a }));
+    }
+
+    /// <summary>The budget's other envelopes that run in at least one of the same weeks. Ask with the budget's row locked.</summary>
+    private IQueryable<EnvelopeEntity> RunningAlongside(EnvelopeEntity envelope)
+    {
+        var (id, budgetId, start, end) = (envelope.Id, envelope.BudgetId, envelope.StartWeek, envelope.ArchivedFrom ?? DateOnly.MaxValue);
+        // One that stops in the week it starts never runs.
+        return db.Envelopes.Where(e => start < end && e.Id != id && e.BudgetId == budgetId && e.StartWeek < end
+            && (e.ArchivedFrom == null || (e.ArchivedFrom > start && e.ArchivedFrom > e.StartWeek)));
     }
 
     private static string ReadName(Fields read, string name, EnvelopeKind kind)
