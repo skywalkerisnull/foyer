@@ -49,6 +49,6 @@ internal static class SecurityHeaders
     /// <c>form-action</c> to the redirects after a post (signing out, or signing in again).
     /// </summary>
     internal static string ContentSecurityPolicy(string authority) =>
-        "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; "
+        "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; manifest-src 'self'; "
         + $"connect-src 'self'; form-action 'self' {new Uri(authority).GetLeftPart(UriPartial.Authority)}; base-uri 'none'; frame-ancestors 'none'";
 }
