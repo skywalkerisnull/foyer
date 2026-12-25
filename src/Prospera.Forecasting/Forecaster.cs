@@ -42,7 +42,7 @@ public static class Forecaster
         var paidFromSpending = plan.Spending.SelectMany(l => l.Repays?.Accounts ?? []).ToHashSet();
         var repaying = behaving.Where(b => paidFromSpending.Contains(b.Account.Id)).ToList();
         var (repaid, before) = (new Dictionary<Guid, long>(), new Dictionary<Guid, long>());
-        var cleared = new HashSet<Guid>();
+        var (cleared, passed) = (new HashSet<Guid>(), new HashSet<(Guid, Guid?)>());
         var shortfalls = plan.Accounts.Where(a => a.Type.HoldsCash())
             .Select(a => new Shortfall(a)).ToList();
 
@@ -111,6 +111,7 @@ public static class Forecaster
                 due.Decide(day.Date, repaid);
                 var line = due.Line;
                 if (!due.Runs(day.Date)) continue;
+                if (due.PassedBy(repaid) is { } needed && passed.Add((line.Id, line.ChangeId))) day.Warn(WarningKind.BillsPassAmount, day.Date, line.Account, needed, line.Name);
                 var part = DayPart(due.Left(repaid), day.Date);
                 day.Post(line.ToAccount is null ? EventKind.Spending : EventKind.TransferOut, line.Account, -part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.ToAccount);
                 if (line.ToAccount is { } into) day.Post(EventKind.TransferIn, into, part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.Account);

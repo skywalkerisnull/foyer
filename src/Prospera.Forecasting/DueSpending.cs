@@ -6,6 +6,7 @@ internal sealed class DueSpending(SpendingLine line, Plan plan)
     private readonly DateOnly _decided = line.AmountAsAt > plan.Start ? line.AmountAsAt.Value : plan.Start;
     private long? _repaidThen;
     private long _spare;
+    private bool _asked;
 
     public SpendingLine Line => line;
 
@@ -32,6 +33,15 @@ internal sealed class DueSpending(SpendingLine line, Plan plan)
         if (line.Repays is null) return Weekly.Cents;
         var now = Repaid(repaid);
         return line.Repays.Only && now == 0 ? 0 : Math.Max(0, Weekly.Cents - Math.Max(0, now - _repaidThen!.Value));
+    }
+
+    /// <summary>What an envelope's bills and repayments come to, when that is more than a scenario set for it. Asked on its first day.</summary>
+    public long? PassedBy(IReadOnlyDictionary<Guid, long> repaid)
+    {
+        if (line.SetCents is not { } set || _asked) return null;
+        _asked = true;
+        var needed = (line.Kept?.BillsWeekly ?? 0) + (line.Repays?.Accounts.Sum(a => repaid.GetValueOrDefault(a)) ?? 0);
+        return needed > set ? needed : null;
     }
 
     /// <summary>What a repayment that has just ended frees; with the last of them, also what they left, if nothing else is paid from it.</summary>

@@ -29,6 +29,8 @@
 
 @code {
     private const int FewSteps = 3;
+    /// <summary>Spending without a category that comes to this much a week, $50, can make the forecast too hopeful.</summary>
+    private const long WorthSorting = 50_00;
 
     /// <summary>As the forecast gave them.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<ForecastGap> Gaps { get; set; } = [];
@@ -51,8 +53,11 @@
     {
         ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount when IsLoan(gap, names) => 0,
         ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => 1,
+        ForecastGapKind.UnsortedSpending when gap.WeeklyCents >= WorthSorting => 1,
+        ForecastGapKind.OldRecords => 1,
         ForecastGapKind.IncomeFromHistory => 2,
         ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => 3,
+        ForecastGapKind.SuperLeftOut or ForecastGapKind.DividendsReinvested => 3,
         ForecastGapKind.NoHistory => 4,
         ForecastGapKind.NoBalance => 5,
         ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount => 6,
@@ -87,6 +92,8 @@
         ForecastGapKind.TransfersFromHistory => $"Transfers, {gap.Name}",
         ForecastGapKind.NoHistory => $"Spending, {gap.Name}",
         ForecastGapKind.SpendingOutsideEnvelopes => $"Spending outside the envelopes, {gap.Name}",
+        ForecastGapKind.UnsortedSpending => $"Not sorted yet, {gap.Name}",
+        ForecastGapKind.EarnedBeforeLeftOut => $"Tax, {gap.Name}",
         ForecastGapKind.EnvelopeTransfer => $"Transfers, {gap.Name}",
         ForecastGapKind.SetAsideSpent => $"Money set aside, {gap.Name}",
         ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => $"Interest, {gap.Name}",
@@ -106,7 +113,12 @@
         ForecastGapKind.IncomeFromHistory => ("/recurring?add=income", "Add a pay"),
         ForecastGapKind.TransfersFromHistory or ForecastGapKind.EnvelopeTransfer => ("/recurring?add=transfer", "Add a transfer"),
         ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => ("/transfers", "Link transfers"),
-        ForecastGapKind.NoHistory => ("/import", "Import transactions"),
+        ForecastGapKind.UnsortedSpending => ("/transactions?uncategorised=true", "Sort them"),
+        ForecastGapKind.SuperLeftOut => ($"/recurring?edit={gap.ItemId}&{ForecastForms.FromForecast}#pay", "Choose a super account"),
+        ForecastGapKind.DividendsReinvested => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast", "Choose an account"),
+        ForecastGapKind.LateIncome or ForecastGapKind.LatePaidFirst => ("/recurring", "See it"),
+        ForecastGapKind.EarnedBeforeLeftOut => ($"/transactions?account_id={gap.AccountId}", "See its transactions"),
+        ForecastGapKind.NoHistory or ForecastGapKind.OldRecords => ("/import", "Import transactions"),
         _ => ("/week", "Go to This week"),
     };
 

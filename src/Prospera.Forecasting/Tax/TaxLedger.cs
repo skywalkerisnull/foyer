@@ -111,6 +111,7 @@ internal sealed class TaxLedger
                 for (var left = times; left > 0; left--) Pay(day, pay, slip);
             }
 
+            foreach (var (account, dividends, cents) in before.Earned ?? []) Add(dividends ? _books.Dividends : _books.Interest, account, cents);
             foreach (var (flow, times, _) in before.Flows) Flow(day, flow, (flow.Kind == FlowKind.Income ? flow.AmountCents : -flow.AmountCents) * times);
         }
 
