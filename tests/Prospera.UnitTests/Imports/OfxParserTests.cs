@@ -51,8 +51,8 @@ public class OfxParserTests
 
         Assert.Equal(
             [
-                new ParsedRow(8, new DateOnly(2026, 12, 25), -450, "FISH & CHIPS Card 3456", "T-1"),
-                new ParsedRow(10, new DateOnly(2026, 12, 24), 10000, "PAY", Convert.ToHexStringLower(SHA256.HashData("1234567820261224"u8))),
+                new ParsedRow(1, new DateOnly(2026, 12, 25), -450, "FISH & CHIPS Card 3456", "T-1"),
+                new ParsedRow(2, new DateOnly(2026, 12, 24), 10000, "PAY", Convert.ToHexStringLower(SHA256.HashData("1234567820261224"u8))),
             ],
             file.Rows);
         Assert.Empty(file.Problems);
@@ -65,15 +65,42 @@ public class OfxParserTests
     {
         var file = Parse(Sgml.Replace("-4.50", "4.505", StringComparison.Ordinal));
 
-        Assert.Equal(8, Assert.Single(file.Problems).Line);
-        Assert.Single(file.Rows);
+        Assert.Equal(1, Assert.Single(file.Problems).Line);
+        Assert.Equal(2, Assert.Single(file.Rows).Line);
         Assert.Equal(19550, file.ClosingBalanceCents);
         Assert.Null(file.ImpliedOpeningCents);
     }
 
-    [Fact]
-    public void A_balance_from_before_the_last_transaction_implies_no_opening() =>
-        Assert.Null(Parse(Sgml.Replace("<DTASOF>20261225", "<DTASOF>20261224", StringComparison.Ordinal)).ImpliedOpeningCents);
+    [Theory]
+    [InlineData("20261231", "20261225", true)]
+    [InlineData("20261231", "20261228", true)] // nothing happened in between
+    [InlineData("20261231", "20261231", true)]
+    [InlineData("20261231", "20261224", false)] // before the last transaction
+    [InlineData("20261231", "20270601", false)] // today's balance on an older period
+    [InlineData("20261231", null, false)]
+    [InlineData(null, "20261225", true)]
+    [InlineData(null, "20261226", false)]
+    public void The_banks_balance_counts_only_when_it_is_for_the_files_period(string? end, string? asOf, bool counts)
+    {
+        var text = Sgml.Replace("<DTEND>20261225", end is null ? "" : $"<DTEND>{end}", StringComparison.Ordinal)
+            .Replace("<BALAMT>195.50<DTASOF>20261225", "<BALAMT>195.50" + (asOf is null ? "" : $"<DTASOF>{asOf}"), StringComparison.Ordinal);
+
+        var file = Parse(text);
+
+        Assert.Equal(counts ? (19550, 10000) : (null, null), (file.ClosingBalanceCents, file.ImpliedOpeningCents));
+    }
+
+    [Theory]
+    [InlineData(Sgml)]
+    [InlineData(Xml)]
+    public void Rows_on_one_line_have_numbers_of_their_own(string text)
+    {
+        var oneLine = text.Replace("100.00", "nonsense", StringComparison.Ordinal).ReplaceLineEndings("");
+
+        var file = Parse(oneLine);
+
+        Assert.Equal((1, 2), (Assert.Single(file.Rows).Line, Assert.Single(file.Problems).Line));
+    }
 
     [Fact]
     public void Document_types_and_entities_are_refused()

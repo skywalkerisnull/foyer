@@ -443,4 +443,137 @@ public class ImportApiTests(ProsperaFixture fixture)
 
         await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{account.Id}");
     }
+
+    private const string OfxHead = "OFXHEADER:100 <OFX><BANKACCTFROM><ACCTID>1</BANKACCTFROM><BANKTRANLIST>";
+
+    private static string OfxRow(string date, string amount, string id, string name) =>
+        $"<STMTTRN><DTPOSTED>{date}<TRNAMT>{amount}<FITID>{id}<NAME>{name}</STMTTRN>";
+
+    [Fact]
+    public async Task Ticking_one_row_of_a_one_line_file_saves_only_that_row()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        await home.SpendAsync(account, Day(2026, 2, 3), -1_00, "Typed in");
+        await home.SpendAsync(account, Day(2026, 2, 3), -2_00, "Typed in");
+        var draft = await StartAsync(home, account, OfxHead + OfxRow("20260203", "-1.00", "a", "One") + OfxRow("20260203", "-2.00", "b", "Two") + "</BANKTRANLIST></OFX>", "a.ofx");
+        var rows = (await PreviewAsync(home, draft)).Rows;
+        Assert.All(rows, r => Assert.Equal(ImportRowState.PossibleDuplicate, r.State));
+
+        var done = await ConfirmAsync(home, draft, null, rows[1].Line);
+
+        Assert.Equal(new ImportResult { Saved = 1, DuplicatesLeftOut = 1 }, done.Result);
+        Assert.Contains(await home.TransactionsAsync(account), t => t.Description == "Two");
+    }
+
+    [Fact]
+    public async Task A_repeated_bank_id_loses_nothing_and_stays_stable()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var file = OfxHead + OfxRow("20260203", "-1.00", "x", "One") + OfxRow("20260204", "-2.00", "x", "Two") + OfxRow("20260204", "-2.00", "x", "Two") + "</BANKTRANLIST></OFX>";
+        var draft = await StartAsync(home, account, file, "a.ofx");
+        var preview = await PreviewAsync(home, draft);
+        Assert.Contains("file", preview.Rows[2].SkippedReason, StringComparison.Ordinal);
+
+        var first = await ConfirmAsync(home, draft);
+        Assert.Equal(2, first.Result.Saved);
+        var again = await StartAsync(home, account, file, "a.ofx");
+        Assert.Contains("account", (await PreviewAsync(home, again)).Rows[0].SkippedReason, StringComparison.Ordinal);
+        Assert.Equal(0, (await ConfirmAsync(home, again)).Result.Saved);
+        await UndoAsync(home, first);
+        Assert.Equal(2, (await ImportAsync(home, account, file, "a.ofx")).Result.Saved);
+        Assert.Equal(-3_00, (await home.AccountAsync(account.Id)).BalanceCents);
+    }
+
+    [Fact]
+    public async Task A_draft_cannot_be_confirmed_after_its_account_takes_values()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount(AccountKind.Mortgage);
+        request.Source = BalanceSource.Transactions;
+        var account = await home.AddAsync(request);
+        var draft = await StartAsync(home, account, February);
+        var edit = Edit(account);
+        edit.Source = BalanceSource.Values;
+        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+
+        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+
+        Assert.Empty(await home.TransactionsAsync(account));
+    }
+
+    [Fact]
+    public async Task Undo_gives_no_opening_balance_to_an_account_that_takes_values()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount(AccountKind.Mortgage, 500);
+        request.Source = BalanceSource.Transactions;
+        var account = await home.AddAsync(request);
+        // Saves no rows, only the opening balance, so the source can still change afterwards.
+        var done = await ConfirmAsync(home, await StartAsync(home, account, "nonsense,1.00,Shop\n03/02/2999,1.00,Shop\n"), new OpeningBalance { Date = Day(2026, 1, 1) });
+        Assert.True(done is { MovedOpening: true, Result.Saved: 0 });
+        var edit = Edit(await home.AccountAsync(account.Id));
+        edit.Source = BalanceSource.Values;
+        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+
+        await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
+    }
+
+    [Fact]
+    public async Task A_dropped_future_row_leaves_no_file_balance_to_compare()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync(opening: 100_00);
+
+        var preview = await PreviewAsync(home, await StartAsync(home, account, Header + "03/02/2026,-20.00,Corner store,80.00\n04/02/2999,-5.00,Coffee,75.00\n"));
+
+        Assert.Equal(1, preview.Counts.Problems);
+        Assert.Equal(80_00, preview.BalanceCheck.BalanceAfterCents);
+        Assert.False(preview.BalanceCheck.HasFileBalanceCents);
+        Assert.False(preview.BalanceCheck.HasDifferenceCents);
+        Assert.Equal(100_00, preview.SuggestedOpening.BalanceCents); // still what came before the first row
+    }
+
+    [Fact]
+    public async Task A_draft_is_unusable_after_24_hours_even_before_it_is_cleaned()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var draft = await StartAsync(home, account, February);
+        var mapping = (await PreviewAsync(home, draft)).Mapping;
+        await fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(draft.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.CreatedAt, DateTimeOffset.UtcNow.AddHours(-24).AddSeconds(-1))));
+        draft.Version = (await RowAsync(draft)).Version;
+
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/imports/{draft.Id}/preview").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PutRawAsync($"/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = draft.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Empty((await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports);
+    }
+
+    [Fact]
+    public async Task Deleting_an_account_waits_for_its_imports_before_locking_it()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var draft = await StartAsync(home, account, February);
+        var (accountId, importId) = (Guid.Parse(account.Id), Guid.Parse(draft.Id));
+
+        // Takes the locks a confirm does, in its order, with the delete arriving in between.
+        var deleting = await fixture.WithDatabaseAsync(async db =>
+        {
+            await using var confirming = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = {importId} FOR UPDATE");
+            var delete = home.DeleteRawAsync($"/v1/accounts/{account.Id}");
+            for (var i = 0; i < 100 && await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync() == 0; i++) await Task.Delay(50);
+            Assert.False(delete.IsCompleted);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM accounts WHERE id = {accountId} FOR UPDATE NOWAIT");
+            await confirming.CommitAsync();
+            return delete;
+        });
+
+        using var deleted = await deleting;
+        Assert.True(deleted.IsSuccessStatusCode);
+    }
 }
