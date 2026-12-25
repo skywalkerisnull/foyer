@@ -5,6 +5,7 @@ using Prospera.Server.Auth;
 using Prospera.Server.Categories;
 using Prospera.Server.Changes;
 using Prospera.Server.Data;
+using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
@@ -32,7 +33,9 @@ builder.Services.AddScoped<AccountBalances>();
 // The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.
 builder.Services.AddGrpc(o => o.Interceptors.Add<RpcFailureInterceptor>()).AddJsonTranscoding(o =>
     // Error details (google.rpc.BadRequest) must be resolvable to render as JSON.
-    o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor));
+    o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor))
+    .AddServiceOptions<ImportGrpcService>(o => o.MaxReceiveMessageSize = ImportGrpcService.MaxRequestBytes);
+builder.Services.AddHostedService<ImportDraftCleaner>();
 
 // The web front end: static SSR + htmx, reaching data only through the API's REST routes.
 builder.Services.AddTransient<AccessTokenHandler>();
@@ -83,6 +86,7 @@ app.MapGrpcService<PeopleGrpcService>();
 app.MapGrpcService<AccountGrpcService>();
 app.MapGrpcService<TransactionGrpcService>();
 app.MapGrpcService<CategoryGrpcService>();
+app.MapGrpcService<ImportGrpcService>();
 app.MapGrpcService<NetWorthGrpcService>();
 app.MapGrpcService<ChangeGrpcService>();
 app.MapWebEndpoints();

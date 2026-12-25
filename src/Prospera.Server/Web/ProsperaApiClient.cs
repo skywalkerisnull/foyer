@@ -168,6 +168,29 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<int> ApplyRulesAsync(CancellationToken ct = default) =>
         (await SendAsync<ApplyRulesResponse>(HttpMethod.Post, "v1/rules:apply", new ApplyRulesRequest(), ct)).CategorisedCount;
 
+    /// <summary>Uploads a bank file as a draft. A file that can't be read is an <see cref="ApiValidationException"/> on "content".</summary>
+    public Task<Import> StartImportAsync(StartImportRequest request, CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, "v1/imports", request, ct);
+
+    public Task<ImportPreview> GetImportPreviewAsync(string id, CancellationToken ct = default) =>
+        SendAsync<ImportPreview>(HttpMethod.Get, $"v1/imports/{Uri.EscapeDataString(id)}/preview", null, ct);
+
+    public Task<ImportPreview> SetCsvMappingAsync(SetCsvMappingRequest request, CancellationToken ct = default) =>
+        SendAsync<ImportPreview>(HttpMethod.Put, $"v1/imports/{Uri.EscapeDataString(request.Id)}/mapping", request, ct);
+
+    public Task<Import> ConfirmImportAsync(ConfirmImportRequest request, CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(request.Id)}:confirm", request, ct);
+
+    public Task DiscardImportAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DiscardImportResponse>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:discard", new DiscardImportRequest(), ct);
+
+    public Task<Import> UndoImportAsync(string id, CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:undo", new UndoImportRequest(), ct);
+
+    /// <summary>Drafts, confirmed imports and undone ones, newest first; for one account when it is given.</summary>
+    public async Task<IReadOnlyList<Import>> ListImportsAsync(string accountId = "", CancellationToken ct = default) =>
+        (await SendAsync<ListImportsResponse>(HttpMethod.Get, $"v1/imports{Query(("account_id", accountId))}", null, ct)).Imports;
+
     public Task<GetNetWorthResponse> GetNetWorthAsync(CancellationToken ct = default) =>
         SendAsync<GetNetWorthResponse>(HttpMethod.Get, "v1/net-worth", null, ct);
 

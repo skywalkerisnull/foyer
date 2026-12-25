@@ -69,6 +69,24 @@ public class ApiClientTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Imports()
+    {
+        using var home = await CreateAsync(fixture);
+        var api = new ProsperaApiClient(home.Client);
+        var ct = TestContext.Current.CancellationToken;
+        var account = await home.AddAsync();
+        var file = new StartImportRequest { AccountId = account.Id, FileName = "a.csv", Content = Google.Protobuf.ByteString.CopyFromUtf8("01/02/2026,-1.00,Shop\n") };
+
+        await api.DiscardImportAsync((await api.StartImportAsync(file, ct)).Id, ct);
+        var draft = await api.StartImportAsync(file, ct);
+        var preview = await api.GetImportPreviewAsync(draft.Id, ct);
+        preview = await api.SetCsvMappingAsync(new SetCsvMappingRequest { Id = draft.Id, Version = preview.Import.Version, Mapping = preview.Mapping }, ct);
+        var done = await api.ConfirmImportAsync(new ConfirmImportRequest { Id = draft.Id, Version = preview.Import.Version }, ct);
+        Assert.Equal(done, Assert.Single(await api.ListImportsAsync(account.Id, ct)));
+        Assert.Equal(ImportState.Undone, (await api.UndoImportAsync(done.Id, ct)).State);
+    }
+
+    [Fact]
     public async Task Categories_and_rules()
     {
         using var home = await CreateAsync(fixture);

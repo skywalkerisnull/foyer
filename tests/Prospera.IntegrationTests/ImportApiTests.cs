@@ -1,0 +1,446 @@
+using System.Text;
+using Google.Protobuf;
+using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using Prospera.Server.Imports;
+using static Prospera.IntegrationTests.Household;
+
+namespace Prospera.IntegrationTests;
+
+[Collection(ProsperaCollection.Name)]
+public class ImportApiTests(ProsperaFixture fixture)
+{
+    private const string Header = "Date,Amount,Description,Balance\n";
+    private const string February = Header + "03/02/2026,-20.00,Corner store,80.00\n04/02/2026,-5.00,Coffee,75.00\n04/02/2026,-5.00,Coffee,70.00\n";
+
+    private static StartImportRequest File(Account account, string text, string name = "bank.csv") =>
+        new() { AccountId = account.Id, FileName = name, Content = ByteString.CopyFromUtf8(text) };
+
+    private static Task<Import> StartAsync(Household home, Account account, string text, string name = "bank.csv") =>
+        home.PostAsync<Import>("/v1/imports", File(account, text, name));
+
+    private static Task<ImportPreview> PreviewAsync(Household home, Import draft) => home.GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
+
+    private static ConfirmImportRequest Confirm(Import draft, OpeningBalance? opening = null, params int[] lines) =>
+        new() { Version = draft.Version, NewOpening = opening, IncludeLines = { lines } };
+
+    private static Task<Import> ConfirmAsync(Household home, Import draft, OpeningBalance? opening = null, params int[] lines) =>
+        home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", Confirm(draft, opening, lines));
+
+    private static async Task<Import> ImportAsync(Household home, Account account, string text, string name = "bank.csv") =>
+        await ConfirmAsync(home, await StartAsync(home, account, text, name));
+
+    private static Task<HttpResponseMessage> UndoRawAsync(Household home, Import import) => home.PostRawAsync($"/v1/imports/{import.Id}:undo", new UndoImportRequest());
+
+    private static Task<Import> UndoAsync(Household home, Import import) => home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest());
+
+    private Task<ImportEntity> RowAsync(Import import) =>
+        fixture.WithDatabaseAsync(db => db.Imports.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(import.Id)));
+
+    private static string? Field(System.Text.Json.JsonElement refusal) =>
+        refusal.GetProperty("details")[0].GetProperty("fieldViolations")[0].GetProperty("field").GetString();
+
+    [Fact]
+    public async Task Preview_shows_every_state_and_checks_the_balance()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync(opening: 100_00);
+        await home.SpendAsync(account, Day(2026, 2, 3), -20_00, "corner  STORE");
+        var typed = await home.SpendAsync(account, Day(2026, 2, 5), -5_00, "Typed in");
+
+        var draft = await StartAsync(home, account, February + "nonsense,1.00,x,\n");
+        var preview = await PreviewAsync(home, draft);
+
+        Assert.Equal(
+            [(2, ImportRowState.AlreadyImported), (3, ImportRowState.PossibleDuplicate), (4, ImportRowState.New), (5, ImportRowState.Problem)],
+            preview.Rows.Select(r => (r.Line, r.State)));
+        Assert.Equal(typed.Id, preview.Rows[1].Similar.Id);
+        Assert.NotEmpty(preview.Rows[3].Problem);
+        Assert.Equal(new ImportCounts { NewRows = 1, AlreadyImported = 1, PossibleDuplicates = 1, Problems = 1 }, preview.Counts);
+        // The typed one is a day after the file ends, so the difference is the possible duplicate that isn't chosen.
+        Assert.Equal(new ImportBalanceCheck
+        {
+            AsOf = Day(2026, 2, 4), BalanceNowCents = 80_00, NewRowsCents = -5_00, BalanceAfterCents = 75_00, FileBalanceCents = 70_00, DifferenceCents = -5_00,
+        }, preview.BalanceCheck);
+        Assert.Equal((false, false), (preview.FirstImport, preview.OpeningRequired));
+        Assert.Equal(["Date", "Amount", "Description", "Balance"], preview.Columns.Select(c => c.Name));
+        Assert.Equal("dd/MM/yyyy", preview.Mapping.DateFormat);
+        Assert.Equal(2, (await home.TransactionsAsync(account)).Count); // nothing saved yet
+
+        var done = await ConfirmAsync(home, draft, null, 3);
+        Assert.Equal(new ImportResult { Saved = 2, AlreadyImported = 1, Problems = 1 }, done.Result);
+        Assert.Equal(4, (await home.TransactionsAsync(account)).Count);
+    }
+
+    [Fact]
+    public async Task First_import_offers_the_opening_the_file_implies()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync(opening: 42);
+
+        var draft = await StartAsync(home, account, February);
+        var preview = await PreviewAsync(home, draft);
+
+        Assert.True(preview is { FirstImport: true, OpeningRequired: false });
+        Assert.Equal(new OpeningBalance { Date = Day(2026, 2, 3), BalanceCents = 100_00 }, preview.SuggestedOpening);
+        Assert.Equal((70_00, 70_00 - (42 - 30_00)), (preview.BalanceCheck.FileBalanceCents, preview.BalanceCheck.DifferenceCents));
+        // Offered, never applied by itself.
+        await ConfirmAsync(home, draft);
+        Assert.Equal(42, (await home.AccountAsync(account.Id)).OpeningBalanceCents);
+    }
+
+    [Fact]
+    public async Task Same_file_twice_adds_nothing()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+
+        var first = await ImportAsync(home, account, February);
+        var second = await ImportAsync(home, account, February);
+
+        Assert.Equal(new ImportResult { Saved = 3 }, first.Result);
+        Assert.Equal(new ImportResult { AlreadyImported = 3 }, second.Result);
+        Assert.Equal(3, (await home.TransactionsAsync(account)).Count);
+        Assert.All(await home.TransactionsAsync(account), t => Assert.True(t.Imported));
+    }
+
+    [Fact]
+    public async Task Overlapping_files_add_only_the_new_rows()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        await ImportAsync(home, account, Header + "03/02/2026,-20.00,Corner store,80.00\n04/02/2026,-5.00,Coffee,75.00\n");
+
+        var second = await ImportAsync(home, account, Header + "04/02/2026,-5.00,Coffee,75.00\n04/02/2026,-5.00,Coffee,70.00\n05/02/2026,-1.00,Bus,69.00\n");
+
+        Assert.Equal(new ImportResult { Saved = 2, AlreadyImported = 1 }, second.Result);
+        Assert.Equal(-31_00, (await home.AccountAsync(account.Id)).BalanceCents);
+    }
+
+    [Fact]
+    public async Task Two_confirms_at_once_import_once()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var draft = await StartAsync(home, account, February);
+        var sameFile = await StartAsync(home, account, February);
+
+        var answers = await Task.WhenAll(ConfirmAsync(home, draft), ConfirmAsync(home, draft), ConfirmAsync(home, sameFile));
+
+        Assert.Equal(answers[0], answers[1]);
+        Assert.Equal(3, answers[0].Result.Saved + answers[2].Result.Saved);
+        Assert.Equal(3, (await home.TransactionsAsync(account)).Count);
+        Assert.Single(await home.ChangesAsync(draft.Id));
+    }
+
+    [Fact]
+    public async Task Failed_confirm_saves_nothing()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var draft = await StartAsync(home, account, February);
+        // Fails in the database itself, on the last row: the opening, the rows and the draft must all stay as they were.
+        await fixture.WithDatabaseAsync(db => db.Database.ExecuteSqlRawAsync(
+            """
+            CREATE FUNCTION fail_import() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+            CREATE TRIGGER fail_import BEFORE UPDATE ON imports FOR EACH ROW EXECUTE FUNCTION fail_import();
+            """));
+        try
+        {
+            using var failed = await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft, new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 7 }));
+            Assert.Equal(System.Net.HttpStatusCode.InternalServerError, failed.StatusCode);
+        }
+        finally
+        {
+            await fixture.WithDatabaseAsync(db => db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_import ON imports; DROP FUNCTION fail_import();"));
+        }
+
+        Assert.Empty(await home.TransactionsAsync(account));
+        Assert.Equal(account, await home.AccountAsync(account.Id));
+        Assert.Empty(await home.ChangesAsync(draft.Id));
+        Assert.Equal(3, (await ConfirmAsync(home, draft)).Result.Saved);
+    }
+
+    [Fact]
+    public async Task Content_is_gone_after_confirm_discard_and_24_hours()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var (confirmed, discarded, old, recent) = (await StartAsync(home, account, February), await StartAsync(home, account, February),
+            await StartAsync(home, account, February), await StartAsync(home, account, February));
+        Assert.NotNull((await RowAsync(old)).Content);
+
+        await ConfirmAsync(home, confirmed);
+        await home.PostAsync<DiscardImportResponse>($"/v1/imports/{discarded.Id}:discard", new DiscardImportRequest());
+        await fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(old.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.CreatedAt, DateTimeOffset.UtcNow.AddHours(-25))));
+        await ImportDraftCleaner.CleanAsync(fixture.Factory.Services, TestContext.Current.CancellationToken);
+
+        Assert.All([await RowAsync(confirmed), await RowAsync(discarded), await RowAsync(old)], i => Assert.Null(i.Content));
+        Assert.NotNull((await RowAsync(recent)).Content);
+        Assert.Equal(ImportState.Discarded, (await RowAsync(old)).State);
+        await home.PostRawAsync($"/v1/imports/{old.Id}:confirm", Confirm(old)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/v1/imports/{confirmed.Id}:discard", new DiscardImportRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Equal([recent.Id, confirmed.Id], (await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports.Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task Rows_before_opening_need_a_new_opening()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount(opening: 500);
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var draft = await StartAsync(home, account, February);
+
+        var preview = await PreviewAsync(home, draft);
+        Assert.True(preview.OpeningRequired);
+        Assert.Equal((3, Day(2026, 2, 3)), (preview.RowsBeforeOpening, preview.EarliestDate));
+        Assert.Equal(100_00, preview.SuggestedOpening.BalanceCents);
+        Assert.Null(preview.BalanceCheck);
+        Assert.All(preview.Rows, r => Assert.True(r.BeforeOpening));
+        Assert.Equal("new_opening", Field(await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal("new_opening", Field(await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft, new OpeningBalance { Date = Day(2026, 2, 4) }))
+            .AssertRefusedAsync(StatusCode.InvalidArgument)));
+
+        var done = await ConfirmAsync(home, draft, new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 90_00 });
+
+        Assert.True(done.MovedOpening);
+        account = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 2, 1), 90_00, 60_00), (account.OpeningDate, account.OpeningBalanceCents, account.BalanceCents));
+        Assert.Equal(["changed", "created"], (await home.ChangesAsync(account.Id)).Select(c => c.Action));
+    }
+
+    [Fact]
+    public async Task Undo_restores_the_opening()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount(opening: 500);
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var category = await home.AddCategoryAsync();
+        var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 1 });
+        var row = (await home.TransactionsAsync(account))[0];
+        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { row.Id }, CategoryId = category.Id });
+        Assert.Equal(1, (await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports.Single().CategorisedCount);
+
+        var undone = await UndoAsync(home, done);
+
+        Assert.Equal((ImportState.Undone, 0), (undone.State, undone.CategorisedCount));
+        Assert.Equal(undone, await UndoAsync(home, done)); // a double click
+        Assert.Empty(await home.TransactionsAsync(account));
+        account = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 3, 1), 500), (account.OpeningDate, account.OpeningBalanceCents));
+        Assert.Equal(["undone", "confirmed"], (await home.ChangesAsync(done.Id)).Select(c => c.Action));
+        // The file can be brought in again.
+        Assert.Equal(3, (await PreviewAsync(home, await StartAsync(home, account, February))).Counts.NewRows);
+    }
+
+    [Fact]
+    public async Task Undo_is_refused_after_the_opening_changed()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount();
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
+        var edit = Edit(await home.AccountAsync(account.Id));
+        edit.OpeningBalanceCents = 1;
+        account = await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
+
+        edit = Edit(account);
+        edit.OpeningBalanceCents = 0;
+        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        var later = await ImportAsync(home, account, Header + "10/02/2026,-9.00,Later,\n");
+        await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
+
+        Assert.Equal(4, (await home.TransactionsAsync(account)).Count);
+        await UndoAsync(home, later);
+        await UndoAsync(home, done);
+    }
+
+    [Fact]
+    public async Task Undo_unlinks_transfers()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var done = await ImportAsync(home, account, Header + "03/02/2026,-6543.21,To savings,\n");
+        var paid = Assert.Single(await home.TransactionsAsync(account));
+        var received = await home.SpendAsync(await home.AddAsync(AccountKind.Savings), Day(2026, 2, 3), 6543_21);
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+
+        await UndoAsync(home, done);
+
+        Assert.Equal(("", ""), ((await home.ReadAsync(received)).TransferAccountId, (await home.ReadAsync(received)).TransferTransactionId));
+    }
+
+    [Fact]
+    public async Task Undo_on_closed_account_is_refused()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync(opening: 30_00);
+        var done = await ImportAsync(home, account, February);
+        var draft = await StartAsync(home, account, February);
+        await home.CloseAsync(await home.AccountAsync(account.Id));
+
+        await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync("/v1/imports", File(account, February)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+    }
+
+    [Fact]
+    public async Task Stored_descriptions_hold_no_account_numbers()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+
+        var draft = await StartAsync(home, account, "03/02/2026,-250000.00,Transfer 062-000 12345678,12345678\n", "062-000 12345678.csv");
+        var preview = await PreviewAsync(home, draft);
+        await ConfirmAsync(home, draft);
+
+        Assert.DoesNotContain("12345678", preview.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("062-000", preview.ToString(), StringComparison.Ordinal);
+        Assert.Contains("-250000.00", preview.Columns[1].Samples);
+        Assert.Equal("Transfer 5678", Assert.Single(await home.TransactionsAsync(account)).Description);
+    }
+
+    [Fact]
+    public async Task Mapping_is_remembered_after_confirm()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var draft = await StartAsync(home, account, "05/02/2026,1.00,Shop,Suburb\n");
+        var preview = await PreviewAsync(home, draft);
+        var mapping = preview.Mapping.Clone();
+        (mapping.DescriptionColumn, mapping.FlipSigns, mapping.DateFormat) = (3, true, "MM/dd/yyyy");
+        var url = $"/v1/imports/{draft.Id}/mapping";
+
+        var changed = await home.PutAsync<ImportPreview>(url, new SetCsvMappingRequest { Version = preview.Import.Version, Mapping = mapping });
+        Assert.Equal((Day(2026, 5, 2), -100, "Suburb"), (changed.Rows[0].Date, changed.Rows[0].AmountCents, changed.Rows[0].Description));
+        await home.PutRawAsync(url, new SetCsvMappingRequest { Version = preview.Import.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.Aborted);
+
+        // A draft's mapping is its own until it is confirmed.
+        Assert.NotEqual(mapping, (await PreviewAsync(home, await StartAsync(home, account, "06/02/2026,1.00,Shop,Suburb\n"))).Mapping);
+        await ConfirmAsync(home, changed.Import);
+        Assert.Equal(mapping, (await PreviewAsync(home, await StartAsync(home, account, "06/02/2026,1.00,Shop,Suburb\n"))).Mapping);
+        // One it can't read is guessed afresh.
+        Assert.Equal("yyyy-MM-dd", (await PreviewAsync(home, await StartAsync(home, account, "2026-02-06,1.00,Shop,Suburb\n"))).Mapping.DateFormat);
+    }
+
+    [Fact]
+    public async Task A_file_whose_columns_cannot_be_guessed_waits_for_a_mapping()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var draft = await StartAsync(home, account, "what,is,this\nno,idea,either\n");
+
+        var preview = await PreviewAsync(home, draft);
+        Assert.Null(preview.Mapping);
+        Assert.Empty(preview.Rows);
+        Assert.Equal(["what", "no"], preview.Columns[0].Samples);
+        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+
+        CsvFileMapping Mapping() => new() { DateColumn = 0, AmountColumn = 1, DescriptionColumn = 2, DateFormat = "dd/MM/yyyy" };
+        var wrong = await home.PutAsync<ImportPreview>($"/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = draft.Version, Mapping = Mapping() });
+        Assert.Equal(2, wrong.Counts.Problems);
+
+        var none = Mapping();
+        none.ClearAmountColumn();
+        var format = Mapping();
+        format.DateFormat = "R";
+        foreach (var mapping in new[] { none, format })
+        {
+            await home.PutRawAsync($"/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = wrong.Import.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        }
+    }
+
+    [Fact]
+    public async Task Rules_run_over_the_rows_an_import_saves()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var category = await home.AddCategoryAsync();
+        await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = "coffee", AccountId = account.Id, CategoryId = category.Id });
+
+        var done = await ImportAsync(home, account, February);
+
+        Assert.Equal(2, done.CategorisedCount);
+        Assert.Equal(2, (await home.TransactionsAsync(account)).Count(t => t.CategoryId == category.Id && t.CategorisedByRule));
+    }
+
+    [Fact]
+    public async Task Ofx_ids_are_the_identity_and_never_leave_the_server()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        static string Ofx(string name) => "OFXHEADER:100\n\n<OFX><BANKACCTFROM><ACCTID>1</BANKACCTFROM><BANKTRANLIST><STMTTRN><DTPOSTED>20260203<TRNAMT>-1.50<FITID>secret-id<NAME>"
+            + name + "</STMTTRN></BANKTRANLIST></OFX>";
+        await ImportAsync(home, account, Ofx("Pending shop"), "a.ofx");
+
+        var preview = await PreviewAsync(home, await StartAsync(home, account, Ofx("Shop, settled"), "b.ofx"));
+
+        Assert.Equal(ImportRowState.AlreadyImported, Assert.Single(preview.Rows).State);
+        Assert.DoesNotContain("secret-id", preview.ToString(), StringComparison.Ordinal);
+        Assert.Null(preview.Mapping);
+        Assert.Empty(preview.Columns);
+    }
+
+    [Theory]
+    [InlineData("picture.png", "\0PNG")]
+    [InlineData("empty.csv", "")]
+    [InlineData("broken.ofx", "<?xml version=\"1.0\"?><OFX>")]
+    public async Task A_file_that_cannot_be_read_is_refused(string name, string text)
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+
+        Assert.Equal("content", Field(await home.PostRawAsync("/v1/imports", File(account, text, name)).AssertRefusedAsync(StatusCode.InvalidArgument)));
+    }
+
+    [Fact]
+    public async Task The_largest_files_fit_and_larger_ones_say_so()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var text = new StringBuilder();
+        for (var i = 0; i < 20_000; i++) text.Append("03/02/2026,-1.00,Row ").Append(i).Append(' ').Append('x', 220).Append('\n');
+        Assert.InRange(text.Length, 4_500_000, 5 * 1024 * 1024);
+
+        var done = await ImportAsync(home, account, text.ToString());
+        Assert.Equal(20_000, done.Result.Saved);
+        await UndoAsync(home, done);
+
+        text.Append('y', 5 * 1024 * 1024 + 1 - text.Length);
+        Assert.Equal("content", Field(await home.PostRawAsync("/v1/imports", File(account, text.ToString())).AssertRefusedAsync(StatusCode.InvalidArgument)));
+    }
+
+    [Fact]
+    public async Task Rows_that_cannot_be_saved_are_problems()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+
+        var draft = await StartAsync(home, account, Header + "03/02/2026,-1.00,Fine,\n03/02/2999,-1.00,Far off,\n03/02/2026,999999999999999.00,Huge,\n03/02/2026,-1.00," + new string('z', 900) + ",\n");
+        var preview = await PreviewAsync(home, draft);
+
+        Assert.Equal([ImportRowState.New, ImportRowState.Problem, ImportRowState.Problem, ImportRowState.New], preview.Rows.Select(r => r.State));
+        await ConfirmAsync(home, draft);
+        Assert.Equal(new ImportResult { AlreadyImported = 2, Problems = 2 }, (await ConfirmAsync(home, await StartAsync(home, account, Header
+            + "03/02/2026,-1.00,Fine,\n03/02/2999,-1.00,Far off,\n03/02/2026,999999999999999.00,Huge,\n03/02/2026,-1.00," + new string('z', 900) + ",\n"))).Result);
+    }
+
+    [Fact]
+    public async Task An_account_with_only_undone_imports_can_be_deleted()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        await UndoAsync(home, await ImportAsync(home, account, February));
+
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{account.Id}");
+    }
+}

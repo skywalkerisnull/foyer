@@ -16,6 +16,7 @@ internal static class RecordTypes
     /// Two linked transactions, by the id they share. Marking one transaction as a transfer is a change to a "transaction".
     /// </summary>
     public const string Transfer = "transfer";
+    public const string Import = "import";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>
