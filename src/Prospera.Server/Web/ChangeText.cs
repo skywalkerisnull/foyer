@@ -1,0 +1,161 @@
+using System.Globalization;
+using Prospera.Contracts.V1;
+
+namespace Prospera.Server.Web;
+
+/// <summary>One changed field in words. <paramref name="Old"/> or <paramref name="New"/> is null when there was or is none.</summary>
+internal sealed record ChangeLine(string Label, string? Old, string? New);
+
+/// <summary>A change in plain words, to follow the name of who made it.</summary>
+/// <param name="Text">"changed the name of Everyday from X to Y". It names whatever was changed.</param>
+/// <param name="Lines">What the text leaves out.</param>
+internal sealed record ChangeSentence(string Text, IReadOnlyList<ChangeLine> Lines);
+
+/// <summary>
+/// Says what the change record's codes mean. A type, action or field this doesn't know is still described in ordinary words,
+/// never by its code.
+/// </summary>
+internal static class ChangeText
+{
+    /// <param name="change">The change.</param>
+    /// <param name="names">What accounts and people are called, by id.</param>
+    public static ChangeSentence Describe(Change change, IReadOnlyDictionary<string, string> names)
+    {
+        var fields = change.Fields.ToDictionary(f => f.Field);
+        return change.RecordType switch
+        {
+            "account" => Account(change, fields, names),
+            "person" => Person(change, fields, names),
+            "transaction" => Transaction(change, fields),
+            "rule" => Rule(change, fields),
+            "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer" : "linked a transfer", Lines(change)),
+            "import" => new(change.Action switch
+            {
+                "undone" => "undid an import",
+                "confirmed" or "created" => "imported a file",
+                _ => "changed an import",
+            }, Lines(change)),
+            _ => new("made a change", Lines(change)),
+        };
+    }
+
+    private static ChangeSentence Account(Change change, Dictionary<string, ChangedField> fields, IReadOnlyDictionary<string, string> names)
+    {
+        var name = Value(fields, "name") ?? names.GetValueOrDefault(change.RecordId, "an account since deleted");
+        switch (change.Action)
+        {
+            case "created" or "deleted":
+                // An account that goes by its values has no opening balance, though the record keeps a zero.
+                var kept = change.Fields.Where(f => f.Field != "name"
+                    && (Value(fields, "source") != nameof(BalanceSource.Values) || f.Field is not ("opening_date" or "opening_balance_cents")));
+                return new($"{(change.Action == "created" ? "added" : "deleted")} the account {name}", [.. kept.Select(Line)]);
+            case "closed":
+                return new(Value(fields, "closed_on") is { } day ? $"closed {name} on {Show("closed_on", day)}" : $"closed {name}", []);
+            case "reopened":
+                return new($"reopened {name}", []);
+            case "value_recorded" when fields.TryGetValue("amount_cents", out var amount) && Value(fields, "date") is { } date:
+                var (now, on) = (Show("amount_cents", amount.NewValue), Show("date", date));
+                return new(amount.HasOldValue
+                    ? $"changed the balance recorded for {name} on {on} from {Show("amount_cents", amount.OldValue)} to {now}"
+                    : $"recorded a balance of {now} for {name} on {on}", []);
+            case "value_deleted" when Value(fields, "amount_cents") is { } removed && Value(fields, "date") is { } date:
+                return new($"removed the balance of {Show("amount_cents", removed)} recorded for {name} on {Show("date", date)}", []);
+            default:
+                return fields.ContainsKey("name") && fields.Count == 1 ? Renamed(change.Fields[0], "an account's name") : Changed(change, name);
+        }
+    }
+
+    private static ChangeSentence Person(Change change, Dictionary<string, ChangedField> fields, IReadOnlyDictionary<string, string> names)
+    {
+        var name = Value(fields, "display_name") ?? names.GetValueOrDefault(change.RecordId, "someone since deleted");
+        var self = change.PersonId == change.RecordId;
+        return change.Action switch
+        {
+            "created" => new(self ? "joined the household" : $"added {name} to the household", []),
+            "deleted" => new($"deleted {name}", []),
+            "linked" => new(self ? "signed in for the first time" : $"linked a sign-in to {name}", []),
+            "unlinked" => new(self ? "unlinked their own sign-in" : $"unlinked {name}'s sign-in", []),
+            _ => fields.ContainsKey("display_name") && fields.Count == 1 ? Renamed(change.Fields[0], "a person's name") : Changed(change, name),
+        };
+    }
+
+    private static ChangeSentence Transaction(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var account = Value(fields, "account");
+        return change.Action switch
+        {
+            "created" => new(account is null ? "added a transaction" : $"added a transaction to {account}", Lines(change, "account")),
+            "deleted" => new(account is null ? "deleted a transaction" : $"deleted a transaction from {account}", Lines(change, "account")),
+            "marked" when Value(fields, "transfer_account") is { } other => new($"marked a transaction as a transfer to or from {other}", []),
+            "unlinked" when Value(fields, "transfer_account") is { } other => new($"said a transaction isn't a transfer to or from {other} after all", []),
+            _ => Changed(change, "a transaction"),
+        };
+    }
+
+    private static ChangeSentence Rule(Change change, Dictionary<string, ChangedField> fields) => change.Action switch
+    {
+        "created" => new("added a rule", Lines(change)),
+        "deleted" => new("deleted a rule", Lines(change)),
+        "moved" when fields.TryGetValue("position", out var place) => new($"moved a rule from place {place.OldValue} to place {place.NewValue}", []),
+        _ => Changed(change, "a rule"),
+    };
+
+    private static ChangeSentence Renamed(ChangedField field, string what) => new($"changed {what} from {field.OldValue} to {field.NewValue}", []);
+
+    private static ChangeSentence Changed(Change change, string what)
+    {
+        if (change.Fields.Count != 1) return new($"changed {what}", Lines(change));
+        var (label, old, now) = Line(change.Fields[0]);
+        label = char.ToLowerInvariant(label[0]) + label[1..];
+        return new((old, now) switch
+        {
+            (null, _) => $"set the {label} of {what} to {now}",
+            (_, null) => $"removed the {label} of {what}, which was {old}",
+            _ => $"changed the {label} of {what} from {old} to {now}",
+        }, []);
+    }
+
+    private static string? Value(Dictionary<string, ChangedField> fields, string name) =>
+        !fields.TryGetValue(name, out var field) ? null : field.HasNewValue ? field.NewValue : field.HasOldValue ? field.OldValue : null;
+
+    private static IReadOnlyList<ChangeLine> Lines(Change change, string? except = null) => [.. change.Fields.Where(f => f.Field != except).Select(Line)];
+
+    private static ChangeLine Line(ChangedField field) =>
+        new(Label(field.Field), field.HasOldValue ? Show(field.Field, field.OldValue) : null, field.HasNewValue ? Show(field.Field, field.NewValue) : null);
+
+    private static string Label(string field) => field switch
+    {
+        "display_name" => "Name",
+        "institution" => "Bank or fund",
+        "last_four" => "Last four digits",
+        "source" => "Balance source",
+        "opening_date" => "Opening date",
+        "opening_balance_cents" => "Opening balance",
+        "closed_on" => "Closing date",
+        "sign_in" => "Sign-in",
+        "amount_cents" => "Amount",
+        "text" => "Text to look for",
+        "from_account" => "From",
+        "to_account" => "To",
+        "transfer_account" => "Other account",
+        _ => InWords(field),
+    };
+
+    /// <summary>"rows_imported" as "Rows imported", for a field without a label of its own.</summary>
+    private static string InWords(string field)
+    {
+        var words = (field.EndsWith("_cents", StringComparison.Ordinal) ? field[..^"_cents".Length] : field).Replace('_', ' ').Trim();
+        return words.Length == 0 ? "Detail" : char.ToUpperInvariant(words[0]) + words[1..];
+    }
+
+    private static string Show(string field, string value)
+    {
+        if (field.EndsWith("_cents", StringComparison.Ordinal) && long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var cents)) return MoneyText.Format(cents);
+        // Only these hold dates: a name may look like one.
+        if ((field is "date" or "closed_on" || field.EndsWith("_date", StringComparison.Ordinal))
+            && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Format(day);
+        if (field == "kind" && Enum.TryParse<AccountKind>(value, out var kind)) return AccountText.Name(kind);
+        if (field == "source" && Enum.TryParse<BalanceSource>(value, out var source)) return AccountText.Name(source);
+        return value;
+    }
+}
