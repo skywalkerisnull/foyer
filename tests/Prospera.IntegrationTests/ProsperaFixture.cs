@@ -53,6 +53,13 @@ public sealed class ProsperaFixture : IAsyncLifetime
         await oidc.DisposeAsync();
     }
 
+    /// <summary>A host with an empty database of its own, for what depends on everything in it. The caller disposes it.</summary>
+    public ProsperaFactory NewHost()
+    {
+        var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"prospera_{Guid.NewGuid():N}" };
+        return new ProsperaFactory(connection.ConnectionString, Issuer);
+    }
+
     /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
     internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work)
     {
@@ -65,11 +72,11 @@ public sealed class ProsperaFixture : IAsyncLifetime
 
     /// <summary>
     /// An API client whose token's <c>sub</c> and <c>name</c> are <paramref name="subject"/>. The role is
-    /// <see cref="ProsperaRoles.Member"/> or <see cref="NoRole"/>; null sends no token.
+    /// <see cref="ProsperaRoles.Member"/> or <see cref="NoRole"/>; null sends no token. It calls <paramref name="host"/>, if given.
     /// </summary>
-    public async Task<HttpClient> ApiClientAsync(string? role, string subject = "alex")
+    public async Task<HttpClient> ApiClientAsync(string? role, string subject = "alex", ProsperaFactory? host = null)
     {
-        var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var client = (host ?? Factory).CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         if (role is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(role, subject));
