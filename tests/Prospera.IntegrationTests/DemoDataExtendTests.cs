@@ -276,7 +276,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         var accounts = await AccountsAsync();
         var run = await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 5 });
-        Assert.All(run.Gaps, g => Assert.True(g.Kind is ForecastGapKind.RepaidByTerms or ForecastGapKind.SetAsideSpent or ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.EnvelopeFreed, $"{g.Kind}: {g.Name}: {g.Message}"));
+        Assert.All(run.Gaps, g => Assert.True(g.Kind is ForecastGapKind.RepaidByTerms or ForecastGapKind.SetAsideSpent or ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.EnvelopeFreed or ForecastGapKind.UnsortedSpending or ForecastGapKind.LatePaidFirst, $"{g.Kind}: {g.Name}: {g.Message}"));
         Assert.DoesNotContain(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && (w.AccountId != accounts["Joint everyday"].Id || new DateOnly(w.Date.Year, w.Date.Month, w.Date.Day) < LoadedOn.AddYears(1)));
 
         // Each loan's next interest is within a twentieth of its last.
@@ -305,8 +305,16 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         long Spent(string label) => -ran.Result.Events.Where(e => e.Kind == EventKind.Spending && e.Label == label).Sum(e => e.AmountCents);
         Assert.Equal((126_91L, 67_45L, 734_66L), (Spent("Home loan"), Spent("Car loan"), Spent("Unit")));
-        // That figure has what the transfer to Index funds leaves of its envelope as spent. It goes to Index funds too, and grows there.
-        var spentInstead = Forecaster.Run(ran.Result.Plan with { Spending = [.. ran.Result.Plan.Spending.Select(l => l with { ToAccount = null })] });
+        // That figure has what the transfer to Index funds leaves of its envelope as spent; it goes to Index funds too, and grows there.
+        // It is also without the late health insurance, and the tax on what was earned from July to the start.
+        var plan = ran.Result.Plan;
+        Assert.Equal(("Health insurance", 368_00L), plan.Flows.Where(f => f.Schedule.Frequency == Prospera.Forecasting.Frequency.Once).Select(f => (f.Name, f.AmountCents)).Single());
+        var spentInstead = Forecaster.Run(plan with
+        {
+            Spending = [.. plan.Spending.Select(l => l with { ToAccount = null })],
+            Flows = [.. plan.Flows.Where(f => f.Schedule.Frequency != Prospera.Forecasting.Frequency.Once)],
+            RunBack = plan.RunBack! with { Earned = null },
+        });
         Assert.Equal(1_860_958_57, spentInstead.Plan.Accounts.Sum(a => a.OpeningCents) + spentInstead.Events.Sum(e => e.AmountCents));
         var invested = -ran.Result.Events.Where(e => e.Kind == EventKind.TransferOut && e.Label == "Investing").Sum(e => e.AmountCents);
         Assert.Equal(-spentInstead.Events.Where(e => e.Kind == EventKind.Spending && e.Label == "Investing").Sum(e => e.AmountCents), invested);

@@ -10,7 +10,7 @@ namespace Prospera.Server.Web;
 public sealed record ScenarioItem(string Id, string Name, long Cents, Frequency Frequency, bool IsPay);
 
 /// <summary>A kind of week-to-week spending the forecast has.</summary>
-public sealed record ScenarioSpending(string Id, string Name, long WeeklyCents);
+public sealed record ScenarioSpending(string Id, string Name, long WeeklyCents, long WholeCents);
 
 /// <summary>A loan or savings account as it is now.</summary>
 /// <param name="Repaid">What the next repayment is; null when it isn't known.</param>
@@ -98,8 +98,8 @@ public sealed class ScenarioHousehold
         return
         [
             .. budgets.Zip(envelopes).SelectMany(b => b.Second.Where(e => e.ArchivedFrom is null).Select(e =>
-                new ScenarioSpending(e.Id, budgets.Count > 1 ? $"{e.Name} ({b.First.Name})" : e.Name, e.WeeklyCents - (e.Kind == EnvelopeKind.SetAside ? e.BillsWeeklyCents : 0)))).Where(s => s.WeeklyCents > 0),
-            .. baseline.Gaps.Where(g => g.Kind == ForecastGapKind.SpendingFromHistory && g.WeeklyCents > 0).Join(budgets, g => g.Name, b => b.Name, (g, b) => new ScenarioSpending(b.Id, $"{b.Name} spending", g.WeeklyCents)),
+                new ScenarioSpending(e.Id, budgets.Count > 1 ? $"{e.Name} ({b.First.Name})" : e.Name, e.WeeklyCents - (e.Kind == EnvelopeKind.SetAside ? e.BillsWeeklyCents : 0), e.WeeklyCents))).Where(s => s.WholeCents > 0),
+            .. baseline.Gaps.Where(g => g.Kind == ForecastGapKind.SpendingFromHistory && g.WeeklyCents > 0).Join(budgets, g => g.Name, b => b.Name, (g, b) => new ScenarioSpending(b.Id, $"{b.Name} spending", g.WeeklyCents, g.WeeklyCents)),
         ];
     }
 

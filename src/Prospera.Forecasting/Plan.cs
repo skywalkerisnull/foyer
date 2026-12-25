@@ -13,7 +13,10 @@ public sealed record Plan(DateOnly Start, DateOnly End, IReadOnlyList<PlanPerson
 /// What was paid from 1 July to the start, before the first date of its schedule. It counts for the first tax year's estimate
 /// only, and stays as it is whatever a scenario changes.
 /// </summary>
-public sealed record RunBack(IReadOnlyList<PaidBefore<Pay>> Pays, IReadOnlyList<PaidBefore<Flow>> Flows);
+public sealed record RunBack(IReadOnlyList<PaidBefore<Pay>> Pays, IReadOnlyList<PaidBefore<Flow>> Flows, IReadOnlyList<EarnedBefore>? Earned = null);
+
+/// <summary>Interest or dividends that came between 1 July and the start, by the account that earned them.</summary>
+public sealed record EarnedBefore(Guid Account, bool Dividends, long Cents);
 
 /// <param name="Assumed">Whether nothing shows that it was paid that often: it is taken to have run since 1 July.</param>
 public sealed record PaidBefore<T>(T What, int Times, bool Assumed);
@@ -51,10 +54,12 @@ public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Gui
     DateOnly? AmountAsAt = null);
 
 /// <summary>Week-to-week costs, taken in day parts. Both dates are included.</summary>
+/// <param name="Kept">What else the whole weekly amount pays for, so that a scenario can set it; null when this is all of it.</param>
+/// <param name="SetCents">The whole weekly amount a scenario set.</param>
 /// <param name="ToAccount">Where the money goes when it isn't spent: an account that an envelope puts it into.</param>
 public sealed record SpendingLine(Guid Id, string Name, Guid Account, long WeeklyCents, Indexation Index = Indexation.Inflation,
     DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null, DateOnly? AmountAsAt = null, Repays? Repays = null,
-    Guid? ToAccount = null);
+    Guid? ToAccount = null, Kept? Kept = null, long? SetCents = null);
 
 /// <summary>
 /// The loans and cards whose repayments come out of a weekly amount too. What is spent is only what they leave of it when it is
@@ -64,6 +69,11 @@ public sealed record SpendingLine(Guid Id, string Name, Guid Account, long Weekl
 /// <param name="ShareBp">How much of the repayments, for a line that a scenario has cut or raised by a percentage.</param>
 /// <param name="Only">Whether the amount is for nothing else, so that nothing is spent once they have ended.</param>
 public sealed record Repays(IReadOnlyList<Guid> Accounts, int ShareBp = 10_000, bool Only = false);
+
+/// <summary>The rest of an envelope that a spending line is a part of.</summary>
+/// <param name="BillsWeekly">What its bills and transfers come to a week. They are in the plan by themselves.</param>
+/// <param name="ShareBp">The line's part of what they leave.</param>
+public sealed record Kept(long BillsWeekly, int ShareBp = 10_000);
 
 /// <summary>A salary. Without a pay after tax, that is estimated from the year's tax.</summary>
 public sealed record Pay(Guid Id, Guid PersonId, string Name, Guid Account, long GrossYearlyCents, Schedule Schedule,

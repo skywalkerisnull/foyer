@@ -215,10 +215,11 @@ public static class ScenarioApplier
             {
                 From = first,
                 To = last,
-                WeeklyCents = c.WeeklyCents ?? Rates.Portion(line.WeeklyCents, c.PercentBp!.Value, 10_000),
+                WeeklyCents = c.WeeklyCents is { } whole ? Rates.Portion(Math.Max(0, whole - (line.Kept?.BillsWeekly ?? 0)), line.Kept?.ShareBp ?? 10_000, 10_000) : Rates.Portion(line.WeeklyCents, c.PercentBp!.Value, 10_000),
+                SetCents = c.WeeklyCents,
                 AmountAsAt = c.WeeklyCents is null ? line.AmountAsAt : c.From,
-                // An amount given is what is spent. A percentage is of what the repayments leave.
-                Repays = c.WeeklyCents is null && line.Repays is { } repays ? repays with { ShareBp = checked((int)Rates.Portion(repays.ShareBp, c.PercentBp!.Value, 10_000)) } : null,
+                // An amount given is the whole of it, bills and repayments included. A percentage is of what they leave.
+                Repays = line.Repays is { } repays ? repays with { ShareBp = c.WeeklyCents is null ? checked((int)Rates.Portion(repays.ShareBp, c.PercentBp!.Value, 10_000)) : line.Kept?.ShareBp ?? 10_000 } : null,
                 ChangeId = c.Id,
             });
             if (c.To is { } to && !(line.To <= to)) lines.Add(line with { From = to.AddDays(1) });
