@@ -103,6 +103,17 @@ internal sealed class TaxLedger
             if (times > 0) Flow(day, flow, cents * times);
         }
 
+        if (_partEstimated && _plan.RunBack is { } before)
+        {
+            foreach (var (pay, times, _) in before.Pays)
+            {
+                var slip = PayMaths.Slip(pay, pay.GrossYearlyCents, pay.NetPerPayCents, Table);
+                for (var left = times; left > 0; left--) Pay(day, pay, slip);
+            }
+
+            foreach (var (flow, times, _) in before.Flows) Flow(day, flow, (flow.Kind == FlowKind.Income ? flow.AmountCents : -flow.AmountCents) * times);
+        }
+
         foreach (var id in _rentalLoans)
         {
             if (_accounts.GetValueOrDefault(id) is not { Terms: LoanTerms terms } loan) continue;
@@ -192,7 +203,7 @@ internal sealed class TaxLedger
             var withheld = _books.Withheld.GetValueOrDefault(person.Id);
             var partEstimated = _partEstimated && TaxTables.YearEndingFor(_plan.Start) == EndsIn;
             var year = new TaxYearResult(person.Id, EndsIn, assessment.Lines, assessment, withheld, assessment.PayableCents - withheld, SettlementDay(EndsIn),
-                partEstimated, Table.Assumed);
+                partEstimated, Table.Assumed, partEstimated ? AssumedFor(person) : []);
             _years.Add(year);
 
             if (SettlesThrough(person) is { } account) _toSettle.Add((year, account));
@@ -203,6 +214,14 @@ internal sealed class TaxLedger
                     : $"{person.Name}: no account for a tax refund of {Dollars.Text(-year.SettledCents)} for {Name(EndsIn)}");
             }
         }
+    }
+
+    private IReadOnlyList<string> AssumedFor(PlanPerson person)
+    {
+        if (_plan.RunBack is not { } before) return [];
+        var owned = _plan.Rentals.Where(r => _accounts[r.PropertyAccount].Owners.Any(o => o.PersonId == person.Id && o.BasisPoints > 0)).Select(r => r.Id).ToHashSet();
+        return [.. before.Pays.Where(p => p.Assumed && p.What.PersonId == person.Id).Select(p => p.What.Name),
+            .. before.Flows.Where(f => f.Assumed && f.What.RentalId is { } rental && owned.Contains(rental)).Select(f => f.What.Name)];
     }
 
     /// <summary>

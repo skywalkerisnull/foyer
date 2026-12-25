@@ -195,5 +195,6 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         SettledOn = year.SettledOn.ToProto(),
         PartEstimated = year.PartEstimated,
         Assumed = year.Assumed,
+        AssumedSinceJuly = { year.AssumedSinceJuly ?? [] },
     };
 }

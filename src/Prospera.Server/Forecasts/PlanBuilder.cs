@@ -83,6 +83,8 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var paidDown = await PaidDownAsync([.. accounts.Where(a => a.Type == AccountType.Loan && still.Contains(a.Id))], open, start, gaps, ct);
 
         var (planPays, flows) = (new List<Pay>(), new List<Flow>());
+        var before = await BeforeAsync([.. items.Where(i => rentalOf.ContainsKey(i.Id) || (pays.ContainsKey(i.Id) && i is { Kind: RecurringKind.Income, PersonId: not null }))], start, ct);
+        var (paysBefore, flowsBefore) = (new List<PaidBefore<Pay>>(), new List<PaidBefore<Flow>>());
         foreach (var item in items.OrderBy(i => i.Id))
         {
             var schedules = Without(item.Schedule, skipped.GetValueOrDefault(item.Id, []));
@@ -91,7 +93,10 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 if (item is { Kind: RecurringKind.Income, PersonId: { } earner })
                 {
                     var super = pay.SuperAccountId is { } id && open.ContainsKey(id) ? pay.SuperAccountId : null;
-                    planPays.AddRange(schedules.Select(s => new Pay(item.Id, earner, item.Name, item.AccountId, pay.GrossYearlyCents, s, pay.NetPerPayCents, pay.SacrificePerPayCents, super)));
+                    var plain = new Pay(item.Id, earner, item.Name, item.AccountId, pay.GrossYearlyCents, item.Schedule, pay.NetPerPayCents, pay.SacrificePerPayCents, super);
+                    planPays.AddRange(schedules.Select(s => plain with { Schedule = s }));
+                    if (before.TryGetValue(item.Id, out var paid)) paysBefore.Add(new(plain, paid.Times, paid.Assumed));
+                    if (UnusedAmount(item, pay, start) is { } unused) gaps.Add(new(ForecastGapKind.PayAmountNotUsed, item.Name, unused, ItemId: item.Id));
                     continue;
                 }
 
@@ -111,7 +116,9 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                     "It is taken to be after tax and to rise with wages. If it is a pay, enter the pay before tax so that tax and super can be worked out.", ItemId: item.Id));
             }
 
-            if (Standing(flow, still, paidDown, budgets) is { } kept) flows.AddRange(schedules.SelectMany(s => Stepped(kept with { Schedule = Until(s, kept.Schedule.Last) }, item, start)));
+            if (Standing(flow, still, paidDown, budgets) is not { } kept) continue;
+            flows.AddRange(schedules.SelectMany(s => Stepped(kept with { Schedule = Until(s, kept.Schedule.Last) }, item, start)));
+            if (kept.RentalId is not null && before.TryGetValue(item.Id, out var had)) flowsBefore.Add(new(kept, had.Times, had.Assumed));
         }
 
         var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
@@ -119,7 +126,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
         var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, start), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome))],
-            new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay));
+            new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
     }
@@ -177,6 +184,22 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
     /// <summary>The engine's own enum has the contract's names. Not given is its first value.</summary>
     private static T Same<T>(Enum? value) where T : struct, Enum => Enum.TryParse<T>(value?.ToString(), out var same) ? same : default;
+
+    /// <summary>
+    /// What to say when an item's dated amount isn't in the forecast because its pay details are: one that is to start later, or
+    /// one that has started and isn't the details' pay after tax. Null when there is nothing to say.
+    /// </summary>
+    private static string? UnusedAmount(RecurringItemEntity item, PayDetailEntity pay, DateOnly start)
+    {
+        const string Uses = "The forecast uses the pay details, so the new amount from";
+        var now = item.AmountNext(start);
+        if (item.Amounts.Where(a => a.From > now.From).MinBy(a => a.From) is { } next)
+            return $"{Uses} {Day(next.From)} isn't used. Once it starts, change the pay before tax and after tax in its pay details.";
+        return item.Amounts.Count > 1 && !now.Varies && pay.NetPerPayCents is { } net && net != now.AmountCents && now.From > item.Amounts.Min(a => a.From)
+            ? $"{Uses} {Day(now.From)} isn't used. Change the pay before tax and after tax in its pay details." : null;
+
+        static string Day(DateOnly day) => day.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     /// <summary>A flow at the amount in force on its next due date, and then at each amount that is to start later.</summary>
     private static IEnumerable<Flow> Stepped(Flow flow, RecurringItemEntity item, DateOnly start)

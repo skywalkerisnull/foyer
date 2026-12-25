@@ -779,6 +779,9 @@ message ForecastTaxYear {
   bool part_estimated = 10;
   // Whether its rates stand in for some that are not published yet.
   bool assumed = 11;
+  // The recurring items taken to have been paid since 1 July, before the day they were first entered for, though no
+  // transactions go back far enough to show it. Only in the first year.
+  repeated string assumed_since_july = 12;
 }
 
 // What a line of taxable income is.
@@ -886,6 +889,8 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_TRANSFERS_FROM_HISTORY = 9;
   // A budget has neither envelopes nor a full week of transactions, so its spending isn't in the forecast.
   FORECAST_GAP_KIND_NO_HISTORY = 10;
+  // An item with pay details has a new amount from a date. The forecast uses the pay details, not that amount.
+  FORECAST_GAP_KIND_PAY_AMOUNT_NOT_USED = 11;
 }
 
 // Something a forecast lacks, took for granted or left out.

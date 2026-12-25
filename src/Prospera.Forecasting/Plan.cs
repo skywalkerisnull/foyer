@@ -7,7 +7,16 @@ namespace Prospera.Forecasting;
 /// </summary>
 public sealed record Plan(DateOnly Start, DateOnly End, IReadOnlyList<PlanPerson> People, IReadOnlyList<PlanAccount> Accounts,
     IReadOnlyList<Pay> Pays, IReadOnlyList<Flow> Flows, IReadOnlyList<SpendingLine> Spending, IReadOnlyList<Rental> Rentals,
-    Assumptions Assumptions);
+    Assumptions Assumptions, RunBack? RunBack = null);
+
+/// <summary>
+/// What was paid from 1 July to the start, before the first date of its schedule. It counts for the first tax year's estimate
+/// only, and stays as it is whatever a scenario changes.
+/// </summary>
+public sealed record RunBack(IReadOnlyList<PaidBefore<Pay>> Pays, IReadOnlyList<PaidBefore<Flow>> Flows);
+
+/// <param name="Assumed">Whether nothing shows that it was paid that often: it is taken to have run since 1 July.</param>
+public sealed record PaidBefore<T>(T What, int Times, bool Assumed);
 
 public sealed record PlanPerson(Guid Id, string Name, int CreatedOrder, long OtherDeductionsYearlyCents = 0);
 
