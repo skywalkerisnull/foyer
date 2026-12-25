@@ -96,8 +96,11 @@ public sealed class ProsperaApiClient(HttpClient http)
         [
             ("person_id", request.PersonId), ("account_id", request.AccountId), ("category_id", request.CategoryId),
             ("uncategorised", request.Uncategorised ? "true" : ""), .. Day("from", request.From), .. Day("to", request.To),
-            ("text", request.Text), ("page_token", request.PageToken),
+            ("text", request.Text), ("page_token", request.PageToken), ("rule_text", request.RuleText),
         ]), null, ct);
+
+    public Task<Transaction> GetTransactionAsync(string id, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}", null, ct);
 
     public Task<Transaction> CreateTransactionAsync(CreateTransactionRequest request, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Post, "v1/transactions", request, ct);
@@ -112,6 +115,13 @@ public sealed class ProsperaApiClient(HttpClient http)
     /// <summary>Returns how many transactions were given the category.</summary>
     public async Task<int> CategoriseTransactionsAsync(CategoriseTransactionsRequest request, CancellationToken ct = default) =>
         (await SendAsync<CategoriseTransactionsResponse>(HttpMethod.Post, "v1/transactions:categorise", request, ct)).Count;
+
+    public Task<ListTransfersResponse> ListTransfersAsync(ListTransfersRequest request, CancellationToken ct = default) =>
+        SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken))}", null, ct);
+
+    /// <summary>What could be the other half of a transaction, nearest first.</summary>
+    public async Task<IReadOnlyList<Transaction>> ListOtherHalvesAsync(string transactionId, CancellationToken ct = default) =>
+        (await SendAsync<ListOtherHalvesResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/otherHalves", null, ct)).Transactions;
 
     public async Task<IReadOnlyList<TransferSuggestion>> ListTransferSuggestionsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListTransferSuggestionsResponse>(HttpMethod.Get, "v1/transfers:suggest", null, ct)).Suggestions;
