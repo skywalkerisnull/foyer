@@ -12,7 +12,14 @@
     <div class="env-meta">
         <span><a href="@(At.Envelope(Line.EnvelopeId) + "#transactions")">Spent <Money Cents="Line.SpentCents" /></a>@if (Held >= 0) { <text> of <Money Cents="Held" /></text> }
             (<Money Cents="Line.BudgetCents" /> <text>budget</text>@if (Line.CarriedInCents != 0) { <text>, <Money Cents="Line.CarriedInCents" /> carried in</text> }@if (Moved.Length > 0) { <text>, <Money Cents="Math.Abs(Line.MovedCents)" /> @Moved</text> }<text>)</text></span>
-        @ChildContent
+        @if (Line.NextBills.Count > 0)
+        {
+            <span>Next: @foreach (var (index, bill) in Line.NextBills.Take(MostBills).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="Math.Abs(bill.AmountCents)" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(Line.NextBills.Count > MostBills ? $" and {Line.NextBills.Count - MostBills} more" : "")</span>
+        }
+        @if (Line.Shortfall is { } shortfall)
+        {
+            <span class="state state--maybe state--long"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span>
+        }
         <RevealForm Action="@($"/week/move/{Line.EnvelopeId}")" Label="Move money">
             <MoveFields BudgetId="@At.Budget.Id" Envelope="Line" Names="Names" Date="Date" />
         </RevealForm>
@@ -30,8 +37,9 @@
     [Parameter] public double? Pace { get; set; }
     /// <summary>The day a move counts from, unless another is chosen.</summary>
     [Parameter, EditorRequired] public DateOnly Date { get; set; }
-    /// <summary>Anything else to say about it.</summary>
-    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>How many of its next bills are named.</summary>
+    private const int MostBills = 2;
 
     private long Held => Line.CarriedInCents + Line.BudgetCents + Line.MovedCents;
 

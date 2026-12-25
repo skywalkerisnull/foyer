@@ -58,6 +58,27 @@
     </div>
 </section>
 
+@if (budgets.Count > 0)
+{
+    <section class="panel" aria-labelledby="safe">
+        <div class="panel-head"><h2 id="safe">Safe to spend</h2><a href="/week">This week</a></div>
+        <dl class="sums">
+            @foreach (var (budget, week) in budgets)
+            {
+                var view = SafeText.View(week.SafeToSpend);
+                var (url, safe) = ($"/week{(budget.PersonId.Length > 0 ? $"?budget={budget.Id}" : "")}", week.SafeToSpend);
+                <dt>@budget.Name</dt>
+                <dd>
+                    @if (view == SafeView.NotSetUp) { <a href="@url">Add a pay, bills and envelopes</a> }
+                    else if (safe.SafeCents < 0) { <a href="@url"><span class="state state--problem"><Icon Name="alert" />Short by @MoneyText.Format(-safe.SafeCents)</span></a> }
+                    else { <a href="@url"><span><Money Cents="safe.SafeCents" /> @(view == SafeView.Safe ? $"until {BudgetText.Day(safe.NextPay.ToDay())}" : "spare over five weeks, no pay entered")</span></a> }
+                </dd>
+            }
+        </dl>
+        <p class="small soft">An estimate from your bills, pays and envelopes.</p>
+    </section>
+}
+
 <section class="panel" aria-labelledby="assets-debts">
     <div class="panel-head"><h2 id="assets-debts">Assets and debts</h2><a href="/accounts">See every account</a></div>
     <div class="columns columns--2">
@@ -132,6 +153,8 @@
     /// <summary>The month end before today.</summary>
     private NetWorthHistoryPoint? before;
     private HistoryRange range;
+    /// <summary>Each budget that has accounts, with this week's figures.</summary>
+    private IReadOnlyList<(Budget Budget, BudgetPeriod Week)> budgets = [];
     private GetMoneyInOutResponse now = new(), then = new();
     private readonly Dictionary<string, (GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> months = [];
     private List<string> names = [];
@@ -157,6 +180,8 @@
         {
             (now, then) = await MonthsAsync("");
             var owners = accounts.SelectMany(a => a.Owners).Select(o => o.PersonId).ToHashSet();
+            budgets = await Task.WhenAll((await Api.ListBudgetsAsync()).Where(b => b.AccountIds.Count > 0)
+                .Select(async b => (b, await Api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }))));
             foreach (var person in read.People.Where(p => owners.Contains(p.PersonId))) months[person.PersonId] = await MonthsAsync(person.PersonId);
         }
 

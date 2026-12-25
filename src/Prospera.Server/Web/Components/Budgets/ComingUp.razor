@@ -1,0 +1,33 @@
+@* A budget's bills, pays and transfers that are late or due in the next five weeks. *@
+<section class="panel" aria-labelledby="due">
+    <div class="panel-head"><h2 id="due">Coming up</h2><a href="/recurring">All bills and income</a></div>
+    @if (Due.Count == 0) { <p>No bill, pay or transfer is known for the next five weeks. Add them under <a href="/recurring">bills and income</a>.</p> }
+    <ul>
+        @foreach (var each in Due.Take(Most))
+        {
+            var day = each.Due.ToDay();
+            <li class="due">
+                <span class="due-date">@day.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)</span>
+                <span class="list-main">@each.Name<small>@SafeText.Kind(each.Kind)@Pays(each)</small></span>
+                <Money Cents="each.AmountCents" Flow="true" />
+                <span class="due-state">
+                    @if (each.Late) { <span class="state state--maybe"><Icon Name="alert" />Late, @(Today.DayNumber - day.DayNumber == 1 ? "1 day" : $"{Today.DayNumber - day.DayNumber} days")</span> }
+                    else { <span class="state state--seen"><Icon Name="info" />@(day == Today ? "Due today" : "Due")</span> }
+                </span>
+            </li>
+        }
+    </ul>
+    @if (Due.Count > Most) { <p class="small soft">And @(Due.Count - Most) more by @BudgetText.Day(Due[^1].Due.ToDay()).</p> }
+</section>
+
+@code {
+    private const int Most = 8;
+
+    [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Due { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>What the budget's envelopes are called, by id.</summary>
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Called { get; set; } = null!;
+
+    private string Pays(BudgetDue due) => due.AmountCents > 0 || due.CountsAs == LineKind.ContributionOut ? ""
+        : Called.TryGetValue(due.EnvelopeId, out var envelope) ? $", from {envelope}" : ", in no envelope";
+}
