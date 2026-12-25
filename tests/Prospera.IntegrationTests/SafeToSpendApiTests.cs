@@ -27,7 +27,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         await ItemAsync(scene, "Health insurance", RecurringKind.Bill, scene.Everyday, -36800, Day(2026, 12, 28), categoryId: health.Id);
         await ItemAsync(scene, "Contribution A", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 31), Frequency.Fortnightly, scene.Everyday);
         await ItemAsync(scene, "Home loan", RecurringKind.Transfer, scene.Everyday, -323600, Day(2027, 1, 1), other: loan);
-        await ItemAsync(scene, "Internet", RecurringKind.Bill, scene.Everyday, -8900, Day(2027, 1, 12), categoryId: bills.Category.Id);
+        var internet = await ItemAsync(scene, "Internet", RecurringKind.Bill, scene.Everyday, -8900, Day(2027, 1, 12), categoryId: bills.Category.Id);
         await ItemAsync(scene, "Home insurance", RecurringKind.Bill, scene.Everyday, -215000, Day(2027, 1, 14), Frequency.Yearly, categoryId: bills.Category.Id);
         await ItemAsync(scene, "Contribution S", RecurringKind.Transfer, samEveryday, -420000, Day(2027, 1, 15), other: scene.Everyday);
 
@@ -55,6 +55,16 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         // 230000 x 26 / 52, and 420000 x 12 / 52 rounded down; 28000 + 9000 + 10189 + 10000.
         var plan = week.WeeklyPlan;
         Assert.Equal((0, 115000 + 96923, 0, 57189, 154734), (plan.IncomeCents, plan.ContributionsInCents, plan.ContributionsOutCents, plan.EnvelopesCents, plan.NotGivenAJobCents));
+
+        // Internet goes up by 600 from 12 January, and everything after it by as much.
+        await scene.Api.UpdateRecurringItemAsync(new()
+        {
+            Id = internet.Id, Version = internet.Version, Name = internet.Name, Kind = internet.Kind, AccountId = internet.AccountId, CategoryId = internet.CategoryId, AmountCents = -9500,
+            Frequency = internet.Frequency, FirstDue = internet.FirstDue, MatchText = internet.MatchText,
+        }, Ct);
+        week = await scene.WeekAsync();
+        Assert.Equal((143646, 63646, 37041),
+            (week.SafeToSpend.LowPointCents, week.SafeToSpend.SafeCents, week.Envelopes.Single(e => e.EnvelopeId == bills.Envelope.Id).Shortfall.Cents));
     }
 
     [Fact]

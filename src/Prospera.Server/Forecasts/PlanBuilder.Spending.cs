@@ -290,14 +290,14 @@ public sealed partial class PlanBuilder
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToLookup(t => t.AccountId);
         foreach (var item in items.OrderBy(i => i.Id))
         {
-            var due = RecurringOccurrences.ToDue(item, item.FirstDue);
+            var dues = RecurringOccurrences.ToDues(item);
             foreach (var row in rows[item.AccountId])
             {
-                if (OccurrenceMatcher.Recognises(due, row) && !taken.Contains(row.Id) && had.Add((item.Id, row.Date))) taken.Add(row.Id);
+                if (dues.Any(due => OccurrenceMatcher.Recognises(due, row)) && !taken.Contains(row.Id) && had.Add((item.Id, row.Date))) taken.Add(row.Id);
             }
 
             if (item.OtherAccountId is not { } other) continue;
-            foreach (var row in rows[item.AccountId].Where(r => taken.Contains(r.Id) && OccurrenceMatcher.Recognises(due, r)))
+            foreach (var row in rows[item.AccountId].Where(r => taken.Contains(r.Id) && dues.Any(due => OccurrenceMatcher.Recognises(due, r))))
             {
                 var half = rows[other].Where(r => r.AmountCents == -row.AmountCents && !taken.Contains(r.Id) && Math.Abs(r.Date.DayNumber - row.Date.DayNumber) <= TransferMatcher.MaxDaysApart)
                     .MinBy(r => Math.Abs(r.Date.DayNumber - row.Date.DayNumber));
