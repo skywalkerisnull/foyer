@@ -60,6 +60,13 @@ public sealed class ProsperaFixture : IAsyncLifetime
         return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
     }
 
+    /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
+    public ProsperaFactory OnNewDatabase()
+    {
+        var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" };
+        return new ProsperaFactory(connection.ConnectionString, Issuer);
+    }
+
     /// <summary>A sign-in no other test uses.</summary>
     public static string NewSubject(string name = "alex") => $"{name}-{Guid.NewGuid():N}";
 
@@ -67,9 +74,12 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// An API client whose token's <c>sub</c> and <c>name</c> are <paramref name="subject"/>. The role is
     /// <see cref="ProsperaRoles.Member"/> or <see cref="NoRole"/>; null sends no token.
     /// </summary>
-    public async Task<HttpClient> ApiClientAsync(string? role, string subject = "alex")
+    public Task<HttpClient> ApiClientAsync(string? role, string subject = "alex") => ApiClientAsync(Factory, role, subject);
+
+    /// <summary>The same, for another host.</summary>
+    public async Task<HttpClient> ApiClientAsync(WebApplicationFactory<Program> factory, string? role, string subject)
     {
-        var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         if (role is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(role, subject));
