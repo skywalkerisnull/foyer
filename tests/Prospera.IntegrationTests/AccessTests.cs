@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.WebUtilities;
 using Prospera.Server.Auth;
 
 namespace Prospera.IntegrationTests;
@@ -72,6 +74,43 @@ public class AccessTests(ProsperaFixture fixture)
         using var response = await client.GetAsync("/v1/people", Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    /// <summary>
+    /// A real provider's id token has the issuer, audience and role of an access token, and signing out puts it in an address. The
+    /// mock one gives scopes to neither token or to both, so a sign-in without them stands for the id token.
+    /// </summary>
+    [Fact]
+    public async Task With_a_required_scope_an_id_token_is_no_access_token()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(b => b
+            .UseSetting("Auth:MockSignIn", "false").UseSetting("Auth:RequiredScope", "access_as_user").UseSetting("Auth:Audience", "prospera-web"));
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        using var signOut = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync("/denied"), "/signout"), Ct);
+        var idToken = QueryHelpers.ParseQuery(signOut.Headers.Location!.Query)["id_token_hint"].Single();
+        using var api = factory.CreateClient();
+        api.DefaultRequestHeaders.Authorization = new("Bearer", idToken);
+
+        using var withoutScope = await api.GetAsync("/v1/accounts", Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, withoutScope.StatusCode);
+    }
+
+    [Fact]
+    public async Task With_a_required_scope_the_api_and_the_pages_work()
+    {
+        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Auth:MockSignIn", "false").UseSetting("Auth:RequiredScope", "access_as_user"));
+        using var api = factory.CreateClient();
+        api.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AccessTokenAsync("access_as_user", ProsperaFixture.NewSubject()));
+        var username = ProsperaFixture.NewSubject("scoped");
+        await fixture.LinkAsync(username);
+        using var browser = await ProsperaFixture.PageClientAsync(factory, username);
+
+        using var accounts = await api.GetAsync("/v1/accounts", Ct);
+        using var page = await browser.GetAsync("/accounts", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, accounts.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
     }
 
     [Fact]

@@ -55,6 +55,7 @@ builder.Services.AddAntiforgery(o => { o.Cookie.Name = "prospera.af"; o.Cookie.S
 builder.Services.AddScoped<PageState>();
 builder.Services.AddExceptionHandler<PageFailureLog>();
 
+builder.Services.AddSingleton<DatabaseHealthCheck>();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
 var app = builder.Build();

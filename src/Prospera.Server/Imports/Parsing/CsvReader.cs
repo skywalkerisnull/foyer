@@ -26,6 +26,13 @@ internal static class CsvReader
         var at = 0;
         while (at < text.Length)
         {
+            if (text[at] is '\r' or '\n')
+            {
+                // A file of nothing but blank lines costs nothing.
+                SkipLineBreak(text, ref at, ref line);
+                continue;
+            }
+
             var start = at;
             var startLine = line;
             var cells = new List<string>();

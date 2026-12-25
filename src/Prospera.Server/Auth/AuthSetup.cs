@@ -25,6 +25,14 @@ internal static class AuthSetup
             throw new InvalidOperationException("Auth:Authority is not configured. Prospera has no anonymous mode.");
         }
 
+        var requiredScope = o.RequiredScope?.Trim() ?? "";
+        if (o.MockSignIn == requiredScope.Length > 0)
+        {
+            throw new InvalidOperationException(o.MockSignIn
+                ? "Auth:MockSignIn and Auth:RequiredScope are both set. A real sign-in provider has only Auth:RequiredScope, the mock one only Auth:MockSignIn."
+                : "Auth:RequiredScope is not configured. Set it to the scope of Prospera's API, such as access_as_user. Only with the mock sign-in provider, set Auth:MockSignIn to true instead.");
+        }
+
         services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
         services.AddScoped<CurrentPerson>();
 
@@ -131,6 +139,20 @@ internal static class AuthSetup
                 jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
                 jwt.TokenValidationParameters.NameClaimType = "name";
                 jwt.TokenValidationParameters.RoleClaimType = ProsperaRoles.ClaimType;
+                if (requiredScope.Length > 0)
+                {
+                    jwt.Events = new JwtBearerEvents
+                    {
+                        OnTokenValidated = context =>
+                        {
+                            if (HasScope(context.Principal!, requiredScope)) return Task.CompletedTask;
+                            context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthSetup))
+                                .LogWarning("A token was refused: it doesn't have the scope {Scope}. Either it isn't an access token, or Auth:Scopes doesn't ask for that scope.", requiredScope);
+                            context.Fail("The token does not have the required scope.");
+                            return Task.CompletedTask;
+                        },
+                    };
+                }
             });
 
         var member = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(ProsperaRoles.ClaimType, ProsperaRoles.Member).Build();
@@ -141,6 +163,10 @@ internal static class AuthSetup
 
         return services;
     }
+
+    /// <summary>Whether a token has a scope. One <c>scp</c> claim holds them all, with spaces between; a provider may also repeat it.</summary>
+    internal static bool HasScope(System.Security.Claims.ClaimsPrincipal token, string scope) =>
+        token.FindAll("scp").SelectMany(c => c.Value.Split(' ')).Contains(scope, StringComparer.Ordinal);
 
     /// <summary>The transcoded REST surface and native gRPC: bearer tokens, never a cookie or a redirect.</summary>
     public static bool IsApiRequest(HttpRequest request) =>
