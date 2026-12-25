@@ -184,15 +184,22 @@ public partial class ChartTests
     }
 
     [Theory]
-    [InlineData(25)]
-    [InlineData(5)]
-    [InlineData(31)]
-    public async Task Dates_under_the_chart_dont_touch_when_today_is_among_the_months(int day)
+    [InlineData(5, 12)]
+    [InlineData(5, 13)]
+    [InlineData(5, 18)]
+    [InlineData(5, 19)]
+    [InlineData(28, 12)]
+    [InlineData(28, 13)]
+    [InlineData(28, 24)]
+    [InlineData(28, 60)]
+    [InlineData(28, 61)]
+    public async Task Dates_under_the_chart_dont_touch_when_today_is_among_the_months(int day, int monthsAhead)
     {
-        // Eleven month ends, today, then eighteen more, as a goal's chart has them.
+        // Twelve month ends, today, then those ahead, as a goal's chart has them.
         var today = new DateOnly(2026, 12, day);
-        var dates = Enumerable.Range(1, 11).Select(m => new DateOnly(2026, m, 1).AddMonths(1).AddDays(-1)).Append(today)
-            .Concat(Enumerable.Range(0, 18).Select(m => new DateOnly(2027, 1, 1).AddMonths(m).AddDays(-1)).Where(d => d > today)).ToList();
+        var dates = Enumerable.Range(-12, 12).Select(MonthEnd).Append(today).Concat(Enumerable.Range(0, monthsAhead).Select(MonthEnd)).ToList();
+
+        DateOnly MonthEnd(int months) => new DateOnly(2027, 1, 1).AddMonths(months).AddDays(-1);
 
         var html = await RenderAsync<LineChart>(Chart(new ChartSeries("Forecast", "s-base", [.. dates.Select(d => (d, 100_00L))])));
 
