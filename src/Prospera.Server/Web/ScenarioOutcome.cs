@@ -87,6 +87,10 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
     public static string LoanFree(IReadOnlyList<DebtCleared> loans, DateOnly horizon) =>
         loans.Count == 0 ? "No loans" : Gone(loans) is { } day ? ForecastShown.MonthName(day) : $"After {ForecastShown.MonthName(horizon)}";
 
+    /// <summary>Loans that what is paid into them clears: "Payments into Car loan stop in May 2027, when it is paid off."</summary>
+    public IReadOnlyList<string> PaidOff() =>
+        [.. Result.Forecast.Warnings.Where(w => w.Kind == ForecastWarningKind.LoanPaidOff).Select(w => $"Payments into {w.Label} stop in {Month(w.Date.ToDay())}, when it is paid off. The rest of the money stays in the account it came from.")];
+
     /// <summary>What today's plan doesn't warn of, or warns of less: accounts that go below zero, or further below, first.</summary>
     public IReadOnlyList<string> Concerns()
     {
@@ -95,7 +99,12 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
         var further = after.Where(a => before.TryGetValue(a.Key, out var was) && ToTheDollar(a.Value.Cents) < ToTheDollar(was.Cents))
             .Select(a => $"{a.Value.Label} would go further below zero: {MoneyText.Dollars(a.Value.Cents)}, not {MoneyText.Dollars(before[a.Key].Cents)}.");
         var known = Others(Plan).Select(w => (w.Kind, w.AccountId)).ToHashSet();
-        var others = Others(Result).Where(w => !known.Contains((w.Kind, w.AccountId))).Select(w => w.Kind == ForecastWarningKind.LoanNotCleared ? $"{w.Label} wouldn't be paid off by the end of its term." : $"{w.Label}.");
+        var others = Others(Result).Where(w => !known.Contains((w.Kind, w.AccountId))).Select(w => w.Kind switch
+        {
+            ForecastWarningKind.LoanNotCleared => $"{w.Label} wouldn't be paid off by the end of its term.",
+            ForecastWarningKind.BillsPassAmount => $"From {DayText.Short(w.Date)} the bills and repayments in {w.Label} come to {MoneyText.Format(w.Cents)} a week, more than the {MoneyText.Format(w.OfCents)} you set for it. They are paid in full.",
+            _ => $"{w.Label}.",
+        });
         return [.. overdrawn, .. further, .. others.Distinct()];
 
         static Dictionary<string, ForecastWarning> Lowest(ScenarioResult result) =>
@@ -103,7 +112,7 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
 
         // What was left out is told with its reason, and tax years assumed are the same either way.
         static IEnumerable<ForecastWarning> Others(ScenarioResult result) =>
-            result.Forecast.Warnings.Where(w => w.Kind is not (ForecastWarningKind.Shortfall or ForecastWarningKind.ChangeLeftOut or ForecastWarningKind.AssumedTaxYear));
+            result.Forecast.Warnings.Where(w => w.Kind is not (ForecastWarningKind.Shortfall or ForecastWarningKind.ChangeLeftOut or ForecastWarningKind.AssumedTaxYear or ForecastWarningKind.LoanPaidOff));
     }
 
     public static string Month(DateOnly day) => day.ToString("MMMM yyyy", CultureInfo.InvariantCulture);

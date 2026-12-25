@@ -65,7 +65,8 @@
             ForecastWarningKind.LastTaxYearLeftOut => ("Left out", false, warning.Label, "Prospera doesn't know last year's tax, so allow for it yourself."),
             ForecastWarningKind.TaxNotSettled => ("Left out", true, warning.Label, $"It would be settled on {on}, but isn't in these figures. Add an everyday account of theirs."),
             ForecastWarningKind.BillsPassAmount => ("Bills need more", true, $"{warning.Label}: its bills and repayments come to {MoneyText.Format(warning.Cents)} a week",
-                "That is more than the amount you set, so they are paid in full and nothing else is spent from it."),
+                $"That is more than the {MoneyText.Format(warning.OfCents)} you set, so from {on} they are paid in full and nothing else is spent from it."),
+            ForecastWarningKind.LoanPaidOff => ("Paid off", false, $"{warning.Label} is paid off in {ScenarioOutcome.Month(warning.Date.ToDay())}", "Payments into it stop then, and the money stays in the account it came from."),
             ForecastWarningKind.ChangeLeftOut => ("Left out", true, warning.Label, "This change couldn't be made, so it isn't in these figures."),
             _ => ("Note", false, warning.Label, on),
         };

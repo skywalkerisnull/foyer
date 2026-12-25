@@ -24,7 +24,10 @@ namespace Prospera.Forecasting
 
     /// <summary>How a loan is repaid from a date on, in place of what its terms said.</summary>
     public sealed record LoanChange(DateOnly From, RepaymentType Type, DateOnly? InterestOnlyUntil, DateOnly TermEnds, Schedule Repayments,
-        long SetRepaymentCents, Guid? ChangeId = null);
+        long SetRepaymentCents, Guid? ChangeId = null, SetBy SetBy = SetBy.Before);
+
+    /// <summary>Where a change's set repayment comes from: what was in force before it, an amount given, or a switch to interest only, which ends it.</summary>
+    public enum SetBy { Before, Amount, InterestOnly }
 }
 
 namespace Prospera.Forecasting.Behaviours
@@ -58,8 +61,9 @@ namespace Prospera.Forecasting.Behaviours
             if (before is null)
             {
                 // What accrued before the start is still to be charged, and what was charged since the last repayment still to be repaid.
-                state.Units = Rates.Accrue(AccruesOn(day, account), rate) * day.DaysSinceLast(terms.ChargeDay);
-                state.ChargedSinceRepayment = ChargedAndNotRepaid(day, account);
+                var recorded = day.Recorded(account);
+                state.Units = Rates.Accrue(AccruesOn(day, recorded), RateOn(day.Records, (LoanTerms)recorded.Terms!, day.Date).RateBp) * day.DaysSinceLast(terms.ChargeDay);
+                state.ChargedSinceRepayment = ChargedAndNotRepaid(day, recorded);
             }
 
             // The latest change in force is what the loan's events are put down to.
@@ -117,6 +121,15 @@ namespace Prospera.Forecasting.Behaviours
             }
         }
 
+        /// <summary>What is owed, with the interest waiting to be charged when the payment covers that too: it is charged first, so nothing is left.</summary>
+        public long Takes(DayContext day, PlanAccount account, long cents)
+        {
+            var (owed, state) = (Owed(day, account), day.State<LoanState>(account));
+            if (owed == 0 || cents < owed + Rates.Interest(state.Units)) return Math.Min(cents, owed);
+            Charge(day, account, state);
+            return Owed(day, account);
+        }
+
         public long RepaidWeekly(DayContext day, PlanAccount account) => day.State<LoanState>(account).Weekly;
 
         /// <summary>The repayment in force, or a year's interest at today's debt and rate when that is all that is repaid, spread over the weeks. Interest that waits for the next repayment is no part of that debt.</summary>
@@ -162,7 +175,7 @@ namespace Prospera.Forecasting.Behaviours
 
             var days = DayContext.LastOnOrBefore(start, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(repaid, terms.ChargeDay).DayNumber;
             if (days <= 0) return 0;
-            var units = (long)RateOn(day.Plan, terms, start).RateBp * days;
+            var units = (long)RateOn(day.Records, terms, start).RateBp * days;
             return Rates.Portion(AccruesOn(day, account), units, Rates.UnitsPerCent + units);
 
             Schedule RepaidBy(DateOnly date) => terms.Changes.InForce(date, c => c.From)?.Repayments ?? terms.Repayments;

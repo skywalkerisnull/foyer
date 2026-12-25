@@ -14,9 +14,16 @@ public sealed record Event(int Sequence, DateOnly Date, EventKind Kind, Guid Acc
     SourceKind Source, Guid SourceId, Guid? ChangeId, string Label, Guid? OtherAccountId = null);
 
 /// <summary>Something the household should know. For a shortfall the cents are the lowest balance, which is negative.</summary>
-public sealed record Warning(WarningKind Kind, DateOnly Date, Guid? AccountId, long Cents, string Label);
+/// <param name="OfCents">The amount that bills pass.</param>
+public sealed record Warning(WarningKind Kind, DateOnly Date, Guid? AccountId, long Cents, string Label, long OfCents = 0);
 
-public enum WarningKind { Shortfall, LoanNotCleared, InterestOnlyEnded, ConcessionalCapPassed, AssumedTaxYear, ChangeLeftOut, LastTaxYearLeftOut, TaxNotSettled, EnvelopeFreed, BillsPassAmount }
+public enum WarningKind { Shortfall, LoanNotCleared, InterestOnlyEnded, ConcessionalCapPassed, AssumedTaxYear, ChangeLeftOut, LastTaxYearLeftOut, TaxNotSettled, EnvelopeFreed, BillsPassAmount, LoanPaidOff }
+
+/// <summary>What the plan's spending on one thing comes to a week when it first runs.</summary>
+/// <param name="WeeklyCents">What its bills and repayments leave, which is what a percentage changes.</param>
+/// <param name="IntoAccountsCents">The part of that which goes into accounts, which a change to all spending leaves.</param>
+/// <param name="WholeCents">All of it, with the bills and repayments it pays.</param>
+public sealed record WeeklySpending(Guid Id, string Name, long WeeklyCents, long IntoAccountsCents, long WholeCents);
 
 /// <summary>One person's tax for a financial year that ends in the run.</summary>
 /// <param name="EndsIn">The year it ends in: 2027 is 1 July 2026 to 30 June 2027.</param>
@@ -32,6 +39,9 @@ public sealed record TaxYearResult(Guid PersonId, int EndsIn, IReadOnlyList<TaxL
 public sealed record ForecastResult(Plan Plan, IReadOnlyList<Event> Events, IReadOnlyList<TaxYearResult> TaxYears, IReadOnlyList<Warning> Warnings)
 {
     private BalanceIndex? _index;
+
+    /// <summary>Its week-to-week spending, in the plan's order.</summary>
+    public IReadOnlyList<WeeklySpending> Spending { get; init; } = [];
 
     /// <summary>The balance at the close of a day: the opening balance plus the events to then.</summary>
     public long BalanceOn(Guid accountId, DateOnly date)

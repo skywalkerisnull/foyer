@@ -9,8 +9,11 @@ namespace Prospera.Server.Web;
 /// <param name="Cents">How much each time, or the pay before tax a year.</param>
 public sealed record ScenarioItem(string Id, string Name, long Cents, Frequency Frequency, bool IsPay);
 
-/// <summary>A kind of week-to-week spending the forecast has.</summary>
-public sealed record ScenarioSpending(string Id, string Name, long WeeklyCents, long WholeCents);
+/// <summary>Week-to-week spending that the forecast has.</summary>
+/// <param name="WeeklyCents">What its bills and repayments leave, which is what a percentage changes.</param>
+/// <param name="WholeCents">All of it, with those.</param>
+/// <param name="IntoAccountsCents">What goes into accounts, which a change to all spending leaves.</param>
+public sealed record ScenarioSpending(string Id, string Name, long WeeklyCents, long WholeCents, long IntoAccountsCents = 0);
 
 /// <summary>A loan or savings account as it is now.</summary>
 /// <param name="Repaid">What the next repayment is; null when it isn't known.</param>
@@ -33,6 +36,12 @@ public sealed class ScenarioHousehold
     public required IReadOnlyList<ScenarioAccount> Savings { get; init; }
     public required IReadOnlyList<ScenarioItem> Items { get; init; }
     public required IReadOnlyList<ScenarioSpending> Spending { get; init; }
+
+    /// <summary>The changes of the scenario being shown.</summary>
+    public IReadOnlyList<ScenarioChange> Changes { get; init; } = [];
+
+    /// <summary>What a change to all spending changes.</summary>
+    public ScenarioSpending AllSpending => new("", "all spending", Spending.Sum(s => s.WeeklyCents - s.IntoAccountsCents), Spending.Sum(s => s.WholeCents - s.IntoAccountsCents));
 
     /// <summary>Where most of the household's cash is, first.</summary>
     public IReadOnlyList<Account> Cash => [.. Names.Accounts.Where(a => a.ClosedOn is null && a.Kind.HoldsCash()).OrderByDescending(a => a.BalanceCents)];
@@ -71,7 +80,7 @@ public sealed class ScenarioHousehold
         return new()
         {
             Names = names, Today = today, Assumptions = baseline.Assumptions, Loans = [.. Of(TermsKind.Loan), .. bought], Savings = [.. Of(TermsKind.Savings)],
-            Items = [.. await items, .. added], Spending = await spending,
+            Items = [.. await items, .. added], Spending = await spending, Changes = scenario?.Changes ?? [],
         };
     }
 
@@ -90,17 +99,15 @@ public sealed class ScenarioHousehold
         return [.. items.Zip(pays, (i, p) => new ScenarioItem(i.Id, i.Name, p?.GrossYearlyCents ?? Math.Abs(i.AmountCents), i.Frequency, p is not null)).OrderByDescending(i => i.IsPay).ThenByDescending(i => i.IsPay ? i.Cents : 0)];
     }
 
-    /// <summary>The envelopes, less the bills in them that the forecast has by themselves; for a budget without any, its recent average.</summary>
+    /// <summary>What the forecast spends each week, called by the envelope and, when there are several budgets, by the budget too.</summary>
     private static async Task<IReadOnlyList<ScenarioSpending>> SpendingAsync(ProsperaApiClient api, RunForecastResponse baseline, CancellationToken ct)
     {
         var budgets = await api.ListBudgetsAsync(ct);
-        var envelopes = await EachAsync(budgets, b => api.ListEnvelopesAsync(b.Id, ct: ct));
-        return
-        [
-            .. budgets.Zip(envelopes).SelectMany(b => b.Second.Where(e => e.ArchivedFrom is null).Select(e =>
-                new ScenarioSpending(e.Id, budgets.Count > 1 ? $"{e.Name} ({b.First.Name})" : e.Name, e.WeeklyCents - (e.Kind == EnvelopeKind.SetAside ? e.BillsWeeklyCents : 0), e.WeeklyCents))).Where(s => s.WholeCents > 0),
-            .. baseline.Gaps.Where(g => g.Kind == ForecastGapKind.SpendingFromHistory && g.WeeklyCents > 0).Join(budgets, g => g.Name, b => b.Name, (g, b) => new ScenarioSpending(b.Id, $"{b.Name} spending", g.WeeklyCents, g.WeeklyCents)),
-        ];
+        var envelopes = (await EachAsync(budgets, b => api.ListEnvelopesAsync(b.Id, ct: ct))).Zip(budgets).SelectMany(b => b.First.Select(e => (e.Id, Budget: b.Second.Name))).ToDictionary(e => e.Id, e => e.Budget);
+        return [.. baseline.Spending.Where(s => s.WholeCents > 0).Select(s => new ScenarioSpending(s.Id, NameOf(s), s.WeeklyCents, s.WholeCents, s.IntoAccountsCents))];
+
+        string NameOf(ForecastSpending spending) => envelopes.TryGetValue(spending.Id, out var budget) ? budgets.Count > 1 ? $"{spending.Name} ({budget})" : spending.Name
+            : budgets.FirstOrDefault(b => b.Id == spending.Id) is { } own && budgets.Count > 1 ? $"{spending.Name} ({own.Name})" : spending.Name;
     }
 
     /// <summary>What has to be entered before a kind of change can be asked for; null when nothing does.</summary>
