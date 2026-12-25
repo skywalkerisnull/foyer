@@ -1,0 +1,18 @@
+namespace Prospera.Server.Imports.Parsing;
+
+/// <summary>What a bank file holds, in the file's order.</summary>
+/// <param name="ClosingBalanceCents">The balance after the file's last transaction, when the file says so consistently.</param>
+/// <param name="ImpliedOpeningCents">The balance before its first transaction, worked out from the closing balance.</param>
+public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<ProblemRow> Problems, long? ClosingBalanceCents, long? ImpliedOpeningCents);
+
+/// <summary>One transaction. Money in is positive.</summary>
+/// <param name="Line">The line of the file it starts on, from 1.</param>
+/// <param name="Description">Without account numbers: see <see cref="AccountNumberReducer"/>.</param>
+/// <param name="BankId">The bank's own id, or its SHA-256 when the id could give away an account number.</param>
+public sealed record ParsedRow(int Line, DateOnly Date, long AmountCents, string Description, string? BankId);
+
+/// <summary>A row that can't be imported. The reason never quotes the row.</summary>
+public sealed record ProblemRow(int Line, string Reason);
+
+/// <summary>The file as a whole can't be imported. The message is for the user and never quotes the file.</summary>
+public sealed class ImportFileException(string message) : Exception(message);

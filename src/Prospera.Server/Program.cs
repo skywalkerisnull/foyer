@@ -40,7 +40,8 @@ builder.Services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri(b
     .AddHttpMessageHandler<AccessTokenHandler>();
 builder.Services.AddRazorComponents();
 builder.Services.AddCascadingAuthenticationState();
-builder.Services.AddAntiforgery(o => o.Cookie.Name = "prospera.af");
+builder.Services.AddAntiforgery(o => { o.Cookie.Name = "prospera.af"; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
+builder.Services.AddScoped<PageState>();
 builder.Services.AddExceptionHandler<PageFailureLog>();
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
@@ -53,6 +54,7 @@ await app.MigrateDatabaseAsync();
 await app.AddStarterCategoriesAsync();
 
 app.UseForwardedHeaders();
+app.UseProsperaSecurityHeaders();
 if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
@@ -66,10 +68,13 @@ else
 // A file asked for by its content (AssetVersions) is kept for good. Anything else is asked about each time.
 var assets = app.Services.GetRequiredService<AssetVersions>();
 app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
+app.UseNoStore();
 app.UseAuthentication();
+app.UseMiddleware<EndedSessionMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
 app.UseMiddleware<ApiFailureMiddleware>();
+app.UseMiddleware<PersonMiddleware>();
 
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();

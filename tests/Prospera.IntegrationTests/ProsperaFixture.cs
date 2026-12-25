@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Web;
 using Testcontainers.PostgreSql;
@@ -80,11 +81,24 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <summary>
     /// A browser-like client signed in to the pages (cookie session) as <paramref name="username"/>, through the real
     /// code + PKCE sign-in against the mock provider. A username starting "norole-" gets no role. The same name given to
-    /// <see cref="ApiClientAsync"/> is the same sign-in. Redirects aren't followed.
+    /// <see cref="ApiClientAsync"/> is the same sign-in. Redirects aren't followed. The sign-in is linked to a person of its own
+    /// name, unless it already has one, has no role, or <paramref name="link"/> is false.
     /// </summary>
-    public Task<HttpClient> PageClientAsync(string username) => PageClientAsync(Factory, username);
+    public async Task<HttpClient> PageClientAsync(string username, bool link = true)
+    {
+        if (link && !username.StartsWith("norole-", StringComparison.Ordinal)) await LinkAsync(username);
+        return await PageClientAsync(Factory, username);
+    }
 
-    /// <summary>The same against another host, such as one with a clock of its own.</summary>
+    /// <summary>Links a sign-in to a new person of its own name, unless it already has a person.</summary>
+    public async Task<Person> LinkAsync(string username)
+    {
+        using var api = await ApiClientAsync(ProsperaRoles.Member, username);
+        return (await api.CallAsync<GetMeResponse>(HttpMethod.Get, "/v1/me")).Person
+            ?? await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = username });
+    }
+
+    /// <summary>A page client of another host, such as one with a clock of its own. It links nobody: see <see cref="LinkAsync"/>.</summary>
     public static async Task<HttpClient> PageClientAsync(WebApplicationFactory<Program> factory, string username)
     {
         // https, so the Secure session and correlation cookies are kept and sent back.

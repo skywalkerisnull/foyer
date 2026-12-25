@@ -1,4 +1,24 @@
 @inherits LayoutComponentBase
-<main id="main">
-    @Body
-</main>
+@inject PageState State
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
+    <NavMenu />
+    <main class="main" id="main">
+        @if (State.ChangeWasLost)
+        {
+            <Notice Tone="Notice.NoticeTone.Warn"><p>You were signed out, so that change wasn't saved.</p></Notice>
+        }
+        @if (State.Refused is { Errors.Count: 0 } refused)
+        {
+            <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@refused.Message</p></Notice>
+        }
+        @Body
+    </main>
+</div>
+@* app.js shows it when an htmx request fails. *@
+<template id="request-failed-template">
+    <div class="notice notice--error" role="alert" id="request-failed" tabindex="-1">
+        <Icon Name="alert" />
+        <p>That didn't work, so nothing was saved. Check your connection, then try again.</p>
+    </div>
+</template>

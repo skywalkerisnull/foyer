@@ -1,17 +1,25 @@
 @inject Prospera.Server.Infrastructure.AssetVersions Versions
 <!DOCTYPE html>
-<html lang="en-AU">
+<html lang="en-AU" data-theme="@(Theme.FromRequest(Context.Request) is var theme and not Theme.Auto ? theme : null)">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <base href="/" />
-    <link rel="icon" href="data:," />
-    @* Pages hold financial data: htmx keeps no copies of them in the browser's storage. *@
-    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true}' />
-    <script src="@Versions.Url("js/htmx.min.js")" defer></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/tokens.css"))" />
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/app.css"))" />
+    @* Pages hold financial data: htmx keeps no copies of them in the browser's storage. It needs no eval, inline script or inline
+       style, which the Content-Security-Policy refuses. A refused form (409, 422) is swapped in like any answer. *@
+    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409|422","swap":true},{"code":"[45]..","swap":false,"error":true}]}' />
+    <script src="@("/" + Versions.Url("js/htmx.min.js"))" defer></script>
+    <script src="@("/" + Versions.Url("js/app.js"))" defer></script>
     <HeadOutlet />
 </head>
 <body>
+    <IconSprite />
     <Routes />
 </body>
 </html>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+}

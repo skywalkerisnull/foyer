@@ -11,7 +11,7 @@ You need the .NET 11 SDK and Docker.
 dotnet run --project src/Prospera.AppHost
 ```
 
-This starts PostgreSQL, a mock sign-in provider and Prospera; the Aspire dashboard it prints links to each. Any user name
+This starts PostgreSQL, a mock sign-in provider and Prospera; open <http://localhost:8093>. Any user name
 signs in, except names starting `norole-`, which show what someone without access sees.
 
 ## Learn more

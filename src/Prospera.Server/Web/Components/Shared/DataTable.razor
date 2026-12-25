@@ -1,0 +1,11 @@
+@* The same figures as a chart, as a table. Goes under every chart. Rows are those of a StackedTable. *@
+<details class="data-table">
+    <summary>Show these figures as a table</summary>
+    <StackedTable Columns="Columns" Caption="@Caption">@ChildContent</StackedTable>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<StackedTable.Column> Columns { get; set; } = [];
+    [Parameter] public string? Caption { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+}

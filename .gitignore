@@ -9,3 +9,5 @@ artifacts/
 .claude-offload/
 deploy/.env
 deploy/certs/
+.claude/worktrees/
+src/Prospera.AppHost/aspire.config.json
