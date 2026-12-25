@@ -15,7 +15,6 @@ public sealed class DailyMoney
     {
         Result = result;
         var plan = result.Plan;
-        var accounts = plan.Accounts.ToDictionary(a => a.Id);
         var counting = new CashFlow(plan);
         // What was already owed at the start comes on one day, but it is a part of something regular.
         var once = plan.Flows.Where(f => !f.CaughtUp && f.Schedule.Frequency == Frequency.Once).Select(f => f.Id)
@@ -23,6 +22,8 @@ public sealed class DailyMoney
         var days = plan.End.DayNumber - plan.Start.DayNumber + 1;
         _regular = new long[days];
         foreach (var person in plan.People) _byPerson[person.Id] = new long[days];
+        var accounts = plan.Accounts.ToDictionary(a => a.Id, a => (a.Owners, Sums: a.Owners.Select(o => _byPerson[o.PersonId]).ToArray()));
+        Span<long> moved = stackalloc long[Math.Max(1, plan.Accounts.Select(a => a.Owners.Count).DefaultIfEmpty().Max())];
 
         foreach (var e in result.Events)
         {
@@ -37,14 +38,10 @@ public sealed class DailyMoney
             {
                 var day = e.Date.DayNumber - plan.Start.DayNumber;
                 _regular[day] += e.AmountCents;
-                var owners = accounts[e.AccountId].Owners;
-                if (owners.Count == 1) _byPerson[owners[0].PersonId][day] += e.AmountCents;
-                else
-                {
-                    // How far it moves each one's share of the balance, as the forecast of one person has it.
-                    var (then, was) = (Shares.Split(e.BalanceAfterCents, owners), Shares.Split(e.BalanceAfterCents - e.AmountCents, owners));
-                    foreach (var (person, part) in then) _byPerson[person][day] += part - was[person];
-                }
+                var (owners, sums) = accounts[e.AccountId];
+                // How far it moves each one's share of the balance, as the forecast of one person has it.
+                Shares.Moved(e.BalanceAfterCents - e.AmountCents, e.BalanceAfterCents, owners, moved);
+                for (var i = 0; i < sums.Length; i++) sums[i][day] += moved[i];
             }
         }
 

@@ -29,6 +29,23 @@ public static class Shares
         return parts;
     }
 
+    /// <summary>
+    /// How far each owner's part moves when an amount becomes another, in the owners' order: the same as splitting both, without
+    /// making anything, for runs of many events. No owner is there twice.
+    /// </summary>
+    internal static void Moved(long was, long now, IReadOnlyList<Owner> owners, Span<long> moved)
+    {
+        var (left, first) = (now - was, 0);
+        for (var i = 0; i < owners.Count; i++)
+        {
+            moved[i] = (long)((Int128)now * owners[i].BasisPoints / 10_000) - (long)((Int128)was * owners[i].BasisPoints / 10_000);
+            left -= moved[i];
+            if (Before(owners[i], owners[first])) first = i;
+        }
+
+        if (owners.Count > 0) moved[first] += left;
+    }
+
     private static bool Before(Owner one, Owner other) =>
         (-one.BasisPoints, one.CreatedOrder, one.PersonId).CompareTo((-other.BasisPoints, other.CreatedOrder, other.PersonId)) < 0;
 }

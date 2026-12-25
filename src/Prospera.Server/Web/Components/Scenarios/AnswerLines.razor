@@ -1,0 +1,13 @@
+@* Lines of an answer, each marked with a word and an icon when it is better or worse than today's plan. *@
+@foreach (var line in Lines)
+{
+    <li>@if (line.Mark != AnswerMark.None) { <span class="state @Tone(line.Mark)"><Icon Name="@Symbol(line.Mark)" />@line.Label</span> @(" ") }@line.Text</li>
+}
+
+@code {
+    [Parameter, EditorRequired] public IEnumerable<AnswerLine> Lines { get; set; } = [];
+
+    private static string Tone(AnswerMark mark) => mark switch { AnswerMark.Worse => "state--maybe", AnswerMark.Better => "state--new", _ => "state--seen" };
+
+    private static string Symbol(AnswerMark mark) => mark switch { AnswerMark.Worse => "alert", AnswerMark.Better => "check", _ => "equal" };
+}
