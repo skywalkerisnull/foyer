@@ -42,6 +42,9 @@ public static class Rates
     /// <summary>A month's growth at a nominal yearly rate, rounded half away from zero.</summary>
     public static long GrowMonth(long cents, int yearlyRateBp) => Portion(cents, yearlyRateBp, 120_000);
 
+    /// <summary>A yearly amount that goes out, a week: a part of a cent counts as one, as budgets do.</summary>
+    internal static long Weekly(long yearlyCents) => (yearlyCents + 51) / 52;
+
     /// <summary>An amount after a year's rise, the rise rounded half away from zero.</summary>
     public static long Index(long cents, int rateBp) => cents + Portion(cents, rateBp, 10_000);
 
