@@ -220,15 +220,17 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         var results = runs.Select((run, i) => new ScenarioResult
         {
             ScenarioIds = { combinations[i].Select(id => id.ToString()) },
-            Summary = Summarise(runs[0].Result, run.Result),
+            Summary = Summarise(runs[0], run),
             Forecast = ForecastRunner.ToMessage(run),
         }).ToList();
         return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
     }
 
-    private static ScenarioSummary Summarise(ForecastResult baseline, ForecastResult run)
+    private static ScenarioSummary Summarise(Ran baseline, Ran ran)
     {
-        var summary = Comparison.Summarise(baseline, run);
+        var run = ran.Result;
+        var summary = Comparison.Summarise(baseline.Result, run);
+        var spared = ForecastRunner.WithoutLoanChanges(ran, baseline) is { } without ? Comparison.Spared(without.Result, run) : [];
         return new()
         {
             EndNetWorthCents = summary.EndNetWorthCents,
@@ -242,6 +244,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
             LowestCashCents = summary.LowestCashCents,
             LowestCashOn = summary.LowestCashOn.ToProto(),
             TaxSettledCents = summary.TaxSettledCents,
+            Spared = { spared.Select(s => new EnvelopeSpared { EnvelopeId = s.Id.ToString(), Name = s.Name, Cents = s.Cents }) },
         };
     }
 

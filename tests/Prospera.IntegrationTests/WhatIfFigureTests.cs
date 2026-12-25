@@ -389,6 +389,77 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
         }
     }
 
+    // What a repayment takes from the rest of its envelope.
+
+    /// <summary>What an envelope's own spending comes to over the year.</summary>
+    private async Task<long> SpentAsync(string envelope, Scenario? scenario) =>
+        -(await EventsAsync(scenario)).Where(e => e.Kind == ForecastEventKind.Spending && e.Label == envelope).Sum(e => e.AmountCents);
+
+    /// <summary>The answer on a what-if's own page, and what the page of all of them says of it.</summary>
+    private async Task<(long Difference, string Page, string Together)> AnswerAsync(Scenario scenario)
+    {
+        var compared = await api.CompareScenariosAsync(new() { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario.Id } } } }, Ct);
+        return (compared.Combinations[0].Summary.NetWorthDifferenceCents, Words(await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1")), Words(await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years=1")));
+    }
+
+    [Fact]
+    public async Task A_higher_repayment_says_how_much_of_the_gain_is_its_envelope_spending_less()
+    {
+        var scenario = await ScenarioAsync(new ScenarioChange { SetRepayment = new() { LoanId = loan.Id, From = February, RepaymentCents = 400_000 } });
+
+        var less = await SpentAsync("Housing", null) - await SpentAsync("Housing", scenario);
+        var (difference, page, together) = await AnswerAsync(scenario);
+
+        Assert.InRange(less, 10_000, difference);
+        var said = $"{MoneyText.Dollars(less)} of this is spending less from the Housing envelope, because the higher repayment comes out of it.";
+        Assert.Contains(said, page);
+        Assert.Contains(said, together);
+    }
+
+    [Fact]
+    public async Task A_loss_that_spending_less_hides_is_said_without_it()
+    {
+        var scenario = await ScenarioAsync(new ScenarioChange { ShiftRates = new() { Scope = RateScope.VariableLoans, From = February, DeltaBp = 100 } });
+
+        var less = await SpentAsync("Housing", null) - await SpentAsync("Housing", scenario);
+        var (difference, page, _) = await AnswerAsync(scenario);
+
+        Assert.True(less >= 10_000 && difference < 0);
+        Assert.Contains($"{MoneyText.Dollars(less)} less is spent from the Housing envelope, because the higher repayment comes out of it. Without that you'd be {MoneyText.Dollars(less - difference)} worse off.", page);
+    }
+
+    [Fact]
+    public async Task A_lower_repayment_says_how_much_more_its_envelope_spends()
+    {
+        // Set to an amount, the envelope spends what the repayment no longer takes.
+        var set = new ScenarioChange { ChangeSpending = new() { SpendingId = housing.Id, From = February, WeeklyCents = 80_000 } };
+        var only = new ScenarioChange { SetRepaymentType = new() { LoanId = loan.Id, From = February, RepaymentType = RepaymentType.InterestOnly } };
+        var (one, both) = (await ScenarioAsync(set), await ScenarioAsync(set, only));
+
+        var more = await SpentAsync("Housing", both) - await SpentAsync("Housing", one);
+        var (difference, page, _) = await AnswerAsync(both);
+
+        Assert.InRange(more, 10_000, -difference);
+        Assert.Contains($"{MoneyText.Dollars(more)} of this is spending more from the Housing envelope, because the lower repayment leaves more in it.", page);
+    }
+
+    [Fact]
+    public async Task Only_what_a_repayment_takes_is_put_down_to_it()
+    {
+        var half = new ScenarioChange { ChangeSpending = new() { SpendingId = housing.Id, From = February, PercentBp = 5_000 } };
+        var more = new ScenarioChange { SetRepayment = new() { LoanId = loan.Id, From = February, RepaymentCents = 400_000 } };
+        var (one, both) = (await ScenarioAsync(half), await ScenarioAsync(half, more));
+
+        // The half that was already gone isn't the repayment's.
+        var less = await SpentAsync("Housing", one) - await SpentAsync("Housing", both);
+        Assert.InRange(less, 10_000, 120_000);
+        Assert.Contains($"{MoneyText.Dollars(less)} of this is spending less from the Housing envelope", (await AnswerAsync(both)).Page);
+        // Nothing is said when no repayment changed, nor of less than $100.
+        var little = await ScenarioAsync(new ScenarioChange { SetRepayment = new() { LoanId = loan.Id, From = Day(2027, 12, 20), RepaymentCents = 400_000 } });
+        var prices = await ScenarioAsync(new ScenarioChange { SetAssumption = new() { Assumption = AssumptionKey.Inflation, ValueBp = 2_000 } });
+        foreach (var quiet in new[] { one, little, prices }) Assert.DoesNotContain("the Housing envelope", (await AnswerAsync(quiet)).Page);
+    }
+
     // Paying a loan off.
 
     [Fact]
