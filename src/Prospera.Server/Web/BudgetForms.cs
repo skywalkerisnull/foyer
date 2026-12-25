@@ -33,6 +33,27 @@ internal static class BudgetForms
             await api.CreateEnvelopeAsync(request, ct);
         });
 
+        app.MapForm("/week/setup", WeekPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            foreach (var (row, request) in EnvelopeSetup.Read(form))
+            {
+                try
+                {
+                    await api.CreateEnvelopeAsync(request, ct);
+                }
+                catch (ApiValidationException ex)
+                {
+                    // Beside the row it is about. Those before it are added, so they are no longer offered.
+                    throw new ApiValidationException(ex.Message, ex.Fields.ToDictionary(f => f.Key switch
+                    {
+                        "name" => EnvelopeSetup.Name(row),
+                        "weekly_cents" => EnvelopeSetup.Weekly(row),
+                        _ => EnvelopeSetup.Kind(row),
+                    }, f => f.Value));
+                }
+            }
+        });
+
         app.MapForm("/week/move/{envelopeId:guid}", WeekPage, MoveAsync);
         app.MapForm("/week/envelopes/{id:guid}/move", EnvelopePage, MoveAsync);
 
