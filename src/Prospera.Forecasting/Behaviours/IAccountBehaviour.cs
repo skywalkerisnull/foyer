@@ -30,5 +30,8 @@ internal static class Behaviours
     public static readonly IReadOnlyList<IAccountBehaviour> All =
     [
         new LoanBehaviour(),
+        new SavingsBehaviour(),
+        new CardBehaviour(),
+        new GrowthBehaviour(),
     ];
 }
