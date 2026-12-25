@@ -1,15 +1,27 @@
 namespace Prospera.Forecasting;
 
 /// <summary>Where everything stands at the close of a day, and what happened since the point before.</summary>
+/// <remarks>
+/// For every point: the change in cash = money in − money out + one-off + the rise in what is owed on cards, where cash is the
+/// balances of the everyday, offset and savings accounts.
+/// </remarks>
 /// <param name="AssetsCents">The balances above zero.</param>
 /// <param name="DebtsCents">The balances below zero, as a positive amount.</param>
-/// <param name="MoneyInCents">Pays, other income, savings interest, dividends and tax refunds. Moves between accounts are left out.</param>
-/// <param name="MoneyOutCents">Bills, spending and tax bills. Repayments are moves between accounts, so they are left out.</param>
-/// <param name="InterestChargedCents">On loans and cards. It adds to a debt, and isn't in money out.</param>
+/// <param name="MoneyInCents">
+/// Cash that came into the everyday, offset and savings accounts from outside them: pays, other income, savings interest,
+/// dividends paid out, tax refunds, and regular transfers from other accounts.
+/// </param>
+/// <param name="MoneyOutCents">
+/// Cash that left them for outside: bills, spending, tax bills, loan repayments, and regular transfers to other accounts. What a card
+/// pays for, and the interest on it, counts when it is charged; paying the card doesn't count again, and money back on it takes away.
+/// </param>
+/// <param name="OneOffCents">Transfers made once between them and the household's other accounts, such as a deposit on a home: in, less out.</param>
+/// <param name="InterestChargedCents">On loans and cards. A loan's is paid through its repayments, so it isn't in money out by itself; a card's is.</param>
 /// <param name="InterestEarnedCents">On savings; also in money in.</param>
 /// <param name="NetWorthByPerson">Each owner's part. The parts add up to the household's.</param>
 public sealed record MonthPoint(DateOnly Date, IReadOnlyDictionary<Guid, long> Balances, long AssetsCents, long DebtsCents, long NetWorthCents,
-    long MoneyInCents, long MoneyOutCents, long InterestChargedCents, long InterestEarnedCents, IReadOnlyDictionary<Guid, long> NetWorthByPerson);
+    long MoneyInCents, long MoneyOutCents, long InterestChargedCents, long InterestEarnedCents, IReadOnlyDictionary<Guid, long> NetWorthByPerson,
+    long OneOffCents);
 
 public static class MonthSeries
 {
@@ -22,6 +34,7 @@ public static class MonthSeries
         var plan = result.Plan;
         var balances = plan.Accounts.ToDictionary(a => a.Id, a => a.OpeningCents);
         var points = new List<MonthPoint> { Point(plan, plan.Start, balances, default) };
+        var counting = new CashFlow(plan);
         var next = 0;
         for (var number = plan.Start.DayNumber; number <= plan.End.DayNumber;)
         {
@@ -34,7 +47,7 @@ public static class MonthSeries
             {
                 var e = result.Events[next];
                 balances[e.AccountId] = e.BalanceAfterCents;
-                sums = sums.With(e);
+                sums = counting.Add(sums, e);
             }
 
             points.Add(Point(plan, close, balances, sums));
@@ -56,18 +69,51 @@ public static class MonthSeries
             foreach (var (person, part) in Shares.Split(balance, account.Owners)) people[person] = people.GetValueOrDefault(person) + part;
         }
 
-        return new(date, new Dictionary<Guid, long>(balances), assets, debts, assets - debts, sums.In, sums.Out, sums.Charged, sums.Earned, people);
+        return new(date, new Dictionary<Guid, long>(balances), assets, debts, assets - debts, sums.In, sums.Out, sums.Charged, sums.Earned, people, sums.OneOff);
     }
 
-    private readonly record struct Sums(long In, long Out, long Charged, long Earned)
+    private readonly record struct Sums(long In, long Out, long OneOff, long Charged, long Earned);
+
+    /// <summary>Sorts events into money in, money out and one-off, as <see cref="MonthPoint"/> defines them.</summary>
+    private sealed class CashFlow(Plan plan)
     {
-        public Sums With(Event e) => e.Kind switch
+        private readonly Dictionary<Guid, PlanAccount> _accounts = plan.Accounts.ToDictionary(a => a.Id);
+
+        // The parts of a flow that a change split share its id and accounts.
+        private readonly Dictionary<Guid, Flow> _transfers = plan.Flows.Where(f => f.Kind == FlowKind.Transfer).DistinctBy(f => f.Id).ToDictionary(f => f.Id);
+
+        public Sums Add(Sums sums, Event e)
         {
-            EventKind.PayIn or EventKind.IncomeIn or EventKind.DividendIn or EventKind.TaxRefund => this with { In = In + e.AmountCents },
-            EventKind.InterestEarned => this with { In = In + e.AmountCents, Earned = Earned + e.AmountCents },
-            EventKind.BillOut or EventKind.Spending or EventKind.TaxBill => this with { Out = Out - e.AmountCents },
-            EventKind.InterestCharged => this with { Charged = Charged - e.AmountCents },
-            _ => this,
-        };
+            if (e.Kind == EventKind.InterestCharged) sums = sums with { Charged = sums.Charged - e.AmountCents };
+            if (e.Kind == EventKind.InterestEarned) sums = sums with { Earned = sums.Earned + e.AmountCents };
+
+            var type = _accounts[e.AccountId].Type;
+            if (!Counts(type)) return sums;
+            if (e.Kind is EventKind.TransferOut or EventKind.TransferIn or EventKind.Repayment or EventKind.CardPayment)
+            {
+                var (other, once) = OtherSide(e);
+                if (Counts(_accounts[other].Type)) return sums;
+                if (once) return sums with { OneOff = sums.OneOff + e.AmountCents };
+                return e.AmountCents > 0 ? sums with { In = sums.In + e.AmountCents } : sums with { Out = sums.Out - e.AmountCents };
+            }
+
+            // Money back on a card is less spent, not more earned.
+            return e.AmountCents > 0 && type != AccountType.Card ? sums with { In = sums.In + e.AmountCents } : sums with { Out = sums.Out - e.AmountCents };
+        }
+
+        /// <summary>Cash and cards together: what a card pays for has left the household, though the cash follows later.</summary>
+        private static bool Counts(AccountType type) => type.HoldsCash() || type == AccountType.Card;
+
+        private (Guid Account, bool Once) OtherSide(Event e)
+        {
+            if (e.Source == SourceKind.Flow)
+            {
+                var flow = _transfers[e.SourceId];
+                return (e.Kind == EventKind.TransferOut ? flow.ToAccount!.Value : flow.Account, flow.Schedule.Frequency == Frequency.Once);
+            }
+
+            // A repayment: its source is the loan or card, which the money goes to from the account it is paid from.
+            return (e.Kind == EventKind.TransferOut ? e.SourceId : _accounts[e.SourceId].Terms!.MovesMoneyWith.First(), false);
+        }
     }
 }

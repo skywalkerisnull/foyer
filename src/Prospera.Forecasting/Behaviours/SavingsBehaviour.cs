@@ -19,11 +19,18 @@ namespace Prospera.Forecasting.Behaviours
         public void StartOfDay(DayContext day, PlanAccount account)
         {
             var state = day.State<SavingsState>(account);
-            state.Opened ??= day.Balance(account.Id);
-
             var step = ((SavingsTerms)account.Terms!).BaseRates.RateOn(day.Date);
-            var shift = day.Plan.Assumptions.RateShifts.ShiftOn(day.Date, RateScope.Savings);
+            var shift = day.Plan.Assumptions.RateShifts.ShiftOn(day.Date, RateScope.Savings, step);
             state.RateBp = Math.Max(0, (step?.RateBp ?? 0) + shift.DeltaBp);
+            if (state.Opened is null)
+            {
+                // Interest was last paid at the close of the month before, that day's included. What has accrued since is still to come.
+                var (balance, days) = (day.Balance(account.Id), Math.Max(0, day.DaysSinceLast(31) - 1));
+                state.Opened = balance;
+                state.Base = Rates.Accrue(Math.Max(0, balance), state.RateBp) * days;
+                state.Bonus = Rates.Accrue(Math.Max(0, balance), ((SavingsTerms)account.Terms!).BonusBp) * days;
+            }
+
             state.ChangeId = step?.ChangeId is not null && !(step.From < shift.From) ? step.ChangeId : shift.ChangeId ?? account.ChangeId;
         }
 

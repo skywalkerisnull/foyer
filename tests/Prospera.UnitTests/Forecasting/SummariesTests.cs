@@ -26,7 +26,8 @@ public class SummariesTests
         Assert.Equal(D(2027, 1, 31), months[1].Date);
         Assert.Equal((D(2027, 12, 31), 49433367L), (months[^1].Date, months[^1].DebtsCents));
         Assert.Equal(2730903, months.Sum(m => m.InterestChargedCents));
-        Assert.All(months, m => Assert.Equal((m.AssetsCents - m.DebtsCents, 0L, 0L), (m.NetWorthCents, m.MoneyInCents, m.MoneyOutCents)));   // repayments only move money
+        // The repayments, from February, leave the household's cash; the interest is in them, and is its own figure too.
+        Assert.All(months, m => Assert.Equal((m.AssetsCents - m.DebtsCents, 0L, m.Date > D(2027, 1, 31) ? 299776L : 0L), (m.NetWorthCents, m.MoneyInCents, m.MoneyOutCents)));
     }
 
     [Fact]
@@ -40,7 +41,7 @@ public class SummariesTests
     }
 
     [Fact]
-    public void Money_in_and_out_leave_out_transfers()
+    public void Money_in_and_out_leave_out_transfers_between_cash_accounts()
     {
         var plan = Of(D(2027, 1, 1), D(2027, 2, 28), Account(Cash, AccountType.Cash, 100000),
             Account(Other, AccountType.Savings, 2000000, new SavingsTerms([new(D(2027, 1, 1), 475)])));

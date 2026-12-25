@@ -39,9 +39,10 @@ public static class Forecaster
         var behaving = plan.Accounts
             .Select(account => (Account: account, Behaviour: Behaviours.Behaviours.All.FirstOrDefault(b => b.Handles(account))!))
             .Where(pair => pair.Behaviour is not null).ToList();
-        var shortfalls = plan.Accounts.Where(a => a.Type is AccountType.Cash or AccountType.Offset or AccountType.Savings)
+        var shortfalls = plan.Accounts.Where(a => a.Type.HoldsCash())
             .Select(a => new Shortfall(a)).ToList();
 
+        day.Tax.SayIfLastYearIsDue(day);
         day.Tax.Estimate(day, pays.Select(p => (p.Pay, p.Gross.Cents, p.Net?.Cents)), flows.Select(f => (f.Flow, f.Signed)));
         for (var number = plan.Start.DayNumber; number <= plan.End.DayNumber; number++)
         {
@@ -176,6 +177,20 @@ public static class Forecaster
         foreach (var account in plan.Accounts)
         {
             foreach (var other in account.Terms?.MovesMoneyWith ?? []) Need(other, account.Name);
+        }
+
+        // An offset account's money can save interest on one loan only.
+        var offsetFor = new Dictionary<Guid, PlanAccount>();
+        foreach (var loan in plan.Accounts)
+        {
+            foreach (var offset in (loan.Terms as LoanTerms)?.Offsets ?? [])
+            {
+                if (offsetFor.TryAdd(offset, loan)) continue;
+                var name = plan.Accounts.FirstOrDefault(a => a.Id == offset)?.Name ?? "An account";
+                throw new ArgumentException(offsetFor[offset] == loan
+                    ? $"'{name}' is listed twice as an offset account of '{loan.Name}'."
+                    : $"'{name}' is an offset account of both '{offsetFor[offset].Name}' and '{loan.Name}'. It can only be one loan's.", nameof(plan));
+            }
         }
 
         void Need(Guid? account, string name)

@@ -84,7 +84,7 @@ public class PayAndTaxYearTests
     {
         var result = Run(D(2026, 7, 1), D(2027, 6, 30), [Fortnightly(11800000, D(2026, 7, 2), sacrifice: sacrifice)]);
 
-        Assert.Equal(passed ? [(WarningKind.ConcessionalCapPassed, 3496012L)] : [], result.Warnings.Select(w => (w.Kind, w.Cents)));
+        Assert.Equal(passed ? [(WarningKind.ConcessionalCapPassed, 3496012L)] : [], result.Warnings.Where(w => w.Kind != WarningKind.LastTaxYearLeftOut).Select(w => (w.Kind, w.Cents)));
     }
 
     [Fact]
@@ -204,8 +204,8 @@ public class PayAndTaxYearTests
         Assert.Equal(26 * 453846, Line(year, TaxLineKind.Pay));   // the 13 since, and 13 before
         Assert.Equal(26 * (453846 - 345077), year.WithheldCents);
 
-        // Twelve months' rent, 177 days' interest before the start, and what the engine charged since.
-        Assert.Equal(12 * 100000 - 1291082 + result.Amounts(EventKind.InterestCharged).Sum(), Line(year, TaxLineKind.NetRent));
+        // Twelve months' rent, the six charges from 1 July to 1 December (183 days), and what the engine charged since.
+        Assert.Equal(12 * 100000 - 1334847 + result.Amounts(EventKind.InterestCharged).Sum(), Line(year, TaxLineKind.NetRent));
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public class PayAndTaxYearTests
         var result = Run(D(2027, 7, 1), D(2030, 6, 30), [Fortnightly(11800000, D(2027, 7, 1))]);
 
         Assert.All(result.TaxYears, y => Assert.True(y.Assumed));
-        var warning = Assert.Single(result.Warnings);
+        var warning = Assert.Single(result.Warnings, w => w.Kind != WarningKind.LastTaxYearLeftOut);
         Assert.Equal((WarningKind.AssumedTaxYear, D(2028, 7, 13)), (warning.Kind, warning.Date));
         Assert.Contains("2027–28", warning.Label);
     }
