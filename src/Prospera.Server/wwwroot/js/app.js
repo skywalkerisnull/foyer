@@ -23,3 +23,22 @@
     if (event.detail && event.detail.successful) clear();
   });
 })();
+
+// What is left of a transaction while it is split between categories. The words are SplitForm.Left's.
+(function () {
+  'use strict';
+
+  function cents(text) {
+    var value = Number(text.replace(/[$,\s]/g, ''));
+    return isFinite(value) ? Math.round(value * 100) : 0;
+  }
+
+  document.addEventListener('input', function (event) {
+    var form = event.target.closest ? event.target.closest('form[data-split-total]') : null;
+    if (!form) return;
+    var left = Number(form.dataset.splitTotal);
+    form.querySelectorAll('input[name$=".amount_cents"]').forEach(function (input) { left -= cents(input.value); });
+    var amount = (Math.abs(left) / 100).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    form.querySelector('[data-split-left]').textContent = left === 0 ? 'All allocated' : '$' + amount + (left > 0 ? ' left over' : ' too much');
+  });
+})();

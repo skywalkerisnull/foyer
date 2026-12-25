@@ -228,7 +228,7 @@ public sealed class ImportGrpcService(
                     NewOpeningDate = i.NewOpeningDate, SavedCount = i.SavedCount, AlreadyImportedCount = i.AlreadyImportedCount,
                     DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version,
                 },
-                Categorised = db.Transactions.Count(t => t.ImportId == i.Id && t.CategoryId != null),
+                Categorised = db.Transactions.Count(t => t.ImportId == i.Id && (t.CategoryId != null || t.IsSplit)),
             })
             .ToListAsync(context.CancellationToken);
         return new() { Imports = { imports.Select(i => ToMessage(i.Import, i.Categorised)) } };
@@ -510,7 +510,7 @@ public sealed class ImportGrpcService(
     ];
 
     private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct) =>
-        ToMessage(import, await db.Transactions.CountAsync(t => t.ImportId == import.Id && t.CategoryId != null, ct));
+        ToMessage(import, await db.Transactions.CountAsync(t => t.ImportId == import.Id && (t.CategoryId != null || t.IsSplit), ct));
 
     private static Import ToMessage(ImportEntity import, int categorised) => new()
     {

@@ -3,7 +3,7 @@ using Prospera.Contracts.V1;
 namespace Prospera.Server.Web;
 
 /// <summary>
-/// What a transaction's row in /transactions is opened to: its categories, or all that can be changed about it. The page's query
+/// What a transaction's row in /transactions is opened to: its categories, its split, or all that can be changed about it. The page's query
 /// says which row, such as <c>edit=id</c>, so that the page and the row fetched alone show the same.
 /// </summary>
 /// <param name="Id">The transaction's id.</param>
@@ -16,9 +16,12 @@ public sealed record RowView(string Id, string Kind, IReadOnlyList<Transaction> 
     /// <summary>Edit, with the search for the other half of a transfer open.</summary>
     public const string Find = "find";
 
+    /// <summary>The form that splits it between categories.</summary>
+    public const string Split = "split";
+
     public static async Task<RowView?> OfAsync(IQueryCollection query, ProsperaApiClient api, CancellationToken ct = default)
     {
-        foreach (var kind in new[] { Find, Edit, Choose })
+        foreach (var kind in new[] { Find, Split, Edit, Choose })
         {
             if (query[kind].FirstOrDefault() is not { Length: > 0 } id) continue;
             try

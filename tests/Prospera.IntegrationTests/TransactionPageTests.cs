@@ -360,6 +360,47 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         Assert.Contains("Unlink transfer", await browser.ReadPageAsync($"{list}&find={received.Id}"));
     }
 
+    [Fact]
+    public async Task A_transaction_is_split_from_its_row_and_put_back()
+    {
+        using var home = await CreateAsync(fixture);
+        var (account, food, house) = (await home.AddAsync(), await home.AddCategoryAsync(), await home.AddCategoryAsync());
+        var row = await home.SpendAsync(account, Day(2026, 2, 1), -18450, "Big shop");
+        using var browser = await BrowserAsync();
+        Assert.Contains($"split={row.Id}", await browser.ReadPageAsync($"{PageOf(account)}&edit={row.Id}"));
+        var open = $"{PageOf(account)}&split={row.Id}";
+        var html = await browser.ReadPageAsync(open);
+        Assert.Contains("$184.50 left over", html);
+        var action = $"/transactions/{row.Id}/split";
+
+        // The second part is left blank, so the third is the second sent: its error still lands beside it.
+        using var short50 = await browser.SendAsync(Pages.FormRequest(html, action, ("parts[0].amount_cents", "120.00"), ("parts[0].category_id", food.Id), ("parts[2].amount_cents", "64.00"), ("parts[2].category_id", house.Id)), Ct);
+        var refused = await RefusedAsync(short50, HttpStatusCode.UnprocessableEntity);
+        Assert.Contains("The parts have to total $184.50: $0.50 left over.", refused);
+        Assert.Contains("<details open", refused);
+        Assert.Contains("value=\"64.00\"", refused);
+        await home.PostAsync<Category>($"/v1/categories/{house.Id}:archive", new ArchiveCategoryRequest { Version = house.Version });
+        using var archived = await browser.SendAsync(Pages.FormRequest(html, action, ("parts[0].amount_cents", "120.00"), ("parts[0].category_id", food.Id), ("parts[2].amount_cents", "64.50"), ("parts[2].category_id", house.Id)), Ct);
+        Assert.Contains($"id=\"transactions-{row.Id}-split-parts[2].category_id-err\"", await RefusedAsync(archived, HttpStatusCode.UnprocessableEntity));
+        using var empty = await browser.SendAsync(Pages.FormRequest(html, action, ("parts[1].note", "x")), Ct);
+        Assert.Contains("Enter an amount.", await RefusedAsync(empty, HttpStatusCode.UnprocessableEntity));
+
+        using var saved = await browser.SendAsync(Pages.FormRequest(html, action, ("parts[0].amount_cents", "120"), ("parts[0].category_id", food.Id), ("parts[1].amount_cents", "$64.50"), ("parts[1].category_id", food.Id), ("parts[1].note", "Party")), Ct);
+        Assert.Equal($"{PageOf(account)}&saved=1", saved.Headers.Location!.OriginalString);
+        using var stale = await browser.SendAsync(Pages.FormRequest(html, action, ("parts[0].amount_cents", "100"), ("parts[0].category_id", food.Id), ("parts[1].amount_cents", "84.50"), ("parts[1].category_id", food.Id)), Ct);
+        Assert.Contains("This changed since you opened it", await RefusedAsync(stale, HttpStatusCode.Conflict));
+
+        var list = await browser.ReadPageAsync(PageOf(account));
+        Assert.Contains("$64.50, Party", list);
+        Assert.DoesNotContain("name=\"ids\"", list);
+        // Its amount isn't in the edit form, so a note can still be changed.
+        using var noted = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"{PageOf(account)}&edit={row.Id}"), $"/transactions/{row.Id}/edit", ("note", "Hello")), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, noted.StatusCode);
+        using var removed = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync(open), $"/transactions/{row.Id}/unsplit"), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, removed.StatusCode);
+        Assert.Empty((await home.ReadAsync(row)).Parts);
+    }
+
     /// <summary>A shop name of letters only, which no other test uses.</summary>
     private static string Letters() => string.Concat(Guid.NewGuid().ToString("N").Select(c => char.IsDigit(c) ? (char)('g' + (c - '0')) : c));
 

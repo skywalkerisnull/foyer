@@ -1,0 +1,346 @@
+using System.Data;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
+using Prospera.Server.Budgets;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+using Prospera.Server.Transactions;
+using Frequency = Prospera.Forecasting.Frequency;
+
+namespace Prospera.Server.Recurring;
+
+/// <summary>Recurring items, what is due, and the corrections people make to it. Every change to an item locks its row first.</summary>
+[Authorize(Policy = ProsperaPolicies.Member)]
+public sealed class RecurringGrpcService(
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, RecurringOccurrences occurrences) : RecurringService.RecurringServiceBase
+{
+    private const int LongestPeriodDays = 731;
+
+    public override async Task<ListRecurringItemsResponse> ListRecurringItems(ListRecurringItemsRequest request, ServerCallContext context)
+    {
+        var today = clock.Today();
+        var items = await occurrences.ItemsAsync(context.CancellationToken);
+        return new()
+        {
+            Items =
+            {
+                items.Where(i => request.IncludeEnded || !(i.LastDue < today))
+                    .OrderBy(i => i.Kind).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).Select(ToMessage),
+            },
+        };
+    }
+
+    public override async Task<CreateRecurringItemResponse> CreateRecurringItem(CreateRecurringItemRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        await current.RequireAsync(ct);
+        var item = new RecurringItemEntity { Id = Guid.CreateVersion7(), Name = "", MatchText = "" };
+        await ApplyAsync(item, new(
+            request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
+            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText), ct);
+        db.RecurringItems.Add(item);
+        changes.Record(RecordTypes.Recurring, item.Id, "created", FieldChange.Between([], Describe(item)));
+        await db.SaveChangesAsync(ct);
+        return new() { Item = ToMessage(item) };
+    }
+
+    public override async Task<UpdateRecurringItemResponse> UpdateRecurringItem(UpdateRecurringItemRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("id", request.Id);
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var item = await LockAsync(id, ct);
+        if (item.Version != request.Version) throw RpcErrors.Stale();
+        var (before, accountId) = (Describe(item), item.AccountId);
+        await ApplyAsync(item, new(
+            request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
+            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText), ct);
+        await SaveChangedAsync(item, before, accountId != item.AccountId, ct);
+        await transaction.CommitAsync(ct);
+        return new() { Item = ToMessage(item) };
+    }
+
+    public override async Task<EndRecurringItemResponse> EndRecurringItem(EndRecurringItemRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var id = read.Id("id", request.Id);
+        var lastDue = read.PlanDay("last_due", request.LastDue, clock.Today(), "Enter the last date it is due.");
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var item = await LockAsync(id!.Value, ct);
+        if (item.Version != request.Version) throw RpcErrors.Stale();
+        if (lastDue < item.FirstDue) throw RpcErrors.Invalid("last_due", "This is before the first date it is due.");
+        var before = Describe(item);
+        item.LastDue = lastDue;
+        await SaveChangedAsync(item, before, moved: false, ct);
+        await transaction.CommitAsync(ct);
+        return new() { Item = ToMessage(item) };
+    }
+
+    public override async Task<DeleteRecurringItemResponse> DeleteRecurringItem(DeleteRecurringItemRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("id", request.Id);
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var item = await LockAsync(id, ct);
+        // Something due in the next days may have been paid already, and a transaction chosen by hand may be for any date.
+        var chosen = await db.RecurringExceptions.AnyAsync(x => x.ItemId == id && x.Kind == ExceptionKind.PaidBy, ct);
+        var known = chosen ? [] : await occurrences.BetweenAsync(item.FirstDue, clock.Today().AddDays(OccurrenceMatcher.DaysBefore), ct);
+        if (chosen || known.Any(o => o.Item.Id == id && o.Occurrence.State == OccurrenceState.Paid))
+        {
+            throw RpcErrors.Precondition("This has been paid at least once. End it instead.");
+        }
+
+        changes.Record(RecordTypes.Recurring, id, "deleted", FieldChange.Between(Describe(item), []));
+        db.RecurringItems.Remove(item);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new();
+    }
+
+    public override async Task<ListOccurrencesResponse> ListOccurrences(ListOccurrencesRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var from = read.PlanDay("from", request.From, clock.Today(), "Enter a date.");
+        var to = read.PlanDay("to", request.To, clock.Today(), "Enter a date.");
+        if (to < from) read.Wrong("to", "This is before the first date.");
+        else if (to?.DayNumber - from?.DayNumber > LongestPeriodDays) read.Wrong("to", "Choose at most two years.");
+        var accountId = read.OptionalId("account_id", request.AccountId);
+        read.ThrowIfInvalid();
+
+        await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var due = await occurrences.BetweenAsync(from!.Value, to!.Value, ct);
+        return new() { Occurrences = { due.Where(o => accountId is null || o.Item.AccountId == accountId || o.Item.OtherAccountId == accountId).Select(ToMessage) } };
+    }
+
+    public override async Task<SkipOccurrenceResponse> SkipOccurrence(SkipOccurrenceRequest request, ServerCallContext context) =>
+        new() { Occurrence = await CorrectAsync(request.Id, request.Due, "skipped", _ => Task.FromResult<(ExceptionKind, Guid?)?>((ExceptionKind.Skipped, null)), context.CancellationToken) };
+
+    public override async Task<MatchOccurrenceResponse> MatchOccurrence(MatchOccurrenceRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var transactionId = RpcErrors.ParseId("transaction_id", request.TransactionId);
+        return new()
+        {
+            Occurrence = await CorrectAsync(request.Id, request.Due, "matched", async item =>
+            {
+                var paid = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == transactionId, ct) ?? throw RpcErrors.NotFound("Transaction");
+                if (paid.AccountId != item.AccountId) throw RpcErrors.Invalid("transaction_id", "Choose a transaction in this item's account.");
+                if (paid.AmountCents < 0 != item.AmountCents < 0) throw RpcErrors.Invalid("transaction_id", "Choose a transaction that goes the same way as this item.");
+                return (ExceptionKind.PaidBy, transactionId);
+            }, ct),
+        };
+    }
+
+    public override async Task<ClearOccurrenceResponse> ClearOccurrence(ClearOccurrenceRequest request, ServerCallContext context) =>
+        new() { Occurrence = await CorrectAsync(request.Id, request.Due, "cleared", _ => Task.FromResult<(ExceptionKind, Guid?)?>(null), context.CancellationToken) };
+
+    /// <summary>Replaces what is stored about one date with a new correction, or with none.</summary>
+    private async Task<Occurrence> CorrectAsync(
+        string idText, Google.Type.Date? dueDate, string action, Func<RecurringItemEntity, Task<(ExceptionKind Kind, Guid? TransactionId)?>> correction, CancellationToken ct)
+    {
+        var read = new Fields();
+        var id = read.Id("id", idText);
+        var day = read.PlanDay("due", dueDate, clock.Today(), "Enter the date it is due.");
+        read.ThrowIfInvalid();
+        var due = day!.Value;
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var item = await LockAsync(id!.Value, ct);
+        if (item.Schedule.CountBetween(due, due) == 0) throw RpcErrors.Invalid("due", "Nothing is due on this date.");
+        var wanted = await correction(item);
+        var stored = await db.RecurringExceptions.SingleOrDefaultAsync(x => x.ItemId == id && x.Due == due, ct);
+        if (stored is null ? wanted is not null : wanted != (stored.Kind, stored.TransactionId))
+        {
+            if (wanted is null)
+            {
+                db.RecurringExceptions.Remove(stored!);
+            }
+            else
+            {
+                if (stored is null) db.RecurringExceptions.Add(stored = new RecurringExceptionEntity { ItemId = item.Id, Due = due });
+                (stored.Kind, stored.TransactionId) = wanted.Value;
+            }
+
+            changes.Record(RecordTypes.Recurring, item.Id, action, [new("name", item.Name, item.Name), new("due", null, RecordedField.Date("due", due).Value)]);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (RpcErrors.IsDuplicate(ex))
+            {
+                throw RpcErrors.Precondition("This transaction was chosen for another date. Clear that one first.");
+            }
+        }
+
+        await transaction.CommitAsync(ct);
+        return ToMessage((await occurrences.BetweenAsync(due, due, ct)).Single(o => o.Item.Id == id));
+    }
+
+    /// <summary>Locks an item and loads it with everything it refers to. NOT_FOUND when it doesn't exist.</summary>
+    private async Task<RecurringItemEntity> LockAsync(Guid id, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM recurring_items WHERE id = {id} FOR UPDATE", ct);
+        return await db.RecurringItems.Include(i => i.Account).Include(i => i.OtherAccount).Include(i => i.Category).Include(i => i.Person)
+            .SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw RpcErrors.NotFound("Recurring item");
+    }
+
+    /// <summary>Saves an item's change, and forgets corrections to dates that are no longer due.</summary>
+    /// <param name="moved">Whether it is in another account now, where none of the transactions chosen for it are.</param>
+    private async Task SaveChangedAsync(RecurringItemEntity item, RecordedField[] before, bool moved, CancellationToken ct)
+    {
+        var fields = FieldChange.Between(before, Describe(item));
+        if (fields.Count == 0) return;
+        var corrections = await db.RecurringExceptions.Where(x => x.ItemId == item.Id).ToListAsync(ct);
+        db.RecurringExceptions.RemoveRange(corrections.Where(x => (moved && x.Kind == ExceptionKind.PaidBy) || item.Schedule.CountBetween(x.Due, x.Due) == 0));
+        changes.Record(RecordTypes.Recurring, item.Id, "changed", fields);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>What a create or update asks for, as it came.</summary>
+    private sealed record Asked(
+        string Name, RecurringKind Kind, string AccountId, string OtherAccountId, string CategoryId, string PersonId, long AmountCents,
+        bool Varies, Contracts.V1.Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText);
+
+    /// <summary>
+    /// Checks everything asked for, then puts it in the item. What the item already refers to may be closed or archived since;
+    /// anything new may not.
+    /// </summary>
+    private async Task ApplyAsync(RecurringItemEntity item, Asked asked, CancellationToken ct)
+    {
+        var (read, today) = (new Fields(), clock.Today());
+        var name = read.Line("name", asked.Name, RecurringItemEntity.NameMax, "Enter a name.");
+        var text = MatchText.From(read.Line("match_text", asked.MatchText, RecurringItemEntity.TextMax, "Enter some text that its transactions contain."));
+        if (text.Length > RecurringItemEntity.TextMax) read.Wrong("match_text", $"Use at most {RecurringItemEntity.TextMax} characters.");
+        var kind = asked.Kind;
+        if (kind is not (RecurringKind.Income or RecurringKind.Bill or RecurringKind.Transfer)) read.Wrong("kind", "Choose income, bill or transfer.");
+        var frequency = Frequencies.FromProto(asked.Frequency);
+        if (frequency is null or Frequency.Once) read.Wrong("frequency", "Choose how often it comes.");
+        var firstDue = read.PlanDay("first_due", asked.FirstDue, today, "Enter the first date it is due.");
+        var lastDue = read.PlanDay("last_due", asked.LastDue, today);
+        if (lastDue < firstDue) read.Wrong("last_due", "This is before the first date it is due.");
+
+        read.Cents("amount_cents", asked.AmountCents);
+        if (asked.AmountCents == 0) read.Wrong("amount_cents", "Enter an amount.");
+        else if (kind == RecurringKind.Income && asked.AmountCents < 0) read.Wrong("amount_cents", "Income is money in, so its amount is more than zero.");
+        else if (kind == RecurringKind.Bill && asked.AmountCents > 0) read.Wrong("amount_cents", "A bill is money out, so its amount is less than zero.");
+
+        var account = read.Id("account_id", asked.AccountId) is { } accountId ? await AccountAsync("account_id", accountId, item.AccountId) : null;
+        if (account is not null && account.Source != BalanceSource.Transactions) read.Wrong("account_id", "Choose an account whose balance comes from transactions.");
+
+        AccountEntity? other = null;
+        CategoryEntity? category = null;
+        PersonEntity? person = null;
+        if (kind == RecurringKind.Transfer)
+        {
+            if (read.Id("other_account_id", asked.OtherAccountId) is { } otherId) other = await AccountAsync("other_account_id", otherId, item.OtherAccountId);
+            if (other is not null && other.Id == account?.Id) read.Wrong("other_account_id", "Choose two different accounts.");
+            if (asked.CategoryId.Length > 0) read.Wrong("category_id", "A transfer has no category.");
+        }
+        else
+        {
+            if (asked.OtherAccountId.Length > 0) read.Wrong("other_account_id", "Only a transfer has another account.");
+            if (read.Id("category_id", asked.CategoryId) is { } categoryId)
+            {
+                category = await db.Categories.SingleOrDefaultAsync(c => c.Id == categoryId, ct);
+                var wanted = kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending;
+                if (category is null || (category.Archived && category.Id != item.CategoryId)) read.Wrong("category_id", "Choose a category that isn't archived.");
+                else if (category.Kind != wanted) read.Wrong("category_id", kind == RecurringKind.Income ? "Choose an income category." : "Choose a spending category.");
+            }
+        }
+
+        if (read.OptionalId("person_id", asked.PersonId) is { } personId)
+        {
+            person = await db.People.SingleOrDefaultAsync(p => p.Id == personId, ct);
+            if (kind != RecurringKind.Income) read.Wrong("person_id", "Only income has a person.");
+            else if (person is null) read.Wrong("person_id", "This person doesn't exist.");
+        }
+
+        read.ThrowIfInvalid();
+        (item.Name, item.Kind, item.MatchText) = (name, kind, text);
+        (item.AccountId, item.Account, item.OtherAccountId, item.OtherAccount) = (account!.Id, account, other?.Id, other);
+        (item.CategoryId, item.Category, item.PersonId, item.Person) = (category?.Id, category, person?.Id, person);
+        (item.AmountCents, item.Varies) = (asked.AmountCents, asked.Varies);
+        (item.Frequency, item.FirstDue, item.LastDue) = (frequency!.Value, firstDue!.Value, lastDue);
+
+        async Task<AccountEntity?> AccountAsync(string field, Guid id, Guid? already)
+        {
+            var found = await db.Accounts.SingleOrDefaultAsync(a => a.Id == id, ct);
+            if (found is null) read.Wrong(field, "This account doesn't exist.");
+            else if (found.ClosedOn is not null && found.Id != already) read.Wrong(field, "Choose an account that is open.");
+            return found;
+        }
+    }
+
+    /// <summary>What the change record keeps about a recurring item.</summary>
+    private static RecordedField[] Describe(RecurringItemEntity item) =>
+    [
+        new("name", item.Name),
+        new("kind", item.Kind.ToString()),
+        new("account", item.Account.Name),
+        new("other_account", item.OtherAccount?.Name),
+        new("category", item.Category?.Name),
+        new("person", item.Person?.DisplayName),
+        RecordedField.Cents("amount_cents", item.AmountCents),
+        new("varies", item.Varies ? "Yes" : "No"),
+        new("frequency", item.Frequency.Words()),
+        RecordedField.Date("first_due", item.FirstDue),
+        RecordedField.Date("last_due", item.LastDue),
+        new("match_text", item.MatchText),
+    ];
+
+    private RecurringItem ToMessage(RecurringItemEntity item)
+    {
+        var schedule = item.Schedule;
+        return new()
+        {
+            Id = item.Id.ToString(),
+            Name = item.Name,
+            Kind = item.Kind,
+            AccountId = item.AccountId.ToString(),
+            OtherAccountId = item.OtherAccountId?.ToString() ?? "",
+            CategoryId = item.CategoryId?.ToString() ?? "",
+            PersonId = item.PersonId?.ToString() ?? "",
+            AmountCents = item.AmountCents,
+            Varies = item.Varies,
+            Frequency = item.Frequency.ToProto(),
+            FirstDue = item.FirstDue.ToProto(),
+            LastDue = item.LastDue.ToProto(),
+            MatchText = item.MatchText,
+            NextDue = schedule.NextAfter(clock.Today().AddDays(-1)).ToProto(),
+            WeeklyCents = BudgetCalendar.WeeklyEquivalent(Math.Abs(item.AmountCents), schedule.PerYear, item.AmountCents < 0),
+            Version = item.Version,
+        };
+    }
+
+    private static Occurrence ToMessage(ItemOccurrence due)
+    {
+        var (item, occurrence) = due;
+        var message = new Occurrence
+        {
+            ItemId = item.Id.ToString(),
+            Due = occurrence.Due.ToProto(),
+            Name = item.Name,
+            Kind = item.Kind,
+            AccountId = item.AccountId.ToString(),
+            OtherAccountId = item.OtherAccountId?.ToString() ?? "",
+            CategoryId = item.CategoryId?.ToString() ?? "",
+            PlannedCents = occurrence.PlannedCents,
+            State = occurrence.State,
+            TransactionId = occurrence.TransactionId?.ToString() ?? "",
+            PaidOn = occurrence.PaidOn.ToProto(),
+            Corrected = occurrence.Corrected,
+        };
+        if (occurrence.ActualCents is { } actual) message.ActualCents = actual;
+        return message;
+    }
+}

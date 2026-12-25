@@ -373,6 +373,10 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .tx-choices .btn[aria-current] { border-color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); background: var(--c-accent-wash); }
 .tx-edit { grid-column: 1 / -1; display: grid; gap: var(--s-4); }
 .tx-edit dl { max-width: 20rem; }
+.tx-parts { display: grid; justify-items: start; }
+.split-left { font-weight: var(--fw-bold); }
+.split-part { border: 0; border-top: 1px solid var(--c-line); margin: 0; padding: var(--s-3) 0; display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); align-items: start; }
+.split-part legend { float: left; grid-column: 1 / -1; font-weight: var(--fw-bold); padding: 0; }
 .tx-bulk { position: sticky; bottom: calc(3.5rem + env(safe-area-inset-bottom)); z-index: 5; margin: var(--s-4) calc(-1 * var(--s-4)) calc(-1 * var(--s-4)); padding: var(--s-3) var(--s-4); background: var(--c-surface); border-top: 1px solid var(--c-line-strong); }
 .tx-bulk .form { gap: var(--s-2); }
 /* it shows once something is ticked; a browser that can't tell always shows it */

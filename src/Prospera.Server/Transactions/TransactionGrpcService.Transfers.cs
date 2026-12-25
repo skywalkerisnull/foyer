@@ -44,11 +44,12 @@ public sealed partial class TransactionGrpcService
         var id = RpcErrors.ParseId("transaction_id", request.TransactionId);
         var row = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
         if (row.IsTransfer) throw AlreadyTransfer();
+        if (row.IsSplit) throw AlreadySplit();
         (await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == row.AccountId, ct)).RequireOpen();
 
         var (from, to) = (row.Date.AddDays(-OtherHalfDays), row.Date.AddDays(OtherHalfDays));
         var found = row.AmountCents == 0 ? [] : await db.Transactions.AsNoTracking()
-            .Where(t => t.TransferId == null && t.TransferAccountId == null && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId
+            .Where(t => t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId
                 && t.Date >= from && t.Date <= to && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null))
             .ToListAsync(ct);
         var nearest = found.OrderBy(t => Math.Abs(t.Date.DayNumber - row.Date.DayNumber)).ThenByDescending(t => t.Date).ThenBy(t => t.Id).Take(OtherHalvesMax).ToList();
@@ -89,6 +90,7 @@ public sealed partial class TransactionGrpcService
         var (rows, accounts) = await LockAsync([outId!.Value, inId!.Value], ct);
         var (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
         if (outgoing.IsTransfer || incoming.IsTransfer) throw AlreadyTransfer();
+        if (outgoing.IsSplit || incoming.IsSplit) throw AlreadySplit();
         if (outgoing.AccountId == incoming.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
         if (outgoing.AmountCents >= 0 || outgoing.AmountCents != -incoming.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
         Link(outgoing, incoming, accounts);
@@ -133,6 +135,7 @@ public sealed partial class TransactionGrpcService
         accounts[accountId].RequireOpen();
         var row = await db.Transactions.SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
         if (row.IsTransfer) throw AlreadyTransfer();
+        if (row.IsSplit) throw AlreadySplit();
         if (target.Source != BalanceSource.Values) throw RpcErrors.Precondition("That account has transactions of its own. Link the matching one instead.");
         changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name)]);
         (row.TransferAccountId, row.CategoryId, row.CategorisedBy) = (target.Id, null, CategorySource.None);
@@ -170,7 +173,7 @@ public sealed partial class TransactionGrpcService
     private static RpcException AlreadyTransfer() => RpcErrors.Precondition("This is already a transfer. Unlink it first.");
 
     /// <summary>
-    /// Transactions in open accounts that aren't transfers, with the opposite amount close enough in date; TransferMatcher
+    /// Transactions in open accounts that aren't transfers or split, with the opposite amount close enough in date; TransferMatcher
     /// checks the rest. It is one pass over the rows in order of size and date, without a join: after a large import
     /// PostgreSQL has no statistics yet, and would compare every row with every other.
     /// </summary>
@@ -179,7 +182,7 @@ public sealed partial class TransactionGrpcService
         FROM (
             SELECT id, account_id, date, amount_cents, min(amount_cents) OVER near AS lowest, max(amount_cents) OVER near AS highest
             FROM transactions
-            WHERE transfer_id IS NULL AND transfer_account_id IS NULL AND amount_cents <> 0
+            WHERE transfer_id IS NULL AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0
                 AND account_id <> ALL (ARRAY(SELECT id FROM accounts WHERE closed_on IS NOT NULL))
             WINDOW near AS (PARTITION BY abs(amount_cents) ORDER BY date
                 RANGE BETWEEN make_interval(days => {TransferMatcher.MaxDaysApart}) PRECEDING AND make_interval(days => {TransferMatcher.MaxDaysApart}) FOLLOWING)
