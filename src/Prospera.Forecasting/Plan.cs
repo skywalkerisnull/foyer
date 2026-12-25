@@ -33,8 +33,23 @@ internal static class AccountTypes
 
 /// <summary>An account. Its balance is negative while money is owed. Without terms it only holds a balance.</summary>
 /// <param name="ChangeId">The scenario change that added it; its interest, growth and repayments carry it.</param>
+/// <param name="Known">For a loan or card, what its opening balance has in it. Without it, everything up to the start and a charge on that day.</param>
 public sealed record PlanAccount(Guid Id, string Name, AccountType Type, long OpeningCents, IReadOnlyList<Owner> Owners,
-    AccountTerms? Terms = null, Guid? ChangeId = null);
+    AccountTerms? Terms = null, Guid? ChangeId = null, Known? Known = null);
+
+/// <summary>How far a loan's or card's records go.</summary>
+/// <param name="Through">The last day the opening balance has in it.</param>
+/// <param name="Has">What was repaid before the start and is in the balance, back to the last charge that it has. With <paramref name="Lacks"/> it tells what was owed each night.</param>
+/// <param name="Lacks">What was repaid before the start and isn't in the balance: each is a flow on the first day.</param>
+/// <param name="Early">The next due date from the start on, and what was repaid before the start that can only be for it.</param>
+public sealed record Known(DateOnly Through, IReadOnlyList<Repaid> Has, IReadOnlyList<Repaid> Lacks, IReadOnlyList<Repaid>? Early = null)
+{
+    /// <summary>Whether what is due on a day was paid before the start: all but 5% of it, as for any other payment. Twice as much is something else.</summary>
+    internal bool Settles(DateOnly due, long cents) => Early?.Any(e => e.On == due && e.Cents >= cents - Rates.Portion(cents, 5, 100) && e.Cents < 2 * cents) == true;
+}
+
+/// <param name="On">The day it was repaid, or for one that is early, the day it is due.</param>
+public sealed record Repaid(DateOnly On, long Cents);
 
 public abstract record AccountTerms
 {
@@ -49,9 +64,10 @@ public enum Indexation { None, Inflation, Wages, Own }
 public enum FlowTax { None, Assessable, RentalIncome, RentalCost }
 
 /// <summary>Dated money. The amount is positive; the kind gives the direction. A transfer goes from the account to the other one.</summary>
+/// <param name="CaughtUp">Whether it was due or moved before the start, and is on the first day because the opening balances lack it. No scenario changes it.</param>
 public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Guid? ToAccount, long AmountCents, Schedule Schedule,
     Indexation Index = Indexation.None, int OwnRateBp = 0, FlowTax Tax = FlowTax.None, Guid? RentalId = null, Guid? ChangeId = null,
-    DateOnly? AmountAsAt = null);
+    DateOnly? AmountAsAt = null, bool CaughtUp = false);
 
 /// <summary>Week-to-week costs, taken in day parts. Both dates are included.</summary>
 /// <param name="Kept">What else the whole weekly amount pays for, so that a scenario can set it; null when this is all of it.</param>

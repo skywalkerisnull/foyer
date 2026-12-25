@@ -240,7 +240,8 @@ public static class ScenarioApplier
         foreach (var one in all)
         {
             var schedule = scheduleOf(one);
-            if (!isIt(one) || schedule.CountBetween(from, to ?? DateOnly.MaxValue) == 0)
+            // What was already owed at the start isn't a scenario's to change.
+            if (!isIt(one) || one is Flow { CaughtUp: true } || schedule.CountBetween(from, to ?? DateOnly.MaxValue) == 0)
             {
                 parts.Add(one);
                 continue;

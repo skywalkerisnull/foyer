@@ -6,7 +6,8 @@ namespace Prospera.Server.Recurring;
 
 /// <summary>One date an item is due on, with what a transaction must be like to pay it.</summary>
 /// <param name="OtherAccountId">The other end of a transfer; null for the other kinds.</param>
-public sealed record ItemDue(Guid ItemId, DateOnly Due, long PlannedCents, bool Varies, Guid AccountId, string MatchText, Guid? OtherAccountId = null);
+/// <param name="DaysBefore">How early a payment can be for this date.</param>
+public sealed record ItemDue(Guid ItemId, DateOnly Due, long PlannedCents, bool Varies, Guid AccountId, string MatchText, Guid? OtherAccountId = null, int DaysBefore = OccurrenceMatcher.DaysBefore);
 
 /// <summary>A transaction that may pay something.</summary>
 /// <param name="TransferAccountId">The account at the other end when someone confirmed that it is a transfer.</param>
@@ -30,6 +31,10 @@ public sealed record DueOccurrence(
     /// <summary>Whether the item's own account has shown it.</summary>
     public bool InAccount => TransactionId is not null && TransactionId != Other?.Id;
 
+    /// <summary>When the item's own account showed it, and when the one at the other end did; null where it hasn't.</summary>
+    public DateOnly? InAccountOn => InAccount ? PaidOn : null;
+    public DateOnly? InOtherOn => Other?.Date;
+
     /// <summary>Whether it is still expected to happen: due, or late.</summary>
     public bool IsOwing => State is OccurrenceState.Due or OccurrenceState.Late;
 }
@@ -38,13 +43,15 @@ public sealed record DueOccurrence(
 public static class OccurrenceMatcher
 {
     public const int DaysBefore = 4;
+    /// <summary>A loan repayment may be made a week early.</summary>
+    public const int LoanDaysBefore = 7;
     public const int DaysAfter = 6;
     public const int LateDays = 14;
     private const int AmountPercent = 5;
 
     /// <summary>
     /// How far outside a period dues must be given for those inside it to come out the same whatever the period. A pair gives
-    /// way only to a nearer one, at most 12 days away, so what is further than this can't matter.
+    /// way only to a nearer one, at most 13 days away, so what is further than this can't matter.
     /// </summary>
     public const int Margin = 90;
 
@@ -68,8 +75,8 @@ public static class OccurrenceMatcher
         }
 
         var open = dues.Where(d => !corrections.ContainsKey(KeyOf(d))).ToList();
-        SettleNearest(open.SelectMany(d => Near(d.Due, d.AccountId, DaysBefore, DaysAfter).Where(t => Recognises(d, t)).Select(t => (Due: d, Transaction: t)))
-            .Concat(open.SelectMany(d => Near(d.Due, d.OtherAccountId, DaysBefore, DaysAfter).Where(t => RecognisesOther(d, t)).Select(t => (Due: d, Transaction: t)))));
+        SettleNearest(open.SelectMany(d => Near(d.Due, d.AccountId, d.DaysBefore, DaysAfter).Where(t => Recognises(d, t)).Select(t => (Due: d, Transaction: t)))
+            .Concat(open.SelectMany(d => Near(d.Due, d.OtherAccountId, d.DaysBefore, DaysAfter).Where(t => RecognisesOther(d, t)).Select(t => (Due: d, Transaction: t)))));
         // The other half of one that is known.
         SettleNearest(dues.Where(d => d.OtherAccountId is not null).SelectMany(d =>
         {
@@ -81,7 +88,7 @@ public static class OccurrenceMatcher
         }));
         // Banks word a transfer differently at each end, so what arrives may be known by its exact amount alone.
         SettleNearest(open.Where(d => !own.ContainsKey(KeyOf(d)) && !other.ContainsKey(KeyOf(d))).SelectMany(d =>
-            Near(d.Due, d.OtherAccountId, DaysBefore, DaysAfter).Where(t => IsUnconfirmed(t) && t.AmountCents == -d.PlannedCents).Select(t => (Due: d, Transaction: t))));
+            Near(d.Due, d.OtherAccountId, d.DaysBefore, DaysAfter).Where(t => IsUnconfirmed(t) && t.AmountCents == -d.PlannedCents).Select(t => (Due: d, Transaction: t))));
 
         return [.. dues.Select(due =>
         {

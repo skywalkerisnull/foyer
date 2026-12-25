@@ -66,8 +66,8 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         }
 
         var items = await occurrences.ItemsAsync(ct);
-        // Back far enough for what is late, and for what old records lack.
-        var due = await occurrences.BetweenAsync(start.AddDays(-CatchUpDays), start.AddDays(OccurrenceMatcher.Margin), ct);
+        var records = await RecordsAsync(open, opening, start, ct);
+        var due = await occurrences.BetweenAsync(records.DueFrom(items), start.AddDays(OccurrenceMatcher.Margin), ct);
         var skipped = await SkippedAsync(items, due, start, ct);
         var pays = await db.PayDetails.AsNoTracking().ToDictionaryAsync(p => p.RecurringItemId, ct);
         var rentals = await db.RentalDetails.AsNoTracking().Include(r => r.Flows).ToListAsync(ct);
@@ -82,8 +82,10 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         IReadOnlyList<RecurringItemEntity> every = [.. items];
         // An item on a closed account is over. Its past still belongs to the first tax year, but its account isn't in the plan.
         items.RemoveAll(i => !open.ContainsKey(i.AccountId) || (i.OtherAccountId is { } other && !open.ContainsKey(other)));
+        var catchUp = await CatchUpAsync(items, due, pays, records, accounts, gaps, ct);
+        accounts = [.. accounts.Select(a => a with { Known = catchUp.Known.GetValueOrDefault(a.Id) })];
         var budgets = await BudgetsAsync(open, start, ct);
-        var paidDown = await PaidDownAsync([.. accounts.Where(a => a.Type == AccountType.Loan && still.Contains(a.Id))], open, start, gaps, ct);
+        var paidDown = await PaidDownAsync([.. accounts.Where(a => a.Type == AccountType.Loan && still.Contains(a.Id))], catchUp.Flows, open, start, gaps, ct);
 
         var (planPays, flows) = (new List<Pay>(), new List<Flow>());
         var before = await BeforeAsync([.. items.Where(i => rentalOf.ContainsKey(i.Id) || (pays.ContainsKey(i.Id) && i is { Kind: RecurringKind.Income, PersonId: not null }))], start, ct);
@@ -131,7 +133,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
         var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
-        flows.AddRange((await CatchUpAsync(items, due, pays, open, accounts, start, gaps, ct)).Select(f => Standing(f, still, paidDown, budgets)).OfType<Flow>());
+        flows.AddRange(catchUp.Flows);
 
         var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
         var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, history.Spends, start, end, gaps), .. history.Spending],
@@ -265,7 +267,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
     {
         if (items.Count == 0) return [];
         var skipped = await db.RecurringExceptions.AsNoTracking().Where(x => x.Kind == ExceptionKind.Skipped && x.Due >= start).Select(x => new { x.ItemId, x.Due }).ToListAsync(ct);
-        var paid = due.Where(o => o.Occurrence.Due >= start && o.Occurrence.PaidOn < start);
+        var paid = due.Where(o => o.Occurrence.Due >= start && (o.Occurrence.InAccountOn < start || o.Occurrence.InOtherOn < start));
         return skipped.Select(x => (x.ItemId, x.Due)).Concat(paid.Select(o => (ItemId: o.Item.Id, o.Occurrence.Due))).Distinct()
             .GroupBy(x => x.ItemId).ToDictionary(g => g.Key, g => g.Select(x => x.Due).Order().ToList());
     }

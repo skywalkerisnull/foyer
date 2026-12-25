@@ -20,8 +20,10 @@ namespace Prospera.Forecasting.Behaviours
             var (terms, state) = ((CardTerms)account.Terms!, day.State<CardState>(account));
             if (state.Statement is not null) return;
 
-            // The statement before the start isn't known. What is owed at the start stands in for it, and has accrued since then.
-            state.Statement = Owed(day, account);
+            // The statement before the start isn't known. What is owed at the start stands in for it, and has accrued since then. A payment
+            // that was already due comes off it today.
+            var paid = day.Plan.Flows.Where(f => f.CaughtUp && (f.Kind == FlowKind.Transfer ? f.ToAccount : f.Kind == FlowKind.Income ? f.Account : null) == account.Id).Sum(f => f.AmountCents);
+            state.Statement = Math.Max(0, Owed(day, account) - paid);
             if (!terms.PaidInFull) state.Units = Rates.Accrue(Owed(day, account), Math.Max(0, terms.RateBp)) * day.DaysSinceLast(terms.StatementDay);
         }
 
@@ -36,6 +38,8 @@ namespace Prospera.Forecasting.Behaviours
 
             if (!day.IsDayOfMonth(terms.DueDay)) return;
             var pay = state.Paid = Math.Min(Owed(day, account), terms.PaidInFull ? state.Statement!.Value : Math.Max(0, terms.SetPaymentCents));
+            // What was bought since an early payment is for the next statement.
+            if (terms.PaidInFull ? account.Known?.Early?.Any(e => e.On == day.Date) == true : account.Known?.Settles(day.Date, pay) == true) return;
             day.Post(EventKind.TransferOut, terms.PaidFrom, -pay, SourceKind.Account, account.Id, account.ChangeId, account.Name);
             day.Post(EventKind.CardPayment, account.Id, pay, SourceKind.Account, account.Id, account.ChangeId, account.Name);
         }
