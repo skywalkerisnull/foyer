@@ -57,6 +57,10 @@ internal static class ChangeText
                     : $"recorded a balance of {now} for {name} on {on}", []);
             case "value_deleted" when Value(fields, "amount_cents") is { } removed && Value(fields, "date") is { } date:
                 return new($"removed the balance of {Show("amount_cents", removed)} recorded for {name} on {Show("date", date)}", []);
+            case "suggestion_dismissed":
+                // A transfer's key is about the other account's id, which says nothing to a person.
+                return new(Value(fields, "key") is { } key && !(key.Split(' ') is ["TRANSFER", var other, ..] && Guid.TryParse(other, out _))
+                    ? $"said {key} in {name} isn't recurring" : $"said a transaction in {name} isn't recurring", []);
             case "terms_changed":
                 return new($"changed the forecast terms of {name}", Lines(change));
             case "terms_removed":

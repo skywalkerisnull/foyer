@@ -49,7 +49,7 @@ public static partial class RecurringDetector
                 var (key, other) = ($"TRANSFER {g.Key.OtherAccountId}", g.Key.OtherAccountId);
                 return Look([.. g.Select(t => t.Seen)], key, other) is { } steady
                     ? [steady]
-                    : g.GroupBy(t => KeyOf(t.Seen.MatchText)).Select(d => Look([.. d.Select(t => t.Seen)], $"{key} {d.Key}", other)).OfType<Suggestion>();
+                    : g.GroupBy(t => KeyOf(t.Seen.MatchText)).Where(d => d.Key.Length > 0).Select(d => Look([.. d.Select(t => t.Seen)], $"{key} {d.Key}", other)).OfType<Suggestion>();
             })];
 
     /// <summary>A description without what changes from one to the next: numbers of three digits or more.</summary>

@@ -21,6 +21,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<AssumptionsEntity> Assumptions => Set<AssumptionsEntity>();
     public DbSet<RecurringItemEntity> RecurringItems => Set<RecurringItemEntity>();
     public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
+    public DbSet<RecurringDismissalEntity> RecurringDismissals => Set<RecurringDismissalEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>

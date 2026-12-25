@@ -95,6 +95,15 @@ service RecurringService {
   rpc ListRecurringSuggestions(ListRecurringSuggestionsRequest) returns (ListRecurringSuggestionsResponse) {
     option (google.api.http) = {get: "/v1/recurring/suggestions"};
   }
+
+  // Says a suggestion isn't recurring, so it isn't made again for that account and key. Doing it again changes
+  // nothing.
+  rpc DismissRecurringSuggestion(DismissRecurringSuggestionRequest) returns (DismissRecurringSuggestionResponse) {
+    option (google.api.http) = {
+      post: "/v1/recurring/suggestions:dismiss"
+      body: "*"
+    };
+  }
 }
 
 // What a recurring item is.
@@ -405,3 +414,14 @@ message ListRecurringSuggestionsResponse {
   // The suggestions, in the order to show them.
   repeated RecurringSuggestion suggestions = 1;
 }
+
+// Says a suggestion isn't recurring.
+message DismissRecurringSuggestionRequest {
+  // The suggestion's account.
+  string account_id = 1;
+  // The suggestion's key.
+  string key = 2;
+}
+
+// The suggestion is dismissed.
+message DismissRecurringSuggestionResponse {}

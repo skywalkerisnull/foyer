@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225113140_AddSplits";
+    public override string LastMigrationId => "20261225115443_AddRecurringDismissals";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -718,6 +718,22 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("recorded_values");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.RecurringDismissalEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("Key")
+                    .HasMaxLength(550)
+                    .HasColumnType("character varying(550)")
+                    .HasColumnName("key");
+
+                b.HasKey("AccountId", "Key");
+
+                b.ToTable("recurring_dismissals");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.RecurringExceptionEntity", b =>
             {
                 b.Property<Guid>("ItemId")
@@ -1284,6 +1300,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RecurringDismissalEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

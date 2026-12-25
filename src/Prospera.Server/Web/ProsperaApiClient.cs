@@ -225,6 +225,9 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<RecurringSuggestion>> ListRecurringSuggestionsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListRecurringSuggestionsResponse>(HttpMethod.Get, "v1/recurring/suggestions", null, ct)).Suggestions;
 
+    public Task DismissRecurringSuggestionAsync(DismissRecurringSuggestionRequest request, CancellationToken ct = default) =>
+        SendAsync<DismissRecurringSuggestionResponse>(HttpMethod.Post, "v1/recurring/suggestions:dismiss", request, ct);
+
     public Task<RecurringItem> CreateRecurringItemAsync(CreateRecurringItemRequest request, CancellationToken ct = default) =>
         SendAsync<RecurringItem>(HttpMethod.Post, "v1/recurring", request, ct);
 

@@ -5,7 +5,7 @@
     <Money Cents="Suggestion.AmountCents" Flow="true" />
     <div class="actions">
         <a class="btn" href="@RecurringForms.Url(Who, ("add", Suggestion.Kind.ToString().ToLowerInvariant()), ("from", IdOf(Suggestion)))" aria-label="@($"{Label}: {NameOf(Suggestion, Names)}")">@Label</a>
-        @ChildContent
+        <PostButton Action="@($"/recurring/suggestions/{IdOf(Suggestion)}/dismiss")" Label="Not recurring" Says="@($"Not recurring: {NameOf(Suggestion, Names)}")" Quiet="true" />
     </div>
     <p class="evidence">@Evidence</p>
 </li>
@@ -18,8 +18,6 @@
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>Whose items the page shows.</summary>
     [Parameter] public string? Who { get; set; }
-    /// <summary>More buttons.</summary>
-    [Parameter] public RenderFragment? ChildContent { get; set; }
 
     /// <summary>What an address calls a suggestion: its latest transaction, because descriptions stay out of addresses.</summary>
     public static string IdOf(RecurringSuggestion suggestion) => suggestion.Evidence[^1].TransactionId;

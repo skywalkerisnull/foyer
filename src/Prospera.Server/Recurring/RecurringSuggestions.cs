@@ -49,8 +49,9 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
         var transfers = RecurringDetector.SuggestTransfers([.. Transfers(rows, IsKnown).Where(t => open.ContainsKey(t.Seen.AccountId) && open.ContainsKey(t.OtherAccountId))])
             .Select(s => new FoundSuggestion(s, RecurringKind.Transfer, null));
 
+        var dismissed = (await db.RecurringDismissals.AsNoTracking().ToListAsync(ct)).Select(d => (d.AccountId, d.Key)).ToHashSet();
         // One that should have come again by now has stopped.
-        return [.. found.Concat(transfers).Where(f => f.Suggestion.NextDue >= today.AddDays(-OccurrenceMatcher.LateDays))
+        return [.. found.Concat(transfers).Where(f => !dismissed.Contains((f.Suggestion.AccountId, f.Suggestion.Key)) && f.Suggestion.NextDue >= today.AddDays(-OccurrenceMatcher.LateDays))
             .OrderBy(f => f.Kind).ThenByDescending(f => WeeklyCents(f.Suggestion)).ThenBy(f => f.Suggestion.Key, StringComparer.Ordinal)];
     }
 
