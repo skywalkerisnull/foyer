@@ -19,7 +19,7 @@ internal static class LoanCatchUp
         {
             if (night > through && DayContext.LastOnOrBefore(night, terms.ChargeDay) == night)
             {
-                var cents = Rates.Interest(Rates.Accrue(nights, LoanBehaviour.RateOn(day.Plan, terms, night).RateBp));
+                var cents = Rates.Interest(Rates.Accrue(nights, LoanBehaviour.RateOn(day.Records, terms, night).RateBp));
                 charges.Add((night, cents));
                 (nights, charged) = (0, charged + cents);
             }

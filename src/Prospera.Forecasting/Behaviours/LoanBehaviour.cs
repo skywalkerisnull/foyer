@@ -24,7 +24,10 @@ namespace Prospera.Forecasting
 
     /// <summary>How a loan is repaid from a date on, in place of what its terms said.</summary>
     public sealed record LoanChange(DateOnly From, RepaymentType Type, DateOnly? InterestOnlyUntil, DateOnly TermEnds, Schedule Repayments,
-        long SetRepaymentCents, Guid? ChangeId = null);
+        long SetRepaymentCents, Guid? ChangeId = null, SetBy SetBy = SetBy.Before);
+
+    /// <summary>Where a change's set repayment comes from: what was in force before it, an amount given, or a switch to interest only, which ends it.</summary>
+    public enum SetBy { Before, Amount, InterestOnly }
 }
 
 namespace Prospera.Forecasting.Behaviours
@@ -58,7 +61,7 @@ namespace Prospera.Forecasting.Behaviours
             if (before is null)
             {
                 // What accrued before the start is still to be charged, and what was charged since the last repayment still to be repaid.
-                CatchUp(day, account, terms, state, rate);
+                CatchUp(day, day.Recorded(account), state);
             }
 
             // The latest change in force is what the loan's events are put down to.
@@ -74,22 +77,25 @@ namespace Prospera.Forecasting.Behaviours
             }
         }
 
-        private static void CatchUp(DayContext day, PlanAccount account, LoanTerms terms, LoanState state, int rate)
+        /// <summary>The interest from before the start, by the terms that were recorded, whatever a scenario changes from then on.</summary>
+        private static void CatchUp(DayContext day, PlanAccount recorded, LoanState state)
         {
-            state.ChargedSinceRepayment = ChargedAndNotRepaid(day, account);
-            if (account.Known is not { } known)
+            var terms = (LoanTerms)recorded.Terms!;
+            var rate = RateOn(day.Records, terms, day.Date).RateBp;
+            state.ChargedSinceRepayment = ChargedAndNotRepaid(day, recorded);
+            if (recorded.Known is not { } known)
             {
-                state.Units = Rates.Accrue(AccruesOn(day, account), rate) * day.DaysSinceLast(terms.ChargeDay);
+                state.Units = Rates.Accrue(AccruesOn(day, recorded), rate) * day.DaysSinceLast(terms.ChargeDay);
                 return;
             }
 
-            var interest = LoanCatchUp.Of(day, account, terms, known);
+            var interest = LoanCatchUp.Of(day, recorded, terms, known);
             state.Units = Rates.Accrue(interest.Waiting, rate);
-            var repaid = RepaidBefore(day.Plan, terms);
+            var repaid = RepaidBefore(day.Records, terms);
             foreach (var (on, cents) in interest.Charges)
             {
                 if (on > repaid) state.ChargedSinceRepayment += cents;
-                day.Post(EventKind.InterestCharged, account.Id, -cents, SourceKind.Account, account.Id, account.ChangeId, account.Name);
+                day.Post(EventKind.InterestCharged, recorded.Id, -cents, SourceKind.Account, recorded.Id, recorded.ChangeId, recorded.Name);
             }
         }
 
@@ -135,6 +141,15 @@ namespace Prospera.Forecasting.Behaviours
             }
         }
 
+        /// <summary>What is owed, with the interest waiting to be charged when the payment covers that too: it is charged first, so nothing is left.</summary>
+        public long Takes(DayContext day, PlanAccount account, long cents)
+        {
+            var (owed, state) = (Owed(day, account), day.State<LoanState>(account));
+            if (owed == 0 || cents < owed + Rates.Interest(state.Units)) return Math.Min(cents, owed);
+            Charge(day, account, state);
+            return Owed(day, account);
+        }
+
         public long RepaidWeekly(DayContext day, PlanAccount account) => day.State<LoanState>(account).Weekly;
 
         /// <summary>The repayment in force, or a year's interest at today's debt and rate when that is all that is repaid, spread over the weeks. Interest that waits for the next repayment is no part of that debt.</summary>
@@ -175,13 +190,13 @@ namespace Prospera.Forecasting.Behaviours
         internal static long ChargedAndNotRepaid(DayContext day, PlanAccount account)
         {
             var (terms, start) = ((LoanTerms)account.Terms!, day.Plan.Start);
-            if (RepaidBefore(day.Plan, terms) is not { } repaid) return 0;
+            if (RepaidBefore(day.Records, terms) is not { } repaid) return 0;
 
             // What the balance doesn't have yet is charged by the run.
             var through = account.Known is { } known && known.Through < start ? known.Through : start;
             var days = DayContext.LastOnOrBefore(through, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(repaid, terms.ChargeDay).DayNumber;
             if (days <= 0) return 0;
-            var units = (long)RateOn(day.Plan, terms, start).RateBp * days;
+            var units = (long)RateOn(day.Records, terms, start).RateBp * days;
             return Rates.Portion(AccruesOn(day, account), units, Rates.UnitsPerCent + units);
         }
 

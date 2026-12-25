@@ -26,7 +26,7 @@ internal sealed class ScenarioText(ScenarioHousehold home)
             case Case.SetRepaymentType:
                 var type = change.SetRepaymentType;
                 return type.RepaymentType == RepaymentType.InterestOnly
-                    ? ($"Pay only the interest on {Name(type.LoanId)}", Between(type.From, type.InterestOnlyUntil))
+                    ? ($"Pay only the interest on {Name(type.LoanId)}", $"{Between(type.From, type.InterestOnlyUntil)}{Ends(type)}")
                     : ($"Pay interest and part of the loan on {Name(type.LoanId)}", $"From {DayText.Short(type.From)}");
             case Case.Refinance:
                 var refinance = change.Refinance;
@@ -62,11 +62,10 @@ internal sealed class ScenarioText(ScenarioHousehold home)
             case Case.ChangeSpending:
                 var spending = change.ChangeSpending;
                 var all = spending.SpendingId.Length == 0;
-                var on = all ? null : home.Spending.FirstOrDefault(s => s.Id == spending.SpendingId);
-                var usual = all ? home.Spending.Sum(s => s.WeeklyCents) : on?.WeeklyCents;
+                var on = all ? home.AllSpending : home.Spending.FirstOrDefault(s => s.Id == spending.SpendingId);
                 var name = all ? "all spending" : on?.Name ?? Gone(change);
-                return spending.HasPercentBp ? ($"Spend {MoreOrLess(spending.PercentBp)} on {name}", $"{Becomes(usual, spending.PercentBp, " a week")}{Between(spending.From, spending.To)}")
-                    : ($"Spend {MoneyText.Format(spending.WeeklyCents)} a week on {name}", $"{(on?.WholeCents is { } weekly ? $"It is {MoneyText.Format(weekly)} now, with its bills. " : "")}{Between(spending.From, spending.To)}");
+                return spending.HasPercentBp ? ($"Spend {MoreOrLess(spending.PercentBp)} on {name}", $"{Spends(on, spending.PercentBp)}{Between(spending.From, spending.To)}")
+                    : ($"Spend {MoneyText.Format(spending.WeeklyCents)} a week on {name}", $"{(on is null ? "" : $"It is {MoneyText.Format(on.WholeCents)} now{(on.WholeCents > on.WeeklyCents ? ", with the bills and repayments in it" : "")}. ")}{Between(spending.From, spending.To)}");
             case Case.ChangePay:
                 var pay = change.ChangePay;
                 var of = Item(pay.PayId);
@@ -120,7 +119,22 @@ internal sealed class ScenarioText(ScenarioHousehold home)
     private static string Points(int bp) => $"{(bp < 0 ? "down" : "up")} {AccountText.Percent(Math.Abs(bp))} percentage points";
 
     private static string Becomes(long? cents, int percentBp, string each = "") =>
-        cents is { } now ? $"{MoneyText.Format(now)}{each} becomes {MoneyText.Format((long)Math.Round((decimal)now * percentBp / 10_000))}. " : "";
+        cents is { } now ? $"{MoneyText.Format(now)}{each} becomes {MoneyText.Format(Prospera.Forecasting.Rates.Portion(now, percentBp, 10_000))}. " : "";
+
+    /// <summary>A percentage changes only what bills and repayments leave: "$50.00 of the $200.00 a week can change; it becomes $25.00."</summary>
+    private static string Spends(ScenarioSpending? on, int percentBp) =>
+        on is null or { WholeCents: 0 } ? ""
+        : on.WeeklyCents >= on.WholeCents ? Becomes(on.WeeklyCents, percentBp, " a week")
+        : on.WeeklyCents <= 0 ? $"None of the {MoneyText.Format(on.WholeCents)} a week can change: bills and repayments take it all. "
+        : $"{MoneyText.Format(on.WeeklyCents)} of the {MoneyText.Format(on.WholeCents)} a week can change; it becomes {MoneyText.Format(Prospera.Forecasting.Rates.Portion(on.WeeklyCents, percentBp, 10_000))}. ";
+
+    /// <summary>The repayment that switching to interest only ends: the latest that another change sets before then, or else the loan's own.</summary>
+    private string Ends(SetRepaymentTypeChange type)
+    {
+        var before = home.Changes.Where(c => c.ChangeCase == Case.SetRepayment && c.SetRepayment.LoanId == type.LoanId && c.SetRepayment.From.ToDay() < type.From.ToDay()).LastOrDefault();
+        return (before?.SetRepayment.RepaymentCents ?? Account(type.LoanId)?.Terms?.Loan?.SetRepaymentCents) is > 0 and var set
+            ? $". The {MoneyText.Format(set)} you chose to repay each time ends then." : "";
+    }
 
     private static string Paid(long price, long deposit, long costs, int rateBp, string term)
     {

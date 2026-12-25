@@ -91,11 +91,12 @@
     case Case.ChangeSpending:
         var spending = Change.ChangeSpending;
         <div class="form-grid">
-            <PickField Name="spending_id" Label="Spending on" Value="@spending.SpendingId" None="@($"Everything, {MoneyText.Format(Home.Spending.Sum(s => s.WeeklyCents))} a week")" Options="@(Home.Spending.Select(s => (s.Id, $"{s.Name}, {MoneyText.Format(s.WeeklyCents)} a week")))" />
+            <PickField Name="spending_id" Label="Spending on" Value="@spending.SpendingId" None="@($"Everything, {MoneyText.Format(Home.AllSpending.WholeCents)} a week")" Options="@(Home.Spending.Select(s => (s.Id, $"{s.Name}, {MoneyText.Format(s.WholeCents)} a week")))" />
             <MoreOrLessFields PercentBp="@(spending.HasPercentBp ? spending.PercentBp : null)" Cents="@(spending.HasWeeklyCents ? spending.WeeklyCents : null)" AmountName="weekly_cents" AmountLabel="Or a new amount a week" />
             <Field Name="from" Label="From" Type="date" Value="@DayOf(spending.From)" />
             <Field Name="to" Label="Until (optional)" Type="date" Value="@DayOf(spending.To)" Hint="Leave empty if it lasts." />
         </div>
+        <p class="small soft">A percentage changes only what the bills and repayments in an envelope leave.</p>
         <p class="small soft">A new amount is the envelope's whole amount, with any bills and repayments it pays.</p>
         <p class="small soft">What you don't spend stays in the account it was spent from. To move it to savings or a loan, add that as another change.</p>
         break;

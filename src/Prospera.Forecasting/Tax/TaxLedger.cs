@@ -18,6 +18,9 @@ internal sealed class TaxLedger
     private readonly Plan _plan;
     private readonly Dictionary<Guid, PlanAccount> _accounts;
     private readonly HashSet<Guid> _rentalLoans;
+    /// <summary>Those of the plan, and those that a scenario has ended altogether: what they brought before the start still counts.</summary>
+    private readonly IReadOnlyList<Pay> _pays;
+    private readonly IReadOnlyList<Flow> _flows;
     private readonly Dictionary<Guid, long> _lossesHeld = [];
     private readonly List<TaxYearResult> _years = [];
     private readonly List<(TaxYearResult Year, Guid Account)> _toSettle = [];
@@ -29,6 +32,8 @@ internal sealed class TaxLedger
     {
         _plan = plan;
         _accounts = plan.Accounts.ToDictionary(a => a.Id);
+        _pays = [.. plan.Pays, .. plan.Records?.Pays ?? []];
+        _flows = [.. plan.Flows, .. plan.Records?.Flows ?? []];
         _rentalLoans = [.. plan.Rentals.Select(r => r.LoanAccount).OfType<Guid>()];
         Open(plan.Start);
     }
@@ -117,14 +122,14 @@ internal sealed class TaxLedger
 
         foreach (var id in _rentalLoans)
         {
-            if (_accounts.GetValueOrDefault(id) is not { Terms: LoanTerms terms } loan) continue;
+            if (day.Records.Accounts.FirstOrDefault(a => a.Id == id) is not { Terms: LoanTerms terms } loan) continue;
 
             // A charge on 1 July is this year's, though its days are last year's. One on the start is in the opening balance, unless the
             // balance is known not to go that far: the run charges what it lacks.
             var charged = loan.Known is { } known && known.Through < _plan.Start ? known.Through : _plan.Start;
             var days = DayContext.LastOnOrBefore(charged, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(from.AddDays(-1), terms.ChargeDay).DayNumber;
             var owed = LoanBehaviour.AccruesOn(day, loan) - LoanBehaviour.ChargedAndNotRepaid(day, loan);
-            var interest = Rates.Interest(Rates.Accrue(owed, LoanBehaviour.RateOn(_plan, terms, _plan.Start).RateBp) * days);
+            var interest = Rates.Interest(Rates.Accrue(owed, LoanBehaviour.RateOn(day.Records, terms, _plan.Start).RateBp) * days);
             if (interest <= 0) continue;
             Posted(day, EventKind.InterestCharged, id, -interest);
             _partEstimated = true;
@@ -188,7 +193,7 @@ internal sealed class TaxLedger
     {
         var due = SettlementDay(EndsIn - 1);
         if (due < _plan.Start || due > _plan.End) return;
-        if (_plan.Pays.Count == 0 && _plan.Rentals.Count == 0 && _plan.Flows.All(f => f.Tax == FlowTax.None)) return;
+        if (_pays.Count == 0 && _plan.Rentals.Count == 0 && _flows.All(f => f.Tax == FlowTax.None)) return;
         day.Warn(WarningKind.LastTaxYearLeftOut, _plan.Start, null, 0,
             string.Create(CultureInfo.InvariantCulture, $"The refund or bill for {Name(EndsIn - 1)}, settled by {due:d MMMM yyyy}, isn't included"));
     }
@@ -233,12 +238,12 @@ internal sealed class TaxLedger
     /// </summary>
     private Guid? SettlesThrough(PlanPerson person)
     {
-        if (_plan.Pays.FirstOrDefault(p => p.PersonId == person.Id) is { } pay) return pay.Account;
+        if (_pays.FirstOrDefault(p => p.PersonId == person.Id) is { } pay) return pay.Account;
 
         var theirs = _plan.Accounts.Where(a => a.Owners.Any(o => o.PersonId == person.Id && o.BasisPoints > 0)).ToList();
         var received = _books.Interest.Keys
             .Concat(_books.Dividends.Keys.Select(id => (_accounts[id].Terms as GrowthTerms)?.IncomePaidTo).OfType<Guid>())
-            .Concat(_plan.Flows.Where(f => f.Kind == FlowKind.Income && (_books.Other.ContainsKey(f.Id) || _books.Rent.ContainsKey(f.RentalId ?? Guid.Empty)))
+            .Concat(_flows.Where(f => f.Kind == FlowKind.Income && (_books.Other.ContainsKey(f.Id) || _books.Rent.ContainsKey(f.RentalId ?? Guid.Empty)))
                 .Select(f => f.Account)).ToHashSet();
         return (theirs.Where(a => a.Type.HoldsCash() && received.Contains(a.Id)).OrderBy(a => a.Type != AccountType.Cash).FirstOrDefault()
             ?? theirs.FirstOrDefault(a => a.Type == AccountType.Cash))?.Id;
@@ -247,7 +252,7 @@ internal sealed class TaxLedger
     private List<TaxLine> Lines(PlanPerson person, List<(Rental Rental, IReadOnlyDictionary<Guid, long> Shares)> rents)
     {
         var lines = new List<TaxLine>();
-        foreach (var pay in _plan.Pays.Where(p => p.PersonId == person.Id).DistinctBy(p => p.Id))
+        foreach (var pay in _pays.Where(p => p.PersonId == person.Id).DistinctBy(p => p.Id))
         {
             Line(TaxLineKind.Pay, _books.Gross.GetValueOrDefault(pay.Id), pay.Name, pay.Id);
             Line(TaxLineKind.SalarySacrifice, -_books.Sacrificed.GetValueOrDefault(pay.Id), pay.Name, pay.Id);
@@ -273,7 +278,7 @@ internal sealed class TaxLedger
             Line(TaxLineKind.Dividends, Share(_books.Dividends, account.Id, account), account.Name, account.Id);
         }
 
-        foreach (var flow in _plan.Flows.Where(f => f.Tax == FlowTax.Assessable).DistinctBy(f => f.Id))
+        foreach (var flow in _flows.Where(f => f.Tax == FlowTax.Assessable).DistinctBy(f => f.Id))
             Line(TaxLineKind.OtherIncome, Share(_books.Other, flow.Id, _accounts[flow.Account]), flow.Name, flow.Id);
 
         return lines;

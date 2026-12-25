@@ -679,6 +679,8 @@ message RunForecastResponse {
   int64 lowest_cash_cents = 12;
   // The first day they do. Not set when there is no such account.
   google.type.Date lowest_cash_on = 13;
+  // The week-to-week spending in it. For a person, only what leaves accounts of theirs.
+  repeated ForecastSpending spending = 14;
 }
 
 // An assumption that a scenario can set.
@@ -861,6 +863,8 @@ enum ForecastWarningKind {
   FORECAST_WARNING_KIND_TAX_NOT_SETTLED = 8;
   // A scenario set an envelope to less than its bills and repayments, which are paid anyway. The amount is what they come to a week.
   FORECAST_WARNING_KIND_BILLS_PASS_AMOUNT = 9;
+  // A loan is cleared on this day, so payments into it stop. The amount is what the first one to stop keeps in its account.
+  FORECAST_WARNING_KIND_LOAN_PAID_OFF = 10;
 }
 
 // Something to know about a forecast.
@@ -880,6 +884,22 @@ message ForecastWarning {
   google.type.Date events_from = 6;
   // The last day of them.
   google.type.Date events_to = 7;
+  // For an envelope whose bills pass its amount: the amount it has that week.
+  int64 of_cents = 8;
+}
+
+// What the forecast spends on one thing, such as an envelope, in a week when it first does.
+message ForecastSpending {
+  // The envelope's id. For spending that isn't in envelopes, the budget's.
+  string id = 1;
+  // What it is called.
+  string name = 2;
+  // What its bills and repayments leave to spend. This is what a change by a percentage changes.
+  int64 weekly_cents = 3;
+  // The part of that which goes into accounts. A change to all spending leaves it as it is.
+  int64 into_accounts_cents = 4;
+  // All of it, with the bills and repayments it pays.
+  int64 whole_cents = 5;
 }
 
 // What a forecast lacks, took for granted or left out.

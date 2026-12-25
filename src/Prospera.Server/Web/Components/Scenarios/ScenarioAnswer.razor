@@ -7,6 +7,7 @@
         <li>Your net worth would be <span class="money">@MoneyText.Dollars(Outcome.Result.Summary.EndNetWorthCents)</span>. On today's plan it is <span class="money">@MoneyText.Dollars(Outcome.Plan.Summary.EndNetWorthCents)</span>.</li>
         <li>@if (Outcome.Result.Summary.LowestCashCents < 0) { <span class="state state--maybe"><Icon Name="alert" />Runs short</span> @(" ") }@Outcome.CashInWords()</li>
         @foreach (var loan in Outcome.LoanByLoan()) { <li>@loan.</li> }
+        @foreach (var paidOff in Outcome.PaidOff()) { <li>@paidOff</li> }
         @if (Outcome.LoansInWords() is { } loans) { <li>@loans</li> }
         @if (ScenarioOutcome.ToTheDollar(Outcome.Interest) != 0) { <li>You'd be charged <span class="money">@MoneyText.Dollars(Math.Abs(Outcome.Interest))</span> @(Outcome.Interest > 0 ? "more" : "less") interest by then, <a class="tap tap--after" href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Outcome.Result.Summary.InterestChargedCents) in all</a>.</li> }
         <ConcernList Outcome="Outcome" />
