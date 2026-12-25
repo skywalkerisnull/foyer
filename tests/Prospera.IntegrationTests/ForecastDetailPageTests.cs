@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
 
@@ -183,6 +184,56 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("$104,000.00", await browser.ReadPageAsync(page));
         using var removed = await browser.SendFormAsync(page, action + "/remove");
         Assert.Contains("Add pay details", await browser.ReadPageAsync(page));
+    }
+
+    [Fact]
+    public async Task What_is_wrong_with_a_later_rate_shows_beside_it()
+    {
+        var (loan, everyday) = (await LoanAsync(), await home.AddAsync());
+        var (page, action) = FormOf(loan);
+
+        using var saved = await browser.SendFormAsync(page, action, LoanFields(everyday, ("later_rate_0", "6"), ("later_from_0", "2027-02-01")));
+
+        // Beside the second later rate, though the first pair is cleared: the API is sent only two rates.
+        using var high = await browser.SendFormAsync(page, action, LoanFields(everyday, ("later_rate_1", "60"), ("later_from_1", "2027-03-01")));
+        var html = await high.ReadHtmlAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, high.StatusCode);
+        Assert.Contains("Enter a rate from 0% to 50%.", ErrorOf(html, "later_rate_1"));
+        Assert.Empty(ErrorOf(html, "rates"));
+
+        // A change on the day the rate now began is a second rate for that day.
+        using var twice = await browser.SendFormAsync(page, action, LoanFields(everyday, ("later_rate_0", "6"), ("later_from_0", "2026-12-25")));
+        html = await twice.ReadHtmlAsync();
+        Assert.Contains("Enter one rate for each date.", ErrorOf(html, "later_from_0"));
+        Assert.Empty(ErrorOf(html, "rates"));
+        using var now = await browser.SendFormAsync(page, action, LoanFields(everyday, ("rates", "60")));
+        Assert.Contains("Enter a rate from 0% to 50%.", ErrorOf(await now.ReadHtmlAsync(), "rates"));
+
+        // The error beside a field, or nothing.
+        static string ErrorOf(string html, string name) => Regex.Match(html, $"<p class=\"field-error\" id=\"[^\"]*{name}-err\">(.*?)</p>", RegexOptions.Singleline).Groups[1].Value;
+    }
+
+    [Fact]
+    public async Task Details_someone_has_changed_since_are_not_removed()
+    {
+        var (everyday, unit) = (await home.AddAsync(), await home.AddAsync(AccountKind.Property));
+        var pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Pay", Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = home.Alex.Id, AmountCents = 300000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
+            Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = "PAY",
+        });
+        var entered = await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000 });
+        var rental = await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 1 });
+        var (payPage, unitPage) = (await browser.ReadPageAsync($"/recurring?edit={pay.Id}"), await browser.ReadPageAsync($"/accounts/{unit.Id}"));
+        await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { Version = entered.Version, GrossYearlyCents = 11_000_000 });
+        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { Version = rental.Version, CapitalWorksYearlyCents = 2 });
+
+        using var stalePay = await browser.SendAsync(Pages.FormRequest(payPage, $"/recurring/{pay.Id}/pay/remove"), Ct);
+        using var staleRental = await browser.SendAsync(Pages.FormRequest(unitPage, $"/accounts/{unit.Id}/rental/remove"), Ct);
+
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (stalePay.StatusCode, staleRental.StatusCode));
+        Assert.Equal(11_000_000, (await home.GetAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay")).GrossYearlyCents);
+        Assert.Equal(2, (await home.GetAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental")).CapitalWorksYearlyCents);
     }
 
     [Fact]

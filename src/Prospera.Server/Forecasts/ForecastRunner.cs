@@ -10,7 +10,20 @@ namespace Prospera.Server.Forecasts;
 
 /// <summary>A run, with what it was made from.</summary>
 /// <param name="LeftOut">The changes that couldn't be made, each with its reason.</param>
-internal sealed record Ran(BuiltPlan Built, ForecastResult Result, IReadOnlyList<ScenarioChangeEntity> Changes, IReadOnlyList<LeftOut> LeftOut, IReadOnlyDictionary<Guid, string> Names);
+internal sealed record Ran(BuiltPlan Built, ForecastResult Result, IReadOnlyList<ScenarioChangeEntity> Changes, IReadOnlyList<LeftOut> LeftOut, PlanNames Names);
+
+/// <summary>What everything a scenario can name is called now, by id.</summary>
+/// <param name="Things">Accounts, recurring items, envelopes, and what changes add.</param>
+internal sealed record PlanNames(IReadOnlyDictionary<Guid, string> Things, IReadOnlyDictionary<Guid, string> People)
+{
+    public static readonly PlanNames None = new(new Dictionary<Guid, string>(), new Dictionary<Guid, string>());
+
+    public string? Of(Guid id) => Things.GetValueOrDefault(id) ?? People.GetValueOrDefault(id);
+
+    /// <summary>What a change is about: its name now, or the one it had when it has gone. A person's id there stands for their everyday spending.</summary>
+    public string? Subject(ScenarioChangeEntity change) => change.SubjectId is not { } id ? null
+        : Things.GetValueOrDefault(id) ?? (People.GetValueOrDefault(id) is { } person ? $"{person}'s everyday spending" : change.SubjectName);
+}
 
 /// <summary>Runs forecasts, with and without scenarios. It only reads.</summary>
 public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, PlanBuilder plans)
@@ -40,7 +53,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         var built = await BuildAsync(years, ct);
         var wanted = combinations.SelectMany(c => c).Distinct().ToList();
         var changes = wanted.Count == 0 ? null : (await db.ScenarioChanges.AsNoTracking().Include(c => c.Owners).Where(c => wanted.Contains(c.ScenarioId)).ToListAsync(ct)).ToLookup(c => c.ScenarioId);
-        var names = changes is null ? new Dictionary<Guid, string>() : await NamesAsync(changes.SelectMany(c => c), ct);
+        var names = changes is null ? PlanNames.None : await NamesAsync(changes.SelectMany(c => c), ct);
         return [.. combinations.Select(c => Run(built, [.. c.SelectMany(id => changes![id].OrderBy(x => x.Position))], names))];
     }
 
@@ -66,7 +79,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         return applied with { LeftOut = [.. gone, .. applied.LeftOut] };
     }
 
-    private static Ran Run(BuiltPlan built, IReadOnlyList<ScenarioChangeEntity> changes, IReadOnlyDictionary<Guid, string> names)
+    private static Ran Run(BuiltPlan built, IReadOnlyList<ScenarioChangeEntity> changes, PlanNames names)
     {
         var applied = Apply(built.Plan, changes);
         try
@@ -80,13 +93,11 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         }
     }
 
-    /// <summary>What everything a scenario can name is called now, by id.</summary>
-    internal async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(IEnumerable<ScenarioChangeEntity> changes, CancellationToken ct)
+    internal async Task<PlanNames> NamesAsync(IEnumerable<ScenarioChangeEntity> changes, CancellationToken ct)
     {
         var names = await db.Accounts.Select(a => new { a.Id, a.Name }).ToDictionaryAsync(a => a.Id, a => a.Name, ct);
         foreach (var item in await db.RecurringItems.Select(i => new { i.Id, i.Name }).ToListAsync(ct)) names.TryAdd(item.Id, item.Name);
         foreach (var envelope in await db.Envelopes.Select(e => new { e.Id, e.Name }).ToListAsync(ct)) names.TryAdd(envelope.Id, envelope.Name);
-        foreach (var person in await db.People.Select(p => new { p.Id, p.DisplayName }).ToListAsync(ct)) names.TryAdd(person.Id, person.DisplayName);
         foreach (var change in changes.Where(c => c.Name is not null))
         {
             names.TryAdd(change.Id, change.Name!);
@@ -94,7 +105,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             names.TryAdd(ScenarioApplier.Part(change.Id, "loan"), $"{change.Name} loan");
         }
 
-        return names;
+        return new(names, await db.People.Select(p => new { p.Id, p.DisplayName }).ToDictionaryAsync(p => p.Id, p => p.DisplayName, ct));
     }
 
     // What the contract shows.
@@ -104,6 +115,11 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         var (built, view) = (ran.Built, new ForecastView(ran.Result, person));
         var shown = view.Accounts.Select(a => a.Id).ToHashSet();
         var leftOut = ran.LeftOut.ToDictionary(l => l.ChangeId, l => l.Reason);
+        var settled = ran.Result.Events.Where(e => e.Source == SourceKind.TaxYear).ToDictionary(e => (e.SourceId, e.Date), e => e.AccountId);
+        var lowest = view.LowestCash();
+        // What was entered for a car or property that a change buys counts as entered too.
+        var growth = new Dictionary<Guid, int>(built.EnteredGrowth);
+        foreach (var bought in ran.Changes.Where(c => c.Kind is ChangeKind.BuyCar or ChangeKind.BuyProperty)) growth[ScenarioApplier.Part(bought.Id, "bought")] = bought.GrowthBp!.Value;
         var response = new RunForecastResponse
         {
             Start = built.Plan.Start.ToProto(),
@@ -120,7 +136,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 }),
             },
             Points = { view.Points() },
-            TaxYears = { view.TaxYears.Select(ToMessage) },
+            TaxYears = { view.TaxYears.Select(y => ToMessage(y, settled.TryGetValue((y.PersonId, y.SettledOn), out var through) ? through : null)) },
             Warnings =
             {
                 view.Warnings.Select(w => new ForecastWarning
@@ -128,6 +144,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                     // One the contract has no kind for yet is still shown, by its label.
                     Kind = Enum.TryParse<ForecastWarningKind>(w.Kind.ToString(), out var kind) ? kind : ForecastWarningKind.Unspecified,
                     Date = w.Date.ToProto(), AccountId = $"{w.AccountId}", Cents = w.Cents, Label = w.Label,
+                    EventsFrom = view.DaysOf(w)?.From.ToProto(), EventsTo = view.DaysOf(w)?.To.ToProto(),
                 }),
             },
             Gaps =
@@ -148,9 +165,11 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             },
             ReplacedGrowthRates =
             {
-                ran.Result.Plan.Accounts.Where(a => shown.Contains(a.Id) && a.Terms is GrowthTerms g && built.EnteredGrowth.TryGetValue(a.Id, out var entered) && entered != g.YearlyRateBp)
-                    .Select(a => new ReplacedGrowthRate { AccountId = a.Id.ToString(), Name = a.Name, EnteredBp = built.EnteredGrowth[a.Id], UsedBp = ((GrowthTerms)a.Terms!).YearlyRateBp }),
+                ran.Result.Plan.Accounts.Where(a => shown.Contains(a.Id) && a.Terms is GrowthTerms g && growth.TryGetValue(a.Id, out var entered) && entered != g.YearlyRateBp)
+                    .Select(a => new ReplacedGrowthRate { AccountId = a.Id.ToString(), Name = a.Name, EnteredBp = growth[a.Id], UsedBp = ((GrowthTerms)a.Terms!).YearlyRateBp }),
             },
+            LowestCashCents = lowest?.Cents ?? 0,
+            LowestCashOn = lowest?.On.ToProto(),
         };
         foreach (var change in ran.Changes.Where(c => c.Kind == ChangeKind.SetAssumption && !leftOut.ContainsKey(c.Id)))
         {
@@ -182,7 +201,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         }
     }
 
-    private static ForecastTaxYear ToMessage(TaxYearResult year) => new()
+    private static ForecastTaxYear ToMessage(TaxYearResult year, Guid? settledThrough) => new()
     {
         PersonId = year.PersonId.ToString(),
         EndsIn = year.EndsIn,
@@ -193,6 +212,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         WithheldCents = year.WithheldCents,
         SettledCents = year.SettledCents,
         SettledOn = year.SettledOn.ToProto(),
+        SettledAccountId = $"{settledThrough}",
         PartEstimated = year.PartEstimated,
         Assumed = year.Assumed,
         AssumedSinceJuly = { year.AssumedSinceJuly ?? [] },

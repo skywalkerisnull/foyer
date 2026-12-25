@@ -31,7 +31,7 @@ public static class SafeToSpend
     /// <param name="nextPay">The next day money comes in after today; null when none is known.</param>
     /// <param name="scheduled">
     /// What is still to come in, positive, and go out, negative, apart from the Spending envelopes' bills. Anything before today
-    /// counts today.
+    /// counts today, and money in that is due today is given as tomorrow's until it arrives.
     /// </param>
     /// <param name="spending">
     /// The Spending envelopes. From the next pay on, each takes the larger of its amount so far and its bills so far, because the

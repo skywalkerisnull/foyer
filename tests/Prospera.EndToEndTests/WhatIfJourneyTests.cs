@@ -1,0 +1,108 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>From two questions to an answer for both together. The figures are the API's, whatever the forecast's rules make them.</summary>
+public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
+{
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Two_what_ifs_are_compared_apart_and_together(bool phone, bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddPayAsync();
+        await scene.EnterLoanAsync(new() { RepaymentType = RepaymentType.PrincipalAndInterest });
+        var page = await scene.SignInAsync(javaScript, phone);
+        var main = page.GetByRole(AriaRole.Main);
+
+        // Each question fills in its own form: half a point more is what it suggests.
+        await StartAsync("Interest rates change", "Rates rise 0.5");
+        await Assertions.Expect(main.GetByLabel("How far, in percentage points")).ToHaveValueAsync("0.5");
+        await main.GetByRole(AriaRole.Button, new() { Name = "See where it leads" }).ClickAsync();
+        var rates = await ArrivedAsync("Rates rise 0.5");
+
+        await StartAsync("Pay the mortgage faster", "Pay $500 more a month");
+        var now = Money().Match(await main.GetByText("is repaid").InnerTextAsync()).Value;
+        var more = decimal.Parse(now, CultureInfo.InvariantCulture) + 500;
+        await main.GetByLabel("Repay each time").FillAsync(more.ToString(CultureInfo.InvariantCulture));
+        await main.GetByRole(AriaRole.Button, new() { Name = "See where it leads" }).ClickAsync();
+        var faster = await ArrivedAsync("Pay $500 more a month");
+
+        // Apart, then together too, in the order they are listed.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Compare with other what-ifs" }).ClickAsync();
+        await main.GetByRole(AriaRole.Checkbox, new() { Name = "Rates rise 0.5" }).CheckAsync();
+        await Assertions.Expect(main.GetByRole(AriaRole.Checkbox, new() { Name = "Pay $500 more a month" })).ToBeCheckedAsync();
+        await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
+        await AgreesAsync([faster], [rates]);
+        await main.GetByRole(AriaRole.Checkbox, new() { Name = "The ticked ones together" }).CheckAsync();
+        await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
+        await AgreesAsync([faster], [rates], [faster, rates]);
+
+        // A copy has the same changes, so the same answer.
+        await page.GotoAsync($"{scene.Host.BaseUrl}/whatif/{faster}");
+        var answer = await page.Locator("section[aria-labelledby=answer]").InnerTextAsync();
+        await main.GetByRole(AriaRole.Button, new() { Name = "Make a copy" }).ClickAsync();
+        await ArrivedAsync("Copy of Pay $500 more a month", from: faster);
+        Assert.Equal(answer, await page.Locator("section[aria-labelledby=answer]").InnerTextAsync());
+        await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
+        await Assertions.Expect(page.Locator(".pick a")).ToHaveCountAsync(3);
+
+        async Task StartAsync(string question, string name)
+        {
+            await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
+            await main.GetByRole(AriaRole.Link, new() { Name = question }).ClickAsync();
+            await main.GetByLabel("What to call this what-if").FillAsync(name);
+        }
+
+        async Task<string> ArrivedAsync(string name, string from = "new")
+        {
+            await page.WaitForURLAsync(url => new Uri(url).AbsolutePath.StartsWith("/whatif/", StringComparison.Ordinal) && !new Uri(url).AbsolutePath.EndsWith(from, StringComparison.Ordinal));
+            await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync(name);
+            await Assertions.Expect(page.Locator("section[aria-labelledby=answer]")).ToBeVisibleAsync();
+            return new Uri(page.Url).Segments[^1];
+        }
+
+        // What is said in words, the table under it and the API are of one mind, for each thing compared.
+        async Task AgreesAsync(params string[][] compared)
+        {
+            var said = page.Locator("section[aria-labelledby=against] .stack:has(> h3)");
+            await Assertions.Expect(said).ToHaveCountAsync(compared.Length);
+            var api = await scene.Api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare",
+                new CompareScenariosRequest { Combinations = { compared.Select(ids => new Combination { ScenarioIds = { ids } }) } });
+            var rows = page.Locator("section[aria-labelledby=worth] > table > tbody > tr");
+            await Assertions.Expect(rows.Nth(0)).ToContainTextAsync(Dollars(api.Baseline.Summary.EndNetWorthCents));
+            foreach (var (at, result) in api.Combinations.Index())
+            {
+                var (words, row, sum) = (said.Nth(at), rows.Nth(at + 1), result.Summary);
+                await Assertions.Expect(row.GetByRole(AriaRole.Rowheader)).ToHaveTextAsync(await words.Locator("h3").InnerTextAsync());
+                var difference = sum.NetWorthDifferenceCents;
+                Assert.NotEqual(0, difference);
+                Assert.Equal(difference, sum.EndNetWorthCents - api.Baseline.Summary.EndNetWorthCents);
+                await Assertions.Expect(words).ToContainTextAsync($"{Dollars(Math.Abs(difference))} {(difference > 0 ? "better" : "worse")} off.");
+                await Assertions.Expect(words).ToContainTextAsync($"The least cash you'd have is {Dollars(sum.LowestCashCents)}, in ");
+                foreach (var (column, text) in new[]
+                         {
+                             ("Net worth, ", Dollars(sum.EndNetWorthCents)), ("Against today's plan", $"{(difference > 0 ? "Up" : "Down")} {Dollars(Math.Abs(difference))}"),
+                             ("Interest charged", Dollars(sum.InterestChargedCents)), ("Least cash", Dollars(sum.LowestCashCents)),
+                         })
+                {
+                    await Assertions.Expect(row.Locator($"td[data-label^=\"{column}\"]")).ToContainTextAsync(text);
+                }
+
+                // The words have the month in full, the table in short.
+                var free = DateOnly.ParseExact(await row.Locator("td[data-label=Loan-free]").InnerTextAsync(), "MMM yyyy", CultureInfo.InvariantCulture);
+                await Assertions.Expect(words).ToContainTextAsync($"You'd be loan-free in {free.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}");
+            }
+        }
+    }
+
+    private static string Dollars(long cents) => (cents < 0 ? "\u2212" : "") + Math.Round(Math.Abs(cents) / 100m, MidpointRounding.AwayFromZero).ToString("$#,0", CultureInfo.InvariantCulture);
+
+    [GeneratedRegex(@"[\d,]+\.\d\d")]
+    private static partial Regex Money();
+}

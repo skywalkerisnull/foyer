@@ -642,4 +642,16 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("Contribution (3 Dec) arrived, but was never seen leaving Test account. If it left, this is too high.", page);
         Assert.DoesNotContain("No payment was found", page);
     }
+
+    [Fact]
+    public async Task Pay_due_today_is_listed_on_the_day_it_counts_from()
+    {
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 20), 100000);
+        await scene.ItemAsync("Salary", RecurringKind.Income, scene.Everyday, 250000, Day(2026, 12, 25), categoryId: (await scene.Home.AddCategoryAsync(CategoryKind.Income)).Id);
+
+        var page = Words(await browser.ReadPageAsync("/week"));
+
+        Assert.Contains("Fri 25 Dec Nothing $1,000.00", page);
+        Assert.Contains("Sat 26 Dec Salary +$2,500.00 $3,500.00", page);
+    }
 }

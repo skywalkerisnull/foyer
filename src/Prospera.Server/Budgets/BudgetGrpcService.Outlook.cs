@@ -14,13 +14,20 @@ public sealed partial class BudgetGrpcService
     /// <summary>An occurrence as a budget counts it, its amounts from the side of the budget's accounts.</summary>
     /// <param name="State">What became of it as far as this budget's accounts have shown.</param>
     /// <param name="OtherHasIt">Whether only the account at the other end has shown it.</param>
-    private sealed record Due(RecurringItemEntity Item, DateOnly Date, OccurrenceState State, Counted Counted, long Cents, long? ActualCents, bool OtherHasIt)
+    /// <param name="PaidBy">The transaction on this budget's account that paid it.</param>
+    private sealed record Due(RecurringItemEntity Item, DateOnly Date, OccurrenceState State, Counted Counted, long Cents, long? ActualCents, bool OtherHasIt, Guid? PaidBy = null)
     {
         /// <summary>Whether it is still to happen here: due, or late.</summary>
         public bool IsOwing => State is OccurrenceState.Due or OccurrenceState.Late;
 
         /// <summary>Money in that can't be counted until it arrives: it is late, or was sent and isn't here yet.</summary>
         public bool IsAwaited => IsOwing && Cents > 0 && (OtherHasIt || State == OccurrenceState.Late);
+
+        /// <summary>
+        /// The day it counts from in what the accounts would hold. What is late counts today. Money in that is due today and isn't
+        /// here yet counts from tomorrow, so that today's figure never offers it.
+        /// </summary>
+        public DateOnly CountedOn(DateOnly today) => Cents > 0 && Date <= today ? today.AddDays(1) : Date < today ? today : Date;
 
         /// <summary>Whether it is money out of the budgets altogether: a bill, or a transfer to an account outside them.</summary>
         public bool IsBill => Cents < 0 && Counted.Kind is LineKind.Envelope or LineKind.NoEnvelope or LineKind.Unsorted;
@@ -54,7 +61,8 @@ public sealed partial class BudgetGrpcService
             var own = scheme.IsOurs(item.AccountId);
             var elsewhere = occurrence.State == OccurrenceState.Paid && !(own ? occurrence.InAccount : occurrence.Other is not null);
             var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today()) : occurrence.State;
-            dues.Add(new(item, occurrence.Due, state, counted, cents, elsewhere ? null : own ? occurrence.ActualCents : occurrence.Other?.AmountCents, elsewhere));
+            dues.Add(new(item, occurrence.Due, state, counted, cents, elsewhere ? null : own ? occurrence.ActualCents : occurrence.Other?.AmountCents, elsewhere,
+                elsewhere || state != OccurrenceState.Paid ? null : own ? occurrence.TransactionId : occurrence.Other?.Id));
         }
 
         return dues;
@@ -66,7 +74,13 @@ public sealed partial class BudgetGrpcService
     {
         var today = clock.Today();
         var (week, lateFrom, last) = (BudgetCalendar.WeekStart(today), today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(SafeToSpend.WindowDays - 1));
-        var dues = await DuesAsync(scheme, from < lateFrom ? from : lateFrom, today.AddYears(1), ct);
+        // A bill paid by a transaction without a category isn't in its envelope's figures yet, however long ago it was.
+        var unsorted = scheme.Envelopes.Any(e => e.Kind == EnvelopeKind.SetAside) && totals.Any(t => t.Kind == LineKind.Unsorted) ? await lines.UnsortedAsync(scheme, today, ct) : [];
+        var paidFrom = unsorted.Count > 0 ? unsorted.Values.Min().AddDays(-OccurrenceMatcher.LateDays) : lateFrom;
+        var dues = await DuesAsync(scheme, new[] { from, lateFrom, paidFrom }.Min(), today.AddYears(1), ct);
+        var paidUnsorted = dues.Where(d => d.PaidBy is { } id && unsorted.ContainsKey(id))
+            .Select(d => (scheme.OfItem(d.Item, d.Date, unsorted[d.PaidBy!.Value])?.Counted.EnvelopeId, Cents: -d.ActualCents ?? 0))
+            .Where(p => p.EnvelopeId is not null).ToLookup(p => p.EnvelopeId!.Value, p => p.Cents);
         var owing = dues.Where(d => d.IsOwing && !d.IsAwaited).ToList();
         var awaited = dues.Where(d => d.IsAwaited).ToList();
         var scheduled = owing.Where(d => d.Date <= last).ToList();
@@ -74,17 +88,19 @@ public sealed partial class BudgetGrpcService
         {
             var input = Input(e, scheme, totals, moves);
             var bills = owing.Where(d => d.Cents < 0 && d.Counted.EnvelopeId == e.Id).ToList();
-            return (Envelope: e, Input: input, Started: input.StartWeek <= today, Left: input.StartWeek <= today ? EnvelopeLedger.Figures(input, week, week.AddDays(6), today).LeftCents : 0, Bills: bills, InWindow: -bills.Where(d => d.Date <= last).Sum(d => d.Cents));
+            var left = input.StartWeek <= today ? EnvelopeLedger.Figures(input, week, week.AddDays(6), today).LeftCents : 0;
+            if (e.Kind == EnvelopeKind.SetAside) left -= paidUnsorted[e.Id].Sum();
+            return (Envelope: e, Input: input, Started: input.StartWeek <= today, Left: left, Bills: bills, InWindow: -bills.Where(d => d.Date <= last).Sum(d => d.Cents));
         }).ToList();
         var (spending, setAside) = (envelopes.Where(e => e.Envelope.Kind == EnvelopeKind.Spending).ToList(), envelopes.Where(e => e.Envelope.Kind == EnvelopeKind.SetAside).ToList());
 
         var ours = scheme.AccountIds;
         var cash = await balances.DetailAsync(db.Accounts.AsNoTracking().Where(a => ours.Contains(a.Id)), today, ct);
-        var pay = owing.Where(d => d.Date > today && d.Cents > 0 && d.Item.Kind is RecurringKind.Income or RecurringKind.Transfer).Min(d => (DateOnly?)d.Date);
+        var pay = owing.Where(d => d.Cents > 0 && d.Item.Kind is RecurringKind.Income or RecurringKind.Transfer).Min(d => (DateOnly?)d.CountedOn(today));
         var reservedFrom = SafeToSpend.ReservedFrom(today, pay);
         var spends = spending.Select(e => e.Envelope.Id).ToHashSet();
         var result = SafeToSpend.Calculate(
-            cash.Values.Sum(b => b.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.Date, d.Cents))],
+            cash.Values.Sum(b => b.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.CountedOn(today), d.Cents))],
             [.. spending.Select(e => new SpendingReserve((from, to) => EnvelopeLedger.BudgetBetween(e.Input, from, to), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
             [.. setAside.Select(e => (e.Left, e.InWindow))]);
         var basis = result.NextPay is not null ? SafeToSpendBasis.NextPay
@@ -110,15 +126,23 @@ public sealed partial class BudgetGrpcService
                 }),
             },
             Days = { result.Days.Select(d => new CashDay { Date = d.Date.ToProto(), Cents = d.Cents }) },
-            Scheduled = { scheduled.Select(d => ToMessage(d, IsSpending(d) && d.Date >= reservedFrom)) },
+            Scheduled =
+            {
+                scheduled.Select(d =>
+                {
+                    var message = ToMessage(d, IsSpending(d) && d.Date >= reservedFrom);
+                    message.CountedOn = d.CountedOn(today).ToProto();
+                    return message;
+                }),
+            },
             Awaited = { awaited.Select(d => ToMessage(d)) },
             LeftInEnvelopesCents = spending.Sum(e => Math.Max(0, e.Left)),
-        }, setAside.Where(e => e.Started).ToDictionary(e => e.Envelope.Id, e => (ToShortfall(e.Left, EnvelopeLedger.WeeklyOn(e.Input, today), e.Bills), Next(e.Bills))));
+        }, setAside.Where(e => e.Started).ToDictionary(e => e.Envelope.Id, e => (ToShortfall(e.Left, e.Input, e.Bills), Next(e.Bills))));
 
         bool IsSpending(Due due) => due.Cents < 0 && due.Counted.EnvelopeId is { } id && spends.Contains(id);
 
-        EnvelopeShortfall? ToShortfall(long left, long weekly, List<Due> bills) =>
-            EnvelopeLedger.Shortfall(left, weekly, today, [.. bills.Select(b => (b.Date, -b.Cents))]) is var (cents, due)
+        EnvelopeShortfall? ToShortfall(long left, EnvelopeInput input, List<Due> bills) =>
+            EnvelopeLedger.Shortfall(left, monday => EnvelopeLedger.WeeklyOn(input, monday), today, [.. bills.Select(b => (b.Date, -b.Cents))]) is var (cents, due)
                 ? new() { Cents = cents, Bill = ToMessage(bills.Where(b => b.Date == due).MinBy(b => b.Cents)!) } : null;
 
         IReadOnlyList<Due> Next(List<Due> bills) => bills.Exists(b => b.Date <= last) ? [.. bills.Where(b => b.Date <= last)] : [.. bills.Take(1)];

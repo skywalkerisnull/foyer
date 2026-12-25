@@ -164,7 +164,8 @@ message ScenarioChange {
     BuyCarChange buy_car = 16;
     // A home or an investment property is bought, with a loan for what the deposit doesn't cover.
     BuyPropertyChange buy_property = 17;
-    // An assumption is another figure for the whole run. A growth rate replaces that of every account of its kind.
+    // An assumption is another figure for the whole run. A growth rate replaces that of every account of its kind, those
+    // that other changes buy included.
     SetAssumptionChange set_assumption = 18;
   }
 }
@@ -351,9 +352,10 @@ message AddPayChange {
   string person_id = 2;
   // The account it is paid into.
   string account_id = 3;
-  // The pay before tax a year.
+  // The pay before tax a year, or all of one that comes once.
   int64 gross_yearly_cents = 4;
-  // How often. Not once.
+  // How often. Once is for something like a bonus: when what arrives isn't given, the tax it adds to a year of the
+  // person's other pay is taken off.
   Frequency frequency = 5;
   // Its first day.
   google.type.Date first = 6;
@@ -433,7 +435,8 @@ message BuyPropertyChange {
   bool new_build = 18;
 }
 
-// An assumption is another figure for the whole run. A growth rate replaces that of every account of its kind.
+// An assumption is another figure for the whole run. A growth rate replaces that of every account of its kind, those
+// that other changes buy included.
 message SetAssumptionChange {
   // Which.
   AssumptionKey assumption = 1;

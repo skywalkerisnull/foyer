@@ -87,7 +87,7 @@
                 <Cell Label="@WorthName" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.EndNetWorthCents)</span></Cell>
                 <Cell Label="Against today's plan" Right="true"></Cell>
                 <Cell Label="Interest charged" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.InterestChargedCents)</span></Cell>
-                <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.LowestCashCents)</span></Cell>
+                <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(compared.Plan.Summary.LowestCashOn)</span></Cell>
                 <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(compared.Results[0].PlanLoans, compared.Results[0].Horizon)</Cell>
             </tr>
             @foreach (var (at, result) in compared.Results.Index())
@@ -97,7 +97,7 @@
                     <Cell Label="@WorthName" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.EndNetWorthCents)</span></Cell>
                     <Cell Label="Against today's plan" Right="true"><AgainstPlan Cents="result.NetWorth" Better="true" /></Cell>
                     <Cell Label="Interest charged" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.InterestChargedCents)</span><br /><AgainstPlan Cents="result.Interest" /></Cell>
-                    <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.LowestCashCents)</span><br /><AgainstPlan Cents="result.LowestCash" /></Cell>
+                    <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(result.Result.Summary.LowestCashOn)</span><br /><AgainstPlan Cents="result.LowestCash" /></Cell>
                     <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(result.Loans, result.Horizon)</Cell>
                 </tr>
             }
