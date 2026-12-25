@@ -44,6 +44,18 @@ public sealed record Schedule(Frequency Frequency, DateOnly First, DateOnly? Las
     public DateOnly? NextAfter(DateOnly date) =>
         DayAt(IndexFrom(NotBefore(date.DayNumber + 1))) is { } day ? DateOnly.FromDayNumber(day) : null;
 
+    /// <summary>The dates it would have had before the first one, back to a day, latest first. None for something due once.</summary>
+    public IEnumerable<DateOnly> BackTo(DateOnly day)
+    {
+        if (StepDays == 0 && StepMonths == 0) yield break;
+        for (var back = 1; ; back++)
+        {
+            var date = StepDays > 0 ? First.AddDays(-back * StepDays) : First.AddMonths(-back * StepMonths);
+            if (date < day) yield break;
+            yield return date;
+        }
+    }
+
     /// <summary>
     /// The latest date up to a day, going back past the first: when something that already repeats was last due, though only its
     /// next date is known. Null for something due once.

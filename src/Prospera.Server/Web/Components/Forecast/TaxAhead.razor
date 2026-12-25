@@ -53,6 +53,7 @@
         @<details class="data-table" open="@open">
         <summary>Tax year @TaxFigures.YearName(year.Key)@(year.Any(y => y.Assumed) || year.Key > latest ? ", assumed rates" : "")</summary>
         @if (year.Any(y => y.PartEstimated)) { <p class="small soft">The part before today is estimated from your schedule.</p> }
+        @if (year.SelectMany(y => y.AssumedSinceJuly).Distinct().ToList() is { Count: > 0 } since) { <p class="small soft">@AccountText.List(since) @(since.Count == 1 ? "is" : "are") assumed to have been paid since 1 July @(year.Key - 1), because your transactions don't go back that far.</p> }
         <StackedTable Columns="@([new("Item"), .. each.Select(e => new StackedTable.Column(e.Person.DisplayName, true))])">
             @foreach (var line in year.SelectMany(y => y.Lines).Select(l => (l.Kind, l.Label)).Distinct().OrderBy(l => l.Kind)) { @Row(Words(line.Kind, line.Label), each.Select(e => (e.Person, Sum(e.Year.Lines.Where(l => (l.Kind, l.Label) == line).Select(l => l.Cents))))) }
             @Row("Taxable income", each.Select(e => (e.Person, (long?)e.Year.TaxableCents)))

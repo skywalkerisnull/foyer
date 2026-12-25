@@ -1,3 +1,4 @@
+using System.Globalization;
 using Google.Type;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
@@ -301,6 +302,90 @@ public class ForecastRunTests(ProsperaFixture fixture)
             Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, PersonId = item.PersonId, CategoryId = item.CategoryId, AmountCents = cents, AmountFrom = from,
             Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = last, MatchText = item.MatchText, Version = item.Version,
         });
+
+    /// <summary>
+    /// $118,000 a year paid fortnightly, on 2 July and each 14 days after it, first entered for 31 December. The refunds are from
+    /// "FF" of the figures script: 26 pays in the year, 17 from 5 November, and 13 from 31 December.
+    /// </summary>
+    [Theory]
+    [InlineData("2026-06-04", "2026-06-04", 26, 31_995, false)]     // entered late, with the whole history
+    [InlineData("2026-06-04", "2026-11-05", 17, 360_150, false)]    // a job that really started in November
+    [InlineData("2026-06-04", null, 13, 518_998, false)]            // the account shows that it wasn't paid
+    [InlineData(null, null, 26, 31_995, true)]                      // nothing to go by
+    [InlineData("2026-10-01", "2026-10-08", 26, 31_995, true)]      // there from the start of a history that begins part-way
+    [InlineData("2026-09-14", "2026-11-05", 17, 360_150, false)]    // not there at the start of one
+    public async Task The_first_tax_year_has_the_pays_from_before_the_item(string? history, string? paidFrom, int pays, long refund, bool assumed)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 900_000);
+        if (history is not null) await home.SpendAsync(everyday, DayOf(history), -1_300, "Corner store");
+        if (paidFrom is not null)
+        {
+            // The pay was less before November. Its amount doesn't matter to telling it.
+            for (var day = DateOnly.Parse(paidFrom, CultureInfo.InvariantCulture); day < Today; day = day.AddDays(14))
+                await home.SpendAsync(everyday, DayOf($"{day:yyyy-MM-dd}"), day.Month < 11 ? 300_000 : 345_077, "Halcyon payroll");
+        }
+
+        var item = await AddItemAsync(home, everyday, RecurringKind.Income, 345_077, "Halcyon payroll", Day(2026, 12, 31), Frequency.Fortnightly, home.Alex);
+        await home.PutAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
+
+        var year = (await RunAsync(home)).TaxYears.Single(y => y.EndsIn == 2027);
+
+        Assert.Equal((pays * 453_846L, -refund), (year.Lines.Single(l => l.Kind == ForecastTaxLineKind.Pay).Cents, year.SettledCents));
+        Assert.Equal(assumed ? ["Halcyon payroll"] : [], year.AssumedSinceJuly);
+
+        static Date DayOf(string day) => DateOnly.Parse(day, CultureInfo.InvariantCulture) is var d ? Day(d.Year, d.Month, d.Day) : default!;
+    }
+
+    [Fact]
+    public async Task A_job_that_starts_further_ahead_has_no_pays_before_it()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var item = await AddItemAsync(home, await home.AddAsync(opening: 900_000), RecurringKind.Income, 345_077, "Halcyon payroll", Day(2027, 1, 14), Frequency.Fortnightly, home.Alex);
+        await home.PutAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
+
+        var year = (await RunAsync(home)).TaxYears.Single(y => y.EndsIn == 2027);
+
+        // 14 January to 17 June.
+        Assert.Equal(12 * 453_846L, year.Lines.Single(l => l.Kind == ForecastTaxLineKind.Pay).Cents);
+    }
+
+    [Fact]
+    public async Task A_rents_months_before_the_item_count_too()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 900_000);
+        var unit = await home.AddAsync(AccountKind.Property);
+        await home.RecordAsync(unit, Day(2026, 12, 1), 50_000_000);
+        var rent = await AddItemAsync(home, everyday, RecurringKind.Income, 200_000, "Rent", Day(2027, 1, 10));
+        var rates = await AddItemAsync(home, everyday, RecurringKind.Bill, -50_000, "Rates", Day(2027, 2, 10), Frequency.Quarterly);
+        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id, rates.Id }, LossesReduceOtherIncome = true });
+
+        var year = (await RunAsync(home)).TaxYears.First(y => y.EndsIn == 2027);
+
+        // Twelve rents, and the rates of August, November, February and May.
+        Assert.Equal(12 * 200_000 - 4 * 50_000, year.Lines.Single(l => l.Kind == ForecastTaxLineKind.NetRent).Cents);
+        Assert.Equal(["Rates", "Rent"], year.AssumedSinceJuly.Order());
+    }
+
+    [Fact]
+    public async Task A_new_amount_that_pay_details_leave_unused_is_said()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var item = await AddItemAsync(home, await home.AddAsync(opening: 900_000), RecurringKind.Income, 345_077, "Salary", Day(2026, 12, 31), Frequency.Fortnightly, home.Alex);
+        await home.PutAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
+        Assert.DoesNotContain((await RunAsync(home)).Gaps, g => g.Kind == ForecastGapKind.PayAmountNotUsed);
+
+        item = await RaiseAsync(home, item, 360_000, Day(2027, 1, 28));
+
+        var gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.PayAmountNotUsed);
+        Assert.Equal((item.Id, "Salary"), (gap.ItemId, gap.Name));
+        Assert.Equal("The forecast uses the pay details, so the new amount from 28 January 2027 isn't used. Once it starts, change the pay before tax and after tax in its pay details.", gap.Message);
+    }
 
     [Fact]
     public async Task A_later_amount_starts_on_its_date()
