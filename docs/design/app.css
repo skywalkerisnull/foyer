@@ -353,7 +353,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 }
 /* long names wrap instead of running under the balance or off a phone */
 :is(.account-meta, .check, .share-row) .owner { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-.person-figure h2 { min-width: 0; overflow-wrap: anywhere; }
+:is(.person-figure h2, .choice span, .legend .key) { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- transactions page: ticks, choosing a category, editing ---------- */
 .page-title:has(~ .reveal ~ .reveal) { flex-basis: 8rem; }   /* two actions fit beside the title on a phone */

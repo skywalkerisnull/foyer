@@ -106,7 +106,7 @@ public partial class JourneyTests(E2eFixture fixture)
     public async Task No_page_scrolls_sideways_on_a_phone()
     {
         var page = await fixture.SignInAsync($"alex-{tag}", width: 390, height: 844);
-        foreach (var name in new[] { "Maximiliana Featherstonehaugh ", "Bartholomew-Christopher " })
+        foreach (var name in new[] { "Maximiliana Featherstonehaugh ", "Bartholomewchristopherfeatherstonehaughs " })
         {
             await page.GotoAsync(fixture.BaseUrl + "/people");
             await page.ClickAsync("summary:has-text('Add person')");
