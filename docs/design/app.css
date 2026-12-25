@@ -107,6 +107,9 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   font: inherit; color: var(--c-ink); background: var(--c-surface);
   border: 1px solid var(--c-line-strong); border-radius: var(--r-2);
 }
+/* iPhones draw a date field at a size of their own, wider than its column and with centred text, unless told not to. */
+.input:is([type="date"], [type="month"], [type="time"]) { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
+.input::-webkit-date-and-time-value { text-align: start; min-height: 1.5em; }
 .input--money { text-align: right; font-variant-numeric: tabular-nums; }
 .hint { font-size: var(--fs-s); color: var(--c-ink-soft); }
 .field--error .input, .field--error .select, .field--error .textarea { border: 2px solid var(--c-fall); }
