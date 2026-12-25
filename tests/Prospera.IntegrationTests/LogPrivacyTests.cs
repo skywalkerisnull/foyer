@@ -1,0 +1,37 @@
+using System.Text;
+using Prospera.Server.Auth;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>What someone sends never reaches the log, even when it can't be understood.</summary>
+[Collection(ProsperaCollection.Name)]
+public class LogPrivacyTests(ProsperaFixture fixture)
+{
+    private const string Sentinel = "sentinel-7391-private";
+
+    [Theory]
+    [InlineData("POST", "/v1/accounts", $$"""{"name":"{{Sentinel}}","kind":"{{Sentinel}}"}""")]
+    [InlineData("POST", "/v1/transactions", $$"""{"amount_cents":"{{Sentinel}}"}""")]
+    [InlineData("POST", "/v1/transactions", $$"""{"description":"{{Sentinel}}","date":{"year":1,"month":1,"day":1} }""")]
+    [InlineData("POST", "/v1/imports", $$"""{"file_name":"{{Sentinel}}","content":"{{Sentinel}}!"}""")]
+    [InlineData("POST", "/v1/people", $$"""{"display_name":"a" {{Sentinel}}""")]
+    [InlineData("POST", "/v1/people", $$"""{"{{Sentinel}}":"a"}""")]
+    [InlineData("GET", $"/v1/transactions?text={Sentinel}&page_token={Sentinel}", null)]
+    [InlineData("GET", $"/v1/transactions?from.year={Sentinel}", null)]
+    [InlineData("GET", $"/v1/net-worth/history?range={Sentinel}", null)]
+    [InlineData("GET", $"/v1/accounts/{Sentinel}", null)]
+    [InlineData("GET", $"/{Sentinel}", null)]
+    [InlineData("GET", $"/people?name={Sentinel}", null)]
+    public async Task A_request_that_is_refused_is_not_quoted(string method, string url, string? body)
+    {
+        using var client = await fixture.ApiClientAsync(ProsperaRoles.Member, ProsperaFixture.NewSubject());
+
+        using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url)
+        {
+            Content = body is null ? null : new StringContent(body, Encoding.UTF8, "application/json"),
+        }, TestContext.Current.CancellationToken);
+
+        Assert.False(response.IsSuccessStatusCode);
+        Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(Sentinel, StringComparison.Ordinal));
+    }
+}

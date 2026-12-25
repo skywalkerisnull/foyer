@@ -4,8 +4,11 @@
 <div class="legend">
     @if (People.Count > 1)
     {
-        @foreach (var (index, name) in People.Index()) { <OwnerLabel Name="@name" Order="index + 1" /> }
-        @if (AsLines) { <span class="owner owner--total">Household</span> }
+        @foreach (var (index, name) in People.Index())
+        {
+            if (AsLines) { @Key(Colour(index), name) } else { <OwnerLabel Name="@name" Order="index + 1" /> }
+        }
+        @if (AsLines) { @Key("base", "Household") }
     }
     @if (Points.Any(p => p.AddedAccountIds.Count > 0)) { <span class="legend-marker">An account was added</span> }
 </div>
@@ -35,6 +38,9 @@
         var day = index == Points.Count - 1 ? "Today" : DayText.Short(Points[index].Date);
         return $"{day}: household {MoneyText.Format(Points[index].HouseholdCents)}" + (People.Count > 1 ? ", " + string.Join(", ", each) : "");
     }
+
+    private static RenderFragment Key(string series, string name) =>
+        @<span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><path class="line s-@series" d="M0 4H26" /></svg>@name</span>;
 
     private RenderFragment Draw(string id, int width, int height)
     {
@@ -69,10 +75,10 @@
                     @for (var i = 0; i < People.Count; i++)
                     {
                         var person = i;
-                        <path class="line line--@Colour(person)" d="@Line(p => p.People[person].AmountCents)" />
+                        <path class="line s-@Colour(person)" d="@Line(p => p.People[person].AmountCents)" />
                     }
                 }
-                <path class="line line--total" d="@Line(p => p.HouseholdCents)" />
+                <path class="line s-base" d="@Line(p => p.HouseholdCents)" />
             }
             @for (var i = 0; i < Points.Count; i++)
             {

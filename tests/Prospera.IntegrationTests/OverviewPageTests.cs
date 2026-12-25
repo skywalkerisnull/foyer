@@ -113,7 +113,8 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
 
         var page = await browser.ReadPageAsync("/");
 
-        Assert.Equal(2, Regex.Count(page, "class=\"line line--p2\""));
+        // Once in each size of the chart, and once in the legend.
+        Assert.Equal(3, Regex.Count(page, "class=\"line s-p2\""));
         Assert.DoesNotContain("class=\"fill-p2\"", page);
     }
 

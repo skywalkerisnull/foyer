@@ -71,6 +71,7 @@
     if (Categorised is > 0) { <Notice Icon="check"><p>@(Categorised == 1 ? "1 transaction was" : $"{Categorised} transactions were") saved.</p></Notice> }
     if (Ran is { } ran) { <Notice Icon="check"><p>Rule added. @(ran < 0 ? "It works on later imports." : RulesRan(ran))</p></Notice> }
 }
+@if (LinkedNow == true && State.Refused is null) { <Notice Icon="transfer"><p>Linked as a transfer.</p></Notice> }
 @if (Recorded == true && State.Refused is null) { <Notice Icon="check"><p>Value recorded.</p></Notice> }
 @if (marked is not null)
 {
@@ -87,21 +88,21 @@
 @if (offer is not null) { <RuleOffer Offer="offer" Named="true" /> }
 @if (elsewhere is not null)
 {
-    <section class="panel"><ul><TransactionRow Row="elsewhere" Names="names" Filter="filter" Editing="true" /></ul></section>
+    <section class="panel"><ul hx-target="closest .tx" hx-swap="outerHTML"><TransactionRow Row="elsewhere" Names="names" Filter="filter" View="view" /></ul></section>
 }
-@if (badDates is null) { <UncategorisedNotice Rows="uncategorised" Filter="filter" /> }
+@if (badDates is null) { <UncategorisedNotice Count="list.UncategorisedCount" Filter="filter" /> }
 @if (filter.IsSet)
 {
     <p class="row"><span>Showing only: @FilterWords(names)</span><a class="btn btn--quiet" href="/transactions">Clear filters</a></p>
 }
 @if (list.Transactions.Count > 0)
 {
-    <section class="panel tx-list" aria-label="Transactions">
+    <section class="panel tx-list" aria-label="Transactions" hx-target="closest .tx" hx-swap="outerHTML">
         @foreach (var day in list.Transactions.GroupBy(t => t.Date.ToDay()))
         {
             <h2 class="tx-day">@DayText.Heading(day.Key, today)</h2>
             <ul>
-                @foreach (var row in day) { <TransactionRow @key="row.Id" Row="row" Names="names" Filter="filter" Editing="row.Id == Edit" Ticked="IsTicked(row)" /> }
+                @foreach (var row in day) { <TransactionRow @key="row.Id" Row="row" Names="names" Filter="filter" View="@(row.Id == view?.Id ? view : null)" Ticked="IsTicked(row)" /> }
             </ul>
         }
         <div class="tx-bulk">
@@ -150,12 +151,8 @@ else
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
-    /// <summary>The id of the transaction being edited.</summary>
-    [SupplyParameterFromQuery(Name = "edit")] private string? Edit { get; set; }
     /// <summary>The id of one just saved, to offer a rule for.</summary>
     [SupplyParameterFromQuery(Name = "offer")] private string? OfferId { get; set; }
-    /// <summary>The date of the one in <c>edit</c> or <c>offer</c>.</summary>
-    [SupplyParameterFromQuery(Name = "day")] private string? Day { get; set; }
     /// <summary>"all" ticks every transaction shown.</summary>
     [SupplyParameterFromQuery(Name = "tick")] private string? Tick { get; set; }
     /// <summary>How many were just saved.</summary>
@@ -168,17 +165,21 @@ else
     /// <summary>That account's value was just recorded.</summary>
     [SupplyParameterFromQuery(Name = "recorded")] private bool? Recorded { get; set; }
 
+    /// <summary>A transaction was just linked to its other half.</summary>
+    [SupplyParameterFromQuery(Name = "linked")] private bool? LinkedNow { get; set; }
+
     private TransactionFilter filter = new();
     private HouseholdNames? names;
     private ListTransactionsResponse list = new();
-    private ListTransactionsResponse uncategorised = new();
+    private RowView? view;
     private RuleSuggestion? offer;
     private Transaction? elsewhere;
     private Account? marked;
     private string? badDates;
     private DateOnly today;
 
-    private string Summary => filter.PageToken.Length > 0 && list.Transactions.Count > 0 ? $"From {DayText.Short(list.Transactions[0].Date.ToDay())}, newest first" : "Newest first";
+    private string Summary => FormattableString.Invariant($"{list.TotalCount:N0} {(filter.IsSet ? "found" : "in all")}, newest first")
+        + (filter.PageToken.Length > 0 && list.Transactions.Count > 0 ? $". These start at {DayText.Short(list.Transactions[0].Date.ToDay())}" : "");
 
     protected override async Task OnInitializedAsync()
     {
@@ -188,9 +189,7 @@ else
         var known = await HouseholdNames.LoadAsync(Api, ct);
         try
         {
-            var (rows, left) = (Api.ListTransactionsAsync(filter.ToRequest(), ct), Api.ListTransactionsAsync(UncategorisedNotice.OnlyThese(filter).ToRequest(), ct));
-            await Task.WhenAll(rows, left);
-            (list, uncategorised) = (await rows, await left);
+            list = await Api.ListTransactionsAsync(filter.ToRequest(), ct);
         }
         catch (ApiValidationException ex)
         {
@@ -198,23 +197,30 @@ else
             badDates = ex.Fields.Values.FirstOrDefault() ?? ex.Message;
         }
 
-        if (Edit is not null && list.Transactions.All(t => t.Id != Edit)) elsewhere = await FindAsync(Edit, Day);
-        if (Offered() is var (id, day) && await FindAsync(id, day) is { } saved) offer = await RuleSuggestion.ForAsync(Api, saved, known, ct);
+        view = await RowView.OfAsync(Context.Request.Query, Api, ct);
+        if (view is not null && list.Transactions.All(t => t.Id != view.Id)) elsewhere = await FindAsync(view.Id);
+        if (OfferedId() is { } id && await FindAsync(id) is { } saved) offer = await RuleSuggestion.ForAsync(Api, saved, known, ct);
         if (MarkedId is not null && (State.Refused is null || State.Refused.Action == $"/transactions/value/{MarkedId}")) marked = known.Account(MarkedId);
         names = known;
 
-        async Task<Transaction?> FindAsync(string? id, string? text)
+        async Task<Transaction?> FindAsync(string id)
         {
-            var typed = new TypedFields();
-            return id is not null && typed.Day("day", text) is { } date ? await Api.FindTransactionAsync(id, date, ct) : null;
+            try
+            {
+                return await Api.GetTransactionAsync(id, ct);
+            }
+            catch (Exception ex) when (ex is ApiNotFoundException or ApiValidationException)
+            {
+                return null; // An old address: it has gone.
+            }
         }
     }
 
     /// <summary>The transaction to offer a rule for: the one just saved, or the one whose rule was refused.</summary>
-    private (string? Id, string? Day)? Offered() => State.Refused switch
+    private string? OfferedId() => State.Refused switch
     {
-        { } refused when refused.Action.Split('/') is ["", "transactions", var id, "rule"] => (id, refused.Values["offer_date"].ToString()),
-        null when OfferId is not null => (OfferId, Day),
+        { } refused when refused.Action.Split('/') is ["", "transactions", var id, "rule"] => id,
+        null => OfferId,
         _ => null,
     };
 

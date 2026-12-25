@@ -32,21 +32,36 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var query = db.Transactions.AsNoTracking();
         if (personId is not null) query = query.Where(t => db.Set<AccountShareEntity>().Any(s => s.AccountId == t.AccountId && s.PersonId == personId));
         if (accountId is not null) query = query.Where(t => t.AccountId == accountId);
-        if (categoryId is not null) query = query.Where(t => t.CategoryId == categoryId);
-        if (request.Uncategorised) query = query.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null);
         if (from is not null) query = query.Where(t => t.Date >= from);
         if (to is not null) query = query.Where(t => t.Date <= to);
         if (MatchText.From(request.Text) is { Length: > 0 } text) query = query.Where(t => t.MatchText.Contains(text) || t.Note.ToUpper().Contains(text));
-        if (after is var (date, id)) query = query.Where(t => t.Date <= date && (t.Date < date || t.Id > id));
+        if (MatchText.From(request.RuleText) is { Length: > 0 } ruleText)
+        {
+            query = query.Where(t => t.MatchText.Contains(ruleText) && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null));
+        }
 
-        // One more than a page, to know whether there is another.
-        var rows = await query.OrderByDescending(t => t.Date).ThenBy(t => t.Id).Take(PageSize + 1).ToListAsync(context.CancellationToken);
-        var page = rows.Take(PageSize).ToList();
+        // Both counts are of every page, so before the page token.
+        var uncategorised = query.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null);
+        var uncategorisedCount = await uncategorised.CountAsync(context.CancellationToken);
+        if (categoryId is not null) query = query.Where(t => t.CategoryId == categoryId);
+        if (request.Uncategorised) query = uncategorised;
+        var totalCount = request.Uncategorised ? uncategorisedCount : await query.CountAsync(context.CancellationToken);
+
+        var (page, next) = await PageAsync(query, after, context.CancellationToken);
         return new()
         {
             Transactions = { await ToMessagesAsync(page, context.CancellationToken) },
-            NextPageToken = rows.Count > PageSize ? $"{page[^1].Date:yyyyMMdd}-{page[^1].Id:N}" : "",
+            NextPageToken = next,
+            TotalCount = totalCount,
+            UncategorisedCount = uncategorisedCount,
         };
+    }
+
+    public override async Task<GetTransactionResponse> GetTransaction(GetTransactionRequest request, ServerCallContext context)
+    {
+        var id = RpcErrors.ParseId("id", request.Id);
+        var row = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, context.CancellationToken) ?? throw RpcErrors.NotFound("Transaction");
+        return new() { Transaction = await ToMessageAsync(row, context.CancellationToken) };
     }
 
     public override async Task<CreateTransactionResponse> CreateTransaction(CreateTransactionRequest request, ServerCallContext context)
@@ -227,6 +242,17 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         if (note.Length > TransactionEntity.NoteMax) read.Wrong("note", $"Use at most {TransactionEntity.NoteMax} characters.");
         else if (note.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) read.Wrong("note", "Use ordinary text.");
         return note;
+    }
+
+    /// <summary>A page of transactions, newest first, and the token for the next; empty on the last.</summary>
+    private static async Task<(IReadOnlyList<TransactionEntity> Page, string Next)> PageAsync(
+        IQueryable<TransactionEntity> query, (DateOnly Date, Guid Id)? after, CancellationToken ct)
+    {
+        if (after is var (date, id)) query = query.Where(t => t.Date <= date && (t.Date < date || t.Id > id));
+        // One more than a page, to know whether there is another.
+        var rows = await query.OrderByDescending(t => t.Date).ThenBy(t => t.Id).Take(PageSize + 1).ToListAsync(ct);
+        var page = rows.Take(PageSize).ToList();
+        return (page, rows.Count > PageSize ? $"{page[^1].Date:yyyyMMdd}-{page[^1].Id:N}" : "");
     }
 
     /// <summary>The last transaction of the page before; null for the first page.</summary>

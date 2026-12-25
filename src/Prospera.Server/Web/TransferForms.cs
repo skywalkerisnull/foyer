@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Prospera.Server.Web;
 
-/// <summary>The forms of /transfers. Each goes back to the month that was shown.</summary>
+/// <summary>The forms of /transfers. Each goes back to the page of transfers that was shown.</summary>
 internal static class TransferForms
 {
     private const string Page = "/transfers";
@@ -25,13 +25,13 @@ internal static class TransferForms
         });
     }
 
-    /// <summary>The page's address for a month, <c>2026-12</c>; null for this one.</summary>
-    public static string Url(string? month, int? linked = null)
+    /// <summary>The address of a page of confirmed transfers; null for the newest.</summary>
+    public static string Url(string? pageToken, int? linked = null)
     {
-        string[] query = [month is null ? "" : "month=" + Uri.EscapeDataString(month), linked is { } count ? "linked=" + count.ToString(CultureInfo.InvariantCulture) : ""];
+        string[] query = [string.IsNullOrEmpty(pageToken) ? "" : "page_token=" + Uri.EscapeDataString(pageToken), linked is { } count ? "linked=" + count.ToString(CultureInfo.InvariantCulture) : ""];
         var given = string.Join('&', query.Where(q => q.Length > 0));
         return given.Length == 0 ? Page : $"{Page}?{given}";
     }
 
-    private static IResult Back(HttpContext context, int? linked = null) => Results.Redirect(Url(context.Request.Query["month"].FirstOrDefault(), linked));
+    private static IResult Back(HttpContext context, int? linked = null) => Results.Redirect(Url(context.Request.Query["page_token"].FirstOrDefault(), linked));
 }

@@ -106,14 +106,18 @@ internal static class ImportReader
     {
         var rows = new List<ParsedRow>(file.Rows.Count);
         var problems = file.Problems.ToList();
+        var onlyFutureDropped = true;
         foreach (var row in file.Rows)
         {
+            if (row.Date <= today && (row.Date.Year < Fields.EarliestYear || row.AmountCents is < -Fields.MaxCents or > Fields.MaxCents)) onlyFutureDropped = false;
             if (row.Date.Year < Fields.EarliestYear || row.Date > today) problems.Add(new(row.Line, "The date is in the future or too long ago."));
             else if (row.AmountCents is < -Fields.MaxCents or > Fields.MaxCents) problems.Add(new(row.Line, "The amount is too large."));
             else rows.Add(row with { Description = Shorten(row.Description, TransactionEntity.DescriptionMax) });
         }
 
-        return file with { Rows = rows, Problems = problems };
+        if (rows.Count == file.Rows.Count) return file;
+        // The file's closing balance has the dropped rows in it. Its opening balance comes before them, unless one is too old.
+        return new ParsedFile(rows, problems, null, onlyFutureDropped ? file.ImpliedOpeningCents : null);
     }
 
     private static string Shorten(string text, int max)

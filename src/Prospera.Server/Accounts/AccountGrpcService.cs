@@ -138,7 +138,11 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Its imports go with it, and a confirm locks its import before the account: the same order here, or the two could deadlock.
+        var imports = await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM imports WHERE account_id = {id} ORDER BY id FOR UPDATE").ToListAsync(ct);
         var account = (await db.LockAccountAsync(id, ct)).RequireOpen();
+        // A file uploaded between the two locks isn't held. None can be from here on.
+        if (await db.Imports.AnyAsync(i => i.AccountId == id && !imports.Contains(i.Id), ct)) throw RpcErrors.Stale();
         if (await EarliestEntryAsync(id, ct) is not null) throw RpcErrors.Precondition("This account has transactions or values. Close it instead.");
         changes.Record(RecordTypes.Account, id, "deleted", FieldChange.Between(Describe(account), []));
         db.Accounts.Remove(account);

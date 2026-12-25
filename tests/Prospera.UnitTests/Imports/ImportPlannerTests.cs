@@ -35,6 +35,17 @@ public class ImportPlannerTests
     }
 
     [Fact]
+    public void Leaving_one_of_several_out_leaves_no_gap()
+    {
+        var plan = ImportPlanner.Plan([Row(1, -500), Row(1, -500), Row(1, -500), Row(1, -500)], [Here(1, -500)]);
+
+        var chosen = ImportPlanner.Choose(plan, p => p.State == RowState.New && p.Occurrence != 2);
+
+        Assert.Equal([2, 3], chosen.Select(p => p.Occurrence));
+        Assert.Equal([plan[2].Row, plan[3].Row], chosen.Select(p => p.Row));
+    }
+
+    [Fact]
     public void The_banks_id_decides_when_there_is_one()
     {
         var plan = ImportPlanner.Plan(
@@ -42,6 +53,33 @@ public class ImportPlannerTests
             [Here(4, -700, bankId: "a")]);
 
         Assert.Equal([RowState.AlreadyImported, RowState.New, RowState.New, RowState.AlreadyImported], plan.Select(p => p.State));
+    }
+
+    [Fact]
+    public void A_bank_id_repeated_with_other_content_is_ignored()
+    {
+        ParsedRow[] file = [Row(9, -500, "Coffee", "x"), Row(9, -700, "Coffee", "x"), Row(9, -500, "coffee", "x"), Row(9, -900, "Tea", "y")];
+
+        var first = ImportPlanner.Plan(file, []);
+
+        // Both transactions are kept; the exact repeat isn't.
+        Assert.Equal([RowState.New, RowState.New, RowState.AlreadyImported, RowState.New], first.Select(p => p.State));
+        Assert.Equal([null, null, "y"], first.Where(p => p.State == RowState.New).Select(p => p.Row.BankId));
+
+        // The same file again adds nothing, however it was stored; and once undone it plans as it did at first.
+        var stored = first.Where(p => p.State == RowState.New)
+            .Select(p => new ExistingRow(Guid.NewGuid(), p.Row.Date, p.Row.AmountCents, MatchText.From(p.Row.Description), p.Row.BankId, p.Occurrence)).ToList();
+        Assert.All(ImportPlanner.Plan(file, stored), p => Assert.Equal(RowState.AlreadyImported, p.State));
+        Assert.Equal(first, ImportPlanner.Plan(file, []));
+    }
+
+    [Fact]
+    public void A_repeated_bank_id_still_finds_the_transaction_saved_under_it()
+    {
+        // An earlier, shorter file had the id only once.
+        var plan = ImportPlanner.Plan([Row(9, -500, bankId: "x"), Row(9, -700, bankId: "x")], [Here(9, -500, bankId: "x")]);
+
+        Assert.Equal([RowState.AlreadyImported, RowState.New], plan.Select(p => p.State));
     }
 
     [Theory]

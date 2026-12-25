@@ -45,6 +45,12 @@
   --c-new:         light-dark(#17693a, #6fd39a);
   --c-new-wash:    light-dark(#e6f4ec, #172d22);
 
+  /* chart series that are not people: scenarios and debts. Order is fixed; each also has its own dash pattern
+     and an end label. Checked with the dataviz validator against --c-surface, all pairs, light and dark. */
+  --c-s1:          light-dark(#7a2f82, #a955b3);
+  --c-s2:          light-dark(#6f8a14, #a3a332);
+  --c-s3:          light-dark(#2b8fc9, #4f9fe0);
+
   --c-scrim:       light-dark(rgb(29 25 41 / .45), rgb(0 0 0 / .6));
   --shadow-pop:    0 8px 28px light-dark(rgb(29 25 41 / .18), rgb(0 0 0 / .55));
 

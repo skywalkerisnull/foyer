@@ -4,9 +4,11 @@ WORKDIR /src
 COPY global.json Directory.Build.props Directory.Build.rsp Directory.Packages.props ./
 COPY proto/ proto/
 COPY src/Prospera.Contracts/Prospera.Contracts.csproj src/Prospera.Contracts/
+COPY src/Prospera.Forecasting/Prospera.Forecasting.csproj src/Prospera.Forecasting/
 COPY src/Prospera.Server/Prospera.Server.csproj src/Prospera.Server/
 RUN dotnet restore src/Prospera.Server/Prospera.Server.csproj
 COPY src/Prospera.Contracts/ src/Prospera.Contracts/
+COPY src/Prospera.Forecasting/ src/Prospera.Forecasting/
 COPY src/Prospera.Server/ src/Prospera.Server/
 ARG PROSPERA_VERSION=0.0.0-local
 RUN dotnet publish src/Prospera.Server/Prospera.Server.csproj -c Release -o /app --no-restore -p:InformationalVersion=$PROSPERA_VERSION

@@ -18,6 +18,14 @@ service TransactionService {
     option (google.api.http) = {get: "/v1/transactions"};
   }
 
+  // Gets one transaction.
+  rpc GetTransaction(GetTransactionRequest) returns (GetTransactionResponse) {
+    option (google.api.http) = {
+      get: "/v1/transactions/{id}"
+      response_body: "transaction"
+    };
+  }
+
   // Adds a transaction by hand. FAILED_PRECONDITION when the account's balance comes from values.
   rpc CreateTransaction(CreateTransactionRequest) returns (CreateTransactionResponse) {
     option (google.api.http) = {
@@ -50,6 +58,18 @@ service TransactionService {
       post: "/v1/transactions:categorise"
       body: "*"
     };
+  }
+
+  // Lists the transfers there are, of both forms, newest first, 50 to a page.
+  rpc ListTransfers(ListTransfersRequest) returns (ListTransfersResponse) {
+    option (google.api.http) = {get: "/v1/transfers"};
+  }
+
+  // Lists what could be the other half of a transaction: the opposite amount in another open account, at
+  // most 45 days away, not a transfer already. Nearest first, at most 50. LinkTransfer links the right one.
+  // FAILED_PRECONDITION when the transaction is a transfer already or on a closed account.
+  rpc ListOtherHalves(ListOtherHalvesRequest) returns (ListOtherHalvesResponse) {
+    option (google.api.http) = {get: "/v1/transactions/{transaction_id}/otherHalves"};
   }
 
   // Lists pairs that look like transfers: opposite amounts in different open accounts, at most three days
@@ -144,6 +164,9 @@ message ListTransactionsRequest {
   string text = 7;
   // Where to go on from: the last answer's next_page_token, or empty for the newest. Keep the filters the same.
   string page_token = 8;
+  // Only those a rule with this text would match: their description contains it, ignoring case and repeated
+  // spaces, and their account is open.
+  string rule_text = 9;
 }
 
 // A page of transactions.
@@ -152,6 +175,22 @@ message ListTransactionsResponse {
   repeated Transaction transactions = 1;
   // Asks for the next page; empty on the last one.
   string next_page_token = 2;
+  // How many the filters find, on all pages.
+  int32 total_count = 3;
+  // How many the filters other than the category find that have no category, leaving out transfers.
+  int32 uncategorised_count = 4;
+}
+
+// Asks for one transaction.
+message GetTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+}
+
+// The transaction asked for.
+message GetTransactionResponse {
+  // The transaction.
+  Transaction transaction = 1;
 }
 
 // Adds a transaction by hand.
@@ -222,6 +261,42 @@ message CategoriseTransactionsRequest {
 message CategoriseTransactionsResponse {
   // How many there were.
   int32 count = 1;
+}
+
+// Asks for the transfers there are.
+message ListTransfersRequest {
+  // Where to go on from: the last answer's next_page_token, or empty for the newest.
+  string page_token = 1;
+}
+
+// Money moved between two of the household's accounts.
+message Transfer {
+  // The transaction that took money out; not set when it came from an account whose balance comes from values.
+  Transaction outgoing = 1;
+  // The transaction that put it in; not set when it went to an account whose balance comes from values.
+  Transaction incoming = 2;
+}
+
+// A page of transfers.
+message ListTransfersResponse {
+  // The transfers, newest first by the date the money went out, or came in when that is all there is.
+  repeated Transfer transfers = 1;
+  // Asks for the next page; empty on the last one.
+  string next_page_token = 2;
+  // How many there are, on all pages.
+  int32 total_count = 3;
+}
+
+// Asks for what could be the other half of a transaction.
+message ListOtherHalvesRequest {
+  // The transaction's id.
+  string transaction_id = 1;
+}
+
+// What could be the other half of a transaction.
+message ListOtherHalvesResponse {
+  // The transactions, nearest in date first.
+  repeated Transaction transactions = 1;
 }
 
 // Asks for pairs that look like transfers.

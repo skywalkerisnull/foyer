@@ -5,6 +5,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="@("/" + Versions.Url("icons/favicon-32.png"))" sizes="32x32" type="image/png" />
+    @* The home screen: iPhones take only a PNG here, never the SVG. There is no service worker: nothing financial is kept offline. *@
+    <link rel="apple-touch-icon" href="@("/" + Versions.Url("icons/apple-touch-icon.png"))" />
+    <link rel="manifest" href="@("/" + Versions.Url("manifest.webmanifest"))" />
+    <meta name="apple-mobile-web-app-title" content="Prospera" />
     <link rel="stylesheet" href="@("/" + Versions.Url("css/tokens.css"))" />
     <link rel="stylesheet" href="@("/" + Versions.Url("css/app.css"))" />
     @* Pages hold financial data: htmx keeps no copies of them in the browser's storage. It needs no eval, inline script or inline

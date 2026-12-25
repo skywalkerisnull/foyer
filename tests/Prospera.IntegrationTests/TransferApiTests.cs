@@ -161,4 +161,65 @@ public class TransferApiTests(ProsperaFixture fixture)
         await home.PostRawAsync($"/v1/transactions/{paid.Id}:unlinkTransfer", new UnlinkTransferRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await home.DeleteRawAsync($"/v1/transactions/{paid.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
+
+    [Fact]
+    public async Task Other_halves_are_nearest_first_and_within_45_days()
+    {
+        using var home = await CreateAsync(fixture);
+        var cents = NewAmount();
+        var (from, to, closed) = (await home.AddAsync(), await home.AddAsync(), await home.AddAsync(opening: -cents));
+        var paid = await home.SpendAsync(from, Day(2026, 3, 1), -cents);
+        var far = await home.SpendAsync(to, Day(2026, 4, 15), cents);
+        var near = await home.SpendAsync(to, Day(2026, 2, 20), cents);
+        await home.SpendAsync(to, Day(2026, 4, 16), cents);
+        await home.SpendAsync(to, Day(2026, 3, 1), -cents);
+        await home.SpendAsync(to, Day(2026, 3, 1), cents + 1);
+        await home.SpendAsync(from, Day(2026, 3, 1), cents);
+        await home.SpendAsync(closed, Day(2026, 3, 1), cents);
+        await home.CloseAsync(await home.AccountAsync(closed.Id));
+        var url = $"/v1/transactions/{paid.Id}/otherHalves";
+
+        Assert.Equal([near, far], (await home.GetAsync<ListOtherHalvesResponse>(url)).Transactions);
+        // Suggestions stay within three days.
+        Assert.Empty(await SuggestionsAsync(home, near.Id, far.Id));
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, far));
+
+        await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Empty((await home.GetAsync<ListOtherHalvesResponse>($"/v1/transactions/{(await home.SpendAsync(from, Day(2026, 3, 2), -cents - 7)).Id}/otherHalves")).Transactions);
+    }
+
+    [Fact]
+    public async Task Transfers_of_both_forms_are_listed_once_across_pages()
+    {
+        using var home = await CreateAsync(fixture);
+        var (paid, received) = await PairAsync(home);
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, received));
+        var (account, super) = (await home.AddAsync(), await home.AddAsync(AccountKind.Super));
+        var marked = new List<string>();
+        for (var i = 0; i < 51; i++)
+        {
+            var row = await home.SpendAsync(account, Day(2026, 2, 1 + (i % 28)), i == 0 ? 5 : -5 - i);
+            await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = super.Id });
+            marked.Add(row.Id);
+        }
+
+        var all = new List<Transfer>();
+        var token = "";
+        do
+        {
+            var page = await home.GetAsync<ListTransfersResponse>($"/v1/transfers?page_token={token}");
+            all.AddRange(page.Transfers);
+            token = page.NextPageToken;
+            Assert.True(page.Transfers.Count == 50 || token.Length == 0);
+            if (token.Length == 0) Assert.Equal(all.Count, page.TotalCount);
+        }
+        while (token.Length > 0);
+
+        var pair = Assert.Single(all, t => t.Outgoing?.Id == paid.Id);
+        Assert.Equal((received.Id, received.AccountId), (pair.Incoming.Id, pair.Outgoing.TransferAccountId));
+        Assert.Equal(marked.Order(), all.Where(t => t.Outgoing is null || t.Incoming is null).Select(t => (t.Outgoing ?? t.Incoming).Id).Where(marked.Contains).Order());
+        Assert.Equal(super.Id, Assert.Single(all, t => t.Incoming?.Id == marked[0]).Incoming.TransferAccountId);
+        var dates = all.Select(t => (t.Outgoing ?? t.Incoming).Date).Select(d => new DateOnly(d.Year, d.Month, d.Day)).ToList();
+        Assert.Equal(dates.OrderDescending(), dates);
+    }
 }

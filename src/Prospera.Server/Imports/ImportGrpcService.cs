@@ -35,7 +35,7 @@ public sealed class ImportGrpcService(
         var me = await current.RequireAsync(ct);
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == accountId, ct) ?? throw RpcErrors.NotFound("Account");
         account.RequireOpen();
-        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance comes from recorded values, so it has no transactions.");
+        RequireTransactions(account);
 
         var content = request.Content.ToByteArray();
         CsvMapping? mapping = null;
@@ -125,13 +125,26 @@ public sealed class ImportGrpcService(
         RequireDraft(import);
         if (import.Version != request.Version) throw RpcErrors.Stale();
         if (import.Format == ImportFormat.Csv && import.Mapping is null) throw RpcErrors.Precondition("Choose what the file's columns hold first.");
-        var account = (await db.LockAccountAsync(import.AccountId, ct)).RequireOpen();
+        var account = RequireTransactions((await db.LockAccountAsync(import.AccountId, ct)).RequireOpen());
 
         // Planned again under the lock: the account may have changed since the preview.
         var file = ImportReader.Read(import.Format, import.Content!, ToMapping(import.Mapping), clock.Today());
         var reading = await ImportReader.PlanAsync(db, account.Id, file, ct);
-        var lines = request.IncludeLines.ToHashSet();
-        var saved = reading.Plan.Where(p => p.State == RowState.New || (p.State == RowState.PossibleDuplicate && lines.Contains(p.Row.Line))).ToList();
+        var included = request.IncludeLines.ToHashSet();
+        var excluded = request.ExcludeLines.ToHashSet();
+        if (excluded.Overlaps(included)) throw RpcErrors.Invalid("exclude_lines", "A row can't be both imported and left out.");
+        if (!excluded.IsSubsetOf(reading.Plan.Where(p => p.State == RowState.New).Select(p => p.Row.Line)))
+        {
+            throw RpcErrors.Invalid("exclude_lines", "Only new rows can be left out. Check the rows again.");
+        }
+
+        var saved = ImportPlanner.Choose(reading.Plan, p => p.State switch
+        {
+            RowState.New => !excluded.Contains(p.Row.Line),
+            RowState.PossibleDuplicate => included.Contains(p.Row.Line),
+            _ => false,
+        });
+        if (saved.Count == 0 && excluded.Count > 0) throw RpcErrors.Invalid("exclude_lines", "Nothing to import.");
         await MoveOpeningAsync(import, account, newOpening, reading, saved, ct);
 
         var rules = await db.ActiveRulesAsync(ct);
@@ -141,7 +154,8 @@ public sealed class ImportGrpcService(
         import.Content = null;
         import.SavedCount = saved.Count;
         import.AlreadyImportedCount = reading.Plan.Count(p => p.State == RowState.AlreadyImported);
-        import.DuplicatesLeftOutCount = reading.Plan.Count - import.AlreadyImportedCount - saved.Count;
+        import.DuplicatesLeftOutCount = reading.Plan.Count - import.AlreadyImportedCount - excluded.Count - saved.Count;
+        import.LeftOutCount = excluded.Count;
         import.ProblemCount = file.Problems.Count;
         if (import.Mapping is not null) await RememberMappingAsync(import, ct);
         changes.Record(RecordTypes.Import, import.Id, "confirmed", FieldChange.Between([], Describe(import, account)));
@@ -159,7 +173,7 @@ public sealed class ImportGrpcService(
         var import = await LockAsync(id, ct);
         if (import.State != ImportState.Discarded)
         {
-            RequireDraft(import);
+            if (import.State != ImportState.Draft) throw RpcErrors.Precondition("This import was already confirmed.");
             (import.State, import.Content) = (ImportState.Discarded, null);
             await db.SaveChangesAsync(ct);
         }
@@ -201,9 +215,10 @@ public sealed class ImportGrpcService(
         var read = new Fields();
         var accountId = read.OptionalId("account_id", request.AccountId);
         read.ThrowIfInvalid();
+        var expiry = ImportDraftCleaner.Expiry(time);
         // Chosen column by column: a draft's content can be megabytes.
         var imports = await db.Imports.AsNoTracking()
-            .Where(i => i.State != ImportState.Discarded && (accountId == null || i.AccountId == accountId))
+            .Where(i => i.State != ImportState.Discarded && (i.State != ImportState.Draft || i.CreatedAt > expiry) && (accountId == null || i.AccountId == accountId))
             .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id)
             .Select(i => new
             {
@@ -211,7 +226,7 @@ public sealed class ImportGrpcService(
                 {
                     Id = i.Id, AccountId = i.AccountId, FileName = i.FileName, Format = i.Format, State = i.State, CreatedBy = i.CreatedBy, CreatedAt = i.CreatedAt,
                     NewOpeningDate = i.NewOpeningDate, SavedCount = i.SavedCount, AlreadyImportedCount = i.AlreadyImportedCount,
-                    DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version,
+                    DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version,
                 },
                 Categorised = db.Transactions.Count(t => t.ImportId == i.Id && t.CategoryId != null),
             })
@@ -226,10 +241,16 @@ public sealed class ImportGrpcService(
         return await db.Imports.SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw RpcErrors.NotFound("Import");
     }
 
-    private static ImportEntity RequireDraft(ImportEntity import) => import.State switch
+    /// <summary>FAILED_PRECONDITION when the account's balance comes from values, which it may do since a draft was uploaded.</summary>
+    private static AccountEntity RequireTransactions(AccountEntity account) => account.Source == BalanceSource.Transactions
+        ? account
+        : throw RpcErrors.Precondition("This account's balance comes from recorded values, so it has no transactions.");
+
+    /// <summary>FAILED_PRECONDITION unless this is a draft whose file may still be used, whether or not the cleaner has been by.</summary>
+    private ImportEntity RequireDraft(ImportEntity import) => import.State switch
     {
-        ImportState.Draft => import,
-        ImportState.Discarded => throw RpcErrors.Precondition("This file is no longer held. Upload it again."),
+        ImportState.Draft when import.CreatedAt > ImportDraftCleaner.Expiry(time) => import,
+        ImportState.Draft or ImportState.Discarded => throw RpcErrors.Precondition("This file is no longer held. Upload it again."),
         _ => throw RpcErrors.Precondition("This import was already confirmed."),
     };
 
@@ -266,6 +287,8 @@ public sealed class ImportGrpcService(
     private async Task RestoreOpeningAsync(ImportEntity import, AccountEntity account, CancellationToken ct)
     {
         if (import is not { PreviousOpeningDate: { } date, PreviousOpeningBalanceCents: { } cents }) return;
+        // Nothing it saved is left to hold the source in place when it only moved the opening.
+        RequireTransactions(account);
         if (account.OpeningDate != import.NewOpeningDate || account.OpeningBalanceCents != import.NewOpeningBalanceCents)
         {
             throw RpcErrors.Precondition("The account's opening date or balance was changed after this import, so it can't be restored.");
@@ -357,6 +380,7 @@ public sealed class ImportGrpcService(
                 AmountCents = p.Row.AmountCents,
                 Description = p.Row.Description,
                 BeforeOpening = p.Row.Date < account.OpeningDate,
+                SkippedReason = p.State != RowState.AlreadyImported ? "" : p.RepeatsInFile ? "The file has this transaction twice." : "Already in the account.",
             };
             if (p.SimilarTo is { } id && similar.TryGetValue(id, out var s)) row.Similar = new SimilarTransaction { Id = s.Id.ToString(), Date = s.Date.ToProto(), Description = s.Description };
             return row;
@@ -509,6 +533,7 @@ public sealed class ImportGrpcService(
                 AlreadyImported = import.AlreadyImportedCount,
                 DuplicatesLeftOut = import.DuplicatesLeftOutCount,
                 Problems = import.ProblemCount,
+                LeftOut = import.LeftOutCount,
             }
             : null,
         CategorisedCount = categorised,
