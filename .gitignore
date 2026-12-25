@@ -9,3 +9,4 @@ artifacts/
 .claude-offload/
 deploy/.env
 deploy/certs/
+.claude/worktrees/
