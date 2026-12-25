@@ -1,0 +1,60 @@
+@page "/goals"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Forecast
+@using Prospera.Server.Web.Components.Goals
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PageHead Title="Goals" Subtitle="What you are saving for or paying off, and whether you are getting there.">
+    @if (names.Accounts.Any(a => a.ClosedOn is null)) { <RevealForm Action="/goals/add" Label="Add goal" Icon="plus" Primary="@(goals.Count == 0)"><GoalFields Names="names" /></RevealForm> }
+</PageHead>
+@if (goals.Count == 0)
+{
+    <EmptyState Title="No goals yet">
+        @if (names.Accounts.Any(a => a.ClosedOn is null)) { <p>A goal is an amount to have in an account, such as an emergency fund, or a debt to bring down. Prospera follows it from your balances and your forecast.</p> }
+        else { <p>A goal is measured on an account, so add one first.</p><a class="btn btn--primary" href="/accounts">Go to Accounts</a> }
+    </EmptyState>
+    return;
+}
+@if (refused.Length > 0) { <Notice Tone="Notice.NoticeTone.Warn"><p>There is no forecast for these goals. @refused</p></Notice> }
+@foreach (var goal in goals)
+{
+    var id = goal.Goal.Id;
+    var ahead = goal.IsDebt ? [] : goals.TakeWhile(g => g != goal).Where(g => g.Goal.AccountId == goal.Goal.AccountId).ToList();
+    <section class="panel" id="goal-@id" aria-labelledby="goal-@id-name">
+        <div class="panel-head"><h2 id="goal-@id-name">@goal.Goal.Name</h2><GoalStatusBadge Goal="goal" Today="today" /></div>
+        <p><GoalFigures Goal="goal" />, @GoalFigures.Percent(goal) of the way@(goal.IsDebt ? $" from {MoneyText.Format(goal.StartCents)}" : ""). <a class="tap tap--after" href="/accounts/@goal.Goal.AccountId">@names.AccountName(goal.Goal.AccountId)</a></p>
+        <div class="env-bar" aria-hidden="true"><span class="env-spent" style="width:@GoalFigures.Percent(goal)"></span></div>
+        @if (GoalText.Outlook(goal, today) is { Length: > 0 } outlook) { <p>@outlook</p> }
+        @if (GoalText.Pace(goal) is { Length: > 0 } pace) { <p class="soft">@pace</p> }
+        @if (ahead.Count > 0) { <p class="small soft">This account fills @AccountText.List([.. ahead.Select(g => g.Goal.Name)]) first, so only what is above that counts here.</p> }
+        <GoalChart Goal="goal" Today="today" />
+        <div class="actions">
+            <RevealForm Action="@($"/goals/{id}/edit")" Label="Change" Submit="Save goal">
+                <input type="hidden" name="version" value="@goal.Goal.Version" />
+                <GoalFields Goal="goal.Goal" Names="names" />
+            </RevealForm>
+            @if (ahead.Count > 0)
+            {
+                <PostForm Action="@($"/goals/{id}/move")" Submit="@($"Fill before {ahead[^1].Goal.Name}")"><input type="hidden" name="position" value="@ahead[^1].Goal.Position" /></PostForm>
+            }
+            <RevealForm Action="@($"/goals/{id}/delete")" Label="Delete" Submit="Delete goal" Danger="true"><p>The account and its money stay as they are.</p></RevealForm>
+        </div>
+        @if (goal.Forecast.Count > 0) { <EstimateNote /> }
+    </section>
+}
+
+@code {
+    private HouseholdNames? names;
+    private IReadOnlyList<GoalProgress> goals = [];
+    private string refused = "";
+    private DateOnly today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        var (known, progress) = (HouseholdNames.LoadAsync(Api), Api.ListGoalProgressAsync());
+        (goals, refused) = ((await progress).Goals, (await progress).ForecastRefused);
+        names = await known;
+    }
+}

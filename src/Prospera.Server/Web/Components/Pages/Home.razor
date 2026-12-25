@@ -2,6 +2,7 @@
 @using System.Globalization
 @using Prospera.Server.Web.Components.Budgets
 @using Prospera.Server.Web.Components.Charts
+@using Prospera.Server.Web.Components.Goals
 @inject ProsperaApiClient Api
 @{
     // Rendered before everything is read, too.
@@ -28,6 +29,16 @@
         <p class="small soft">An estimate from your bills, pays and envelopes. The line on each bar is today.</p>
     </section>
 }
+
+<section class="panel" aria-labelledby="goals">
+    <div class="panel-head"><h2 id="goals">Goals</h2><a href="/goals">@(goals.Count == 0 ? "Set a goal" : "See every goal")</a></div>
+    @if (goals.Count == 0) { <p class="soft">Save up for something or pay off a debt, and see when you'll get there.</p> }
+    else
+    {
+        <ul>@foreach (var goal in goals.OrderBy(g => g.Status == GoalStatus.Reached).Take(4)) { <GoalGlance Goal="goal" Today="today" /> }</ul>
+        <p class="small soft">Dates are estimates from your forecast.</p>
+    }
+</section>
 
 <section class="panel" aria-labelledby="money">
     <div class="panel-head"><h2 id="money">Money in and out, household</h2><a href="@Transactions(lastStart, today)">See transactions</a></div>
@@ -149,6 +160,7 @@
     private GetMoneyInOutResponse now = new(), then = new();
     private readonly Dictionary<string, (GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> months = [];
     private List<string> names = [];
+    private IReadOnlyList<GoalProgress> goals = [];
     private DateOnly today, monthStart, lastStart, lastEnd;
 
     private string NowShort => today.ToString("MMM", CultureInfo.InvariantCulture) + " so far";
@@ -169,10 +181,12 @@
         (lastStart, lastEnd) = (monthStart.AddMonths(-1), monthStart.AddDays(-1));
         if (accounts.Count > 0)
         {
+            var goalsRead = Api.ListGoalProgressAsync();
             (now, then) = await MonthsAsync("");
             var owners = accounts.SelectMany(a => a.Owners).Select(o => o.PersonId).ToHashSet();
             budgets = await Task.WhenAll((await Api.ListBudgetsAsync()).Where(b => b.AccountIds.Count > 0)
                 .Select(async b => (b, await Api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }))));
+            goals = (await goalsRead).Goals;
             foreach (var person in read.People.Where(p => owners.Contains(p.PersonId))) months[person.PersonId] = await MonthsAsync(person.PersonId);
         }
 

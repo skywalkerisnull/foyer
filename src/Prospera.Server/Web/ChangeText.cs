@@ -33,6 +33,7 @@ internal static class ChangeText
             "import" => Import(change, fields),
             "recurring_item" => Recurring(change, fields, names),
             "scenario" => Scenario(change, fields),
+            "goal" => Goal(change, fields),
             "budget" => Budget(change, fields),
             "envelope" => Envelope(change, fields),
             "envelope_move" => Move(change, fields),
@@ -156,6 +157,19 @@ internal static class ChangeText
             : new($"changed {what}", Lines(change, "name"));
     }
 
+    private static ChangeSentence Goal(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var name = $"the goal {Value(fields, "goal") ?? Value(fields, "name") ?? "since deleted"}";
+        IReadOnlyList<ChangeLine> figures = [.. change.Fields.Where(f => f.Field is not "goal").Select(Line)];
+        return change.Action switch
+        {
+            "created" => new($"added {name}", Lines(change, "name")),
+            "deleted" => new($"deleted {name}", Lines(change, "name")),
+            "moved" => new($"moved {name}", figures),
+            _ => new($"changed {name}", figures),
+        };
+    }
+
     private static ChangeSentence Scenario(Change change, Dictionary<string, ChangedField> fields)
     {
         var name = $"the what-if {Value(fields, "scenario") ?? Value(fields, "name") ?? "since deleted"}";
@@ -241,6 +255,8 @@ internal static class ChangeText
         "closed_on" => "Closing date",
         "sign_in" => "Sign-in",
         "amount_cents" => "Amount",
+        "target_cents" => "Amount to reach",
+        "target_date" => "Reach it by",
         "text" => "Text to look for",
         "saved_count" => "Transactions",
         "from_account" => "From",

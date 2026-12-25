@@ -105,6 +105,9 @@ public sealed class Scene : IAsyncDisposable
         await AddEnvelopeAsync("Bills", EnvelopeKind.SetAside, "Electricity and gas", 3_000);
         var scenario = await Api.CallAsync<Scenario>(HttpMethod.Post, "/v1/scenarios", new CreateScenarioRequest { Name = "Rates rise 0.5" });
         await Api.CallAsync<Scenario>(HttpMethod.Post, $"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { ShiftRates = new() { Scope = RateScope.Both, From = Day(new(2027, 2, 1)), DeltaBp = 50 } } });
+        // One that is behind and one that waits for it, and a debt.
+        foreach (var (name, account, cents) in new[] { ("Emergency fund", Everyday, 90_000_000L), ("Trip", Everyday, 500_000L), ("Clear the loan", Loan, 0L) })
+            await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, AccountId = account.Id, TargetCents = cents, TargetDate = Day(new(2028, 6, 30)) });
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 
         Task<RecurringItem> AddItemAsync(string name, string category, long cents) =>

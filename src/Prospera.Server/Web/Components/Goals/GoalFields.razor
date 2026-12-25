@@ -1,0 +1,24 @@
+@* A goal's fields. The account is chosen once. *@
+@using Prospera.Server.Accounts
+<Field Name="name" Label="What is it for?" Value="@Goal?.Name" maxlength="60" autocomplete="off" />
+@if (Goal is null)
+{
+    <Field Name="account_id" Label="Account" Hint="Where the money is saved, or the debt to pay down." Context="f">
+        <select class="select" @attributes="f.Attributes">
+            <option value="">Choose an account</option>
+            @foreach (var (label, isDebt) in new[] { ("Save in", false), ("Pay down", true) })
+            {
+                var some = Names.Accounts.Where(a => a.ClosedOn is null && a.Kind.CanHaveGoal() && a.Kind.IsDebt() == isDebt).ToList();
+                if (some.Count == 0) continue;
+                <optgroup label="@label">@foreach (var account in some) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }</optgroup>
+            }
+        </select>
+    </Field>
+}
+<Field Name="target_cents" Label="Amount" Money="true" Value="@(Goal is null ? null : MoneyText.ForInput(Goal.TargetCents))" Hint="How much to save. For a debt, what may still be owed: 0 to clear it." />
+<Field Name="target_date" Label="Reach it by (optional)" Type="date" Value="@(Goal?.TargetDate is { } by ? DayText.ForInput(by.ToDay()) : null)" />
+
+@code {
+    [Parameter] public Goal? Goal { get; set; }
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+}

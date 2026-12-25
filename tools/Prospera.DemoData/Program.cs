@@ -237,6 +237,29 @@ internal static class DemoProgram
         }
 
         output.WriteLine(scenarios.Done.Count > 0 ? "The what-ifs are added." : "The what-ifs were there already, so nothing was changed.");
+        return await AddGoalsAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddGoalsAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var goals = new GoalStage(ready, output);
+        try
+        {
+            if (!await goals.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the goals: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("list of goals", ready, () => goals.AddAsync(ct), () => (goals.Current, goals.Done), "Then run extend again and it adds the rest.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but no goal was added. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(goals.Done.Count > 0 ? "The goals are added." : "The goals were there already, so nothing was changed.");
         return 0;
     }
 
