@@ -4,7 +4,8 @@ using Prospera.Forecasting;
 namespace Prospera.Server.Recurring;
 
 /// <summary>A transaction as the detector looks at it. Money in is positive.</summary>
-public sealed record Seen(Guid AccountId, DateOnly Date, long AmountCents, string MatchText);
+/// <param name="Id">Which transaction it is, for the evidence. The detector itself doesn't use it.</param>
+public sealed record Seen(Guid AccountId, DateOnly Date, long AmountCents, string MatchText, Guid Id = default);
 
 /// <summary>Something that seems to come again and again.</summary>
 /// <param name="Key">What the account's transactions were grouped by, so it can be dismissed for good.</param>
@@ -37,10 +38,19 @@ public static partial class RecurringDetector
         [.. history.GroupBy(s => (s.AccountId, Key: KeyOf(s.MatchText))).Where(g => g.Key.Key.Length > 0)
             .Select(g => Look([.. g], g.Key.Key, null)).OfType<Suggestion>()];
 
-    /// <summary>What is likely among confirmed transfers, each seen from one of its accounts, whatever their descriptions.</summary>
+    /// <summary>
+    /// What is likely among confirmed transfers, each seen from one of its accounts, whatever their descriptions. Where all those
+    /// between two accounts aren't steady, extra ones may hide a steady one, so they are looked at by description.
+    /// </summary>
     public static IReadOnlyList<Suggestion> SuggestTransfers(IReadOnlyList<(Guid OtherAccountId, Seen Seen)> history) =>
         [.. history.GroupBy(t => (t.Seen.AccountId, t.OtherAccountId))
-            .Select(g => Look([.. g.Select(t => t.Seen)], $"TRANSFER {g.Key.OtherAccountId}", g.Key.OtherAccountId)).OfType<Suggestion>()];
+            .SelectMany(g =>
+            {
+                var (key, other) = ($"TRANSFER {g.Key.OtherAccountId}", g.Key.OtherAccountId);
+                return Look([.. g.Select(t => t.Seen)], key, other) is { } steady
+                    ? [steady]
+                    : g.GroupBy(t => KeyOf(t.Seen.MatchText)).Select(d => Look([.. d.Select(t => t.Seen)], $"{key} {d.Key}", other)).OfType<Suggestion>();
+            })];
 
     /// <summary>A description without what changes from one to the next: numbers of three digits or more.</summary>
     public static string KeyOf(string matchText) => Transactions.MatchText.From(LongNumbers().Replace(matchText, ""));

@@ -119,6 +119,12 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<ListTransfersResponse> ListTransfersAsync(ListTransfersRequest request, CancellationToken ct = default) =>
         SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken))}", null, ct);
 
+    public Task<Transaction> SplitTransactionAsync(SplitTransactionRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.Id)}:split", request, ct);
+
+    public Task<Transaction> UnsplitTransactionAsync(UnsplitTransactionRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.Id)}:unsplit", request, ct);
+
     /// <summary>What could be the other half of a transaction, nearest first.</summary>
     public async Task<IReadOnlyList<Transaction>> ListOtherHalvesAsync(string transactionId, CancellationToken ct = default) =>
         (await SendAsync<ListOtherHalvesResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/otherHalves", null, ct)).Transactions;
@@ -214,6 +220,10 @@ public sealed class ProsperaApiClient(HttpClient http)
     /// <summary>Recurring income, bills and transfers, by kind and name.</summary>
     public async Task<IReadOnlyList<RecurringItem>> ListRecurringItemsAsync(bool includeEnded = false, CancellationToken ct = default) =>
         (await SendAsync<ListRecurringItemsResponse>(HttpMethod.Get, $"v1/recurring{Query(("include_ended", includeEnded ? "true" : ""))}", null, ct)).Items;
+
+    /// <summary>What seems to recur in the household's transactions and isn't an item yet.</summary>
+    public async Task<IReadOnlyList<RecurringSuggestion>> ListRecurringSuggestionsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListRecurringSuggestionsResponse>(HttpMethod.Get, "v1/recurring/suggestions", null, ct)).Suggestions;
 
     public Task<RecurringItem> CreateRecurringItemAsync(CreateRecurringItemRequest request, CancellationToken ct = default) =>
         SendAsync<RecurringItem>(HttpMethod.Post, "v1/recurring", request, ct);
@@ -338,6 +348,10 @@ public sealed class ProsperaApiClient(HttpClient http)
 
     public Task<Assumptions> ResetAssumptionsAsync(uint version, CancellationToken ct = default) =>
         SendAsync<Assumptions>(HttpMethod.Post, "v1/forecast/assumptions:reset", new ResetAssumptionsRequest { Version = version }, ct);
+
+    /// <summary>The tax and super figures by financial year, with their sources.</summary>
+    public async Task<IReadOnlyList<TaxTable>> ListTaxTablesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListTaxTablesResponse>(HttpMethod.Get, "v1/forecast/taxTables", null, ct)).Tables;
 
     /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
     private static string Query(params IEnumerable<(string Name, string Value)> parameters)

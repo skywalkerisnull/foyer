@@ -6,8 +6,8 @@ using Microsoft.Playwright;
 namespace Prospera.EndToEndTests;
 
 /// <summary>
-/// Chromium in the Playwright image (its system libraries included) on the host network, so "localhost" means the same thing to
-/// it as to the server and the OIDC container's mapped port. It picks its own port: one chosen here could be taken by another
+/// The browsers of the Playwright image (their system libraries included) on the host network, so "localhost" means the same thing to
+/// them as to the server and the OIDC container's mapped port. The server picks its own port: one chosen here could be taken by another
 /// test run before the container is up.
 /// </summary>
 public sealed partial class BrowserServer : IAsyncDisposable
@@ -20,11 +20,11 @@ public sealed partial class BrowserServer : IAsyncDisposable
 
     public Task StartAsync() => container.StartAsync();
 
-    public async Task<IBrowser> ConnectAsync(IPlaywright playwright)
+    public async Task<IBrowser> ConnectAsync(IBrowserType browser)
     {
         var (stdout, stderr) = await container.GetLogsAsync();
         var address = Address().Match(stdout + stderr);
-        return address.Success ? await playwright.Chromium.ConnectAsync(address.Value) : throw new InvalidOperationException("The browser server didn't say where it's listening: " + stdout + stderr);
+        return address.Success ? await browser.ConnectAsync(address.Value) : throw new InvalidOperationException("The browser server didn't say where it's listening: " + stdout + stderr);
     }
 
     public ValueTask DisposeAsync() => container.DisposeAsync();

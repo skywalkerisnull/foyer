@@ -29,7 +29,10 @@ public sealed class E2eFixture : IAsyncLifetime
 
     private WebApplicationFactory<Program>? factory;
     private IPlaywright? playwright;
+    /// <summary>Chromium.</summary>
     public IBrowser Browser { get; private set; } = null!;
+    /// <summary>The engine of Safari. It keeps no Secure cookie from http://localhost, so it can't sign in by itself.</summary>
+    public IBrowser WebKit { get; private set; } = null!;
     public string BaseUrl { get; private set; } = "";
 
     public async ValueTask InitializeAsync()
@@ -65,12 +68,14 @@ public sealed class E2eFixture : IAsyncLifetime
         }
 
         playwright = await Playwright.CreateAsync();
-        Browser = await browserServer.ConnectAsync(playwright);
+        Browser = await browserServer.ConnectAsync(playwright.Chromium);
+        WebKit = await browserServer.ConnectAsync(playwright.Webkit);
     }
 
     public async ValueTask DisposeAsync()
     {
         if (Browser is not null) await Browser.DisposeAsync();
+        if (WebKit is not null) await WebKit.DisposeAsync();
         playwright?.Dispose();
         if (factory is not null) await factory.DisposeAsync();
         await postgres.DisposeAsync();

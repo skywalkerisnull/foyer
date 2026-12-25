@@ -68,7 +68,8 @@
         people = await Api.ListPeopleAsync();
         var accounts = await Api.ListAccountsAsync(includeClosed: true);
         account = accounts.FirstOrDefault(a => a.Id == recordId);
-        names = people.Select(p => (p.Id, Name: p.DisplayName)).Concat(accounts.Select(a => (a.Id, a.Name))).ToDictionary(n => n.Id, n => n.Name);
+        var recurring = await Api.ListRecurringItemsAsync(includeEnded: true);
+        names = people.Select(p => (p.Id, Name: p.DisplayName)).Concat(accounts.Select(a => (a.Id, a.Name))).Concat(recurring.Select(i => (i.Id, i.Name))).ToDictionary(n => n.Id, n => n.Name);
     }
 
     private int OrderOf(string personId) => people.Index().FirstOrDefault(p => p.Item.Id == personId, (-1, null!)).Index + 1;

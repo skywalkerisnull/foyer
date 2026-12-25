@@ -1,4 +1,4 @@
-# Prospera on the home server (the server), sharing the pg17 container on the external `shared` network.
+# Prospera on the home server (the server), sharing the postgres container (PostgreSQL 17) on the external `shared` network.
 # Secrets come from .env beside this file, never from the repository.
 #
 # TEST DEPLOYMENT: the mock provider signs anyone in. Keep both routes on home-ipallowlist and enter no real data

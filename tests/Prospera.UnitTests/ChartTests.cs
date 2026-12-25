@@ -1,0 +1,135 @@
+using System.Text.RegularExpressions;
+using Prospera.Server.Web;
+using Prospera.Server.Web.Components.Charts;
+using static Prospera.UnitTests.Rendering;
+
+namespace Prospera.UnitTests;
+
+public partial class ChartTests
+{
+    [Theory]
+    [InlineData(0, 683_916_80, 0, 800_000_00, 200_000_00)]
+    [InlineData(-45_000_00, 120_000_00, -50_000_00, 150_000_00, 50_000_00)]
+    [InlineData(500, 500, -100_00, 200_00, 100_00)]
+    public void Steps_are_round_and_hold_every_amount(long low, long high, long min, long max, long step) =>
+        Assert.Equal(new ChartScale(min, max, step), ChartScale.Nice(low, high, 4));
+
+    [Fact]
+    public void A_scale_across_zero_has_a_tick_there() => Assert.Contains(0, ChartScale.Nice(-45_000_00, 120_000_00).Ticks);
+
+    [Theory]
+    [InlineData(683_916_80, "$684k")]
+    [InlineData(1_200_000_00, "$1.2m")]
+    [InlineData(-45_000_00, "\u2212$45k")]
+    [InlineData(-11_860_00, "\u2212$11.9k")]
+    [InlineData(999_999_99, "$1m")]
+    [InlineData(0, "$0")]
+    public void Labels_have_about_three_figures(long cents, string text) => Assert.Equal(text, ChartScale.Label(cents));
+
+    [Theory]
+    [InlineData(1_234_50, "$1,235")]
+    [InlineData(-1_234_49, "\u2212$1,234")]
+    [InlineData(-49, "$0")]
+    public void Estimates_are_to_the_dollar(long cents, string text) => Assert.Equal(text, MoneyText.Dollars(cents));
+
+    [Fact]
+    public async Task A_line_chart_can_be_read_without_seeing_it()
+    {
+        var html = await RenderAsync<LineChart>(Chart(Line("Baseline", "s-base", 0, 0, 0), Line("Trim $120", "s-2", 0, 10_000_00, 35_400_00)));
+
+        Assert.Equal(2, Regex.Count(html, "<svg viewBox=\"0 0 (340|900) [0-9]+\" role=\"img\" aria-labelledby=\"c-(narrow|wide)\">"));
+        Assert.Contains("<title id=\"c-wide\">What it shows</title>", html);
+        // One for each date, in each size, naming every series.
+        Assert.Equal(6, Regex.Count(html, "<rect class=\"hit\"[^>]*><title>"));
+        Assert.Equal(2, Regex.Count(html, Regex.Escape("<title>Feb 2027: Baseline $0; Trim $120 $10,000</title>")));
+        // The table has the same figures.
+        Assert.Contains("<th scope=\"row\">Mar 2027</th>", html);
+        Assert.Contains("<span class=\"money\">$35,400</span>", html);
+        Assert.DoesNotMatch(ColourLiteral(), html);
+    }
+
+    [Fact]
+    public async Task Series_are_told_apart_without_colour()
+    {
+        var html = await RenderAsync<LineChart>(Chart(Line("Baseline", "s-base", 0, 0), Line("Trim $120", "s-2", 0, 35_400_00)));
+
+        Assert.Equal(2, Regex.Count(html, "<span class=\"key\">"));
+        Assert.Contains("<line class=\"line s-2\"", html);
+        Assert.Equal(2, Regex.Count(html, """<tspan class="value-label">\$35.4k</tspan><tspan [^>]*>Trim \$120</tspan>"""));
+    }
+
+    [Theory]
+    [InlineData(3.5, 8, false, 24)] // five years of months on a phone
+    [InlineData(65, 6, false, 1)]
+    [InlineData(23, 3, false, 2)]
+    [InlineData(8, 6, true, 7)]
+    public void Dates_are_labelled_only_where_they_fit(double space, int letters, bool daily, int every) =>
+        Assert.Equal(every, ChartScale.LabelEvery(space, letters, daily));
+
+    [Fact]
+    public async Task One_series_needs_no_legend() =>
+        Assert.DoesNotContain("class=\"legend\"", await RenderAsync<LineChart>(Chart(Line("Household", "s-base", 0, 5))));
+
+    [Fact]
+    public async Task Labels_at_the_ends_dont_touch()
+    {
+        var html = await RenderAsync<LineChart>(Chart(Line("A", "s-base", 0, 100_00), Line("B", "s-1", 0, 100_00), Line("C", "s-2", 0, 99_00), Line("D", "s-3", 0, 0)));
+
+        foreach (var drawing in html.Split("<svg viewBox=\"0 0 ").Where(d => d.StartsWith("340 ", StringComparison.Ordinal) || d.StartsWith("900 ", StringComparison.Ordinal)))
+        {
+            var heights = EndLabel().Matches(drawing).Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).Order().ToList();
+            Assert.Equal(4, heights.Count);
+            Assert.All(heights.Zip(heights.Skip(1)), pair => Assert.True(pair.Second - pair.First >= 26.9));
+            Assert.True(heights[^1] < 300);
+        }
+    }
+
+    [Fact]
+    public async Task An_event_is_marked_on_the_line()
+    {
+        var parameters = Chart(Line("Unit loan", "s-1", 5, 4, 3));
+        parameters["Marks"] = new ChartMark[] { new(new(2027, 2, 10), "Interest only <ends>"), new(new(2030, 1, 1), "Too late") };
+
+        var html = await RenderAsync<LineChart>(parameters);
+
+        Assert.Equal(2, Regex.Count(html, "class=\"mark-line\""));
+        Assert.Contains("Interest only <ends>", html);
+        Assert.DoesNotContain("Too late", html);
+    }
+
+    [Fact]
+    public async Task Money_in_and_out_are_paired_columns()
+    {
+        var html = await RenderAsync<ColumnChart>(Chart(Line("Money in", "col-in", 15_720_00, 0), Line("Money out", "col-out", 14_682_00, 10_00)));
+
+        Assert.Equal(4, Regex.Count(html, "<rect class=\"col-in\""));
+        Assert.Equal(4, Regex.Count(html, "fill=\"url\\(#c-(narrow|wide)-hatch\\)\""));
+        Assert.Contains("<title>Jan 2027: Money in $15,720; Money out $14,682</title>", html);
+        Assert.Contains("<span class=\"key-box hatch\"></span>Money out", html);
+        Assert.DoesNotMatch(ColourLiteral(), html);
+    }
+
+    [Fact]
+    public async Task A_small_chart_is_one_drawing_without_words()
+    {
+        var parameters = Chart(Line("Offset", "s-base", 5, 9));
+        parameters["Small"] = true;
+
+        var html = await RenderAsync<LineChart>(parameters);
+
+        Assert.Equal(1, Regex.Count(html, "<svg"));
+        Assert.DoesNotContain("<text", html);
+        Assert.Contains("<title id=\"c\">What it shows</title>", html);
+    }
+
+    private static Dictionary<string, object?> Chart(params ChartSeries[] series) => new() { ["Id"] = "c", ["Title"] = "What it shows", ["Series"] = series };
+
+    private static ChartSeries Line(string name, string look, params long[] cents) =>
+        new(name, look, [.. cents.Select((c, i) => (new DateOnly(2027, 1, 1).AddMonths(i + 1).AddDays(-1), c))]);
+
+    [GeneratedRegex("#[0-9a-fA-F]{3,8}\\b|rgb\\(|hsl\\(|oklch\\(")]
+    private static partial Regex ColourLiteral();
+
+    [GeneratedRegex("<text x=\"[0-9.]+\" y=\"([0-9.]+)\"><tspan class=\"value-label\">")]
+    private static partial Regex EndLabel();
+}

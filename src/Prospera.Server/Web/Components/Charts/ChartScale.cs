@@ -2,15 +2,26 @@ using System.Globalization;
 
 namespace Prospera.Server.Web.Components.Charts;
 
+/// <summary>A line or a set of columns.</summary>
+/// <param name="Class">Its look in app.css: <c>s-base</c>, <c>s-p1</c> or <c>s-1</c> for a line; <c>fill-p1</c>, <c>col-in</c> or <c>col-out</c> for columns.</param>
+/// <param name="Points">Oldest first.</param>
+public sealed record ChartSeries(string Name, string Class, IReadOnlyList<(DateOnly Date, long Cents)> Points);
+
+/// <summary>A dated event that explains a change in a line, such as "Interest only ends".</summary>
+public sealed record ChartMark(DateOnly Date, string Text);
+
 /// <summary>A money axis with round steps, and places on it. Amounts are cents; only positions on the page are fractions.</summary>
-internal sealed record ChartAxis(long Min, long Max, long Step)
+public sealed record ChartScale(long Min, long Max, long Step)
 {
-    private const int MostSteps = 5;
     private const long Dollar = 100;
 
-    /// <summary>An axis that holds every amount from <paramref name="low"/> to <paramref name="high"/>.</summary>
-    public static ChartAxis Of(long low, long high)
+    /// <summary>
+    /// The scale with the smallest round step that holds every amount from <paramref name="minCents"/> to <paramref name="maxCents"/>
+    /// in at most <paramref name="ticks"/> steps. Zero is a tick whenever the scale crosses it.
+    /// </summary>
+    public static ChartScale Nice(long minCents, long maxCents, int ticks = 4)
     {
+        var (low, high) = (minCents, maxCents);
         // Something to draw when every amount is the same.
         if (low == high) (low, high) = (low - 100 * Dollar, high + 100 * Dollar);
         for (var size = Dollar; ; size *= 10)
@@ -18,7 +29,7 @@ internal sealed record ChartAxis(long Min, long Max, long Step)
             foreach (var step in (ReadOnlySpan<long>)[size, 2 * size, 5 * size])
             {
                 var (first, last) = (FloorDiv(low, step), -FloorDiv(-high, step));
-                if (last - first <= MostSteps) return new(first * step, last * step, step);
+                if (last - first <= ticks) return new(first * step, last * step, step);
             }
         }
     }
@@ -35,10 +46,10 @@ internal sealed record ChartAxis(long Min, long Max, long Step)
     public double Y(long cents, double top, double bottom) => top + (bottom - top) * ((double)(Max - cents) / (Max - Min));
 
     /// <summary>A tick's label, as exact as the step needs: <c>$450</c>, <c>$2.5k</c>, <c>$1.25m</c>.</summary>
-    public string Label(long tick) => Short(tick, Step);
+    public string TickLabel(long tick) => Short(tick, Step);
 
     /// <summary>An amount rounded to about three figures: <c>$684k</c>.</summary>
-    public static string Rounded(long cents)
+    public static string Label(long cents)
     {
         var size = Math.Abs(cents);
         var step = Dollar;
@@ -54,6 +65,16 @@ internal sealed record ChartAxis(long Min, long Max, long Step)
         for (var place = unit; place > step && decimals < 3; place /= 10) decimals++;
         var part = decimals == 0 ? "" : "." + (size % unit * Power(decimals) / unit).ToString(CultureInfo.InvariantCulture).PadLeft(decimals, '0');
         return $"{(cents < 0 ? "\u2212" : "")}${size / unit}{(part.Length == 0 ? "" : part.TrimEnd('0').TrimEnd('.'))}{name}";
+    }
+
+    /// <summary>
+    /// How many dates to step between labels so that they don't touch: a week or a year where it can.
+    /// <paramref name="space"/> is the room each date has and <paramref name="letters"/> the length of a label.
+    /// </summary>
+    public static int LabelEvery(double space, int letters, bool daily = false)
+    {
+        int[] steps = daily ? [1, 2, 7, 14, 28, 56, 91] : [1, 2, 3, 6, 12, 24, 36, 60, 120];
+        return steps.FirstOrDefault(n => n * space >= 6.6 * letters + 14, steps[^1] * 2);
     }
 
     private static long Power(int places) => places switch { 1 => 10, 2 => 100, _ => 1000 };

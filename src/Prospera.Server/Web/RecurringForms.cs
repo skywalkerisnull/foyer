@@ -1,0 +1,150 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Mvc;
+using Prospera.Contracts.V1;
+using Prospera.Server.Recurring;
+
+namespace Prospera.Server.Web;
+
+/// <summary>The forms of /recurring. Each goes back to the page for whoever was shown, told once what happened.</summary>
+internal static class RecurringForms
+{
+    public const string Page = "/recurring";
+
+    public static void MapRecurringForms(this WebApplication app)
+    {
+        app.MapForm("/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);
+            await typed.SaveAsync(() => api.CreateRecurringItemAsync(new()
+            {
+                Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
+                AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
+            }, ct));
+            return Back(context, "added");
+        });
+
+        app.MapForm("/recurring/{id}/edit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var item = (await api.ListRecurringItemsAsync(includeEnded: true, ct)).FirstOrDefault(i => i.Id == id) ?? throw new ApiNotFoundException();
+            var typed = await new RecurringInput(context.Request.Form).ReadAsync(item, api, ct);
+            await typed.SaveAsync(() => api.UpdateRecurringItemAsync(new()
+            {
+                Id = id, Version = version,
+                Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
+                AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
+            }, ct));
+            return Back(context, "saved");
+        });
+
+        app.MapForm("/recurring/{id}/end", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm(Name = "last_due")] string? lastDue, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            var day = typed.Day("last_due", lastDue);
+            typed.ThrowIfWrong();
+            await api.EndRecurringItemAsync(new() { Id = id, Version = version, LastDue = day }, ct);
+            return Back(context, "ended");
+        });
+
+        app.MapForm("/recurring/{id}/delete", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.DeleteRecurringItemAsync(id, ct);
+            return Back(context, "deleted");
+        });
+
+        app.MapForm("/recurring/{id}/{due}/skip", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.SkipOccurrenceAsync(new() { Id = id, Due = DueOf(due) }, ct);
+            return Back(context, "skipped");
+        });
+
+        app.MapForm("/recurring/{id}/{due}/clear", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.ClearOccurrenceAsync(new() { Id = id, Due = DueOf(due) }, ct);
+            return Back(context, "cleared");
+        });
+
+        app.MapForm("/recurring/{id}/{due}/paid/{transactionId}", Page, async (HttpContext context, string id, string due, string transactionId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.MatchOccurrenceAsync(new() { Id = id, Due = DueOf(due), TransactionId = transactionId }, ct);
+            return Back(context, "matched");
+        });
+    }
+
+    /// <summary>The page's address for one person's items, or <c>joint</c>, with anything else it is told.</summary>
+    public static string Url(string? who, params (string Name, string Value)[] told)
+    {
+        var query = told.Prepend(("who", who ?? "")).Where(p => p.Item2.Length > 0).Select(p => $"{p.Item1}={Uri.EscapeDataString(p.Item2)}").ToList();
+        return query.Count == 0 ? Page : $"{Page}?{string.Join('&', query)}";
+    }
+
+    /// <summary>"Every four weeks".</summary>
+    public static string Words(this Frequency frequency) => Frequencies.FromProto(frequency)?.Words() ?? "";
+
+    private static Google.Type.Date? DueOf(string due)
+    {
+        var typed = new TypedFields();
+        var day = typed.Day("due", due);
+        typed.ThrowIfWrong();
+        return day;
+    }
+
+    private static IResult Back(HttpContext context, string done) => Results.Redirect(LocalUrl.Safe(Url(context.Request.Query["who"], ("done", done))));
+}
+
+/// <summary>What was typed about a recurring item. A transfer's <c>account_id</c> is where the money leaves from. The amount has no sign: the kind, or which account is which, gives it.</summary>
+internal sealed class RecurringInput(IFormCollection form)
+{
+    /// <summary>Reads it as the API takes it.</summary>
+    /// <param name="saved">The item being changed; null for a new one.</param>
+    public async Task<Read> ReadAsync(RecurringItem? saved, ProsperaApiClient api, CancellationToken ct)
+    {
+        var typed = new TypedFields();
+        var kind = saved?.Kind ?? KindOf(Typed("kind"));
+        var cents = typed.PositiveCents("amount_cents", Typed("amount_cents"));
+        var first = typed.Day("first_due", Typed("first_due"));
+        var last = string.IsNullOrWhiteSpace(Typed("last_due")) ? null : typed.Day("last_due", Typed("last_due"));
+        typed.ThrowIfWrong();
+
+        var (from, to) = (Typed("account_id"), Typed("other_account_id"));
+        // The item is kept from the side whose transactions show it: the money's source, unless only the other has transactions,
+        // or it was already kept from there.
+        var received = kind == RecurringKind.Transfer && (saved is { AmountCents: > 0 }
+            ? saved.AccountId == to || !await HasTransactionsAsync(from)
+            : !await HasTransactionsAsync(from) && await HasTransactionsAsync(to));
+        return new Read(
+            Typed("name"), kind, received ? to : from, received ? from : to, Typed("category_id"), Typed("person_id"),
+            kind == RecurringKind.Income || received ? cents : -cents, Typed("varies") == "true",
+            Enum.TryParse<Frequency>(Typed("frequency"), out var frequency) ? frequency : default, first, last, Typed("match_text"), received);
+
+        async Task<bool> HasTransactionsAsync(string id) => (await api.ListAccountsAsync(includeClosed: true, ct)).Any(a => a.Id == id && a.Source == BalanceSource.Transactions);
+    }
+
+    private string Typed(string field) => form[field].ToString();
+
+    public static RecurringKind KindOf(string? text) => text switch
+    {
+        "income" => RecurringKind.Income,
+        "transfer" => RecurringKind.Transfer,
+        "bill" => RecurringKind.Bill,
+        _ => RecurringKind.Unspecified,
+    };
+
+    /// <param name="Received">The accounts were swapped, so errors about them are too.</param>
+    internal sealed record Read(
+        string Name, RecurringKind Kind, string AccountId, string OtherAccountId, string CategoryId, string PersonId, long AmountCents, bool Varies,
+        Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, bool Received)
+    {
+        public async Task SaveAsync(Func<Task> save)
+        {
+            try
+            {
+                await save();
+            }
+            catch (ApiValidationException ex) when (Received)
+            {
+                throw new ApiValidationException(ex.Message, ex.Fields.ToDictionary(
+                    f => f.Key switch { "account_id" => "other_account_id", "other_account_id" => "account_id", _ => f.Key }, f => f.Value));
+            }
+        }
+    }
+}

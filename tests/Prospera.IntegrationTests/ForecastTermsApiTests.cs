@@ -216,6 +216,84 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Two_loans_saved_at_once_cannot_share_an_offset()
+    {
+        using var home = await CreateAsync(fixture);
+        var everyday = await home.AddAsync();
+        for (var i = 0; i < 10; i++)
+        {
+            var (offset, one, other) = (await home.AddAsync(AccountKind.Offset), await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+            var saves = await Task.WhenAll(new[] { one, other }.Select(loan =>
+                home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, offset) })));
+
+            // Whichever is second is told on the field, whether the check or the unique index finds it.
+            Assert.Single(saves, s => s.IsSuccessStatusCode);
+            var refused = Assert.Single(saves, s => !s.IsSuccessStatusCode);
+            Assert.Equal(["offset_account_ids"], WrongFields(await Task.FromResult(refused).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        }
+    }
+
+    [Fact]
+    public async Task A_closed_loan_gives_up_its_offset_account()
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var (everyday, offset, kept) = (await home.AddAsync(), await home.AddAsync(AccountKind.Offset), await home.AddAsync(AccountKind.Offset));
+        var (old, next) = (await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+        await SetAsync(home, old, new() { Loan = Loan(everyday, offset, kept) });
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, next, new() { Loan = Loan(everyday, offset) }));
+
+        var closed = await home.CloseAsync(old);
+        Assert.Equal([offset.Id], (await SetAsync(home, next, new() { Loan = Loan(everyday, offset) })).Loan.OffsetAccountIds);
+        Assert.Equal([kept.Id], (await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms")).Loan.OffsetAccountIds);
+        Assert.Contains((await home.ChangesAsync(next.Id))[0].Fields, f => f.Field == "moved_from");
+        Assert.Equal("offset_moved", (await home.ChangesAsync(old.Id))[0].Action);
+
+        await home.PostAsync<Account>($"/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = closed.Version });
+        var terms = await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms");
+        Assert.Equal([kept.Id], terms.Loan.OffsetAccountIds);
+        await SetAsync(home, old, new() { Version = terms.Version, Loan = Loan(everyday, kept) });
+        // Open again, it has no more claim to it than any other loan.
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, old, new() { Version = (await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms")).Version, Loan = Loan(everyday, kept, offset) }));
+
+        var page = await browser.ReadPageAsync($"/changes?record_id={old.Id}");
+        Assert.Contains("moved the offset account Test account from Test account, which is closed, to Test account", page);
+        Assert.Contains("reopened Test account without its offset account Test account, now with Test account", page);
+        Assert.Contains("Offset account taken from the closed loan", await browser.ReadPageAsync($"/changes?record_id={next.Id}"));
+
+        // Closed and opened again with nothing moved, it says nothing about offsets.
+        var again = await home.CloseAsync((await home.GetAsync<Account>($"/v1/accounts/{old.Id}")));
+        await home.PostAsync<Account>($"/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = again.Version });
+        Assert.Equal(["closed_on"], (await home.ChangesAsync(old.Id))[0].Fields.Select(f => f.Field));
+    }
+
+    [Fact]
+    public async Task Loans_taking_offsets_from_closed_ones_at_once_do_not_deadlock()
+    {
+        using var home = await CreateAsync(fixture);
+        var everyday = await home.AddAsync();
+        for (var i = 0; i < 8; i++)
+        {
+            var (a, b) = (await home.AddAsync(AccountKind.Offset), await home.AddAsync(AccountKind.Offset));
+            var (one, two) = (await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+            foreach (var (loan, offset) in new[] { (one, a), (two, b) })
+            {
+                await SetAsync(home, loan, new() { Loan = Loan(everyday, offset) });
+                await home.CloseAsync(loan);
+            }
+
+            // Two loans that want both, named in opposite orders.
+            var (three, four) = (await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+            var saves = await Task.WhenAll(
+                home.PutRawAsync($"/v1/accounts/{three.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, a, b) }),
+                home.PutRawAsync($"/v1/accounts/{four.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, b, a) }));
+
+            Assert.Single(saves, s => s.IsSuccessStatusCode);
+            Assert.Equal(["offset_account_ids"], WrongFields(await Task.FromResult(saves.Single(s => !s.IsSuccessStatusCode)).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        }
+    }
+
+    [Fact]
     public async Task Stale_version_is_refused()
     {
         using var home = await CreateAsync(fixture);
@@ -350,11 +428,43 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Tax_table_lists_sources_and_standing()
+    {
+        using var home = await CreateAsync(fixture);
+
+        var tables = (await home.GetAsync<ListTaxTablesResponse>("/v1/forecast/taxTables")).Tables;
+
+        Assert.Equal([(2027, false), (2028, true)], tables.Select(t => (t.EndsIn, t.Assumed)));
+        var first = tables[0];
+        Assert.Equal([(0L, 0), (1820000L, 1500), (4500000L, 3000), (13500000L, 3700), (19000000L, 4500)], first.Brackets.Select(b => (b.OverCents, b.RateBp)));
+        Assert.Equal(1400, tables[1].Brackets[1].RateBp);
+        Assert.Equal([(0L, 70000L, 0), (3750000L, 70000L, 500), (4500000L, 32500L, 150), (6666700L, 0L, 0)], first.LowIncomeOffset.Select(b => (b.OverCents, b.OffsetCents, b.ReducedByBp)));
+        Assert.Equal((200, 2801100L, 3501300L, 1000), (first.MedicareLevyBp, first.MedicareLowerCents, first.MedicareUpperCents, first.MedicareShadeInBp));
+        Assert.Equal((1200, 27083000L, 3250000L, 1500), (first.SuperGuaranteeBp, first.MaximumContributionBaseCents, first.ConcessionalCapCents, first.ContributionsTaxBp));
+        Assert.Equal((FigureStanding.Confirmed, FigureStanding.SeenInExtract, FigureStanding.CarriedForward),
+            (first.BracketsSource.Standing, first.ConcessionalCapSource.Standing, tables[1].ConcessionalCapSource.Standing));
+        Assert.Equal(("Medicare Levy Act 1986", "section 7(2)"), (first.MedicareShadeInSource.Law.Act, first.MedicareShadeInSource.Law.Section));
+        Assert.Null(first.ConcessionalCapSource.Law);
+        Assert.Equal((0L, 0L, null), (first.WorkingOffsetMaximumCents, first.WorkingOffsetIncomeOverCents, first.WorkingOffsetSource));
+        Assert.Equal((25000L, 1820000L, FigureStanding.Confirmed), (tables[1].WorkingOffsetMaximumCents, tables[1].WorkingOffsetIncomeOverCents, tables[1].WorkingOffsetSource.Standing));
+        Assert.All(tables, t => Assert.Equal((100000L, FigureStanding.Confirmed), (t.StandardDeductionCents, t.StandardDeductionSource.Standing)));
+        foreach (var t in tables)
+        {
+            Assert.All([t.BracketsSource, t.MedicareLevySource, t.MedicareThresholdsSource, t.MedicareShadeInSource, t.LowIncomeOffsetSource, t.SuperGuaranteeSource,
+                t.MaximumContributionBaseSource, t.ConcessionalCapSource, t.ContributionsTaxSource], source =>
+            {
+                Assert.StartsWith("https://www.ato.gov.au/", source.Url);
+                Assert.Equal(Day(2026, 12, 25), source.CheckedOn);
+            });
+        }
+    }
+
+    [Fact]
     public async Task Needs_the_member_role()
     {
         using var nobody = await fixture.ApiClientAsync(ProsperaFixture.NoRole, ProsperaFixture.NewSubject());
         var id = Guid.NewGuid();
-        foreach (var url in new[] { $"/v1/accounts/{id}/terms", $"/v1/accounts/{id}/rental", $"/v1/recurring/{id}/pay", $"/v1/people/{id}/tax", AssumptionsUrl })
+        foreach (var url in new[] { $"/v1/accounts/{id}/terms", $"/v1/accounts/{id}/rental", $"/v1/recurring/{id}/pay", $"/v1/people/{id}/tax", AssumptionsUrl, "/v1/forecast/taxTables" })
         {
             using var response = await nobody.CallRawAsync(HttpMethod.Get, url);
             Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
@@ -385,5 +495,6 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         assumptions.InflationBp = 300;
         assumptions = await api.SetAssumptionsAsync(assumptions, ct);
         Assert.Equal(250, (await api.ResetAssumptionsAsync(assumptions.Version, ct)).InflationBp);
+        Assert.Equal(2, (await api.ListTaxTablesAsync(ct)).Count);
     }
 }

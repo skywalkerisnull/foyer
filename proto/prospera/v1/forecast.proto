@@ -118,6 +118,11 @@ service ForecastService {
       response_body: "assumptions"
     };
   }
+
+  // Lists the tax and super figures the forecast uses, with where each is from and how sure it is.
+  rpc ListTaxTables(ListTaxTablesRequest) returns (ListTaxTablesResponse) {
+    option (google.api.http) = {get: "/v1/forecast/taxTables"};
+  }
 }
 
 // An interest rate from a date.
@@ -158,6 +163,7 @@ message LoanTerms {
   // The transaction, savings or offset account it is repaid from.
   string paid_from_account_id = 8;
   // The offset accounts whose balances reduce its interest. An offset account belongs to one loan.
+  // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
   repeated string offset_account_ids = 9;
   // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
   int32 charge_day = 10;
@@ -393,7 +399,9 @@ message ClearRentalDetailResponse {}
 message PersonTax {
   // The person's id.
   string person_id = 1;
-  // Deductions they claim for a year, other than for a rental.
+  // Deductions they claim for a year, other than for a rental. All are taken to be for work, so they count in place of the
+  // standard deduction, not on top of it: up to its maximum ($1,000), entering them changes nothing. A person whose
+  // deductions are of other kinds, such as gifts, adds the standard deduction to them.
   int64 other_deductions_yearly_cents = 2;
   // Changes each time it is saved; 0 when nothing is stored. Send it back when changing it.
   uint32 version = 3;
@@ -417,7 +425,9 @@ message SetPersonTaxRequest {
   string person_id = 1;
   // The version of the details this change was made from; 0 when there were none.
   uint32 version = 2;
-  // Deductions they claim for a year, other than for a rental.
+  // Deductions they claim for a year, other than for a rental. All are taken to be for work, so they count in place of the
+  // standard deduction, not on top of it: up to its maximum ($1,000), entering them changes nothing. A person whose
+  // deductions are of other kinds, such as gifts, adds the standard deduction to them.
   int64 other_deductions_yearly_cents = 3;
 }
 
@@ -484,4 +494,125 @@ message ResetAssumptionsRequest {
 message ResetAssumptionsResponse {
   // The defaults.
   Assumptions assumptions = 1;
+}
+
+// How sure a tax or super figure is.
+enum FigureStanding {
+  // Not given.
+  FIGURE_STANDING_UNSPECIFIED = 0;
+  // Read in the Act that applies to the year, or on the Australian Taxation Office's page itself.
+  FIGURE_STANDING_CONFIRMED = 1;
+  // Read in a search engine's extract of that page.
+  FIGURE_STANDING_SEEN_IN_EXTRACT = 2;
+  // An earlier year's figure, used because this year's is not published or was not found.
+  FIGURE_STANDING_CARRIED_FORWARD = 3;
+  // Not found.
+  FIGURE_STANDING_NOT_VERIFIED = 4;
+}
+
+// Where a tax or super figure is from.
+message FigureSource {
+  // The Australian Taxation Office page it is on.
+  string url = 1;
+  // When it was looked up.
+  google.type.Date checked_on = 2;
+  // How sure it is.
+  FigureStanding standing = 3;
+  // The provision it was read in, which is what confirms it. Not set when it wasn't read in one.
+  FigureLaw law = 4;
+}
+
+// A provision of an Act.
+message FigureLaw {
+  // The Act's name.
+  string act = 1;
+  // The section, and anything needed to read it.
+  string section = 2;
+  // The text that was read, on the Federal Register of Legislation.
+  string url = 3;
+}
+
+// The tax rate on income over an amount, up to the next bracket's.
+message TaxBracket {
+  // The amount.
+  int64 over_cents = 1;
+  // The rate in basis points.
+  int32 rate_bp = 2;
+}
+
+// The low income tax offset for income over an amount, up to the next band's.
+message TaxOffsetBand {
+  // The amount.
+  int64 over_cents = 1;
+  // The offset at that amount.
+  int64 offset_cents = 2;
+  // How much of each dollar over the amount it is reduced by, in basis points.
+  int32 reduced_by_bp = 3;
+}
+
+// The tax and super figures for one financial year.
+message TaxTable {
+  // The year it ends in: 2027 is 1 July 2026 to 30 June 2027.
+  int32 ends_in = 1;
+  // Whether it stands in for figures that are not all published.
+  bool assumed = 2;
+  // A resident's income tax rates.
+  repeated TaxBracket brackets = 3;
+  // Where they are from.
+  FigureSource brackets_source = 4;
+  // The Medicare levy in basis points of taxable income.
+  int32 medicare_levy_bp = 5;
+  // Where it is from.
+  FigureSource medicare_levy_source = 6;
+  // The taxable income up to which a single person pays no levy.
+  int64 medicare_lower_cents = 7;
+  // The taxable income over which they pay all of it.
+  int64 medicare_upper_cents = 8;
+  // Where the two are from.
+  FigureSource medicare_thresholds_source = 9;
+  // The levy between the two, in basis points of the income over the lower one.
+  int32 medicare_shade_in_bp = 10;
+  // Where it is from.
+  FigureSource medicare_shade_in_source = 11;
+  // The low income tax offset.
+  repeated TaxOffsetBand low_income_offset = 12;
+  // Where it is from.
+  FigureSource low_income_offset_source = 13;
+  // What an employer pays into super, in basis points of pay.
+  int32 super_guarantee_bp = 14;
+  // Where it is from.
+  FigureSource super_guarantee_source = 15;
+  // The pay in a year that the guarantee stops at.
+  int64 maximum_contribution_base_cents = 16;
+  // Where it is from.
+  FigureSource maximum_contribution_base_source = 17;
+  // The most that can go into super before tax in a year without more tax.
+  int64 concessional_cap_cents = 18;
+  // Where it is from.
+  FigureSource concessional_cap_source = 19;
+  // The tax a fund takes from those contributions, in basis points.
+  int32 contributions_tax_bp = 20;
+  // Where it is from.
+  FigureSource contributions_tax_source = 21;
+  // The working Australians tax offset: the most it can be, and the income from work it starts after. It is never
+  // more than the tax on that income alone. Both are zero, and their source is not set, for a year before it began.
+  int64 working_offset_maximum_cents = 22;
+  // The income from work it starts after.
+  int64 working_offset_income_over_cents = 23;
+  // Where the two are from.
+  FigureSource working_offset_source = 24;
+  // The most the standard deduction for work-related expenses can be. It is never more than the year's pay, and what a
+  // person claims themselves comes off it. Zero, and its source not set, for a year without one.
+  int64 standard_deduction_cents = 25;
+  // Where it is from.
+  FigureSource standard_deduction_source = 26;
+}
+
+// Asks for the tax and super figures.
+message ListTaxTablesRequest {}
+
+// The tax and super figures.
+message ListTaxTablesResponse {
+  // One table for each financial year there are figures for, in order. Later years use the last one's.
+  repeated TaxTable tables = 1;
 }

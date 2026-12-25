@@ -41,9 +41,9 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         }
 
         // Both counts are of every page, so before the page token.
-        var uncategorised = query.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null);
+        var uncategorised = query.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit);
         var uncategorisedCount = await uncategorised.CountAsync(context.CancellationToken);
-        if (categoryId is not null) query = query.Where(t => t.CategoryId == categoryId);
+        if (categoryId is not null) query = query.InCategory(db, categoryId.Value);
         if (request.Uncategorised) query = uncategorised;
         var totalCount = request.Uncategorised ? uncategorisedCount : await query.CountAsync(context.CancellationToken);
 
@@ -128,6 +128,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         {
             if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so its date, amount and description can't change.");
             if (cents != row.AmountCents && row.TransferId is not null) throw RpcErrors.Precondition("This is one side of a transfer. Unlink it before changing its amount.");
+            if (cents != row.AmountCents && row.IsSplit) throw RpcErrors.Precondition("This is split between categories. Remove the split before changing its amount.");
             RequireSinceOpening(account, date);
             var matchText = MatchText.From(description);
             var moved = (date, cents, matchText) != (row.Date, row.AmountCents, row.MatchText);
@@ -209,6 +210,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         foreach (var row in rows)
         {
             if (categoryId is not null && row.IsTransfer) throw RpcErrors.Precondition("A transfer has no category. Unlink it first.");
+            if (categoryId is not null && row.IsSplit) throw AlreadySplit();
             (row.CategoryId, row.CategorisedBy) = (categoryId, categoryId is null ? CategorySource.None : CategorySource.Person);
         }
     }
@@ -229,20 +231,20 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
             .Where(t => t.BankId == null && t.Id != row.Id && t.AccountId == row.AccountId && t.Date == row.Date && t.AmountCents == row.AmountCents && t.MatchText == row.MatchText)
             .MaxAsync(t => (int?)t.Occurrence, ct) ?? 0) + 1;
 
-    private static long ReadAmount(Fields read, long value)
+    private static long ReadAmount(Fields read, long value, string field = "amount_cents")
     {
-        if (value == 0) read.Wrong("amount_cents", "Enter an amount.");
-        return read.Cents("amount_cents", value);
+        if (value == 0) read.Wrong(field, "Enter an amount.");
+        return read.Cents(field, value);
     }
 
     private static string ReadDescription(Fields read, string value) =>
         read.Line("description", value, TransactionEntity.DescriptionMax, "Enter a description.");
 
-    private static string ReadNote(Fields read, string value)
+    private static string ReadNote(Fields read, string value, string field = "note")
     {
         var note = value.Trim();
-        if (note.Length > TransactionEntity.NoteMax) read.Wrong("note", $"Use at most {TransactionEntity.NoteMax} characters.");
-        else if (note.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) read.Wrong("note", "Use ordinary text.");
+        if (note.Length > TransactionEntity.NoteMax) read.Wrong(field, $"Use at most {TransactionEntity.NoteMax} characters.");
+        else if (note.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) read.Wrong(field, "Use ordinary text.");
         return note;
     }
 
@@ -284,13 +286,16 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
 
     private async Task<Transaction> ToMessageAsync(TransactionEntity row, CancellationToken ct) => (await ToMessagesAsync([row], ct))[0];
 
-    /// <summary>The transactions as messages, with what is at the other end of each transfer, found in one query.</summary>
+    /// <summary>The transactions as messages, with what is at the other end of each transfer and the parts of each split, found in a query each.</summary>
     private async Task<IReadOnlyList<Transaction>> ToMessagesAsync(IReadOnlyList<TransactionEntity> rows, CancellationToken ct)
     {
         var transferIds = rows.Where(r => r.TransferId is not null).Select(r => r.TransferId).Distinct().ToList();
         var sides = transferIds.Count == 0
             ? []
             : await db.Transactions.Where(t => transferIds.Contains(t.TransferId)).Select(t => new { t.Id, t.AccountId, t.TransferId }).ToListAsync(ct);
+        var splitIds = rows.Where(r => r.IsSplit).Select(r => r.Id).ToList();
+        var parts = (splitIds.Count == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => splitIds.Contains(s.TransactionId)).OrderBy(s => s.Part).ToListAsync(ct))
+            .ToLookup(s => s.TransactionId, s => new SplitPart { AmountCents = s.AmountCents, CategoryId = s.CategoryId.ToString(), Note = s.Note });
         return [.. rows.Select(row =>
         {
             var other = row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id);
@@ -308,6 +313,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 Version = row.Version,
                 TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",
                 TransferTransactionId = other?.Id.ToString() ?? "",
+                Parts = { parts[row.Id] },
             };
         })];
     }

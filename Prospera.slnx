@@ -10,4 +10,7 @@
     <Project Path="tests/Prospera.IntegrationTests/Prospera.IntegrationTests.csproj" />
     <Project Path="tests/Prospera.UnitTests/Prospera.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Prospera.DemoData/Prospera.DemoData.csproj" />
+  </Folder>
 </Solution>

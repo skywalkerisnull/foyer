@@ -21,7 +21,8 @@ internal static class ChangeText
     /// <param name="names">What accounts and people are called, by id.</param>
     public static ChangeSentence Describe(Change change, IReadOnlyDictionary<string, string> names)
     {
-        var fields = change.Fields.ToDictionary(f => f.Field);
+        // A field may be there more than once: the first is the one meant.
+        var fields = change.Fields.GroupBy(f => f.Field).ToDictionary(g => g.Key, g => g.First());
         return change.RecordType switch
         {
             "account" => Account(change, fields, names),
@@ -30,6 +31,7 @@ internal static class ChangeText
             "rule" => Rule(change, fields),
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer" : "linked a transfer", Lines(change)),
             "import" => Import(change, fields),
+            "recurring_item" => Recurring(change, fields, names),
             "assumptions" => change.Action == "reset" ? new("put the forecast's assumptions back to their defaults", Lines(change)) : Changed(change, "the forecast"),
             _ => new("made a change", Lines(change)),
         };
@@ -48,7 +50,11 @@ internal static class ChangeText
             case "closed":
                 return new(Value(fields, "closed_on") is { } day ? $"closed {name} on {Show("closed_on", day)}" : $"closed {name}", []);
             case "reopened":
-                return new($"reopened {name}", []);
+                // A loan that lost offset accounts while it was closed. There is a field for each loan that took some.
+                var without = change.Fields.Where(f => f.Field == "without_offset").Select(f => f.NewValue).ToList();
+                return new(without.Count == 0 ? $"reopened {name}" : $"reopened {name} without its offset account {string.Join(" and ", without)}", []);
+            case "offset_moved" when Value(fields, "offset_accounts") is { } offset && Value(fields, "moved_to") is { } loan:
+                return new($"moved the offset account {offset} from {name}, which is closed, to {loan}", []);
             case "value_recorded" when fields.TryGetValue("amount_cents", out var amount) && Value(fields, "date") is { } date:
                 var (now, on) = (Show("amount_cents", amount.NewValue), Show("date", date));
                 return new(amount.HasOldValue
@@ -115,6 +121,21 @@ internal static class ChangeText
         _ => Changed(change, "a rule"),
     };
 
+    private static ChangeSentence Recurring(Change change, Dictionary<string, ChangedField> fields, IReadOnlyDictionary<string, string> names)
+    {
+        var name = Value(fields, "name") ?? names.GetValueOrDefault(change.RecordId, "a recurring item since deleted");
+        var on = Value(fields, "due") is { } due ? $" due on {Show("due", due)}" : "";
+        return change.Action switch
+        {
+            "created" => new($"added {name} to bills and income", Lines(change, "name")),
+            "deleted" => new($"deleted {name} from bills and income", Lines(change, "name")),
+            "skipped" => new($"skipped {name}{on}", []),
+            "matched" => new($"chose the transaction that paid {name}{on}", []),
+            "cleared" => new($"undid the choice made about {name}{on}", []),
+            _ => fields.ContainsKey("name") && fields.Count == 1 ? Renamed(change.Fields[0], "a recurring item's name") : Changed(change, name),
+        };
+    }
+
     private static ChangeSentence Renamed(ChangedField field, string what) => new($"changed {what} from {field.OldValue} to {field.NewValue}", []);
 
     private static ChangeSentence Changed(Change change, string what)
@@ -154,6 +175,7 @@ internal static class ChangeText
         "from_account" => "From",
         "to_account" => "To",
         "transfer_account" => "Other account",
+        "moved_from" => "Offset account taken from the closed loan",
         "term_ends" => "End of the term",
         "first_repayment" => "A repayment date",
         "set_repayment_cents" => "Chosen repayment",
@@ -162,6 +184,11 @@ internal static class ChangeText
         "other_deductions_yearly_cents" => "Other deductions a year",
         "capital_works_yearly_cents" => "Capital works a year",
         "years" => "Years ahead",
+        "frequency" => "How often",
+        "varies" => "Amount varies",
+        "first_due" => "First due",
+        "last_due" => "Last due",
+        "match_text" => "Text on the statement",
         _ => InWords(field),
     };
 
@@ -176,7 +203,7 @@ internal static class ChangeText
     {
         if (field.EndsWith("_cents", StringComparison.Ordinal) && long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var cents)) return MoneyText.Format(cents);
         // Only these hold dates: a name may look like one.
-        if ((field is "date" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" || field.EndsWith("_date", StringComparison.Ordinal))
+        if ((field is "date" or "due" or "first_due" or "last_due" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" || field.EndsWith("_date", StringComparison.Ordinal))
             && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Short(day);
         if (field == "kind" && Enum.TryParse<AccountKind>(value, out var kind)) return AccountText.Name(kind);
         if (field == "source" && Enum.TryParse<BalanceSource>(value, out var source)) return AccountText.Name(source);

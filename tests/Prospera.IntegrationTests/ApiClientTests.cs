@@ -68,6 +68,12 @@ public class ApiClientTests(ProsperaFixture fixture)
         Assert.Equal(-8_123_123, (await api.GetMoneyInOutAsync(2026, 2, home.Alex.Id, ct)).SpendingCents);
         Assert.Contains((await api.GetNetWorthAsync(ct)).People, p => p.PersonId == home.Alex.Id);
         Assert.True((await api.GetNetWorthHistoryAsync(HistoryRange.All, ct)).Count >= 1);
+        paid = await api.GetTransactionAsync(paid.Id, ct);
+        SplitPart Part(long cents) => new() { AmountCents = cents, CategoryId = category.Id };
+        paid = await api.SplitTransactionAsync(new SplitTransactionRequest { Id = paid.Id, Version = paid.Version, Parts = { Part(-8_000_000), Part(-123_123) } }, ct);
+        Assert.Equal(2, paid.Parts.Count);
+        paid = await api.UnsplitTransactionAsync(new UnsplitTransactionRequest { Id = paid.Id, Version = paid.Version }, ct);
+        Assert.Empty(paid.Parts);
         await api.DeleteTransactionAsync(paid.Id, ct);
     }
 

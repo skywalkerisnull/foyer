@@ -1,0 +1,36 @@
+@* One date something recurring is due, and whether it happened. Its name leads to what can be done about it. *@
+<li class="due">
+    <span class="due-date">@Day.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)</span>
+    <span class="list-main"><a href="@Address">@Due.Name</a><small>@About</small></span>
+    <Money Cents="@(Due.HasActualCents ? Due.ActualCents : Due.PlannedCents)" Flow="true" />
+    <span class="due-state">
+        <span class="state @Look.Css"><Icon Name="@Look.Icon" />@Look.Words</span>
+        @if (Due.State is OccurrenceState.Late or OccurrenceState.Missed) { <a class="btn" href="@Address" aria-label="@($"Fix {Due.Name}, {DayText.Short(Day)}")">Fix</a> }
+    </span>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public Occurrence Due { get; set; } = null!;
+    [Parameter, EditorRequired] public RecurringItem Item { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter] public string? Who { get; set; }
+
+    private DateOnly Day => Due.Due.ToDay();
+    private string Address => RecurringForms.Url(Who, ("item", Due.ItemId), ("due", DayText.ForInput(Day)));
+
+    private string About => Due.Kind == RecurringKind.Transfer
+        ? $"Transfer, {Often}. {Names.AccountName(Due.PlannedCents < 0 ? Due.AccountId : Due.OtherAccountId)} to {Names.AccountName(Due.PlannedCents < 0 ? Due.OtherAccountId : Due.AccountId)}"
+        : $"{(Due.Kind == RecurringKind.Income ? "Income" : "Bill")}, {Often}. {Names.AccountName(Due.AccountId)}";
+
+    private string Often => Item.Frequency.Words().ToLowerInvariant() + (Item.Varies ? ", varies" : "");
+
+    private (string Css, string Icon, string Words) Look => Due.State switch
+    {
+        OccurrenceState.Paid => ("state--new", "check", $"Paid {Due.PaidOn.ToDay().ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}"),
+        OccurrenceState.Late => ("state--maybe", "alert", Today.DayNumber - Day.DayNumber is var days && days == 1 ? "Late, 1 day" : $"Late, {days} days"),
+        OccurrenceState.Missed => ("state--problem", "alert", "Missed"),
+        OccurrenceState.Skipped => ("state--seen", "equal", "Skipped"),
+        _ => ("state--seen", "history", Day == Today ? "Due today" : "Due"),
+    };
+}

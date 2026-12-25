@@ -1,0 +1,21 @@
+@inject IHttpContextAccessor Accessor
+@* A button that posts to a MapForm endpoint with nothing to fill in. It isn't the page's main action. *@
+<form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <AntiforgeryToken />
+    @ChildContent
+    <button class="@(Quiet ? "btn btn--quiet" : "btn")" type="submit" aria-label="@Says">@Label</button>
+</form>
+
+@code {
+    /// <summary>The MapForm address, without a query.</summary>
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>The label with what it is about, where several buttons on a page say the same.</summary>
+    [Parameter] public string? Says { get; set; }
+    [Parameter] public bool Quiet { get; set; }
+    /// <summary>Hidden inputs.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    // The page's query goes with it, so the way back has it too.
+    private string Address => Action + Accessor.HttpContext!.Request.QueryString;
+}

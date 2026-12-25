@@ -1,0 +1,55 @@
+using Prospera.Forecasting.Behaviours;
+
+namespace Prospera.Forecasting
+{
+    /// <summary>A credit card: paid in full from its statement, without interest, or a set payment each month with interest on the rest.</summary>
+    public sealed record CardTerms(int RateBp, int StatementDay, int DueDay, bool PaidInFull, long SetPaymentCents, Guid PaidFrom) : AccountTerms
+    {
+        internal override IEnumerable<Guid> MovesMoneyWith => [PaidFrom];
+    }
+}
+
+namespace Prospera.Forecasting.Behaviours
+{
+    internal sealed class CardBehaviour : IAccountBehaviour
+    {
+        public bool Handles(PlanAccount account) => account.Terms is CardTerms;
+
+        public void StartOfDay(DayContext day, PlanAccount account)
+        {
+            // The statement before the start isn't known. What is owed at the start stands in for it.
+            day.State<CardState>(account).Statement ??= Owed(day, account);
+        }
+
+        public void CardStep(DayContext day, PlanAccount account)
+        {
+            var (terms, state) = ((CardTerms)account.Terms!, day.State<CardState>(account));
+            if (!terms.PaidInFull && day.IsDayOfMonth(terms.StatementDay))
+            {
+                day.Post(EventKind.InterestCharged, account.Id, -Rates.Interest(state.Units), SourceKind.Account, account.Id, account.ChangeId, account.Name);
+                state.Units = 0;
+            }
+
+            if (!day.IsDayOfMonth(terms.DueDay)) return;
+            var pay = Math.Min(Owed(day, account), terms.PaidInFull ? state.Statement!.Value : Math.Max(0, terms.SetPaymentCents));
+            day.Post(EventKind.TransferOut, terms.PaidFrom, -pay, SourceKind.Account, account.Id, account.ChangeId, account.Name);
+            day.Post(EventKind.CardPayment, account.Id, pay, SourceKind.Account, account.Id, account.ChangeId, account.Name);
+        }
+
+        public void Close(DayContext day, PlanAccount account)
+        {
+            var (terms, state) = ((CardTerms)account.Terms!, day.State<CardState>(account));
+            if (day.IsDayOfMonth(terms.StatementDay)) state.Statement = Owed(day, account);
+            if (!terms.PaidInFull) state.Units += Rates.Accrue(Owed(day, account), Math.Max(0, terms.RateBp));
+        }
+
+        private static long Owed(DayContext day, PlanAccount account) => Math.Max(0, -day.Balance(account.Id));
+
+        private sealed class CardState
+        {
+            /// <summary>What was owed at the close of the last statement day.</summary>
+            public long? Statement;
+            public long Units;
+        }
+    }
+}

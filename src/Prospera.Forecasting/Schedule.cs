@@ -6,7 +6,8 @@ public enum Frequency { Once, Weekly, Fortnightly, FourWeekly, Monthly, Quarterl
 /// Dates that repeat from the first one, up to and including the last. Each is counted from the first, so a schedule that starts
 /// on the 31st returns to it after a short month. The first date is really the first: nothing is due before it.
 /// </summary>
-public sealed record Schedule(Frequency Frequency, DateOnly First, DateOnly? Last = null)
+/// <param name="Starting">For a later part of a schedule: its dates before this one are left out, and the rest stay as they were.</param>
+public sealed record Schedule(Frequency Frequency, DateOnly First, DateOnly? Last = null, DateOnly? Starting = null)
 {
     /// <summary>Times a year, for spreading a yearly amount; 0 for <see cref="Frequency.Once"/>.</summary>
     public int PerYear => Frequency switch
@@ -35,16 +36,18 @@ public sealed record Schedule(Frequency Frequency, DateOnly First, DateOnly? Las
     /// <summary>The dates in a period, both ends included, in order.</summary>
     public IEnumerable<DateOnly> Between(DateOnly from, DateOnly to)
     {
-        for (var index = IndexFrom(from.DayNumber); DayAt(index) is { } day && day <= to.DayNumber; index++)
+        for (var index = IndexFrom(NotBefore(from.DayNumber)); DayAt(index) is { } day && day <= to.DayNumber; index++)
             yield return DateOnly.FromDayNumber(day);
     }
 
     /// <summary>The first date after this one, or null when there is none.</summary>
     public DateOnly? NextAfter(DateOnly date) =>
-        DayAt(IndexFrom(date.DayNumber + 1)) is { } day ? DateOnly.FromDayNumber(day) : null;
+        DayAt(IndexFrom(NotBefore(date.DayNumber + 1))) is { } day ? DateOnly.FromDayNumber(day) : null;
 
     /// <summary>How many dates a period has, both ends included.</summary>
-    public int CountBetween(DateOnly from, DateOnly to) => Math.Max(0, IndexFrom(to.DayNumber + 1) - IndexFrom(from.DayNumber));
+    public int CountBetween(DateOnly from, DateOnly to) => Math.Max(0, IndexFrom(to.DayNumber + 1) - IndexFrom(NotBefore(from.DayNumber)));
+
+    private int NotBefore(int dayNumber) => Math.Max(dayNumber, Starting?.DayNumber ?? 0);
 
     /// <summary>The day number of a date by its place, or null past the last.</summary>
     private int? DayAt(int index)

@@ -13,6 +13,7 @@ namespace Prospera.Server.Forecasts;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes) : ForecastService.ForecastServiceBase
 {
+    private const string OffsetTaken = "One of these is already the offset of another loan.";
     private const string CashAccountOnly = "Choose an open transaction, savings or offset account.";
 
     public override async Task<GetAccountTermsResponse> GetAccountTerms(GetAccountTermsRequest request, ServerCallContext context)
@@ -31,7 +32,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var account = (await db.LockAccountAsync(id, ct)).RequireOpen();
+        var account = await LockWithNamedAsync(id, request, ct);
         var stored = await db.AccountTerms.Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().SingleOrDefaultAsync(t => t.AccountId == id, ct);
         if ((stored?.Version ?? 0) != request.Version) throw RpcErrors.Stale();
 
@@ -53,6 +54,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
             Replace(stored, wanted);
         }
 
+        if (wanted is not null) fields = [.. fields, .. await TakeOffsetsAsync(wanted.Offsets, account, names, ct)];
         if (fields.Count > 0) changes.Record(RecordTypes.Account, id, wanted is null ? "terms_removed" : "terms_changed", fields);
         try
         {
@@ -60,11 +62,51 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         }
         catch (DbUpdateException ex) when (RpcErrors.IsDuplicate(ex))
         {
-            throw RpcErrors.Invalid("offset_account_ids", "One of these is already the offset of another loan.");
+            throw RpcErrors.Invalid("offset_account_ids", OffsetTaken);
         }
 
         await transaction.CommitAsync(ct);
         return new() { Terms = ToMessage(account, wanted is null ? null : stored) };
+    }
+
+    /// <summary>
+    /// Locks an account whose terms are changing with every account the change touches: those the terms name, and the closed loans
+    /// its offset accounts would come from. They are locked together, in the one order, so two saves never wait for each other.
+    /// </summary>
+    private async Task<AccountEntity> LockWithNamedAsync(Guid id, SetAccountTermsRequest request, CancellationToken ct)
+    {
+        List<Guid> ids = [id];
+        if (request.TermsCase == SetAccountTermsRequest.TermsOneofCase.Loan)
+        {
+            var offsets = request.Loan.OffsetAccountIds.Select(text => Guid.TryParse(text, out var offset) ? offset : Guid.Empty).ToArray();
+            ids.AddRange(offsets);
+            ids.AddRange(await ClosedHolders(offsets, id).Select(o => o.LoanId).ToListAsync(ct));
+        }
+
+        if (Guid.TryParse(request.Loan?.PaidFromAccountId ?? request.Card?.PaidFromAccountId ?? request.Growth?.IncomePaidToAccountId, out var pays)) ids.Add(pays);
+        return ((await db.LockAccountsAsync(ids, ct)).GetValueOrDefault(id) ?? throw RpcErrors.NotFound("Account")).RequireOpen();
+    }
+
+    /// <summary>The offset accounts among these that closed loans still have.</summary>
+    private IQueryable<AccountOffsetEntity> ClosedHolders(Guid[] offsets, Guid but) => db.AccountOffsets.Where(o =>
+        offsets.Contains(o.OffsetId) && o.LoanId != but && db.Accounts.Any(a => a.Id == o.LoanId && a.ClosedOn != null));
+
+    /// <summary>
+    /// Takes the offset accounts a loan asks for from the closed loans that still have them, and records it for each of those.
+    /// Gives what the loan's own change is to say.
+    /// </summary>
+    private async Task<IReadOnlyList<FieldChange>> TakeOffsetsAsync(IEnumerable<AccountOffsetEntity> wanted, AccountEntity loan, Dictionary<Guid, string> names, CancellationToken ct)
+    {
+        var taken = await ClosedHolders([.. wanted.Select(o => o.OffsetId)], loan.Id).ToListAsync(ct);
+        if (taken.Count == 0) return [];
+        // One closed since the lock was taken isn't locked, so it could be reopened meanwhile.
+        if (taken.Any(o => db.Accounts.Local.All(a => a.Id != o.LoanId))) throw RpcErrors.Stale();
+
+        var from = taken.GroupBy(o => o.LoanId).ToDictionary(g => g.Key, g => string.Join(", ", g.Select(o => names[o.OffsetId]).Order(StringComparer.Ordinal)));
+        db.AccountOffsets.RemoveRange(taken);
+        foreach (var old in await db.AccountTerms.Where(t => from.Keys.Contains(t.AccountId)).ToListAsync(ct)) db.Entry(old).Property(t => t.Kind).IsModified = true;
+        foreach (var (old, offsets) in from) changes.Record(RecordTypes.Account, old, "offset_moved", [new("offset_accounts", offsets, null), new("moved_to", null, loan.Name)]);
+        return [new("moved_from", null, string.Join(", ", from.Keys.Select(old => names[old]).Order(StringComparer.Ordinal)))];
     }
 
     private void Replace(AccountTermsEntity stored, AccountTermsEntity wanted)
@@ -130,9 +172,10 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         var offsets = loan.OffsetAccountIds.Select(id => Guid.TryParse(id, out var offset) ? offset : Guid.Empty).ToList();
         if (offsets.Any(id => others.GetValueOrDefault(id) != AccountKind.Offset)) read.Wrong("offset_account_ids", "Choose open offset accounts.");
         if (offsets.Distinct().Count() != offsets.Count) read.Wrong("offset_account_ids", "Choose each offset account once.");
-        if (await db.AccountOffsets.AnyAsync(o => offsets.Contains(o.OffsetId) && o.LoanId != accountId, ct))
+        // A closed loan gives its offset accounts up; an open one keeps them.
+        if (await db.AccountOffsets.AnyAsync(o => offsets.Contains(o.OffsetId) && o.LoanId != accountId && db.Accounts.Any(a => a.Id == o.LoanId && a.ClosedOn == null), ct))
         {
-            read.Wrong("offset_account_ids", "One of these is already the offset of another loan.");
+            read.Wrong("offset_account_ids", OffsetTaken);
         }
 
         return new()
