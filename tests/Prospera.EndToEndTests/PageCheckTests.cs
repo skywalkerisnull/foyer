@@ -28,6 +28,16 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
             .Concat([$"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}"]).ToList();
 
+        // The menu under More: the theme choices sit side by side, each wholly inside the menu.
+        await phone.Locator(".nav-more > summary").ClickAsync();
+        Assert.Equal([], await phone.EvaluateAsync<string[]>("""
+            () => {
+                const menu = document.querySelector('.nav-menu').getBoundingClientRect(), choices = [...document.querySelectorAll('.nav-menu .segmented > *')];
+                const top = choices[0].getBoundingClientRect().top;
+                return choices.filter(c => { const r = c.getBoundingClientRect(); return r.top !== top || r.height < 44 || r.left < menu.left || r.right > menu.right || c.scrollWidth > c.clientWidth; }).map(c => c.textContent);
+            }
+            """));
+
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);
         var problems = await Task.WhenAll(Enumerable.Range(0, 2 * Tabs).Select(async tab =>
