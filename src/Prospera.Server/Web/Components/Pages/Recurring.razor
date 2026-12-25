@@ -19,7 +19,7 @@
         </div>
         <PostForm Action="/recurring/add" Submit="Add item" Swap="main">
             <input type="hidden" name="kind" value="@KindName(kind)" />
-            <RecurringFields Kind="kind" Names="names" Adding="true" />
+            <RecurringFields Kind="kind" Names="names" Item="Prefilled" Adding="true" />
         </PostForm>
         <p><a href="@RecurringForms.Url(Who)">Cancel</a></p>
     </section>
@@ -76,7 +76,25 @@
         </ul>
     </section>
 }
-@if (items.Count == 0 && adding is null)
+@if (suggestions.Count > 0 && adding is null)
+{
+    <section class="panel" aria-labelledby="found">
+        <div class="panel-head">
+            <h2 id="found">Found in your transactions</h2>
+            <span class="soft small">@(suggestions.Count == 1 ? "1 likely item" : $"{suggestions.Count} likely items")</span>
+        </div>
+        @if (items.Count == 0) { <p>These seem to come again and again. Add the ones that do, and Prospera shows when each is due and whether it has been paid.</p> }
+        <ul class="list">@foreach (var each in suggestions.Take(FirstSuggestions)) { @Suggested(each) }</ul>
+        @if (suggestions.Count > FirstSuggestions)
+        {
+            <details class="reveal">
+                <summary class="btn">Show @(suggestions.Count - FirstSuggestions) more</summary>
+                <ul class="list">@foreach (var each in suggestions.Skip(FirstSuggestions)) { @Suggested(each) }</ul>
+            </details>
+        }
+    </section>
+}
+@if (items.Count == 0 && suggestions.Count == 0 && adding is null)
 {
     <EmptyState Title="Nothing recurring yet">
         @if (names.TransactionAccounts.Any())
@@ -162,12 +180,15 @@
     private const int DaysBack = 731 - DaysAhead;
     private const int MostMissed = 20;
     private const int MostPayments = 15;
+    private const int FirstSuggestions = 10;
     private static readonly RecurringKind[] Kinds = [RecurringKind.Bill, RecurringKind.Income, RecurringKind.Transfer];
 
     /// <summary>A person's id, or <c>joint</c>; empty for everyone.</summary>
     [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
     /// <summary>The kind of item to add.</summary>
     [SupplyParameterFromQuery(Name = "add")] private string? Add { get; set; }
+    /// <summary>With <c>add</c>, the suggestion to fill the form from.</summary>
+    [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
     /// <summary>The item to change.</summary>
     [SupplyParameterFromQuery(Name = "edit")] private string? Edit { get; set; }
     /// <summary>With <c>due</c>, the date to choose a transaction for.</summary>
@@ -183,12 +204,21 @@
     private List<RecurringItem> current = [];
     private List<Occurrence> due = [];
     private List<Occurrence> missed = [];
+    private IReadOnlyList<RecurringSuggestion> suggestions = [];
     private RecurringKind? adding;
     private RecurringItem? editing;
     private Occurrence? choosing;
     private List<Transaction> payments = [];
 
     private string ChoosingAddress => $"/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
+
+    /// <summary>What the add form starts with.</summary>
+    private RecurringItem? Prefilled => suggestions.FirstOrDefault(s => s.Kind == adding && SuggestionItem.IdOf(s) == From) is not { } from ? null : new()
+    {
+        Name = SuggestionItem.NameOf(from, names!, typed: true), Kind = from.Kind, AccountId = from.AccountId, OtherAccountId = from.OtherAccountId, CategoryId = from.CategoryId,
+        PersonId = from.Kind == RecurringKind.Income && names!.Account(from.AccountId)?.Owners is [var only] ? only.PersonId : "",
+        AmountCents = from.AmountCents, Varies = from.Varies, Frequency = from.Frequency, FirstDue = from.NextDue, MatchText = from.MatchText,
+    };
 
     private string? Told => State.Refused is not null ? null : Done switch
     {
@@ -208,7 +238,9 @@
         today = Clock.Today();
         var (loading, all, dates) = (HouseholdNames.LoadAsync(Api, ct), Api.ListRecurringItemsAsync(includeEnded: true, ct),
             Api.ListOccurrencesAsync(new() { From = today.AddDays(-DaysBack).ToProto(), To = today.AddDays(DaysAhead).ToProto() }, ct));
-        await Task.WhenAll(loading, all, dates);
+        var found = Api.ListRecurringSuggestionsAsync(ct);
+        await Task.WhenAll(loading, all, dates, found);
+        suggestions = await found;
         var known = await loading;
         items = await all;
         current = [.. items.Where(i => i.LastDue is null || i.LastDue.ToDay() >= today)];
@@ -250,6 +282,8 @@
 
     private RenderFragment Row(Occurrence occurrence) =>
         @<DueItem Due="occurrence" Item="items.First(i => i.Id == occurrence.ItemId)" Names="names!" Today="today" Who="@Who" />;
+
+    private RenderFragment Suggested(RecurringSuggestion suggestion) => @<SuggestionItem Suggestion="suggestion" Names="names!" Today="today" Who="@Who" />;
 
     private RenderFragment Whose(RecurringItem item) =>
         item.Kind == RecurringKind.Transfer

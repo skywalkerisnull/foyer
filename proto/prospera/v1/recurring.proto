@@ -89,6 +89,12 @@ service RecurringService {
       response_body: "occurrence"
     };
   }
+
+  // Lists what seems to recur in the last 13 months and isn't a recurring item yet: income, then bills, then
+  // transfers, with what comes to the most a week first. Transfers count only once they are confirmed.
+  rpc ListRecurringSuggestions(ListRecurringSuggestionsRequest) returns (ListRecurringSuggestionsResponse) {
+    option (google.api.http) = {get: "/v1/recurring/suggestions"};
+  }
 }
 
 // What a recurring item is.
@@ -353,4 +359,49 @@ message ClearOccurrenceRequest {
 message ClearOccurrenceResponse {
   // The occurrence, matched by itself.
   Occurrence occurrence = 1;
+}
+
+// Something that seems to recur, with what an item for it would be given.
+message RecurringSuggestion {
+  // What it would be.
+  RecurringKind kind = 1;
+  // The account whose transactions show it.
+  string account_id = 2;
+  // The account at the other end of a transfer; empty otherwise.
+  string other_account_id = 3;
+  // What its transactions were grouped by. With the account, it says which suggestion this is.
+  string key = 4;
+  // Text that every one of its transactions contains.
+  string match_text = 5;
+  // The category most of its transactions have; empty when none of them has a suitable one.
+  string category_id = 6;
+  // How often it comes.
+  Frequency frequency = 7;
+  // The latest amount, or the middle one when they vary. Negative when money leaves the account.
+  int64 amount_cents = 8;
+  // Whether the amounts vary by more than 5%.
+  bool varies = 9;
+  // When it should come next. Up to 14 days ago when it is late.
+  google.type.Date next_due = 10;
+  // The transactions it comes from, oldest first.
+  repeated SuggestionEvidence evidence = 11;
+}
+
+// A transaction that a suggestion comes from.
+message SuggestionEvidence {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The bank's date.
+  google.type.Date date = 2;
+  // Its amount.
+  int64 amount_cents = 3;
+}
+
+// Asks for suggestions.
+message ListRecurringSuggestionsRequest {}
+
+// The suggestions.
+message ListRecurringSuggestionsResponse {
+  // The suggestions, in the order to show them.
+  repeated RecurringSuggestion suggestions = 1;
 }

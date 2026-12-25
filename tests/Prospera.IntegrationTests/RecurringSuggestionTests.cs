@@ -1,0 +1,130 @@
+using Prospera.Contracts.V1;
+using static Prospera.IntegrationTests.Household;
+using Date = Google.Type.Date;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>What seems to recur in a household's transactions, each test with a database of its own on Christmas Day 2026.</summary>
+[Collection(ProsperaCollection.Name)]
+public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLifetime
+{
+    private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 25));
+    private readonly string subject = ProsperaFixture.NewSubject();
+    private Household home = null!;
+    private Account account = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        home = await CreateAsync(fixture, host, subject);
+        account = await home.AddAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        home?.Dispose();
+        await host.DisposeAsync();
+    }
+
+    private async Task<IReadOnlyList<RecurringSuggestion>> SuggestionsAsync() =>
+        (await home.GetAsync<ListRecurringSuggestionsResponse>("/v1/recurring/suggestions")).Suggestions;
+
+    /// <summary>One on the 8th of each month from September to December.</summary>
+    private async Task<List<Transaction>> SpendMonthlyAsync(string description, long cents, string categoryId = "", Account? from = null)
+    {
+        var made = new List<Transaction>();
+        for (var month = 9; month <= 12; month++) made.Add(await home.SpendAsync(from ?? account, Day(2026, month, 8), cents, description, categoryId));
+        return made;
+    }
+
+    private Task<RecurringItem> AddItemAsync(RecurringSuggestion from, string categoryId) => home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+    {
+        Name = "Item", Kind = from.Kind, AccountId = from.AccountId, OtherAccountId = from.OtherAccountId, CategoryId = categoryId, AmountCents = from.AmountCents,
+        Varies = from.Varies, Frequency = from.Frequency, FirstDue = from.NextDue, MatchText = from.MatchText,
+    });
+
+    [Fact]
+    public async Task Evidence_lists_the_transactions()
+    {
+        var category = await home.AddCategoryAsync();
+        var paid = await SpendMonthlyAsync("Internet Co", -8900, category.Id);
+
+        var found = Assert.Single(await SuggestionsAsync());
+
+        Assert.Equal((RecurringKind.Bill, account.Id, "", "INTERNET CO", category.Id, Frequency.Monthly, -8900L, false, Day(2027, 1, 8)),
+            (found.Kind, found.AccountId, found.OtherAccountId, found.MatchText, found.CategoryId, found.Frequency, found.AmountCents, found.Varies, found.NextDue));
+        Assert.Equal(paid.Select(t => (t.Id, t.Date, t.AmountCents)), found.Evidence.Select(e => (e.TransactionId, e.Date, e.AmountCents)));
+    }
+
+    [Fact]
+    public async Task Suggestion_disappears_once_an_item_matches_it()
+    {
+        await SpendMonthlyAsync("Council rates", -61000);
+        await SpendMonthlyAsync("Council rates unit 4", -52000);
+        var home1 = (await SuggestionsAsync()).Single(s => s.MatchText == "COUNCIL RATES");
+
+        await AddItemAsync(home1, (await home.AddCategoryAsync()).Id);
+
+        // The other has the same words and more, and is a bill of its own.
+        Assert.Equal("COUNCIL RATES UNIT 4", Assert.Single(await SuggestionsAsync()).MatchText);
+    }
+
+    [Fact]
+    public async Task Confirmed_fortnightly_transfer_is_suggested_as_a_transfer()
+    {
+        var savings = await home.AddAsync(AccountKind.Savings);
+        Date[] days = [Day(2026, 11, 5), Day(2026, 11, 19), Day(2026, 12, 3), Day(2026, 12, 17)];
+        foreach (var day in days)
+        {
+            var (paid, received) = (await home.SpendAsync(account, day, -20000, "To savings"), await home.SpendAsync(savings, day, 20000, "From everyday"));
+            await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        }
+
+        var found = Assert.Single(await SuggestionsAsync());
+
+        Assert.Equal((RecurringKind.Transfer, account.Id, savings.Id, "", Frequency.Fortnightly, -20000L, Day(2026, 12, 31)),
+            (found.Kind, found.AccountId, found.OtherAccountId, found.CategoryId, found.Frequency, found.AmountCents, found.NextDue));
+        await AddItemAsync(found, "");
+        Assert.Empty(await SuggestionsAsync());
+    }
+
+    [Fact]
+    public async Task What_has_stopped_and_what_a_loan_charges_are_not_suggested()
+    {
+        foreach (var month in new[] { 7, 8, 9, 10 }) await home.SpendAsync(account, Day(2026, month, 8), -1500, "Old magazine");
+        var loan = home.NewAccount(AccountKind.Mortgage);
+        loan.Source = BalanceSource.Transactions;
+        await SpendMonthlyAsync("Interest charged", -210000, from: await home.AddAsync(loan));
+
+        Assert.Empty(await SuggestionsAsync());
+    }
+
+    [Fact]
+    public async Task Accepting_a_suggestion_prefills_the_form()
+    {
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        await SpendMonthlyAsync("Internet Co", -8900, (await home.AddCategoryAsync()).Id);
+        var found = Assert.Single(await SuggestionsAsync());
+        var form = $"/recurring?add=bill&from={found.Evidence[^1].TransactionId}";
+
+        var page = await browser.ReadPageAsync("/recurring");
+        Assert.DoesNotContain("Nothing recurring yet", page);
+        Assert.Contains("Seen 8 Sep, 8 Oct, 8 Nov and 8 Dec, $89.00 each time", page);
+        Assert.Contains($"href=\"{form}\"", page);
+
+        var filled = await browser.ReadPageAsync(form);
+        foreach (var id in new[] { found.AccountId, found.CategoryId, "Monthly" }) Assert.Contains($"<option value=\"{id}\" selected", filled);
+        foreach (var (name, value) in new[] { ("name", "Internet Co"), ("amount_cents", "89.00"), ("first_due", "2027-01-08"), ("match_text", "INTERNET CO") })
+        {
+            Assert.Matches($"<input (?=[^>]*name=\"{name}\")[^>]*value=\"{value}\"", filled);
+        }
+
+        using var added = await browser.SendFormAsync(form, "/recurring/add",
+            ("name", "Internet Co"), ("account_id", found.AccountId), ("category_id", found.CategoryId), ("amount_cents", "89.00"), ("frequency", "Monthly"), ("first_due", "2027-01-08"), ("match_text", "INTERNET CO"));
+
+        Assert.Equal("/recurring?done=added", added.Headers.Location!.OriginalString);
+        var item = Assert.Single((await home.GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items);
+        Assert.Equal(("Internet Co", found.AccountId, found.CategoryId, -8900L, Frequency.Monthly, Day(2027, 1, 8), "INTERNET CO"),
+            (item.Name, item.AccountId, item.CategoryId, item.AmountCents, item.Frequency, item.FirstDue, item.MatchText));
+        Assert.DoesNotContain("Found in your transactions", await browser.ReadPageAsync("/recurring"));
+    }
+}

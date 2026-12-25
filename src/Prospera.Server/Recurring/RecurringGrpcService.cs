@@ -15,7 +15,8 @@ namespace Prospera.Server.Recurring;
 /// <summary>Recurring items, what is due, and the corrections people make to it. Every change to an item locks its row first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class RecurringGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, RecurringOccurrences occurrences) : RecurringService.RecurringServiceBase
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, RecurringOccurrences occurrences,
+    RecurringSuggestions suggestions) : RecurringService.RecurringServiceBase
 {
     private const int LongestPeriodDays = 731;
 
@@ -32,6 +33,9 @@ public sealed class RecurringGrpcService(
             },
         };
     }
+
+    public override async Task<ListRecurringSuggestionsResponse> ListRecurringSuggestions(ListRecurringSuggestionsRequest request, ServerCallContext context) =>
+        new() { Suggestions = { (await suggestions.FindAsync(context.CancellationToken)).Select(ToMessage) } };
 
     public override async Task<CreateRecurringItemResponse> CreateRecurringItem(CreateRecurringItemRequest request, ServerCallContext context)
     {
@@ -319,6 +323,25 @@ public sealed class RecurringGrpcService(
             NextDue = schedule.NextAfter(clock.Today().AddDays(-1)).ToProto(),
             WeeklyCents = BudgetCalendar.WeeklyEquivalent(Math.Abs(item.AmountCents), schedule.PerYear, item.AmountCents < 0),
             Version = item.Version,
+        };
+    }
+
+    private static RecurringSuggestion ToMessage(FoundSuggestion found)
+    {
+        var suggestion = found.Suggestion;
+        return new()
+        {
+            Kind = found.Kind,
+            AccountId = suggestion.AccountId.ToString(),
+            OtherAccountId = suggestion.OtherAccountId?.ToString() ?? "",
+            Key = suggestion.Key,
+            MatchText = suggestion.Text,
+            CategoryId = found.CategoryId?.ToString() ?? "",
+            Frequency = suggestion.Frequency.ToProto(),
+            AmountCents = suggestion.AmountCents,
+            Varies = suggestion.Varies,
+            NextDue = suggestion.NextDue.ToProto(),
+            Evidence = { suggestion.Evidence.Select(s => new SuggestionEvidence { TransactionId = s.Id.ToString(), Date = s.Date.ToProto(), AmountCents = s.AmountCents }) },
         };
     }
 
