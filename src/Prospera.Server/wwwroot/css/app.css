@@ -220,7 +220,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 
 /* money in and out: this month over last month */
 .table.flow th, .table.flow td { padding-block: var(--s-1); vertical-align: middle; }
-.flow th a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.flow th a, .flow td a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .flow td .bar { display: block; height: .375rem; border-radius: 0 var(--r-1) var(--r-1) 0; margin-top: var(--s-1); margin-left: auto; }
 .flow .bar--now { background: var(--c-ink); }
 .flow .bar--then { background: transparent; box-shadow: inset 0 0 0 1px var(--c-line-strong); }
@@ -269,6 +269,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .summary-counts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .state { display: inline-flex; align-items: center; gap: var(--s-1); padding: 2px var(--s-2); border-radius: var(--r-1); font-size: var(--fs-s); font-weight: var(--fw-bold); white-space: nowrap; }
 .state .icon { width: 1rem; height: 1rem; }
+.state--long { white-space: normal; }
 .state--new { background: var(--c-new-wash); color: var(--c-new); }
 .state--seen { background: var(--c-sunken); color: var(--c-ink-soft); }
 .state--maybe { background: var(--c-warn-wash); color: var(--c-warn); }
@@ -324,7 +325,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .nav .nav-foot { display: block; margin-top: auto; padding-inline: var(--s-3); }
 
   .btn, .input, .select, .textarea, .segmented a { min-height: var(--control); }
-  .sums a, .flow th a, .notice--error li a { min-height: 0; }
+  .sums a, .flow th a, .flow td a, .notice--error li a { min-height: 0; }
   .btn--icon { width: var(--control); }
   .panel { padding: var(--s-5); }
   .columns--2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -415,6 +416,8 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 /* safe to spend: the one large figure on the page */
 .safe-figure { display: block; font-size: var(--fs-total); font-weight: 800; line-height: 1.05; letter-spacing: -.025em; font-variant-numeric: tabular-nums; margin-block: var(--s-1) var(--s-2); }
 .safe-figure--short { color: var(--c-fall); }
+.safe-figure .icon { width: .7em; height: .7em; }
+.due-line { display: block; }
 
 /* envelopes: a bar of what was spent against what the envelope held, with a tick for today */
 .env { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--c-line); }
