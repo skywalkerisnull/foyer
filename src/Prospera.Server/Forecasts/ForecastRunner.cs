@@ -143,7 +143,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 {
                     // One the contract has no kind for yet is still shown, by its label.
                     Kind = Enum.TryParse<ForecastWarningKind>(w.Kind.ToString(), out var kind) ? kind : ForecastWarningKind.Unspecified,
-                    Date = w.Date.ToProto(), AccountId = $"{w.AccountId}", Cents = w.Cents, Label = w.Label,
+                    Date = w.Date.ToProto(), AccountId = $"{w.AccountId}", Cents = w.Cents, Label = w.Label, OfCents = w.OfCents,
                     EventsFrom = view.DaysOf(w)?.From.ToProto(), EventsTo = view.DaysOf(w)?.To.ToProto(),
                 }),
             },
@@ -173,6 +173,11 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             {
                 ran.Result.Plan.Accounts.Where(a => shown.Contains(a.Id) && a.Terms is GrowthTerms g && growth.TryGetValue(a.Id, out var entered) && entered != g.YearlyRateBp)
                     .Select(a => new ReplacedGrowthRate { AccountId = a.Id.ToString(), Name = a.Name, EnteredBp = growth[a.Id], UsedBp = ((GrowthTerms)a.Terms!).YearlyRateBp }),
+            },
+            Spending =
+            {
+                ran.Result.Spending.Where(s => ran.Result.Plan.Spending.Any(l => l.Id == s.Id && shown.Contains(l.Account)))
+                    .Select(s => new ForecastSpending { Id = s.Id.ToString(), Name = s.Name, WeeklyCents = s.WeeklyCents, IntoAccountsCents = s.IntoAccountsCents, WholeCents = s.WholeCents }),
             },
             LowestCashCents = lowest?.Cents ?? 0,
             LowestCashOn = lowest?.On.ToProto(),

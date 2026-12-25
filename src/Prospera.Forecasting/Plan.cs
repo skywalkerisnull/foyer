@@ -5,9 +5,13 @@ namespace Prospera.Forecasting;
 /// An amount that is indexed steps on each 1 July after the date it is as at (<c>AmountAsAt</c>), which is the start unless it
 /// says otherwise. That is the date someone stated the amount for, not the date it is first due.
 /// </summary>
+/// <param name="Records">
+/// The plan before a scenario changed it; null when nothing has. What came before the start goes by it: the first tax year's
+/// estimate, and the interest waiting to be charged.
+/// </param>
 public sealed record Plan(DateOnly Start, DateOnly End, IReadOnlyList<PlanPerson> People, IReadOnlyList<PlanAccount> Accounts,
     IReadOnlyList<Pay> Pays, IReadOnlyList<Flow> Flows, IReadOnlyList<SpendingLine> Spending, IReadOnlyList<Rental> Rentals,
-    Assumptions Assumptions, RunBack? RunBack = null);
+    Assumptions Assumptions, RunBack? RunBack = null, Plan? Records = null);
 
 /// <summary>
 /// What was paid from 1 July to the start, before the first date of its schedule. It counts for the first tax year's estimate
@@ -49,17 +53,18 @@ public enum Indexation { None, Inflation, Wages, Own }
 public enum FlowTax { None, Assessable, RentalIncome, RentalCost }
 
 /// <summary>Dated money. The amount is positive; the kind gives the direction. A transfer goes from the account to the other one.</summary>
+/// <param name="Debt">An account without terms that this pays off, on either side of it: it stops when nothing is owed there.</param>
 public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Guid? ToAccount, long AmountCents, Schedule Schedule,
     Indexation Index = Indexation.None, int OwnRateBp = 0, FlowTax Tax = FlowTax.None, Guid? RentalId = null, Guid? ChangeId = null,
-    DateOnly? AmountAsAt = null);
+    DateOnly? AmountAsAt = null, Guid? Debt = null);
 
 /// <summary>Week-to-week costs, taken in day parts. Both dates are included.</summary>
 /// <param name="Kept">What else the whole weekly amount pays for, so that a scenario can set it; null when this is all of it.</param>
-/// <param name="SetCents">The whole weekly amount a scenario set.</param>
+/// <param name="Set">What a scenario set the whole weekly amount to, in place of <paramref name="WeeklyCents"/>.</param>
 /// <param name="ToAccount">Where the money goes when it isn't spent: an account that an envelope puts it into.</param>
 public sealed record SpendingLine(Guid Id, string Name, Guid Account, long WeeklyCents, Indexation Index = Indexation.Inflation,
     DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null, DateOnly? AmountAsAt = null, Repays? Repays = null,
-    Guid? ToAccount = null, Kept? Kept = null, long? SetCents = null);
+    Guid? ToAccount = null, Kept? Kept = null, SetAmount? Set = null);
 
 /// <summary>
 /// The loans and cards whose repayments come out of a weekly amount too. What is spent is only what they leave of it when it is
@@ -70,10 +75,21 @@ public sealed record SpendingLine(Guid Id, string Name, Guid Account, long Weekl
 /// <param name="Only">Whether the amount is for nothing else, so that nothing is spent once they have ended.</param>
 public sealed record Repays(IReadOnlyList<Guid> Accounts, int ShareBp = 10_000, bool Only = false);
 
+/// <summary>
+/// The whole weekly amount of an envelope from a date on, as a scenario sets it. What its bills and repayments come to each day,
+/// after every change to them, comes off it, and the rest is spent. What one that ends by itself took is freed, as ever.
+/// </summary>
+/// <param name="ShareBp">The line's part of what they leave.</param>
+public sealed record SetAmount(long WeeklyCents, DateOnly From, int ShareBp = 10_000);
+
 /// <summary>The rest of an envelope that a spending line is a part of.</summary>
 /// <param name="BillsWeekly">What its bills and transfers come to a week. They are in the plan by themselves.</param>
 /// <param name="ShareBp">The line's part of what they leave.</param>
-public sealed record Kept(long BillsWeekly, int ShareBp = 10_000);
+/// <param name="Bills">Which flows they are, those that the plan has.</param>
+public sealed record Kept(long BillsWeekly, int ShareBp = 10_000, IReadOnlyList<KeptBill>? Bills = null);
+
+/// <param name="Weekly">Its part of what they come to.</param>
+public sealed record KeptBill(Guid Flow, long Weekly);
 
 /// <summary>A salary. Without a pay after tax, that is estimated from the year's tax.</summary>
 public sealed record Pay(Guid Id, Guid PersonId, string Name, Guid Account, long GrossYearlyCents, Schedule Schedule,

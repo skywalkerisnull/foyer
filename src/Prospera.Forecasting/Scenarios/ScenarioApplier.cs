@@ -29,7 +29,8 @@ public static class ScenarioApplier
             }
         }
 
-        return new(plan, leftOut);
+        // What came before the start stays as the records have it.
+        return new(ReferenceEquals(plan, baseline) ? plan : plan with { Records = baseline.Records ?? baseline }, leftOut);
     }
 
     private static Plan Make(Plan plan, Change change) => change switch
@@ -45,8 +46,7 @@ public static class ScenarioApplier
             Assumptions = plan.Assumptions with { RateShifts = [.. plan.Assumptions.RateShifts ?? [], new(c.From, c.Scope, c.DeltaBp, c.Id)] },
         },
         SetRepayment c => Repay(plan, c),
-        SetRepaymentType c => OnLoan(plan, c.Loan, loan => WithChange(loan, c.From, c.Id,
-            terms => terms with { Type = c.Type, InterestOnlyUntil = c.Type == RepaymentType.InterestOnly ? c.InterestOnlyUntil : null })),
+        SetRepaymentType c => Retyped(plan, c),
         Refinance c => Refinanced(plan, c),
         OneOff c => Once(plan, c),
         AddFlow c => Added(plan, c),
@@ -98,22 +98,43 @@ public static class ScenarioApplier
             ?? new(from, loan.Type, loan.InterestOnlyUntil, loan.TermEnds, loan.Repayments, loan.SetRepaymentCents);
         return loan with
         {
-            Changes = [.. changes.Where(c => c.From < from), Alter(now with { From = from }), .. changes.Where(c => c.From > from).Select(Alter)],
+            Changes = [.. changes.Where(c => c.From < from), Alter(now.From == from ? now : now with { From = from, SetBy = SetBy.Before }), .. changes.Where(c => c.From > from).Select(Alter)],
         };
 
         LoanChange Alter(LoanChange terms) => alter(terms) with { ChangeId = change };
+    }
+
+    /// <summary>Paying only the interest ends a repayment that was set, until one is set from a later date.</summary>
+    private static Plan Retyped(Plan plan, SetRepaymentType c)
+    {
+        var only = c.Type == RepaymentType.InterestOnly;
+        if (only && c.InterestOnlyUntil is { } until) NotPast(plan, until);
+        var ends = only;
+        return OnLoan(plan, c.Loan, loan => WithChange(loan, c.From, c.Id, terms =>
+        {
+            terms = terms with { Type = c.Type, InterestOnlyUntil = only ? c.InterestOnlyUntil : null };
+            if (terms.From > c.From && terms.SetBy != SetBy.Before) ends = false;
+            return !ends ? terms : terms with { SetRepaymentCents = 0, SetBy = terms.From == c.From ? SetBy.InterestOnly : SetBy.Before };
+        }));
     }
 
     private static Plan Repay(Plan plan, SetRepayment c)
     {
         NotNegative(c.SetRepaymentCents);
         if (c.Frequency == Frequency.Once) throw new CannotApplyException("A loan can't be repaid only once.");
-        return OnLoan(plan, c.Loan, loan => WithChange(loan, c.From, c.Id, terms => terms with
+        var holds = true;
+        return OnLoan(plan, c.Loan, loan => WithChange(loan, c.From, c.Id, terms =>
         {
-            SetRepaymentCents = c.SetRepaymentCents,
-            Repayments = c.Frequency is { } frequency && frequency != terms.Repayments.Frequency
-                ? new(frequency, terms.Repayments.NextAfter(DayBefore(terms.From)) ?? terms.From, terms.Repayments.Last)
-                : terms.Repayments,
+            // Until the loan is switched to interest only.
+            if (terms.From > c.From && terms.SetBy == SetBy.InterestOnly) holds = false;
+            return terms with
+            {
+                SetRepaymentCents = holds ? c.SetRepaymentCents : terms.SetRepaymentCents,
+                SetBy = holds ? terms.From == c.From ? SetBy.Amount : SetBy.Before : terms.SetBy,
+                Repayments = c.Frequency is { } frequency && frequency != terms.Repayments.Frequency
+                    ? new(frequency, terms.Repayments.NextAfter(DayBefore(terms.From)) ?? terms.From, terms.Repayments.Last)
+                    : terms.Repayments,
+            };
         }));
     }
 
@@ -153,6 +174,7 @@ public static class ScenarioApplier
         if (c.Flow.Kind == FlowKind.Transfer) NeedAccount(plan, c.Flow.ToAccount);
         if (c.Flow.Tax is FlowTax.RentalIncome or FlowTax.RentalCost && plan.Rentals.All(r => r.Id != c.Flow.RentalId))
             throw new CannotApplyException("The rental it is for is not in the plan.");
+        NotPast(plan, c.Flow.Schedule);
         return With(plan, flows: [c.Flow with { ChangeId = c.Id, AmountAsAt = c.Flow.AmountAsAt ?? AsAt(plan, c.Flow.Schedule) }]);
     }
 
@@ -163,7 +185,7 @@ public static class ScenarioApplier
         if (c.Pay.SuperAccount is { } super) NeedAccount(plan, super);
         if (plan.People.All(p => p.Id != c.Pay.PersonId)) throw new CannotApplyException("The person it is paid to is not in the plan.");
         if (plan.Pays.Any(p => p.Id == c.Pay.Id)) throw AlreadyMade();
-        if (c.Pay.Schedule.Frequency == Frequency.Once) NotPast(plan, c.Pay.Schedule.First);
+        NotPast(plan, c.Pay.Schedule);
         return plan with { Pays = [.. plan.Pays, c.Pay with { ChangeId = c.Id, AmountAsAt = c.Pay.AmountAsAt ?? AsAt(plan, c.Pay.Schedule) }] };
     }
 
@@ -185,6 +207,8 @@ public static class ScenarioApplier
     {
         NotNegative(c.GrossYearlyCents ?? 0, c.PercentOfPayBp ?? 0);
         if (c.GrossYearlyCents is null && c.PercentOfPayBp is null) throw new CannotApplyException("It needs a new salary or a percentage.");
+        NotBackwards(c.From, c.To);
+        if (c.To is { } to) NotPast(plan, to);
         return Split(plan.Pays, p => p.Id == c.Pay, p => p.Schedule, (p, schedule) => p with { Schedule = schedule }, c.From, c.To, pay =>
         {
             pay = pay with { PercentOfPayBp = checked((int)Rates.Portion(pay.PercentOfPayBp, c.PercentOfPayBp ?? 10_000, 10_000)), ChangeId = c.Id };
@@ -197,6 +221,7 @@ public static class ScenarioApplier
         OneOf(c.WeeklyCents, c.PercentBp);
         if (c.Spending is null && c.WeeklyCents is not null) throw new CannotApplyException("A weekly amount needs one kind of spending.");
         NotBackwards(c.From, c.To);
+        if (c.To is { } ends) NotPast(plan, ends);
 
         var (lines, found) = (new List<SpendingLine>(), false);
         foreach (var line in plan.Spending)
@@ -215,17 +240,20 @@ public static class ScenarioApplier
             {
                 From = first,
                 To = last,
-                WeeklyCents = c.WeeklyCents is { } whole ? Rates.Portion(Math.Max(0, whole - (line.Kept?.BillsWeekly ?? 0)), line.Kept?.ShareBp ?? 10_000, 10_000) : Rates.Portion(line.WeeklyCents, c.PercentBp!.Value, 10_000),
-                SetCents = c.WeeklyCents,
+                WeeklyCents = c.WeeklyCents ?? (line.Set is null ? Rates.Portion(line.WeeklyCents, c.PercentBp!.Value, 10_000) : line.WeeklyCents),
+                // The run takes its bills and repayments off, as every change leaves them.
+                Set = c.WeeklyCents is { } whole ? new(whole, c.From, line.Kept?.ShareBp ?? 10_000) : line.Set is { } set ? set with { ShareBp = PartOf(set.ShareBp, c) } : null,
                 AmountAsAt = c.WeeklyCents is null ? line.AmountAsAt : c.From,
                 // An amount given is the whole of it, bills and repayments included. A percentage is of what they leave.
-                Repays = line.Repays is { } repays ? repays with { ShareBp = c.WeeklyCents is null ? checked((int)Rates.Portion(repays.ShareBp, c.PercentBp!.Value, 10_000)) : line.Kept?.ShareBp ?? 10_000 } : null,
+                Repays = line.Repays is { } repays ? repays with { ShareBp = c.WeeklyCents is null ? PartOf(repays.ShareBp, c) : line.Kept?.ShareBp ?? 10_000 } : null,
                 ChangeId = c.Id,
             });
             if (c.To is { } to && !(line.To <= to)) lines.Add(line with { From = to.AddDays(1) });
         }
 
         return found ? lines : throw NotThere();
+
+        static int PartOf(int shareBp, ChangeSpending c) => checked((int)Rates.Portion(shareBp, c.PercentBp!.Value, 10_000));
     }
 
     /// <summary>
@@ -427,6 +455,12 @@ public static class ScenarioApplier
     private static void NotPast(Plan plan, DateOnly on)
     {
         if (on < plan.Start) throw new CannotApplyException("Its date is before the forecast begins.");
+    }
+
+    /// <summary>For something added: one with dates from the start on counts from there.</summary>
+    private static void NotPast(Plan plan, Schedule schedule)
+    {
+        if (schedule.First < plan.Start && schedule.NextAfter(DayBefore(plan.Start)) is null) NotPast(plan, schedule.First);
     }
 
     private static CannotApplyException NotThere() => new("What it changes is not in the plan, or has ended by then.");

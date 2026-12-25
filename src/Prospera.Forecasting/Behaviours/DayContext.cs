@@ -22,6 +22,12 @@ internal sealed class DayContext
 
     public Plan Plan { get; }
 
+    /// <summary>The plan as the records have it, without a scenario's changes. What came before the start goes by it.</summary>
+    public Plan Records => Plan.Records ?? Plan;
+
+    /// <summary>An account as the records have it; one that a scenario adds is as it is.</summary>
+    public PlanAccount Recorded(PlanAccount account) => Plan.Records?.Accounts.FirstOrDefault(a => a.Id == account.Id) ?? account;
+
     /// <summary>Where the tax year's income and deductions are gathered.</summary>
     public TaxLedger Tax { get; }
 
@@ -47,7 +53,7 @@ internal sealed class DayContext
         if (source == SourceKind.Account) Tax.Posted(this, kind, sourceId, cents);
     }
 
-    public void Warn(WarningKind kind, DateOnly date, Guid? account, long cents, string label) => _warnings.Add(new(kind, date, account, cents, label));
+    public void Warn(WarningKind kind, DateOnly date, Guid? account, long cents, string label, long of = 0) => _warnings.Add(new(kind, date, account, cents, label, of));
 
     /// <summary>What a behaviour remembers about an account during this run. It is made when first asked for.</summary>
     public T State<T>(PlanAccount account) where T : class, new() => (T)(_accounts[account.Id].State ??= new T());

@@ -152,7 +152,13 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         await ReadChangeAsync(request.Change!, change, scenario, ct);
         names = await runner.NamesAsync(scenario.Changes, ct);
         var fields = FieldChange.Between(before, ChangeMapper.Describe(change, names));
-        if (fields.Count > 0) Record("change_changed", scenario, change, names, fields);
+        if (fields.Count > 0)
+        {
+            Record("change_changed", scenario, change, names, fields);
+            // Its owners are rows of their own: saving the change's row too is what gives it a new version.
+            db.Entry(change).Property(c => c.Kind).IsModified = true;
+        }
+
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Scenario = await ReadAsync(id, ct) };

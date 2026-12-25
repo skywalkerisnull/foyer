@@ -14,6 +14,9 @@ internal interface IAccountBehaviour
     /// <summary>Step 2, after pays and income: what an account pays out, such as dividends.</summary>
     void MoneyIn(DayContext day, PlanAccount account) { }
 
+    /// <summary>Step 4: how much of a payment the account takes, when it owes less than that.</summary>
+    long Takes(DayContext day, PlanAccount account, long cents) => cents;
+
     /// <summary>Step 5: interest charged, then repayments.</summary>
     void LoanStep(DayContext day, PlanAccount account) { }
 

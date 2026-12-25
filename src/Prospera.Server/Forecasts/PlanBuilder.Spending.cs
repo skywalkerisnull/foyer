@@ -96,7 +96,7 @@ public sealed partial class PlanBuilder
             var net = own.Sum();
             var average = weeks.Average(Math.Abs(net), moneyOut: net < 0);
             var (first, name, owed) = (OnMonday(start), "Repayments less interest and fees", -loan.OpeningCents);
-            Flow Moving(FlowKind kind, long cents, Schedule when) => new(loan.Id, name, kind, loan.Id, null, cents, when);
+            Flow Moving(FlowKind kind, long cents, Schedule when) => new(loan.Id, name, kind, loan.Id, null, cents, when, Debt: kind == FlowKind.Income ? loan.Id : null);
             if (net < 0) found[loan.Id] = new([Moving(FlowKind.Bill, average, new(Forecasting.Frequency.Weekly, first))], null);
             else if (average == 0) found[loan.Id] = new([], null);
             else
@@ -147,7 +147,7 @@ public sealed partial class PlanBuilder
         if (!still.Contains(flow.Account) && !still.Contains(to)) return flow;
         // A card's purchases have left the main account already, so paying it off would count them again.
         return !still.Contains(flow.Account) && paidDown.TryGetValue(to, out var loan)
-            ? flow with { Kind = FlowKind.Bill, ToAccount = null, Index = Indexation.None, Schedule = Until(flow.Schedule, loan.Last) } : null;
+            ? flow with { Kind = FlowKind.Bill, ToAccount = null, Debt = to, Index = Indexation.None, Schedule = Until(flow.Schedule, loan.Last) } : null;
     }
 
     private static Guid? MainOf(Guid account, IReadOnlyList<SpendingBudget> budgets) => budgets.FirstOrDefault(b => b.Accounts.Contains(account))?.Main;
@@ -181,7 +181,9 @@ public sealed partial class PlanBuilder
                 long Weekly(RecurringItemEntity item, DateOnly day) => budget.Scheme.BillsWeekly(envelope, [item], day);
 
                 // What a bill came to goes on being kept for it after its last date, if the amount was set while it ran.
-                long Bills(DateOnly day, DateOnly set) => own.Sum(i => i.Last < day ? i.Last >= set ? Weekly(i.Item, i.Last.Value) : 0 : Weekly(i.Item, day));
+                long Bill((RecurringItemEntity Item, DateOnly? Last) i, DateOnly day, DateOnly set) => i.Last < day ? i.Last >= set ? Weekly(i.Item, i.Last.Value) : 0 : Weekly(i.Item, day);
+
+                long Bills(DateOnly day, DateOnly set) => own.Sum(i => Bill(i, day, set));
 
                 var covered = accounts.Where(a => budget.Scheme.OfTransfer(a.Id, false, begins)?.EnvelopeId == envelope.Id).ToList();
                 var repayments = covered.Where(a => PaidFrom(a) is { } from && budget.Scheme.IsOurs(from)).Select(a => a.Id).ToList();
@@ -202,11 +204,12 @@ public sealed partial class PlanBuilder
                     if (envelope.ArchivedFrom is { } archived && !(to < archived)) to = archived.AddDays(-1);
                     // An amount that is still to come was decided as at its own week.
                     DateOnly? later = from > start ? from : null;
-                    var bills = new List<(DateOnly From, long Weekly, bool GoOn)>();
+                    var bills = new List<(DateOnly From, long Weekly, bool GoOn, IReadOnlyList<KeptBill> Each)>();
                     foreach (var day in changes.Prepend(start))
                     {
                         var (weekly, goOn) = (Bills(day, amounts[i].FromWeek), into.Count > 0 || spends.Contains(envelope.Id) || own.Any(i => !(i.Last < day)));
-                        if (bills.Count == 0 || bills[^1].Weekly != weekly || bills[^1].GoOn != goOn) bills.Add((day, weekly, goOn));
+                        if (bills.Count == 0 || bills[^1].Weekly != weekly || bills[^1].GoOn != goOn)
+                            bills.Add((day, weekly, goOn, [.. own.Select(o => new KeptBill(o.Item.Id, Bill(o, day, amounts[i].FromWeek)))]));
                     }
 
                     for (var j = 0; j < bills.Count; j++)
@@ -219,23 +222,23 @@ public sealed partial class PlanBuilder
                         {
                             // Nothing is spent, but a scenario can set it to more.
                             var goesTo = onlyAccounts ? into[0].Id : (Guid?)null;
-                            lines.Add(new(envelope.Id, envelope.Name, main, 0, From: first, To: last, AmountAsAt: later, Repays: repays, ToAccount: goesTo, Kept: Rest(bills[j].Weekly)));
+                            lines.Add(new(envelope.Id, envelope.Name, main, 0, From: first, To: last, AmountAsAt: later, Repays: repays, ToAccount: goesTo, Kept: Rest(bills[j])));
                             continue;
                         }
 
                         var idle = !bills[j].GoOn;
                         // Nothing it pays for goes on. One that never paid for anything by itself is money put aside to spend.
                         if (idle && repays is null && own.Any(o => o.Last >= amounts[i].FromWeek)) continue;
-                        var line = new SpendingLine(envelope.Id, envelope.Name, main, left, From: first, To: last, AmountAsAt: later, Repays: repays is null ? null : repays with { Only = idle }, Kept: Rest(bills[j].Weekly));
+                        var line = new SpendingLine(envelope.Id, envelope.Name, main, left, From: first, To: last, AmountAsAt: later, Repays: repays is null ? null : repays with { Only = idle }, Kept: Rest(bills[j]));
                         var parts = Parts(left, went, onlyAccounts);
                         var share = 10_000;
                         foreach (var (account, cents) in into.Zip(parts).Where(p => p.Second > 0))
                         {
                             // The repayments come off each part by its size, so once from them all.
                             var its = line.WeeklyCents == cents ? share : (int)Rates.Portion(10_000, cents, left);
-                            lines.Add(line with { WeeklyCents = cents, ToAccount = account.Id, Repays = line.Repays is null ? null : line.Repays with { ShareBp = its }, Kept = Rest(bills[j].Weekly, its) });
+                            lines.Add(line with { WeeklyCents = cents, ToAccount = account.Id, Repays = line.Repays is null ? null : line.Repays with { ShareBp = its }, Kept = Rest(bills[j], its) });
                             share -= its;
-                            line = line with { WeeklyCents = line.WeeklyCents - cents, Repays = line.Repays is null ? null : line.Repays with { ShareBp = share }, Kept = Rest(bills[j].Weekly, share) };
+                            line = line with { WeeklyCents = line.WeeklyCents - cents, Repays = line.Repays is null ? null : line.Repays with { ShareBp = share }, Kept = Rest(bills[j], share) };
                             if (!said && unpaid.Contains(account))
                             {
                                 gaps.Add(new(ForecastGapKind.EnvelopeTransfer, account.Name,
@@ -271,7 +274,8 @@ public sealed partial class PlanBuilder
 
         static Guid? PaidFrom(PlanAccount account) => account.Terms switch { LoanTerms loan => loan.PaidFrom, CardTerms card => card.PaidFrom, _ => null };
 
-        static Kept? Rest(long bills, int share = 10_000) => bills == 0 && share == 10_000 ? null : new(bills, share);
+        static Kept? Rest((DateOnly From, long Weekly, bool GoOn, IReadOnlyList<KeptBill> Each) bills, int share = 10_000) =>
+            bills.Each.Count == 0 && share == 10_000 ? null : new(bills.Weekly, share, bills.Each);
 
         // The last date an item is due, which its end may be after.
         static DateOnly? LastOf(RecurringItemEntity item)

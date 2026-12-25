@@ -19,15 +19,14 @@ namespace Prospera.Forecasting.Behaviours
         public void StartOfDay(DayContext day, PlanAccount account)
         {
             var state = day.State<SavingsState>(account);
-            var step = ((SavingsTerms)account.Terms!).BaseRates.RateOn(day.Date);
-            var shift = day.Plan.Assumptions.RateShifts.ShiftOn(day.Date, RateScope.Savings, step);
-            state.RateBp = Math.Max(0, (step?.RateBp ?? 0) + shift.DeltaBp);
+            var (rate, step, shift) = RateOn(day.Plan, account, day.Date);
+            state.RateBp = rate;
             if (state.Opened is null)
             {
                 // Interest was last paid at the close of the month before, that day's included. What has accrued since is still to come.
                 var (balance, days) = (day.Balance(account.Id), Math.Max(0, day.DaysSinceLast(31) - 1));
                 state.Opened = balance;
-                state.Base = Rates.Accrue(Math.Max(0, balance), state.RateBp) * days;
+                state.Base = Rates.Accrue(Math.Max(0, balance), RateOn(day.Records, day.Recorded(account), day.Date).RateBp) * days;
                 state.Bonus = Rates.Accrue(Math.Max(0, balance), ((SavingsTerms)account.Terms!).BonusBp) * days;
             }
 
@@ -45,6 +44,13 @@ namespace Prospera.Forecasting.Behaviours
             day.Post(EventKind.InterestEarned, account.Id, Rates.Interest(state.Base + (bonus ? state.Bonus : 0)),
                 SourceKind.Account, account.Id, state.ChangeId, account.Name);
             (state.Base, state.Bonus, state.Opened) = (0, 0, day.Balance(account.Id));
+        }
+
+        private static (int RateBp, RateStep? Step, Shifted Shift) RateOn(Plan plan, PlanAccount account, DateOnly date)
+        {
+            var step = ((SavingsTerms)account.Terms!).BaseRates.RateOn(date);
+            var shift = plan.Assumptions.RateShifts.ShiftOn(date, RateScope.Savings, step);
+            return (Math.Max(0, (step?.RateBp ?? 0) + shift.DeltaBp), step, shift);
         }
 
         private sealed class SavingsState
