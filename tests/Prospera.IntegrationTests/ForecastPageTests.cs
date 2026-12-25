@@ -144,6 +144,23 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
     }
 
     [Fact]
+    public async Task Spending_nobody_sorted_is_asked_about_with_what_it_comes_to()
+    {
+        var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
+        await home.SpendAsync(joint, Day(2026, 12, 20), -395_200, "Hardware");
+        var budget = (await home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId.Length == 0);
+        await home.PostAsync<Envelope>($"/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
+        {
+            Name = "Groceries", Kind = EnvelopeKind.Spending, WeeklyCents = 25_000, CategoryIds = { (await home.AddCategoryAsync()).Id },
+        });
+
+        var next = PanelsOf(await browser.ReadPageAsync("/forecast")).Single(p => p.Contains("id=\"next-head\""));
+
+        // 3,952 over 13 weeks.
+        Assert.Matches("(?s)This one matters most.*?<h3>Not sorted yet, Joint</h3>.*?\\$304 a week.*?it isn't in the forecast.*?btn--primary.*?Sort them", System.Net.WebUtility.HtmlDecode(next));
+    }
+
+    [Fact]
     public async Task Assumed_tax_year_is_labelled()
     {
         await ArrangeAsync();
