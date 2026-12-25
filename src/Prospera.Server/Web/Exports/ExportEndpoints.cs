@@ -45,10 +45,11 @@ internal static class ExportEndpoints
 
         app.MapExport("/export/goals", "/goals", "goals", async (context, api, today, ct) =>
         {
-            var (names, goals) = (HouseholdNames.LoadAsync(api, ct), api.ListGoalProgressAsync(ct));
-            await Task.WhenAll(names, goals);
+            var (names, goals) = (HouseholdNames.LoadAsync(api, ct), api.ListGoalProgressAsync(ct: ct));
+            var envelopes = GoalEnvelopes.LoadAsync(api, today, ct);
+            await Task.WhenAll(names, goals, envelopes);
             var book = new Workbook();
-            book.AddGoals((await goals).Goals, await names, today);
+            book.AddGoals((await goals).Goals, await names, await envelopes, today);
             return book;
         });
 
@@ -96,7 +97,7 @@ internal static class ExportEndpoints
     {
         var (namesRead, transactionsRead, itemsRead, pointsRead, goalsRead, budgetsRead) = (
             HouseholdNames.LoadAsync(api, ct), api.ListAllTransactionsAsync(new(), ct), api.ListRecurringItemsAsync(includeEnded: true, ct),
-            api.GetNetWorthHistoryAsync(HistoryRange.All, ct), api.ListGoalProgressAsync(ct), api.ListBudgetsAsync(ct));
+            api.GetNetWorthHistoryAsync(HistoryRange.All, ct), api.ListGoalProgressAsync(ct: ct), api.ListBudgetsAsync(ct));
         await Task.WhenAll(namesRead, transactionsRead, itemsRead, pointsRead, goalsRead, budgetsRead);
         var names = await namesRead;
 
@@ -145,7 +146,7 @@ internal static class ExportEndpoints
 
         book.AddRecurring(await itemsRead, names);
         if (run is not null) book.AddForecast(run, names, "");
-        book.AddGoals((await goalsRead).Goals, names, today);
+        book.AddGoals((await goalsRead).Goals, names, await GoalEnvelopes.LoadAsync(api, today, ct), today);
         book.AddNetWorth(await pointsRead, names, today);
         book.AddCategories(names.Categories);
         foreach (var sheet in book.Sheets.Skip(1)) about.AddRow(Cell.Text(sheet.Name), Cell.Number(sheet.RowCount));

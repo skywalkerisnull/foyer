@@ -122,23 +122,26 @@ internal static class ExportSheets
         foreach (var gap in run.Gaps) assumed.AddRow(Cell.Text(gap.Name), Cell.Text(gap.Message));
     }
 
-    public static void AddGoals(this Workbook book, IReadOnlyList<GoalProgress> goals, HouseholdNames names, DateOnly today)
+    public static void AddGoals(this Workbook book, IReadOnlyList<GoalProgress> goals, HouseholdNames names, GoalEnvelopes envelopes, DateOnly today)
     {
         var sheet = book.AddSheet("Goals", "Goals", [$"As at {DayText.Short(today)}. For a debt, amounts are what is owed.", EstimateNote.Words],
-            new("Goal"), new("Account"), new("Kind"), new("Amount wanted"), new("Wanted by"), new("Now"), new("Of the way"), new("Status"), new("Recent change a month"), new("Date at that pace"),
-            new("Forecast date"), new("Short on its date"), new("More a week needed"));
+            new("Goal"), new("Account or envelope"), new("Kind"), new("Amount wanted"), new("Wanted by"), new("Now"), new("Of the way"), new("Status"), new("Recent change a month"), new("Date at that pace"),
+            new("Forecast or plan date"), new("Short on its date"), new("More a week needed"));
         var over = book.AddSheet("Goals over time", "Goals over time", ["For a debt, amounts are what is owed.", EstimateNote.Words], new("Goal"), new("Date"), new("Figures"), new("Amount"));
         foreach (var each in goals)
         {
             var name = Cell.Text(each.Goal.Name);
-            sheet.AddRow(name, Cell.Text(names.AccountName(each.Goal.AccountId)), Cell.Text(each.IsDebt ? "Pay down" : "Save"), Cell.Money(each.Goal.TargetCents), Day(each.Goal.TargetDate),
+            sheet.AddRow(name, Cell.Text(Place(each.Goal)), Cell.Text(each.IsDebt ? "Pay down" : "Save"), Cell.Money(each.Goal.TargetCents), Day(each.Goal.TargetDate),
                 Cell.Money(each.NowCents), Cell.Rate(each.ProgressBp), Cell.Text(GoalText.Status(each, today)), Cell.Money(each.PaceKnown ? each.PaceMonthlyCents : null), Day(each.PaceDate),
-                Day(each.ForecastDate), Cell.Money(each.ShortCents == 0 ? null : each.ShortCents), Cell.Money(each.ExtraWeeklyCents == 0 ? null : each.ExtraWeeklyCents));
-            foreach (var (figures, points) in new[] { ("Recorded", each.History), ("At the recent pace", each.Pace), ("Forecast", each.Forecast) })
+                Day(each.ForecastDate ?? each.PlanDate), Cell.Money(each.ShortCents == 0 ? null : each.ShortCents), Cell.Money(each.ExtraWeeklyCents == 0 ? null : each.ExtraWeeklyCents));
+            foreach (var (figures, points) in new[] { ("Recorded", each.History), ("At the recent pace", each.Pace), ("Forecast", each.Forecast), ("Your plan", each.Plan) })
             {
                 foreach (var point in points) over.AddRow(name, Day(point.Date), Cell.Text(figures), Cell.Money(point.AmountCents));
             }
         }
+
+        string Place(Goal goal) => goal.EnvelopeId.Length == 0 ? names.AccountName(goal.AccountId)
+            : $"{envelopes.Find(goal.EnvelopeId)?.Name ?? "An envelope"}, in {envelopes.BudgetOf(goal.EnvelopeId)}";
     }
 
     public static void AddNetWorth(this Workbook book, IReadOnlyList<NetWorthHistoryPoint> points, HouseholdNames names, DateOnly today)

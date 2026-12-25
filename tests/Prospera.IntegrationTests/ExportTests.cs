@@ -205,11 +205,17 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         await Home.CloseAsync(await Home.AddAsync());
         await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "@Trip", AccountId = scene.Everyday.Id, TargetCents = 900_000, TargetDate = Day(2027, 6, 30) });
 
-        var goal = (await Api.ListGoalProgressAsync(Ct)).Goals.Single();
+        var (kitchen, _) = await scene.EnvelopeAsync(5_000, kind: EnvelopeKind.SetAside, name: "New kitchen");
+        await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Kitchen", EnvelopeId = kitchen.Id, TargetCents = 500_000 });
+
+        var progress = (await Api.ListGoalProgressAsync(ct: Ct)).Goals;
+        var goal = progress[0];
         var goals = await DownloadAsync(await LinkOnAsync("/goals"), "goals");
-        var row = Assert.Single(goals["Goals"].Rows);
+        Assert.Equal(["Test account", "New kitchen, in the joint budget"], goals["Goals"].Rows.Select(r => r["Account or envelope"].Text));
+        Assert.Equal(progress[1].PlanDate.ToDay(), goals["Goals"].Rows[1]["Forecast or plan date"].Day);
+        var row = goals["Goals"].Rows[0];
         Assert.Equal(("@Trip", true, 900_000, new DateOnly(2027, 6, 30), goal.NowCents), (row["Goal"].Text, row["Goal"].IsText, row["Amount wanted"].Cents, row["Wanted by"].Day, row["Now"].Cents));
-        Assert.Equal(goal.History.Count + goal.Pace.Count + goal.Forecast.Count, goals["Goals over time"].Rows.Count);
+        Assert.Equal(progress.Sum(g => g.History.Count + g.Pace.Count + g.Forecast.Count + g.Plan.Count), goals["Goals over time"].Rows.Count);
 
         foreach (var (query, range) in new[] { ("", HistoryRange.OneYear), ("?range=all", HistoryRange.All) })
         {
