@@ -118,15 +118,28 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
             Assert.InRange(shortfall.Value.Cents, 200_00, 240_00);
         }
 
+        await AssertSafeToSpendIsBelievableAsync();
+
         var suggested = (await GetAsync<ListRecurringSuggestionsResponse>("/v1/recurring/suggestions")).Suggestions.Select(s => s.MatchText).ToList();
         Assert.Contains("STREAMBOX", suggested);
         Assert.Contains("TUNEFUL PREMIUM", suggested);
+    }
+
+    /// <summary>Enough to spend in every budget, and not a year and a half's savings.</summary>
+    private async Task AssertSafeToSpendIsBelievableAsync()
+    {
+        foreach (var budget in (await GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets)
+        {
+            var safe = (await GetAsync<Contracts.V1.SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend")).SafeCents;
+            Assert.True(safe is > 300_00 and < 5_000_00, $"{(budget.PersonId.Length == 0 ? "Joint" : "Personal")} has {safe} safe to spend.\n{output}");
+        }
     }
 
     [Theory]
     [InlineData("2026-12-26")]
     [InlineData("2026-12-28")]
     [InlineData("2027-01-06")]
+    [InlineData("2027-01-12")]
     [InlineData("2027-01-31")]
     public async Task Days_later_it_adds_what_is_missing_to_a_household_changed_by_hand(string day)
     {
@@ -178,8 +191,11 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         var week = await GetAsync<BudgetPeriod>($"/v1/budgets/{joint.Id}/period");
         Assert.All(week.Envelopes.Where(e => e.Name != "Eating out"), e => Assert.True(e.LeftCents > 0, $"{e.Name} is at {e.LeftCents}."));
 
+        // After weeks with nothing imported, the envelopes hold money for bills nobody recorded as paid, and Joint is rightly short.
+        if (day != "2027-01-31") await AssertSafeToSpendIsBelievableAsync();
+
         // A second time it finds the envelopes.
-        Assert.Contains("There are envelopes already", await RefusedAsync());
+        Assert.Contains("Nothing was written, because these budgets already have envelopes: Joint (Groceries, ", await RefusedAsync());
     }
 
     [Fact]
@@ -223,7 +239,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         var mine = await api.CallAsync<Envelope>(HttpMethod.Post, $"/v1/budgets/{joint.Id}/envelopes", new CreateEnvelopeRequest { BudgetId = joint.Id, Name = "Mine", Kind = EnvelopeKind.Spending, WeeklyCents = 10_00 });
         await api.CallAsync<Envelope>(HttpMethod.Post, $"/v1/envelopes/{mine.Id}:archive", new ArchiveEnvelopeRequest { Id = mine.Id, Version = mine.Version });
 
-        Assert.Contains("There are envelopes already, so nothing was added: Mine.", await RefusedAsync());
+        Assert.Contains("Nothing was written, because these budgets already have envelopes: Joint (Mine, archived).", await RefusedAsync());
 
         Assert.Empty((await GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items);
     }

@@ -112,6 +112,19 @@ internal static class BudgetDesign
         .. Personal(Second, new(Second, "Car loan", EnvelopeKind.SetAside, 139_00, [], [CarLoan])),
     ];
 
+    /// <summary>
+    /// What each person is saving for in their everyday account, where a year and a half of pay has built up. Each opens with
+    /// whatever is there beyond <see cref="SafeCents"/>, which would otherwise all show as safe to spend by the next pay.
+    /// </summary>
+    public static IReadOnlyList<DemoEnvelope> Goals { get; } =
+    [
+        new(First, "New kitchen", EnvelopeKind.SetAside, 250_00, []),
+        new(Second, "Next car", EnvelopeKind.SetAside, 100_00, []),
+    ];
+
+    /// <summary>About what is left safe to spend in each person's budget.</summary>
+    public const long SafeCents = 850_00;
+
     private static DemoEnvelope[] Personal(AccountKey who, DemoEnvelope last) =>
     [
         new(who, "Everyday", EnvelopeKind.Spending, 130_00, [Catalogue.EatingOut, Catalogue.Hobbies, Catalogue.Gifts, Catalogue.OtherSpending]),

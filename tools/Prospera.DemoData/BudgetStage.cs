@@ -68,9 +68,9 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         Finished($"3 budgets start no later than {plan.StartWeek:yyyy-MM-dd}");
 
         var ids = new Dictionary<Envelope, string>();
-        foreach (var envelope in plan.Envelopes)
+        async Task AddEnvelopeAsync(Envelope envelope)
         {
-            Current = $"adding envelopes, with {ids.Count} of {plan.Envelopes.Count} in";
+            Current = $"adding envelopes, with {ids.Count} of {plan.Envelopes.Count + BudgetDesign.Goals.Count} in";
             var design = envelope.Design;
             ids[envelope] = (await api.PostAsync<Contracts.V1.Envelope>($"/v1/budgets/{plan.Budgets[design.Budget].Id}/envelopes", new CreateEnvelopeRequest
             {
@@ -83,6 +83,17 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
                 CategoryIds = { envelope.CategoryIds },
                 AccountIds = { envelope.AccountIds },
             }, ct)).Id;
+        }
+
+        foreach (var envelope in plan.Envelopes) await AddEnvelopeAsync(envelope);
+
+        // What is left over depends on all the others, so Prospera is asked once they are in.
+        foreach (var goal in BudgetDesign.Goals)
+        {
+            var budgeted = goal.WeeklyCents * ((today.DayNumber - plan.StartWeek.DayNumber) / 7 + 1);
+            var opening = ((await SafeAsync(plan.Budgets[goal.Budget], ct)).SafeCents - BudgetDesign.SafeCents - budgeted) / 1000 * 1000;
+            if (opening >= 0) await AddEnvelopeAsync(new Envelope(goal, goal.WeeklyCents, opening, opening + budgeted, [], []));
+            else output.WriteLine($"  {goal.Name} left out: there isn't enough in \"{plan.Accounts[goal.Budget].Name}\" to save for it");
         }
 
         Finished($"{ids.Count} envelopes added");
@@ -209,10 +220,20 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         var names = new List<string>();
         foreach (var budget in all)
         {
-            names.AddRange((await api.GetAsync<ListEnvelopesResponse>($"/v1/budgets/{budget.Id}/envelopes?include_archived=true", ct)).Envelopes.Select(e => e.Name));
+            var envelopes = (await api.GetAsync<ListEnvelopesResponse>($"/v1/budgets/{budget.Id}/envelopes?include_archived=true", ct)).Envelopes;
+            if (envelopes.Count > 0) names.Add($"{NameOf(budget)} ({string.Join(", ", envelopes.Select(e => e.ArchivedFrom is not null ? $"{e.Name}, archived" : e.Name))})");
         }
 
-        if (names.Count > 0) throw new RefusedException($"There are envelopes already, so nothing was added: {string.Join(", ", names)}.");
+        if (names.Count > 0) throw new RefusedException($"Nothing was written, because these budgets already have envelopes: {string.Join("; ", names)}. An archived envelope counts too.");
+
+        try
+        {
+            await SafeAsync(all[0], ct);
+        }
+        catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
+        {
+            throw new RefusedException("Nothing was written, because this Prospera has no safe to spend yet: update it first.");
+        }
 
         var problems = new List<string>();
         var found = new Dictionary<AccountKey, Budget>();
@@ -226,6 +247,10 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         problems.AddRange(BudgetDesign.Envelopes.SelectMany(e => e.Accounts ?? []).Where(k => all.Any(b => b.AccountIds.Contains(accounts[k].Id))).Select(k => $"\"{accounts[k].Name}\" has been put in a budget"));
         return problems.Count == 0 ? found : throw new RefusedException($"The budgets' accounts have been changed, so nothing was added: {string.Join("; ", problems)}.");
     }
+
+    private static string NameOf(Budget budget) => budget.PersonId.Length == 0 ? "Joint" : budget.Name;
+
+    private Task<SafeToSpend> SafeAsync(Budget budget, CancellationToken ct) => api.GetAsync<SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend", ct);
 
     private async Task<IReadOnlyList<Transaction>> TransactionsAsync(IEnumerable<string> accountIds, DateOnly from, CancellationToken ct)
     {
@@ -415,13 +440,16 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         foreach (var (key, budget) in plan.Budgets)
         {
             var period = await api.GetAsync<BudgetPeriod>($"/v1/budgets/{budget.Id}/period?view=BUDGET_VIEW_WEEK", ct);
-            output.WriteLine($"  {(key == Joint ? "Joint" : budget.Name)}, the week from {HistoryStage.FromDate(period.From):yyyy-MM-dd}:");
+            output.WriteLine($"  {NameOf(budget)}, the week from {HistoryStage.FromDate(period.From):yyyy-MM-dd}:");
             foreach (var (envelope, id) in ids.Where(e => e.Key.Design.Budget == key))
             {
                 var line = period.Envelopes.SingleOrDefault(l => l.EnvelopeId == id);
                 output.WriteLine($"    {envelope.Design.Name,-20} {Report.Money(envelope.WeeklyCents),10} a week {Report.Money(line?.LeftCents ?? 0),12} {(line?.OverCents > 0 ? "over" : "left")}");
                 if (line?.LeftCents != envelope.LeftCents) problems.Add($"{envelope.Design.Name} shows {Report.Money(line?.LeftCents ?? 0)} left, not {Report.Money(envelope.LeftCents)}.");
             }
+
+            var safe = await SafeAsync(budget, ct);
+            output.WriteLine($"    Safe to spend until {HistoryStage.FromDate(safe.NextPay):yyyy-MM-dd}: {Report.Money(safe.SafeCents)}; each week {Report.Money(period.WeeklyPlan.NotGivenAJobCents)} isn't given a job");
         }
 
         return problems;
