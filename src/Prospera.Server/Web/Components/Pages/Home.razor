@@ -120,6 +120,7 @@
                 </DataTable>
             </Table>
         </HistoryChart>
+        <div><ExportLink Page="@("/net-worth" + (range switch { HistoryRange.FiveYears => "?range=5-years", HistoryRange.All => "?range=all", _ => "" }))" /></div>
     }
 </section>
 

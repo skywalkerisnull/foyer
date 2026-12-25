@@ -27,6 +27,9 @@ internal sealed class Sheet
     /// <summary>Its name on the tab, which may differ from the one asked for: see <see cref="Workbook.AddSheet"/>.</summary>
     public string Name { get; }
 
+    /// <summary>How many rows the table has, without its headings and totals.</summary>
+    public int RowCount => rows.Count;
+
     internal string Title { get; }
     internal IReadOnlyList<string> Notes { get; }
     internal IReadOnlyList<Column> Columns { get; }

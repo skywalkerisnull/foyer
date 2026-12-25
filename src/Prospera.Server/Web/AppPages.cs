@@ -35,6 +35,7 @@ internal static class AppPages
         new("/categories", "Categories", "tag", NavPlace.SetUp),
         new("/people", "People", "people", NavPlace.SetUp),
         new("/changes", "Changes", "history", NavPlace.SetUp),
+        new("/export", "Export", "export", NavPlace.SetUp),
     ];
 
     private static readonly HashSet<string> Routes =

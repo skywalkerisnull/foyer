@@ -35,6 +35,9 @@ internal sealed partial class Workbook
 
     private readonly List<Sheet> sheets = [];
 
+    /// <summary>Its sheets, in order.</summary>
+    public IReadOnlyList<Sheet> Sheets => sheets;
+
     /// <summary>Adds a sheet with one table, or without columns, only notes and facts.</summary>
     /// <param name="name">What to call it. Characters Excel doesn't allow become spaces, it is cut to 31, and a number is added when
     /// another sheet has the name: <see cref="Sheet.Name"/> is what it got.</param>

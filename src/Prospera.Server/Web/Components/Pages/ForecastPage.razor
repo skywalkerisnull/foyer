@@ -41,6 +41,7 @@
     <WorthALook Ask="ask" Run="run" CapConfirmed="@(tables.Count > 0 && tables[0].ConcessionalCapSource?.Standing == FigureStanding.Confirmed)" />
 </div>
 <TaxAhead Ask="ask" Run="run" People="names.People" Tables="tables" />
+<div><ExportLink Page="@ask.Page" /></div>
 
 @code {
     [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
