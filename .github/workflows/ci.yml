@@ -1,0 +1,70 @@
+# Builds Prospera, lints its protos, builds its image and runs the test tiers. It publishes and deploys nothing.
+#
+# Building needs no secrets. The tiers need two, MERIDIAN_RP_BASE_URL and MERIDIAN_API_KEY, because only Meridian says
+# whether tests passed (ARCH-063). Without them scripts/test.sh runs nothing, answers NO VERDICT and that job is red.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Breaking changes to the contract are looked for on pull requests, against their base.
+      - uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1.7.0
+        with:
+          lint: true
+          format: false
+          breaking: ${{ github.event_name == 'pull_request' }}
+          push: false
+          archive: false
+          pr_comment: false
+      - name: Build (warnings are errors)
+        run: dotnet build Prospera.slnx -c Release
+
+  image:
+    name: image starts on an empty database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image
+        run: docker build --build-arg PROSPERA_VERSION="$GITHUB_SHA" -t prospera:ci .
+      - name: Start it and ask whether it is ready
+        run: scripts/check-image.sh prospera:ci
+
+  tiers:
+    name: test tiers (Meridian verdict)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit itself, not GitHub's merge of it: the verdict is recorded against this sha.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Run every tier and read the verdict from Meridian
+        env:
+          MERIDIAN_RP_BASE_URL: ${{ secrets.MERIDIAN_RP_BASE_URL }}
+          MERIDIAN_API_KEY: ${{ secrets.MERIDIAN_API_KEY }}
+        run: scripts/test.sh all

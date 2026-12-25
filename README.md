@@ -18,4 +18,5 @@ signs in, except names starting `norole-`, which show what someone without acces
 
 - [Overall design](docs/superpowers/specs/2026-12-25-prospera-design.md) and [release 1](docs/superpowers/specs/2026-12-25-release-1-design.md)
 - [Decisions](docs/adr/)
+- [Before real data goes in](docs/going-live.md)
 - [Working on the code](CLAUDE.md)

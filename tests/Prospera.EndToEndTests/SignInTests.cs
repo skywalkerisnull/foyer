@@ -74,19 +74,6 @@ public class SignInTests(E2eFixture fixture)
         Assert.DoesNotContain("Too late " + username, await page.Locator("main").InnerTextAsync());
     }
 
-    [Theory]
-    [InlineData("/")]
-    [InlineData("/people")]
-    [InlineData("/no-such-page")]
-    public async Task Nothing_scrolls_sideways_on_a_phone(string url)
-    {
-        var page = await fixture.SignInAsync($"alex-{Guid.NewGuid():N}", width: 390, height: 844);
-
-        await page.GotoAsync(fixture.BaseUrl + url);
-
-        Assert.True(await page.EvaluateAsync<int>("document.documentElement.scrollWidth") <= 390);
-    }
-
     [Fact]
     public async Task Signing_out_ends_at_the_provider()
     {

@@ -194,8 +194,8 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .legend-marker::before { content: "\25C6" / ""; margin-right: .35em; font-size: .8em; }
 .chart-notes { font-size: var(--fs-s); color: var(--c-ink-soft); }
 .data-table > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--c-accent); font-size: var(--fs-s); }
-.segmented { display: inline-flex; border: 1px solid var(--c-line-strong); border-radius: var(--r-pill); overflow: hidden; }
-.segmented a { display: grid; place-items: center; min-height: var(--tap); padding-inline: var(--s-3); font-size: var(--fs-s); text-decoration: none; color: var(--c-ink); }
+.segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--c-line-strong); border-radius: var(--r-pill); overflow: hidden; }
+.segmented a { display: grid; overflow-wrap: anywhere; place-items: center; min-height: var(--tap); padding-inline: var(--s-3); font-size: var(--fs-s); text-decoration: none; color: var(--c-ink); }
 .segmented a[aria-current] { background: var(--c-accent); color: var(--c-on-accent); font-weight: var(--fw-bold); }
 
 /* ---------- tables ---------- */
@@ -351,7 +351,9 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .form:has(option[data-kind~="loan"]:checked):has(input[name="source"][value="Values"]:checked) .for-transactions,
   .form:not(:has(input[name="owners"][value="shares"]:checked)) .for-shares { display: none; }
 }
-.account-meta .owner { white-space: normal; }   /* long names wrap instead of running under the balance */
+/* long names wrap instead of running under the balance or off a phone */
+:is(.account-meta, .check, .share-row) .owner { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+:is(.person-figure h2, .choice span, .legend .key) { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- transactions page: ticks, choosing a category, editing ---------- */
 .page-title:has(~ .reveal ~ .reveal) { flex-basis: 8rem; }   /* two actions fit beside the title on a phone */
