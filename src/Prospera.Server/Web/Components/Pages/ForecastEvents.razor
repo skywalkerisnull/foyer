@@ -3,7 +3,7 @@
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
 <a class="back" href="@ask.Page">@(scenario is null ? "Back to the forecast" : $"Back to {scenario.Name}")</a>
-<PageHead Title="Behind the forecast" Subtitle="@($"{(scenario is null ? "" : $"{scenario.Name}: ")}{Whose}, {Figure(figure).ToLowerInvariant()}{(names.Account(account) is { } one ? $" on {one.Name}" : "")}.")" />
+<PageHead Title="Behind the forecast" Subtitle="@($"{(scenario is null ? "" : $"{scenario.Name}: ")}{Whose}, {Figure(figure).ToLowerInvariant()}{(names.Account(account) is { } one ? $" on {one.Name}" : "")}{(Taxed is { } payer ? $", {payer.DisplayName}'s tax" : "")}.")" />
 <section class="panel" aria-label="Choose events">
     <form method="get" action="/forecast/events">
         @if (ask.Years != 0) { <input type="hidden" name="years" value="@ask.Years" /> }
@@ -46,7 +46,7 @@
                 }
             </StackedTable>
         }
-        @if (found.NextPageToken.Length > 0) { <a class="btn" href="@ask.Events(account, figure, kind, from, to, found.NextPageToken)">Later events</a> }
+        @if (found.NextPageToken.Length > 0) { <a class="btn" href="@ask.Events(account, figure, kind, from, to, found.NextPageToken, Taxed?.Id ?? "")">Later events</a> }
         @if (ask.PersonId.Length > 0) { <p class="small soft">Amounts are @(Whose)'s share of each account.</p> }
         <EstimateNote />
     </section>
@@ -62,11 +62,14 @@
     [SupplyParameterFromQuery(Name = "kind")] private string? KindName { get; set; }
     [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
     [SupplyParameterFromQuery(Name = "to")] private string? To { get; set; }
+    /// <summary>Whose tax these settle, if that is all they are to do.</summary>
+    [SupplyParameterFromQuery(Name = "tax")] private string? TaxOf { get; set; }
     /// <summary>Where the page before ended.</summary>
     [SupplyParameterFromQuery(Name = "page")] private string? After { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private HouseholdNames? names;
+    private IReadOnlyList<Person> people = [];
     private Scenario? scenario;
     private ForecastAsk ask = null!;
     private string account = "";
@@ -77,12 +80,15 @@
     private ListForecastEventsResponse? found;
     private string? refused;
 
+    private Person? Taxed => people.FirstOrDefault(p => p.Id == TaxOf);
+
     private string Whose => names!.People.FirstOrDefault(p => p.Id == ask.PersonId)?.DisplayName ?? "Household";
 
     protected override async Task OnInitializedAsync()
     {
         var known = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
         ask = ForecastAsk.Of(Years, Who, known);
+        people = known.People;
         if (Guid.TryParse(WhatIfId, out var id))
         {
             scenario = await Api.GetScenarioAsync(id.ToString(), Context.RequestAborted);
@@ -97,7 +103,7 @@
             {
                 found = await Api.ListForecastEventsAsync(new()
                 {
-                    Years = ask.Years, PersonId = ask.PersonId, ScenarioIds = { scenario is null ? [] : new[] { scenario.Id } }, AccountId = account, Figure = figure, Kind = kind, From = from?.ToProto(), To = to?.ToProto(), PageToken = After ?? "",
+                    Years = ask.Years, PersonId = ask.PersonId, ScenarioIds = { scenario is null ? [] : new[] { scenario.Id } }, AccountId = account, Figure = figure, Kind = kind, From = from?.ToProto(), To = to?.ToProto(), PageToken = After ?? "", TaxPersonId = Taxed?.Id ?? "",
                 }, Context.RequestAborted);
             }
             catch (ApiValidationException e)

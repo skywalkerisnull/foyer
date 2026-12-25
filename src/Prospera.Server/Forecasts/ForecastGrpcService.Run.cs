@@ -27,6 +27,7 @@ public sealed partial class ForecastGrpcService
         var read = new Fields();
         var asked = await ReadAskedAsync(read, request.Years, request.ScenarioIds, request.PersonId, ct);
         var account = read.OptionalId("account_id", request.AccountId);
+        var taxOf = read.OptionalId("tax_person_id", request.TaxPersonId);
         var (from, to) = (read.Day("from", request.From), read.Day("to", request.To));
         if (to < from) read.Wrong("to", "This is before the first date.");
         var after = -1;
@@ -40,7 +41,7 @@ public sealed partial class ForecastGrpcService
 
         read.ThrowIfInvalid();
         var view = new ForecastView((await runner.RunAsync(asked.Years, asked.Scenarios, ct)).Result, asked.PersonId);
-        var events = view.Events.Where(e => (account is null || e.Event.AccountId == account) && (only is null || e.Event.Kind == only)
+        var events = view.Events.Where(e => (account is null || e.Event.AccountId == account) && (only is null || e.Event.Kind == only) && (taxOf is null || (e.Event.Source == SourceKind.TaxYear && e.Event.SourceId == taxOf))
             && view.Counts(e.Event, request.Figure) && !(e.Event.Date < from) && !(e.Event.Date > to)).ToList();
         var page = events.Where(e => e.Event.Sequence > after).Take(EventsPerPage + 1).ToList();
         return new()

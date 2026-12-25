@@ -96,7 +96,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         {
             var newId = Guid.CreateVersion7();
             added[change.Id] = newId;
-            foreach (var part in new[] { "bought", "loan" }) added[ScenarioApplier.Part(change.Id, part)] = ScenarioApplier.Part(newId, part);
+            foreach (var part in ScenarioApplier.Parts) added[ScenarioApplier.Part(change.Id, part)] = ScenarioApplier.Part(newId, part);
         }
 
         foreach (var change in from.Changes.OrderBy(c => c.Position))
@@ -249,7 +249,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         read.ThrowIfInvalid();
     }
 
-    private void Record(string action, ScenarioEntity scenario, ScenarioChangeEntity change, IReadOnlyDictionary<Guid, string> names, IEnumerable<FieldChange> fields)
+    private void Record(string action, ScenarioEntity scenario, ScenarioChangeEntity change, PlanNames names, IEnumerable<FieldChange> fields)
     {
         // Neither of these has changed: they say which change of which scenario it is.
         var summary = ChangeMapper.Summary(change, names);
@@ -276,7 +276,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return ToMessage(scenario, await runner.NamesAsync(scenario.Changes, ct));
     }
 
-    private static Scenario ToMessage(ScenarioEntity s, IReadOnlyDictionary<Guid, string> names) => new()
+    private static Scenario ToMessage(ScenarioEntity s, PlanNames names) => new()
     {
         Id = s.Id.ToString(), Name = s.Name, Note = s.Note, CreatedByPersonId = $"{s.CreatedBy}", Version = s.Version,
         Changes = { s.Changes.OrderBy(c => c.Position).Select(c => ChangeMapper.ToMessage(c, names)) },

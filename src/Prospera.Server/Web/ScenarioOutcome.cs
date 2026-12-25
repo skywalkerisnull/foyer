@@ -44,12 +44,12 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
 
     public long LowestCash => Result.Summary.LowestCashCents - Plan.Summary.LowestCashCents;
 
-    /// <summary>"The least cash you'd have is $62,900, in March 2027: $4,000 less than on today's plan."</summary>
+    /// <summary>"The least cash you'd have is $62,900, on 5 Mar 2027: $4,000 less than on today's plan."</summary>
     public string CashInWords()
     {
-        var (cents, on) = (Result.Summary.LowestCashCents, Month(Result.Summary.LowestCashOn.ToDay()));
+        var (cents, on) = (Result.Summary.LowestCashCents, DayText.Short(Result.Summary.LowestCashOn));
         var against = ToTheDollar(LowestCash) == 0 ? "the same as on today's plan" : $"{MoneyText.Dollars(Math.Abs(LowestCash))} {(LowestCash < 0 ? "less" : "more")} than on today's plan";
-        return cents < 0 ? $"Your cash would run out, reaching {MoneyText.Dollars(cents)} in {on}: {against}." : $"The least cash you'd have is {MoneyText.Dollars(cents)}, in {on}: {against}.";
+        return cents < 0 ? $"Your cash would run out, reaching {MoneyText.Dollars(cents)} on {on}: {against}." : $"The least cash you'd have is {MoneyText.Dollars(cents)}, on {on}: {against}.";
     }
 
     /// <summary>When the last loan is gone; null when there are none either way.</summary>

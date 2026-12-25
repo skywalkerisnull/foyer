@@ -14,13 +14,24 @@ public static class PayMaths
         return Math.Max(0, GrossPerPay(grossYearlyCents, perYear) - sacrificePerPay - tax);
     }
 
+    /// <summary>A pay that comes once, such as a bonus, after the tax it adds to a year of the person's other pay.</summary>
+    /// <param name="besides">What their other pays come to in a year before tax, less what is sacrificed.</param>
+    public static long EstimatedNetOnce(long grossCents, long sacrifice, long besides, TaxYearTable table)
+    {
+        return Math.Max(0, grossCents - sacrifice - (Tax(besides + grossCents - sacrifice) - Tax(besides)));
+
+        long Tax(long taxable) => TaxCalculator.Assess([new TaxLine(TaxLineKind.Pay, taxable, "", null)], table.ForWithholding()).PayableCents;
+    }
+
     /// <summary>One pay, from the yearly figures in force that day. The share of pay, for leave or part-time, scales all of it.</summary>
-    internal static Payslip Slip(Pay pay, long grossYearlyCents, long? netPerPayCents, TaxYearTable table)
+    /// <param name="besides">For a pay that comes once: what the person's other pays come to in a year.</param>
+    internal static Payslip Slip(Pay pay, long grossYearlyCents, long? netPerPayCents, TaxYearTable table, long besides = 0)
     {
         var perYear = pay.Schedule.PerYear;
         var gross = Scaled(GrossPerPay(grossYearlyCents, perYear));
         var sacrifice = Math.Min(gross, Scaled(pay.SacrificePerPayCents));
-        var net = Scaled(netPerPayCents ?? EstimatedNet(grossYearlyCents, perYear, pay.SacrificePerPayCents, table));
+        var net = Scaled(netPerPayCents ?? (perYear == 0 ? EstimatedNetOnce(grossYearlyCents, pay.SacrificePerPayCents, besides, table)
+            : EstimatedNet(grossYearlyCents, perYear, pay.SacrificePerPayCents, table)));
         return new(gross, sacrifice, net, Math.Max(0, gross - sacrifice - net));
 
         long Scaled(long cents) => Rates.Portion(cents, pay.PercentOfPayBp, 10_000);

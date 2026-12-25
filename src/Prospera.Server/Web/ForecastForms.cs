@@ -19,7 +19,17 @@ internal static class ForecastForms
         {
             var (account, saved) = (api.GetAccountAsync(id.ToString(), ct), api.GetAccountTermsAsync(id.ToString(), ct));
             await Task.WhenAll(account, saved);
-            await api.SetAccountTermsAsync(new TermsInput(context.Request.Form, clock.Today()).Read((await account).Kind, await saved, version), ct);
+            var typed = new TermsInput(context.Request.Form, clock.Today());
+            var asked = typed.Read((await account).Kind, await saved, version);
+            try
+            {
+                await api.SetAccountTermsAsync(asked, ct);
+            }
+            catch (ApiValidationException e)
+            {
+                throw typed.BesideItsInput(e);
+            }
+
             return Done(context, $"/accounts/{id}#forecast");
         });
 
@@ -46,9 +56,9 @@ internal static class ForecastForms
             return Done(context, $"/recurring?edit={id}#pay");
         });
 
-        app.MapForm("/recurring/{id}/pay/remove", RecurringForms.Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/recurring/{id}/pay/remove", RecurringForms.Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
-            await api.ClearPayDetailAsync(id, ct);
+            await api.ClearPayDetailAsync(id, version, ct);
             return Done(context, $"/recurring?edit={id}#pay");
         });
 
@@ -69,9 +79,9 @@ internal static class ForecastForms
             return Done(context, $"/accounts/{id}#rental");
         });
 
-        app.MapForm("/accounts/{id:guid}/rental/remove", AccountPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/accounts/{id:guid}/rental/remove", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
-            await api.ClearRentalDetailAsync(id.ToString(), ct);
+            await api.ClearRentalDetailAsync(id.ToString(), version, ct);
             return Done(context, $"/accounts/{id}#rental");
         });
 
@@ -165,6 +175,9 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
 {
     private readonly RateFields typed = new(form);
 
+    /// <summary>The input names of each rate sent, in order.</summary>
+    private readonly List<(string Rate, string From)> sent = [];
+
     /// <summary>The input names of a rate that starts later; the first is 0.</summary>
     public static (string Rate, string From) Later(int index) => ($"later_rate_{index}", $"later_from_{index}");
 
@@ -182,6 +195,13 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
 
         typed.Fields.ThrowIfWrong();
         return request;
+    }
+
+    /// <summary>What the API says is wrong with a rate, by its place in the list, by the name of the input it was typed in.</summary>
+    public ApiValidationException BesideItsInput(ApiValidationException refused)
+    {
+        var names = sent.Index().SelectMany(s => new[] { ($"rates[{s.Index}].rate_bp", s.Item.Rate), ($"rates[{s.Index}].from", s.Item.From) }).ToDictionary(n => n.Item1, n => n.Item2);
+        return new(refused.Message, refused.Fields.GroupBy(f => names.GetValueOrDefault(f.Key, f.Key), f => f.Value).ToDictionary(f => f.Key, f => f.First()));
     }
 
     private LoanTerms Loan(IReadOnlyList<RateStep> saved) => new()
@@ -234,11 +254,14 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
         var now = RateText.On(saved, today);
         var steps = new List<RateStep>(now is null ? [] : saved.Where(r => r.From.ToDay() < now.From.ToDay()));
         steps.Add(new() { From = now?.From ?? today.ToProto(), RateBp = typed.Rate("rates", "Enter the rate.") });
+        // Those that are over have no input of their own.
+        sent.AddRange(steps.Select(_ => ("rates", "rates")));
         for (var i = 0; form.ContainsKey(Later(i).Rate); i++)
         {
             var (rate, from) = Later(i);
             if (typed.Text(rate).Length + typed.Text(from).Length == 0) continue;
             steps.Add(new() { RateBp = typed.Rate(rate, "Enter the rate it changes to."), From = typed.Fields.Day(from, typed.Text(from)) });
+            sent.Add((rate, from));
         }
 
         return steps;

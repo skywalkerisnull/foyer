@@ -34,6 +34,7 @@
         @if (pay is not null)
         {
             <RevealForm Action="@($"/recurring/{Item.Id}/pay/remove")" Label="Remove them" Submit="Remove pay details" Danger="true">
+                <input type="hidden" name="version" value="@pay.Version" />
                 <p>The forecast then takes this income to be after tax, and adds no super.</p>
             </RevealForm>
         }
