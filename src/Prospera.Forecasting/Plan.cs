@@ -1,8 +1,9 @@
 namespace Prospera.Forecasting;
 
 /// <summary>
-/// Everything a forecast is worked out from. Balances are as at the start of the first day; both ends are included. Every
-/// amount is as at the start, whenever it begins, and the indexed ones step on each 1 July after it.
+/// Everything a forecast is worked out from. Balances are as at the start of the first day; both ends are included.
+/// An amount that is indexed steps on each 1 July after the date it is as at (<c>AmountAsAt</c>), which is the start unless it
+/// says otherwise. That is the date someone stated the amount for, not the date it is first due.
 /// </summary>
 public sealed record Plan(DateOnly Start, DateOnly End, IReadOnlyList<PlanPerson> People, IReadOnlyList<PlanAccount> Accounts,
     IReadOnlyList<Pay> Pays, IReadOnlyList<Flow> Flows, IReadOnlyList<SpendingLine> Spending, IReadOnlyList<Rental> Rentals,
@@ -31,15 +32,17 @@ public enum FlowTax { None, Assessable, RentalIncome, RentalCost }
 
 /// <summary>Dated money. The amount is positive; the kind gives the direction. A transfer goes from the account to the other one.</summary>
 public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Guid? ToAccount, long AmountCents, Schedule Schedule,
-    Indexation Index = Indexation.None, int OwnRateBp = 0, FlowTax Tax = FlowTax.None, Guid? RentalId = null, Guid? ChangeId = null);
+    Indexation Index = Indexation.None, int OwnRateBp = 0, FlowTax Tax = FlowTax.None, Guid? RentalId = null, Guid? ChangeId = null,
+    DateOnly? AmountAsAt = null);
 
 /// <summary>Week-to-week costs, taken in day parts. Both dates are included.</summary>
 public sealed record SpendingLine(Guid Id, string Name, Guid Account, long WeeklyCents, Indexation Index = Indexation.Inflation,
-    DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null);
+    DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null, DateOnly? AmountAsAt = null);
 
 /// <summary>A salary. Without a pay after tax, that is estimated from the year's tax.</summary>
 public sealed record Pay(Guid Id, Guid PersonId, string Name, Guid Account, long GrossYearlyCents, Schedule Schedule,
-    long? NetPerPayCents, long SacrificePerPayCents = 0, Guid? SuperAccount = null, int PercentOfPayBp = 10_000, Guid? ChangeId = null);
+    long? NetPerPayCents, long SacrificePerPayCents = 0, Guid? SuperAccount = null, int PercentOfPayBp = 10_000, Guid? ChangeId = null,
+    DateOnly? AmountAsAt = null);
 
 /// <summary>An investment property. The flows that name it are its rent and costs.</summary>
 /// <param name="From">When it was bought, if that is after the start: capital works count from then.</param>
