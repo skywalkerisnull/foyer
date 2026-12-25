@@ -1,0 +1,242 @@
+@page "/accounts/{id:guid}"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Charts
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@{
+    // Rendered once before the account is read.
+    if (account is null) return;
+}
+<a class="back" href="/accounts">Back to accounts</a>
+<PageHead Title="@account.Name" />
+<section class="panel">
+    <div class="row soft small">
+        <AccountOwners Account="account" People="people" />
+        <span>@AccountText.Name(account.Kind)</span>
+        @if (AccountText.Where(account) is { Length: > 0 } where) { <span>@where</span> }
+    </div>
+    @if (account.ClosedOn is { } closedOn)
+    {
+        <p><strong>Closed on @DayText.Format(closedOn).</strong> Nothing in it can be changed until it is reopened.</p>
+    }
+    else
+    {
+        <div>
+            <p class="soft small">@BalanceLabel</p>
+            <p class="balance-now">@if (account.HasBalanceCents) { <Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /> } else { @("No value yet") }</p>
+        </div>
+        @if (account.ValueDate?.ToDay() is { } valued)
+        {
+            <p>@if (AccountText.IsOld(valued, today)) { <span class="stale"><Icon Name="history" />Recorded on @DayText.Format(valued), @(today.DayNumber - valued.DayNumber) days ago</span> } else { <span class="small soft">Recorded on @DayText.Format(valued)</span> }</p>
+        }
+        @if (account.HasBalanceCents && account.Owners.Count > 1)
+        {
+            var parts = AccountText.Parts(account, account.BalanceCents);
+            <div class="row small">
+                @foreach (var owner in account.Owners)
+                {
+                    <span><OwnerLabel Name="@NameOf(owner.PersonId)" Order="OrderOf(owner.PersonId)" /> <Money Cents="parts[owner.PersonId]" /> <span class="soft">(@AccountText.Percent(owner.BasisPoints)%)</span></span>
+                }
+            </div>
+        }
+    }
+    <div class="actions">
+        @if (account.ClosedOn is not null)
+        {
+            <RevealForm Action="@($"{Address}/reopen")" Label="Reopen account" Primary="true">
+                <input type="hidden" name="version" value="@account.Version" />
+                <p>It will count in net worth again, and can be changed.</p>
+            </RevealForm>
+        }
+        else
+        {
+            <RevealForm Action="@($"{Address}/value")" Label="@(fromValues ? "Record value" : "Check balance")" Submit="@(fromValues ? "Record value" : "Record balance")"
+                        Title="@(fromValues ? "Record a value" : "Check against a statement")" Icon="@(fromValues ? "plus" : "check")" Primary="fromValues">
+                @if (!fromValues) { <p>Type what the bank's statement says. It is only compared with the transactions here: it never changes the balance.</p> }
+                <div class="form-grid">
+                    <Field Name="date" Label="@(fromValues ? "Date" : "Statement date")" Type="date" Value="@DayText.ForInput(today)" Hint="Recording the same date again replaces it." />
+                    <div class="stack stack--tight"><BalanceField Name="amount_cents" Label="@(fromValues ? "Value" : "Statement balance")" DebtLabel="How much is owed?" Debt="account.IsDebt" /></div>
+                </div>
+            </RevealForm>
+            @if (!fromValues && AppPages.Exists("/import")) { <a class="btn" href="/import?account_id=@account.Id"><Icon Name="import" />Import a file</a> }
+            <RevealForm Action="@($"{Address}/edit")" Label="Edit account" Submit="Save changes" Title="Edit account">
+                <input type="hidden" name="version" value="@account.Version" />
+                <AccountFields Account="account" People="people" Today="today" HasEntries="HasEntries" />
+            </RevealForm>
+        }
+        <a class="btn btn--quiet" href="/changes?record_id=@account.Id">Changes to this account</a>
+    </div>
+</section>
+@if (fromValues && values.Count > 0)
+{
+    <section class="panel">
+        <h2>Value over time</h2>
+        @if (values.Count > 1)
+        {
+            <ValueChart Name="@account.Name" Values="[.. values.Reverse().Select(v => (v.Date.ToDay(), v.AmountCents))]"
+                        End="@(account.ClosedOn?.ToDay() ?? today)" EndLabel="@(account.ClosedOn is null ? "Today" : "Closed")" />
+        }
+        <StackedTable Columns="@([new("Recorded for"), new("Value", Right: true), new("Change", Right: true), .. Undo])">
+            @foreach (var (index, value) in values.Index())
+            {
+                <tr>
+                    <th scope="row">@DayText.Format(value.Date)</th>
+                    <Cell Label="Value" Right="true"><Money Cents="value.AmountCents" Debt="@(value.AmountCents < 0)" /></Cell>
+                    <Cell Label="Change" Right="true">@if (index == values.Count - 1) { <span class="soft">First value</span> } else { @Change(value.AmountCents - values[index + 1].AmountCents) }</Cell>
+                    @RemoveCell(value, "value")
+                </tr>
+            }
+        </StackedTable>
+    </section>
+}
+@if (!fromValues && values.Count > 0)
+{
+    <section class="panel">
+        <h2>Statement checks</h2>
+        <StackedTable Columns="@([new("Statement date"), new("Statement", Right: true), new("Calculated", Right: true), new("Difference", Right: true), .. Undo])">
+            @foreach (var value in values)
+            {
+                var difference = value.AmountCents - value.CalculatedCents;
+                <tr>
+                    <th scope="row">@DayText.Format(value.Date)</th>
+                    <Cell Label="Statement" Right="true"><Money Cents="value.AmountCents" /></Cell>
+                    <Cell Label="Calculated" Right="true"><Money Cents="value.CalculatedCents" /></Cell>
+                    <Cell Label="Difference" Right="true">
+                        @if (difference == 0) { <span class="state state--new"><Icon Name="check" />Matches</span> }
+                        else { <span class="state state--maybe"><Icon Name="alert" />Differs by @MoneyText.Format(difference)</span> }
+                    </Cell>
+                    @RemoveCell(value, "statement balance")
+                </tr>
+            }
+        </StackedTable>
+        @if (values.Any(v => v.AmountCents != v.CalculatedCents))
+        {
+            <p class="small soft">A difference usually means a transaction is missing, or here twice, or that the opening balance is wrong.</p>
+        }
+    </section>
+}
+@if (!fromValues)
+{
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Latest transactions</h2>
+            @if (AppPages.Exists("/transactions")) { <a href="/transactions?account_id=@account.Id">See and filter them all</a> }
+        </div>
+        @if (transactions.Count == 0) { <p>There are none yet.</p> }
+        @foreach (var day in recent.GroupBy(r => r.Transaction.Date.ToDay()))
+        {
+            <div>
+                <h3 class="tx-day">@DayText.Heading(day.Key, today)</h3>
+                <ul>
+                    @foreach (var (transaction, balance) in day)
+                    {
+                        <li class="tx">
+                            <span class="tx-desc">@transaction.Description</span>
+                            <span class="tx-amount"><Money Cents="transaction.AmountCents" Flow="true" /></span>
+                            <span class="tx-meta">@if (!transaction.Imported) { <span>Added by hand</span> }@if (transaction.Note.Length > 0) { <span>@transaction.Note</span> }</span>
+                            <span class="tx-balance"><span class="visually-hidden">Balance </span><Money Cents="balance" /></span>
+                            <span class="tx-cat-fixed">@CategoryOf(transaction)</span>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </section>
+}
+@if (account.ClosedOn is null)
+{
+    <section class="panel">
+        <h2>Close or delete</h2>
+        @if (account.BalanceCents == 0)
+        {
+            <p>Closing keeps the account's history and takes it off the lists.</p>
+        }
+        else
+        {
+            <p>It can't be closed yet: its balance must be zero, and it is <Money Cents="account.BalanceCents" />.@(fromValues ? " Record a value of 0 for the day it ended first." : "")</p>
+        }
+        <p>@(HasEntries
+            ? $"It can't be deleted, because it has {(transactions.Count > 0 ? "transactions" : fromValues ? "recorded values" : "statement balances")}. {(account.BalanceCents == 0 ? "Close it instead." : "Close it once its balance is zero.")}"
+            : "Deleting is only for an account added by mistake. It has no transactions or values, so nothing else goes with it.")</p>
+        <div class="actions">
+            @if (account.BalanceCents == 0)
+            {
+                <RevealForm Action="@($"{Address}/close")" Label="Close account">
+                    <input type="hidden" name="version" value="@account.Version" />
+                    <Field Name="closed_on" Label="Last day it was open" Type="date" Value="@DayText.ForInput(today)" Hint="Its balance must be zero on that day, with nothing after it." />
+                </RevealForm>
+            }
+            @if (!HasEntries)
+            {
+                <RevealForm Action="@($"{Address}/delete")" Label="Delete account" Danger="true"><p>@account.Name will be removed. This can't be undone.</p></RevealForm>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private const int Recent = 8;
+
+    [Parameter] public Guid Id { get; set; }
+
+    private Account? account;
+    private IReadOnlyList<Person> people = [];
+    private IReadOnlyList<RecordedValue> values = [];
+    private IReadOnlyList<Transaction> transactions = [];
+    private List<(Transaction Transaction, long Balance)> recent = [];
+    private Dictionary<string, string> categories = [];
+    private bool fromValues;
+    private DateOnly today;
+
+    private string Address => $"/accounts/{Id}";
+    private bool HasEntries => values.Count > 0 || transactions.Count > 0;
+
+    private string BalanceLabel => (account!.IsDebt, fromValues, account.HasBalanceCents && account.BalanceCents > 0) switch
+    {
+        (true, _, true) => "In credit today",
+        (true, _, _) => "Owed today",
+        (_, true, _) => "Latest recorded value",
+        _ => "Balance today",
+    };
+
+    private IEnumerable<StackedTable.Column> Undo => account!.ClosedOn is null ? [new("Remove", Right: true)] : [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        account = await Api.GetAccountAsync(Id.ToString());
+        fromValues = account.Source == BalanceSource.Values;
+        people = await Api.ListPeopleAsync();
+        values = await Api.ListValuesAsync(account.Id);
+        if (fromValues) return;
+
+        transactions = (await Api.ListTransactionsAsync(new() { AccountId = account.Id })).Transactions;
+        categories = (await Api.ListCategoriesAsync(includeArchived: true)).ToDictionary(c => c.Id, c => c.Name);
+        // Newest first, so each balance is the one before it without that transaction. A closed account ended at zero.
+        var balance = account.BalanceCents;
+        foreach (var transaction in transactions.Take(Recent))
+        {
+            recent.Add((transaction, balance));
+            balance -= transaction.AmountCents;
+        }
+    }
+
+    private int OrderOf(string personId) => people.Index().FirstOrDefault(p => p.Item.Id == personId, (-1, null!)).Index + 1;
+    private string NameOf(string personId) => people.FirstOrDefault(p => p.Id == personId)?.DisplayName ?? "Someone";
+    private string CategoryOf(Transaction transaction) => categories.GetValueOrDefault(transaction.CategoryId, "No category");
+
+    private RenderFragment Change(long cents) =>
+        cents == 0 ? @<span class="soft">No change</span>
+        // A debt that shrinks goes up towards zero, which "Up" would say backwards.
+        : account!.IsDebt ? @<span><Money Cents="Math.Abs(cents)" /> @(cents > 0 ? "less" : "more") owed</span>
+        : @<span class="delta @(cents > 0 ? "delta--up" : "delta--down")">@(cents > 0 ? "Up" : "Down") <Money Cents="Math.Abs(cents)" /></span>;
+
+    private RenderFragment RemoveCell(RecordedValue value, string what) =>
+        @<text>@if (account!.ClosedOn is null)
+        {
+            <Cell Label="Remove" Right="true">
+                <RevealForm Action="@($"{Address}/values/{DayText.ForInput(value.Date.ToDay())}/delete")" Label="Remove" Submit="@($"Remove this {what}")" Danger="true"><p>The @what for @DayText.Format(value.Date) will be removed.</p></RevealForm>
+            </Cell>
+        }</text>;
+}

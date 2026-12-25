@@ -338,3 +338,14 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 @media print { .nav, .btn, .reveal { display: none; } .shell { display: block; } }
+
+/* ---------- account kinds: a form asks only what the kind chosen needs. Without :has(), it asks everything ---------- */
+@supports selector(:has(*)) {
+  .form:not(:has(option[data-kind~="debt"]:checked)) .for-debt,
+  .form:has(option[data-kind~="debt"]:checked) .for-owned,
+  .form:not(:has(option[data-kind~="loan"]:checked)) .for-loan,
+  .form:has(option[data-kind~="values"]:checked) .for-transactions,
+  .form:has(option[data-kind~="loan"]:checked):has(input[name="source"][value="Values"]:checked) .for-transactions,
+  .form:not(:has(input[name="owners"][value="shares"]:checked)) .for-shares { display: none; }
+}
+.account-meta .owner { white-space: normal; }   /* long names wrap instead of running under the balance */
