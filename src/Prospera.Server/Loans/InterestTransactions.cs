@@ -10,10 +10,14 @@ internal static class InterestTransactions
 {
     private const string Interest = "INTEREST";
     private static readonly string[] Corrects = ["REVERS", "REFUND", "ADJUST", "CORRECTION", "REBATE"];
+    private static readonly string[] Credits = ["CREDIT", "CREDITED", "CR", "ADJ"];
+    /// <summary>Money in with one of these is the person paying, whatever else it says.</summary>
+    private static readonly string[] Pays = ["PAYMENT", "REPAYMENT", "PAYMENTS", "PMT", "PYMT", "RECEIVED", "DIRECT", "TRANSFER", "DEPOSIT", "FROM"];
 
     /// <summary>
-    /// A charge is money out that the bank calls interest, or that has a category for it; a fee never is. Only the parts of a
-    /// split one with such a category count, if it has any. A correction says that it is one, so a payment of interest isn't.
+    /// A charge is money out that the bank calls interest, or that has a category for it. One that says it is a fee isn't, unless
+    /// it was split and a part has such a category; then only those parts count. A correction says that it is one, so a payment
+    /// of interest isn't.
     /// </summary>
     /// <param name="lines">None of them transfers.</param>
     public static (IReadOnlyList<Entry> Charges, IReadOnlyList<Entry> Corrections) Find(IEnumerable<LoanLine> lines)
@@ -24,9 +28,12 @@ internal static class InterestTransactions
             var first = transaction.First();
             var sorted = transaction.Where(l => l.Category?.Contains(Interest, StringComparison.OrdinalIgnoreCase) == true).ToList();
             var says = first.MatchText.Contains(Interest, StringComparison.Ordinal);
-            if (sorted.Count == 0 && (!says || first.MatchText.Split(' ').Any(w => w is "FEE" or "FEES"))) continue;
+            var words = first.MatchText.Split(' ');
+            if (sorted.Count == 0 && !says) continue;
+            if ((sorted.Count == 0 || !first.IsPart) && words.Any(w => w is "FEE" or "FEES")) continue;
             var one = new Entry(first.Date, (sorted.Count > 0 ? sorted : [.. transaction]).Sum(l => l.AmountCents));
-            if (Corrects.Any(w => first.MatchText.Contains(w, StringComparison.Ordinal))) corrections.Add(one);
+            var credited = one.Cents > 0 && says && words.Any(Credits.Contains) && !words.Any(Pays.Contains);
+            if (credited || Corrects.Any(w => first.MatchText.Contains(w, StringComparison.Ordinal))) corrections.Add(one);
             else if (one.Cents < 0) charges.Add(one with { Cents = -one.Cents });
         }
 

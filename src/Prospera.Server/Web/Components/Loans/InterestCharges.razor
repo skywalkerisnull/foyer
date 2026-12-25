@@ -3,6 +3,7 @@
     @foreach (var charge in Charges.Reverse())
     {
         var isOut = charge.State == InterestChargeState.Out;
+        var timing = charge.State == InterestChargeState.Timing;
         var offsets = charge.Stretches.Any(s => s.OffsetCents > 0);
         var leap = charge.Stretches.Any(s => s.DaysInYear == 366);
         <tr>
@@ -13,6 +14,7 @@
             <Cell Label="Should be" Right="true"><Money Cents="charge.ExpectedCents" /></Cell>
             <Cell Label="Difference" Right="true">
                 @if (isOut) { <span class="state state--maybe"><Icon Name="alert" />@InterestText.Out(charge.DifferenceCents)</span> }
+                else if (timing) { <span class="state state--seen"><Icon Name="question" />@InterestText.Out(charge.DifferenceCents), timing</span> }
                 else if (charge.DifferenceCents == 0) { <span class="state state--new"><Icon Name="check" />None</span> }
                 else { <span class="state state--new"><Icon Name="check" />@MoneyText.Format(Math.Abs(charge.DifferenceCents)), rounding</span> }
             </Cell>
@@ -20,8 +22,9 @@
         <tr class="working">
             <td colspan="6">
                 @if (isOut) { <p>@InterestText.Cause(charge, AccountName)</p> }
+                @if (timing) { <p>@InterestText.Timing(charge)</p> }
                 @if (charge.CorrectedOn is { } corrected) { <p>The bank first charged @MoneyText.Format(charge.ChargedCents), and corrected it on @DayText.Short(corrected).</p> }
-                @if (charge.TransactionCount > 1) { <p>It is @charge.TransactionCount transactions on that day, added up.</p> }
+                @if (charge.TransactionCount > 1) { <p>It is @charge.TransactionCount transactions on that day, added up.@(isOut ? " One may be a second charge, or a repeated row in your records." : "")</p> }
                 <details class="data-table">
                     <summary>Show the working<span class="visually-hidden"> for @DayText.Short(charge.ChargedOn)</span></summary>
                     <StackedTable Columns="@([new("Days"), new("How many", Right: true), new("Owed", Right: true), .. offsets ? Offset : [], new("Rate", Right: true), .. leap ? Year : [], new("Interest", Right: true)])">

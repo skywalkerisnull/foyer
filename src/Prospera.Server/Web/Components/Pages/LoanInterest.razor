@@ -26,6 +26,7 @@
                 break;
             default:
                 <p>A charge is money out of the loan with the word "interest" in its description, or in the name of its category.</p>
+                <p>Some banks take the interest from another account, such as the one that repays the loan. It can't be checked then, because that account doesn't say which loan it was for.</p>
                 <a class="btn btn--primary" href="/transactions?account_id=@Id">See its transactions</a>
                 break;
         }
@@ -34,39 +35,74 @@
 }
 <section class="panel" aria-labelledby="result-head">
     <h2 id="result-head">Result</h2>
+    @foreach (var pattern in check.Patterns)
+    {
+        <p><span class="state state--maybe state--long"><Icon Name="alert" />@(pattern.Kind == InterestPatternKind.Rate ? "Check the rate first" : "Check your records first")</span></p>
+        <p>@InterestText.Pattern(pattern)</p>
+    }
     @if (off.Count > 0)
     {
         <p><span class="state state--maybe state--long"><Icon Name="alert" />@Charges(off.Count) out by more than rounding</span></p>
     }
+    else if (extra.Count > 0)
+    {
+        <p><span class="state state--maybe state--long"><Icon Name="alert" />@(extra.Count == 1 ? "1 charge came soon after another" : $"{extra.Count} charges came soon after another")</span></p>
+    }
+    else if (check.Patterns.Count > 0) { }
     else if (right.Count > 0)
     {
         <p><span class="state state--new state--long"><Icon Name="check" />@(right.Count == 1 ? "The one charge that can be checked is right" : $"All {right.Count} charges that can be checked are right")</span></p>
     }
+    else if (timing.Count > 0) { <p><span class="state state--seen state--long"><Icon Name="question" />Only the days differ</span></p> }
     else { <p><span class="state state--seen state--long"><Icon Name="question" />None of the charges can be checked</span></p> }
     <dl class="sums">
         <dt>Right</dt><dd>@right.Count</dd>
         <dt>Out by more than rounding</dt><dd>@off.Count</dd>
+        @if (timing.Count > 0) { <dt>Only the days differ</dt><dd>@timing.Count</dd> }
+        @if (extra.Count > 0) { <dt>Soon after another</dt><dd>@extra.Count</dd> }
         <dt>Can't be checked</dt><dd>@unknown.Count</dd>
         @foreach (var correction in check.Corrections)
         {
             <dt>@(correction.AmountCents > 0 ? "Given back" : "Taken") by the bank on @DayText.Short(correction.Date)</dt><dd><Money Cents="Math.Abs(correction.AmountCents)" /></dd>
         }
-        @if (off.Count > 0 || check.Corrections.Count > 0)
+        @if (check.HasTotal)
         {
-            <dt class="sums-total">@(check.OverchargedCents < 0 ? "Undercharged in all" : "Overcharged in all")</dt><dd class="sums-total"><Money Cents="Math.Abs(check.OverchargedCents)" /></dd>
+            <dt class="sums-total">Differences found, if your records and rates are complete</dt><dd class="sums-total">@(check.OverchargedCents == 0 ? MoneyText.Format(0) : InterestText.Out(check.OverchargedCents))</dd>
         }
     </dl>
+    @if (check.HasTotal) { <p>Before you ask the bank, check the balance of the loan and each offset account against a statement. A missing or repeated transaction makes a charge look wrong.</p> }
+    else if (off.Count > 0) { <p>There is no total until the rate is settled, because it changes what every charge should be.</p> }
     @if (off.Count > 0) { <p>This is a strong hint, not proof. Your loan contract decides how interest is worked out, and the bank can show you how it got a charge.</p> }
 </section>
-@if (off.Count > 0)
+@if (off.Count > 0 || extra.Count > 0)
 {
-    <section class="panel" aria-labelledby="out-head"><h2 id="out-head">Worth asking about</h2><InterestCharges Charges="off" AccountName="names.AccountName" /></section>
+    <section class="panel" aria-labelledby="out-head">
+        <h2 id="out-head">Worth asking about</h2>
+        @if (extra.Count > 0)
+        {
+            <ul class="list">
+                @foreach (var charge in extra.AsEnumerable().Reverse())
+                {
+                    <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom) It isn't in the total.</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
+                }
+            </ul>
+        }
+        @if (off.Count > 0) { <InterestCharges Charges="off" AccountName="names.AccountName" /> }
+    </section>
+}
+@if (timing.Count > 0)
+{
+    <section class="panel" aria-labelledby="timing-head">
+        <h2 id="timing-head">Only the days differ</h2>
+        <p>These come out right with a few days counted another way. Together they come to @(timing.Sum(c => c.DifferenceCents) is var net && net == 0 ? "nothing" : InterestText.Out(net)), which isn't in the total.</p>
+        <InterestCharges Charges="timing" AccountName="names.AccountName" />
+    </section>
 }
 @if (unknown.Count > 0 || check.Gaps.Count > 0)
 {
     <section class="panel" aria-labelledby="unknown-head">
         <h2 id="unknown-head">Can't be checked</h2>
-        <p>Something is missing from your records here, so these don't mean the bank is wrong. They aren't in the total.</p>
+        <p>Something is missing or unsettled in your records here, so these don't mean the bank is wrong. They aren't in the total.</p>
         <ul class="list">
             @foreach (var gap in check.Gaps.Reverse())
             {
@@ -95,7 +131,8 @@
     else if (check.Charges.Any(c => DateTime.IsLeapYear(c.From.Year) || DateTime.IsLeapYear(c.To.Year))) { <p>Leap years are divided by 365 too. Some banks divide them by 366, but this bank's charges don't show that.</p> }
     <p>@(check.CountsOwnNight ? "This bank's charges fit when each one counts the night of its own day, and not the night of the charge before it."
         : "A charge covers the nights from the day of the charge before it to the night before its own.")</p>
-    <p>Each charge is checked on the balance as it was, so interest on an earlier mistake isn't added to the total. A missing or repeated transaction makes a charge look wrong, so check the balance against a statement first.</p>
+    <p>Each charge is checked on the balance as it was, so interest on an earlier mistake isn't added to the total.</p>
+    @if (check.OffsetAccountIds.Count > 0) { <p>Offsets often don't count while a rate is fixed. Only the fixed period in the loan's terms is known here, not one that has ended and been taken out.</p> }
 </section>
 
 @code {
@@ -104,13 +141,15 @@
     private HouseholdNames? names;
     private CheckLoanInterestResponse? check;
     private bool closed;
-    private List<InterestCharge> right = [], off = [], unknown = [];
+    private List<InterestCharge> right = [], off = [], timing = [], extra = [], unknown = [];
 
     protected override async Task OnInitializedAsync()
     {
         // One that isn't a loan has no such page.
         var answer = await Api.CheckLoanInterestAsync($"{Id}");
-        (right, off, unknown) = (In(InterestChargeState.Right), In(InterestChargeState.Out), In(InterestChargeState.Unknown));
+        (right, off, timing, unknown) = (In(InterestChargeState.Right), In(InterestChargeState.Out), In(InterestChargeState.Timing), In(InterestChargeState.Unknown));
+        extra = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.ExtraCharge);
+        unknown.RemoveAll(extra.Contains);
         names = await HouseholdNames.LoadAsync(Api);
         closed = names.Account($"{Id}")?.ClosedOn is not null;
         check = answer;

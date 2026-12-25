@@ -23,7 +23,7 @@ internal sealed record Options
 
           plan      prints what it would create, and calls nothing
           load      creates it
-          extend    adds the budget to one that was loaded before there were budgets
+          extend    adds what one that was loaded earlier doesn't have yet
           catch-up  adds what the household would have done since, up to today
 
           --as NAME        the name you sign in with (needed by all but plan)

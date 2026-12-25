@@ -304,7 +304,7 @@ public class InterestCheckerTests
     private static InterestRecords LeapRecords(params long[] charged)
     {
         Entry[] charges = [.. charged.Select((c, i) => new Entry(D(2027, 11, 1).AddMonths(i), c))];
-        var offset = new Ledger(Saved, D(2027, 10, 1), 4000000, [.. Enumerable.Range(0, 12).Select(m => new Entry(D(2027, 10, 22).AddMonths(m), 100000))]);
+        var offset = new Ledger(Saved, D(2027, 10, 1), 4000000, [.. Enumerable.Range(0, 15).Select(m => new Entry(D(2027, 10, 22).AddMonths(m), 100000))]);
         var entries = charges.SelectMany(c => new[] { c with { Cents = -c.Cents }, c with { Cents = 330000 } });
         return new(new(Loan, D(2027, 10, 1), -50000000, [.. entries]), [offset], [new(D(2027, 10, 1), 609)], 1, charges, [], charges[^1].On);
     }
@@ -344,7 +344,7 @@ public class InterestCheckerTests
         Assert.All(check.Charges.Skip(3), c => Assert.Equal((CauseKind.LeapYear, 366, c.ChargedCents), (c.Cause!.Kind, c.Cause.DaysInYear, c.Cause.ExpectedCents)));
 
         // March alone by 365, when the others are by 366.
-        var one = InterestChecker.Check(LeapRecords(237760, 229140, 235727, 234081, 218056, 232613, 223520, 229894, 221490));
+        var one = InterestChecker.Check(LeapRecords(237760, 229140, 235727, 234081, 218056, 232613, 223520, 229894, 221490, 227786, 226743, 218425));
         Assert.True(one.CountsLeapYears);
         var march = OnlyOut(one, 5);
         Assert.Equal((CauseKind.LeapYear, 365, 232613L), (march.Cause!.Kind, march.Cause.DaysInYear, march.Cause.ExpectedCents));

@@ -105,7 +105,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
 
         Assert.Contains("3 charges are out by more than rounding", words);
-        Assert.Contains("Overcharged in all $326.17", words);
+        Assert.Contains("Differences found, if your records and rates are complete $326.17 too much", words);
         Assert.Contains("strong hint, not proof", words);
         Assert.Contains("1 May 2026 30 6.09% $2,364.07 $2,270.85 $93.22 too much Likely cause: the charge is what it would be if the rate was 6.34%, not 6.09%.", words);
         Assert.Contains("if Rainy offset wasn't taken off what was owed.", words);
@@ -114,6 +114,47 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("1 Jan 2026 to 21 Jan 2026 21 $500,000.00 $40,000.00 6.09% $1,611.7644", words);
         Assert.Contains("22 Jan 2026 to 31 Jan 2026 10 $500,000.00 $41,000.00 6.09% $765.8384", words);
         Assert.Contains("In all $2,377.6027, which rounds to $2,377.60", words);
+    }
+
+    [Fact]
+    public async Task A_rate_that_was_typed_wrong_is_asked_about_first()
+    {
+        var loan = await AddAsync(AccountKind.CarLoan, "Car loan", -2_000_000);
+        // $20,000 at 7.3% is $4 a day, and each charge is repaid at once.
+        foreach (var (month, cents) in new[] { (2, 124_00), (3, 112_00), (4, 124_00), (5, 120_00) })
+        {
+            await home.SpendAsync(loan, Day(2026, month, 1), -cents, "Interest");
+            await home.SpendAsync(loan, Day(2026, month, 1), cents, "Repayment");
+        }
+
+        await EnterAsync(loan, null, (Day(2026, 1, 1), 370));
+
+        var check = await CheckAsync(loan);
+        Assert.Equal((false, 0L, InterestPatternKind.Rate, 730), (check.HasTotal, check.OverchargedCents, Assert.Single(check.Patterns).Kind, check.Patterns[0].RateBp));
+        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains("3 charges for 1 Feb 2026 to 30 Apr 2026 all fit 7.30%. Check the rate you entered against the bank's rate letter or a statement.", words);
+        Assert.DoesNotContain("too much", words);
+    }
+
+    [Fact]
+    public async Task A_second_charge_a_stale_offset_and_a_statement_are_not_blamed_on_the_bank()
+    {
+        var (loan, offset) = await AddHomeLoanAsync();
+        // November's again a week later, and $50 more in December, when the offset has no record since 22 November.
+        await home.SpendAsync(loan, Day(2026, 11, 8), -219_033, "Interest charged");
+        await home.SpendAsync(loan, Day(2026, 11, 8), 219_033, "Reversed by hand");
+        await home.SpendAsync(loan, Day(2026, 12, 1), -50_00, "Interest charged");
+
+        var check = await CheckAsync(loan);
+        Assert.Equal([InterestUnknownReason.ExtraCharge, InterestUnknownReason.OffsetRecordsStop], check.Charges.Where(c => c.State == InterestChargeState.Unknown).Select(c => c.UnknownReason));
+        Assert.Equal(326_17, check.OverchargedCents);
+        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains("This may be a second charge for the same days, or a repeated row in your records.", words);
+
+        // A statement for August that differs takes that month's $3.70 out of it.
+        await home.PutAsync<RecordedValue>($"/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 6, 30), AmountCents = 4_600_000 });
+        await home.PutAsync<RecordedValue>($"/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 8, 31), AmountCents = 4_700_000 });
+        Assert.Equal((InterestUnknownReason.StatementDiffers, 322_47L), ((check = await CheckAsync(loan)).Charges[7].UnknownReason, check.OverchargedCents));
     }
 
     [Fact]

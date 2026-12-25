@@ -1,0 +1,333 @@
+using Prospera.Forecasting;
+using Prospera.Forecasting.Checks;
+using static Prospera.UnitTests.Forecasting.Sample;
+
+namespace Prospera.UnitTests.Forecasting;
+
+/// <summary>
+/// Whom the interest check blames. A bank with accounts of its own charges a loan of $500,000 from 1 January 2025 for 22 months;
+/// the household's records then differ from the bank's, or the bank makes a mistake. The bank here is a separate night by night
+/// sum, held to the figures of InterestCheckerTests by the first test.
+/// </summary>
+public class InterestBlameTests
+{
+    private static readonly Guid Saved = Guid.NewGuid();
+    private static readonly DateOnly Start = D(2025, 1, 1);
+
+    private sealed class Bank
+    {
+        public DateOnly Opened { get; init; } = Start;
+        public long Owed { get; init; } = 50_000_000;
+        public long Held { get; init; } = 4_000_000;
+        public int Months { get; init; } = 22;
+        public (DateOnly From, int Bp)[] Rates { get; init; } = [(Start, 609)];
+        public List<Entry> Deposits { get; init; } = [];
+        public Func<int, long>? Extra { get; init; }
+        public Func<int, DateOnly, int, int>? RateOf { get; init; }
+        /// <summary>The day charge i is posted, and the first night it doesn't cover.</summary>
+        public Func<DateOnly, (DateOnly On, DateOnly Until)> Posts { get; init; } = due => (due, due);
+        public Func<Entry, DateOnly> Counted { get; init; } = e => e.On;
+
+        public (List<Entry> Charges, List<Entry> Loan) Run(Func<int, bool>? ignoresOffset = null)
+        {
+            var (charges, loan, from) = (new List<Entry>(), new List<Entry>(), Opened);
+            for (var i = 0; i < Months; i++)
+            {
+                var due = Opened.AddMonths(i + 1);
+                var (on, until) = Posts(due);
+                loan.Add(new(due, 330_000));
+                decimal sum = 0;
+                for (var night = from; night < until; night = night.AddDays(1))
+                {
+                    var owed = Owed - loan.Where(e => e.On <= night).Sum(e => e.Cents);
+                    var held = ignoresOffset?.Invoke(i) == true ? 0 : Held + Deposits.Where(e => Counted(e) <= night).Sum(e => e.Cents);
+                    var bp = Rates.Last(r => r.From <= night).Bp;
+                    sum += Math.Max(0, owed - held) * (decimal)(RateOf?.Invoke(i, night, bp) ?? bp);
+                }
+
+                var cents = (long)Math.Round(sum / 3_650_000m, MidpointRounding.AwayFromZero) + (Extra?.Invoke(i) ?? 0);
+                charges.Add(new(on, cents));
+                loan.Add(new(on, -cents));
+                from = until;
+            }
+
+            return (charges, loan);
+        }
+
+        public InterestRecords Records(Func<int, bool>? ignoresOffset = null)
+        {
+            var (charges, loan) = Run(ignoresOffset);
+            return new(new(Loan, Opened, -Owed, loan), [new(Saved, Opened, Held, Deposits)], [.. Rates.Select(r => new RateStep(r.From, r.Bp))], 1, charges, [], charges[^1].On);
+        }
+    }
+
+    private static List<Entry> Monthly(long cents, int day = 22) => [.. Enumerable.Range(0, 22).Select(m => new Entry(new DateOnly(2025, 1, day).AddMonths(m), cents))];
+
+    private static void NobodyIsBlamed(InterestCheck check)
+    {
+        Assert.DoesNotContain(check.Charges, c => c.State == ChargeState.Out);
+        Assert.Equal((0L, false), (check.OverchargedCents, check.HasTotal));
+    }
+
+    [Fact]
+    public void The_bank_here_charges_what_the_script_does()
+    {
+        var bank = new Bank { Opened = D(2026, 1, 1), Months = 11, Rates = [(D(2026, 1, 1), 609), (D(2026, 7, 1), 584)], Deposits = [.. Enumerable.Range(1, 12).Select(m => new Entry(D(2026, m, 22), 100_000))] };
+        Assert.Equal([237760, 213887, 235648, 227085, 233593, 225086, 222014, 220982, 212861, 218868, 210805], bank.Run().Charges.Select(c => c.Cents));
+    }
+
+    [Fact]
+    public void An_offset_that_does_not_count_while_the_rate_is_fixed_is_not_a_mistake()
+    {
+        var records = new Bank { Held = 6_000_000 }.Records(i => i < 12) with { FixedUntil = D(2025, 12, 31) };
+
+        var check = InterestChecker.Check(records);
+
+        NobodyIsBlamed(check);
+        Assert.All(check.Charges.Take(1..12), c => Assert.Equal((ChargeState.Unknown, UnknownReason.FixedRate), (c.State, c.Reason)));
+        Assert.All(check.Charges.Skip(12), c => Assert.Equal(ChargeState.Right, c.State));
+
+        // Once it has ended, it is one.
+        var after = InterestChecker.Check(new Bank { Held = 6_000_000 }.Records(i => i is < 12 or 15) with { FixedUntil = D(2025, 12, 31) });
+        Assert.Equal(CauseKind.OffsetIgnored, Assert.Single(after.Charges, c => c.State == ChargeState.Out).Cause!.Kind);
+    }
+
+    [Fact]
+    public void A_month_missing_from_the_loans_file_is_not_the_banks_mistake()
+    {
+        var records = new Bank().Records();
+        var (from, to) = (D(2025, 8, 1), D(2025, 8, 31));
+        bool Kept(Entry e) => e.On < from || e.On > to;
+        var lost = records.Loan.Entries.Where(e => !Kept(e)).Sum(e => e.Cents);
+
+        var check = InterestChecker.Check(records with { Loan = records.Loan with { Entries = [.. records.Loan.Entries.Where(Kept)] }, Charges = [.. records.Charges.Where(Kept)] });
+
+        NobodyIsBlamed(check);
+        Assert.Single(check.Gaps);
+        var pattern = Assert.Single(check.Patterns);
+        Assert.Equal(PatternKind.RecordsOut, pattern.Kind);
+        // What was repaid less the interest, which the bank has and the records don't.
+        Assert.InRange(pattern.BalanceCents, -lost - 1_000, -lost + 1_000);
+        Assert.All(check.Charges.Skip(7), c => Assert.Equal(UnknownReason.RecordsOut, c.Reason));
+
+        // Too few to see it by: still nobody's mistake until one comes out right again.
+        var few = InterestChecker.Check(new Bank { Months = 9 }.Records() is var short9 ? short9 with { Loan = short9.Loan with { Entries = [.. short9.Loan.Entries.Where(Kept)] }, Charges = [.. short9.Charges.Where(Kept)] } : null!);
+        NobodyIsBlamed(few);
+        Assert.Equal([UnknownReason.ChargeMissing, UnknownReason.RecordsIncomplete], few.Charges.Skip(6).Select(c => c.Reason));
+    }
+
+    [Fact]
+    public void One_error_after_a_gap_is_found_once_the_charges_come_out_right_again()
+    {
+        // April's charge is in the balance, and wasn't recognised as interest.
+        var records = new Bank { Extra = i => i == 9 ? 5_000 : 0 }.Records();
+
+        var check = InterestChecker.Check(records with { Charges = [.. records.Charges.Where(c => c.On != D(2025, 5, 1))] });
+
+        Assert.Equal(D(2025, 11, 1), Assert.Single(check.Charges, c => c.State == ChargeState.Out).On);
+        Assert.Equal((5_000L, true), (check.OverchargedCents, check.HasTotal));
+    }
+
+    [Fact]
+    public void A_month_missing_from_the_offsets_file_is_not_the_banks_mistake()
+    {
+        var bank = new Bank { Deposits = [.. Enumerable.Range(0, 90).Select(w => new Entry(Start.AddDays(5 + (w * 7)), w % 4 == 3 ? -120_000 : 65_000))] };
+        var records = bank.Records();
+        bool Kept(Entry e) => (e.On.Year, e.On.Month) != (2025, 6);
+        var lost = bank.Deposits.Where(e => !Kept(e)).Sum(e => e.Cents);
+
+        var check = InterestChecker.Check(records with { Offsets = [records.Offsets[0] with { Entries = [.. bank.Deposits.Where(Kept)] }] });
+
+        NobodyIsBlamed(check);
+        var pattern = Assert.Single(check.Patterns);
+        Assert.InRange(pattern.BalanceCents, -lost - 1_000, -lost + 1_000);
+        Assert.Equal(D(2025, 6, 1), pattern.From);
+    }
+
+    [Theory]
+    // A repayment recorded twice, an opening balance $1,000 low, and one that has the first day's repayment in it already.
+    [InlineData(330_000, 5, 330_000)]
+    [InlineData(100_000, 0, 100_000)]
+    [InlineData(330_000, 0, 330_000)]
+    [InlineData(-330_000, 5, -330_000)]
+    public void A_balance_that_is_out_all_along_is_not_the_banks_mistake(long more, int month, long owedMore)
+    {
+        var records = new Bank().Records();
+        var on = Start.AddMonths(month);
+
+        var check = InterestChecker.Check(records with { Loan = records.Loan with { Entries = [.. records.Loan.Entries, new(on, more)] } });
+
+        NobodyIsBlamed(check);
+        var pattern = Assert.Single(check.Patterns);
+        Assert.Equal((PatternKind.RecordsOut, D(2026, 10, 31)), (pattern.Kind, pattern.To));
+        Assert.InRange(pattern.BalanceCents, owedMore - 1_000, owedMore + 1_000);
+    }
+
+    [Fact]
+    public void A_statement_that_differs_leaves_the_charges_around_it_unknown()
+    {
+        // $10,000 into the offset on 10 June that its file lacks, and out again on 10 July.
+        var bank = new Bank { Deposits = [new(D(2025, 6, 10), 1_000_000), new(D(2025, 7, 10), -1_000_000)] };
+        var records = bank.Records();
+        var bare = records.Offsets[0] with { Entries = [] };
+
+        var check = InterestChecker.Check(records with { Offsets = [bare with { Stated = [new(D(2025, 5, 31), 4_000_000), new(D(2025, 6, 30), 5_000_000), new(D(2025, 9, 30), 4_000_000)] }] });
+
+        NobodyIsBlamed(check);
+        Assert.Equal([D(2025, 7, 1), D(2025, 8, 1)], check.Charges.Where(c => c.Reason == UnknownReason.StatementDiffers).Select(c => c.On));
+
+        // With statements that agree, the records are right and the bank isn't.
+        Assert.Equal(2, InterestChecker.Check(records with { Offsets = [bare] }).Charges.Count(c => c.State == ChargeState.Out));
+    }
+
+    [Fact]
+    public void Statements_that_agree_rule_out_a_balance_that_is_out()
+    {
+        var records = new Bank { Extra = i => i >= 10 ? 1_000 : 0 }.Records();
+        var stated = new Entry(D(2026, 5, 31), -50_000_000 + records.Loan.Entries.Where(e => e.On <= D(2026, 5, 31)).Sum(e => e.Cents));
+
+        Assert.Equal(PatternKind.RecordsOut, Assert.Single(InterestChecker.Check(records).Patterns).Kind);
+        var check = InterestChecker.Check(records with { Loan = records.Loan with { Stated = [stated] }, Offsets = [records.Offsets[0] with { Stated = [new(D(2026, 5, 31), 4_000_000)] }] });
+        Assert.Empty(check.Patterns);
+        Assert.Equal((12, 12_000L), (check.Charges.Count(c => c.State == ChargeState.Out), check.OverchargedCents));
+    }
+
+    [Fact]
+    public void A_rate_typed_wrong_is_one_question_and_not_a_bill()
+    {
+        var records = new Bank { Rates = [(Start, 621)], Deposits = Monthly(100_000) }.Records();
+
+        var check = InterestChecker.Check(records with { Rates = [new(Start, 584)] });
+
+        NobodyIsBlamed(check);
+        var pattern = Assert.Single(check.Patterns);
+        Assert.Equal((PatternKind.Rate, 621, 21), (pattern.Kind, pattern.RateBp, pattern.Charges));
+        Assert.All(check.Charges.Skip(1), c => Assert.Equal(UnknownReason.RateDoubtful, c.Reason));
+    }
+
+    [Fact]
+    public void A_rise_that_was_not_entered_is_one_question()
+    {
+        var records = new Bank { Rates = [(Start, 609), (D(2025, 6, 17), 634)] }.Records();
+
+        var check = InterestChecker.Check(records with { Rates = [new(Start, 609)] });
+
+        NobodyIsBlamed(check);
+        // June's is at both rates.
+        Assert.Equal((634, D(2025, 6, 1)), (Assert.Single(check.Patterns).RateBp, check.Patterns[0].From));
+        Assert.All(check.Charges.Take(5), c => Assert.Equal(ChargeState.Right, c.State));
+
+        // Two missed changes are two.
+        var two = new Bank { Rates = [(Start, 609), (D(2025, 6, 17), 634), (D(2026, 2, 1), 612)] }.Records();
+        Assert.Equal([634, 612], InterestChecker.Check(two with { Rates = [new(Start, 609)] }).Patterns.Select(p => p.RateBp));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_month_or_two_at_another_rate_is_still_the_banks(int months)
+    {
+        var check = InterestChecker.Check(new Bank { RateOf = (i, _, bp) => i >= 10 && i < 10 + months ? 634 : bp }.Records());
+
+        Assert.Empty(check.Patterns);
+        Assert.True(check.HasTotal);
+        Assert.Equal(months, check.Charges.Count(c => c.State == ChargeState.Out && c.Cause is { Kind: CauseKind.OtherRate, RateBp: 634 }));
+    }
+
+    [Fact]
+    public void An_offset_ignored_for_months_is_still_the_banks()
+    {
+        var check = InterestChecker.Check(new Bank { Deposits = Monthly(100_000) }.Records(i => i is >= 8 and < 13));
+
+        Assert.Equal((5, true), (check.Charges.Count(c => c.State == ChargeState.Out && c.Cause?.Kind == CauseKind.OffsetIgnored), check.HasTotal));
+        Assert.Empty(check.Patterns);
+    }
+
+    [Fact]
+    public void A_refund_on_its_own_is_no_undercharge()
+    {
+        var right = InterestChecker.Check(new Bank().Records() with { Corrections = [new(D(2025, 9, 10), 5_000)] });
+        NobodyIsBlamed(right);
+        Assert.Single(right.Corrections);
+
+        // More money back than was charged too much doesn't go below nothing, and what came before the mistake isn't for it.
+        var records = new Bank { Extra = i => i == 9 ? 3_000 : 0 }.Records();
+        Assert.Equal(0, InterestChecker.Check(records with { Corrections = [new(D(2025, 12, 10), 5_000)] }).OverchargedCents);
+        Assert.Equal(3_000, InterestChecker.Check(records with { Corrections = [new(D(2025, 3, 10), 5_000)] }).OverchargedCents);
+    }
+
+    [Fact]
+    public void With_two_charges_a_way_of_counting_cannot_be_told_from_a_mistake()
+    {
+        // A loan drawn in the records, by a bank that counts the night of the day it charges.
+        Bank Counting(int months) => new() { Months = months, Posts = due => (due, due.AddDays(1)) };
+
+        var check = InterestChecker.Check(Counting(2).Records());
+        NobodyIsBlamed(check);
+        Assert.Equal(UnknownReason.CountingUndecided, check.Charges[1].Reason);
+
+        Assert.All(InterestChecker.Check(Counting(8).Records()).Charges.Skip(1), c => Assert.Equal(ChargeState.Right, c.State));
+    }
+
+    [Fact]
+    public void Charges_posted_late_for_days_up_to_when_they_were_due_are_timing()
+    {
+        // Posted on the Monday when the 1st is on a weekend.
+        static DateOnly Workday(DateOnly day) => day.DayOfWeek switch { DayOfWeek.Saturday => day.AddDays(2), DayOfWeek.Sunday => day.AddDays(1), _ => day };
+        var check = InterestChecker.Check(new Bank { Posts = due => (Workday(due), due) }.Records());
+
+        NobodyIsBlamed(check);
+        Assert.Empty(check.Patterns);
+        var timing = check.Charges.Where(c => c.State == ChargeState.Timing).ToList();
+        Assert.True(timing.Count >= 8);
+        Assert.All(timing, c => Assert.Equal(CauseKind.OtherDays, c.Cause!.Kind));
+        // But for what the first charge, whose days can't be told, and the next one after the last make up.
+        Assert.InRange(timing.Where(c => c.On > D(2025, 4, 1) && c.On < D(2026, 11, 1)).Sum(c => c.DifferenceCents!.Value), -200, 200);
+    }
+
+    [Fact]
+    public void A_charge_on_the_last_business_day_for_the_whole_month_is_timing()
+    {
+        static DateOnly LastWorkday(DateOnly first)
+        {
+            var day = first.AddDays(-1);
+            while (day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) day = day.AddDays(-1);
+            return day;
+        }
+
+        NobodyIsBlamed(InterestChecker.Check(new Bank { Posts = due => (LastWorkday(due), due) }.Records()));
+        NobodyIsBlamed(InterestChecker.Check(new Bank { Posts = due => (LastWorkday(due), LastWorkday(due)) }.Records()));
+    }
+
+    [Fact]
+    public void Weekend_money_counted_on_the_monday_is_timing()
+    {
+        // $1,500 on every Saturday and a little less out on Wednesdays.
+        var deposits = Enumerable.Range(0, 95).SelectMany(w => new Entry[] { new(D(2025, 1, 4).AddDays(w * 7), 150_000), new(D(2025, 1, 8).AddDays(w * 7), -140_000) }).ToList();
+        var check = InterestChecker.Check(new Bank { Deposits = deposits, Counted = e => e.On.DayOfWeek == DayOfWeek.Saturday ? e.On.AddDays(2) : e.On }.Records());
+
+        NobodyIsBlamed(check);
+        Assert.Equal([CauseKind.Weekend], check.Charges.Where(c => c.State == ChargeState.Timing).Select(c => c.Cause!.Kind).Distinct());
+        Assert.True(check.Charges.Count(c => c.State == ChargeState.Timing) >= 3);
+    }
+
+    [Fact]
+    public void A_night_charged_twice_is_not_timing()
+    {
+        // About $74 more on one, and every other right.
+        var check = InterestChecker.Check(new Bank { Extra = i => i == 10 ? 7_400 : 0 }.Records());
+        Assert.Contains(check.Charges, c => c.State == ChargeState.Out && c.DifferenceCents > 7_000);
+    }
+
+    [Fact]
+    public void A_month_charged_twice_is_in_no_total_and_is_kept_apart()
+    {
+        var records = new Bank { Months = 8 }.Records();
+        var again = records.Charges[5] with { On = records.Charges[5].On.AddDays(6) };
+
+        var check = InterestChecker.Check(records with { Charges = [.. records.Charges, again], Loan = records.Loan with { Entries = [.. records.Loan.Entries, again with { Cents = -again.Cents }] } });
+
+        Assert.Equal(UnknownReason.ExtraCharge, Assert.Single(check.Charges, c => c.On == again.On).Reason);
+        Assert.Equal(0, check.OverchargedCents);
+    }
+}

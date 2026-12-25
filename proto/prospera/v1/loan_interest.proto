@@ -41,6 +41,9 @@ enum InterestChargeState {
   INTEREST_CHARGE_STATE_OUT = 2;
   // It can't be checked, for the reason given.
   INTEREST_CHARGE_STATE_UNKNOWN = 3;
+  // It comes out right when some of its days are counted with the next charge, or weekend money on the Monday, as its
+  // cause says. It isn't in the total.
+  INTEREST_CHARGE_STATE_TIMING = 4;
 }
 
 // Why a charge can't be checked.
@@ -53,7 +56,8 @@ enum InterestUnknownReason {
   INTEREST_UNKNOWN_REASON_FIRST_CHARGE = 2;
   // A charge seems to be missing before it.
   INTEREST_UNKNOWN_REASON_CHARGE_MISSING = 3;
-  // It came soon after another, so its days can't be told.
+  // It came soon after another, so its days can't be told. It may be a second charge for the same days, or a row that
+  // the records repeat.
   INTEREST_UNKNOWN_REASON_EXTRA_CHARGE = 4;
   // Some of its days are before an offset account's first records.
   INTEREST_UNKNOWN_REASON_OFFSET_BEFORE_RECORDS = 5;
@@ -61,6 +65,18 @@ enum InterestUnknownReason {
   INTEREST_UNKNOWN_REASON_OFFSET_RECORDS_STOP = 6;
   // No rate was entered for some of its days, and the earliest one doesn't fit.
   INTEREST_UNKNOWN_REASON_NO_RATE = 7;
+  // A charge is missing somewhere before it, or an extra one is there, and none has come out right since.
+  INTEREST_UNKNOWN_REASON_RECORDS_INCOMPLETE = 8;
+  // A statement balance recorded around it isn't what the transactions come to, on the loan or an offset account.
+  INTEREST_UNKNOWN_REASON_STATEMENT_DIFFERS = 9;
+  // It fits without the offset, and the rate was fixed. Many banks don't count an offset then.
+  INTEREST_UNKNOWN_REASON_FIXED_RATE = 10;
+  // It fits when the night of its own day is counted, and there are too few charges to say whether this bank does that.
+  INTEREST_UNKNOWN_REASON_COUNTING_UNDECIDED = 11;
+  // It is part of a pattern of the kind RECORDS_OUT.
+  INTEREST_UNKNOWN_REASON_RECORDS_OUT = 12;
+  // It is part of a pattern of the kind RATE.
+  INTEREST_UNKNOWN_REASON_RATE_DOUBTFUL = 13;
 }
 
 // What would explain a charge that is out.
@@ -79,6 +95,18 @@ enum InterestCauseKind {
   INTEREST_CAUSE_KIND_OTHER_RATE = 5;
   // A leap year divided by 366 and not 365, or the other way round when the bank's other charges are by 366.
   INTEREST_CAUSE_KIND_LEAP_YEAR = 6;
+  // What moved in the offset accounts on a weekend, counted on the Monday.
+  INTEREST_CAUSE_KIND_WEEKEND = 7;
+}
+
+// What charges in a row have in common.
+enum InterestPatternKind {
+  // Not given.
+  INTEREST_PATTERN_KIND_UNSPECIFIED = 0;
+  // They fit a balance that is out by one amount all along, so the records look wrong.
+  INTEREST_PATTERN_KIND_RECORDS_OUT = 1;
+  // They fit one other rate, so the rate entered may be wrong.
+  INTEREST_PATTERN_KIND_RATE = 2;
 }
 
 // Days in a row with the same balances and rate. Its interest is
@@ -166,7 +194,7 @@ message InterestCharge {
   int32 implied_rate_bp = 16;
   // How it is worked out, in date order.
   repeated InterestStretch stretches = 17;
-  // The likely reason it is out. Not set when none was found.
+  // The likely reason it is out, or what makes it timing. Not set when none was found.
   InterestCause cause = 18;
 }
 
@@ -176,6 +204,23 @@ message InterestGap {
   google.type.Date from = 1;
   // The last day.
   google.type.Date to = 2;
+}
+
+// One thing that explains three or more charges in a row. It is as likely in the records as at the bank, so those charges
+// can't be checked until it is settled.
+message InterestPattern {
+  // What it is.
+  InterestPatternKind kind = 1;
+  // The first night of the first charge.
+  google.type.Date from = 2;
+  // The last night of the last charge.
+  google.type.Date to = 3;
+  // How many charges fit it.
+  int32 charge_count = 4;
+  // For a balance, about how much more was owed, less offsets, than the records say. Negative for less.
+  int64 balance_cents = 5;
+  // For a rate, that rate in basis points.
+  int32 rate_bp = 6;
 }
 
 // Interest the bank gave back or took that doesn't put one charge right.
@@ -202,8 +247,9 @@ message CheckLoanInterestResponse {
   repeated InterestGap gaps = 3;
   // Corrections that stand on their own.
   repeated InterestCorrection corrections = 4;
-  // What was charged too much: the charges that are out added up, less those corrections. Negative when too
-  // little was charged. Those that can't be checked aren't in it.
+  // What was charged too much, if the records and rates are complete: the charges that are out added up, less money
+  // given back since the first of them, though not below zero for that. Negative when too little was charged. Those
+  // that can't be checked or are only timing aren't in it. Zero when has_total isn't set.
   int64 overcharged_cents = 5;
   // Whether this bank counts the night of the day it charges, and not that of the charge before. That is worked out
   // from which way more charges come out right.
@@ -212,6 +258,11 @@ message CheckLoanInterestResponse {
   google.type.Date first_rate_from = 7;
   // The offset accounts taken off what is owed.
   repeated string offset_account_ids = 8;
-  // Whether this bank divides a leap year by 366 and not 365. That is worked out like counts_own_night.
+  // Whether this bank divides a leap year by 366 and not 365. It takes six more charges that come out
+  // right that way to say so.
   bool counts_leap_years = 9;
+  // What charges in a row have in common, in date order.
+  repeated InterestPattern patterns = 10;
+  // Whether there is a total to show: something is out, and no pattern puts the rate in doubt.
+  bool has_total = 11;
 }

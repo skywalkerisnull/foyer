@@ -20,6 +20,13 @@ public sealed class InterestTransactionsTests
     [InlineData("REVERSAL OF FEE", 100, null, 0, 0)]
     [InlineData("INTEREST REVERSAL", 100, null, 0, 100)]
     [InlineData("INTEREST ADJUSTMENT", -100, null, 0, -100)]
+    [InlineData("ACCOUNT KEEPING FEE", -100, "Interest and fees", 0, 0)]
+    [InlineData("INTEREST CREDIT", 100, null, 0, 100)]
+    [InlineData("INTEREST ADJ", 100, null, 0, 100)]
+    [InlineData("DIRECT CREDIT INTEREST PAYMENT", 100, null, 0, 0)]
+    [InlineData("INTEREST PAYMENT CREDIT", 100, "Loan interest", 0, 0)]
+    // Money out that says credit is still a charge.
+    [InlineData("CREDIT INTEREST CHARGED", -100, null, 100, 0)]
     public void Interest_and_its_corrections_are_told_apart(string text, long cents, string? category, long charged, long corrected)
     {
         var (charges, corrections) = InterestTransactions.Find([Whole(text, cents, category)]);
