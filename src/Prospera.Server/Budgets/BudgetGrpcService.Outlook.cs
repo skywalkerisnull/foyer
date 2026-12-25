@@ -58,27 +58,33 @@ public sealed partial class BudgetGrpcService
         var dues = await DuesAsync(scheme, from < lateFrom ? from : lateFrom, today.AddYears(1), ct);
         var owing = dues.Where(d => d.IsOwing).ToList();
         var scheduled = owing.Where(d => d.Date <= last).ToList();
-        var envelopes = scheme.Envelopes.Where(e => Runs(e, scheme, week, week.AddDays(6))).Select(e =>
+        var envelopes = scheme.Envelopes.Where(e => !(e.ArchivedFrom <= today)).Select(e =>
         {
             var input = Input(e, scheme, totals, moves);
             var bills = owing.Where(d => d.Cents < 0 && d.Counted.EnvelopeId == e.Id).ToList();
-            return (Envelope: e, Input: input, Left: EnvelopeLedger.Figures(input, week, week.AddDays(6), today).LeftCents, Bills: bills, InWindow: -bills.Where(d => d.Date <= last).Sum(d => d.Cents));
+            return (Envelope: e, Input: input, Started: input.StartWeek <= today, Left: input.StartWeek <= today ? EnvelopeLedger.Figures(input, week, week.AddDays(6), today).LeftCents : 0, Bills: bills, InWindow: -bills.Where(d => d.Date <= last).Sum(d => d.Cents));
         }).ToList();
         var (spending, setAside) = (envelopes.Where(e => e.Envelope.Kind == EnvelopeKind.Spending).ToList(), envelopes.Where(e => e.Envelope.Kind == EnvelopeKind.SetAside).ToList());
 
         var ours = scheme.AccountIds;
         var cash = await balances.DetailAsync(db.Accounts.AsNoTracking().Where(a => ours.Contains(a.Id)), today, ct);
         var pay = owing.Where(d => d.Date > today && d.Cents > 0 && d.Item.Kind is RecurringKind.Income or RecurringKind.Transfer).Min(d => (DateOnly?)d.Date);
+        var reservedFrom = SafeToSpend.ReservedFrom(today, pay);
+        var spends = spending.Select(e => e.Envelope.Id).ToHashSet();
         var result = SafeToSpend.Calculate(
-            cash.Values.Sum(b => b.Cents), today, pay, [.. scheduled.Select(d => (d.Date, d.Cents))],
-            [.. spending.Select(e => EnvelopeLedger.WeeklyOn(e.Input, pay ?? today.AddDays(SafeToSpend.DaysToAnUnknownPay)))],
+            cash.Values.Sum(b => b.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.Date, d.Cents))],
+            [.. spending.Select(e => new SpendingReserve(EnvelopeLedger.WeeklyOn(e.Input, reservedFrom), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
             [.. setAside.Select(e => (e.Left, e.InWindow))]);
+        var basis = result.NextPay is not null ? SafeToSpendBasis.NextPay
+            : scheduled.Count > 0 || envelopes.Count > 0 ? SafeToSpendBasis.NoPay : SafeToSpendBasis.NothingSetUp;
         return new(dues, new Contracts.V1.SafeToSpend
         {
-            SafeCents = result.SafeCents,
+            SafeCents = basis == SafeToSpendBasis.NothingSetUp ? 0 : result.SafeCents,
+            Basis = basis,
             AsAt = today.ToProto(),
             NextPay = result.NextPay.ToProto(),
-            NextPayKnown = pay is not null,
+            NextPayKnown = result.NextPay is not null,
+            ReservedFrom = result.ReservedFrom.ToProto(),
             CashCents = result.CashCents,
             Accounts = { cash.OrderBy(b => b.Key).Select(b => new AccountCash { AccountId = b.Key.ToString(), BalanceCents = b.Value.Cents }) },
             LowPointCents = result.LowPointCents,
@@ -92,9 +98,11 @@ public sealed partial class BudgetGrpcService
                 }),
             },
             Days = { result.Days.Select(d => new CashDay { Date = d.Date.ToProto(), Cents = d.Cents }) },
-            Scheduled = { scheduled.Select(ToMessage) },
+            Scheduled = { scheduled.Select(d => ToMessage(d, IsSpending(d) && d.Date >= reservedFrom)) },
             LeftInEnvelopesCents = spending.Sum(e => Math.Max(0, e.Left)),
-        }, setAside.ToDictionary(e => e.Envelope.Id, e => (ToShortfall(e.Left, EnvelopeLedger.WeeklyOn(e.Input, today), e.Bills), Next(e.Bills))));
+        }, setAside.Where(e => e.Started).ToDictionary(e => e.Envelope.Id, e => (ToShortfall(e.Left, EnvelopeLedger.WeeklyOn(e.Input, today), e.Bills), Next(e.Bills))));
+
+        bool IsSpending(Due due) => due.Cents < 0 && due.Counted.EnvelopeId is { } id && spends.Contains(id);
 
         EnvelopeShortfall? ToShortfall(long left, long weekly, List<Due> bills) =>
             EnvelopeLedger.Shortfall(left, weekly, today, [.. bills.Select(b => (b.Date, -b.Cents))]) is var (cents, due)
@@ -127,13 +135,13 @@ public sealed partial class BudgetGrpcService
         if (outlook is not null && outlook.Bills.TryGetValue(Guid.Parse(line.EnvelopeId), out var bills))
         {
             line.Shortfall = bills.Shortfall;
-            line.NextBills.AddRange(bills.Next.Select(ToMessage));
+            line.NextBills.AddRange(bills.Next.Select(b => ToMessage(b)));
         }
 
         return line;
     }
 
-    private static BudgetDue ToMessage(Due due) => new()
+    private static BudgetDue ToMessage(Due due, bool fromReserve = false) => new()
     {
         ItemId = due.Item.Id.ToString(),
         Name = due.Item.Name,
@@ -143,5 +151,6 @@ public sealed partial class BudgetGrpcService
         AmountCents = due.Cents,
         CountsAs = due.Counted.Kind,
         EnvelopeId = due.Counted.EnvelopeId?.ToString() ?? "",
+        FromReserve = fromReserve,
     };
 }
