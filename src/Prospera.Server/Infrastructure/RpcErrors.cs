@@ -1,5 +1,7 @@
 using Google.Rpc;
 using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Status = Grpc.Core.Status;
 
 namespace Prospera.Server.Infrastructure;
@@ -33,6 +35,13 @@ internal static class RpcErrors
 
     /// <summary>ABORTED: someone else saved the record first (transcoding renders 409).</summary>
     public static RpcException Stale() => new(new Status(StatusCode.Aborted, "This changed since you opened it."));
+
+    /// <summary>Whether a save was refused for referring to something that is gone, or removing something referred to.</summary>
+    public static bool IsBrokenReference(DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation };
+
+    /// <summary>Whether a save was refused for repeating something that must be unique.</summary>
+    public static bool IsDuplicate(DbUpdateException ex) => ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     /// <summary>PERMISSION_DENIED: the caller may not do this (transcoding renders 403).</summary>
     public static RpcException PermissionDenied(string message) => new(new Status(StatusCode.PermissionDenied, message));

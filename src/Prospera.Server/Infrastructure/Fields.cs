@@ -1,0 +1,84 @@
+using Date = Google.Type.Date;
+
+namespace Prospera.Server.Infrastructure;
+
+/// <summary>
+/// Reads a request's fields, keeping what is wrong with each so a form can show all of it at once. Call
+/// <see cref="ThrowIfInvalid"/> before using what was read.
+/// </summary>
+internal sealed class Fields
+{
+    /// <summary>Ten trillion cents either way: far more than a household has, and sums of a million of them still fit.</summary>
+    public const long MaxCents = 10_000_000_000_000;
+
+    private const int EarliestYear = 1900;
+    private readonly Dictionary<string, string> errors = [];
+
+    /// <summary>Notes what is wrong with a field; its first error is the one shown.</summary>
+    public void Wrong(string field, string message) => errors.TryAdd(field, message);
+
+    public void ThrowIfInvalid()
+    {
+        if (errors.Count > 0) throw RpcErrors.Invalid(errors);
+    }
+
+    /// <summary>One line of text, trimmed. <paramref name="missing"/> is the error when it is empty; null allows that.</summary>
+    public string Line(string field, string value, int max, string? missing = null)
+    {
+        var text = value.Trim();
+        if (text.Length == 0 && missing is not null) Wrong(field, missing);
+        else if (text.Length > max) Wrong(field, $"Use at most {max} characters.");
+        else if (text.Any(char.IsControl)) Wrong(field, "Use one line of ordinary text.");
+        return text;
+    }
+
+    public long Cents(string field, long value)
+    {
+        if (value is < -MaxCents or > MaxCents) Wrong(field, "This amount is too large.");
+        return value;
+    }
+
+    /// <summary>A whole date from 1900 on; null, with an error only when <paramref name="missing"/> is given, when it is left out.</summary>
+    public DateOnly? Day(string field, Date? value, string? missing = null)
+    {
+        if (value is null)
+        {
+            if (missing is not null) Wrong(field, missing);
+            return null;
+        }
+
+        if (value.Year is >= EarliestYear and <= 9999 && value.Month is >= 1 and <= 12 && value.Day >= 1 && value.Day <= DateTime.DaysInMonth(value.Year, value.Month))
+        {
+            return new DateOnly(value.Year, value.Month, value.Day);
+        }
+
+        Wrong(field, $"Enter a real date from {EarliestYear} on.");
+        return null;
+    }
+
+    /// <summary>The same, refusing a date after <paramref name="today"/>.</summary>
+    public DateOnly? PastDay(string field, Date? value, DateOnly today, string? missing = null)
+    {
+        var day = Day(field, value, missing);
+        if (day > today) Wrong(field, "This date is in the future.");
+        return day;
+    }
+
+    /// <summary>An id; null, with an error, when it isn't one.</summary>
+    public Guid? Id(string field, string value)
+    {
+        if (Guid.TryParse(value, out var id)) return id;
+        Wrong(field, value.Length == 0 ? "Choose one." : "This is not a valid id.");
+        return null;
+    }
+
+    /// <summary>An id that may be left out.</summary>
+    public Guid? OptionalId(string field, string value) => value.Length == 0 ? null : Id(field, value);
+}
+
+internal static class ProtoDates
+{
+    public static Date ToProto(this DateOnly date) => new() { Year = date.Year, Month = date.Month, Day = date.Day };
+
+    public static Date? ToProto(this DateOnly? date) => date is { } d ? d.ToProto() : null;
+}

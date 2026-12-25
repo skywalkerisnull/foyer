@@ -61,6 +61,113 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<Person> UnlinkPersonAsync(UnlinkPersonRequest request, CancellationToken ct = default) =>
         SendAsync<Person>(HttpMethod.Post, $"v1/people/{Uri.EscapeDataString(request.Id)}:unlink", request, ct);
 
+    public async Task<IReadOnlyList<Account>> ListAccountsAsync(bool includeClosed = false, CancellationToken ct = default) =>
+        (await SendAsync<ListAccountsResponse>(HttpMethod.Get, $"v1/accounts{Query(("include_closed", includeClosed ? "true" : ""))}", null, ct)).Accounts;
+
+    public Task<Account> GetAccountAsync(string id, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(id)}", null, ct);
+
+    public Task<Account> CreateAccountAsync(CreateAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Post, "v1/accounts", request, ct);
+
+    public Task<Account> UpdateAccountAsync(UpdateAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Put, $"v1/accounts/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task<Account> CloseAccountAsync(CloseAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.Id)}:close", request, ct);
+
+    public Task<Account> ReopenAccountAsync(ReopenAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<Account>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.Id)}:reopen", request, ct);
+
+    public Task DeleteAccountAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteAccountResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(id)}", null, ct);
+
+    public async Task<IReadOnlyList<RecordedValue>> ListValuesAsync(string accountId, CancellationToken ct = default) =>
+        (await SendAsync<ListValuesResponse>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/values", null, ct)).Values;
+
+    public Task<RecordedValue> RecordValueAsync(RecordValueRequest request, CancellationToken ct = default) =>
+        SendAsync<RecordedValue>(HttpMethod.Put, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values", request, ct);
+
+    public Task DeleteValueAsync(DeleteValueRequest request, CancellationToken ct = default) =>
+        SendAsync<DeleteValueResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values{Query(Day("date", request.Date))}", null, ct);
+
+    public Task<ListTransactionsResponse> ListTransactionsAsync(ListTransactionsRequest request, CancellationToken ct = default) =>
+        SendAsync<ListTransactionsResponse>(HttpMethod.Get, "v1/transactions" + Query(
+        [
+            ("person_id", request.PersonId), ("account_id", request.AccountId), ("category_id", request.CategoryId),
+            ("uncategorised", request.Uncategorised ? "true" : ""), .. Day("from", request.From), .. Day("to", request.To),
+            ("text", request.Text), ("page_token", request.PageToken),
+        ]), null, ct);
+
+    public Task<Transaction> CreateTransactionAsync(CreateTransactionRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Post, "v1/transactions", request, ct);
+
+    /// <summary>Changes only the fields that are set.</summary>
+    public Task<Transaction> UpdateTransactionAsync(UpdateTransactionRequest request, CancellationToken ct = default) =>
+        SendAsync<Transaction>(HttpMethod.Patch, $"v1/transactions/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task DeleteTransactionAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"v1/transactions/{Uri.EscapeDataString(id)}", null, ct);
+
+    /// <summary>Returns how many transactions were given the category.</summary>
+    public async Task<int> CategoriseTransactionsAsync(CategoriseTransactionsRequest request, CancellationToken ct = default) =>
+        (await SendAsync<CategoriseTransactionsResponse>(HttpMethod.Post, "v1/transactions:categorise", request, ct)).Count;
+
+    public async Task<IReadOnlyList<Category>> ListCategoriesAsync(bool includeArchived = false, CancellationToken ct = default) =>
+        (await SendAsync<ListCategoriesResponse>(HttpMethod.Get, $"v1/categories{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Categories;
+
+    public Task<Category> CreateCategoryAsync(CreateCategoryRequest request, CancellationToken ct = default) =>
+        SendAsync<Category>(HttpMethod.Post, "v1/categories", request, ct);
+
+    public Task<Category> UpdateCategoryAsync(UpdateCategoryRequest request, CancellationToken ct = default) =>
+        SendAsync<Category>(HttpMethod.Put, $"v1/categories/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task<Category> ArchiveCategoryAsync(ArchiveCategoryRequest request, CancellationToken ct = default) =>
+        SendAsync<Category>(HttpMethod.Post, $"v1/categories/{Uri.EscapeDataString(request.Id)}:archive", request, ct);
+
+    public Task<Category> RestoreCategoryAsync(RestoreCategoryRequest request, CancellationToken ct = default) =>
+        SendAsync<Category>(HttpMethod.Post, $"v1/categories/{Uri.EscapeDataString(request.Id)}:restore", request, ct);
+
+    public Task DeleteCategoryAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteCategoryResponse>(HttpMethod.Delete, $"v1/categories/{Uri.EscapeDataString(id)}", null, ct);
+
+    /// <summary>The rules, in the order they are tried.</summary>
+    public async Task<IReadOnlyList<CategoryRule>> ListRulesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListRulesResponse>(HttpMethod.Get, "v1/rules", null, ct)).Rules;
+
+    public Task<CategoryRule> CreateRuleAsync(CreateRuleRequest request, CancellationToken ct = default) =>
+        SendAsync<CategoryRule>(HttpMethod.Post, "v1/rules", request, ct);
+
+    public Task<CategoryRule> UpdateRuleAsync(UpdateRuleRequest request, CancellationToken ct = default) =>
+        SendAsync<CategoryRule>(HttpMethod.Put, $"v1/rules/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    /// <summary>Returns every rule in its new order.</summary>
+    public async Task<IReadOnlyList<CategoryRule>> MoveRuleAsync(MoveRuleRequest request, CancellationToken ct = default) =>
+        (await SendAsync<MoveRuleResponse>(HttpMethod.Post, $"v1/rules/{Uri.EscapeDataString(request.Id)}:move", request, ct)).Rules;
+
+    public Task DeleteRuleAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteRuleResponse>(HttpMethod.Delete, $"v1/rules/{Uri.EscapeDataString(id)}", null, ct);
+
+    /// <summary>Returns how many transactions got a category.</summary>
+    public async Task<int> ApplyRulesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ApplyRulesResponse>(HttpMethod.Post, "v1/rules:apply", new ApplyRulesRequest(), ct)).CategorisedCount;
+
+    public Task<ListChangesResponse> ListChangesAsync(ListChangesRequest request, CancellationToken ct = default) =>
+        SendAsync<ListChangesResponse>(HttpMethod.Get, $"v1/changes{Query(("record_id", request.RecordId), ("page_token", request.PageToken))}", null, ct);
+
+    /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
+    private static string Query(params IEnumerable<(string Name, string Value)> parameters)
+    {
+        var given = parameters.Where(p => p.Value.Length > 0).Select(p => $"{p.Name}={Uri.EscapeDataString(p.Value)}").ToList();
+        return given.Count == 0 ? "" : $"?{string.Join('&', given)}";
+    }
+
+    /// <summary>A date as the query parameters the REST route reads it from; none when there is no date.</summary>
+    private static IEnumerable<(string Name, string Value)> Day(string name, Google.Type.Date? date) =>
+        date is null ? [] : [($"{name}.year", Number(date.Year)), ($"{name}.month", Number(date.Month)), ($"{name}.day", Number(date.Day))];
+
+    private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
     {
         using var request = new HttpRequestMessage(method, url);
