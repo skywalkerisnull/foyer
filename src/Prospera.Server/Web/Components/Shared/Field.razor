@@ -1,7 +1,7 @@
 @* A labelled input in a PostForm. Name is the API's field name, so its errors land here. A select or textarea goes inside:
    <Field Name="kind" Label="Kind" Value="@kind" Context="f"> <select class="select" @attributes="f.Attributes"> … </Field> *@
 <div class="@($"field {(Error is null ? "" : "field--error")}".TrimEnd())">
-    <label for="@Id">@Label</label>
+    <label for="@Id">@if (LabelContent is null) { @Label } else { @LabelContent }</label>
     @if (ChildContent is not null)
     {
         @ChildContent(new(Typed, Shared))
@@ -21,6 +21,8 @@
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     /// <summary>What is saved now. After a refusal, what was typed shows instead.</summary>
     [Parameter] public string? Value { get; set; }
+    /// <summary>The label, when it takes more than text.</summary>
+    [Parameter] public RenderFragment? LabelContent { get; set; }
     [Parameter] public string? Hint { get; set; }
     [Parameter] public string Type { get; set; } = "text";
     /// <summary>An amount: see MoneyText for its value and for reading it.</summary>

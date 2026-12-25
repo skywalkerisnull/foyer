@@ -1,4 +1,3 @@
-using System.Globalization;
 using Google.Type;
 using Prospera.Contracts.V1;
 
@@ -46,21 +45,6 @@ public sealed class HouseholdNames
 
     /// <summary>A person's place, from 1, which gives their colour.</summary>
     public int OrderOf(string personId) => People.Index().FirstOrDefault(p => p.Item.Id == personId, (-1, null!)).Index + 1;
-}
-
-/// <summary>Bank dates in the words of the pages.</summary>
-internal static class DayText
-{
-    public static DateOnly ToDay(this Date date) => new(date.Year, date.Month, date.Day);
-
-    /// <summary>For a date input: <c>2026-12-25</c>.</summary>
-    public static string ForInput(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    /// <summary><c>25 Dec 2026</c>.</summary>
-    public static string Short(DateOnly day) => day.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
-
-    /// <summary><c>Friday 25 December</c>, with the year when it isn't this one.</summary>
-    public static string Heading(DateOnly day, DateOnly today) => day.ToString(day.Year == today.Year ? "dddd d MMMM" : "dddd d MMMM yyyy", CultureInfo.InvariantCulture);
 }
 
 internal static class TransactionSearch

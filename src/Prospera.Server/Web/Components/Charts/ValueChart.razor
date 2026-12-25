@@ -1,0 +1,46 @@
+@using System.Globalization
+@* An account's recorded values over time: a step line, as each holds until the next. Drawn twice; app.css picks one. *@
+<figure class="chart">
+    <div class="chart--narrow">@Draw("value-narrow", 340, 180)</div>
+    <div class="chart--wide">@Draw("value-wide", 900, 220)</div>
+</figure>
+
+@code {
+    private const double Left = 52, Top = 22;
+
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>At least two, oldest first.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(DateOnly Date, long Cents)> Values { get; set; } = [];
+    /// <summary>Where the line ends: today, or the day the account closed.</summary>
+    [Parameter, EditorRequired] public DateOnly End { get; set; }
+    [Parameter] public string EndLabel { get; set; } = "Today";
+
+    private RenderFragment Draw(string id, int width, int height)
+    {
+        var (right, bottom) = (width - 8d, height - 22d);
+        var axis = ChartAxis.Of(Values.Min(v => v.Cents), Values.Max(v => v.Cents));
+        var first = Values[0].Date;
+        var days = Math.Max(1, End.DayNumber - first.DayNumber);
+        double X(DateOnly day) => Left + (right - Left) * (day.DayNumber - first.DayNumber) / days;
+        double Y(long cents) => axis.Y(cents, Top, bottom);
+        string At(double position) => ChartAxis.At(position);
+        var last = Values[^1];
+        var path = new System.Text.StringBuilder($"M{At(Left)} {At(Y(Values[0].Cents))}");
+        foreach (var (date, cents) in Values.Skip(1)) path.Append(CultureInfo.InvariantCulture, $"H{At(X(date))}V{At(Y(cents))}");
+        path.Append(CultureInfo.InvariantCulture, $"H{At(right)}");
+
+        return @<svg viewBox="0 0 @width @height" role="img" aria-labelledby="@id">
+            <title id="@id">@($"Recorded value of {Name} over time. Each value holds until the next. The table below has every figure.")</title>
+            @foreach (var tick in axis.Ticks)
+            {
+                <g><line class="@(tick == 0 ? "axis" : "grid")" x1="@At(Left)" x2="@At(right)" y1="@At(Y(tick))" y2="@At(Y(tick))" /><text x="@At(Left - 6)" y="@At(Y(tick) + 4)" text-anchor="end">@axis.Label(tick)</text></g>
+            }
+            <path class="line" d="@path.ToString()" />
+            @foreach (var (date, cents) in Values)
+            {
+                <circle class="dot" cx="@At(X(date))" cy="@At(Y(cents))" r="5"><title>@DayText.Short(date): @MoneyText.Format(cents)</title></circle>
+            }
+            <g><text x="@At(Left)" y="@At(height - 4)">@DayText.Short(first)</text><text x="@At(right)" y="@At(height - 4)" text-anchor="end">@EndLabel</text><text class="value-label" x="@At(right)" y="@At(Y(last.Cents) - 10)" text-anchor="end">@ChartAxis.Rounded(last.Cents)</text></g>
+        </svg>;
+    }
+}

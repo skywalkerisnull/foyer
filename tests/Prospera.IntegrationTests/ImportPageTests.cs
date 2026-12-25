@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Google.Protobuf;
+using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
 
