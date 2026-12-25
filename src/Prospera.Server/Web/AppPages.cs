@@ -24,6 +24,7 @@ internal static class AppPages
         new("/", "Overview", "home"),
         new("/accounts", "Accounts", "accounts"),
         new("/transactions", "Transactions", "list"),
+        new("/recurring", "Bills and income", "repeat", NavPlace.MoreOnPhone),
         new("/transfers", "Transfers", "transfer", NavPlace.MoreOnPhone),
         new("/import", "Import", "import"),
         new("/categories", "Categories", "tag", NavPlace.SetUp),
