@@ -144,6 +144,25 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         Assert.Equal(category.Id, (await home.ReadAsync(row)).CategoryId);
     }
 
+    [Fact]
+    public async Task A_new_category_in_the_edit_form_offers_a_rule()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var category = await home.AddCategoryAsync();
+        var row = await home.SpendAsync(account, Day(2026, 2, 1), -100, $"Zz{Letters()} store 123");
+        using var browser = await BrowserAsync();
+        var (page, action) = ($"{PageOf(account)}&edit={row.Id}", $"/transactions/{row.Id}/edit");
+
+        using var chosen = await browser.SendFormAsync(page, action, ("category_id", category.Id));
+        Assert.Contains($"offer={row.Id}", chosen.Headers.Location!.OriginalString);
+        Assert.Contains($"/transactions/{row.Id}/rule", await browser.ReadPageAsync(chosen.Headers.Location.OriginalString));
+
+        // Only a note changes, so there is nothing to offer.
+        using var noted = await browser.SendFormAsync(page, action, ("category_id", category.Id), ("note", "Ours"));
+        Assert.DoesNotContain("offer=", noted.Headers.Location!.OriginalString);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

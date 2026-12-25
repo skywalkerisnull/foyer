@@ -90,6 +90,26 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task Two_the_same_on_one_day_become_two_items_that_are_each_paid_once()
+    {
+        for (var plan = 0; plan < 2; plan++) await SpendMonthlyAsync("Pingle mobile", -4500);
+        var category = await home.AddCategoryAsync();
+
+        var first = Assert.Single(await SuggestionsAsync());
+        Assert.Equal((-4500L, 2, 4), (first.AmountCents, first.SameDayCount, first.Evidence.Count));
+        first.NextDue = Day(2026, 9, 8);
+        await AddItemAsync(first, category.Id);
+        var second = Assert.Single(await SuggestionsAsync());
+        Assert.Equal((-4500L, 1, 4), (second.AmountCents, second.SameDayCount, second.Evidence.Count));
+        second.NextDue = Day(2026, 9, 8);
+        await AddItemAsync(second, category.Id);
+
+        Assert.Empty(await SuggestionsAsync());
+        var due = (await home.GetAsync<ListOccurrencesResponse>("/v1/recurring/occurrences?from.year=2026&from.month=9&from.day=1&to.year=2026&to.month=12&to.day=25")).Occurrences;
+        Assert.Equal((8, 8), (due.Count(o => o.State == OccurrenceState.Paid), due.Select(o => o.TransactionId).Distinct().Count()));
+    }
+
+    [Fact]
     public async Task What_has_stopped_and_what_a_loan_charges_are_not_suggested()
     {
         foreach (var month in new[] { 7, 8, 9, 10 }) await home.SpendAsync(account, Day(2026, month, 8), -1500, "Old magazine");

@@ -396,6 +396,9 @@ message RecurringSuggestion {
   google.type.Date next_due = 10;
   // The transactions it comes from, oldest first.
   repeated SuggestionEvidence evidence = 11;
+  // How many the same the latest day has, such as 2 for two phone plans at one price. An item is paid by one of
+  // them, so this suggestion is for one, and the next is suggested once an item for this one is added.
+  int32 same_day_count = 12;
 }
 
 // A transaction that a suggestion comes from.
