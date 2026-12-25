@@ -60,13 +60,27 @@ public sealed class GoalLineTests
     }
 
     [Fact]
+    public void Words_dont_claim_a_forecast_there_isnt_or_a_shortfall_of_nothing()
+    {
+        var goal = new GoalProgress { Goal = new() { TargetCents = 1_000_00, TargetDate = new() { Year = 2026, Month = 12, Day = 1 } }, Status = GoalStatus.Behind, ShortCents = 40 };
+        Assert.Equal("It was wanted by 1 Dec 2026, and $1 is still to go.", GoalText.Outlook(goal, Today));
+
+        goal.Forecast.Add(new GoalPoint());
+        (goal.Goal.TargetDate, goal.ExtraWeeklyCents) = (new() { Year = 2027, Month = 6, Day = 30 }, 2);
+        Assert.StartsWith("The forecast is $1 short on 30 Jun 2027.", GoalText.Outlook(goal, Today), StringComparison.Ordinal);
+        (goal.Goal.TargetDate, goal.Goal.EnvelopeId) = (new() { Year = 2026, Month = 12, Day = 25 }, "e");
+        Assert.Equal("Due today", GoalText.Status(goal, Today));
+        Assert.StartsWith("It is wanted today, and $1 is still to go.", GoalText.Outlook(goal, Today), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Words_say_what_is_missing_and_what_would_make_it_up()
     {
         static Google.Type.Date On(int year, int month, int day) => new() { Year = year, Month = month, Day = day };
         var goal = new GoalProgress
         {
             Goal = new() { TargetCents = 1_000_00, TargetDate = On(2027, 6, 30) }, Status = GoalStatus.Behind, ShortCents = 300_00, ExtraWeeklyCents = 11_42, ForecastDate = On(2027, 9, 30),
-            PaceKnown = true, PaceMonthlyCents = -20_00,
+            PaceKnown = true, PaceMonthlyCents = -20_00, Forecast = { new GoalPoint { Date = On(2027, 6, 30), AmountCents = 700_00 } },
         };
 
         Assert.Equal("The forecast is $300 short on 30 Jun 2027. About $12 more a week would make that up. As things are, the forecast gets there by the end of September 2027.", GoalText.Outlook(goal, Today));

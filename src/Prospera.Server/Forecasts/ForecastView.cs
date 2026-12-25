@@ -68,6 +68,13 @@ internal sealed class ForecastView
         _ => true,
     };
 
+    /// <summary>An account's balance at the close of the first day and of each day after it on which something happens.</summary>
+    public IReadOnlyList<(DateOnly Date, long Cents)> Closes(Guid accountId)
+    {
+        var (account, start) = (_accounts[accountId], _result.Plan.Start);
+        return [(start, Share(account, _result.BalanceOn(accountId, start))), .. _result.Events.Where(e => e.AccountId == accountId && e.Date > start).GroupBy(e => e.Date).Select(g => (g.Key, Share(account, g.Last().BalanceAfterCents)))];
+    }
+
     /// <summary>The start as it opened, each month end, and the end: the same days as <see cref="MonthSeries"/>.</summary>
     public IEnumerable<ForecastPoint> Points()
     {

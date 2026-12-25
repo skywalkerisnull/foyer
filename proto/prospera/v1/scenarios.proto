@@ -728,6 +728,8 @@ message GoalAhead {
   google.type.Date short_again_on = 6;
   // The first month end after that which has it again, or not set.
   google.type.Date back_on = 7;
+  // Whether there is enough at the end of wanted_by itself. False when that isn't set.
+  bool in_time = 8;
 }
 
 // What a changed repayment does to the rest of the envelope it is paid from. It is part of the difference in net worth.

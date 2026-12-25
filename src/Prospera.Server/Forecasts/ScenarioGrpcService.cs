@@ -223,7 +223,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         var results = runs.Select((run, i) =>
         {
             var result = new ScenarioResult { ScenarioIds = { combinations[i].Select(id => id.ToString()) }, Summary = Summarise(runs[0], plan, run), Forecast = ForecastRunner.ToMessage(run) };
-            result.Summary.Goals.AddRange(GoalLines.Ahead(goals, result.Forecast));
+            result.Summary.Goals.AddRange(GoalLines.Ahead(goals, result.Forecast, run.Result));
             return result;
         }).ToList();
         return new() { Baseline = results[0], Combinations = { results.Skip(1) } };

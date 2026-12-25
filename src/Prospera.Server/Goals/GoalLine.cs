@@ -4,7 +4,7 @@ namespace Prospera.Server.Goals;
 /// A goal as a stretch of its account's balance: it begins at <paramref name="Floor"/> and is reached at <paramref name="Goal"/>.
 /// Balances are signed, so paying a debt down and saving up are the same sum.
 /// </summary>
-/// <param name="Floor">What earlier goals on the account take, or a debt's first balance.</param>
+/// <param name="Floor">What earlier goals on the account take, or a debt's lowest balance: the most that was owed.</param>
 /// <param name="Goal">The balance at which it is reached.</param>
 /// <param name="IsDebt">Whether amounts are what is still owed, instead of what is saved.</param>
 internal readonly record struct GoalLine(long Floor, long Goal, bool IsDebt)
@@ -28,6 +28,22 @@ internal readonly record struct GoalLine(long Floor, long Goal, bool IsDebt)
         }
 
         return null;
+    }
+
+    /// <summary>The first day it is reached, today when it is now, and the first after that on which there isn't enough any more.</summary>
+    /// <param name="now">The balance now.</param>
+    /// <param name="today">Today.</param>
+    /// <param name="closes">The balance from each day that changes it, from today on.</param>
+    public (DateOnly? Reached, DateOnly? ShortAgain) Days(long now, DateOnly today, IEnumerable<(DateOnly Date, long Cents)> closes)
+    {
+        DateOnly? reached = IsReached(now) ? today : null;
+        foreach (var (date, cents) in closes)
+        {
+            if (reached is null && IsReached(cents)) reached = date;
+            else if (reached is not null && !IsReached(cents)) return (reached, date);
+        }
+
+        return (reached, null);
     }
 
     /// <summary>How much of the way a balance is, from 0 to 10000. Only a goal that is reached is at 10000.</summary>

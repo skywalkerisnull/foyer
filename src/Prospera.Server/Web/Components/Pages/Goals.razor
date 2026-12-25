@@ -24,13 +24,14 @@
     var envelope = envelopes.Find(goal.Goal.EnvelopeId);
     <section class="panel" id="goal-@id" aria-labelledby="goal-@id-name">
         <div class="panel-head"><h2 id="goal-@id-name">@goal.Goal.Name</h2><GoalStatusBadge Goal="goal" Today="today" /></div>
-        <p><GoalFigures Goal="goal" />, @GoalFigures.Percent(goal) of the way@(goal.IsDebt ? $" from {MoneyText.Format(goal.StartCents)}" : ""). @if (envelope is null) { <a class="tap tap--after" href="/accounts/@goal.Goal.AccountId">@names.AccountName(goal.Goal.AccountId)</a> }
+        <p><GoalFigures Goal="goal" />, @GoalFigures.Percent(goal) of the way@(goal.IsDebt ? $" from the most owed, {MoneyText.Format(goal.StartCents)}" : ""). @if (envelope is null) { <a class="tap tap--after" href="/accounts/@goal.Goal.AccountId">@names.AccountName(goal.Goal.AccountId)</a> }
             else { <a class="tap tap--after" href="/week/envelopes/@envelope.Id">@envelope.Name</a> <text>in @envelopes.BudgetOf(envelope.Id)</text> }</p>
         <div class="env-bar" aria-hidden="true"><span class="env-spent" style="width:@GoalFigures.Percent(goal)"></span></div>
         @if (goal.OverCents > 0) { <p><span class="state state--problem state--long"><Icon Name="alert" />The envelope is over by @MoneyText.Format(goal.OverCents)</span></p> }
         @if (GoalText.Outlook(goal, today) is { Length: > 0 } outlook) { <p>@outlook</p> }
         @if (GoalText.Spare(goal, envelopes.BudgetOf(goal.Goal.EnvelopeId)) is { Length: > 0 } spare) { <p>@spare</p> }
         @if (GoalText.Pace(goal) is { Length: > 0 } pace) { <p class="soft">@pace</p> }
+        @if (envelopes.Budget(goal.SetAsideBudgetId) is { } holding) { <p class="small soft">@GoalText.SetAside(goal, BudgetText.Budget(holding.Name), holding.AccountIds.Count)</p> }
         @if (ahead.Count > 0) { <p class="small soft">This @(envelope is null ? "account" : "envelope") fills @AccountText.List([.. ahead.Select(g => g.Goal.Name)]) first, so only what is above that counts here.</p> }
         <GoalChart Goal="goal" Today="today" />
         @if (goal.Plan.Count > 0) { <p class="small soft">Your plan is the envelope's weekly amounts going on, less the bills known to come from it. Other spending from it isn't known yet, so it isn't counted.</p> }
