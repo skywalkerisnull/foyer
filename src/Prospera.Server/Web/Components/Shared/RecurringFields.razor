@@ -32,7 +32,7 @@
         </Field>
     }
     <Field Name="amount_cents" Label="Amount each time" Money="true" Value="@(Item is null or { AmountCents: 0 } ? "" : MoneyText.ForInput(Math.Abs(Item.AmountCents)))" autocomplete="off" />
-    @if (!Adding) { <Field Name="amount_from" Label="New amount from" Hint="Earlier payments keep the old amount." Type="date" Value="@(Item?.NextDue is { } next ? DayText.ForInput(next.ToDay()) : "")" /> }
+    @if (!Adding) { <Field Name="amount_from" Label="New amount from" Hint="Earlier payments keep the old amount." Type="date" Value="@(Item?.NextUnpaid is { } next ? DayText.ForInput(next.ToDay()) : "")" /> }
     @if (!Paid)
     {
         <Field Name="frequency" Label="How often" Value="@((Item?.Frequency ?? Frequency.Monthly).ToString())" Context="f">

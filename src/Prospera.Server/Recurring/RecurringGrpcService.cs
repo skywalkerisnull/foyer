@@ -26,12 +26,13 @@ public sealed class RecurringGrpcService(
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var items = await occurrences.ItemsAsync(ct);
         var paid = items.Count == 0 ? new HashSet<Guid>() : await occurrences.PaidAsync(items.Min(i => i.FirstDue), ct);
+        var settled = await occurrences.SettledAsync(ct);
         return new()
         {
             Items =
             {
                 items.Where(i => request.IncludeEnded || !(i.LastDue < today))
-                    .OrderBy(i => i.Kind).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).Select(i => ToMessage(i, paid.Contains(i.Id))),
+                    .OrderBy(i => i.Kind).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).Select(i => ToMessage(i, paid.Contains(i.Id), occurrences.NextUnpaid(i, settled))),
             },
         };
     }
@@ -90,22 +91,28 @@ public sealed class RecurringGrpcService(
         var item = await LockAsync(id!.Value, ct);
         if (item.Version != request.Version) throw RpcErrors.Stale();
         var paid = (await occurrences.PaidAsync(item.FirstDue, ct)).Contains(item.Id);
-        var old = from is { } day ? item.AmountOn(day) : item.AmountNext(clock.Today());
-        var before = Describe(item, old);
+        var (settled, payments) = (await occurrences.SettledAsync(ct), await PaymentsAsync(item, ct));
+        var (before, text) = (Describe(item), item.MatchText);
         await ApplyAsync(item, new(
             request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
             request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText), paid, ct);
         // An amount can be from a date that has stopped being due, when the dates changed after it was set.
         if (from is { } asked && item.Amounts.All(a => a.From != asked) && item.Schedule.CountBetween(asked, asked) == 0) throw RpcErrors.Invalid("amount_from", "Choose a date it is due.");
-        if ((old.AmountCents, old.Varies) == (request.AmountCents, request.Varies))
+        // Without a date it is from the first one that is still waited for, because a payment made keeps its amount.
+        var since = from ?? occurrences.NextUnpaid(item, settled);
+        var old = item.AmountOn(since ?? clock.Today());
+        // With a date, the same amount still replaces what was to come after it.
+        if ((old.AmountCents, old.Varies) == (request.AmountCents, request.Varies) && !(from is not null && item.Amounts.Exists(a => a.From > from)))
         {
-            await SaveChangedAsync(item, before, Describe(item, old), ct);
+            await SaveChangedAsync(item, [.. before, .. Describe(old)], Describe(item, old), ct);
         }
         else
         {
-            var since = from ?? item.Schedule.NextAfter(clock.Today().AddDays(-1)) ?? throw RpcErrors.Invalid("amount_from", "Nothing more is due. Choose the date the new amount is from.");
-            var now = SetAmount(item, since, request.AmountCents, request.Varies);
-            await SaveChangedAsync(item, before, [.. Describe(item, now), RecordedField.Date("amount_from", since)], ct);
+            if (since is not { } start) throw RpcErrors.Invalid("amount_from", "Nothing more is due. Choose the date the new amount is from.");
+            before = [.. before, .. Describe(old)];
+            var now = SetAmount(item, start, request.AmountCents, request.Varies);
+            await SaveChangedAsync(item, before, [.. Describe(item, now), RecordedField.Date("amount_from", start)], ct);
+            await KeepPaymentsAsync(item, payments, text != item.MatchText, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -261,6 +268,31 @@ public sealed class RecurringGrpcService(
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>What has paid an item without anyone saying so.</summary>
+    private async Task<IReadOnlyList<DueOccurrence>> PaymentsAsync(RecurringItemEntity item, CancellationToken ct)
+    {
+        var until = clock.Today().AddDays(OccurrenceMatcher.DaysBefore);
+        if (item.FirstDue > until) return [];
+        return [.. (await occurrences.BetweenAsync(item.FirstDue, until, ct)).Where(o => o.Item.Id == item.Id).Select(o => o.Occurrence).Where(o => o is { State: OccurrenceState.Paid, Corrected: false })];
+    }
+
+    /// <summary>
+    /// A date that was paid stays paid whatever the new amount: a payment that is no longer like it is stored as the one that paid
+    /// it. Not when the item's text changed too and the payment hasn't got it, because then it was never this item's.
+    /// </summary>
+    private async Task KeepPaymentsAsync(RecurringItemEntity item, IReadOnlyList<DueOccurrence> before, bool textChanged, CancellationToken ct)
+    {
+        var still = (await PaymentsAsync(item, ct)).ToDictionary(o => o.Due);
+        var lost = before.Where(o => item.Schedule.CountBetween(o.Due, o.Due) > 0
+            && !(still.TryGetValue(o.Due, out var now) && (now.TransactionId, now.Other?.Id) == (o.TransactionId, o.Other?.Id))).ToList();
+        if (lost.Count == 0) return;
+        var ids = lost.Select(o => o.TransactionId!.Value).ToList();
+        var known = textChanged ? await db.Transactions.Where(t => ids.Contains(t.Id) && t.MatchText.Contains(item.MatchText)).Select(t => t.Id).ToListAsync(ct) : ids;
+        db.RecurringExceptions.AddRange(lost.Where(o => known.Contains(o.TransactionId!.Value))
+            .Select(o => new RecurringExceptionEntity { ItemId = item.Id, Due = o.Due, Kind = ExceptionKind.PaidBy, TransactionId = o.TransactionId }));
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Makes an amount the item's from a date on, in place of any that were to start then or later.</summary>
     private static RecurringAmountEntity SetAmount(RecurringItemEntity item, DateOnly from, long cents, bool varies)
     {
@@ -363,7 +395,13 @@ public sealed class RecurringGrpcService(
     }
 
     /// <summary>What the change record keeps about a recurring item.</summary>
-    private static RecordedField[] Describe(RecurringItemEntity item, RecurringAmountEntity amount) =>
+    private static RecordedField[] Describe(RecurringItemEntity item, RecurringAmountEntity amount) => [.. Describe(item), .. Describe(amount)];
+
+    private static RecordedField[] Describe(RecurringAmountEntity amount) =>
+        [RecordedField.Cents("amount_cents", amount.AmountCents), new("varies", amount.Varies ? "Yes" : "No")];
+
+    /// <summary>An item apart from its amount.</summary>
+    private static RecordedField[] Describe(RecurringItemEntity item) =>
     [
         new("name", item.Name),
         new("kind", item.Kind.ToString()),
@@ -371,19 +409,18 @@ public sealed class RecurringGrpcService(
         new("other_account", item.OtherAccount?.Name),
         new("category", item.Category?.Name),
         new("person", item.Person?.DisplayName),
-        RecordedField.Cents("amount_cents", amount.AmountCents),
-        new("varies", amount.Varies ? "Yes" : "No"),
         new("frequency", item.Frequency.Words()),
         RecordedField.Date("first_due", item.FirstDue),
         RecordedField.Date("last_due", item.LastDue),
         new("match_text", item.MatchText),
     ];
 
-    private async Task<RecurringItem> ToMessageAsync(RecurringItemEntity item, CancellationToken ct) => ToMessage(item, (await occurrences.PaidAsync(item.FirstDue, ct)).Contains(item.Id));
+    private async Task<RecurringItem> ToMessageAsync(RecurringItemEntity item, CancellationToken ct) =>
+        ToMessage(item, (await occurrences.PaidAsync(item.FirstDue, ct)).Contains(item.Id), occurrences.NextUnpaid(item, await occurrences.SettledAsync(ct)));
 
-    private RecurringItem ToMessage(RecurringItemEntity item, bool paid)
+    private RecurringItem ToMessage(RecurringItemEntity item, bool paid, DateOnly? unpaid)
     {
-        var (schedule, amount) = (item.Schedule, item.AmountNext(clock.Today()));
+        var (schedule, amount) = (item.Schedule, item.AmountOn(unpaid ?? clock.Today()));
         return new()
         {
             Id = item.Id.ToString(),
@@ -404,6 +441,7 @@ public sealed class RecurringGrpcService(
             Version = item.Version,
             Amounts = { item.Amounts.OrderBy(a => a.From).Select(a => new RecurringAmount { From = a.From.ToProto(), AmountCents = a.AmountCents, Varies = a.Varies }) },
             HasPayments = paid,
+            NextUnpaid = unpaid.ToProto(),
         };
     }
 

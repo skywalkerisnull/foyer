@@ -314,4 +314,49 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         var joint = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
         Assert.Equal((50000, 0), (joint.SafeCents, joint.Awaited.Count));
     }
+
+    /// <summary>Saves an item's new amount as the form does when its date is left as it came.</summary>
+    private static Task<RecurringItem> SetAmountAsync(BudgetScene scene, RecurringItem item, long cents, Date? from = null) => scene.Api.UpdateRecurringItemAsync(new()
+    {
+        Id = item.Id, Version = item.Version, Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, CategoryId = item.CategoryId, AmountCents = cents,
+        Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText, AmountFrom = from,
+    }, Ct);
+
+    [Fact]
+    public async Task Correcting_a_pay_that_rose_recognises_the_one_that_came()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
+        var item = await scene.ItemAsync("Pay", RecurringKind.Income, scene.AlexEveryday, 250000, Day(2026, 12, 24), Frequency.Fortnightly, categoryId: pay.Id);
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 24), 270000, "Pay", pay.Id);
+        var late = item.NextUnpaid;
+
+        item = await SetAmountAsync(scene, item, 270000);
+
+        var safe = await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct);
+        Assert.Equal((270000, 0), (safe.SafeCents, safe.Awaited.Count));
+        Assert.Equal([(270000L, Day(2026, 12, 24))], item.Amounts.Select(a => (a.AmountCents, a.From)));
+        Assert.Equal((Day(2026, 12, 24), Day(2027, 1, 7)), (late, item.NextUnpaid));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Bill_paid_early_stays_paid_when_its_price_rises(bool fromThePaidDate)
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var rent = await scene.Home.AddCategoryAsync();
+        var item = await scene.ItemAsync("Rent", RecurringKind.Bill, scene.AlexEveryday, -50000, Day(2026, 11, 28), categoryId: rent.Id);
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 11, 28), -50000, "Rent", rent.Id);
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 24), -50000, "Rent", rent.Id);
+        // Brings the account to nothing.
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 11, 1), 100000);
+
+        item = await SetAmountAsync(scene, item, -56000, fromThePaidDate ? Day(2026, 12, 28) : null);
+
+        // Only 28 January's is still to come.
+        var safe = await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct);
+        Assert.Equal((-56000, Day(2027, 1, 28)), (safe.SafeCents, Assert.Single(safe.Scheduled).Due));
+        Assert.Equal((-56000, Day(2027, 1, 28)), (item.AmountCents, item.NextUnpaid));
+    }
 }

@@ -168,7 +168,7 @@
                         <th scope="row"><a href="@RecurringForms.Url(Who, ("edit", item.Id))">@item.Name</a>@if (item.Varies) { <span class="soft"> varies</span> }<br />@Whose(item)</th>
                         <td class="r" data-label="Amount"><div><Money Cents="Math.Abs(item.AmountCents)" />@foreach (var change in item.Coming()) { <br /><span class="small soft">@change.Words()</span> }</div></td>
                         <td class="r" data-label="How often">@item.Frequency.Words()</td>
-                        <td class="r" data-label="Next">@(item.NextDue is null ? "None" : DayText.Short(item.NextDue))</td>
+                        <td class="r" data-label="Next">@(NextOf(item) is { } next ? DayText.Short(next) : "None")</td>
                         <td class="r" data-label="A week"><Money Cents="item.WeeklyCents" /></td>
                     </tr>
                 }
@@ -323,6 +323,9 @@
             ? @<span class="soft">@names!.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId) to @names!.AccountName(item.AmountCents < 0 ? item.OtherAccountId : item.AccountId)</span>
         : names!.People.FirstOrDefault(p => p.Id == item.PersonId) is { } person ? @<OwnerLabel Name="@person.DisplayName" Order="names!.OrderOf(person.Id)" />
         : @<span class="soft">@names!.AccountName(item.AccountId)</span>;
+
+    /// <summary>The next date from today on, leaving out what is paid already.</summary>
+    private static DateOnly? NextOf(RecurringItem item) => item.NextUnpaid?.ToDay() > item.NextDue?.ToDay() ? item.NextUnpaid.ToDay() : item.NextDue?.ToDay();
 
     private static string KindName(RecurringKind kind) => kind.ToString().ToLowerInvariant();
 

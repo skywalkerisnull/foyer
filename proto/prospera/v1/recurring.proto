@@ -150,8 +150,8 @@ message RecurringItem {
   string category_id = 6;
   // The id of the person who earns it; empty when it is nobody's in particular, or isn't income.
   string person_id = 7;
-  // How much each time: positive into the account, negative out of it. The amount in force on next_due, or today
-  // when nothing more is due.
+  // How much each time: positive into the account, negative out of it. The amount in force on next_unpaid, or
+  // today when there is none.
   int64 amount_cents = 8;
   // Whether that amount differs from one time to the next, so any amount can pay it.
   bool varies = 9;
@@ -173,6 +173,9 @@ message RecurringItem {
   repeated RecurringAmount amounts = 17;
   // Whether a transaction has paid any of its dates. Its frequency, first date and accounts can't change then.
   bool has_payments = 18;
+  // The first date that is still waited for: one that is late, up to 14 days ago, otherwise the next one that isn't
+  // paid or skipped already. Not set when there is none.
+  google.type.Date next_unpaid = 19;
 }
 
 // What a recurring item comes to from a date on.
@@ -299,8 +302,8 @@ message UpdateRecurringItemRequest {
   // The text its transactions contain.
   string match_text = 14;
   // The date it is due, or that one of its amounts is from, that the amount, and whether it varies, are from;
-  // earlier dates keep what they had, and later amounts are replaced. Not set for the next date from today on. When nothing differs from what is in
-  // force on that date, no amount changes.
+  // earlier dates keep what they had, and later amounts are replaced. Not set for next_unpaid, and then nothing
+  // changes when the amount is already in force on that date. A date that was paid stays paid.
   google.type.Date amount_from = 15;
 }
 

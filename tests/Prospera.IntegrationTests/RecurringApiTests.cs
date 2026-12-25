@@ -299,7 +299,8 @@ public class RecurringApiTests(ProsperaFixture fixture)
         // From the first date it is as though it always was so.
         item = await SetAsync(-9500, Day(2026, 11, 12));
         Assert.Equal((-9500, Day(2026, 11, 12)), Assert.Single(item.Amounts) is var only ? (only.AmountCents, only.From) : default);
-        Assert.Equal([OccurrenceState.Missed, OccurrenceState.Late], (await SeenAsync()).Take(2).Select(o => o.Item2));
+        // What was paid stays paid.
+        Assert.Equal([(-9500, OccurrenceState.Paid), (-9500, OccurrenceState.Paid)], (await SeenAsync()).Take(2));
 
         async Task<RecurringItem> SetAsync(long cents, Date? from = null, bool varies = false)
         {
@@ -320,13 +321,13 @@ public class RecurringApiTests(ProsperaFixture fixture)
         var item = await AddAsync(home, new()
         {
             Name = "Savings", Kind = RecurringKind.Transfer, AccountId = account.Id, OtherAccountId = (await home.AddAsync(AccountKind.Savings)).Id, AmountCents = -100,
-            Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 12), LastDue = Day(2026, 12, 20), MatchText = "savings",
+            Frequency = Frequency.Monthly, FirstDue = Day(2026, 11, 12), LastDue = Day(2026, 11, 20), MatchText = "savings",
         });
 
-        await RefusedAsync("amount_cents", e => (e.AmountCents, e.AmountFrom) = (100, Day(2026, 12, 12)));
-        await RefusedAsync("amount_from", e => (e.AmountCents, e.AmountFrom) = (-200, Day(2026, 12, 13)));
-        await RefusedAsync("amount_from", e => (e.AmountCents, e.AmountFrom) = (-200, Day(2027, 1, 12)));
-        // It ended before today, so there is no next date to take.
+        await RefusedAsync("amount_cents", e => (e.AmountCents, e.AmountFrom) = (100, Day(2026, 11, 12)));
+        await RefusedAsync("amount_from", e => (e.AmountCents, e.AmountFrom) = (-200, Day(2026, 11, 13)));
+        await RefusedAsync("amount_from", e => (e.AmountCents, e.AmountFrom) = (-200, Day(2026, 12, 12)));
+        // It ended and what was due is missed, so there is no next date to take.
         await RefusedAsync("amount_from", e => e.AmountCents = -200);
 
         async Task RefusedAsync(string field, Action<UpdateRecurringItemRequest> change)
@@ -394,6 +395,23 @@ public class RecurringApiTests(ProsperaFixture fixture)
         // Saving without a change, or skipping again, isn't one.
         Assert.Equal(["deleted", "cleared", "skipped", "changed", "created"], changes.Select(c => c.Action));
         Assert.All(changes, c => Assert.Equal((home.Alex.Id, "recurring_item"), (c.PersonId, c.RecordType)));
-        Assert.Equal([("amount_cents", "-8900", "-9900"), ("amount_from", "", "2027-01-12")], changes[3].Fields.Select(f => (f.Field, f.OldValue, f.NewValue)));
+        Assert.Equal([("amount_cents", "-8900", "-9900"), ("amount_from", "", "2026-12-12")], changes[3].Fields.Select(f => (f.Field, f.OldValue, f.NewValue)));
+    }
+
+    [Fact]
+    public async Task Undoing_a_rise_from_an_earlier_date_replaces_it()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var api = new ProsperaApiClient(home.Client);
+        var item = await AddAsync(home, Bill(await home.AddAsync(), await home.AddCategoryAsync(), Day(2026, 10, 12)));
+        foreach (var (cents, from) in new[] { (-9500L, Day(2026, 12, 12)), (-8900L, Day(2026, 11, 12)) })
+        {
+            var change = Edit(item);
+            (change.AmountCents, change.AmountFrom) = (cents, from);
+            item = await api.UpdateRecurringItemAsync(change, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal((-8900, -8900), (item.AmountCents, Assert.Single(item.Amounts).AmountCents));
     }
 }

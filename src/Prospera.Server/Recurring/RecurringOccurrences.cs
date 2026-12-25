@@ -55,6 +55,26 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
         return paid;
     }
 
+    /// <summary>The dates nobody waits for any more, by item: those paid or skipped, from as far back as something can be late.</summary>
+    public async Task<IReadOnlySet<(Guid ItemId, DateOnly Due)>> SettledAsync(CancellationToken ct)
+    {
+        // What is further ahead can only have been settled by hand.
+        var settled = (await db.RecurringExceptions.Select(x => new { x.ItemId, x.Due }).ToListAsync(ct)).Select(x => (x.ItemId, x.Due)).ToHashSet();
+        var today = clock.Today();
+        settled.UnionWith((await BetweenAsync(today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(OccurrenceMatcher.DaysBefore), ct))
+            .Where(o => o.Occurrence.State is OccurrenceState.Paid or OccurrenceState.Skipped).Select(o => (o.Item.Id, o.Occurrence.Due)));
+        return settled;
+    }
+
+    /// <summary>The first date an item is still waited for: a late one, otherwise the next one that isn't paid already. Null when there is none.</summary>
+    public DateOnly? NextUnpaid(RecurringItemEntity item, IReadOnlySet<(Guid ItemId, DateOnly Due)> settled)
+    {
+        var schedule = item.Schedule;
+        var due = schedule.NextAfter(clock.Today().AddDays(-OccurrenceMatcher.LateDays - 1));
+        while (due is { } day && settled.Contains((item.Id, day))) due = schedule.NextAfter(day);
+        return due;
+    }
+
     /// <summary>
     /// The transactions that may pay something due between two dates, and those chosen by hand, whenever they were. At a
     /// transfer's other end that is any that goes the right way and has no category, because its words are the bank's.
