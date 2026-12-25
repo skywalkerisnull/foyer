@@ -19,6 +19,8 @@ internal static class RecordTypes
     public const string Import = "import";
     /// <summary>What the forecast assumes.</summary>
     public const string Assumptions = "assumptions";
+    /// <summary>A recurring item, including the corrections to its dates.</summary>
+    public const string Recurring = "recurring_item";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

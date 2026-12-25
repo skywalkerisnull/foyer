@@ -12,6 +12,7 @@ internal sealed class Fields
     public const long MaxCents = 10_000_000_000_000;
 
     public const int EarliestYear = 1900;
+    private const int PlanYears = 10;
     private readonly Dictionary<string, string> errors = [];
 
     /// <summary>Notes what is wrong with a field; its first error is the one shown.</summary>
@@ -61,6 +62,14 @@ internal sealed class Fields
     {
         var day = Day(field, value, missing);
         if (day > today) Wrong(field, "This date is in the future.");
+        return day;
+    }
+
+    /// <summary>A date something is planned for: any from 1900 on, at most ten years after <paramref name="today"/>.</summary>
+    public DateOnly? PlanDay(string field, Date? value, DateOnly today, string? missing = null)
+    {
+        var day = Day(field, value, missing);
+        if (day > today.AddYears(PlanYears)) Wrong(field, $"Enter a date in the next {PlanYears} years.");
         return day;
     }
 
