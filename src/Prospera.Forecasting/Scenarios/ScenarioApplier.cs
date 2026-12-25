@@ -35,8 +35,8 @@ public static class ScenarioApplier
     {
         SetRate c => OnAccount(plan, c.Account, account => account.Terms switch
         {
-            LoanTerms loan => WithRate(plan, loan, c.From, c.RateBp, c.Id),
-            SavingsTerms savings => savings with { BaseRates = RatesFrom(savings.BaseRates, c.From, c.RateBp, Shift(plan, RateScope.Savings, c.From), c.Id) },
+            LoanTerms loan => WithRate(loan, c.From, c.RateBp, c.Id),
+            SavingsTerms savings => savings with { BaseRates = RatesFrom(savings.BaseRates, c.From, c.RateBp, c.Id) },
             _ => throw new CannotApplyException("The account is not a loan or savings account with a rate."),
         }),
         ShiftRates c => plan with
@@ -71,26 +71,24 @@ public static class ScenarioApplier
     private static Plan OnLoan(Plan plan, Guid id, Func<LoanTerms, LoanTerms> change) =>
         OnAccount(plan, id, account => account.Terms is LoanTerms loan ? change(loan) : throw new CannotApplyException("The account is not a loan with terms."));
 
-    private static LoanTerms WithRate(Plan plan, LoanTerms loan, DateOnly from, int rateBp, Guid change) => loan with
+    private static LoanTerms WithRate(LoanTerms loan, DateOnly from, int rateBp, Guid change) => loan with
     {
-        Rates = RatesFrom(loan.Rates, from, rateBp, loan.FixedUntil > from ? 0 : Shift(plan, RateScope.VariableLoans, from), change),
+        Rates = RatesFrom(loan.Rates, from, rateBp, change),
     };
 
     /// <summary>
-    /// The rates with a new one from a date on. General shifts already in force that day are allowed for, so that the rate is the
-    /// one that was asked for; later shifts still move it.
+    /// The rates with a new one from a date on. It is the rate that was asked for, whatever general shifts there are by that day
+    /// and in whatever order the changes come; only shifts dated after it move it.
     /// </summary>
-    private static IReadOnlyList<RateStep> RatesFrom(IReadOnlyList<RateStep> rates, DateOnly from, int rateBp, int shiftBp, Guid change)
+    private static IReadOnlyList<RateStep> RatesFrom(IReadOnlyList<RateStep> rates, DateOnly from, int rateBp, Guid change)
     {
         if (rateBp < 0) throw new CannotApplyException("The rate is below zero.");
         var before = rates.Where(r => r.From < from).ToList();
 
         // The earliest rate applies before its date too, so replacing it must leave it there.
         if (before.Count == 0 && from > DateOnly.MinValue) before.Add((rates.RateOn(from) ?? new(from, 0)) with { From = DateOnly.MinValue });
-        return [.. before, new(from, checked(rateBp - shiftBp), change)];
+        return [.. before, new(from, rateBp, change, IsSet: true)];
     }
-
-    private static int Shift(Plan plan, RateScope scope, DateOnly date) => plan.Assumptions.RateShifts.ShiftOn(date, scope).DeltaBp;
 
     private static LoanTerms WithChange(LoanTerms loan, DateOnly from, Guid change, Func<LoanChange, LoanChange> alter)
     {
@@ -128,7 +126,7 @@ public static class ScenarioApplier
         plan = OnLoan(plan, c.Loan, loan =>
         {
             if (loan.FixedUntil > c.On) loan = loan with { FixedUntil = c.On };
-            return WithChange(WithRate(plan, loan, c.On, c.RateBp, c.Id), c.On, c.Id, terms => terms with { TermEnds = c.TermEnds });
+            return WithChange(WithRate(loan, c.On, c.RateBp, c.Id), c.On, c.Id, terms => terms with { TermEnds = c.TermEnds });
         });
         var name = plan.Accounts.First(a => a.Id == c.Loan).Name;
         return With(plan, flows: Paid(c.Id, "costs", $"{name}: refinancing", FlowKind.Bill, c.CostsFrom, null, c.CostsCents, c.On));
@@ -278,7 +276,7 @@ public static class ScenarioApplier
 
         var until = c.Type == RepaymentType.InterestOnly && c.InterestOnlyYears > 0 ? c.On.AddYears(c.InterestOnlyYears) : (DateOnly?)null;
         plan = Bought(plan, c.Id, c.On, c.Name, AccountType.Property, c.PriceCents, c.DepositCents, c.DepositFrom, c.PaidFrom, c.Owners, c.GrowthBp,
-            new(RatesFrom([], c.On, c.RateBp, Shift(plan, RateScope.VariableLoans, c.On), c.Id), c.Type, until, c.On.AddYears(c.Years),
+            new(RatesFrom([], c.On, c.RateBp, c.Id), c.Type, until, c.On.AddYears(c.Years),
                 new(Frequency.Monthly, c.On, Starting: c.On.AddDays(1)), 0, c.PaidFrom, [], c.On.Day));
 
         var flows = new List<Flow>(Paid(c.Id, "costs", $"{c.Name}: costs of buying", FlowKind.Bill, c.DepositFrom, null, c.CostsCents, c.On));

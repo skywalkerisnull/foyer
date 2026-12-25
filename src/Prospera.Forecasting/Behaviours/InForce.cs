@@ -20,14 +20,16 @@ internal static class InForceExtensions
     public static RateStep? RateOn(this IReadOnlyList<RateStep> steps, DateOnly date) =>
         steps.InForce(date, s => s.From) ?? steps.MinBy(s => s.From);
 
-    /// <summary>All the shifts in force for a kind of account added up.</summary>
-    public static Shifted ShiftOn(this IReadOnlyList<RateShift>? shifts, DateOnly date, RateScope scope)
+    /// <summary>
+    /// All the shifts in force for a kind of account added up. On a rate that was set, only those dated after it count.
+    /// </summary>
+    public static Shifted ShiftOn(this IReadOnlyList<RateShift>? shifts, DateOnly date, RateScope scope, RateStep? on)
     {
         var total = default(Shifted);
         for (var i = 0; i < (shifts?.Count ?? 0); i++)
         {
             var shift = shifts![i];
-            if (shift.From > date || (shift.Scope != scope && shift.Scope != RateScope.Both)) continue;
+            if (shift.From > date || (on is { IsSet: true } && shift.From <= on.From) || (shift.Scope != scope && shift.Scope != RateScope.Both)) continue;
             total = total with { DeltaBp = total.DeltaBp + shift.DeltaBp };
             if (shift.ChangeId is not null && !(shift.From < total.From)) total = total with { From = shift.From, ChangeId = shift.ChangeId };
         }
