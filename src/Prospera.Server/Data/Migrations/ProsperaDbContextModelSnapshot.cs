@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225101811_Accounts";
+    public override string LastMigrationId => "20261225102516_Transactions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -111,6 +111,93 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("account_shares", t =>
                     {
                         t.HasCheckConstraint("ck_account_shares_basis_points", "basis_points BETWEEN 1 AND 10000");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.CategoryEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Archived")
+                    .HasColumnType("boolean")
+                    .HasColumnName("archived");
+
+                b.Property<string>("Group")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("group_name");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.ToTable("categories");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.CategoryRuleEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.Property<string>("MatchText")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("match_text");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("text");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId");
+
+                b.HasIndex("CategoryId");
+
+                b.ToTable("category_rules", t =>
+                    {
+                        t.HasCheckConstraint("ck_category_rules_match_text", "match_text <> ''");
                     });
             });
 
@@ -250,6 +337,114 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("recorded_values");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<string>("BankId")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("bank_id");
+
+                b.Property<string>("CategorisedBy")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("categorised_by");
+
+                b.Property<Guid?>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.Property<Guid?>("ImportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("import_id");
+
+                b.Property<string>("MatchText")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("match_text");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("note");
+
+                b.Property<int>("Occurrence")
+                    .HasColumnType("integer")
+                    .HasColumnName("occurrence");
+
+                b.Property<Guid?>("TransferAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("transfer_account_id");
+
+                b.Property<Guid?>("TransferId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("transfer_id");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CategoryId");
+
+                b.HasIndex("TransferAccountId");
+
+                b.HasIndex("TransferId")
+                    .HasFilter("transfer_id IS NOT NULL");
+
+                b.HasIndex("AccountId", "BankId")
+                    .IsUnique()
+                    .HasFilter("bank_id IS NOT NULL");
+
+                b.HasIndex("Date", "Id")
+                    .IsDescending(true, false);
+
+                var index = b.HasIndex("AccountId", "Date", "Id")
+                    .IsDescending(false, true, false);
+
+                NpgsqlIndexBuilderExtensions.IncludeProperties(index, new[] { "AmountCents" });
+
+                b.HasIndex("AccountId", "Date", "AmountCents", "MatchText", "Occurrence")
+                    .IsUnique()
+                    .HasFilter("bank_id IS NULL");
+
+                b.ToTable("transactions", t =>
+                    {
+                        t.HasCheckConstraint("ck_transactions_category_has_source", "(category_id IS NULL) = (categorised_by = 'None')");
+
+                        t.HasCheckConstraint("ck_transactions_one_transfer_form", "transfer_id IS NULL OR transfer_account_id IS NULL");
+
+                        t.HasCheckConstraint("ck_transactions_transfer_has_no_category", "category_id IS NULL OR (transfer_id IS NULL AND transfer_account_id IS NULL)");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.AccountShareEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -265,6 +460,24 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Person");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.CategoryRuleEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", "Account")
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.CategoryEntity", "Category")
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("Account");
+
+                b.Navigation("Category");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ChangedFieldEntity", b =>
@@ -283,6 +496,25 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.CategoryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("TransferAccountId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountEntity", b =>

@@ -1,0 +1,265 @@
+using System.Globalization;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+
+namespace Prospera.Server.Transactions;
+
+/// <summary>Transactions and what the household says about them. Every write locks the accounts it touches first.</summary>
+[Authorize(Policy = ProsperaPolicies.Member)]
+public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock)
+    : TransactionService.TransactionServiceBase
+{
+    private const int PageSize = 50;
+    private const int CategoriseMax = 1000;
+
+    public override async Task<ListTransactionsResponse> ListTransactions(ListTransactionsRequest request, ServerCallContext context)
+    {
+        var read = new Fields();
+        var personId = read.OptionalId("person_id", request.PersonId);
+        var accountId = read.OptionalId("account_id", request.AccountId);
+        var categoryId = read.OptionalId("category_id", request.CategoryId);
+        if (categoryId is not null && request.Uncategorised) read.Wrong("uncategorised", "Choose a category or uncategorised, not both.");
+        var from = read.Day("from", request.From);
+        var to = read.Day("to", request.To);
+        var after = ReadPageToken(read, request.PageToken);
+        read.ThrowIfInvalid();
+
+        var query = db.Transactions.AsNoTracking();
+        if (personId is not null) query = query.Where(t => db.Set<AccountShareEntity>().Any(s => s.AccountId == t.AccountId && s.PersonId == personId));
+        if (accountId is not null) query = query.Where(t => t.AccountId == accountId);
+        if (categoryId is not null) query = query.Where(t => t.CategoryId == categoryId);
+        if (request.Uncategorised) query = query.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null);
+        if (from is not null) query = query.Where(t => t.Date >= from);
+        if (to is not null) query = query.Where(t => t.Date <= to);
+        if (MatchText.From(request.Text) is { Length: > 0 } text) query = query.Where(t => t.MatchText.Contains(text) || t.Note.ToUpper().Contains(text));
+        if (after is var (date, id)) query = query.Where(t => t.Date <= date && (t.Date < date || t.Id > id));
+
+        // One more than a page, to know whether there is another.
+        var rows = await query.OrderByDescending(t => t.Date).ThenBy(t => t.Id).Take(PageSize + 1).ToListAsync(context.CancellationToken);
+        var page = rows.Take(PageSize).ToList();
+        return new()
+        {
+            Transactions = { page.Select(ToMessage) },
+            NextPageToken = rows.Count > PageSize ? $"{page[^1].Date:yyyyMMdd}-{page[^1].Id:N}" : "",
+        };
+    }
+
+    public override async Task<CreateTransactionResponse> CreateTransaction(CreateTransactionRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var accountId = read.Id("account_id", request.AccountId);
+        var date = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        var cents = ReadAmount(read, request.AmountCents);
+        var description = ReadDescription(read, request.Description);
+        var categoryId = read.OptionalId("category_id", request.CategoryId);
+        var note = ReadNote(read, request.Note);
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var account = (await db.LockAccountAsync(accountId!.Value, ct)).RequireOpen();
+        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance comes from recorded values, so it has no transactions.");
+        RequireSinceOpening(account, date!.Value);
+        await RequireActiveCategoryAsync(categoryId, ct);
+
+        var row = new TransactionEntity
+        {
+            Id = Guid.CreateVersion7(),
+            AccountId = account.Id,
+            Date = date.Value,
+            AmountCents = cents,
+            Description = description,
+            MatchText = MatchText.From(description),
+            CategoryId = categoryId,
+            CategorisedBy = categoryId is null ? CategorySource.None : CategorySource.Person,
+            Note = note,
+        };
+        row.Occurrence = await NextOccurrenceAsync(row, ct);
+        db.Transactions.Add(row);
+        changes.Record(RecordTypes.Transaction, row.Id, "created", FieldChange.Between([], Describe(row, account)));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Transaction = ToMessage(row) };
+    }
+
+    public override async Task<UpdateTransactionResponse> UpdateTransaction(UpdateTransactionRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("id", request.Id);
+        var read = new Fields();
+        var newDate = read.PastDay("date", request.Date, clock.Today());
+        long? newCents = request.HasAmountCents ? ReadAmount(read, request.AmountCents) : null;
+        var newDescription = request.HasDescription ? ReadDescription(read, request.Description) : null;
+        var newCategoryId = request.HasCategoryId ? read.OptionalId("category_id", request.CategoryId) : null;
+        var newNote = request.HasNote ? ReadNote(read, request.Note) : null;
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (rows, accounts) = await LockAsync([id], ct);
+        var row = rows[0];
+        var account = accounts[row.AccountId];
+        if (row.Version != request.Version) throw RpcErrors.Stale();
+
+        var (date, cents, description) = (newDate ?? row.Date, newCents ?? row.AmountCents, newDescription ?? row.Description);
+        var before = Describe(row, account);
+        if ((date, cents, description) != (row.Date, row.AmountCents, row.Description))
+        {
+            if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so its date, amount and description can't change.");
+            if (cents != row.AmountCents && row.TransferId is not null) throw RpcErrors.Precondition("This is one side of a transfer. Unlink it before changing its amount.");
+            RequireSinceOpening(account, date);
+            var matchText = MatchText.From(description);
+            var moved = (date, cents, matchText) != (row.Date, row.AmountCents, row.MatchText);
+            (row.Date, row.AmountCents, row.Description, row.MatchText) = (date, cents, description, matchText);
+            if (moved) row.Occurrence = await NextOccurrenceAsync(row, ct);
+        }
+
+        // The category already there stays as it is, even when it is archived or a rule chose it.
+        if (request.HasCategoryId && newCategoryId != row.CategoryId) await CategoriseAsync([row], newCategoryId, ct);
+        row.Note = newNote ?? row.Note;
+
+        // Only manual transactions are recorded, and never their category.
+        var fields = FieldChange.Between(before, Describe(row, account));
+        if (row.ImportId is null && fields.Count > 0) changes.Record(RecordTypes.Transaction, row.Id, "changed", fields);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Transaction = ToMessage(row) };
+    }
+
+    public override async Task<DeleteTransactionResponse> DeleteTransaction(DeleteTransactionRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("id", request.Id);
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (rows, accounts) = await LockAsync([id], ct);
+        var row = rows[0];
+        if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so it can't be deleted by itself. Undo its import instead.");
+        changes.Record(RecordTypes.Transaction, row.Id, "deleted", FieldChange.Between(Describe(row, accounts[row.AccountId]), []));
+        db.Transactions.Remove(row);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new();
+    }
+
+    public override async Task<CategoriseTransactionsResponse> CategoriseTransactions(CategoriseTransactionsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        if (request.Ids.Count == 0) read.Wrong("ids", "Choose at least one transaction.");
+        if (request.Ids.Count > CategoriseMax) read.Wrong("ids", $"Choose at most {CategoriseMax} transactions at once.");
+        var ids = request.Ids.Select(id => read.Id("ids", id) ?? Guid.Empty).Distinct().ToList();
+        var categoryId = read.OptionalId("category_id", request.CategoryId);
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (rows, _) = await LockAsync(ids, ct);
+        await CategoriseAsync(rows, categoryId, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Count = rows.Count };
+    }
+
+    /// <summary>
+    /// Locks these transactions' accounts, which must all be open, then loads the transactions as they are now. NOT_FOUND when
+    /// one doesn't exist.
+    /// </summary>
+    private async Task<(IReadOnlyList<TransactionEntity> Rows, IReadOnlyDictionary<Guid, AccountEntity> Accounts)> LockAsync(IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
+        var accountIds = await db.Transactions.Where(t => ids.Contains(t.Id)).Select(t => t.AccountId).Distinct().ToListAsync(ct);
+        var accounts = await db.LockAccountsAsync(accountIds, ct);
+        foreach (var account in accounts.Values) account.RequireOpen();
+        var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToListAsync(ct);
+        return rows.Count == ids.Count ? (rows, accounts) : throw RpcErrors.NotFound("Transaction");
+    }
+
+    private async Task CategoriseAsync(IReadOnlyList<TransactionEntity> rows, Guid? categoryId, CancellationToken ct)
+    {
+        await RequireActiveCategoryAsync(categoryId, ct);
+        foreach (var row in rows)
+        {
+            if (categoryId is not null && row.IsTransfer) throw RpcErrors.Precondition("A transfer has no category. Unlink it first.");
+            (row.CategoryId, row.CategorisedBy) = (categoryId, categoryId is null ? CategorySource.None : CategorySource.Person);
+        }
+    }
+
+    private async Task RequireActiveCategoryAsync(Guid? id, CancellationToken ct)
+    {
+        if (id is not null && !await db.Categories.AnyAsync(c => c.Id == id && !c.Archived, ct)) throw RpcErrors.Invalid("category_id", "Choose a category that isn't archived.");
+    }
+
+    private static void RequireSinceOpening(AccountEntity account, DateOnly date)
+    {
+        if (date < account.OpeningDate) throw RpcErrors.Invalid("date", "This is before the account's opening date.");
+    }
+
+    /// <summary>The number after the last of the transactions identical to this one. The account's lock keeps it free.</summary>
+    private async Task<int> NextOccurrenceAsync(TransactionEntity row, CancellationToken ct) =>
+        (await db.Transactions
+            .Where(t => t.BankId == null && t.Id != row.Id && t.AccountId == row.AccountId && t.Date == row.Date && t.AmountCents == row.AmountCents && t.MatchText == row.MatchText)
+            .MaxAsync(t => (int?)t.Occurrence, ct) ?? 0) + 1;
+
+    private static long ReadAmount(Fields read, long value)
+    {
+        if (value == 0) read.Wrong("amount_cents", "Enter an amount.");
+        return read.Cents("amount_cents", value);
+    }
+
+    private static string ReadDescription(Fields read, string value) =>
+        read.Line("description", value, TransactionEntity.DescriptionMax, "Enter a description.");
+
+    private static string ReadNote(Fields read, string value)
+    {
+        var note = value.Trim();
+        if (note.Length > TransactionEntity.NoteMax) read.Wrong("note", $"Use at most {TransactionEntity.NoteMax} characters.");
+        else if (note.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) read.Wrong("note", "Use ordinary text.");
+        return note;
+    }
+
+    /// <summary>The last transaction of the page before; null for the first page.</summary>
+    private static (DateOnly Date, Guid Id)? ReadPageToken(Fields read, string token)
+    {
+        if (token.Length == 0) return null;
+        if (token.Split('-') is [var day, var last]
+            && DateOnly.TryParseExact(day, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            && Guid.TryParseExact(last, "N", out var id))
+        {
+            return (date, id);
+        }
+
+        read.Wrong("page_token", "This page doesn't exist. Start from the first one.");
+        return null;
+    }
+
+    /// <summary>What the change record keeps about a manual transaction.</summary>
+    private static RecordedField[] Describe(TransactionEntity row, AccountEntity account) =>
+    [
+        new("account", account.Name),
+        RecordedField.Date("date", row.Date),
+        RecordedField.Cents("amount_cents", row.AmountCents),
+        new("description", row.Description),
+        new("note", row.Note.Length == 0 ? null : row.Note),
+    ];
+
+    private static Transaction ToMessage(TransactionEntity row) => new()
+    {
+        Id = row.Id.ToString(),
+        AccountId = row.AccountId.ToString(),
+        Date = row.Date.ToProto(),
+        AmountCents = row.AmountCents,
+        Description = row.Description,
+        CategoryId = row.CategoryId?.ToString() ?? "",
+        CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
+        Note = row.Note,
+        Imported = row.ImportId is not null,
+        Version = row.Version,
+    };
+}

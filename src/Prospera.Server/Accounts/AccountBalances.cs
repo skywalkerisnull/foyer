@@ -22,7 +22,11 @@ public sealed class AccountBalances(ProsperaDbContext db)
     {
         var fromTransactions = await accounts
             .Where(a => a.Source == BalanceSource.Transactions && a.OpeningDate <= date && (a.ClosedOn == null || a.ClosedOn >= date))
-            .Select(a => new { a.Id, Cents = a.OpeningBalanceCents })
+            .Select(a => new
+            {
+                a.Id,
+                Cents = a.OpeningBalanceCents + db.Transactions.Where(t => t.AccountId == a.Id && t.Date <= date).Sum(t => t.AmountCents),
+            })
             .ToListAsync(ct);
         var fromValues = await accounts
             .Where(a => a.Source == BalanceSource.Values && (a.ClosedOn == null || a.ClosedOn >= date))

@@ -1,0 +1,176 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Money that moved in or out of the accounts whose balance comes from transactions.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Amounts are in
+// whole cents; money in is positive and money out is negative. Nothing on a closed account can be changed:
+// such a change is FAILED_PRECONDITION.
+service TransactionService {
+  // Lists transactions, newest first, 50 to a page. Filters that are left out don't limit the list.
+  rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse) {
+    option (google.api.http) = {get: "/v1/transactions"};
+  }
+
+  // Adds a transaction by hand. FAILED_PRECONDITION when the account's balance comes from values.
+  rpc CreateTransaction(CreateTransactionRequest) returns (CreateTransactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Changes the fields given and leaves the others. ABORTED when it changed since the version given.
+  // FAILED_PRECONDITION when an imported transaction's date, amount or description would change, or a
+  // transfer would get a category.
+  rpc UpdateTransaction(UpdateTransactionRequest) returns (UpdateTransactionResponse) {
+    option (google.api.http) = {
+      patch: "/v1/transactions/{id}"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Removes a transaction added by hand. FAILED_PRECONDITION for an imported one: undo its import instead.
+  rpc DeleteTransaction(DeleteTransactionRequest) returns (DeleteTransactionResponse) {
+    option (google.api.http) = {delete: "/v1/transactions/{id}"};
+  }
+
+  // Puts transactions in a category, or in none: all of them or, when one is refused, none.
+  // FAILED_PRECONDITION when one of them is a transfer or on a closed account.
+  rpc CategoriseTransactions(CategoriseTransactionsRequest) returns (CategoriseTransactionsResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions:categorise"
+      body: "*"
+    };
+  }
+}
+
+// Money that moved in or out of an account.
+message Transaction {
+  // The transaction's id, a UUID.
+  string id = 1;
+  // The account's id.
+  string account_id = 2;
+  // The bank's date for it.
+  google.type.Date date = 3;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 4;
+  // What the bank or the person who added it says it is.
+  string description = 5;
+  // The category's id; empty when it has none.
+  string category_id = 6;
+  // Whether a rule chose the category, not a person.
+  bool categorised_by_rule = 7;
+  // The household's own note. May be empty.
+  string note = 8;
+  // Whether it came from a bank file, so its date, amount and description are fixed.
+  bool imported = 9;
+  // Changes each time the transaction is saved. Send it back when changing it.
+  uint32 version = 10;
+}
+
+// Asks for transactions.
+message ListTransactionsRequest {
+  // Only those in accounts this person owns, alone or with others. Amounts are still shown in full.
+  string person_id = 1;
+  // Only those in this account.
+  string account_id = 2;
+  // Only those in this category. Not together with uncategorised.
+  string category_id = 3;
+  // Only those without a category, leaving out transfers, which never have one.
+  bool uncategorised = 4;
+  // Only those on or after this date.
+  google.type.Date from = 5;
+  // Only those on or before this date.
+  google.type.Date to = 6;
+  // Only those whose description or note contains this text, ignoring case and repeated spaces.
+  string text = 7;
+  // Where to go on from: the last answer's next_page_token, or empty for the newest. Keep the filters the same.
+  string page_token = 8;
+}
+
+// A page of transactions.
+message ListTransactionsResponse {
+  // The transactions, newest first.
+  repeated Transaction transactions = 1;
+  // Asks for the next page; empty on the last one.
+  string next_page_token = 2;
+}
+
+// Adds a transaction by hand.
+message CreateTransactionRequest {
+  // The account's id.
+  string account_id = 1;
+  // Its date: not in the future, and not before the account's opening date.
+  google.type.Date date = 2;
+  // How much, not zero: positive for money in, negative for money out.
+  int64 amount_cents = 3;
+  // What it is, 1 to 500 characters.
+  string description = 4;
+  // The category's id, or empty for none.
+  string category_id = 5;
+  // A note, up to 1000 characters. May be empty.
+  string note = 6;
+}
+
+// The transaction added.
+message CreateTransactionResponse {
+  // The new transaction.
+  Transaction transaction = 1;
+}
+
+// Changes a transaction.
+message UpdateTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+  // The version of the transaction this change was made from.
+  uint32 version = 2;
+  // Its date, under the same limits as a new one; not set to leave it. Fixed when it was imported.
+  google.type.Date date = 3;
+  // How much, not zero; not set to leave it. Fixed when it was imported, and while it is linked to another
+  // transaction.
+  optional int64 amount_cents = 4;
+  // What it is, 1 to 500 characters; not set to leave it. Fixed when it was imported.
+  optional string description = 5;
+  // The category's id, or empty for none; not set to leave it.
+  optional string category_id = 6;
+  // A note, up to 1000 characters; not set to leave it.
+  optional string note = 7;
+}
+
+// The transaction after the change.
+message UpdateTransactionResponse {
+  // The changed transaction.
+  Transaction transaction = 1;
+}
+
+// Removes a transaction added by hand.
+message DeleteTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+}
+
+// The transaction was removed.
+message DeleteTransactionResponse {}
+
+// Puts transactions in a category.
+message CategoriseTransactionsRequest {
+  // The transactions' ids, 1 to 1000.
+  repeated string ids = 1;
+  // The category's id, or empty to take their category off.
+  string category_id = 2;
+}
+
+// The transactions were put in the category.
+message CategoriseTransactionsResponse {
+  // How many there were.
+  int32 count = 1;
+}

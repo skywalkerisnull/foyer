@@ -52,6 +52,13 @@ public sealed class ProsperaFixture : IAsyncLifetime
         await oidc.DisposeAsync();
     }
 
+    /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
+    internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
+    }
+
     /// <summary>A sign-in no other test uses.</summary>
     public static string NewSubject(string name = "alex") => $"{name}-{Guid.NewGuid():N}";
 

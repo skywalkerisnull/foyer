@@ -1,0 +1,311 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// What money is earned from and spent on, and the rules that choose it.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. An empty
+// database starts with a set of categories for an Australian household.
+service CategoryService {
+  // Lists categories by kind, group and name.
+  rpc ListCategories(ListCategoriesRequest) returns (ListCategoriesResponse) {
+    option (google.api.http) = {get: "/v1/categories"};
+  }
+
+  // Adds a category.
+  rpc CreateCategory(CreateCategoryRequest) returns (CreateCategoryResponse) {
+    option (google.api.http) = {
+      post: "/v1/categories"
+      body: "*"
+      response_body: "category"
+    };
+  }
+
+  // Changes a category, including for the transactions already in it. ABORTED when it changed since the
+  // version given.
+  rpc UpdateCategory(UpdateCategoryRequest) returns (UpdateCategoryResponse) {
+    option (google.api.http) = {
+      put: "/v1/categories/{id}"
+      body: "*"
+      response_body: "category"
+    };
+  }
+
+  // Archives a category: transactions keep it, but it can't be chosen and its rules do nothing. ABORTED
+  // when it changed since the version given.
+  rpc ArchiveCategory(ArchiveCategoryRequest) returns (ArchiveCategoryResponse) {
+    option (google.api.http) = {
+      post: "/v1/categories/{id}:archive"
+      body: "*"
+      response_body: "category"
+    };
+  }
+
+  // Brings an archived category back. ABORTED when it changed since the version given.
+  rpc RestoreCategory(RestoreCategoryRequest) returns (RestoreCategoryResponse) {
+    option (google.api.http) = {
+      post: "/v1/categories/{id}:restore"
+      body: "*"
+      response_body: "category"
+    };
+  }
+
+  // Removes a category. FAILED_PRECONDITION when a transaction or rule uses it: archive it instead.
+  rpc DeleteCategory(DeleteCategoryRequest) returns (DeleteCategoryResponse) {
+    option (google.api.http) = {delete: "/v1/categories/{id}"};
+  }
+
+  // Lists rules in the order they are tried.
+  rpc ListRules(ListRulesRequest) returns (ListRulesResponse) {
+    option (google.api.http) = {get: "/v1/rules"};
+  }
+
+  // Adds a rule after the others. It works on later imports and the next ApplyRules.
+  rpc CreateRule(CreateRuleRequest) returns (CreateRuleResponse) {
+    option (google.api.http) = {
+      post: "/v1/rules"
+      body: "*"
+      response_body: "rule"
+    };
+  }
+
+  // Changes a rule, which keeps its place. ABORTED when it changed since the version given; moving any rule
+  // may change the version of the others.
+  rpc UpdateRule(UpdateRuleRequest) returns (UpdateRuleResponse) {
+    option (google.api.http) = {
+      put: "/v1/rules/{id}"
+      body: "*"
+      response_body: "rule"
+    };
+  }
+
+  // Changes when a rule is tried. The first rule that matches wins.
+  rpc MoveRule(MoveRuleRequest) returns (MoveRuleResponse) {
+    option (google.api.http) = {
+      post: "/v1/rules/{id}:move"
+      body: "*"
+    };
+  }
+
+  // Removes a rule. Transactions it categorised stay as they are.
+  rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse) {
+    option (google.api.http) = {delete: "/v1/rules/{id}"};
+  }
+
+  // Runs the rules over transactions that have no category, leaving out transfers and closed accounts. A
+  // category that is already there is never replaced.
+  rpc ApplyRules(ApplyRulesRequest) returns (ApplyRulesResponse) {
+    option (google.api.http) = {
+      post: "/v1/rules:apply"
+      body: "*"
+    };
+  }
+}
+
+// Whether a category is for money earned or spent.
+enum CategoryKind {
+  // Not given.
+  CATEGORY_KIND_UNSPECIFIED = 0;
+  // Money earned.
+  CATEGORY_KIND_INCOME = 1;
+  // Money spent.
+  CATEGORY_KIND_SPENDING = 2;
+}
+
+// What some money is earned from or spent on.
+message Category {
+  // The category's id, a UUID.
+  string id = 1;
+  // What it is called, 1 to 60 characters. No other category in its group has the same name.
+  string name = 2;
+  // The group it is shown in, 1 to 60 characters.
+  string group = 3;
+  // Whether it is for money earned or spent.
+  CategoryKind kind = 4;
+  // Whether it is archived, so it can't be chosen.
+  bool archived = 5;
+  // Whether a transaction or rule uses it, so it can be archived but not deleted.
+  bool in_use = 6;
+  // Changes each time the category is saved. Send it back when changing it.
+  uint32 version = 7;
+}
+
+// Chooses a category for transactions whose description contains some text.
+message CategoryRule {
+  // The rule's id, a UUID.
+  string id = 1;
+  // The text to look for, 1 to 200 characters, ignoring case and repeated spaces.
+  string text = 2;
+  // The only account it works on; empty for all of them.
+  string account_id = 3;
+  // The id of the category it chooses. It does nothing while that category is archived.
+  string category_id = 4;
+  // Changes each time the rule is saved. Send it back when changing it.
+  uint32 version = 5;
+}
+
+// Asks for the categories.
+message ListCategoriesRequest {
+  // Whether to include archived categories.
+  bool include_archived = 1;
+}
+
+// The categories.
+message ListCategoriesResponse {
+  // The categories, by kind, group and name.
+  repeated Category categories = 1;
+}
+
+// Adds a category.
+message CreateCategoryRequest {
+  // What it is called, 1 to 60 characters.
+  string name = 1;
+  // The group it is shown in, 1 to 60 characters.
+  string group = 2;
+  // Whether it is for money earned or spent.
+  CategoryKind kind = 3;
+}
+
+// The category added.
+message CreateCategoryResponse {
+  // The new category.
+  Category category = 1;
+}
+
+// Changes a category.
+message UpdateCategoryRequest {
+  // The category's id.
+  string id = 1;
+  // The version of the category this change was made from.
+  uint32 version = 2;
+  // What it is called, 1 to 60 characters.
+  string name = 3;
+  // The group it is shown in, 1 to 60 characters.
+  string group = 4;
+  // Whether it is for money earned or spent.
+  CategoryKind kind = 5;
+}
+
+// The category after the change.
+message UpdateCategoryResponse {
+  // The changed category.
+  Category category = 1;
+}
+
+// Archives a category.
+message ArchiveCategoryRequest {
+  // The category's id.
+  string id = 1;
+  // The version of the category this change was made from.
+  uint32 version = 2;
+}
+
+// The category after archiving.
+message ArchiveCategoryResponse {
+  // The archived category.
+  Category category = 1;
+}
+
+// Brings an archived category back.
+message RestoreCategoryRequest {
+  // The category's id.
+  string id = 1;
+  // The version of the category this change was made from.
+  uint32 version = 2;
+}
+
+// The category after restoring.
+message RestoreCategoryResponse {
+  // The restored category.
+  Category category = 1;
+}
+
+// Removes a category.
+message DeleteCategoryRequest {
+  // The category's id.
+  string id = 1;
+}
+
+// The category was removed.
+message DeleteCategoryResponse {}
+
+// Asks for the rules.
+message ListRulesRequest {}
+
+// The rules.
+message ListRulesResponse {
+  // The rules, in the order they are tried.
+  repeated CategoryRule rules = 1;
+}
+
+// Adds a rule.
+message CreateRuleRequest {
+  // The text to look for, 1 to 200 characters.
+  string text = 1;
+  // The only account it works on, or empty for all of them.
+  string account_id = 2;
+  // The id of the category it chooses, which must not be archived.
+  string category_id = 3;
+}
+
+// The rule added.
+message CreateRuleResponse {
+  // The new rule.
+  CategoryRule rule = 1;
+}
+
+// Changes a rule.
+message UpdateRuleRequest {
+  // The rule's id.
+  string id = 1;
+  // The version of the rule this change was made from.
+  uint32 version = 2;
+  // The text to look for, 1 to 200 characters.
+  string text = 3;
+  // The only account it works on, or empty for all of them.
+  string account_id = 4;
+  // The id of the category it chooses, which must not be archived unless it already was.
+  string category_id = 5;
+}
+
+// The rule after the change.
+message UpdateRuleResponse {
+  // The changed rule.
+  CategoryRule rule = 1;
+}
+
+// Changes when a rule is tried.
+message MoveRuleRequest {
+  // The rule's id.
+  string id = 1;
+  // The id of the rule it should come just before, or empty to put it last.
+  string before_rule_id = 2;
+}
+
+// The rules after the move.
+message MoveRuleResponse {
+  // Every rule, in the order they are now tried.
+  repeated CategoryRule rules = 1;
+}
+
+// Removes a rule.
+message DeleteRuleRequest {
+  // The rule's id.
+  string id = 1;
+}
+
+// The rule was removed.
+message DeleteRuleResponse {}
+
+// Runs the rules over transactions that have no category.
+message ApplyRulesRequest {}
+
+// The rules were run.
+message ApplyRulesResponse {
+  // How many transactions got a category.
+  int32 categorised_count = 1;
+}

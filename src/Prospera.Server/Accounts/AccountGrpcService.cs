@@ -137,7 +137,15 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         if (await EarliestEntryAsync(id, ct) is not null) throw RpcErrors.Precondition("This account has transactions or values. Close it instead.");
         changes.Record(RecordTypes.Account, id, "deleted", FieldChange.Between(Describe(account), []));
         db.Accounts.Remove(account);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (RpcErrors.IsBrokenReference(ex))
+        {
+            throw RpcErrors.Precondition("A rule or a transfer uses this account. Change that first.");
+        }
+
         await transaction.CommitAsync(ct);
         return new();
     }
@@ -148,7 +156,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var id = RpcErrors.ParseId("account_id", request.AccountId);
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw RpcErrors.NotFound("Account");
         var values = await db.RecordedValues.AsNoTracking().Where(v => v.AccountId == id).OrderByDescending(v => v.Date).ToListAsync(ct);
-        return new() { Values = { ToMessages(account, values) } };
+        return new() { Values = { await ToMessagesAsync(account, values, ct) } };
     }
 
     public override async Task<RecordValueResponse> RecordValue(RecordValueRequest request, ServerCallContext context)
@@ -184,7 +192,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         }
 
         await transaction.CommitAsync(ct);
-        return new() { Value = ToMessages(account, [value]).Single() };
+        return new() { Value = (await ToMessagesAsync(account, [value], ct)).Single() };
     }
 
     public override async Task<DeleteValueResponse> DeleteValue(DeleteValueRequest request, ServerCallContext context)
@@ -214,11 +222,16 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     }
 
     /// <summary>The date of the account's first transaction or value; null when it has neither.</summary>
-    private Task<DateOnly?> EarliestEntryAsync(Guid id, CancellationToken ct) =>
-        db.RecordedValues.Where(v => v.AccountId == id).MinAsync(v => (DateOnly?)v.Date, ct);
+    private async Task<DateOnly?> EarliestEntryAsync(Guid id, CancellationToken ct)
+    {
+        var value = await db.RecordedValues.Where(v => v.AccountId == id).MinAsync(v => (DateOnly?)v.Date, ct);
+        var transaction = await db.Transactions.Where(t => t.AccountId == id).MinAsync(t => (DateOnly?)t.Date, ct);
+        return value is null || transaction < value ? transaction : value;
+    }
 
-    private Task<bool> HasEntriesAfterAsync(Guid id, DateOnly date, CancellationToken ct) =>
-        db.RecordedValues.AnyAsync(v => v.AccountId == id && v.Date > date, ct);
+    private async Task<bool> HasEntriesAfterAsync(Guid id, DateOnly date, CancellationToken ct) =>
+        await db.RecordedValues.AnyAsync(v => v.AccountId == id && v.Date > date, ct)
+        || await db.Transactions.AnyAsync(t => t.AccountId == id && t.Date > date, ct);
 
     /// <summary>What a create or update asks for, once every field is known to be right.</summary>
     private sealed record Details(
@@ -323,13 +336,30 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     /// <summary>
     /// The values as messages. When the account's balance comes from transactions, each has what they give for its date.
     /// </summary>
-    private static IReadOnlyList<RecordedValue> ToMessages(AccountEntity account, IReadOnlyList<RecordedValueEntity> values) =>
-        [.. values.Select(v =>
+    private async Task<IReadOnlyList<RecordedValue>> ToMessagesAsync(AccountEntity account, IReadOnlyList<RecordedValueEntity> values, CancellationToken ct)
+    {
+        var calculated = new Dictionary<DateOnly, long>();
+        if (account.Source == BalanceSource.Transactions && values.Count > 0)
+        {
+            // One sum a day, added up here: not a query for each value.
+            var last = values.Max(v => v.Date);
+            var days = new Queue<(DateOnly Date, long Cents)>((await db.Transactions.Where(t => t.AccountId == account.Id && t.Date <= last)
+                .GroupBy(t => t.Date).Select(g => new { Date = g.Key, Cents = g.Sum(t => t.AmountCents) }).OrderBy(d => d.Date).ToListAsync(ct)).Select(d => (d.Date, d.Cents)));
+            var balance = account.OpeningBalanceCents;
+            foreach (var date in values.Select(v => v.Date).Order())
+            {
+                while (days.TryPeek(out var day) && day.Date <= date) balance += days.Dequeue().Cents;
+                calculated[date] = balance;
+            }
+        }
+
+        return [.. values.Select(v =>
         {
             var message = new RecordedValue { Date = v.Date.ToProto(), AmountCents = v.AmountCents };
-            if (account.Source == BalanceSource.Transactions) message.CalculatedCents = account.OpeningBalanceCents;
+            if (calculated.TryGetValue(v.Date, out var cents)) message.CalculatedCents = cents;
             return message;
         })];
+    }
 
     private async Task<Account> ToMessageAsync(AccountEntity account, CancellationToken ct)
     {

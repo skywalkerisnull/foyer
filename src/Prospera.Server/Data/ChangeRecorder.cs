@@ -9,6 +9,9 @@ internal static class RecordTypes
     public const string Person = "person";
     /// <summary>An account, including its recorded values.</summary>
     public const string Account = "account";
+    /// <summary>A transaction added by hand.</summary>
+    public const string Transaction = "transaction";
+    public const string Rule = "rule";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

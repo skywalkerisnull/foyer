@@ -79,6 +79,22 @@ internal sealed class Household : IDisposable
     public Task<RecordedValue> RecordAsync(Account account, Date date, long cents) =>
         PutAsync<RecordedValue>($"/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = date, AmountCents = cents });
 
+    public Task<Transaction> SpendAsync(Account account, Date date, long cents, string description = "Corner store", string categoryId = "") =>
+        PostAsync<Transaction>("/v1/transactions", new CreateTransactionRequest
+        {
+            AccountId = account.Id, Date = date, AmountCents = cents, Description = description, CategoryId = categoryId,
+        });
+
+    public async Task<IReadOnlyList<Transaction>> TransactionsAsync(Account account) =>
+        (await GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}")).Transactions;
+
+    /// <summary>The transaction as it is now.</summary>
+    public async Task<Transaction> ReadAsync(Transaction transaction) =>
+        (await GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={transaction.AccountId}")).Transactions.Single(t => t.Id == transaction.Id);
+
+    public Task<Category> AddCategoryAsync(CategoryKind kind = CategoryKind.Spending) =>
+        PostAsync<Category>("/v1/categories", new CreateCategoryRequest { Name = Guid.NewGuid().ToString("N"), Group = "Test", Kind = kind });
+
     public async Task<IReadOnlyList<Change>> ChangesAsync(string recordId) =>
         (await GetAsync<ListChangesResponse>($"/v1/changes?record_id={recordId}")).Changes;
 
