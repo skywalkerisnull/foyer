@@ -81,8 +81,10 @@ internal static class TransactionForms
             if (form.ContainsKey("category_id")) request.CategoryId = categoryId ?? "";
             if (form.ContainsKey("note")) request.Note = note ?? "";
             typed.ThrowIfWrong();
-            await api.UpdateTransactionAsync(request, ct);
-            return Back(context, ("saved", "1"));
+            var before = await api.GetTransactionAsync(id, ct);
+            var saved = await api.UpdateTransactionAsync(request, ct);
+            // A new category may suit others like it.
+            return saved.CategoryId.Length > 0 && saved.CategoryId != before.CategoryId ? Back(context, ("saved", "1"), ("offer", id)) : Back(context, ("saved", "1"));
         });
 
         app.MapForm("/transactions/{id}/delete", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
