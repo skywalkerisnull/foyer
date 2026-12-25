@@ -107,6 +107,9 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   font: inherit; color: var(--c-ink); background: var(--c-surface);
   border: 1px solid var(--c-line-strong); border-radius: var(--r-2);
 }
+/* iPhones draw a date field at a size of their own, wider than its column and with centred text, unless told not to. */
+.input:is([type="date"], [type="month"], [type="time"]) { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
+.input::-webkit-date-and-time-value { text-align: start; min-height: 1.5em; }
 .input--money { text-align: right; font-variant-numeric: tabular-nums; }
 .hint { font-size: var(--fs-s); color: var(--c-ink-soft); }
 .field--error .input, .field--error .select, .field--error .textarea { border: 2px solid var(--c-fall); }
@@ -388,6 +391,14 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .tx-bulk .form { grid-template-columns: minmax(0, 22rem) auto; justify-content: start; align-items: end; }
   .tx-bulk .form > .notice { grid-column: 1 / -1; }
 }
+
+/* ---------- overview: a fourth person, and history as lines ---------- */
+.fill-other { background: var(--c-ink-soft); fill: var(--c-ink-soft); }
+.chart .line.s-p3, .key .line.s-p3 { stroke: var(--c-p3); }
+.chart .line.s-other, .key .line.s-other { stroke: var(--c-ink-soft); }
+.table .flow-loose th, .table .flow-loose td { font-weight: var(--fw); color: var(--c-ink-soft); }
+.table.flow td { width: 28%; }   /* with the padding below, bars in both months are to one scale */
+.table.flow td, .table.flow thead th + th { padding-inline: var(--s-3) 0; }
 
 /* ---------- planning: this week, bills and income, forecast, what if ---------- */
 .estimate { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--fs-s); color: var(--c-ink-soft); }

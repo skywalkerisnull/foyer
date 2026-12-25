@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261225112015_AddSplits : Migration
+public partial class _20261225113140_AddSplits : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

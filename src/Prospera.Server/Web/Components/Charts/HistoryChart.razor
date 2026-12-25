@@ -1,0 +1,120 @@
+@using System.Globalization
+@* Net worth over time. Columns stack each person up to the household's total; when someone's is negative, or there are too
+   many dates for columns, lines show it instead. Drawn twice; app.css picks one. *@
+<div class="legend">
+    @if (People.Count > 1)
+    {
+        @foreach (var (index, name) in People.Index())
+        {
+            if (AsLines) { @Key(Colour(index), name) } else { <OwnerLabel Name="@name" Order="index + 1" /> }
+        }
+        @if (AsLines) { @Key("base", "Household") }
+    }
+    @if (Points.Any(p => p.AddedAccountIds.Count > 0)) { <span class="legend-marker">An account was added</span> }
+</div>
+<figure class="chart">
+    <div class="chart--narrow">@Draw("history-narrow", 340, 220)</div>
+    <div class="chart--wide">@Draw("history-wide", 900, 260)</div>
+</figure>
+
+@code {
+    private const double Left = 54, Top = 36;
+    /// <summary>With more dates than this a column is too thin to see on a phone.</summary>
+    private const int MostColumns = 97;
+
+    /// <summary>At least two, oldest first. The last is today.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<NetWorthHistoryPoint> Points { get; set; } = [];
+    /// <summary>Everyone's name, in the order of each point's amounts.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> People { get; set; } = [];
+
+    private bool AsLines => Points.Count > MostColumns || Points.Any(p => p.People.Any(a => a.AmountCents < 0));
+
+    /// <summary><c>Dec 25</c>, or Today for the last.</summary>
+    private string Label(int index) => index == Points.Count - 1 ? "Today" : Points[index].Date.ToDay().ToString("MMM yy", CultureInfo.InvariantCulture);
+
+    private string Describe(int index)
+    {
+        var each = People.Zip(Points[index].People, (name, part) => $"{name} {MoneyText.Format(part.AmountCents)}");
+        var day = index == Points.Count - 1 ? "Today" : DayText.Short(Points[index].Date);
+        return $"{day}: household {MoneyText.Format(Points[index].HouseholdCents)}" + (People.Count > 1 ? ", " + string.Join(", ", each) : "");
+    }
+
+    private static RenderFragment Key(string series, string name) =>
+        @<span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><path class="line s-@series" d="M0 4H26" /></svg>@name</span>;
+
+    private RenderFragment Draw(string id, int width, int height)
+    {
+        var (right, bottom) = (width - 6d, height - 24d);
+        var lines = AsLines;
+        var amounts = Points.Select(p => p.HouseholdCents).Concat(lines ? Points.SelectMany(p => p.People.Select(a => a.AmountCents)) : []).ToList();
+        var axis = ChartAxis.Of(Math.Min(0, amounts.Min()), Math.Max(0, amounts.Max()));
+        var slot = (right - Left) / Points.Count;
+        var column = Math.Min(24, slot * .68);
+        var every = new[] { 1, 2, 3, 4, 6, 12, 24, 36, 60, 120 }.FirstOrDefault(n => n * slot >= 52, 240);
+        double X(int index) => Left + slot * (index + .5);
+        double Y(long cents) => axis.Y(cents, Top, bottom);
+        double Highest(int index) => Y(lines ? Math.Max(Points[index].HouseholdCents, Points[index].People.Max(a => a.AmountCents)) : Points[index].HouseholdCents);
+        string At(double position) => ChartAxis.At(position);
+        string Line(Func<NetWorthHistoryPoint, long> amount) => "M" + string.Join("L", Points.Select((p, i) => $"{At(X(i))} {At(Y(amount(p)))}"));
+
+        // The label sits over the last date, above every column and marker it could touch.
+        var labelX = Math.Min(X(Points.Count - 1), right - 22);
+        var labelY = Enumerable.Range(0, Points.Count).Where(i => i == Points.Count - 1 || Math.Abs(X(i) - labelX) < 24 + column / 2)
+            .Min(i => Highest(i) - (Points[i].AddedAccountIds.Count > 0 ? 14 : 0)) - 6;
+
+        return @<svg viewBox="0 0 @width @height" role="img" aria-labelledby="@id">
+            <title id="@id">@($"Net worth at each month's end and today{(People.Count > 1 ? $" for {AccountText.List(People)}{(lines ? " and the household" : ", stacked to the household's total")}" : "")}. The table below has every figure.")</title>
+            @foreach (var tick in axis.Ticks)
+            {
+                <g><line class="@(tick == 0 ? "axis" : "grid")" x1="@At(Left)" x2="@At(right)" y1="@At(Y(tick))" y2="@At(Y(tick))" /><text x="@At(Left - 6)" y="@At(Y(tick) + 4)" text-anchor="end">@axis.Label(tick)</text></g>
+            }
+            @if (lines)
+            {
+                @if (People.Count > 1)
+                {
+                    @for (var i = 0; i < People.Count; i++)
+                    {
+                        var person = i;
+                        <path class="line s-@Colour(person)" d="@Line(p => p.People[person].AmountCents)" />
+                    }
+                }
+                <path class="line s-base" d="@Line(p => p.HouseholdCents)" />
+            }
+            @for (var i = 0; i < Points.Count; i++)
+            {
+                var index = i;
+                <g>
+                    <title>@Describe(index)</title>
+                    <rect class="hit" x="@At(Left + slot * index)" y="@At(Top)" width="@At(slot)" height="@At(bottom - Top)" />
+                    @if (!lines)
+                    {
+                        @foreach (var (person, path) in Stack(Points[index], X(index) - column / 2, column, Y)) { <path class="fill-@Colour(person)" d="@path" /> }
+                    }
+                    @if (Points[index].AddedAccountIds.Count > 0) { <path class="marker" d="@($"M{At(X(index))} {At(Highest(index) - 14)}l5 5-5 5-5-5z")" /> }
+                    @if ((Points.Count - 1 - index) % every == 0 && X(index) >= Left + 14) { <g><text x="@At(X(index))" y="@At(height - 6)" text-anchor="middle">@Label(index)</text></g> }
+                </g>
+            }
+            <g><text class="value-label" x="@At(labelX)" y="@At(labelY)" text-anchor="middle">@ChartAxis.Rounded(Points[^1].HouseholdCents)</text></g>
+        </svg>;
+    }
+
+    /// <summary>A column's parts from the bottom up, with a gap between them and the top one's corners rounded.</summary>
+    private static IEnumerable<(int Person, string Path)> Stack(NetWorthHistoryPoint point, double x, double width, Func<long, double> y)
+    {
+        var last = point.People.Select((p, i) => (p.AmountCents, i)).LastOrDefault(p => p.AmountCents > 0, (0, -1)).Item2;
+        var below = 0L;
+        for (var i = 0; i <= last; i++)
+        {
+            var cents = point.People[i].AmountCents;
+            if (cents == 0) continue;
+            var (low, high) = (y(below) - (below > 0 ? 2 : 0), y(below + cents));
+            below += cents;
+            if (high > low) high = low;
+            var round = i == last ? Math.Min(4, Math.Min(low - high, width / 2)) : 0;
+            string At(double position) => ChartAxis.At(position);
+            yield return (i, $"M{At(x)} {At(low)}V{At(high + round)}q0-{At(round)} {At(round)}-{At(round)}h{At(width - 2 * round)}q{At(round)} 0 {At(round)} {At(round)}V{At(low)}z");
+        }
+    }
+
+    private static string Colour(int person) => person < 3 ? $"p{person + 1}" : "other";
+}

@@ -27,5 +27,11 @@ internal interface IAccountBehaviour
 internal static class Behaviours
 {
     /// <summary>At most one handles an account: the first that does.</summary>
-    public static readonly IReadOnlyList<IAccountBehaviour> All = [];
+    public static readonly IReadOnlyList<IAccountBehaviour> All =
+    [
+        new LoanBehaviour(),
+        new SavingsBehaviour(),
+        new CardBehaviour(),
+        new GrowthBehaviour(),
+    ];
 }

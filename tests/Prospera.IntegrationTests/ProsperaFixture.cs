@@ -54,17 +54,18 @@ public sealed class ProsperaFixture : IAsyncLifetime
     }
 
     /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
-    internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work)
+    internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work, ProsperaFactory? host = null)
     {
-        await using var scope = Factory.Services.CreateAsyncScope();
+        await using var scope = (host ?? Factory).Services.CreateAsyncScope();
         return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
     }
 
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
-    public ProsperaFactory OnNewDatabase()
+    /// <param name="today">The household's date there; the real one when left out.</param>
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null)
     {
         var connection = new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" };
-        return new ProsperaFactory(connection.ConnectionString, Issuer);
+        return new ProsperaFactory(connection.ConnectionString, Issuer, today);
     }
 
     /// <summary>A sign-in no other test uses.</summary>
@@ -148,7 +149,8 @@ public sealed class ProsperaFixture : IAsyncLifetime
     }
 }
 
-public sealed class ProsperaFactory(string connectionString, string issuer) : WebApplicationFactory<Program>
+/// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
+public sealed class ProsperaFactory(string connectionString, string issuer, DateOnly? today = null) : WebApplicationFactory<Program>
 {
     /// <summary>The message of the failure <c>/_test/fail</c> throws: it must never reach a page or a log.</summary>
     public const string FailureSecret = "kaboom-internal-detail";
@@ -169,7 +171,17 @@ public sealed class ProsperaFactory(string connectionString, string issuer) : We
             services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
+            if (today is { } day)
+            {
+                services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(new Noon(day), sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));
+            }
         });
+    }
+
+    /// <summary>Midday in Sydney's winter time, which is the same date there all year.</summary>
+    private sealed class Noon(DateOnly day) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(day, new TimeOnly(2, 0), TimeSpan.Zero);
     }
 
     /// <summary>
