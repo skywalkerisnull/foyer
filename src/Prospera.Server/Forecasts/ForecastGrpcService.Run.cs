@@ -52,7 +52,7 @@ public sealed partial class ForecastGrpcService
                     .Select(g => new ForecastGap
                     {
                         Kind = g.Kind, Name = g.Name, AccountId = $"{g.AccountId}", ItemId = $"{g.ItemId}", Message = g.Message, WeeklyCents = g.WeeklyCents,
-                        HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(),
+                        HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions,
                     }),
             },
             Assumptions = ToMessage(built.Assumptions),
