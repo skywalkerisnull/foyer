@@ -1,9 +1,9 @@
-@* A budget's bills, pays and transfers that are late or due in the next five weeks. *@
+@* A budget's bills, pays and transfers that are late or due in the next five weeks, and the money in that isn't here yet. *@
 <section class="panel" aria-labelledby="due">
     <div class="panel-head"><h2 id="due">Coming up</h2><a href="/recurring">All bills and income</a></div>
-    @if (Due.Count == 0) { <p>No bill, pay or transfer is known for the next five weeks. Add them under <a href="/recurring">bills and income</a>.</p> }
+    @if (all.Count == 0) { <p>No bill, pay or transfer is known for the next five weeks. Add them under <a href="/recurring">bills and income</a>.</p> }
     <ul>
-        @foreach (var each in Due.Take(Most))
+        @foreach (var each in all.Take(Most))
         {
             var day = each.Due.ToDay();
             <li class="due">
@@ -11,22 +11,33 @@
                 <span class="list-main">@each.Name<small>@SafeText.Kind(each.Kind)@Pays(each)</small></span>
                 <Money Cents="each.AmountCents" Flow="true" />
                 <span class="due-state">
-                    @if (each.Late) { <span class="state state--maybe"><Icon Name="alert" />Late, @(Today.DayNumber - day.DayNumber == 1 ? "1 day" : $"{Today.DayNumber - day.DayNumber} days")</span> }
+                    @if (each.OtherAccountHasIt) { <span class="state state--maybe state--long"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Sent from {Names.AccountName(each.OtherAccountId)}; not in {Names.AccountName(each.AccountId)} yet" : $"Arrived in {Names.AccountName(each.OtherAccountId)}; not seen leaving {Names.AccountName(each.AccountId)} yet")</span> }
+                    else if (each.Late) { <span class="state state--maybe"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Not here yet, {Days(day)} late" : $"Late, {Days(day)}")</span> }
                     else { <span class="state state--seen"><Icon Name="info" />@(day == Today ? "Due today" : "Due")</span> }
                 </span>
             </li>
         }
     </ul>
-    @if (Due.Count > Most) { <p class="small soft">And @(Due.Count - Most) more by @BudgetText.Day(Due[^1].Due.ToDay()).</p> }
+    @if (all.Count > Most) { <p class="small soft">And @(all.Count - Most) more by @BudgetText.Day(all[^1].Due.ToDay()).</p> }
 </section>
 
 @code {
     private const int Most = 8;
 
     [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Due { get; set; } = [];
+    /// <summary>Money in that is late, or was sent and isn't in this budget's account.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Awaited { get; set; } = [];
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>What the budget's envelopes are called, by id.</summary>
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Called { get; set; } = null!;
+
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+
+    private List<BudgetDue> all = [];
+
+    protected override void OnParametersSet() => all = [.. Awaited.Concat(Due).OrderBy(d => d.Due.ToDay())];
+
+    private string Days(DateOnly due) => Today.DayNumber - due.DayNumber == 1 ? "1 day" : $"{Today.DayNumber - due.DayNumber} days";
 
     private string Pays(BudgetDue due) => due.AmountCents > 0 || due.CountsAs == LineKind.ContributionOut ? ""
         : Called.TryGetValue(due.EnvelopeId, out var envelope) ? $", from {envelope}" : ", in no envelope";

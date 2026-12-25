@@ -312,6 +312,10 @@ message BudgetDue {
   // The day it counts from in SafeToSpend.days, and only set in SafeToSpend.scheduled: its due date, today when
   // it is late, and tomorrow when it is money in that is due today and isn't here yet.
   google.type.Date counted_on = 11;
+  // The id of the budget's account it is paid from or into.
+  string account_id = 12;
+  // The id of the account at the other end of a transfer; empty for the other kinds.
+  string other_account_id = 13;
 }
 
 // A budget for a week or a month.
@@ -434,6 +438,11 @@ message AccountCash {
   int64 balance_cents = 2;
   // The date of its latest transaction up to today; not set when it has none.
   google.type.Date latest_transaction = 3;
+  // Whether that is so long ago for this account that something may be missing: more than 7 days, and longer than
+  // the longest gap between days with transactions in the 13 weeks before it. The gap is taken as 35 days when
+  // fewer than three days have any. Counted from the opening date when there is no transaction. Never for a
+  // closed account.
+  bool records_old = 4;
 }
 
 // What a set aside envelope keeps for later bills.

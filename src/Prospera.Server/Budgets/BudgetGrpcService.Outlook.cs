@@ -190,5 +190,11 @@ public sealed partial class BudgetGrpcService
         EnvelopeId = due.Counted.EnvelopeId?.ToString() ?? "",
         FromReserve = fromReserve,
         OtherAccountHasIt = due.OtherHasIt,
+        AccountId = Side(due, ours: true)?.ToString() ?? "",
+        OtherAccountId = Side(due, ours: false)?.ToString() ?? "",
     };
+
+    /// <summary>The budget's account, or the one at the other end. The item's own is the budget's when both see the money go the same way.</summary>
+    private static Guid? Side(Due due, bool ours) =>
+        due.Cents < 0 == due.Item.AmountOn(due.Date).AmountCents < 0 == ours ? due.Item.AccountId : due.Item.OtherAccountId;
 }

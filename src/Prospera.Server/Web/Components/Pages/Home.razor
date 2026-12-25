@@ -71,9 +71,9 @@
                 <dd>
                     @if (view == SafeView.NotSetUp) { <a href="@url">Add a pay, bills and envelopes</a> }
                     else if (safe.SafeCents < 0) { <a href="@url"><span class="state state--problem"><Icon Name="alert" />Short by @MoneyText.Format(-safe.SafeCents)</span></a> }
-                    else { <a href="@url"><span><Money Cents="safe.SafeCents" /> @(view == SafeView.Safe ? $"until {BudgetText.Day(safe.NextPay.ToDay())}" : "spare over five weeks, no pay entered")</span></a> }
+                    else { <a href="@url"><span><Money Cents="safe.SafeCents" /> @(SafeText.DueInToday(safe).Count > 0 ? "today" : view == SafeView.Safe ? $"until {BudgetText.Day(safe.NextPay.ToDay())}" : "spare over five weeks, no pay entered")</span></a> }
                 </dd>
-                @if (SafeText.Doubts(safe, accounts) is { Length: > 0 } doubts) { <dd class="sums-note"><span class="stale"><Icon Name="alert" />@doubts</span></dd> }
+                @if (SafeText.Doubts(safe) is { Length: > 0 } doubts) { <dd class="sums-note"><span class="stale"><Icon Name="alert" />@doubts</span></dd> }
             }
         </dl>
         <p class="small soft">An estimate from your bills, pays and envelopes.</p>

@@ -401,6 +401,24 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         Assert.Equal(["Top up"], (await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct)).OnClosedAccounts.Select(d => d.Name));
     }
 
+    [Fact]
+    public async Task Records_are_old_by_what_is_usual_for_the_account()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var (savings, closed) = (await scene.Home.AddAsync(scene.Home.NewJointAccount(AccountKind.Savings)), await scene.Home.AddAsync(scene.Home.NewJointAccount()));
+        foreach (var day in new[] { 1, 4, 7 }) await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, day), 1000);
+        await scene.Api.SetBudgetAccountAsync(new() { AccountId = savings.Id, InBudget = true }, Ct);
+        // Once a month, so 24 days is nothing.
+        foreach (var month in new[] { 10, 11, 12 }) await scene.Home.SpendAsync(savings, Day(2026, month, 1), 1000);
+        await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 20), -1000);
+        await scene.Home.CloseAsync(closed);
+
+        var accounts = (await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct)).Accounts.ToDictionary(a => a.AccountId, a => a.RecordsOld);
+
+        Assert.Equal((true, false, false), (accounts[scene.Everyday.Id], accounts[savings.Id], accounts[scene.Card.Id]));
+        Assert.False(accounts.GetValueOrDefault(closed.Id));
+    }
+
     [Theory]
     [InlineData(10000, 25000, null)]
     [InlineData(25000, 0, 75000L)]
