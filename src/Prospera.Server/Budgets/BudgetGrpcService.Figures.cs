@@ -11,6 +11,7 @@ namespace Prospera.Server.Budgets;
 public sealed partial class BudgetGrpcService
 {
     private const int WeeksShown = 53;
+    private const int WeeksSuggestedFrom = 13;
 
     /// <summary>A week or a month, and the day its figures are up to.</summary>
     private readonly record struct Period(DateOnly From, DateOnly To, DateOnly AsAt);
@@ -21,8 +22,10 @@ public sealed partial class BudgetGrpcService
         var (id, period) = ReadPeriod("budget_id", request.BudgetId, request.View, request.Date);
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var scheme = await SchemeAsync(id, ct);
-        var totals = await lines.TotalsAsync(scheme, [period.From], period.AsAt, ct);
+        var weeks = request.View == BudgetView.Month ? BudgetCalendar.WeeksOf(period.From, period.To) : [];
+        var totals = await lines.TotalsAsync(scheme, [period.From, .. weeks.Select(w => w.From)], period.AsAt, ct);
         var moves = await MovesAsync(scheme, ct);
+        var spending = scheme.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).Select(e => Input(e, scheme, totals, moves)).ToList();
         // Any budget made by the way is kept.
         await moment.CommitAsync(ct);
 
@@ -45,11 +48,58 @@ public sealed partial class BudgetGrpcService
                 NoEnvelopeCents = -Sum(LineKind.NoEnvelope),
                 UnsortedCents = -Sum(LineKind.Unsorted),
                 UnsortedCount = Of(LineKind.Unsorted).Sum(t => t.Count),
+                Weeks = { weeks.Select(w => ToWeek(w, [.. spending.Select(e => EnvelopeLedger.Figures(e, w.From, w.To, period.AsAt))])) },
             },
         };
 
         IEnumerable<BudgetTotal> Of(LineKind kind) => totals.Where(t => t.Kind == kind && t.From >= period.From);
         long Sum(LineKind kind) => Of(kind).Sum(t => t.AmountCents);
+        static PeriodWeek ToWeek((DateOnly From, DateOnly To) week, List<EnvelopeFigures> figures) => new()
+        {
+            From = week.From.ToProto(), To = week.To.ToProto(), BudgetCents = figures.Sum(f => f.BudgetCents), SpentCents = figures.Sum(f => f.SpentCents),
+        };
+    }
+
+    public override async Task<SuggestEnvelopesResponse> SuggestEnvelopes(SuggestEnvelopesRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("budget_id", request.BudgetId);
+        await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var scheme = await SchemeAsync(id, ct);
+        var response = new SuggestEnvelopesResponse();
+        var thisWeek = BudgetCalendar.WeekStart(clock.Today());
+        if (await lines.FirstDateAsync(scheme, ct) is { } first && first < thisWeek)
+        {
+            var (from, to) = (BudgetCalendar.WeekStart(first), thisWeek.AddDays(-1));
+            if (from < thisWeek.AddDays(-7 * WeeksSuggestedFrom)) from = thisWeek.AddDays(-7 * WeeksSuggestedFrom);
+            var closed = await db.Accounts.Where(a => a.ClosedOn != null).Select(a => a.Id).ToListAsync(ct);
+            var archived = await db.Categories.Where(c => c.Archived).Select(c => c.Id).ToListAsync(ct);
+            var paying = (await occurrences.ItemsAsync(ct)).Where(i => i.AmountCents < 0 && scheme.IsOurs(i.AccountId) && i.Schedule.NextAfter(clock.Today().AddDays(-1)) is not null).ToList();
+            var found = (await lines.UncoveredAsync(scheme, from, to, ct))
+                .Where(s => s.Cents > 0 && !(s.CategoryId is { } category && archived.Contains(category)) && !(s.AccountId is { } account && closed.Contains(account)));
+            var weeks = (thisWeek.DayNumber - from.DayNumber) / 7;
+            (response.From, response.To) = (from.ToProto(), to.ToProto());
+            response.Suggestions.AddRange(found.Select(s => ToSuggestion(s, weeks, paying)).OrderByDescending(s => s.WeeklyCents).ThenBy(s => s.CategoryId, StringComparer.Ordinal).ThenBy(s => s.AccountId, StringComparer.Ordinal));
+        }
+
+        await moment.CommitAsync(ct);
+        return response;
+
+        static EnvelopeSuggestion ToSuggestion(BudgetSpending spent, int weeks, List<RecurringItemEntity> paying)
+        {
+            var inLumps = spent.Weeks * 3 < weeks
+                || paying.Exists(i => i.Kind == RecurringKind.Transfer ? spent.AccountId is { } account && i.OtherAccountId == account : spent.CategoryId is { } category && i.CategoryId == category);
+            var perDollar = 100L * weeks;
+            return new()
+            {
+                CategoryId = spent.CategoryId?.ToString() ?? "",
+                AccountId = spent.AccountId?.ToString() ?? "",
+                Kind = inLumps ? EnvelopeKind.SetAside : EnvelopeKind.Spending,
+                WeeklyCents = (spent.Cents + perDollar - 1) / perDollar * 100,
+                SpentCents = spent.Cents,
+                TransactionCount = spent.Count,
+            };
+        }
     }
 
     public override async Task<ListBudgetLinesResponse> ListBudgetLines(ListBudgetLinesRequest request, ServerCallContext context)

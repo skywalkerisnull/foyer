@@ -61,6 +61,12 @@ service BudgetService {
     option (google.api.http) = {get: "/v1/budgets/{budget_id}/envelopes"};
   }
 
+  // Suggests envelopes from what the budget really spent in the last 13 whole weeks, also before it started.
+  // Categories and accounts that one of its envelopes has already are left out.
+  rpc SuggestEnvelopes(SuggestEnvelopesRequest) returns (SuggestEnvelopesResponse) {
+    option (google.api.http) = {get: "/v1/budgets/{budget_id}/envelopes:suggest"};
+  }
+
   // Adds an envelope after the others.
   rpc CreateEnvelope(CreateEnvelopeRequest) returns (CreateEnvelopeResponse) {
     option (google.api.http) = {
@@ -276,6 +282,21 @@ message BudgetPeriod {
   int64 unsorted_cents = 10;
   // How many transactions that is.
   int32 unsorted_count = 11;
+  // For a month, its weeks in order. Their amounts total the month's for its spending envelopes. Empty for a
+  // week.
+  repeated PeriodWeek weeks = 12;
+}
+
+// The part of a week that is in a month, for the spending envelopes together.
+message PeriodWeek {
+  // The first day of it in the month.
+  google.type.Date from = 1;
+  // The last day of it in the month.
+  google.type.Date to = 2;
+  // Their amounts for those days.
+  int64 budget_cents = 3;
+  // What was spent, less refunds, up to the period's as_at.
+  int64 spent_cents = 4;
 }
 
 // A transaction, or one part of a split one, as a budget counts it.
@@ -403,6 +424,40 @@ message ListEnvelopesRequest {
 message ListEnvelopesResponse {
   // The envelopes, by position and name.
   repeated Envelope envelopes = 1;
+}
+
+// Asks for envelopes to start from.
+message SuggestEnvelopesRequest {
+  // The budget's id.
+  string budget_id = 1;
+}
+
+// Envelopes to start from.
+message SuggestEnvelopesResponse {
+  // The first day looked at, a Monday: 13 weeks back, or the week of the budget's first transaction when that is
+  // later. Not set when there is no whole week to look at.
+  google.type.Date from = 1;
+  // The last day looked at, the Sunday before this week. Not set when there is no whole week to look at.
+  google.type.Date to = 2;
+  // The suggestions, the largest weekly amount first.
+  repeated EnvelopeSuggestion suggestions = 3;
+}
+
+// An envelope for one category, or for the transfers to one account outside the budgets.
+message EnvelopeSuggestion {
+  // The spending category's id; empty for an account.
+  string category_id = 1;
+  // The account's id, such as a loan or savings; empty for a category.
+  string account_id = 2;
+  // Set aside when a recurring item pays it or it was spent on in fewer than one week in three, otherwise
+  // spending.
+  EnvelopeKind kind = 3;
+  // What it came to a week, rounded up to a whole dollar.
+  int64 weekly_cents = 4;
+  // What was spent in all those weeks, less refunds.
+  int64 spent_cents = 5;
+  // How many transactions that is, refunds included.
+  int32 transaction_count = 6;
 }
 
 // Adds an envelope.
