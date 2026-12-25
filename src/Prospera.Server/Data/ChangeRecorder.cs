@@ -12,6 +12,10 @@ internal static class RecordTypes
     /// <summary>A transaction added by hand.</summary>
     public const string Transaction = "transaction";
     public const string Rule = "rule";
+    /// <summary>
+    /// Two linked transactions, by the id they share. Marking one transaction as a transfer is a change to a "transaction".
+    /// </summary>
+    public const string Transfer = "transfer";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

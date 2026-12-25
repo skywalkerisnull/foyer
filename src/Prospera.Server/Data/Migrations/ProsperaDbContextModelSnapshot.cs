@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225102516_Transactions";
+    public override string LastMigrationId => "20261225103105_Transfers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -422,6 +422,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("AccountId", "BankId")
                     .IsUnique()
                     .HasFilter("bank_id IS NOT NULL");
+
+                b.HasIndex("AmountCents", "Date")
+                    .HasFilter("transfer_id IS NULL AND transfer_account_id IS NULL");
 
                 b.HasIndex("Date", "Id")
                     .IsDescending(true, false);
