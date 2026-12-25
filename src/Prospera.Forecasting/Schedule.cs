@@ -44,6 +44,30 @@ public sealed record Schedule(Frequency Frequency, DateOnly First, DateOnly? Las
     public DateOnly? NextAfter(DateOnly date) =>
         DayAt(IndexFrom(NotBefore(date.DayNumber + 1))) is { } day ? DateOnly.FromDayNumber(day) : null;
 
+    /// <summary>
+    /// The latest date up to a day, going back past the first: when something that already repeats was last due, though only its
+    /// next date is known. Null for something due once.
+    /// </summary>
+    internal DateOnly? LastBy(DateOnly day)
+    {
+        if (StepDays > 0)
+        {
+            var steps = Math.DivRem(day.DayNumber - First.DayNumber, StepDays, out var over) - (over < 0 ? 1 : 0);
+            var number = First.DayNumber + steps * StepDays;
+            return number < 0 ? null : DateOnly.FromDayNumber(number);
+        }
+
+        if (StepMonths == 0) return null;
+        var months = MonthsFromFirst(day.DayNumber);
+        var back = Math.DivRem(months, StepMonths, out var rest) - (rest < 0 ? 1 : 0);
+        for (; First.Year * 12 + First.Month - 1 + back * StepMonths >= 12; back--)
+        {
+            if (First.AddMonths(back * StepMonths) is var date && date <= day) return date;
+        }
+
+        return null;
+    }
+
     /// <summary>How many dates a period has, both ends included.</summary>
     public int CountBetween(DateOnly from, DateOnly to) => Math.Max(0, IndexFrom(to.DayNumber + 1) - IndexFrom(NotBefore(from.DayNumber)));
 
