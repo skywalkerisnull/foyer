@@ -10,11 +10,14 @@ public sealed record ForecastAsk(int Years, string PersonId)
 {
     public static readonly IReadOnlyList<int> Periods = [1, 5, 10, 30];
 
+    /// <summary>The what-if it is with; empty for today's plan.</summary>
+    public string ScenarioId { get; init; } = "";
+
     /// <summary>From an address, where anything unknown is left out.</summary>
     public static ForecastAsk Of(string? years, string? who, HouseholdNames names) =>
         new(int.TryParse(years, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && Periods.Contains(number) ? number : 0, names.People.Any(p => p.Id == who) ? who! : "");
 
-    public string Page => "/forecast" + Query();
+    public string Page => ScenarioId.Length > 0 ? ScenarioForms.Url(ScenarioId, Years) : "/forecast" + Query();
 
     /// <summary>The events a figure adds up. Without any narrowing, all of them.</summary>
     public string Events(string account = "", ForecastFigure figure = default, ForecastEventKind kind = default, DateOnly? from = null, DateOnly? to = null, string page = "") =>
@@ -23,7 +26,7 @@ public sealed record ForecastAsk(int Years, string PersonId)
 
     private string Query(params IEnumerable<(string Name, string Value)> more)
     {
-        var given = new[] { ("years", Years == 0 ? "" : $"{Years}"), ("who", PersonId) }.Concat(more).Where(p => p.Item2.Length > 0).Select(p => $"{p.Item1}={Uri.EscapeDataString(p.Item2)}").ToList();
+        var given = new[] { ("years", Years == 0 ? "" : $"{Years}"), ("who", PersonId), ("whatif", ScenarioId) }.Concat(more).Where(p => p.Item2.Length > 0).Select(p => $"{p.Item1}={Uri.EscapeDataString(p.Item2)}").ToList();
         return given.Count == 0 ? "" : "?" + string.Join('&', given);
     }
 }

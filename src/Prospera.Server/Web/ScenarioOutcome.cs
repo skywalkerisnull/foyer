@@ -1,0 +1,129 @@
+using System.Globalization;
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
+
+namespace Prospera.Server.Web;
+
+/// <summary>Scenarios beside today's plan: over the period asked for, and over thirty years for when loans are gone.</summary>
+/// <param name="Plan">Today's plan, which the API calls the baseline.</param>
+/// <param name="Results">One for each combination asked for.</param>
+public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<ScenarioOutcome> Results)
+{
+    private const int Longest = 30;
+
+    /// <param name="years">0 for as many as the assumptions say.</param>
+    public static async Task<ScenarioComparison> RunAsync(ProsperaApiClient api, int years, IReadOnlyList<IReadOnlyList<string>> combinations, CancellationToken ct)
+    {
+        Task<CompareScenariosResponse> AskAsync(int over) => api.CompareScenariosAsync(new() { Years = over, Combinations = { combinations.Select(c => new Combination { ScenarioIds = { c } }) } }, ct);
+        var asked = AskAsync(years);
+        var longest = years == Longest ? asked : AskAsync(Longest);
+        await Task.WhenAll(asked, longest);
+        var (near, far) = (await asked, await longest);
+        return new(near.Baseline, [.. near.Combinations.Zip(far.Combinations, (r, l) => new ScenarioOutcome(near.Baseline, r, LoansOf(far.Baseline), LoansOf(l), far.Baseline.Forecast.End.ToDay()))]);
+    }
+
+    private static IReadOnlyList<DebtCleared> LoansOf(ScenarioResult result)
+    {
+        var loans = result.Forecast.Accounts.Where(a => a.Kind.Terms() == TermsKind.Loan).Select(a => a.Id).ToHashSet();
+        return [.. result.Summary.Debts.Where(d => loans.Contains(d.AccountId))];
+    }
+}
+
+/// <summary>How one combination of scenarios differs from today's plan.</summary>
+/// <param name="PlanLoans">When each loan is gone on today's plan, looking thirty years ahead.</param>
+/// <param name="Loans">The same with the scenarios.</param>
+/// <param name="Horizon">The last day of those thirty years.</param>
+public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result, IReadOnlyList<DebtCleared> PlanLoans, IReadOnlyList<DebtCleared> Loans, DateOnly Horizon)
+{
+    public DateOnly End => Result.Forecast.End.ToDay();
+
+    public long NetWorth => Result.Summary.NetWorthDifferenceCents;
+
+    public long Interest => Result.Summary.InterestChargedCents - Plan.Summary.InterestChargedCents;
+
+    public long LowestCash => Result.Summary.LowestCashCents - Plan.Summary.LowestCashCents;
+
+    /// <summary>"The least cash you'd have is $62,900, in March 2027: $4,000 less than on today's plan."</summary>
+    public string CashInWords()
+    {
+        var (cents, on) = (Result.Summary.LowestCashCents, Month(Result.Summary.LowestCashOn.ToDay()));
+        var against = ToTheDollar(LowestCash) == 0 ? "the same as on today's plan" : $"{MoneyText.Dollars(Math.Abs(LowestCash))} {(LowestCash < 0 ? "less" : "more")} than on today's plan";
+        return cents < 0 ? $"Your cash would run out, reaching {MoneyText.Dollars(cents)} in {on}: {against}." : $"The least cash you'd have is {MoneyText.Dollars(cents)}, in {on}: {against}.";
+    }
+
+    /// <summary>When the last loan is gone; null when there are none either way.</summary>
+    public string? LoansInWords()
+    {
+        if (PlanLoans.Count + Loans.Count == 0) return null;
+        if (Loans.Count == 0) return "You'd have no loans.";
+        var (now, then) = (Gone(PlanLoans), Gone(Loans));
+        var end = Month(Horizon);
+        if (PlanLoans.Count == 0) return then is { } first ? $"You'd have a loan until {Month(first)}. On today's plan you have none." : $"You'd still have a loan in {end}. On today's plan you have none.";
+        return (now, then) switch
+        {
+            (null, null) => $"You'd still have a loan in {end}, as on today's plan.",
+            (null, { } gone) => $"You'd be loan-free in {Month(gone)}. On today's plan you'd still have a loan in {end}.",
+            ({ } gone, null) => $"You'd still have a loan in {end}. On today's plan you'd be loan-free in {Month(gone)}.",
+            ({ } was, { } gone) when !Differ(was, gone) => $"You'd be loan-free in {Month(gone)}, {(Months(was, gone) == 0 ? "" : "much ")}the same as on today's plan.",
+            ({ } was, { } gone) => $"You'd be loan-free in {Month(gone)}, {Apart(was, gone)} than on today's plan.",
+        };
+    }
+
+    /// <summary>Each loan of today's plan that would be gone on another date. Empty with a single loan, which the sentence above is about.</summary>
+    public IReadOnlyList<string> LoanByLoan()
+    {
+        if (PlanLoans.Union(Loans).Select(l => l.AccountId).Distinct().Count() < 2) return [];
+        return
+        [
+            .. from was in PlanLoans
+               join now in Loans on was.AccountId equals now.AccountId
+               where was.ClearedOn is not null && now.ClearedOn is not null && Differ(was.ClearedOn.ToDay(), now.ClearedOn.ToDay())
+               select $"{now.Name} would be paid off in {Month(now.ClearedOn.ToDay())}, {Apart(was.ClearedOn.ToDay(), now.ClearedOn.ToDay())}",
+        ];
+    }
+
+    /// <summary>For a table: "Mar 2046", or that it is later than can be seen.</summary>
+    public static string LoanFree(IReadOnlyList<DebtCleared> loans, DateOnly horizon) =>
+        loans.Count == 0 ? "No loans" : Gone(loans) is { } day ? ForecastShown.MonthName(day) : $"After {ForecastShown.MonthName(horizon)}";
+
+    /// <summary>What today's plan doesn't warn of, or warns of less: accounts that go below zero, or further below, first.</summary>
+    public IReadOnlyList<string> Concerns()
+    {
+        var (before, after) = (Lowest(Plan), Lowest(Result));
+        var overdrawn = after.Where(a => !before.ContainsKey(a.Key)).Select(a => $"{a.Value.Label} would go below zero from {DayText.Short(a.Value.Date)}, down to {MoneyText.Dollars(a.Value.Cents)}.");
+        var further = after.Where(a => before.TryGetValue(a.Key, out var was) && ToTheDollar(a.Value.Cents) < ToTheDollar(was.Cents))
+            .Select(a => $"{a.Value.Label} would go further below zero: {MoneyText.Dollars(a.Value.Cents)}, not {MoneyText.Dollars(before[a.Key].Cents)}.");
+        var known = Others(Plan).Select(w => (w.Kind, w.AccountId)).ToHashSet();
+        var others = Others(Result).Where(w => !known.Contains((w.Kind, w.AccountId))).Select(w => w.Kind == ForecastWarningKind.LoanNotCleared ? $"{w.Label} wouldn't be paid off by the end of its term." : $"{w.Label}.");
+        return [.. overdrawn, .. further, .. others.Distinct()];
+
+        static Dictionary<string, ForecastWarning> Lowest(ScenarioResult result) =>
+            result.Forecast.Warnings.Where(w => w.Kind == ForecastWarningKind.Shortfall).GroupBy(w => w.AccountId).ToDictionary(w => w.Key, w => w.MinBy(each => each.Cents)!);
+
+        // What was left out is told with its reason, and tax years assumed are the same either way.
+        static IEnumerable<ForecastWarning> Others(ScenarioResult result) =>
+            result.Forecast.Warnings.Where(w => w.Kind is not (ForecastWarningKind.Shortfall or ForecastWarningKind.ChangeLeftOut or ForecastWarningKind.AssumedTaxYear));
+    }
+
+    public static string Month(DateOnly day) => day.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+
+    public static long ToTheDollar(long cents) => (long)Math.Round(cents / 100m, MidpointRounding.AwayFromZero);
+
+    /// <summary>The day the last of them is gone; null when one still owes at the end.</summary>
+    private static DateOnly? Gone(IReadOnlyList<DebtCleared> loans) => loans.Any(l => l.ClearedOn is null) ? null : loans.Max(l => l.ClearedOn.ToDay());
+
+    private static int Months(DateOnly from, DateOnly to) => 12 * (to.Year - from.Year) + to.Month - from.Month;
+
+    /// <summary>A month either way is only how repayments round.</summary>
+    private static bool Differ(DateOnly was, DateOnly now) => Math.Abs(Months(was, now)) > 1;
+
+    private static string Apart(DateOnly was, DateOnly now)
+    {
+        var months = Months(was, now);
+        var (years, rest) = Math.DivRem(Math.Abs(months), 12);
+        return string.Join(" and ", new[] { Of(years, "year"), Of(rest, "month") }.OfType<string>()) + (months < 0 ? " sooner" : " later");
+
+        static string? Of(int count, string unit) => count == 0 ? null : $"{count} {unit}{(count == 1 ? "" : "s")}";
+    }
+}
