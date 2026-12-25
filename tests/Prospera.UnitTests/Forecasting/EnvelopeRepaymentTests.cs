@@ -50,7 +50,7 @@ public class EnvelopeRepaymentTests
     [Fact]
     public void It_follows_the_repayment_when_interest_only_ends()
     {
-        var terms = new LoanTerms([new(D(2026, 1, 1), 640)], RepaymentType.InterestOnly, D(2028, 1, 1), D(2052, 12, 1), Monthly(Start), 0, Cash, []);
+        var terms = new LoanTerms([new(D(2026, 1, 1), 640)], RepaymentType.InterestOnly, D(2028, 1, 1), D(2053, 1, 1), Monthly(Start), 0, Cash, []);
 
         // $416,000.00 and the interest charged for December, as in "EE": 1 January repays that.
         var result = Run(Covering(terms, 41_826_126));
