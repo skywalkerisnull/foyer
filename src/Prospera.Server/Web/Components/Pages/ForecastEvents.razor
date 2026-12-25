@@ -1,0 +1,146 @@
+@page "/forecast/events"
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<a class="back" href="@ask.Page">Back to the forecast</a>
+<PageHead Title="Behind the forecast" Subtitle="@($"{Whose}, {Figure(figure).ToLowerInvariant()}{(names.Account(account) is { } one ? $" on {one.Name}" : "")}.")" />
+<section class="panel" aria-label="Choose events">
+    <form method="get" action="/forecast/events">
+        @if (ask.Years != 0) { <input type="hidden" name="years" value="@ask.Years" /> }
+        @if (ask.PersonId.Length > 0) { <input type="hidden" name="who" value="@ask.PersonId" /> }
+        <div class="filters">
+            <div class="field"><label for="account">Account</label>
+                <select class="select" id="account" name="account"><option value="">Every account</option>@foreach (var each in names.Accounts.Where(a => a.ClosedOn is null)) { <option value="@each.Id" selected="@(each.Id == account)">@each.Name</option> }</select></div>
+            <div class="field"><label for="figure">Counted in</label>
+                <select class="select" id="figure" name="figure">@foreach (var each in Enum.GetValues<ForecastFigure>()) { <option value="@(each == default ? "" : each.ToString())" selected="@(each == figure)">@Figure(each)</option> }</select></div>
+            <div class="field"><label for="kind">What happened</label>
+                <select class="select" id="kind" name="kind">@foreach (var each in Enum.GetValues<ForecastEventKind>()) { <option value="@(each == default ? "" : each.ToString())" selected="@(each == kind)">@Words(each)</option> }</select></div>
+            <div class="field"><label for="from">From</label><input class="input" type="date" id="from" name="from" value="@(from is { } first ? DayText.ForInput(first) : From)" /></div>
+            <div class="field"><label for="to">To</label><input class="input" type="date" id="to" name="to" value="@(to is { } last ? DayText.ForInput(last) : To)" /></div>
+            <button class="btn">Show</button>
+        </div>
+    </form>
+</section>
+@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+@if (found is not null)
+{
+    <section class="panel" aria-labelledby="events">
+        <div class="panel-head">
+            <h2 id="events">@(found.Events.Count == 0 ? "No events" : "Events")</h2>
+            @if (found.Events.Count > 0) { <span>They add up to <strong class="money">@MoneyText.Format(found.TotalCents, plus: true)</strong></span> }
+        </div>
+        @if (found.Events.Count == 0) { <p>Nothing in the forecast matches this.</p> }
+        else
+        {
+            <StackedTable Columns="@([new("Date"), new("What"), new("Account"), new("Amount", true), new(ask.PersonId.Length > 0 ? "Whole account after" : "Balance after", true)])">
+                @foreach (var each in found.Events)
+                {
+                    <tr>
+                        <th scope="row">@DayText.Short(each.Date)</th>
+                        <Cell Label="What"><span>@Words(each.Kind)@if (each.Label.Length > 0) { <br /><span class="soft">@each.Label</span> }</span></Cell>
+                        <Cell Label="Account"><span>@names.AccountName(each.AccountId)</span></Cell>
+                        <Cell Label="Amount" Right="true"><Money Cents="each.AmountCents" Flow="true" /></Cell>
+                        <Cell Label="@(ask.PersonId.Length > 0 ? "Whole account after" : "Balance after")" Right="true"><Money Cents="each.BalanceAfterCents" /></Cell>
+                    </tr>
+                }
+            </StackedTable>
+        }
+        @if (found.NextPageToken.Length > 0) { <a class="btn" href="@ask.Events(account, figure, kind, from, to, found.NextPageToken)">Later events</a> }
+        @if (ask.PersonId.Length > 0) { <p class="small soft">Amounts are @(Whose)'s share of each account.</p> }
+        <EstimateNote />
+    </section>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
+    [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
+    [SupplyParameterFromQuery(Name = "account")] private string? AccountId { get; set; }
+    [SupplyParameterFromQuery(Name = "figure")] private string? FigureName { get; set; }
+    [SupplyParameterFromQuery(Name = "kind")] private string? KindName { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] private string? To { get; set; }
+    /// <summary>Where the page before ended.</summary>
+    [SupplyParameterFromQuery(Name = "page")] private string? After { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private ForecastAsk ask = null!;
+    private string account = "";
+    private ForecastFigure figure;
+    private ForecastEventKind kind;
+    private DateOnly? from;
+    private DateOnly? to;
+    private ListForecastEventsResponse? found;
+    private string? refused;
+
+    private string Whose => names!.People.FirstOrDefault(p => p.Id == ask.PersonId)?.DisplayName ?? "Household";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var known = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
+        ask = ForecastAsk.Of(Years, Who, known);
+        account = known.Account(AccountId ?? "")?.Id ?? "";
+        (figure, kind) = (Named<ForecastFigure>(FigureName), Named<ForecastEventKind>(KindName));
+        if (Day(From, out from) && Day(To, out to))
+        {
+            try
+            {
+                found = await Api.ListForecastEventsAsync(new()
+                {
+                    Years = ask.Years, PersonId = ask.PersonId, AccountId = account, Figure = figure, Kind = kind, From = from?.ToProto(), To = to?.ToProto(), PageToken = After ?? "",
+                }, Context.RequestAborted);
+            }
+            catch (ApiValidationException e)
+            {
+                refused = string.Join(" ", e.Fields.Values.Distinct());
+            }
+            catch (ApiPreconditionException e)
+            {
+                refused = e.Message;
+            }
+        }
+        else { refused = "Enter the dates as day, month and year."; }
+
+        names = known;
+    }
+
+    private static bool Day(string? text, out DateOnly? day)
+    {
+        var good = DayText.TryParse(text, out var read);
+        day = good ? read : null;
+        return good || string.IsNullOrWhiteSpace(text);
+    }
+
+    private static T Named<T>(string? name) where T : struct, Enum => Enum.TryParse<T>(name, out var value) && Enum.IsDefined(value) ? value : default;
+
+    private static string Figure(ForecastFigure figure) => figure switch
+    {
+        ForecastFigure.MoneyIn => "Money in",
+        ForecastFigure.MoneyOut => "Money out",
+        ForecastFigure.InterestCharged => "Interest charged",
+        ForecastFigure.InterestEarned => "Interest earned",
+        ForecastFigure.OneOff => "One-off transfers",
+        _ => "Everything",
+    };
+
+    private static string Words(ForecastEventKind kind) => kind switch
+    {
+        ForecastEventKind.PayIn => "Pay, after tax",
+        ForecastEventKind.IncomeIn => "Income",
+        ForecastEventKind.InterestEarned => "Interest earned",
+        ForecastEventKind.DividendIn => "Dividend",
+        ForecastEventKind.TaxRefund => "Tax refund",
+        ForecastEventKind.SuperContribution => "Paid into super",
+        ForecastEventKind.ContributionsTax => "Tax on money into super",
+        ForecastEventKind.TransferOut => "Transfer out",
+        ForecastEventKind.TransferIn => "Transfer in",
+        ForecastEventKind.InterestCharged => "Interest charged",
+        ForecastEventKind.Repayment => "Loan repayment",
+        ForecastEventKind.BillOut => "Bill",
+        ForecastEventKind.Spending => "Spending",
+        ForecastEventKind.CardPayment => "Card payment",
+        ForecastEventKind.TaxBill => "Tax to pay",
+        ForecastEventKind.Growth => "Change in value",
+        _ => "Anything",
+    };
+}

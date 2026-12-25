@@ -1,0 +1,97 @@
+@* Each person's tax, a table for each financial year. *@
+<section class="panel" id="tax" aria-labelledby="tax-ahead">
+    <div class="panel-head"><h2 id="tax-ahead">Tax</h2><a href="@(ForecastForms.AssumptionsPage + "#tax")">Rates used</a></div>
+    @if (Run.TaxYears.Count == 0)
+    {
+        <p>No tax is worked out yet. Give each pay its amount before tax in <a href="/recurring">Bills and income</a>, and each year's tax and any refund show here.</p>
+    }
+    @foreach (var (index, year) in years.Take(FewYears).Index()) { @Table(year, index == 0) }
+    @if (years.Count > FewYears)
+    {
+        <details class="data-table"><summary>Show @(years.Count - FewYears) more years</summary>@foreach (var year in years.Skip(FewYears)) { @Table(year, false) }</details>
+    }
+    @if (Run.TaxYears.Count > 0)
+    {
+        @if (Unconfirmed.Count > 0) { <p><span class="state state--maybe"><Icon Name="alert" />Not confirmed</span> @AccountText.List(Unconfirmed). Check with the tax office before relying on @(Unconfirmed.Count == 1 ? "it" : "them").</p> }
+        <p class="small soft">Tax brackets and super limits are held still after @TaxFigures.YearName(latest), so later years probably overstate tax.</p>
+    }
+    <EstimateNote />
+</section>
+
+@code {
+    private const int FewYears = 5;
+
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
+    /// <summary>The years published, oldest first.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<TaxTable> Tables { get; set; } = [];
+
+    private List<IGrouping<int, ForecastTaxYear>> years => [.. Run.TaxYears.GroupBy(y => y.EndsIn).OrderBy(y => y.Key)];
+    private int latest => Tables.Count == 0 ? int.MaxValue : Tables[^1].EndsIn;
+
+    private List<string> Unconfirmed =>
+    [
+        .. Tables.Take(1).SelectMany(t => new[]
+        {
+            (t.ConcessionalCapSource, $"The {MoneyText.Dollars(t.ConcessionalCapCents)} cap on before-tax super"),
+            (t.MaximumContributionBaseSource, $"the {MoneyText.Dollars(t.MaximumContributionBaseCents)} of pay an employer's super stops at"),
+        }).Where(f => f.Item1?.Standing != FigureStanding.Confirmed).Select(f => f.Item2),
+    ];
+
+    private DateOnly Later(DateOnly day) => day < Run.Start.ToDay() ? Run.Start.ToDay() : day;
+
+    private static long? Sum(IEnumerable<long> cents) => cents.ToList() is { Count: > 0 } some ? some.Sum() : null;
+
+    private List<(Person Person, ForecastTaxYear Year)> Each(IEnumerable<ForecastTaxYear> year) =>
+        [.. People.Where(p => year.Any(y => y.PersonId == p.Id)).Select(p => (p, year.First(y => y.PersonId == p.Id)))];
+
+    private RenderFragment Table(IGrouping<int, ForecastTaxYear> year, bool open)
+    {
+        var each = Each(year);
+        return
+        @<details class="data-table" open="@open">
+        <summary>Tax year @TaxFigures.YearName(year.Key)@(year.Any(y => y.Assumed) || year.Key > latest ? ", assumed rates" : "")</summary>
+        @if (year.Any(y => y.PartEstimated)) { <p class="small soft">The part before today is estimated from your schedule.</p> }
+        <StackedTable Columns="@([new("Item"), .. each.Select(e => new StackedTable.Column(e.Person.DisplayName, true))])">
+            @foreach (var line in year.SelectMany(y => y.Lines).Select(l => (l.Kind, l.Label)).Distinct().OrderBy(l => l.Kind)) { @Row(Words(line.Kind, line.Label), each.Select(e => (e.Person, Sum(e.Year.Lines.Where(l => (l.Kind, l.Label) == line).Select(l => l.Cents))))) }
+            @Row("Taxable income", each.Select(e => (e.Person, (long?)e.Year.TaxableCents)))
+            @foreach (var name in year.SelectMany(y => y.Components).Select(c => c.Name).Distinct()) { @Row(name, each.Select(e => (e.Person, Sum(e.Year.Components.Where(c => c.Name == name).Select(c => c.Cents))))) }
+            @Row("Tax for the year", each.Select(e => (e.Person, (long?)e.Year.PayableCents)))
+            @Row("Taken from pay", each.Select(e => (e.Person, (long?)e.Year.WithheldCents)))
+            <tr>
+                <th scope="row"><strong>Refund, or tax to pay</strong></th>
+                @foreach (var (person, own) in each) { <Cell Label="@person.DisplayName" Right="true">@Settled(own)</Cell> }
+            </tr>
+        </StackedTable>
+        <p class="small"><a href="@Ask.Events(from: Later(new(year.Key - 1, 7, 1)), to: new(year.Key, 6, 30))">See that year's events</a></p>
+    </details>;
+    }
+
+    private static RenderFragment Row(string name, IEnumerable<(Person Person, long? Cents)> amounts) =>
+        @<tr>
+            <th scope="row">@name</th>
+            @foreach (var (person, cents) in amounts) { <Cell Label="@person.DisplayName" Right="true">@if (cents is { } known) { <span class="money">@MoneyText.Dollars(known)</span> }</Cell> }
+        </tr>;
+
+    private RenderFragment Settled(ForecastTaxYear year)
+    {
+        var words = $"{(year.SettledCents > 0 ? "Pay" : "Refund of")} {MoneyText.Dollars(Math.Abs(year.SettledCents))}, {DayText.Short(year.SettledOn)}";
+        if (year.SettledCents == 0) return @<span>Nothing</span>;
+        if (year.SettledOn.ToDay() > Run.End.ToDay()) return @<strong>@words</strong>;
+        return @<strong><a href="@Ask.Events(kind: year.SettledCents > 0 ? ForecastEventKind.TaxBill : ForecastEventKind.TaxRefund, from: year.SettledOn.ToDay(), to: year.SettledOn.ToDay())">@words</a></strong>;
+    }
+
+    private static string Words(ForecastTaxLineKind kind, string label) => kind switch
+    {
+        ForecastTaxLineKind.Pay => $"Pay before tax, {label}",
+        ForecastTaxLineKind.SalarySacrifice => $"Put into super before tax, {label}",
+        ForecastTaxLineKind.NetRent => $"Rent less costs, {label}",
+        ForecastTaxLineKind.RentalLossCarried => "Rental loss kept for later rent, or used now",
+        ForecastTaxLineKind.Interest => $"Interest, {label}",
+        ForecastTaxLineKind.Dividends => $"Dividends, {label}",
+        ForecastTaxLineKind.OtherDeduction => "Deductions entered",
+        ForecastTaxLineKind.StandardDeduction => "Standard deduction for work expenses",
+        _ => label,
+    };
+}
