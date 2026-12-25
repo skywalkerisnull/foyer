@@ -434,7 +434,8 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .glances { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); align-items: start; }
 .glance { min-width: 0; border-top: 1px solid var(--c-line); padding-top: var(--s-3); }
 .glance h3 { overflow-wrap: anywhere; }
-.glance .big { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap); font-size: var(--fs-2xl); font-weight: 800; line-height: var(--lh-tight); color: var(--c-ink); text-decoration: none; }
+.glance > :is(p, ul) + p { margin-top: var(--s-3); }
+.glance .big { margin-right: var(--s-2); display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap); font-size: var(--fs-2xl); font-weight: 800; line-height: var(--lh-tight); color: var(--c-ink); text-decoration: none; }
 .glance .glance-short { color: var(--c-fall); }
 
 /* envelopes: a bar of what was spent against what the envelope held, with a tick for today */
