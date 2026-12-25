@@ -106,7 +106,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         {
             Current = $"importing bank files, with {count} of {files.Count} in";
             var name = $"{account.Name.ToLowerInvariant().Replace(' ', '-')}-{quarter.Year}-q{quarter.Quarter}.csv";
-            var import = await StartAsync(account, name, CsvFile.Write(account.Institution, rows, balances[account.Key]), ct);
+            var import = await StartAsync(account, name, CsvFile.Write(account.Institution, rows.Select(CsvFile.Row), balances[account.Key]), ct);
             balances[account.Key] += rows.Sum(r => r.Cents);
 
             var preview = await api.GetAsync<ImportPreview>($"/v1/imports/{import.Id}/preview", ct);
@@ -250,7 +250,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         return 1;
     }
 
-    public static byte[] DraftContent(Household household) => CsvFile.Write(household[AccountKey.Joint].Institution, household.Draft.Rows, household.Draft.BalanceBefore);
+    public static byte[] DraftContent(Household household) => CsvFile.Write(household[AccountKey.Joint].Institution, household.Draft.Rows.Select(CsvFile.Row), household.Draft.BalanceBefore);
 
     /// <summary>Reads everything back and says what differs from what was meant.</summary>
     public async Task<IReadOnlyList<string>> CheckAsync(CancellationToken ct)
@@ -311,7 +311,9 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
 /// <summary>Writes a bank's export: oldest first, with the balance after each row.</summary>
 internal static class CsvFile
 {
-    public static byte[] Write(string bank, IReadOnlyList<Entry> rows, long balanceBefore)
+    public static (DateOnly Date, long Cents, string Description) Row(Entry entry) => (entry.Date, entry.Cents, entry.Description);
+
+    public static byte[] Write(string bank, IEnumerable<(DateOnly Date, long Cents, string Description)> rows, long balanceBefore)
     {
         // Banks differ, and so do these two.
         var twoColumns = bank == "Wattle Mutual";
@@ -320,11 +322,14 @@ internal static class CsvFile
         {
             balanceBefore += row.Cents;
             var amount = !twoColumns ? Decimal(row.Cents) : row.Cents < 0 ? $"{Decimal(-row.Cents)}," : $",{Decimal(row.Cents)}";
-            text.Append(CultureInfo.InvariantCulture, $"{row.Date:dd/MM/yyyy},{row.Description},{amount},{Decimal(balanceBefore)}\r\n");
+            text.Append(CultureInfo.InvariantCulture, $"{row.Date:dd/MM/yyyy},{Quoted(row.Description)},{amount},{Decimal(balanceBefore)}\r\n");
         }
 
         return Encoding.UTF8.GetBytes(text.ToString());
     }
+
+    /// <summary>Someone's own words can have a comma or a quote in them.</summary>
+    private static string Quoted(string text) => text.AsSpan().IndexOfAny(",\"\r\n") < 0 ? text : $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
     private static string Decimal(long cents) => (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
 }

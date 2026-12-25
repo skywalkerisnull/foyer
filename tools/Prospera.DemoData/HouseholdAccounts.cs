@@ -32,20 +32,21 @@ internal sealed record HouseholdAccounts(IReadOnlyDictionary<AccountKey, Account
     };
 
     /// <summary>The household's accounts by the names they were loaded with. Refused, naming each that can't be used.</summary>
-    public static async Task<HouseholdAccounts> FindAsync(ProsperaApi api, IReadOnlyCollection<AccountKey> wanted, CancellationToken ct)
+    /// <param name="orClosed">Whether one of <paramref name="wanted"/> may have been closed since; it is then left out.</param>
+    public static async Task<HouseholdAccounts> FindAsync(ProsperaApi api, IReadOnlyCollection<AccountKey> wanted, CancellationToken ct, bool orClosed = false)
     {
         var all = (await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts;
         var found = new Dictionary<AccountKey, Account>();
         var problems = new List<string>();
-        void Find(AccountKey key, string called, Func<Account, bool> matches)
+        void Find(AccountKey key, string called, Func<Account, bool> matches, bool mayBeClosed = false)
         {
             var named = all.Where(matches).ToList();
             var open = named.Where(a => a.ClosedOn is null).ToList();
             if (open.Count == 1) found[key] = open[0];
-            else problems.Add(open.Count > 1 ? $"{called} is the name of more than one account" : named.Count > 0 ? $"{called} is closed" : $"{called} is missing or has another name");
+            else if (open.Count > 1 || named.Count == 0 || !mayBeClosed) problems.Add(open.Count > 1 ? $"{called} is the name of more than one account" : named.Count > 0 ? $"{called} is closed" : $"{called} is missing or has another name");
         }
 
-        void Named(AccountKey key, string name) => Find(key, $"\"{name}\"", a => a.Name == name);
+        void Named(AccountKey key, string name) => Find(key, $"\"{name}\"", a => a.Name == name, orClosed && key != Joint);
 
         // The people may have been renamed since, and their accounts keep the names they had.
         void Everyday(AccountKey key, string bank, string whose) => Find(key, $"The {whose} person's \"... everyday\" account at {bank}",

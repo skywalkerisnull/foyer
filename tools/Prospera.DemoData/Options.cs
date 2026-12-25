@@ -21,11 +21,12 @@ internal sealed record Options
     public const string Usage = """
         Fills an empty Prospera with an invented household.
 
-          plan    prints what it would create, and calls nothing
-          load    creates it
-          extend  adds the budget to one that was loaded before there were budgets
+          plan      prints what it would create, and calls nothing
+          load      creates it
+          extend    adds the budget to one that was loaded before there were budgets
+          catch-up  adds what the household would have done since, up to today
 
-          --as NAME        the name you sign in with (needed by load and extend)
+          --as NAME        the name you sign in with (needed by all but plan)
           --server URL     Prospera; http://localhost:8093 when left out
           --authority URL  its mock sign-in; http://localhost:8092/prospera when left out
           --yes            agrees to write to a server that isn't on this machine
@@ -33,12 +34,12 @@ internal sealed record Options
           --today DATE     the last day of the history, yyyy-MM-dd; today in Sydney when left out
           --out FOLDER     where to put the bank file to import yourself; demo-import when left out
 
-        extend goes by the server's date and adds no history, so it takes no --seed, --today or --out.
+        extend and catch-up go by the server's date, so they take no --seed, --today or --out.
         """;
 
     public static Options Parse(IReadOnlyList<string> args, TimeProvider clock)
     {
-        if (args.Count == 0 || args[0] is not ("load" or "extend" or "plan")) throw new RefusedException("Start with a command: load, extend or plan.");
+        if (args.Count == 0 || args[0] is not ("load" or "extend" or "catch-up" or "plan")) throw new RefusedException("Start with a command: load, extend, catch-up or plan.");
         var options = new Options { Command = args[0], Today = SydneyToday(clock) };
         for (var i = 1; i < args.Count; i++)
         {
@@ -49,7 +50,7 @@ internal sealed record Options
                 continue;
             }
 
-            if (options.Command == "extend" && name is ("--seed" or "--today" or "--out")) throw new RefusedException($"extend takes no {name}: it goes by the server's date and adds no history.");
+            if (options.Command is "extend" or "catch-up" && name is ("--seed" or "--today" or "--out")) throw new RefusedException($"{options.Command} takes no {name}: it goes by the server's date.");
 
             string Value() => ++i < args.Count && !args[i].StartsWith("--", StringComparison.Ordinal) ? args[i] : throw new RefusedException($"{name} needs a value.");
             options = name switch

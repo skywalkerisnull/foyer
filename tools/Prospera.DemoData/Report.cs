@@ -9,6 +9,12 @@ internal static class Report
 
     public static string Line(Entry e) => string.Create(CultureInfo.InvariantCulture, $"{e.Date:yyyy-MM-dd} {e.Account} {e.Cents / 100m:0.00} {e.Description}");
 
+    /// <summary>What each budget has safe to spend, and had before.</summary>
+    public static void Safe(IReadOnlyDictionary<string, long> before, IReadOnlyDictionary<string, long> after, TextWriter output)
+    {
+        foreach (var (name, cents) in after) output.WriteLine($"  Safe to spend, {name}: {Money(cents)}{(before.GetValueOrDefault(name) == cents ? ", as before" : $", was {Money(before.GetValueOrDefault(name))}")}");
+    }
+
     /// <summary>Everything loaded, in date order.</summary>
     public static IEnumerable<Entry> InOrder(Household h) => h.Loaded.OrderBy(e => e.Date);
 
