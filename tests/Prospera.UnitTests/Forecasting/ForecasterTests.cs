@@ -101,6 +101,30 @@ public class ForecasterTests
         Assert.Equal([-8900], Forecaster.Run(plan).Amounts(EventKind.BillOut));
     }
 
+    // 8900 with a year's inflation is 9123 (figures script's Index), and with two 9351: 9123 + 228.075.
+    [Theory]
+    [InlineData("2027-07-01", 8900, 9123)]     // as at 1 July: not that day, but the next 1 July
+    [InlineData("2027-06-30", 9123, 9351)]     // as at the day before: it steps the next day
+    [InlineData(null, 9123, 9351)]             // as at the plan's start
+    [InlineData("2026-06-30", 9351, 9585)]     // before the start: the 1 July between has already counted (9351 + 233.775)
+    [InlineData("2029-01-01", 8900, 8900)]     // as at a later day: nothing before it
+    public void An_amount_steps_on_each_1_July_after_the_date_it_is_as_at(string? asAt, long in2027, long in2028)
+    {
+        DateOnly? date = asAt is null ? null : DateOnly.Parse(asAt, System.Globalization.CultureInfo.InvariantCulture);
+        var bill = Flow(FlowKind.Bill, 8900, new(Frequency.Yearly, D(2027, 7, 1))) with { Index = Indexation.Inflation, AmountAsAt = date };
+        var plan = Of(D(2027, 1, 1), D(2028, 7, 9), Account(Cash, AccountType.Cash, 10_000_000)) with
+        {
+            Flows = [bill],
+            Spending = [new(Id(105), "Groceries", Cash, 8900, AmountAsAt: date)],
+        };
+
+        var result = Forecaster.Run(plan);
+
+        Assert.Equal([-in2027, -in2028], result.Amounts(EventKind.BillOut));
+        long Week(DateOnly monday) => result.Events.Where(e => e.Kind == EventKind.Spending && e.Date >= monday && e.Date < monday.AddDays(7)).Sum(e => e.AmountCents);
+        Assert.Equal((-in2027, -in2028), (Week(D(2027, 7, 5)), Week(D(2028, 7, 3))));
+    }
+
     [Fact]
     public void A_spending_line_keeps_to_its_dates()
     {
