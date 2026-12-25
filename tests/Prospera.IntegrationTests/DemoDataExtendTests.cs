@@ -290,6 +290,33 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task Each_what_if_changes_the_forecast_and_one_with_its_name_is_left_alone()
+    {
+        var mine = await api.CallAsync<Scenario>(HttpMethod.Post, "/v1/scenarios", new CreateScenarioRequest { Name = "rates up 1%", Note = "Mine" });
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+
+        var scenarios = (await GetAsync<ListScenariosResponse>("/v1/scenarios")).Scenarios;
+        Assert.Equal(4, scenarios.Count);
+        Assert.Equal(mine, scenarios.Single(s => s.Id == mine.Id));
+        var others = scenarios.Where(s => s.Id != mine.Id).ToList();
+        var compared = await api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare",
+            new CompareScenariosRequest { Years = 5, Combinations = { others.Select(s => new Combination { ScenarioIds = { s.Id } }) } });
+        var results = others.Zip(compared.Combinations).ToDictionary(r => r.First.Name, r => r.Second);
+        Assert.All(results.Values, r => Assert.DoesNotContain(r.Forecast.Warnings, w => w.Kind == ForecastWarningKind.ChangeLeftOut));
+        var interest = compared.Baseline.Summary.InterestChargedCents;
+        var less = results["Spend less, pay off the home loan"].Summary;
+        Assert.True(less.NetWorthDifferenceCents > 0 && less.InterestChargedCents < interest);
+        Assert.True(results["Sam takes six months off"].Summary.NetWorthDifferenceCents < -20_000_00);
+        Assert.True(results["A newer car for Sam"].Summary.InterestChargedCents > interest);
+        // None of them overdraws anyone in its first year who wouldn't be anyway.
+        Assert.All(results.Values, r => Assert.DoesNotContain(r.Forecast.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && new DateOnly(w.Date.Year, w.Date.Month, w.Date.Day) < LoadedOn.AddYears(1)));
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+    }
+
+    [Fact]
     public async Task Refuses_when_a_loan_was_not_charged_its_rate_and_writes_nothing()
     {
         var loan = (await AccountsAsync())["Unit loan"];
@@ -326,8 +353,8 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            // Running a forecast stores nothing.
-            if (request.Method != HttpMethod.Get && !request.RequestUri!.AbsolutePath.EndsWith("/forecast:run", StringComparison.Ordinal)) Writes++;
+            // Running and comparing forecasts stores nothing.
+            if (request.Method != HttpMethod.Get && !request.RequestUri!.AbsolutePath.EndsWith(":run", StringComparison.Ordinal) && !request.RequestUri.AbsolutePath.EndsWith(":compare", StringComparison.Ordinal)) Writes++;
             if (request.RequestUri!.AbsolutePath.StartsWith("/v1/budgets", StringComparison.Ordinal)) Budgets++;
             return base.SendAsync(request, cancellationToken);
         }
