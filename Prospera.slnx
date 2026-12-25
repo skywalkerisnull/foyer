@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Prospera.AppHost/Prospera.AppHost.csproj" />
+    <Project Path="src/Prospera.Contracts/Prospera.Contracts.csproj" />
+    <Project Path="src/Prospera.Server/Prospera.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Prospera.EndToEndTests/Prospera.EndToEndTests.csproj" />
+    <Project Path="tests/Prospera.IntegrationTests/Prospera.IntegrationTests.csproj" />
+    <Project Path="tests/Prospera.UnitTests/Prospera.UnitTests.csproj" />
+  </Folder>
+</Solution>

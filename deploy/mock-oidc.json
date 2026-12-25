@@ -1,0 +1,32 @@
+{
+  "interactiveLogin": true,
+  "httpServer": "NettyWrapper",
+  "tokenCallbacks": [
+    {
+      "issuerId": "prospera",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "subject",
+          "match": "(?i)^norole-.+",
+          "claims": { "aud": ["prospera-web", "prospera-api"], "name": "${subject}", "preferred_username": "${subject}" }
+        },
+        {
+          "requestParam": "subject",
+          "match": ".+",
+          "claims": { "aud": ["prospera-web", "prospera-api"], "roles": ["member"], "name": "${subject}", "preferred_username": "${subject}" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\bmember\\b.*",
+          "claims": { "aud": ["prospera-api"], "roles": ["member"], "sub": "${clientId}", "name": "${clientId}" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\bnobody\\b.*",
+          "claims": { "aud": ["prospera-api"], "sub": "${clientId}", "name": "${clientId}" }
+        }
+      ]
+    }
+  ]
+}

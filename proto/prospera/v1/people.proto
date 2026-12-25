@@ -1,0 +1,168 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// The people in the household and the sign-ins linked to them.
+//
+// Every method needs the "member" role, and both people have the same rights. A person can exist
+// without a sign-in, so accounts can be assigned to them before they first sign in. Someone whose
+// sign-in is linked to nobody chooses who they are with LinkMe; names are never matched for them.
+service PeopleService {
+  // Says who the caller is. No person is returned while their sign-in is linked to nobody.
+  rpc GetMe(GetMeRequest) returns (GetMeResponse) {
+    option (google.api.http) = {get: "/v1/me"};
+  }
+
+  // Links the caller's sign-in to an existing person who has none, or to a new person.
+  // FAILED_PRECONDITION when that person already has a sign-in, or the caller is already linked to
+  // someone else. Repeating a request that succeeded returns the same person.
+  rpc LinkMe(LinkMeRequest) returns (LinkMeResponse) {
+    option (google.api.http) = {
+      post: "/v1/me:link"
+      body: "*"
+      response_body: "person"
+    };
+  }
+
+  // Lists everyone, in the order they were added.
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
+    option (google.api.http) = {get: "/v1/people"};
+  }
+
+  // Adds a person who has no sign-in yet.
+  rpc CreatePerson(CreatePersonRequest) returns (CreatePersonResponse) {
+    option (google.api.http) = {
+      post: "/v1/people"
+      body: "*"
+      response_body: "person"
+    };
+  }
+
+  // Changes a person's display name. ABORTED when they changed since the version given.
+  rpc RenamePerson(RenamePersonRequest) returns (RenamePersonResponse) {
+    option (google.api.http) = {
+      post: "/v1/people/{id}:rename"
+      body: "*"
+      response_body: "person"
+    };
+  }
+
+  // Removes a person. FAILED_PRECONDITION while a sign-in is linked to them.
+  rpc DeletePerson(DeletePersonRequest) returns (DeletePersonResponse) {
+    option (google.api.http) = {delete: "/v1/people/{id}"};
+  }
+
+  // Takes the sign-in off a person, whose record stays. That sign-in is asked who it is again.
+  // ABORTED when the person changed since the version given.
+  rpc UnlinkPerson(UnlinkPersonRequest) returns (UnlinkPersonResponse) {
+    option (google.api.http) = {
+      post: "/v1/people/{id}:unlink"
+      body: "*"
+      response_body: "person"
+    };
+  }
+}
+
+// Someone in the household.
+message Person {
+  // The person's id, a UUID.
+  string id = 1;
+  // What they are called in Prospera, 1 to 100 characters.
+  string display_name = 2;
+  // Whether a sign-in is linked to them.
+  bool has_sign_in = 3;
+  // Changes each time the person is saved. Send it back when changing them.
+  uint32 version = 4;
+}
+
+// Asks who the caller is.
+message GetMeRequest {}
+
+// Who the caller is.
+message GetMeResponse {
+  // The person linked to the caller's sign-in; not set when there is none.
+  Person person = 1;
+  // The name the caller's sign-in carries, to suggest for a new person. May be empty.
+  string suggested_display_name = 2;
+}
+
+// Chooses which person the caller is.
+message LinkMeRequest {
+  // An existing person, or a new one. One of them is required.
+  oneof choice {
+    // The id of a person who has no sign-in.
+    string person_id = 1;
+    // The display name of a new person, 1 to 100 characters.
+    string new_display_name = 2;
+  }
+}
+
+// The person the caller is now linked to.
+message LinkMeResponse {
+  // The linked person.
+  Person person = 1;
+}
+
+// Asks for everyone.
+message ListPeopleRequest {}
+
+// Everyone in the household.
+message ListPeopleResponse {
+  // The people, in the order they were added.
+  repeated Person people = 1;
+}
+
+// Adds a person.
+message CreatePersonRequest {
+  // What to call them, 1 to 100 characters.
+  string display_name = 1;
+}
+
+// The person added.
+message CreatePersonResponse {
+  // The new person.
+  Person person = 1;
+}
+
+// Changes a person's display name.
+message RenamePersonRequest {
+  // The person's id.
+  string id = 1;
+  // What to call them, 1 to 100 characters.
+  string display_name = 2;
+  // The version of the person this change was made from.
+  uint32 version = 3;
+}
+
+// The person after the change.
+message RenamePersonResponse {
+  // The renamed person.
+  Person person = 1;
+}
+
+// Removes a person.
+message DeletePersonRequest {
+  // The person's id.
+  string id = 1;
+}
+
+// The person was removed.
+message DeletePersonResponse {}
+
+// Takes the sign-in off a person.
+message UnlinkPersonRequest {
+  // The person's id.
+  string id = 1;
+  // The version of the person this change was made from.
+  uint32 version = 2;
+}
+
+// The person after the change.
+message UnlinkPersonResponse {
+  // The person, now without a sign-in.
+  Person person = 1;
+}
