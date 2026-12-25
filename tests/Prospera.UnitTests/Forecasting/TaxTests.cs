@@ -24,7 +24,8 @@ public class TaxTests
     [InlineData(20000000, 5587000, 0, 400000, 5987000)]
     public void Tax_for_2026_27(long taxable, long onIncome, long offset, long medicare, long payable)
     {
-        var assessment = Assess(To2027, (TaxLineKind.Pay, taxable));
+        // Interest, which the standard deduction doesn't touch.
+        var assessment = Assess(To2027, (TaxLineKind.Interest, taxable));
 
         Assert.Equal((taxable, payable), (assessment.TaxableCents, assessment.PayableCents));
         Assert.Equal(onIncome, Component(assessment, TaxCalculator.IncomeTax));
@@ -36,16 +37,16 @@ public class TaxTests
     }
 
     [Theory]
-    [InlineData(11800000, -707313, 2601660)]
-    [InlineData(9200000, -707312, 1769660)]
+    [InlineData(11800000, -707313, 2569660)]
+    [InlineData(9200000, -707312, 1737660)]
     public void A_rental_loss_reduces_tax(long pay, long netRent, long payable) =>
         Assert.Equal(payable, Assess(To2027, (TaxLineKind.Pay, pay), (TaxLineKind.NetRent, netRent)).PayableCents);
 
     [Fact]
     public void Lines_of_every_kind_add_up_by_their_signs() =>
-        Assert.Equal(1_000_00 - 200_00 - 30_00 + 4_00 + 5_00 - 6_00 + 7_00, Assess(To2027,
-            (TaxLineKind.Pay, 1_000_00), (TaxLineKind.SalarySacrifice, -200_00), (TaxLineKind.NetRent, -30_00), (TaxLineKind.Interest, 4_00),
-            (TaxLineKind.Dividends, 5_00), (TaxLineKind.OtherDeduction, -6_00), (TaxLineKind.OtherIncome, 7_00)).TaxableCents);
+        Assert.Equal(5_000_00 - 200_00 - 30_00 + 4_00 + 5_00 - 1_200_00 + 7_00, Assess(To2027,
+            (TaxLineKind.Pay, 5_000_00), (TaxLineKind.SalarySacrifice, -200_00), (TaxLineKind.NetRent, -30_00), (TaxLineKind.Interest, 4_00),
+            (TaxLineKind.Dividends, 5_00), (TaxLineKind.OtherDeduction, -1_200_00), (TaxLineKind.OtherIncome, 7_00)).TaxableCents);
 
     [Fact]
     public void Income_below_zero_is_taxed_as_none()
@@ -64,22 +65,22 @@ public class TaxTests
         Assert.Equal(To2027.Resident.Value.Select(b => b.OverCents == 1820000 ? b with { RateTenthsOfPercent = 140 } : b), To2028.Resident.Value);
         Assert.Equal(
             (To2027.MedicareBp.Value, To2027.MedicareSingle.Value, To2027.MedicareShadeInBp.Value, To2027.Offset.Value, To2027.SuperGuaranteeBp.Value,
-                To2027.MaximumContributionBaseCents.Value, To2027.ConcessionalCapCents.Value, To2027.ContributionsTaxBp.Value),
+                To2027.MaximumContributionBaseCents.Value, To2027.ConcessionalCapCents.Value, (To2027.ContributionsTaxBp.Value, To2027.StandardDeductionCents)),
             (To2028.MedicareBp.Value, To2028.MedicareSingle.Value, To2028.MedicareShadeInBp.Value, To2028.Offset.Value, To2028.SuperGuaranteeBp.Value,
-                To2028.MaximumContributionBaseCents.Value, To2028.ConcessionalCapCents.Value, To2028.ContributionsTaxBp.Value));
-        Assert.Equal(375200, Component(Assess(To2028, (TaxLineKind.Pay, 4500000)), TaxCalculator.IncomeTax));
+                To2028.MaximumContributionBaseCents.Value, To2028.ConcessionalCapCents.Value, (To2028.ContributionsTaxBp.Value, To2028.StandardDeductionCents)));
+        Assert.Equal(375200, Component(Assess(To2028, (TaxLineKind.Interest, 4500000)), TaxCalculator.IncomeTax));
     }
 
     // Section X: pay, then the other lines; what is used of each offset; what is payable.
     [Theory]
-    [InlineData(11800000, 0, 0, 0, 2565200, 25000, 0, 2776200)]
+    [InlineData(11800000, 0, 0, 0, 2535200, 25000, 0, 2744200)]
     [InlineData(0, 0, 4000000, 0, 305200, 0, 57500, 327700)]           // interest is not income from work
-    [InlineData(1820000, 0, 0, 0, 0, 0, 0, 0)]                         // the threshold itself doesn't pass it
-    [InlineData(1900000, 0, 0, 0, 11200, 11200, 0, 0)]                 // no more than the tax on that income
-    [InlineData(1900000, 0, 1100000, 0, 165200, 11200, 70000, 103890)]
-    [InlineData(3000000, -1200000, 0, 0, 0, 0, 0, 0)]                  // what is sacrificed isn't counted
-    [InlineData(2000000, 0, 0, -150000, 4200, 4200, 0, 0)]             // used first, and the rest is not refunded
-    [InlineData(4500000, 0, 0, 0, 375200, 25000, 32500, 407700)]
+    [InlineData(1920000, 0, 0, 0, 0, 0, 0, 0)]                         // the threshold itself, once deducted, doesn't pass it
+    [InlineData(2000000, 0, 0, 0, 11200, 11200, 0, 0)]                 // no more than the tax on that income
+    [InlineData(2000000, 0, 1100000, 0, 165200, 11200, 70000, 103890)]
+    [InlineData(3000000, -1100000, 0, 0, 0, 0, 0, 0)]                  // what is sacrificed isn't counted
+    [InlineData(2100000, 0, 0, -150000, 4200, 4200, 0, 0)]             // used first, and the rest is not refunded
+    [InlineData(4600000, 0, 0, 0, 375200, 25000, 32500, 407700)]
     public void Working_Australians_offset_from_2027_28(long pay, long sacrificed, long interest, long rent, long onIncome, long working, long low, long payable)
     {
         var assessment = Assess(To2028, (TaxLineKind.Pay, pay), (TaxLineKind.SalarySacrifice, sacrificed), (TaxLineKind.Interest, interest), (TaxLineKind.NetRent, rent));
@@ -90,12 +91,31 @@ public class TaxTests
         Assert.Equal([TaxCalculator.IncomeTax, TaxCalculator.WorkingOffset, TaxCalculator.LowIncomeOffset, TaxCalculator.MedicareLevy], assessment.Components.Select(c => c.Name));
     }
 
+    // Section Z: pay, sacrificed, claimed, interest; what the deduction adds; what is taxable and payable.
+    [Theory]
+    [InlineData(11800000, 0, 0, 0, 100000, 11700000, 2796000)]
+    [InlineData(11800000, 0, 40000, 0, 60000, 11700000, 2796000)]     // the larger of the two, never both
+    [InlineData(11800000, 0, 150000, 0, 0, 11650000, 2780000)]
+    [InlineData(0, 0, 0, 4000000, 0, 4000000, 349500)]                // only for income from work
+    [InlineData(60000, 0, 0, 4000000, 60000, 4000000, 349500)]        // and no more than it
+    [InlineData(80000, -30000, 0, 4000000, 50000, 4000000, 349500)]
+    [InlineData(60000, 0, 70000, 4000000, 0, 3990000, 347300)]
+    public void Standard_deduction_for_work_expenses(long pay, long sacrificed, long claimed, long interest, long added, long taxable, long payable)
+    {
+        var assessment = Assess(To2027, (TaxLineKind.Pay, pay), (TaxLineKind.SalarySacrifice, sacrificed), (TaxLineKind.OtherDeduction, -claimed), (TaxLineKind.Interest, interest));
+
+        Assert.Equal((taxable, payable), (assessment.TaxableCents, assessment.PayableCents));
+        Assert.Equal(added == 0 ? [] : [-added], assessment.Lines.Where(l => l.Kind == TaxLineKind.StandardDeduction).Select(l => l.Cents));
+        Assert.Equal((4 + (added == 0 ? 0 : 1), taxable), (assessment.Lines.Count, assessment.Lines.Sum(l => l.Cents)));
+    }
+
     [Fact]
-    public void Tax_taken_from_pay_leaves_the_working_offset_for_the_return()
+    public void Tax_taken_from_pay_leaves_what_is_claimed_in_the_return()
     {
         // Section Y.
         Assert.Equal(3185200, Assess(To2028.ForWithholding(), (TaxLineKind.Pay, 13000000)).PayableCents);
-        Assert.Equal(To2027, To2027.ForWithholding());
+        // "Estimated pay after tax": the year's tax on $118,000 without the deduction.
+        Assert.Equal(2828000, Assess(To2027.ForWithholding(), (TaxLineKind.Pay, 11800000)).PayableCents);
     }
 
     [Fact]
@@ -129,7 +149,7 @@ public class TaxTests
             (string Url, DateOnly CheckedOn, Standing Standing, Law? Law)[] sources =
             [
                 Of(table.Resident), Of(table.MedicareBp), Of(table.MedicareSingle), Of(table.MedicareShadeInBp), Of(table.Offset),
-                Of(table.SuperGuaranteeBp), Of(table.MaximumContributionBaseCents), Of(table.ConcessionalCapCents), Of(table.ContributionsTaxBp), .. table.Working is { } working ? [Of(working)] : Array.Empty<(string, DateOnly, Standing, Law?)>(),
+                Of(table.SuperGuaranteeBp), Of(table.MaximumContributionBaseCents), Of(table.ConcessionalCapCents), Of(table.ContributionsTaxBp), Of(table.StandardDeductionCents!), .. table.Working is { } working ? [Of(working)] : Array.Empty<(string, DateOnly, Standing, Law?)>(),
             ];
             Assert.All(sources, s =>
             {

@@ -369,6 +369,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         Assert.Null(first.ConcessionalCapSource.Law);
         Assert.Equal((0L, 0L, null), (first.WorkingOffsetMaximumCents, first.WorkingOffsetIncomeOverCents, first.WorkingOffsetSource));
         Assert.Equal((25000L, 1820000L, FigureStanding.Confirmed), (tables[1].WorkingOffsetMaximumCents, tables[1].WorkingOffsetIncomeOverCents, tables[1].WorkingOffsetSource.Standing));
+        Assert.All(tables, t => Assert.Equal((100000L, FigureStanding.Confirmed), (t.StandardDeductionCents, t.StandardDeductionSource.Standing)));
         foreach (var t in tables)
         {
             Assert.All([t.BracketsSource, t.MedicareLevySource, t.MedicareThresholdsSource, t.MedicareShadeInSource, t.LowIncomeOffsetSource, t.SuperGuaranteeSource,

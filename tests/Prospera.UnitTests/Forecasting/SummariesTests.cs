@@ -141,6 +141,6 @@ public class SummariesTests
 
         var (before, after) = (To(D(2027, 10, 30)), To(D(2027, 10, 31)));
 
-        Assert.Equal((0, 1996000), (Comparison.Summarise(before, before).TaxSettledCents, Comparison.Summarise(before, after).TaxSettledCents));
+        Assert.Equal((0, 1964000), (Comparison.Summarise(before, before).TaxSettledCents, Comparison.Summarise(before, after).TaxSettledCents));
     }
 }

@@ -398,7 +398,9 @@ message ClearRentalDetailResponse {}
 message PersonTax {
   // The person's id.
   string person_id = 1;
-  // Deductions they claim for a year, other than for a rental.
+  // Deductions they claim for a year, other than for a rental. All are taken to be for work, so they count in place of the
+  // standard deduction, not on top of it: up to its maximum ($1,000), entering them changes nothing. A person whose
+  // deductions are of other kinds, such as gifts, adds the standard deduction to them.
   int64 other_deductions_yearly_cents = 2;
   // Changes each time it is saved; 0 when nothing is stored. Send it back when changing it.
   uint32 version = 3;
@@ -422,7 +424,9 @@ message SetPersonTaxRequest {
   string person_id = 1;
   // The version of the details this change was made from; 0 when there were none.
   uint32 version = 2;
-  // Deductions they claim for a year, other than for a rental.
+  // Deductions they claim for a year, other than for a rental. All are taken to be for work, so they count in place of the
+  // standard deduction, not on top of it: up to its maximum ($1,000), entering them changes nothing. A person whose
+  // deductions are of other kinds, such as gifts, adds the standard deduction to them.
   int64 other_deductions_yearly_cents = 3;
 }
 
@@ -596,6 +600,11 @@ message TaxTable {
   int64 working_offset_income_over_cents = 23;
   // Where the two are from.
   FigureSource working_offset_source = 24;
+  // The most the standard deduction for work-related expenses can be. It is never more than the year's pay, and what a
+  // person claims themselves comes off it. Zero, and its source not set, for a year without one.
+  int64 standard_deduction_cents = 25;
+  // Where it is from.
+  FigureSource standard_deduction_source = 26;
 }
 
 // Asks for the tax and super figures.
