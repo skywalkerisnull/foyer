@@ -19,6 +19,7 @@ internal static class WebEndpoints
         });
 
         app.MapPeopleForms();
+        app.MapImportForms();
         app.MapAccountForms();
         app.MapTransactionForms();
         app.MapCategoryForms();

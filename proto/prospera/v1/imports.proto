@@ -43,8 +43,8 @@ service ImportService {
     };
   }
 
-  // Saves a draft's new rows and the possible duplicates chosen, all or nothing, and runs the rules over
-  // them. Rows with problems are never saved. Confirming again answers the same and saves nothing more.
+  // Saves a draft's new rows, except those left out, and the possible duplicates chosen, all or nothing, and
+  // runs the rules over them. Rows with problems are never saved. Confirming again answers the same and saves nothing more.
   // ABORTED when the draft changed since the version given.
   rpc ConfirmImport(ConfirmImportRequest) returns (ConfirmImportResponse) {
     option (google.api.http) = {
@@ -109,7 +109,7 @@ enum ImportState {
 enum ImportRowState {
   // Not known.
   IMPORT_ROW_STATE_UNSPECIFIED = 0;
-  // It is saved.
+  // It is saved, unless it is left out.
   IMPORT_ROW_STATE_NEW = 1;
   // It is in the account already and is passed over.
   IMPORT_ROW_STATE_ALREADY_IMPORTED = 2;
@@ -155,6 +155,8 @@ message ImportResult {
   int32 duplicates_left_out = 3;
   // How many could not be read.
   int32 problems = 4;
+  // How many new rows were left out by choice.
+  int32 left_out = 5;
 }
 
 // Which columns of a CSV file hold what. Columns count from 0. Either the amount column, or both the debit
@@ -335,11 +337,14 @@ message ConfirmImportRequest {
   string id = 1;
   // The version of the draft that was previewed.
   uint32 version = 2;
-  // The lines of the possible duplicates to save as well. New rows are always saved.
+  // The lines of the possible duplicates to save as well.
   repeated int32 include_lines = 3;
   // A new opening date and balance for the account. Only when the preview says it is a first import or that
   // one is required; the date can't be after any transaction or value the account will have.
   OpeningBalance new_opening = 4;
+  // The lines of the new rows to leave out. Every other new row is saved. INVALID_ARGUMENT when a line isn't a new
+  // row of this draft or is in include_lines too, and when leaving them out leaves nothing to save.
+  repeated int32 exclude_lines = 5;
 }
 
 // The import after confirming.

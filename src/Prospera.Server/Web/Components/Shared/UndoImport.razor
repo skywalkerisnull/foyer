@@ -1,0 +1,14 @@
+@* The button that undoes a confirmed import, with what that loses. *@
+<RevealForm Action="@($"/import/{Import.Id}/undo")" Label="Undo" Submit="Undo this import" Danger="true">
+    <p>The transactions it saved will be removed from @AccountName, and any transfers linked to them will be unlinked.</p>
+    @if (Import.CategorisedCount > 0)
+    {
+        <p><strong>@ImportWords.Count(Import.CategorisedCount, "categorised transaction") will be lost</strong>, with the @(Import.CategorisedCount == 1 ? "category it has" : "categories they have").</p>
+    }
+    @if (Import.MovedOpening) { <p>The account goes back to the opening date and balance it had before.</p> }
+</RevealForm>
+
+@code {
+    [Parameter, EditorRequired] public Import Import { get; set; } = null!;
+    [Parameter, EditorRequired] public string AccountName { get; set; } = "";
+}

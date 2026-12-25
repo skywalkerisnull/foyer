@@ -1,0 +1,43 @@
+@* A row of a bank file, with its tick when it may be imported or left out. *@
+<li class="@("imp imp--" + Kind)">
+    @if (Pick.CanPick)
+    {
+        <label class="check imp-pick"><input type="checkbox" name="row" value="@Pick.Index" checked="@Pick.IsTicked" /><span class="visually-hidden">Import @Row.Description, @ImportWords.Day(Row.Date), @MoneyText.Format(Row.AmountCents, plus: true)</span></label>
+    }
+    else
+    {
+        <span class="imp-pick"></span>
+    }
+    @if (Row.State == ImportRowState.Problem)
+    {
+        <span class="imp-desc">Line @Row.Line of the file</span>
+    }
+    else
+    {
+        <span class="imp-desc">@(Row.Description.Length > 0 ? Row.Description : "No description")<small>@ImportWords.Day(Row.Date)@(Row.BeforeOpening && Row.State != ImportRowState.AlreadyImported ? ", before the opening date" : "")</small></span>
+        <span class="imp-amount"><Money Cents="Row.AmountCents" Flow="true" /></span>
+    }
+    <span class="imp-state"><ImportStateLabel State="Row.State" /></span>
+    @if (Row.State == ImportRowState.Problem)
+    {
+        <span class="imp-why">@Row.Problem This row will not be imported.</span>
+    }
+    else if (Row.Similar is { } similar)
+    {
+        <span class="imp-why">Looks like “@similar.Description” on @ImportWords.Day(similar.Date), for the same amount.@(Pick.CanPick ? " Tick it only if it is a different transaction." : "")</span>
+    }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public ImportPick Pick { get; set; } = null!;
+
+    private ImportRow Row => Pick.Row;
+
+    private string Kind => Row.State switch
+    {
+        ImportRowState.New => "new",
+        ImportRowState.PossibleDuplicate => "maybe",
+        ImportRowState.Problem => "problem",
+        _ => "seen",
+    };
+}

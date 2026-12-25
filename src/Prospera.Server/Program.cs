@@ -86,6 +86,7 @@ app.UseNoStore();
 app.UseAuthentication();
 app.UseMiddleware<EndedSessionMiddleware>();
 app.UseAuthorization();
+app.UseMiddleware<UploadLimitMiddleware>();
 app.UseAntiforgery();
 app.UseMiddleware<ApiFailureMiddleware>();
 app.UseMiddleware<PersonMiddleware>();

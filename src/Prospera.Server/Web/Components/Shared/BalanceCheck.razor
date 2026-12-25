@@ -1,0 +1,51 @@
+@* The account's balance after importing the ticked rows, beside the file's. A button of the rows' form counts the ticks again. *@
+<section class="@($"balance-check stack stack--tight {(Difference switch { null => "", 0 => "balance-check--matches", _ => "balance-check--differs" })}".TrimEnd())" aria-labelledby="balance-check">
+    <h3 id="balance-check">
+        @switch (Difference)
+        {
+            case null: <Icon Name="info" /><span>The file has no balance to check against</span> break;
+            case 0: <Icon Name="check" /><span>The balance matches the file</span> break;
+            default: <Icon Name="alert" /><span>Balance is out by <Money Cents="Math.Abs(Difference.Value)" /></span> break;
+        }
+    </h3>
+    <dl class="sums">
+        <dt>Balance on @ImportWords.Day(Check.AsOf) now</dt><dd><Money Cents="Check.BalanceNowCents" /></dd>
+        <dt>@ImportWords.Count(Selection.TickedCount, "ticked row")</dt><dd><Money Cents="Selection.TickedCents" /></dd>
+        <dt>Balance after importing</dt><dd><Money Cents="After" /></dd>
+        @if (Check.HasFileBalanceCents)
+        {
+            <dt>Balance in the file</dt><dd><Money Cents="Check.FileBalanceCents" /></dd>
+            <dt class="sums-total">Difference</dt><dd class="sums-total"><Money Cents="Difference!.Value" /></dd>
+        }
+    </dl>
+    @if (Difference is not null and not 0)
+    {
+        <p class="small">You can still import. @Reasons</p>
+    }
+    <div class="row">
+        <button class="btn" type="submit" form="@Form" formaction="@UpdateAddress" name="go" value="@CurrentPage">Update balance</button>
+        <span class="small soft">Use this after changing ticks.</span>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ImportBalanceCheck Check { get; set; } = null!;
+    [Parameter, EditorRequired] public ImportSelection Selection { get; set; } = null!;
+    [Parameter, EditorRequired] public ImportCounts Counts { get; set; } = null!;
+    /// <summary>The id of the rows' form, and where it posts to show the page again.</summary>
+    [Parameter, EditorRequired] public string Form { get; set; } = "";
+    [Parameter, EditorRequired] public string UpdateAddress { get; set; } = "";
+    [Parameter, EditorRequired] public int CurrentPage { get; set; }
+
+    private long After => Check.BalanceNowCents + Selection.TickedCents;
+
+    private long? Difference => Check.HasFileBalanceCents ? Check.FileBalanceCents - After : null;
+
+    private string Reasons => (Counts.Problems, Selection.Rows.Any(r => !r.IsTicked && r.Row.State is (ImportRowState.New or ImportRowState.PossibleDuplicate))) switch
+    {
+        ( > 0, true) => "The difference may be the problem rows or the rows that aren't ticked. You can add a problem row by hand after importing.",
+        ( > 0, false) => "The difference may be the problem rows. You can add them by hand after importing.",
+        (_, true) => "The difference may be the rows that aren't ticked.",
+        _ => "The account may be missing earlier transactions, or its opening balance may be wrong.",
+    };
+}
