@@ -77,6 +77,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         foreach (var count in (string[])["1 new", "1 possible duplicate", "1 problem", "1 already imported"]) Assert.Contains($"</svg>{count}</span>", html);
         Assert.Contains("Looks like “Typed in” on 5 Feb 2026", html);
         Assert.Contains("Line 5 of the file", html);
+        Assert.Contains("Already in the account.", html);
         Assert.Contains("The date can't be read.", html);
         Assert.Contains("Balance is out by <span class=\"money\">$5.00</span>", html);
         // Only the new row is ticked, and only it and the possible duplicate have a tick.
@@ -375,12 +376,15 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         const string ofx = "OFXHEADER:100 <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>"
             + "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260203<TRNAMT>-20.00<FITID>a1<NAME>Corner store</STMTTRN>"
             + "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260204<TRNAMT>-5.00<FITID>a2<NAME>Coffee</STMTTRN>"
+            + "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>nonsense<TRNAMT>-1.00<FITID>a3<NAME>Bus</STMTTRN>"
+            + "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260204<TRNAMT>-5.00<FITID>a2<NAME>Coffee</STMTTRN>"
             + "</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>";
         var page = await DraftAsync(browser, account, ofx, "bank.ofx");
 
         var html = await browser.ReadPageAsync(page);
         Assert.Equal(2, Tick().Count(html));
-        Assert.DoesNotContain("Some rows of this file can't be told apart by line", html);
+        Assert.Contains("Transaction 3 of the file", html);
+        Assert.Contains("The file has this transaction twice.", html);
         AddressOf(await SendRowsAsync(browser, html));
 
         Assert.Equal(2, (await home.TransactionsAsync(account)).Count);

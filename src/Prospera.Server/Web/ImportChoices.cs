@@ -91,22 +91,18 @@ public sealed class ImportChoices(uint version)
 }
 
 /// <summary>A row of a preview with its place in the file and its tick.</summary>
-/// <param name="CanPick">Whether it has a tick to change.</param>
-public sealed record ImportPick(int Index, ImportRow Row, bool CanPick, bool IsTicked);
+public sealed record ImportPick(int Index, ImportRow Row, bool IsTicked)
+{
+    /// <summary>Whether it has a tick to change.</summary>
+    public bool CanPick => Row.State is ImportRowState.New or ImportRowState.PossibleDuplicate;
+}
 
 /// <summary>A draft's preview with the choices made on it: what confirming would save.</summary>
 public sealed class ImportSelection
 {
     public ImportSelection(ImportPreview preview, ImportChoices choices)
     {
-        // The API names a row by its line. Some OFX files are all on one line, where a tick would stand for several rows.
-        var shared = preview.Rows.CountBy(r => r.Line).Where(l => l.Value > 1).Select(l => l.Key).ToHashSet();
-        Rows = [.. preview.Rows.Select((row, index) =>
-        {
-            var canPick = row.State is ImportRowState.New or ImportRowState.PossibleDuplicate && !shared.Contains(row.Line);
-            return new ImportPick(index, row, canPick, canPick ? choices.IsTicked(index, row.State) : row.State == ImportRowState.New);
-        })];
-        HasRowsWithoutTicks = Rows.Any(r => !r.CanPick && r.Row.State is (ImportRowState.New or ImportRowState.PossibleDuplicate));
+        Rows = [.. preview.Rows.Select((row, index) => new ImportPick(index, row, choices.IsTicked(index, row.State)))];
         var ticked = Rows.Where(r => r.IsTicked).ToList();
         TickedCount = ticked.Count;
         TickedCents = ticked.Sum(r => r.Row.AmountCents);
@@ -117,15 +113,13 @@ public sealed class ImportSelection
     /// <summary>Every row, in the file's order.</summary>
     public IReadOnlyList<ImportPick> Rows { get; }
 
-    /// <summary>Some rows share a line of the file, so they can't be chosen one by one.</summary>
-    public bool HasRowsWithoutTicks { get; }
     public int TickedCount { get; }
     public long TickedCents { get; }
     /// <summary>How many ticked rows are before the account's opening date. Any at all need an earlier opening.</summary>
     public int BeforeOpening { get; }
     public DateOnly? Earliest { get; }
 
-    public IEnumerable<int> IncludeLines => Rows.Where(r => r is { CanPick: true, IsTicked: true, Row.State: ImportRowState.PossibleDuplicate }).Select(r => r.Row.Line);
+    public IEnumerable<int> IncludeLines => Rows.Where(r => r is { IsTicked: true, Row.State: ImportRowState.PossibleDuplicate }).Select(r => r.Row.Line);
 
-    public IEnumerable<int> ExcludeLines => Rows.Where(r => r is { CanPick: true, IsTicked: false, Row.State: ImportRowState.New }).Select(r => r.Row.Line);
+    public IEnumerable<int> ExcludeLines => Rows.Where(r => r is { IsTicked: false, Row.State: ImportRowState.New }).Select(r => r.Row.Line);
 }
