@@ -70,6 +70,7 @@
     </div>
 </section>
 @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" /> }
+@if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" Today="today" /> }
 @if (fromValues && values.Count > 0)
 {
     <section class="panel">

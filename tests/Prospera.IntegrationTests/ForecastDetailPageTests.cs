@@ -155,6 +155,66 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
     }
 
     [Fact]
+    public async Task Pay_details_come_from_a_payslip()
+    {
+        var (everyday, super) = (await home.AddAsync(), await home.AddAsync(AccountKind.Super));
+        var pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Pay", Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = home.Alex.Id, AmountCents = 300000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
+            Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = "PAY",
+        });
+        var (page, action) = ($"/recurring?edit={pay.Id}", $"/recurring/{pay.Id}/pay");
+        var old = await browser.ReadPageAsync(page);
+        Assert.Contains("value=\"3,000.00\"", old);
+        Assert.Contains($"value=\"{super.Id}\" selected", old);
+
+        using var wrong = await browser.SendFormAsync(page, action, ("gross_yearly_cents", ""), ("net_per_pay_cents", "3,000"));
+        Assert.Contains("Enter an amount.", await wrong.ReadHtmlAsync());
+        using var tooMuch = await browser.SendFormAsync(page, action, ("gross_yearly_cents", "60,000"), ("net_per_pay_cents", "3,000"));
+        Assert.Contains("This is more than each pay before tax, less what goes into super.", await tooMuch.ReadHtmlAsync());
+        (string, string)[] typed = [("gross_yearly_cents", "104,000"), ("net_per_pay_cents", "3,000"), ("sacrifice_per_pay_cents", "100"), ("super_account_id", super.Id)];
+        using var saved = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var now = await home.GetAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay");
+        Assert.Equal((10400000L, 300000L, 10000L, super.Id), (now.GrossYearlyCents, now.NetPerPayCents, now.SacrificePerPayCents, now.SuperAccountId));
+        Assert.Contains("$104,000.00", await browser.ReadPageAsync(page));
+        using var removed = await browser.SendFormAsync(page, action + "/remove");
+        Assert.Contains("Add pay details", await browser.ReadPageAsync(page));
+    }
+
+    [Fact]
+    public async Task A_rental_has_its_loan_rent_and_costs()
+    {
+        var (everyday, unit, loan) = (await home.AddAsync(), await home.AddAsync(AccountKind.Property), await LoanAsync());
+        var rent = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Unit rent", Kind = RecurringKind.Income, AccountId = everyday.Id, AmountCents = 200000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
+            Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 8), MatchText = "RENT",
+        });
+        var (page, action) = ($"/accounts/{unit.Id}", $"/accounts/{unit.Id}/rental");
+        var old = await browser.ReadPageAsync(page);
+
+        using var wrong = await browser.SendFormAsync(page, action, ("capital_works_yearly_cents", "some"), ("item_ids", rent.Id));
+        var html = await wrong.ReadHtmlAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+        Assert.Matches($"value=\"{rent.Id}\" checked", html);
+        (string, string)[] typed = [("loan_account_id", loan.Id), ("capital_works_yearly_cents", "4,000"), ("losses_reduce_other_income", "false"), ("item_ids", rent.Id)];
+        using var saved = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var now = await home.GetAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental");
+        Assert.Equal((loan.Id, 400000L, false, rent.Id), (now.LoanAccountId, now.CapitalWorksYearlyCents, now.LossesReduceOtherIncome, Assert.Single(now.ItemIds)));
+        Assert.Contains("No, it waits for later rent", await browser.ReadPageAsync(page));
+        using var removed = await browser.SendFormAsync(page, action + "/remove");
+        Assert.Contains("A home you live in needs nothing here.", await browser.ReadPageAsync(page));
+    }
+
+    [Fact]
     public async Task Assumptions_are_changed_and_put_back()
     {
         (string, string)[] Typed(string inflation) =>

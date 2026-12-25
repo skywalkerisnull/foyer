@@ -1,0 +1,67 @@
+@using Prospera.Server.Data
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject IHttpContextAccessor Accessor
+@* What a rented-out property earns and costs, for its owners' tax. *@
+@if (items is null) { return; } @* still loading *@
+<section class="panel" id="rental" aria-labelledby="rental-head">
+    <h2 id="rental-head">Rented out</h2>
+    @if (rental is not null)
+    {
+        <dl class="sums">
+            <dt>Its loan</dt><dd>@(rental.LoanAccountId.Length == 0 ? "None" : Names.AccountName(rental.LoanAccountId))</dd>
+            <dt>Rent and costs</dt><dd>@(rental.ItemIds.Count == 0 ? "None chosen" : AccountText.List([.. rental.ItemIds.Select(id => items.FirstOrDefault(i => i.Id == id)?.Name ?? "Another item")]))</dd>
+            <dt>Capital works and depreciation, a year</dt><dd>@MoneyText.Format(rental.CapitalWorksYearlyCents)</dd>
+            <dt>A loss reduces other income</dt><dd>@(rental.LossesReduceOtherIncome ? "Yes" : "No, it waits for later rent")</dd>
+        </dl>
+    }
+    else { <p>If this property is rented out, say which loan, rent and costs are its own. The forecast can then work out what it does to your tax. A home you live in needs nothing here.</p> }
+    <div class="actions">
+        <RevealForm Action="@($"/accounts/{Account.Id}/rental")" Label="@(rental is null ? "It is rented out" : "Change these details")" Submit="Save rental details">
+            <input type="hidden" name="version" value="@(rental?.Version ?? 0)" />
+            <div class="form-grid">
+                <Field Name="loan_account_id" Label="Its loan" Value="@rental?.LoanAccountId" Hint="Its interest is a cost of the rental." Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">None</option>
+                        @foreach (var loan in Names.Accounts.Where(a => a.Id == f.Value || (a.ClosedOn is null && a.Kind.Terms() == TermsKind.Loan))) { <option value="@loan.Id" selected="@(loan.Id == f.Value)">@loan.Name</option> }
+                    </select>
+                </Field>
+                <Field Name="capital_works_yearly_cents" Label="Capital works and depreciation, a year (optional)" Money="true" Value="@(rental is { CapitalWorksYearlyCents: > 0 } ? MoneyText.ForInput(rental.CapitalWorksYearlyCents) : "")" Hint="From last year's tax return, or a depreciation schedule." autocomplete="off" />
+                <Field Name="losses_reduce_other_income" Label="If it makes a loss" Value="@(rental is { LossesReduceOtherIncome: false } ? "false" : "true")" Hint="From July 2027 a loss has to wait if this is an established property you signed for after 12 May 2026." Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="true" selected="@(f.Value != "false")">It reduces your other income</option>
+                        <option value="false" selected="@(f.Value == "false")">It waits for later rent</option>
+                    </select>
+                </Field>
+            </div>
+            <RentalItems Items="Choices" Chosen="@(rental?.ItemIds ?? [])" />
+        </RevealForm>
+        @if (rental is not null)
+        {
+            <RevealForm Action="@($"/accounts/{Account.Id}/rental/remove")" Label="It isn't rented out" Submit="Remove rental details" Danger="true">
+                <p>The rent and costs stay in Bills and income, but no longer count in anyone's tax.</p>
+            </RevealForm>
+        }
+    </div>
+</section>
+
+@code {
+    /// <summary>An open property.</summary>
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private RentalDetail? rental;
+    private IReadOnlyList<RecurringItem>? items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = Api.ListRecurringItemsAsync(includeEnded: true);
+        rental = await ForecastForms.OrNoneAsync(Api.GetRentalDetailAsync(Account.Id));
+        items = await all;
+    }
+
+    private List<RecurringItem> Choices => [.. items!.Where(i => rental?.ItemIds.Contains(i.Id) == true || (i.Kind != RecurringKind.Transfer && (i.LastDue is null || i.LastDue.ToDay() >= Today)))
+        .OrderBy(i => i.Kind != RecurringKind.Income)];
+}
