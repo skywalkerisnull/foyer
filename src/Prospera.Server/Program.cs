@@ -58,6 +58,17 @@ else
 
 // A file asked for by its content (AssetVersions) is kept for good. Anything else is asked about each time.
 var assets = app.Services.GetRequiredService<AssetVersions>();
+// Phones and older browsers also look here whatever the page says, without a session: a redirect to sign in is no icon.
+app.Use((context, next) =>
+{
+    context.Request.Path = context.Request.Path.Value switch
+    {
+        "/apple-touch-icon.png" or "/apple-touch-icon-precomposed.png" => "/icons/apple-touch-icon.png",
+        "/favicon.ico" => "/icons/favicon-32.png",
+        _ => context.Request.Path,
+    };
+    return next(context);
+});
 app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
 app.UseNoStore();
 app.UseAuthentication();
