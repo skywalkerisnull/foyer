@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261225115443_AddRecurringDismissals : Migration
+public partial class _20261225120039_AddRecurringDismissals : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

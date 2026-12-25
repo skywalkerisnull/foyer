@@ -3,7 +3,11 @@ using Prospera.Forecasting.Behaviours;
 namespace Prospera.Forecasting
 {
     /// <summary>A yearly rate from a date on. The earliest one of a list applies before its date too.</summary>
-    public sealed record RateStep(DateOnly From, int RateBp, Guid? ChangeId = null);
+    /// <param name="IsSet">
+    /// Whether it is exactly this rate on its date, as a what-if sets it: only general shifts dated after it move it. Otherwise
+    /// every shift in force is added to it.
+    /// </param>
+    public sealed record RateStep(DateOnly From, int RateBp, Guid? ChangeId = null, bool IsSet = false);
 
     public enum RepaymentType { PrincipalAndInterest, InterestOnly }
 
@@ -50,6 +54,9 @@ namespace Prospera.Forecasting.Behaviours
             var (rate, step, shift) = RateOn(day.Plan, terms, day.Date);
             if (before is not null && rate != state.RateBp) state.WorkOutAfter = true;
             state.RateBp = rate;
+
+            // What accrued before the start is still to be charged.
+            if (before is null) state.Units = Rates.Accrue(AccruesOn(day, account), rate) * day.DaysSinceLast(terms.ChargeDay);
 
             // The latest change in force is what the loan's events are put down to.
             state.ChangeId = account.ChangeId;
@@ -129,7 +136,7 @@ namespace Prospera.Forecasting.Behaviours
         internal static (int RateBp, RateStep? Step, Shifted Shift) RateOn(Plan plan, LoanTerms terms, DateOnly date)
         {
             var step = terms.Rates.RateOn(date);
-            var shift = terms.FixedUntil > date ? default : plan.Assumptions.RateShifts.ShiftOn(date, RateScope.VariableLoans);
+            var shift = terms.FixedUntil > date ? default : plan.Assumptions.RateShifts.ShiftOn(date, RateScope.VariableLoans, step);
             return (Math.Max(0, (step?.RateBp ?? 0) + shift.DeltaBp), step, shift);
         }
 

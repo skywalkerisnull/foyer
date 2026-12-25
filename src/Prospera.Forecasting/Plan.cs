@@ -13,6 +13,12 @@ public sealed record PlanPerson(Guid Id, string Name, int CreatedOrder, long Oth
 
 public enum AccountType { Cash, Offset, Savings, Card, Loan, Super, Shares, Property, Vehicle, OtherAsset, OtherDebt }
 
+internal static class AccountTypes
+{
+    /// <summary>Whether it is money at hand: an everyday, offset or savings account.</summary>
+    public static bool HoldsCash(this AccountType type) => type is AccountType.Cash or AccountType.Offset or AccountType.Savings;
+}
+
 /// <summary>An account. Its balance is negative while money is owed. Without terms it only holds a balance.</summary>
 /// <param name="ChangeId">The scenario change that added it; its interest, growth and repayments carry it.</param>
 public sealed record PlanAccount(Guid Id, string Name, AccountType Type, long OpeningCents, IReadOnlyList<Owner> Owners,

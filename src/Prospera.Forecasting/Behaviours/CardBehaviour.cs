@@ -17,8 +17,12 @@ namespace Prospera.Forecasting.Behaviours
 
         public void StartOfDay(DayContext day, PlanAccount account)
         {
-            // The statement before the start isn't known. What is owed at the start stands in for it.
-            day.State<CardState>(account).Statement ??= Owed(day, account);
+            var (terms, state) = ((CardTerms)account.Terms!, day.State<CardState>(account));
+            if (state.Statement is not null) return;
+
+            // The statement before the start isn't known. What is owed at the start stands in for it, and has accrued since then.
+            state.Statement = Owed(day, account);
+            if (!terms.PaidInFull) state.Units = Rates.Accrue(Owed(day, account), Math.Max(0, terms.RateBp)) * day.DaysSinceLast(terms.StatementDay);
         }
 
         public void CardStep(DayContext day, PlanAccount account)

@@ -44,7 +44,7 @@ public static class Comparison
 
     private static (long Cents, DateOnly On) LowestCash(ForecastResult result)
     {
-        var cash = result.Plan.Accounts.Where(a => a.Type is AccountType.Cash or AccountType.Offset or AccountType.Savings).ToDictionary(a => a.Id);
+        var cash = result.Plan.Accounts.Where(a => a.Type.HoldsCash()).ToDictionary(a => a.Id);
         var total = cash.Values.Sum(a => a.OpeningCents);
         var (lowest, on) = ((long?)null, result.Plan.Start);
         var events = result.Events;

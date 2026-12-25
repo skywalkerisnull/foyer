@@ -1,3 +1,4 @@
+using System.Globalization;
 using Prospera.Forecasting.Behaviours;
 
 namespace Prospera.Forecasting;
@@ -22,6 +23,7 @@ internal sealed class TaxLedger
     private readonly List<(TaxYearResult Year, Guid Account)> _toSettle = [];
     private Books _books = new();
     private bool _saidAssumed;
+    private bool _partEstimated;
 
     public TaxLedger(Plan plan)
     {
@@ -78,14 +80,16 @@ internal sealed class TaxLedger
     }
 
     /// <summary>
-    /// The part of the first year before the start, from the plan's own schedules: pays and flows as scheduled, and rental loans'
-    /// interest on their opening balances. No balance changes.
+    /// The part of the first year before the start, from the plan's own schedules: pays and flows as scheduled, and the interest
+    /// charged on rental loans in it, at their opening balances. What has accrued since the last charge is left for the run to
+    /// charge. No balance changes.
     /// </summary>
     public void Estimate(DayContext day, IEnumerable<(Pay Pay, long GrossYearly, long? Net)> pays, IEnumerable<(Flow Flow, long Cents)> flows)
     {
         var from = new DateOnly(EndsIn - 1, 7, 1);
-        if (from == _plan.Start) return;
-        var to = _plan.Start.AddDays(-1);
+        var to = _plan.Start > from ? _plan.Start.AddDays(-1) : _plan.Start;   // nothing is before a start on 1 July
+        _partEstimated = _plan.Start > from;
+        if (!_partEstimated) (pays, flows) = ([], []);
 
         foreach (var (pay, gross, net) in pays)
         {
@@ -102,8 +106,13 @@ internal sealed class TaxLedger
         foreach (var id in _rentalLoans)
         {
             if (_accounts.GetValueOrDefault(id) is not { Terms: LoanTerms terms } loan) continue;
-            var units = Rates.Accrue(LoanBehaviour.AccruesOn(day, loan), LoanBehaviour.RateOn(_plan, terms, _plan.Start).RateBp);
-            Posted(day, EventKind.InterestCharged, id, -Rates.Interest(units * (_plan.Start.DayNumber - from.DayNumber)));
+
+            // A charge on 1 July is this year's, though its days are last year's, and one on the start is in the opening balance.
+            var days = DayContext.LastOnOrBefore(_plan.Start, terms.ChargeDay).DayNumber - DayContext.LastOnOrBefore(from.AddDays(-1), terms.ChargeDay).DayNumber;
+            var interest = Rates.Interest(Rates.Accrue(LoanBehaviour.AccruesOn(day, loan), LoanBehaviour.RateOn(_plan, terms, _plan.Start).RateBp) * days);
+            if (interest == 0) continue;
+            Posted(day, EventKind.InterestCharged, id, -interest);
+            _partEstimated = true;
         }
     }
 
@@ -124,7 +133,7 @@ internal sealed class TaxLedger
     {
         if (day.Date is not { Month: 6, Day: 30 }) return;
         SayCapsPassed(day);
-        Assess();
+        Assess(day);
         if (day.Date < _plan.End) Open(day.Date.AddDays(1));
         else _books = new();
     }
@@ -153,10 +162,23 @@ internal sealed class TaxLedger
     {
         if (_saidAssumed || Table.EndsIn == EndsIn) return;
         _saidAssumed = true;
-        day.Warn(WarningKind.AssumedTaxYear, day.Date, null, 0, $"Tax and super from {Name(EndsIn)} use {Name(Table.EndsIn)} rates");
+        var held = EndsIn > Table.EndsIn
+            ? ". Tax thresholds and the super cap are held still while pay rises, so tax is likely overstated in later years"
+            : "";
+        day.Warn(WarningKind.AssumedTaxYear, day.Date, null, 0, $"Tax and super from {Name(EndsIn)} use {Name(Table.EndsIn)} rates{held}");
     }
 
-    private void Assess()
+    /// <summary>Says that a refund or bill for the year before the first one is still to come, which the plan can't know.</summary>
+    public void SayIfLastYearIsDue(DayContext day)
+    {
+        var due = SettlementDay(EndsIn - 1);
+        if (due < _plan.Start || due > _plan.End) return;
+        if (_plan.Pays.Count == 0 && _plan.Rentals.Count == 0 && _plan.Flows.All(f => f.Tax == FlowTax.None)) return;
+        day.Warn(WarningKind.LastTaxYearLeftOut, _plan.Start, null, 0,
+            string.Create(CultureInfo.InvariantCulture, $"The refund or bill for {Name(EndsIn - 1)}, settled by {due:d MMMM yyyy}, isn't included"));
+    }
+
+    private void Assess(DayContext day)
     {
         var rents = _plan.Rentals.Select(rental => (Rental: rental, Shares: Shares.Split(NetRent(rental), _accounts[rental.PropertyAccount].Owners))).ToList();
         foreach (var person in _plan.People)
@@ -167,16 +189,36 @@ internal sealed class TaxLedger
 
             var assessment = TaxCalculator.Assess(lines, Table);
             var withheld = _books.Withheld.GetValueOrDefault(person.Id);
-            var partEstimated = TaxTables.YearEndingFor(_plan.Start) == EndsIn && _plan.Start is not { Month: 7, Day: 1 };
-            var year = new TaxYearResult(person.Id, EndsIn, assessment.Lines, assessment, withheld, assessment.PayableCents - withheld, SettlementDay(),
+            var partEstimated = _partEstimated && TaxTables.YearEndingFor(_plan.Start) == EndsIn;
+            var year = new TaxYearResult(person.Id, EndsIn, assessment.Lines, assessment, withheld, assessment.PayableCents - withheld, SettlementDay(EndsIn),
                 partEstimated, Table.Assumed);
             _years.Add(year);
 
-            // Someone without a pay settles through an everyday account of theirs. With neither, there is nowhere to show it.
-            var account = _plan.Pays.FirstOrDefault(p => p.PersonId == person.Id)?.Account
-                ?? _plan.Accounts.FirstOrDefault(a => a.Type == AccountType.Cash && a.Owners.Any(o => o.PersonId == person.Id))?.Id;
-            if (account is { } id) _toSettle.Add((year, id));
+            if (SettlesThrough(person) is { } account) _toSettle.Add((year, account));
+            else if (year.SettledCents != 0 && year.SettledOn <= _plan.End)
+            {
+                day.Warn(WarningKind.TaxNotSettled, year.SettledOn, null, year.SettledCents, year.SettledCents > 0
+                    ? $"{person.Name}: no account to pay {Dollars.Text(year.SettledCents)} of tax for {Name(EndsIn)} from"
+                    : $"{person.Name}: no account for a tax refund of {Dollars.Text(-year.SettledCents)} for {Name(EndsIn)}");
+            }
         }
+    }
+
+    /// <summary>
+    /// The account a person's tax is settled through: their first pay's; without one, an account of theirs that received the
+    /// year's income, an everyday one if there is; then any everyday account of theirs, joint ones included.
+    /// </summary>
+    private Guid? SettlesThrough(PlanPerson person)
+    {
+        if (_plan.Pays.FirstOrDefault(p => p.PersonId == person.Id) is { } pay) return pay.Account;
+
+        var theirs = _plan.Accounts.Where(a => a.Owners.Any(o => o.PersonId == person.Id && o.BasisPoints > 0)).ToList();
+        var received = _books.Interest.Keys
+            .Concat(_books.Dividends.Keys.Select(id => (_accounts[id].Terms as GrowthTerms)?.IncomePaidTo).OfType<Guid>())
+            .Concat(_plan.Flows.Where(f => f.Kind == FlowKind.Income && (_books.Other.ContainsKey(f.Id) || _books.Rent.ContainsKey(f.RentalId ?? Guid.Empty)))
+                .Select(f => f.Account)).ToHashSet();
+        return (theirs.Where(a => a.Type.HoldsCash() && received.Contains(a.Id)).OrderBy(a => a.Type != AccountType.Cash).FirstOrDefault()
+            ?? theirs.FirstOrDefault(a => a.Type == AccountType.Cash))?.Id;
     }
 
     private List<TaxLine> Lines(PlanPerson person, List<(Rental Rental, IReadOnlyDictionary<Guid, long> Shares)> rents)
@@ -233,10 +275,10 @@ internal sealed class TaxLedger
     }
 
     /// <summary>The first settlement day after the year ends.</summary>
-    private DateOnly SettlementDay()
+    private DateOnly SettlementDay(int endsIn)
     {
         var month = Math.Clamp(_plan.Assumptions.SettlementMonth, 1, 12);
-        var year = month > 6 ? EndsIn : EndsIn + 1;
+        var year = month > 6 ? endsIn : endsIn + 1;
         return new(year, month, Math.Clamp(_plan.Assumptions.SettlementDay, 1, DateTime.DaysInMonth(year, month)));
     }
 

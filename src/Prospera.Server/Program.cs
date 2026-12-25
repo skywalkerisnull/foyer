@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Server.Accounts;
 using Prospera.Server.Auth;
+using Prospera.Server.Budgets;
 using Prospera.Server.Categories;
 using Prospera.Server.Changes;
 using Prospera.Server.Data;
@@ -32,6 +33,7 @@ builder.Services.AddProsperaAuth(builder.Configuration);
 builder.Services.AddScoped<ChangeRecorder>();
 builder.Services.AddScoped<AccountBalances>();
 builder.Services.AddScoped<RecurringOccurrences>();
+builder.Services.AddScoped<BudgetLines>();
 builder.Services.AddScoped<RecurringSuggestions>();
 
 // The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.
@@ -105,6 +107,7 @@ app.MapGrpcService<CategoryGrpcService>();
 app.MapGrpcService<ImportGrpcService>();
 app.MapGrpcService<NetWorthGrpcService>();
 app.MapGrpcService<RecurringGrpcService>();
+app.MapGrpcService<BudgetGrpcService>();
 app.MapGrpcService<ChangeGrpcService>();
 app.MapGrpcService<ForecastGrpcService>();
 app.MapWebEndpoints();

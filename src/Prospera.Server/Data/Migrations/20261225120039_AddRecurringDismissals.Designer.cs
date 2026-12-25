@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261225115443_AddRecurringDismissals")]
-partial class _20261225115443_AddRecurringDismissals
+[Migration("20261225120039_AddRecurringDismissals")]
+partial class _20261225120039_AddRecurringDismissals
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -334,6 +334,56 @@ partial class _20261225115443_AddRecurringDismissals
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<bool>("InBudget")
+                    .HasColumnType("boolean")
+                    .HasColumnName("in_budget");
+
+                b.HasKey("AccountId");
+
+                b.ToTable("budget_accounts");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.BudgetEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateOnly>("StartWeek")
+                    .HasColumnType("date")
+                    .HasColumnName("start_week");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                var index = b.HasIndex("PersonId")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("budgets", t =>
+                    {
+                        t.HasCheckConstraint("ck_budgets_id_says_whose", "id = COALESCE(person_id, 'b0d6e7a0-5a0e-4c3e-9f5b-6a6f696e7400')");
+
+                        t.HasCheckConstraint("ck_budgets_start_week", "EXTRACT(ISODOW FROM start_week) = 1");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.CategoryEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -493,6 +543,178 @@ partial class _20261225115443_AddRecurringDismissals
                 b.HasKey("ChangeId", "Position");
 
                 b.ToTable("changed_fields");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeAccountEntity", b =>
+            {
+                b.Property<Guid>("BudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("budget_id");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<Guid>("EnvelopeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("envelope_id");
+
+                b.HasKey("BudgetId", "AccountId");
+
+                b.HasIndex("AccountId");
+
+                b.HasIndex("EnvelopeId");
+
+                b.ToTable("envelope_accounts");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeAmountEntity", b =>
+            {
+                b.Property<Guid>("EnvelopeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("envelope_id");
+
+                b.Property<DateOnly>("FromWeek")
+                    .HasColumnType("date")
+                    .HasColumnName("from_week");
+
+                b.Property<long>("WeeklyCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("weekly_cents");
+
+                b.HasKey("EnvelopeId", "FromWeek");
+
+                b.ToTable("envelope_amounts", t =>
+                    {
+                        t.HasCheckConstraint("ck_envelope_amounts_week", "EXTRACT(ISODOW FROM from_week) = 1 AND weekly_cents >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeCategoryEntity", b =>
+            {
+                b.Property<Guid>("BudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("budget_id");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.Property<Guid>("EnvelopeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("envelope_id");
+
+                b.HasKey("BudgetId", "CategoryId");
+
+                b.HasIndex("CategoryId");
+
+                b.HasIndex("EnvelopeId");
+
+                b.ToTable("envelope_categories");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateOnly?>("ArchivedFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("archived_from");
+
+                b.Property<Guid>("BudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("budget_id");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<long>("OpeningCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("opening_cents");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<DateOnly>("StartWeek")
+                    .HasColumnType("date")
+                    .HasColumnName("start_week");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("BudgetId");
+
+                b.ToTable("envelopes", t =>
+                    {
+                        t.HasCheckConstraint("ck_envelopes_archived_from", "EXTRACT(ISODOW FROM archived_from) = 1 AND archived_from >= start_week");
+
+                        t.HasCheckConstraint("ck_envelopes_start_week", "EXTRACT(ISODOW FROM start_week) = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeMoveEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<Guid>("BudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("budget_id");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<Guid?>("FromEnvelopeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_envelope_id");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("note");
+
+                b.Property<Guid?>("ToEnvelopeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("to_envelope_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FromEnvelopeId");
+
+                b.HasIndex("ToEnvelopeId");
+
+                b.HasIndex("BudgetId", "Date");
+
+                b.ToTable("envelope_moves", t =>
+                    {
+                        t.HasCheckConstraint("ck_envelope_moves_amount", "amount_cents > 0");
+
+                        t.HasCheckConstraint("ck_envelope_moves_two_ends", "COALESCE(from_envelope_id, to_envelope_id) IS NOT NULL AND from_envelope_id IS DISTINCT FROM to_envelope_id");
+                    });
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>
@@ -1186,6 +1408,25 @@ partial class _20261225115443_AddRecurringDismissals
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.BudgetEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.PersonEntity", "Person")
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Person");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.CategoryRuleEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", "Account")
@@ -1211,6 +1452,77 @@ partial class _20261225115443_AddRecurringDismissals
                     .HasForeignKey("ChangeId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeAccountEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", "Account")
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.EnvelopeEntity", null)
+                    .WithMany("Accounts")
+                    .HasForeignKey("EnvelopeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Account");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeAmountEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.EnvelopeEntity", null)
+                    .WithMany("Amounts")
+                    .HasForeignKey("EnvelopeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeCategoryEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.CategoryEntity", "Category")
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.EnvelopeEntity", null)
+                    .WithMany("Categories")
+                    .HasForeignKey("EnvelopeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Category");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.BudgetEntity", null)
+                    .WithMany()
+                    .HasForeignKey("BudgetId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeMoveEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.BudgetEntity", null)
+                    .WithMany()
+                    .HasForeignKey("BudgetId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.EnvelopeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("FromEnvelopeId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Prospera.Server.Data.EnvelopeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ToEnvelopeId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>
@@ -1433,6 +1745,15 @@ partial class _20261225115443_AddRecurringDismissals
         modelBuilder.Entity("Prospera.Server.Data.ChangeEntity", b =>
             {
                 b.Navigation("Fields");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.EnvelopeEntity", b =>
+            {
+                b.Navigation("Accounts");
+
+                b.Navigation("Amounts");
+
+                b.Navigation("Categories");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.RentalDetailEntity", b =>

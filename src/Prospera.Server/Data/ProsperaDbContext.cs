@@ -22,8 +22,18 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<RecurringItemEntity> RecurringItems => Set<RecurringItemEntity>();
     public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
     public DbSet<RecurringDismissalEntity> RecurringDismissals => Set<RecurringDismissalEntity>();
+    public DbSet<BudgetEntity> Budgets => Set<BudgetEntity>();
+    public DbSet<BudgetAccountEntity> BudgetAccounts => Set<BudgetAccountEntity>();
+    public DbSet<EnvelopeEntity> Envelopes => Set<EnvelopeEntity>();
+    public DbSet<EnvelopeCategoryEntity> EnvelopeCategories => Set<EnvelopeCategoryEntity>();
+    public DbSet<EnvelopeAccountEntity> EnvelopeAccounts => Set<EnvelopeAccountEntity>();
+    public DbSet<EnvelopeMoveEntity> EnvelopeMoves => Set<EnvelopeMoveEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>
-    protected override void OnModelCreating(ModelBuilder model) => model.ApplyConfigurationsFromAssembly(typeof(ProsperaDbContext).Assembly);
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.ApplyConfigurationsFromAssembly(typeof(ProsperaDbContext).Assembly);
+        model.HasDbFunction(() => Prospera.Server.Budgets.BudgetLines.WidthBucket(default, default!)).HasName("width_bucket").IsBuiltIn();
+    }
 }

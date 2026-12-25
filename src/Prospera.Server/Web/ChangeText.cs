@@ -21,7 +21,8 @@ internal static class ChangeText
     /// <param name="names">What accounts and people are called, by id.</param>
     public static ChangeSentence Describe(Change change, IReadOnlyDictionary<string, string> names)
     {
-        var fields = change.Fields.ToDictionary(f => f.Field);
+        // A field may be there more than once: the first is the one meant.
+        var fields = change.Fields.GroupBy(f => f.Field).ToDictionary(g => g.Key, g => g.First());
         return change.RecordType switch
         {
             "account" => Account(change, fields, names),
@@ -49,7 +50,11 @@ internal static class ChangeText
             case "closed":
                 return new(Value(fields, "closed_on") is { } day ? $"closed {name} on {Show("closed_on", day)}" : $"closed {name}", []);
             case "reopened":
-                return new($"reopened {name}", []);
+                // A loan that lost offset accounts while it was closed. There is a field for each loan that took some.
+                var without = change.Fields.Where(f => f.Field == "without_offset").Select(f => f.NewValue).ToList();
+                return new(without.Count == 0 ? $"reopened {name}" : $"reopened {name} without its offset account {string.Join(" and ", without)}", []);
+            case "offset_moved" when Value(fields, "offset_accounts") is { } offset && Value(fields, "moved_to") is { } loan:
+                return new($"moved the offset account {offset} from {name}, which is closed, to {loan}", []);
             case "value_recorded" when fields.TryGetValue("amount_cents", out var amount) && Value(fields, "date") is { } date:
                 var (now, on) = (Show("amount_cents", amount.NewValue), Show("date", date));
                 return new(amount.HasOldValue
@@ -174,6 +179,7 @@ internal static class ChangeText
         "from_account" => "From",
         "to_account" => "To",
         "transfer_account" => "Other account",
+        "moved_from" => "Offset account taken from the closed loan",
         "term_ends" => "End of the term",
         "first_repayment" => "A repayment date",
         "set_repayment_cents" => "Chosen repayment",

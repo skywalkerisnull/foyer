@@ -163,6 +163,7 @@ message LoanTerms {
   // The transaction, savings or offset account it is repaid from.
   string paid_from_account_id = 8;
   // The offset accounts whose balances reduce its interest. An offset account belongs to one loan.
+  // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
   repeated string offset_account_ids = 9;
   // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
   int32 charge_day = 10;
