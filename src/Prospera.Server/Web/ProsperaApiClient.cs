@@ -168,6 +168,16 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<int> ApplyRulesAsync(CancellationToken ct = default) =>
         (await SendAsync<ApplyRulesResponse>(HttpMethod.Post, "v1/rules:apply", new ApplyRulesRequest(), ct)).CategorisedCount;
 
+    public Task<GetNetWorthResponse> GetNetWorthAsync(CancellationToken ct = default) =>
+        SendAsync<GetNetWorthResponse>(HttpMethod.Get, "v1/net-worth", null, ct);
+
+    public async Task<IReadOnlyList<NetWorthHistoryPoint>> GetNetWorthHistoryAsync(HistoryRange range, CancellationToken ct = default) =>
+        (await SendAsync<GetNetWorthHistoryResponse>(HttpMethod.Get, $"v1/net-worth/history?range={(int)range}", null, ct)).Points;
+
+    /// <summary>A month's money in and out, for one person's shares or, without one, the household.</summary>
+    public Task<GetMoneyInOutResponse> GetMoneyInOutAsync(int year, int month, string personId = "", CancellationToken ct = default) =>
+        SendAsync<GetMoneyInOutResponse>(HttpMethod.Get, "v1/money-in-out" + Query(("year", Number(year)), ("month", Number(month)), ("person_id", personId)), null, ct);
+
     public Task<ListChangesResponse> ListChangesAsync(ListChangesRequest request, CancellationToken ct = default) =>
         SendAsync<ListChangesResponse>(HttpMethod.Get, $"v1/changes{Query(("record_id", request.RecordId), ("page_token", request.PageToken))}", null, ct);
 
