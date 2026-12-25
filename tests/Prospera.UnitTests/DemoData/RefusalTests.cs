@@ -50,6 +50,14 @@ public class RefusalTests
     }
 
     [Fact]
+    public async Task Catching_up_needs_the_mock_sign_in_too_and_goes_by_the_servers_date()
+    {
+        site.TokenForAnyone = false;
+        Assert.Contains("isn't the mock one", await RefusedAsync(Options.Parse(["catch-up", "--as", "alex", "--server", Server, "--authority", Authority, "--yes"], TimeProvider.System)));
+        Assert.Contains("catch-up takes no --today", Assert.Throws<RefusedException>(() => Options.Parse(["catch-up", "--as", "alex", "--today", "2027-01-01"], TimeProvider.System)).Message);
+    }
+
+    [Fact]
     public async Task A_provider_that_refuses_an_unknown_client_is_real()
     {
         site.TokenForAnyone = false;

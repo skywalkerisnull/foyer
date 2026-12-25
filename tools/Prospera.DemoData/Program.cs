@@ -40,6 +40,7 @@ internal static class DemoProgram
         }
 
         if (options.Command == "extend") return await ExtendAsync(options, provider, server, output, ct);
+        if (options.Command == "catch-up") return await CatchUpAsync(options, provider, server, output, ct);
 
         Ready ready;
         try
@@ -125,6 +126,47 @@ internal static class DemoProgram
         {
             // Once something was sent, RunStageAsync answers for it.
             throw new RefusedException($"{(ex is ApiException ? ex.Message : "You stopped it.")} Nothing was added.");
+        }
+    }
+
+    /// <summary>Adds what the household would have done since each account's latest transaction.</summary>
+    private static async Task<int> CatchUpAsync(Options options, HttpClient provider, HttpClient server, TextWriter output, CancellationToken ct)
+    {
+        CatchUpStage? stage = null;
+        ProsperaApi? api = null;
+        var writes = 0;
+        try
+        {
+            var ready = await Preflight.SignInAsync(options, provider, server, output, ct);
+            api = ready.Api;
+            if (!await new BudgetStage(ready, output).IsOfferedAsync(ct)) throw new RefusedException("This Prospera has no recurring items yet, so nothing was added: update it first.");
+            stage = new CatchUpStage(ready, output);
+            await stage.PlanAsync(ct);
+            Preflight.RequireYes(options);
+            if (stage.Count == 0)
+            {
+                stage.Describe();
+                output.WriteLine($"Nothing to add: every account is up to date for {ready.Today:yyyy-MM-dd}.");
+                return 0;
+            }
+
+            var before = await ForecastStage.SafeAsync(api, ct);
+            writes = api.WritesSent;
+            var problems = await stage.AddAsync(ct);
+            output.WriteLine($"Added {stage.Count} transactions, up to {ready.Today:yyyy-MM-dd}:");
+            stage.Describe();
+            Report.Safe(before, await ForecastStage.SafeAsync(api, ct), output);
+            foreach (var problem in problems) output.WriteLine($"  Not as meant, or changed meanwhile: {problem}");
+            return problems.Count == 0 ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is ApiException or OperationCanceledException)
+        {
+            var why = ex is ApiException ? ex.Message : "You stopped it.";
+            if (stage is null || api is null || api.WritesSent == writes) throw new RefusedException($"{why} Nothing was added.");
+            output.WriteLine(why);
+            output.WriteLine($"It stopped while {stage.Current}. Imported before that: {(stage.Done.Count == 0 ? "nothing" : string.Join("; ", stage.Done))}.");
+            output.WriteLine($"Nothing that was there before was changed or removed. On the import page, undo the files whose names end in {stage.FilesEnd}, and discard any still waiting. Then run this again.");
+            return 1;
         }
     }
 
