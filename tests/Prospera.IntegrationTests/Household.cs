@@ -19,9 +19,10 @@ internal sealed class Household : IDisposable
 
     /// <param name="fixture">What signs them in.</param>
     /// <param name="factory">The host to use instead of the fixture's own.</param>
-    public static async Task<Household> CreateAsync(ProsperaFixture fixture, ProsperaFactory? factory = null)
+    /// <param name="subject">Alex's sign-in, when the test signs in to the pages with it too.</param>
+    public static async Task<Household> CreateAsync(ProsperaFixture fixture, ProsperaFactory? factory = null, string? subject = null)
     {
-        var client = await fixture.ApiClientAsync(factory ?? fixture.Factory, ProsperaRoles.Member, ProsperaFixture.NewSubject());
+        var client = await fixture.ApiClientAsync(factory ?? fixture.Factory, ProsperaRoles.Member, subject ?? ProsperaFixture.NewSubject());
         return new Household
         {
             Client = client,

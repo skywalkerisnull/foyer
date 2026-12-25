@@ -1,0 +1,487 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/frequency.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// What the forecast needs to know beyond the accounts themselves: terms, pay and rental details, and
+// assumptions.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole
+// cents and rates are in basis points, hundredths of a percent. Whatever is worked out from these is an
+// estimate, not financial or tax advice.
+service ForecastService {
+  // Reads an account's terms. They are not set when none have been entered for what the account is now.
+  rpc GetAccountTerms(GetAccountTermsRequest) returns (GetAccountTermsResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{account_id}/terms"
+      response_body: "terms"
+    };
+  }
+
+  // Replaces an account's terms, or removes them when none are given. FAILED_PRECONDITION when the account is
+  // closed. ABORTED when they changed since the version given.
+  rpc SetAccountTerms(SetAccountTermsRequest) returns (SetAccountTermsResponse) {
+    option (google.api.http) = {
+      put: "/v1/accounts/{account_id}/terms"
+      body: "*"
+      response_body: "terms"
+    };
+  }
+
+  // Reads the salary behind a recurring income item. NOT_FOUND when there is no such item or it has none.
+  rpc GetPayDetail(GetPayDetailRequest) returns (GetPayDetailResponse) {
+    option (google.api.http) = {
+      get: "/v1/recurring/{item_id}/pay"
+      response_body: "pay"
+    };
+  }
+
+  // Says that a recurring income item is a salary, or replaces what was said. ABORTED when it changed since the
+  // version given.
+  rpc SetPayDetail(SetPayDetailRequest) returns (SetPayDetailResponse) {
+    option (google.api.http) = {
+      put: "/v1/recurring/{item_id}/pay"
+      body: "*"
+      response_body: "pay"
+    };
+  }
+
+  // Removes the salary details, so the item is ordinary income again.
+  rpc ClearPayDetail(ClearPayDetailRequest) returns (ClearPayDetailResponse) {
+    option (google.api.http) = {delete: "/v1/recurring/{item_id}/pay"};
+  }
+
+  // Reads what a rented-out property earns and costs. NOT_FOUND when the account has no rental details.
+  rpc GetRentalDetail(GetRentalDetailRequest) returns (GetRentalDetailResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{account_id}/rental"
+      response_body: "rental"
+    };
+  }
+
+  // Says that a property is rented out, or replaces what was said. FAILED_PRECONDITION when the account is
+  // closed. ABORTED when it changed since the version given.
+  rpc SetRentalDetail(SetRentalDetailRequest) returns (SetRentalDetailResponse) {
+    option (google.api.http) = {
+      put: "/v1/accounts/{account_id}/rental"
+      body: "*"
+      response_body: "rental"
+    };
+  }
+
+  // Removes the rental details, so the property is not treated as rented out.
+  rpc ClearRentalDetail(ClearRentalDetailRequest) returns (ClearRentalDetailResponse) {
+    option (google.api.http) = {delete: "/v1/accounts/{account_id}/rental"};
+  }
+
+  // Reads what a person's tax estimate needs beyond their pay. Zero, with version 0, until it is set.
+  rpc GetPersonTax(GetPersonTaxRequest) returns (GetPersonTaxResponse) {
+    option (google.api.http) = {
+      get: "/v1/people/{person_id}/tax"
+      response_body: "tax"
+    };
+  }
+
+  // Replaces it. ABORTED when it changed since the version given.
+  rpc SetPersonTax(SetPersonTaxRequest) returns (SetPersonTaxResponse) {
+    option (google.api.http) = {
+      put: "/v1/people/{person_id}/tax"
+      body: "*"
+      response_body: "tax"
+    };
+  }
+
+  // Reads the assumptions in force and their defaults.
+  rpc GetAssumptions(GetAssumptionsRequest) returns (GetAssumptionsResponse) {
+    option (google.api.http) = {get: "/v1/forecast/assumptions"};
+  }
+
+  // Replaces the assumptions. ABORTED when they changed since the version given.
+  rpc SetAssumptions(SetAssumptionsRequest) returns (SetAssumptionsResponse) {
+    option (google.api.http) = {
+      put: "/v1/forecast/assumptions"
+      body: "*"
+      response_body: "assumptions"
+    };
+  }
+
+  // Puts every assumption back to its default. ABORTED when they changed since the version given.
+  rpc ResetAssumptions(ResetAssumptionsRequest) returns (ResetAssumptionsResponse) {
+    option (google.api.http) = {
+      post: "/v1/forecast/assumptions:reset"
+      body: "*"
+      response_body: "assumptions"
+    };
+  }
+}
+
+// An interest rate from a date.
+message RateStep {
+  // The first day it applies. The earliest step also applies to every day before it.
+  google.type.Date from = 1;
+  // The yearly rate in basis points, 0 to 5000.
+  int32 rate_bp = 2;
+}
+
+// What each loan repayment covers.
+enum RepaymentType {
+  // Not given.
+  REPAYMENT_TYPE_UNSPECIFIED = 0;
+  // Interest and part of what is owed, so the loan is cleared by the end of its term.
+  REPAYMENT_TYPE_PRINCIPAL_AND_INTEREST = 1;
+  // Only the interest.
+  REPAYMENT_TYPE_INTEREST_ONLY = 2;
+}
+
+// The terms of a mortgage, car loan or other loan.
+message LoanTerms {
+  // The rates, one or more, each from a different date. Kept and returned in date order.
+  repeated RateStep rates = 1;
+  // What each repayment covers.
+  RepaymentType repayment_type = 2;
+  // The day an interest-only loan starts repaying what is owed. Left out, it stays interest only to the end of
+  // its term. Not kept for any other loan.
+  google.type.Date interest_only_until = 3;
+  // The day the loan must be cleared by, after the first repayment.
+  google.type.Date term_ends = 4;
+  // How often it is repaid; not once.
+  Frequency repayment_frequency = 5;
+  // The date of any one repayment, which the others are counted from.
+  google.type.Date first_repayment = 6;
+  // What the household chooses to repay each time. The minimum is repaid when this is less, or zero.
+  int64 set_repayment_cents = 7;
+  // The transaction, savings or offset account it is repaid from.
+  string paid_from_account_id = 8;
+  // The offset accounts whose balances reduce its interest. An offset account belongs to one loan.
+  repeated string offset_account_ids = 9;
+  // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
+  int32 charge_day = 10;
+  // The day a fixed rate ends. General rate rises and cuts are ignored before it. Not set for a variable loan.
+  google.type.Date fixed_until = 11;
+}
+
+// When a savings account's bonus rate is paid.
+enum BonusRule {
+  // Not given.
+  BONUS_RULE_UNSPECIFIED = 0;
+  // Never.
+  BONUS_RULE_NEVER = 1;
+  // Every month.
+  BONUS_RULE_ALWAYS = 2;
+  // In a month whose closing balance, before interest, is higher than its opening one.
+  BONUS_RULE_WHEN_BALANCE_GREW = 3;
+}
+
+// The terms of a savings account.
+message SavingsTerms {
+  // The base rates, one or more, each from a different date. Kept and returned in date order.
+  repeated RateStep rates = 1;
+  // The bonus rate on top, in basis points, 0 to 5000.
+  int32 bonus_bp = 2;
+  // When the bonus is paid. May be left out when there is no bonus.
+  BonusRule bonus_rule = 3;
+}
+
+// The terms of a credit card.
+message CardTerms {
+  // The yearly purchase rate in basis points, 0 to 5000. Only charged when the card is not paid in full.
+  int32 rate_bp = 1;
+  // The day of the month its statement closes, 1 to 31; the last day of a shorter month.
+  int32 statement_day = 2;
+  // The day of the month its payment is due, 1 to 31; the last day of a shorter month.
+  int32 due_day = 3;
+  // Whether each statement is paid in full.
+  bool paid_in_full = 4;
+  // What is paid each month otherwise, more than zero. Not kept when it is paid in full.
+  int64 set_payment_cents = 5;
+  // The transaction, savings or offset account it is paid from.
+  string paid_from_account_id = 6;
+}
+
+// How something that is valued, not transacted on, changes in value.
+message GrowthTerms {
+  // The change a year in basis points, -5000 to 5000. Negative for something that loses value.
+  int32 yearly_rate_bp = 1;
+  // For shares: the income paid out a year in basis points, 0 to 5000. Zero for anything else.
+  int32 income_yield_bp = 2;
+  // For shares: the transaction, savings or offset account the income is paid to. Empty when it is reinvested.
+  string income_paid_to_account_id = 3;
+}
+
+// What the forecast needs to know about one account.
+message AccountTerms {
+  // The account's id.
+  string account_id = 1;
+  // The terms for what the account is. Not set when none have been entered: a loan, savings account or card is
+  // then left as it stands, and anything valued grows by the assumptions.
+  oneof terms {
+    // For a mortgage, car loan or other loan.
+    LoanTerms loan = 2;
+    // For a savings account.
+    SavingsTerms savings = 3;
+    // For a credit card.
+    CardTerms card = 4;
+    // For super, shares, property, a vehicle or another asset.
+    GrowthTerms growth = 5;
+  }
+  // Changes each time the terms are saved; 0 when nothing is stored. Send it back when changing them.
+  uint32 version = 6;
+}
+
+// Asks for an account's terms.
+message GetAccountTermsRequest {
+  // The account's id.
+  string account_id = 1;
+}
+
+// An account's terms.
+message GetAccountTermsResponse {
+  // The terms.
+  AccountTerms terms = 1;
+}
+
+// Replaces an account's terms.
+message SetAccountTermsRequest {
+  // The account's id.
+  string account_id = 1;
+  // The version of the terms this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // The terms, which must be the ones for what the account is. Not set to remove them.
+  oneof terms {
+    // For a mortgage, car loan or other loan.
+    LoanTerms loan = 3;
+    // For a savings account.
+    SavingsTerms savings = 4;
+    // For a credit card.
+    CardTerms card = 5;
+    // For super, shares, property, a vehicle or another asset.
+    GrowthTerms growth = 6;
+  }
+}
+
+// The terms after the change.
+message SetAccountTermsResponse {
+  // The terms.
+  AccountTerms terms = 1;
+}
+
+// The salary behind a recurring income item.
+message PayDetail {
+  // The recurring item's id.
+  string item_id = 1;
+  // Pay before tax for a year.
+  int64 gross_yearly_cents = 2;
+  // What arrives each pay, from a payslip. Not set when it isn't known, and is then estimated.
+  optional int64 net_per_pay_cents = 3;
+  // What is put into super each pay before tax, beyond the employer's guarantee.
+  int64 sacrifice_per_pay_cents = 4;
+  // The super account contributions go to. Empty when the household doesn't keep one.
+  string super_account_id = 5;
+  // Changes each time the details are saved. Send it back when changing them.
+  uint32 version = 6;
+}
+
+// Asks for an item's pay details.
+message GetPayDetailRequest {
+  // The recurring item's id.
+  string item_id = 1;
+}
+
+// An item's pay details.
+message GetPayDetailResponse {
+  // The details.
+  PayDetail pay = 1;
+}
+
+// Replaces an item's pay details.
+message SetPayDetailRequest {
+  // The recurring item's id. It must be income of a person's.
+  string item_id = 1;
+  // The version of the details this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // Pay before tax for a year, more than zero.
+  int64 gross_yearly_cents = 3;
+  // What arrives each pay, from a payslip. Left out when it isn't known.
+  optional int64 net_per_pay_cents = 4;
+  // What is put into super each pay before tax, beyond the employer's guarantee.
+  int64 sacrifice_per_pay_cents = 5;
+  // The super account contributions go to, or empty.
+  string super_account_id = 6;
+}
+
+// The pay details after the change.
+message SetPayDetailResponse {
+  // The details.
+  PayDetail pay = 1;
+}
+
+// Removes an item's pay details.
+message ClearPayDetailRequest {
+  // The recurring item's id.
+  string item_id = 1;
+}
+
+// The pay details were removed.
+message ClearPayDetailResponse {}
+
+// What a rented-out property earns and costs.
+message RentalDetail {
+  // The property account's id.
+  string account_id = 1;
+  // The loan whose interest is a cost of the rental. Empty when there is none.
+  string loan_account_id = 2;
+  // Capital works and depreciation claimed for a year.
+  int64 capital_works_yearly_cents = 3;
+  // Whether a rental loss reduces the owners' other income. When it doesn't, a loss from 1 July 2027 is carried
+  // forward to later rent.
+  bool losses_reduce_other_income = 4;
+  // The recurring items that are its rent and costs.
+  repeated string item_ids = 5;
+  // Changes each time the details are saved. Send it back when changing them.
+  uint32 version = 6;
+}
+
+// Asks for a property's rental details.
+message GetRentalDetailRequest {
+  // The property account's id.
+  string account_id = 1;
+}
+
+// A property's rental details.
+message GetRentalDetailResponse {
+  // The details.
+  RentalDetail rental = 1;
+}
+
+// Replaces a property's rental details.
+message SetRentalDetailRequest {
+  // The property account's id.
+  string account_id = 1;
+  // The version of the details this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // The loan whose interest is a cost of the rental, or empty. A loan belongs to one rental.
+  string loan_account_id = 3;
+  // Capital works and depreciation claimed for a year.
+  int64 capital_works_yearly_cents = 4;
+  // Whether a rental loss reduces the owners' other income. It does when this is left out.
+  optional bool losses_reduce_other_income = 5;
+  // The recurring income and bills that are its rent and costs. An item belongs to one rental.
+  repeated string item_ids = 6;
+}
+
+// The rental details after the change.
+message SetRentalDetailResponse {
+  // The details.
+  RentalDetail rental = 1;
+}
+
+// Removes a property's rental details.
+message ClearRentalDetailRequest {
+  // The property account's id.
+  string account_id = 1;
+}
+
+// The rental details were removed.
+message ClearRentalDetailResponse {}
+
+// What a person's tax estimate needs beyond their pay.
+message PersonTax {
+  // The person's id.
+  string person_id = 1;
+  // Deductions they claim for a year, other than for a rental.
+  int64 other_deductions_yearly_cents = 2;
+  // Changes each time it is saved; 0 when nothing is stored. Send it back when changing it.
+  uint32 version = 3;
+}
+
+// Asks for a person's tax details.
+message GetPersonTaxRequest {
+  // The person's id.
+  string person_id = 1;
+}
+
+// A person's tax details.
+message GetPersonTaxResponse {
+  // The details.
+  PersonTax tax = 1;
+}
+
+// Replaces a person's tax details.
+message SetPersonTaxRequest {
+  // The person's id.
+  string person_id = 1;
+  // The version of the details this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // Deductions they claim for a year, other than for a rental.
+  int64 other_deductions_yearly_cents = 3;
+}
+
+// The tax details after the change.
+message SetPersonTaxResponse {
+  // The details.
+  PersonTax tax = 1;
+}
+
+// What the forecast assumes. None of it is a prediction.
+message Assumptions {
+  // How far ahead the forecast looks unless another period is chosen: 1, 5, 10 or 30 years.
+  int32 years = 1;
+  // How much prices rise a year, in basis points, 0 to 5000. Bills, rent and spending rise by it each 1 July.
+  int32 inflation_bp = 2;
+  // How much pay rises a year, in basis points, 0 to 5000, each 1 July.
+  int32 wage_growth_bp = 3;
+  // How much property gains a year, in basis points, -5000 to 5000, unless its own terms say otherwise.
+  int32 property_growth_bp = 4;
+  // How much shares gain a year, in the same way.
+  int32 shares_growth_bp = 5;
+  // How much super gains a year after fees and the fund's tax, in the same way.
+  int32 super_growth_bp = 6;
+  // How much vehicles gain a year, in the same way. Normally negative.
+  int32 vehicle_growth_bp = 7;
+  // The month a tax year is settled in, the first one after it ends on 30 June.
+  int32 settlement_month = 8;
+  // The day of that month.
+  int32 settlement_day = 9;
+  // Changes each time the assumptions are saved; 0 while they are the defaults. Send it back when changing them.
+  uint32 version = 10;
+}
+
+// Asks for the assumptions.
+message GetAssumptionsRequest {}
+
+// The assumptions.
+message GetAssumptionsResponse {
+  // Those in force.
+  Assumptions assumptions = 1;
+  // What each one is until it is changed.
+  Assumptions defaults = 2;
+}
+
+// Replaces the assumptions.
+message SetAssumptionsRequest {
+  // All of them, with the version this change was made from.
+  Assumptions assumptions = 1;
+}
+
+// The assumptions after the change.
+message SetAssumptionsResponse {
+  // Those now in force.
+  Assumptions assumptions = 1;
+}
+
+// Puts every assumption back to its default.
+message ResetAssumptionsRequest {
+  // The version of the assumptions this change was made from.
+  uint32 version = 1;
+}
+
+// The assumptions after the reset.
+message ResetAssumptionsResponse {
+  // The defaults.
+  Assumptions assumptions = 1;
+}

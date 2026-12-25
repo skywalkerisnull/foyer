@@ -5,6 +5,7 @@ using Prospera.Server.Auth;
 using Prospera.Server.Categories;
 using Prospera.Server.Changes;
 using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.NetWorth;
@@ -104,6 +105,7 @@ app.MapGrpcService<ImportGrpcService>();
 app.MapGrpcService<NetWorthGrpcService>();
 app.MapGrpcService<RecurringGrpcService>();
 app.MapGrpcService<ChangeGrpcService>();
+app.MapGrpcService<ForecastGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
 

@@ -7,7 +7,7 @@ namespace Prospera.Server.Data;
 internal static class RecordTypes
 {
     public const string Person = "person";
-    /// <summary>An account, including its recorded values.</summary>
+    /// <summary>An account, including its recorded values and what the forecast needs to know about it.</summary>
     public const string Account = "account";
     /// <summary>A transaction added by hand.</summary>
     public const string Transaction = "transaction";
@@ -17,6 +17,8 @@ internal static class RecordTypes
     /// </summary>
     public const string Transfer = "transfer";
     public const string Import = "import";
+    /// <summary>What the forecast assumes.</summary>
+    public const string Assumptions = "assumptions";
     /// <summary>A recurring item, including the corrections to its dates.</summary>
     public const string Recurring = "recurring_item";
 }
@@ -27,6 +29,10 @@ internal readonly record struct RecordedField(string Field, string? Value)
     public static RecordedField Cents(string field, long? value) => new(field, value?.ToString(CultureInfo.InvariantCulture));
 
     public static RecordedField Date(string field, DateOnly? value) => new(field, value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    /// <summary>Basis points as a percentage: 625 as 6.25%, -1500 as -15%.</summary>
+    public static RecordedField Percent(string field, int? basisPoints) =>
+        new(field, basisPoints is { } bp ? $"{(bp / 100m).ToString("0.##", CultureInfo.InvariantCulture)}%" : null);
 }
 
 /// <summary>

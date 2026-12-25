@@ -8,7 +8,7 @@ namespace Prospera.Server.Web;
 internal static class AccountText
 {
     /// <summary>A value older than this is shown with a warning beside its date.</summary>
-    private const int OldValueDays = 90;
+    public const int OldValueDays = 90;
 
     /// <summary>The kinds, in the order they are offered.</summary>
     public static readonly IReadOnlyList<AccountKind> Kinds = [.. Enum.GetValues<AccountKind>().Where(k => k != AccountKind.Unspecified)];
