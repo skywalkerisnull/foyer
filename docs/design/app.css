@@ -117,6 +117,10 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .field-error .icon { width: 1.1rem; height: 1.1rem; margin-top: .1em; }
 .check { display: flex; align-items: center; gap: var(--s-2); min-height: var(--tap); cursor: pointer; }
 .check input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--c-accent); flex: none; }
+/* what a form shows and can no longer change */
+.fixed { margin: 0; }
+.fixed dt { font-weight: var(--fw-medium); font-size: var(--fs-s); }
+.fixed dd { margin: 0; }
 .share-row { display: grid; grid-template-columns: 1fr 7rem; gap: var(--s-3); align-items: center; }
 
 /* ---------- notices ---------- */

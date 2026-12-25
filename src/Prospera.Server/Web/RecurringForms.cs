@@ -33,8 +33,25 @@ internal static class RecurringForms
                 Id = id, Version = version,
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
                 AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
+                AmountFrom = typed.AmountFrom,
             }, ct));
             return Back(context, "saved");
+        });
+
+        // From that date on, the amount is what it was before it.
+        app.MapForm("/recurring/{id}/amounts/{from}/cancel", Page, async (HttpContext context, string id, string from, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var item = (await api.ListRecurringItemsAsync(includeEnded: true, ct)).FirstOrDefault(i => i.Id == id) ?? throw new ApiNotFoundException();
+            var change = item.Coming().FirstOrDefault(a => DayText.ForInput(a.From.ToDay()) == from) ?? throw new ApiNotFoundException();
+            var before = item.Amounts[item.Amounts.IndexOf(change) - 1];
+            await api.UpdateRecurringItemAsync(new()
+            {
+                Id = id, Version = version,
+                Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, CategoryId = item.CategoryId, PersonId = item.PersonId,
+                AmountCents = before.AmountCents, Varies = before.Varies, Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText,
+                AmountFrom = change.From,
+            }, ct);
+            return Back(context, "kept");
         });
 
         app.MapForm("/recurring/{id}/end", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm(Name = "last_due")] string? lastDue, ProsperaApiClient api, CancellationToken ct) =>
@@ -88,6 +105,14 @@ internal static class RecurringForms
     /// <summary>"Every four weeks".</summary>
     public static string Words(this Frequency frequency) => Frequencies.FromProto(frequency)?.Words() ?? "";
 
+    /// <summary>The amounts that take over after the next date it is due, earliest first.</summary>
+    public static IReadOnlyList<RecurringAmount> Coming(this RecurringItem item) => item.NextDue is not { } next ? []
+        : [.. item.Amounts.Skip(1).Where(a => a.From.ToDay() > next.ToDay() && (item.LastDue is null || a.From.ToDay() <= item.LastDue.ToDay()))];
+
+    /// <summary>"$95.00 from 12 Jan 2027".</summary>
+    public static string Words(this RecurringAmount amount) =>
+        $"{MoneyText.Format(Math.Abs(amount.AmountCents))}{(amount.Varies ? ", varies," : "")} from {DayText.Short(amount.From)}";
+
     private static Google.Type.Date? DueOf(string due)
     {
         var typed = new TypedFields();
@@ -102,27 +127,33 @@ internal static class RecurringForms
 /// <summary>What was typed about a recurring item. A transfer's <c>account_id</c> is where the money leaves from. The amount has no sign: the kind, or which account is which, gives it.</summary>
 internal sealed class RecurringInput(IFormCollection form)
 {
-    /// <summary>Reads it as the API takes it.</summary>
+    /// <summary>Reads it as the API takes it. What the form showed without an input, because payments fix it, stays as saved.</summary>
     /// <param name="saved">The item being changed; null for a new one.</param>
     public async Task<Read> ReadAsync(RecurringItem? saved, ProsperaApiClient api, CancellationToken ct)
     {
         var typed = new TypedFields();
         var kind = saved?.Kind ?? KindOf(Typed("kind"));
         var cents = typed.PositiveCents("amount_cents", Typed("amount_cents"));
-        var first = typed.Day("first_due", Typed("first_due"));
+        var first = saved is not null && !form.ContainsKey("first_due") ? saved.FirstDue : typed.Day("first_due", Typed("first_due"));
         var last = string.IsNullOrWhiteSpace(Typed("last_due")) ? null : typed.Day("last_due", Typed("last_due"));
+        var since = string.IsNullOrWhiteSpace(Typed("amount_from")) ? null : typed.Day("amount_from", Typed("amount_from"));
         typed.ThrowIfWrong();
+        // The date the form came with is left to the API: it is another one when the dates change too.
+        if (since is not null && since.Equals(saved?.NextDue)) since = null;
 
-        var (from, to) = (Typed("account_id"), Typed("other_account_id"));
+        var wasReceived = saved is { AmountCents: > 0 };
+        var (from, to) = saved is null || form.ContainsKey("account_id") ? (Typed("account_id"), Typed("other_account_id"))
+            : saved.Kind == RecurringKind.Transfer && wasReceived ? (saved.OtherAccountId, saved.AccountId) : (saved.AccountId, saved.OtherAccountId);
         // The item is kept from the side whose transactions show it: the money's source, unless only the other has transactions,
         // or it was already kept from there.
-        var received = kind == RecurringKind.Transfer && (saved is { AmountCents: > 0 }
-            ? saved.AccountId == to || !await HasTransactionsAsync(from)
+        var received = kind == RecurringKind.Transfer && (wasReceived
+            ? saved!.AccountId == to || !await HasTransactionsAsync(from)
             : !await HasTransactionsAsync(from) && await HasTransactionsAsync(to));
         return new Read(
             Typed("name"), kind, received ? to : from, received ? from : to, Typed("category_id"), Typed("person_id"),
             kind == RecurringKind.Income || received ? cents : -cents, Typed("varies") == "true",
-            Enum.TryParse<Frequency>(Typed("frequency"), out var frequency) ? frequency : default, first, last, Typed("match_text"), received);
+            saved is not null && !form.ContainsKey("frequency") ? saved.Frequency : Enum.TryParse<Frequency>(Typed("frequency"), out var frequency) ? frequency : default,
+            first, last, Typed("match_text"), since, received);
 
         async Task<bool> HasTransactionsAsync(string id) => (await api.ListAccountsAsync(includeClosed: true, ct)).Any(a => a.Id == id && a.Source == BalanceSource.Transactions);
     }
@@ -140,7 +171,7 @@ internal sealed class RecurringInput(IFormCollection form)
     /// <param name="Received">The accounts were swapped, so errors about them are too.</param>
     internal sealed record Read(
         string Name, RecurringKind Kind, string AccountId, string OtherAccountId, string CategoryId, string PersonId, long AmountCents, bool Varies,
-        Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, bool Received)
+        Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, Google.Type.Date? AmountFrom, bool Received)
     {
         public async Task SaveAsync(Func<Task> save)
         {

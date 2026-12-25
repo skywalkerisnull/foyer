@@ -121,6 +121,113 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task New_amount_is_from_a_date_and_shown_until_it_is_cancelled()
+    {
+        var item = await AddBillAsync();
+        var (page, action) = ($"/recurring?edit={item.Id}", $"/recurring/{item.Id}/edit");
+        (string, string)[] Change(string amount, string from) => Typed(("first_due", "2026-12-12"), ("amount_cents", amount), ("amount_from", from));
+        Assert.Contains("name=\"amount_from\"", await browser.ReadPageAsync(page));
+
+        using var wrong = await browser.SendFormAsync(page, action, Change("95", "2027-02-13"));
+        var html = await wrong.ReadHtmlAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+        Assert.Contains("id=\"recurring-" + item.Id + "-edit-amount_from-err\"", html);
+        Assert.Contains("Choose a date it is due.", html);
+        Assert.Contains("value=\"2027-02-13\"", html);
+
+        using var february = await browser.SendFormAsync(page, action, Change("95", "2027-02-12"));
+        using var march = await browser.SendFormAsync(page, action, Change("99.50", "2027-03-12"));
+        // Saving something else, with the date the form comes with, leaves both.
+        using var renamed = await browser.SendFormAsync(page, action, [.. Change("89", "2027-01-12"), ("last_due", "2027-12-12")]);
+        Assert.Equal("/recurring?done=saved", renamed.Headers.Location!.OriginalString);
+        var list = await browser.ReadPageAsync("/recurring");
+        foreach (var words in new[] { "$89.00", "$95.00 from 12 Feb 2027", "$99.50 from 12 Mar 2027" }) Assert.Contains(words, list);
+
+        // Only the last can be cancelled: what goes before a change is what takes its place.
+        var old = await browser.ReadPageAsync(page);
+        string Cancel(string from) => $"/recurring/{item.Id}/amounts/{from}/cancel";
+        Assert.DoesNotContain(Cancel("2027-02-12"), old);
+        using var cancelled = await browser.SendAsync(Pages.FormRequest(old, Cancel("2027-03-12")), Ct);
+        Assert.Equal("/recurring?done=kept", cancelled.Headers.Location!.OriginalString);
+        Assert.Equal([(-8900L, Day(2026, 12, 12)), (-9500L, Day(2027, 2, 12))], await AmountsAsync());
+
+        var before = await browser.ReadPageAsync(page);
+        using var saved = await browser.SendFormAsync(page, action, [.. Change("89", "2027-01-12"), ("last_due", "2027-11-12")]);
+        using var stale = await browser.SendAsync(Pages.FormRequest(before, Cancel("2027-02-12")), Ct);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var last = await browser.SendFormAsync(page, Cancel("2027-02-12"));
+        Assert.Equal([(-8900L, Day(2026, 12, 12))], await AmountsAsync());
+        Assert.DoesNotContain("Due to change", await browser.ReadPageAsync(page));
+
+        async Task<IEnumerable<(long, Google.Type.Date)>> AmountsAsync() => Assert.Single(await ItemsAsync()).Amounts.Select(a => (a.AmountCents, a.From));
+    }
+
+    [Fact]
+    public async Task Dates_and_amount_change_together_and_a_change_whose_date_moved_can_be_cancelled()
+    {
+        var item = await AddBillAsync();
+        var (page, action) = ($"/recurring?edit={item.Id}", $"/recurring/{item.Id}/edit");
+        using var later = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-12"), ("amount_cents", "95"), ("amount_from", "2027-03-12")));
+
+        // The form came with 12 January, which is no longer a date it is due.
+        using var moved = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-15"), ("amount_from", "2027-01-12")));
+        Assert.Equal(HttpStatusCode.Redirect, moved.StatusCode);
+        using var cancelled = await browser.SendFormAsync(page, $"/recurring/{item.Id}/amounts/2027-03-12/cancel");
+        Assert.Equal(HttpStatusCode.Redirect, cancelled.StatusCode);
+        Assert.Equal(-8900, Assert.Single(Assert.Single(await ItemsAsync()).Amounts).AmountCents);
+
+        using var both = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-18"), ("amount_cents", "91"), ("amount_from", "2027-01-15")));
+        Assert.Equal(HttpStatusCode.Redirect, both.StatusCode);
+        item = Assert.Single(await ItemsAsync());
+        Assert.Equal((-9100L, Day(2027, 1, 18)), (item.AmountCents, item.NextDue));
+    }
+
+    [Fact]
+    public async Task Paid_item_keeps_its_dates_and_accounts()
+    {
+        var item = await AddBillAsync();
+        var (page, action) = ($"/recurring?edit={item.Id}", $"/recurring/{item.Id}/edit");
+        const string Fixed = "This has payments already. To change when it is due, end it and add a new one.";
+        var old = await browser.ReadPageAsync(page);
+        Assert.DoesNotContain(Fixed, old);
+        await home.SpendAsync(account, Day(2026, 12, 12), -8900, "Internet");
+
+        var html = await browser.ReadPageAsync(page);
+        Assert.Contains(Fixed, html);
+        Assert.Contains("<dd>12 Dec 2026</dd>", html);
+        foreach (var name in new[] { "account_id", "frequency", "first_due" }) Assert.DoesNotContain($"name=\"{name}\"", html);
+
+        using var saved = await browser.SendFormAsync(page, action,
+            ("name", "Broadband"), ("category_id", spending.Id), ("amount_cents", "95"), ("amount_from", "2027-01-12"), ("last_due", ""), ("match_text", "internet"));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        item = Assert.Single(await ItemsAsync());
+        Assert.Equal(("Broadband", -9500L, account.Id, Frequency.Monthly, Day(2026, 12, 12)), (item.Name, item.AmountCents, item.AccountId, item.Frequency, item.FirstDue));
+        Assert.Equal([-8900L, -9500L], item.Amounts.Select(a => a.AmountCents));
+
+        // A form opened before the payment came still has the date. What it asks for is refused, not dropped.
+        using var refused = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-20")));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains(Fixed, await refused.ReadHtmlAsync());
+    }
+
+    [Fact]
+    public async Task Paid_transfer_seen_from_the_account_it_goes_to_stays_that_way_round()
+    {
+        var super = await home.AddAsync(AccountKind.Super);
+        using var added = await browser.SendFormAsync("/recurring?add=transfer", "/recurring/add",
+            Typed(("name", "Pension"), ("category_id", ""), ("account_id", super.Id), ("other_account_id", account.Id), ("first_due", "2026-12-12")));
+        await home.SpendAsync(account, Day(2026, 12, 12), 8900, "Internet");
+        var item = Assert.Single(await ItemsAsync());
+        Assert.True(item.HasPayments);
+
+        using var saved = await browser.SendFormAsync($"/recurring?edit={item.Id}", $"/recurring/{item.Id}/edit", ("name", "Pension"), ("amount_cents", "95"), ("match_text", "internet"));
+
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        item = Assert.Single(await ItemsAsync());
+        Assert.Equal((9500L, account.Id, super.Id), (item.AmountCents, item.AccountId, item.OtherAccountId));
+    }
+
+    [Fact]
     public async Task Item_is_ended_or_deleted()
     {
         var item = await AddBillAsync();

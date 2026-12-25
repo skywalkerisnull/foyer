@@ -95,7 +95,8 @@ public sealed class RecurringGrpcService(
         await ApplyAsync(item, new(
             request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
             request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText), paid, ct);
-        if (from is { } asked && item.Schedule.CountBetween(asked, asked) == 0) throw RpcErrors.Invalid("amount_from", "Choose a date it is due.");
+        // An amount can be from a date that has stopped being due, when the dates changed after it was set.
+        if (from is { } asked && item.Amounts.All(a => a.From != asked) && item.Schedule.CountBetween(asked, asked) == 0) throw RpcErrors.Invalid("amount_from", "Choose a date it is due.");
         if ((old.AmountCents, old.Varies) == (request.AmountCents, request.Varies))
         {
             await SaveChangedAsync(item, before, Describe(item, old), ct);
