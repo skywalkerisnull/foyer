@@ -240,7 +240,7 @@ public sealed class ProsperaApiClient(HttpClient http)
     /// <summary>What is due in a period, by date, paid or not.</summary>
     public async Task<IReadOnlyList<Occurrence>> ListOccurrencesAsync(ListOccurrencesRequest request, CancellationToken ct = default) =>
         (await SendAsync<ListOccurrencesResponse>(HttpMethod.Get, "v1/recurring/occurrences" + Query(
-            [.. Day("from", request.From), .. Day("to", request.To), ("account_id", request.AccountId)]), null, ct)).Occurrences;
+            [.. Day("from", request.From), .. Day("to", request.To), ("account_id", request.AccountId), ("budget_id", request.BudgetId)]), null, ct)).Occurrences;
 
     public Task<Occurrence> SkipOccurrenceAsync(SkipOccurrenceRequest request, CancellationToken ct = default) =>
         SendAsync<Occurrence>(HttpMethod.Post, $"v1/recurring/{Uri.EscapeDataString(request.Id)}:skip", request, ct);
@@ -251,6 +251,58 @@ public sealed class ProsperaApiClient(HttpClient http)
     /// <summary>Takes back a skip or a chosen transaction.</summary>
     public Task<Occurrence> ClearOccurrenceAsync(ClearOccurrenceRequest request, CancellationToken ct = default) =>
         SendAsync<Occurrence>(HttpMethod.Post, $"v1/recurring/{Uri.EscapeDataString(request.Id)}:clear", request, ct);
+
+    /// <summary>The joint budget, then each person's.</summary>
+    public async Task<IReadOnlyList<Budget>> ListBudgetsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListBudgetsResponse>(HttpMethod.Get, "v1/budgets", null, ct)).Budgets;
+
+    public Task<Budget> UpdateBudgetAsync(UpdateBudgetRequest request, CancellationToken ct = default) =>
+        SendAsync<Budget>(HttpMethod.Put, $"v1/budgets/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    /// <summary>Returns the id of the budget the account is in now; empty when it is in none.</summary>
+    public async Task<string> SetBudgetAccountAsync(SetBudgetAccountRequest request, CancellationToken ct = default) =>
+        (await SendAsync<SetBudgetAccountResponse>(HttpMethod.Put, $"v1/budgets/accounts/{Uri.EscapeDataString(request.AccountId)}", request, ct)).BudgetId;
+
+    /// <summary>A budget for the week or month a date is in; today's when it isn't set.</summary>
+    public Task<BudgetPeriod> GetBudgetPeriodAsync(GetBudgetPeriodRequest request, CancellationToken ct = default) =>
+        SendAsync<BudgetPeriod>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/period{Query([("view", Number((int)request.View)), .. Day("date", request.Date)])}", null, ct);
+
+    /// <summary>The transactions behind a budget's figures, all or those that count as one thing.</summary>
+    public async Task<IReadOnlyList<BudgetLine>> ListBudgetLinesAsync(ListBudgetLinesRequest request, CancellationToken ct = default) =>
+        (await SendAsync<ListBudgetLinesResponse>(HttpMethod.Get,
+            $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/lines{Query([("view", Number((int)request.View)), .. Day("date", request.Date), ("kind", Number((int)request.Kind))])}", null, ct)).Lines;
+
+    public async Task<IReadOnlyList<Envelope>> ListEnvelopesAsync(string budgetId, bool includeArchived = false, CancellationToken ct = default) =>
+        (await SendAsync<ListEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Envelopes;
+
+    public Task<Envelope> CreateEnvelopeAsync(CreateEnvelopeRequest request, CancellationToken ct = default) =>
+        SendAsync<Envelope>(HttpMethod.Post, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/envelopes", request, ct);
+
+    public Task<Envelope> UpdateEnvelopeAsync(UpdateEnvelopeRequest request, CancellationToken ct = default) =>
+        SendAsync<Envelope>(HttpMethod.Put, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task<Envelope> SetEnvelopeAmountAsync(SetEnvelopeAmountRequest request, CancellationToken ct = default) =>
+        SendAsync<Envelope>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:setAmount", request, ct);
+
+    public Task<Envelope> ArchiveEnvelopeAsync(ArchiveEnvelopeRequest request, CancellationToken ct = default) =>
+        SendAsync<Envelope>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:archive", request, ct);
+
+    public Task<Envelope> RestoreEnvelopeAsync(RestoreEnvelopeRequest request, CancellationToken ct = default) =>
+        SendAsync<Envelope>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:restore", request, ct);
+
+    /// <summary>An envelope with its figures, its last weeks and the transactions behind the period.</summary>
+    public Task<GetEnvelopeResponse> GetEnvelopeAsync(GetEnvelopeRequest request, CancellationToken ct = default) =>
+        SendAsync<GetEnvelopeResponse>(HttpMethod.Get, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}{Query([("view", Number((int)request.View)), .. Day("date", request.Date)])}", null, ct);
+
+    public Task<EnvelopeMove> MoveMoneyAsync(MoveMoneyRequest request, CancellationToken ct = default) =>
+        SendAsync<EnvelopeMove>(HttpMethod.Post, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/moves", request, ct);
+
+    /// <summary>The money moved in a period, newest first. A date that isn't set doesn't limit it.</summary>
+    public async Task<IReadOnlyList<EnvelopeMove>> ListMovesAsync(ListMovesRequest request, CancellationToken ct = default) =>
+        (await SendAsync<ListMovesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/moves{Query([.. Day("from", request.From), .. Day("to", request.To)])}", null, ct)).Moves;
+
+    public Task DeleteMoveAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteMoveResponse>(HttpMethod.Delete, $"v1/moves/{Uri.EscapeDataString(id)}", null, ct);
 
     public Task<ListChangesResponse> ListChangesAsync(ListChangesRequest request, CancellationToken ct = default) =>
         SendAsync<ListChangesResponse>(HttpMethod.Get, $"v1/changes{Query(("record_id", request.RecordId), ("page_token", request.PageToken))}", null, ct);

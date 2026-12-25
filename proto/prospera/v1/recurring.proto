@@ -309,6 +309,8 @@ message ListOccurrencesRequest {
   google.type.Date to = 2;
   // Only those in or out of this account, at either end; empty for all.
   string account_id = 3;
+  // Only those in or out of this budget's accounts, at either end; empty for all.
+  string budget_id = 4;
 }
 
 // What is due in a period.

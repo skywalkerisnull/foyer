@@ -21,6 +21,11 @@ internal static class RecordTypes
     public const string Assumptions = "assumptions";
     /// <summary>A recurring item, including the corrections to its dates.</summary>
     public const string Recurring = "recurring_item";
+    public const string Budget = "budget";
+    /// <summary>An envelope, including its weekly amounts.</summary>
+    public const string Envelope = "envelope";
+    /// <summary>Money moved between envelopes.</summary>
+    public const string Move = "envelope_move";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

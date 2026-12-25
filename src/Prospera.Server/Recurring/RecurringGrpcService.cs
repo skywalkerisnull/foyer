@@ -16,7 +16,7 @@ namespace Prospera.Server.Recurring;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class RecurringGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, RecurringOccurrences occurrences,
-    RecurringSuggestions suggestions) : RecurringService.RecurringServiceBase
+    RecurringSuggestions suggestions, BudgetLines lines) : RecurringService.RecurringServiceBase
 {
     private const int LongestPeriodDays = 731;
 
@@ -118,11 +118,22 @@ public sealed class RecurringGrpcService(
         if (to < from) read.Wrong("to", "This is before the first date.");
         else if (to?.DayNumber - from?.DayNumber > LongestPeriodDays) read.Wrong("to", "Choose at most two years.");
         var accountId = read.OptionalId("account_id", request.AccountId);
+        var budgetId = read.OptionalId("budget_id", request.BudgetId);
         read.ThrowIfInvalid();
 
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var due = await occurrences.BetweenAsync(from!.Value, to!.Value, ct);
-        return new() { Occurrences = { due.Where(o => accountId is null || o.Item.AccountId == accountId || o.Item.OtherAccountId == accountId).Select(ToMessage) } };
+        var budgets = budgetId is null ? null : await lines.AccountsAsync(ct);
+        return new()
+        {
+            Occurrences =
+            {
+                due.Where(o => accountId is null || o.Item.AccountId == accountId || o.Item.OtherAccountId == accountId)
+                    .Where(o => budgets is null || IsIn(o.Item.AccountId) || (o.Item.OtherAccountId is { } other && IsIn(other))).Select(ToMessage),
+            },
+        };
+
+        bool IsIn(Guid id) => budgets!.TryGetValue(id, out var budget) && budget == budgetId;
     }
 
     public override async Task<SkipOccurrenceResponse> SkipOccurrence(SkipOccurrenceRequest request, ServerCallContext context) =>
