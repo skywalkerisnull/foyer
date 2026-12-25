@@ -17,7 +17,7 @@ namespace Prospera.Server.Budgets;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class BudgetGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, BudgetLines lines, RecurringOccurrences occurrences)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, BudgetLines lines, RecurringOccurrences occurrences, AccountBalances balances)
     : BudgetService.BudgetServiceBase
 {
     private const int PositionMax = 10_000;
@@ -141,7 +141,9 @@ public sealed partial class BudgetGrpcService(
         var before = Describe(envelope, budget);
         (envelope.Name, envelope.Kind, envelope.Position) = (name, request.Kind, request.Position);
         await CoverAsync(envelope, categoryIds, accountIds, ct);
-        await SaveAsync(envelope, "changed", FieldChange.Between(before, Describe(envelope, budget)), ct);
+        var fields = FieldChange.Between(before, Describe(envelope, budget));
+        // The record says which envelope it was, also when its name stays the same.
+        await SaveAsync(envelope, "changed", fields.Count == 0 || fields.Any(f => f.Field == "name") ? fields : [new("name", envelope.Name, envelope.Name), .. fields], ct);
         await transaction.CommitAsync(ct);
         return new() { Envelope = await ToMessageAsync(envelope.Id, budget.Id, ct) };
     }

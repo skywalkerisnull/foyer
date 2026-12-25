@@ -23,9 +23,15 @@ public sealed partial class BudgetGrpcService
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var scheme = await SchemeAsync(id, ct);
         var weeks = request.View == BudgetView.Month ? BudgetCalendar.WeeksOf(period.From, period.To) : [];
-        var totals = await lines.TotalsAsync(scheme, [period.From, .. weeks.Select(w => w.From)], period.AsAt, ct);
+        var today = clock.Today();
+        var totals = await lines.TotalsAsync(scheme, [period.From, BudgetCalendar.WeekStart(period.AsAt), .. weeks.Select(w => w.From)], period.AsAt, ct);
         var moves = await MovesAsync(scheme, ct);
         var spending = scheme.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).Select(e => Input(e, scheme, totals, moves)).ToList();
+        var outlook = period.From <= today && today <= period.To ? await OutlookAsync(scheme, totals, moves, period.From, ct) : null;
+        var planned = (outlook?.Dues ?? await DuesAsync(scheme, period.From, period.To, ct))
+            .Where(d => d.Date >= period.From && d.Date <= period.To && d.Date >= scheme.Budget.StartWeek && d.State != OccurrenceState.Skipped).ToList();
+        var bills = planned.Where(d => d.IsBill).ToList();
+        var weekly = WeeklyPlanOf(scheme, await occurrences.ItemsAsync(ct));
         // Any budget made by the way is kept.
         await moment.CommitAsync(ct);
 
@@ -40,7 +46,7 @@ public sealed partial class BudgetGrpcService
                 Envelopes =
                 {
                     scheme.Envelopes.Where(e => Runs(e, scheme, period.From, period.To))
-                        .Select(e => ToLine(e, EnvelopeLedger.Figures(Input(e, scheme, totals, moves), period.From, period.To, period.AsAt))),
+                        .Select(e => WithBills(ToLine(e, EnvelopeLedger.Figures(Input(e, scheme, totals, moves), period.From, period.To, period.AsAt)), outlook)),
                 },
                 IncomeActualCents = Sum(LineKind.Income),
                 ContributionsInActualCents = Sum(LineKind.ContributionIn),
@@ -49,11 +55,19 @@ public sealed partial class BudgetGrpcService
                 UnsortedCents = -Sum(LineKind.Unsorted),
                 UnsortedCount = Of(LineKind.Unsorted).Sum(t => t.Count),
                 Weeks = { weeks.Select(w => ToWeek(w, [.. spending.Select(e => EnvelopeLedger.Figures(e, w.From, w.To, period.AsAt))])) },
+                IncomePlannedCents = Planned(LineKind.Income),
+                ContributionsInPlannedCents = Planned(LineKind.ContributionIn),
+                ContributionsOutPlannedCents = -Planned(LineKind.ContributionOut),
+                BillsPlannedCents = -bills.Sum(d => d.Cents),
+                BillsActualCents = -bills.Sum(d => d.ActualCents ?? 0),
+                WeeklyPlan = weekly,
+                SafeToSpend = outlook?.Safe,
             },
         };
 
         IEnumerable<BudgetTotal> Of(LineKind kind) => totals.Where(t => t.Kind == kind && t.From >= period.From);
         long Sum(LineKind kind) => Of(kind).Sum(t => t.AmountCents);
+        long Planned(LineKind kind) => planned.Where(d => d.Counted.Kind == kind).Sum(d => d.Cents);
         static PeriodWeek ToWeek((DateOnly From, DateOnly To) week, List<EnvelopeFigures> figures) => new()
         {
             From = week.From.ToProto(), To = week.To.ToProto(), BudgetCents = figures.Sum(f => f.BudgetCents), SpentCents = figures.Sum(f => f.SpentCents),
