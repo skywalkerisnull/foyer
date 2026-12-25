@@ -90,7 +90,7 @@
     /// <summary>The spending envelopes' names, by id. The bills they pay come out of them.</summary>
     private Dictionary<string, string> spending = [];
     private DateOnly today, low, last;
-    private IReadOnlyList<(AccountCash Account, int Days)> stale = [];
+    private IReadOnlyList<AccountCash> old = [];
 
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
     /// <summary>The week with today in it, whatever the page shows.</summary>
@@ -112,15 +112,15 @@
         }
     </text>;
 
-    private bool HasDoubts => stale.Count + Safe.Missed.Count + Safe.OnClosedAccounts.Count > 0;
+    private bool HasDoubts => old.Count + Safe.Missed.Count + Safe.OnClosedAccounts.Count > 0;
 
     /// <summary>Why the figure may be wrong, beside it. The figure stays as it is.</summary>
     private RenderFragment Doubts => @<div class="doubts">
-        @if (stale.Count > 0)
+        @if (old.Count > 0)
         {
             <Notice Tone="Notice.NoticeTone.Warn">
-                <p><strong>This may be wrong.</strong> @string.Join(' ', stale.Select(s => s.Account.LatestTransaction is null
-                    ? $"{Names.AccountName(s.Account.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(s.Account.AccountId)} is {s.Days} days old."))</p>
+                <p><strong>This may be wrong.</strong> @string.Join(' ', old.Select(a => a.LatestTransaction is null
+                    ? $"{Names.AccountName(a.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(a.AccountId)} is {today.DayNumber - a.LatestTransaction.ToDay().DayNumber} days old."))</p>
                 <a class="btn" href="/import">Import</a>
             </Notice>
         }
@@ -148,7 +148,7 @@
     protected override void OnParametersSet()
     {
         view = SafeText.View(Safe);
-        stale = SafeText.Stale(Safe, Names.Accounts);
+        old = SafeText.Old(Safe);
         spending = Week.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).ToDictionary(e => e.EnvelopeId, e => e.Name);
         (today, low, last) = (Safe.AsAt.ToDay(), Safe.LowPointOn.ToDay(), Safe.Days[^1].Date.ToDay());
     }

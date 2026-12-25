@@ -425,6 +425,11 @@ message AccountCash {
   int64 balance_cents = 2;
   // The date of its latest transaction up to today; not set when it has none.
   google.type.Date latest_transaction = 3;
+  // Whether that is so long ago for this account that something may be missing: more than 7 days, and longer than
+  // the longest gap between days with transactions in the 13 weeks before it. The gap is taken as 35 days when
+  // fewer than three days have any. Counted from the opening date when there is no transaction. Never for a
+  // closed account.
+  bool records_old = 4;
 }
 
 // What a set aside envelope keeps for later bills.

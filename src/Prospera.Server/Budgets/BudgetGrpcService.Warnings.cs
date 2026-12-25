@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Forecasting;
+using Prospera.Server.Accounts;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -15,11 +16,12 @@ public sealed partial class BudgetGrpcService
     private async Task WarnAsync(Contracts.V1.SafeToSpend safe, BudgetScheme scheme, CancellationToken ct)
     {
         var (today, ours) = (clock.Today(), scheme.AccountIds);
-        var latest = await db.Transactions.Where(t => ours.Contains(t.AccountId) && t.Date <= today)
-            .GroupBy(t => t.AccountId).Select(g => new { g.Key, Date = g.Max(t => t.Date) }).ToDictionaryAsync(g => g.Key.ToString(), g => g.Date, ct);
+        var records = await db.AccountRecordsAsync(ours, today, ct);
         foreach (var account in safe.Accounts)
         {
-            if (latest.TryGetValue(account.AccountId, out var day)) account.LatestTransaction = day.ToProto();
+            if (!records.TryGetValue(Guid.Parse(account.AccountId), out var known)) continue;
+            account.LatestTransaction = known.Latest.ToProto();
+            account.RecordsOld = known.IsOld;
         }
 
         foreach (var due in await DuesAsync(scheme, today.AddDays(-MissedDays), today.AddDays(-1), ct))

@@ -526,7 +526,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task Safe_to_spend_warns_of_old_balances_and_missed_bills()
     {
         var category = await scene.Home.AddCategoryAsync();
-        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 7), 500000);
+        foreach (var day in new[] { 1, 4, 7 }) await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, day), 200000);
         await scene.Home.SpendAsync(scene.Card, Day(2026, 12, 18), -100);
         await scene.ItemAsync("Rent", RecurringKind.Bill, scene.Everyday, -200000, Day(2026, 12, 10), categoryId: category.Id);
 
