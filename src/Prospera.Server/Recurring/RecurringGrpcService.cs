@@ -292,7 +292,7 @@ public sealed class RecurringGrpcService(
         new("person", item.Person?.DisplayName),
         RecordedField.Cents("amount_cents", item.AmountCents),
         new("varies", item.Varies ? "Yes" : "No"),
-        new("frequency", item.Frequency.ToString()),
+        new("frequency", item.Frequency.Words()),
         RecordedField.Date("first_due", item.FirstDue),
         RecordedField.Date("last_due", item.LastDue),
         new("match_text", item.MatchText),
