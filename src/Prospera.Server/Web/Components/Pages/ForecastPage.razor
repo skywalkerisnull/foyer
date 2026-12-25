@@ -67,7 +67,8 @@
         {
             try
             {
-                var apart = ask.PersonId.Length == 0 && known.People.Count > 1 ? known.People : [];
+                // Each person's forecast is a run of its own. The chart can tell three people apart; more are seen one at a time.
+                var apart = ask.PersonId.Length == 0 && known.People.Count is 2 or 3 ? known.People : [];
                 var (whole, rates) = (RunAsync(ask.PersonId), Api.ListTaxTablesAsync(ct));
                 var each = Task.WhenAll(apart.Select(p => RunAsync(p.Id)));
                 await Task.WhenAll(whole, rates, each);
