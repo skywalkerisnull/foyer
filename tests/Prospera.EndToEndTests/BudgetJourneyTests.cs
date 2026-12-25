@@ -1,0 +1,101 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>From three months of transactions to a budget that says what is safe to spend.</summary>
+public sealed partial class BudgetJourneyTests(E2eFixture fixture)
+{
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task A_budget_is_set_up_and_kept(bool phone, bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(javaScript, phone);
+
+        // A pay and a bill are found, and accepted as they are.
+        foreach (var (label, name) in new[] { ("Add as income", "Employer Pay"), ("Add as a bill", "Power Company") })
+        {
+            await page.GotoAsync(scene.Host.BaseUrl + "/recurring");
+            await page.GetByRole(AriaRole.Link, new() { Name = $"{label}: {name}" }).ClickAsync();
+            var form = page.Locator("form[action^='/recurring/add']");
+            await Assertions.Expect(form.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync(name);
+            await form.GetByRole(AriaRole.Button, new() { Name = "Add item" }).ClickAsync();
+            await Assertions.Expect(page.Locator(".notice", new() { HasText = "Added." })).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("table", new() { HasText = name }).First).ToBeVisibleAsync();
+        }
+
+        // Every envelope at once.
+        await page.GotoAsync(scene.Host.BaseUrl + "/week?budget=" + scene.Alex.Id);
+        if (!await page.GetByRole(AriaRole.Button, new() { Name = "Add the ticked envelopes" }).IsVisibleAsync()) await page.GetByRole(AriaRole.Link, new() { Name = "Alex" }).First.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add the ticked envelopes" }).ClickAsync();
+        var groceries = page.Locator(".env", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = "Groceries", Exact = true }) });
+        await Assertions.Expect(groceries).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "Electricity and gas", Exact = true })).ToBeVisibleAsync();
+        var week = page.Url;
+        var before = await SafeAsync(page);
+
+        // A bill that no envelope covers comes straight off what is safe to spend.
+        await page.GotoAsync(scene.Host.BaseUrl + "/recurring?add=bill");
+        var bill = page.Locator("form[action^='/recurring/add']");
+        await bill.GetByLabel("Name", new() { Exact = true }).FillAsync("Car insurance");
+        await bill.GetByLabel("Paid from").SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
+        await bill.Locator("[name=category_id]").SelectOptionAsync(new SelectOptionValue { Label = "Insurance" });
+        await bill.GetByLabel("Amount each time").FillAsync("200");
+        await bill.GetByLabel("Next due").FillAsync("2026-12-28");
+        await bill.GetByLabel("Text on the statement").FillAsync("CAR INSURER");
+        await bill.GetByRole(AriaRole.Button, new() { Name = "Add item" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".notice", new() { HasText = "Added." })).ToBeVisibleAsync();
+        await page.GotoAsync(week);
+        Assert.Equal(before - 200m, await SafeAsync(page));
+
+        // A big shop is imported, and sorted by the rule: the week's groceries are over.
+        await page.GotoAsync(scene.Host.BaseUrl + "/import");
+        await page.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
+        await page.GetByLabel("File", new() { Exact = true }).SetInputFilesAsync(
+            new FilePayload { Name = "bank.csv", MimeType = "text/csv", Buffer = Encoding.UTF8.GetBytes("Date,Description,Amount\n25/12/2026,Corner Grocer feast,-400.00\n") });
+        await page.ClickAsync("button:text-is('Upload and check')");
+        await page.ClickAsync("button:text-is('Import ticked rows')");
+        await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Imported");
+        await page.GotoAsync(week);
+        await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("Over by $400.00");
+
+        // Some of it was presents.
+        await page.GotoAsync(scene.Host.BaseUrl + "/transactions?text=feast");
+        var shop = page.Locator(".tx", new() { HasText = "feast" });
+        await shop.Locator(".tx-cat-link").ClickAsync();
+        await shop.GetByRole(AriaRole.Link, new() { NameRegex = SplitLink() }).ClickAsync();
+        foreach (var (part, amount, category) in new[] { (0, "300", "Groceries"), (1, "100", "Gifts") })
+        {
+            var row = page.Locator(".split-part").Nth(part);
+            await row.GetByLabel("Amount").FillAsync(amount);
+            await row.GetByLabel("Category").SelectOptionAsync(new SelectOptionValue { Label = category });
+        }
+        await page.ClickAsync("button:text-is('Save split')");
+        await Assertions.Expect(page.Locator(".tx", new() { HasText = "feast" }).Locator(".tx-parts")).ToContainTextAsync("Gifts");
+        await page.GotoAsync(week);
+        await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("Over by $300.00");
+
+        // Money is moved to cover the rest. The form already says how much, and where to.
+        await groceries.Locator("summary", new() { HasText = "Move money" }).ClickAsync();
+        var move = groceries.Locator("form");
+        await Assertions.Expect(move.GetByLabel("Amount")).ToHaveValueAsync("300.00");
+        await move.GetByLabel("From").SelectOptionAsync(new SelectOptionValue { Index = await move.GetByLabel("From").Locator("option").CountAsync() - 1 });
+        await move.GetByRole(AriaRole.Button).ClickAsync();
+        await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("$0.00 left");
+    }
+
+    private static async Task<decimal> SafeAsync(IPage page)
+    {
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Safe to spend until" })).ToBeVisibleAsync();
+        return decimal.Parse(Amount().Match(await page.Locator(".safe-figure").InnerTextAsync()).Value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [GeneratedRegex("^Split")]
+    private static partial Regex SplitLink();
+
+    [GeneratedRegex(@"[\d,]+\.\d\d")]
+    private static partial Regex Amount();
+}

@@ -54,7 +54,7 @@ else
                 </li>
             }
         </ul>
-        @if (shown.Count < imports.Count) { <p><a href="/import?show=all">Show all @ImportWords.Count(imports.Count, "file")</a></p> }
+        @if (shown.Count < imports.Count) { <p><a class="tap" href="/import?show=all">Show all @ImportWords.Count(imports.Count, "file")</a></p> }
     </section>
 }
 
