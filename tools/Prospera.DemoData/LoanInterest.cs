@@ -6,6 +6,14 @@ internal sealed record RateStep(DateOnly From, int BasisPoints);
 /// <summary>What a loan was agreed to: its rates, when it ends, and until when only interest is paid.</summary>
 internal sealed record LoanTerms(IReadOnlyList<RateStep> Rates, DateOnly TermEnds, DateOnly? InterestOnlyUntil = null)
 {
+    /// <summary>What the savings account pays.</summary>
+    public const int SavingsBasisPoints = 460;
+
+    // The household's loans, from the first of the month its history starts on. A forecast carries on with the same terms.
+    public static LoanTerms Home(DateOnly start) => new([new(start, 609), new(start.AddMonths(9), 584)], start.AddYears(27));
+    public static LoanTerms Unit(DateOnly start) => new([new(start, 640), new(start.AddMonths(9), 615)], start.AddMonths(28 * 12 + 1), start.AddMonths(37));
+    public static LoanTerms Car(DateOnly start) => new([new(start, 749)], start.AddYears(4));
+
     public int RateOn(DateOnly date) => Rates.Last(r => r.From <= date).BasisPoints;
 }
 
