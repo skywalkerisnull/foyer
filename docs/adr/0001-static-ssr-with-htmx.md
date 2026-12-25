@@ -21,4 +21,4 @@ ARCH-070 makes interactive Blazor Server with MudBlazor the default. That holds 
 
 ## Revisit when
 
-Scenario comparison in release 3 or 4 needs client-side interaction that htmx makes awkward.
+Scenario comparison in release 4 or 5 needs client-side interaction that htmx makes awkward.
