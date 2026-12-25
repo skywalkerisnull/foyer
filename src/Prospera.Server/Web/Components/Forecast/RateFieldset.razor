@@ -1,0 +1,32 @@
+@* The rate now, and changes already known about. TermsInput reads them. *@
+<div class="form-grid">
+    <Field Name="rates" Label="Interest rate now, % a year" Value="@(Now is null ? "" : RateText.ForInput(Now.RateBp))" Hint="Such as 5.84." inputmode="decimal" autocomplete="off" />
+    @ChildContent
+</div>
+<details class="reveal" open="@(Later.Count > 0 || Form.Refused is not null)">
+    <summary class="btn btn--quiet">A rate change you already know about</summary>
+    <div class="reveal-body">
+        @for (var i = 0; i <= Later.Count; i++)
+        {
+            var step = i < Later.Count ? Later[i] : null;
+            var (rate, from) = TermsInput.Later(i);
+            <div class="form-grid">
+                <Field Name="@rate" Label="Changes to, % a year" Value="@(step is null ? "" : RateText.ForInput(step.RateBp))" inputmode="decimal" autocomplete="off" />
+                <Field Name="@from" Label="From" Type="date" Value="@(step is null ? "" : DayText.ForInput(step.From.ToDay()))" />
+            </div>
+        }
+        <p class="small soft">Leave both empty if there is none. Clear both to remove one.</p>
+    </div>
+</details>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<RateStep> Rates { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>More fields beside the rate.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private RateStep? Now => RateText.On(Rates, Today);
+    private List<RateStep> Later => [.. Rates.Where(r => r.From.ToDay() > Today && r != Now)];
+}

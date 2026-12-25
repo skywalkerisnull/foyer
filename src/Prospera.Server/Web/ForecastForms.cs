@@ -1,0 +1,189 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Mvc;
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
+using Prospera.Server.Infrastructure;
+
+namespace Prospera.Server.Web;
+
+/// <summary>The forms that tell the forecast what it needs to know. One opened from the forecast goes back there for the next.</summary>
+internal static class ForecastForms
+{
+    public const string AssumptionsPage = "/forecast/assumptions";
+    private const string AccountPage = "/accounts/{id:guid}";
+
+    public static void MapForecastForms(this WebApplication app)
+    {
+        app.MapForm("/accounts/{id:guid}/terms", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        {
+            var (account, saved) = (api.GetAccountAsync(id.ToString(), ct), api.GetAccountTermsAsync(id.ToString(), ct));
+            await Task.WhenAll(account, saved);
+            await api.SetAccountTermsAsync(new TermsInput(context.Request.Form, clock.Today()).Read((await account).Kind, await saved, version), ct);
+            return Done(context, $"/accounts/{id}#forecast");
+        });
+
+        app.MapForm("/accounts/{id:guid}/terms/remove", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.SetAccountTermsAsync(new() { AccountId = id.ToString(), Version = version }, ct);
+            return Done(context, $"/accounts/{id}#forecast");
+        });
+
+        app.MapForm("/forecast/assumptions/change", AssumptionsPage, async (HttpContext context, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new RateFields(context.Request.Form);
+            var asked = new Assumptions
+            {
+                Version = version,
+                Years = typed.Number("years"),
+                InflationBp = typed.Rate("inflation_bp"),
+                WageGrowthBp = typed.Rate("wage_growth_bp"),
+                PropertyGrowthBp = typed.Rate("property_growth_bp"),
+                SharesGrowthBp = typed.Rate("shares_growth_bp"),
+                SuperGrowthBp = typed.Rate("super_growth_bp"),
+                VehicleGrowthBp = typed.Rate("vehicle_growth_bp"),
+                SettlementMonth = typed.Number("settlement_month"),
+                SettlementDay = typed.Number("settlement_day"),
+            };
+            typed.Fields.ThrowIfWrong();
+            await api.SetAssumptionsAsync(asked, ct);
+        });
+
+        app.MapForm("/forecast/assumptions/reset", AssumptionsPage, ([FromForm] uint version, ProsperaApiClient api, CancellationToken ct) => (Task)api.ResetAssumptionsAsync(version, ct));
+
+        app.MapForm("/forecast/assumptions/people/{personId}/deductions", AssumptionsPage, async (HttpContext context, string personId, [FromForm] uint version,
+            [FromForm(Name = "other_deductions_yearly_cents")] string? deductions, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            var cents = string.IsNullOrWhiteSpace(deductions) ? 0 : typed.PositiveCents("other_deductions_yearly_cents", deductions, orZero: true);
+            typed.ThrowIfWrong();
+            await api.SetPersonTaxAsync(new() { PersonId = personId, Version = version, OtherDeductionsYearlyCents = cents }, ct);
+            return Results.Redirect(AssumptionsPage + "#deductions");
+        });
+    }
+
+    /// <summary>What a link from the forecast adds to an address, so that its form is open and comes back afterwards.</summary>
+    public const string FromForecast = "from=forecast";
+
+    public static bool IsFromForecast(HttpRequest request) => request.Query["from"] == "forecast" && AppPages.Exists("/forecast");
+
+    private static IResult Done(HttpContext context, string otherwise) => Results.Redirect(IsFromForecast(context.Request) ? "/forecast#next" : otherwise);
+}
+
+/// <summary>Reads percentages and whole numbers.</summary>
+internal sealed class RateFields(IFormCollection form)
+{
+    public TypedFields Fields { get; } = new();
+
+    public string Text(string field) => form[field].ToString().Trim();
+
+    /// <summary>A yearly rate in basis points. The API says when it is out of range.</summary>
+    public int Rate(string field, string missing = "Enter a rate. It can be 0.")
+    {
+        if (Text(field).Length == 0) Fields.Wrong(field, missing);
+        else if (!RateText.TryParse(Text(field), out var rate)) Fields.Wrong(field, "Enter a percentage with up to two decimals, such as 5.84.");
+        else return rate;
+        return 0;
+    }
+
+    /// <summary>A whole number; 0 when it is empty.</summary>
+    public int Number(string field)
+    {
+        if (Text(field).Length == 0) return 0;
+        if (int.TryParse(Text(field), NumberStyles.None, CultureInfo.InvariantCulture, out var number)) return number;
+        Fields.Wrong(field, "Enter a whole number.");
+        return 0;
+    }
+
+    public Google.Type.Date? OptionalDay(string field) => Text(field).Length == 0 ? null : Fields.Day(field, Text(field));
+}
+
+/// <summary>Reads an account's terms, as TermsPanel asks for them.</summary>
+internal sealed class TermsInput(IFormCollection form, DateOnly today)
+{
+    private readonly RateFields typed = new(form);
+
+    /// <summary>The input names of a rate that starts later; the first is 0.</summary>
+    public static (string Rate, string From) Later(int index) => ($"later_rate_{index}", $"later_from_{index}");
+
+    public SetAccountTermsRequest Read(AccountKind kind, AccountTerms saved, uint version)
+    {
+        var request = new SetAccountTermsRequest { AccountId = saved.AccountId, Version = version };
+        switch (kind.Terms())
+        {
+            case TermsKind.Loan: request.Loan = Loan(saved.Loan?.Rates ?? []); break;
+            case TermsKind.Savings: request.Savings = Savings(saved.Savings?.Rates ?? []); break;
+            case TermsKind.Card: request.Card = Card(); break;
+            case TermsKind.Growth: request.Growth = Growth(kind); break;
+            default: throw new ApiNotFoundException();
+        }
+
+        typed.Fields.ThrowIfWrong();
+        return request;
+    }
+
+    private LoanTerms Loan(IReadOnlyList<RateStep> saved) => new()
+    {
+        Rates = { Rates(saved) },
+        RepaymentType = Choice<RepaymentType>("repayment_type"),
+        InterestOnlyUntil = Choice<RepaymentType>("repayment_type") == RepaymentType.InterestOnly ? typed.OptionalDay("interest_only_until") : null,
+        TermEnds = typed.OptionalDay("term_ends"),
+        RepaymentFrequency = Choice<Frequency>("repayment_frequency"),
+        FirstRepayment = typed.OptionalDay("first_repayment"),
+        SetRepaymentCents = OptionalCents("set_repayment_cents"),
+        PaidFromAccountId = typed.Text("paid_from_account_id"),
+        OffsetAccountIds = { form["offset_account_ids"].OfType<string>() },
+        ChargeDay = typed.Number("charge_day"),
+        FixedUntil = typed.OptionalDay("fixed_until"),
+    };
+
+    private SavingsTerms Savings(IReadOnlyList<RateStep> saved) => new()
+    {
+        Rates = { Rates(saved) },
+        BonusBp = typed.Text("bonus_bp").Length == 0 ? 0 : typed.Rate("bonus_bp"),
+        BonusRule = Choice<BonusRule>("bonus_rule"),
+    };
+
+    private CardTerms Card()
+    {
+        var inFull = typed.Text("paid_in_full") != "false";
+        return new()
+        {
+            // It is only charged when the card isn't paid in full.
+            RateBp = inFull && typed.Text("rate_bp").Length == 0 ? 0 : typed.Rate("rate_bp", "Enter the card's rate."),
+            StatementDay = typed.Number("statement_day"),
+            DueDay = typed.Number("due_day"),
+            PaidInFull = inFull,
+            SetPaymentCents = inFull ? 0 : typed.Fields.PositiveCents("set_payment_cents", typed.Text("set_payment_cents")),
+            PaidFromAccountId = typed.Text("paid_from_account_id"),
+        };
+    }
+
+    private GrowthTerms Growth(AccountKind kind) => new()
+    {
+        YearlyRateBp = typed.Rate("yearly_rate_bp", "Enter the change in a year. Use a minus for something that loses value."),
+        IncomeYieldBp = kind != AccountKind.Shares || typed.Text("income_yield_bp").Length == 0 ? 0 : typed.Rate("income_yield_bp"),
+        IncomePaidToAccountId = kind == AccountKind.Shares ? typed.Text("income_paid_to_account_id") : "",
+    };
+
+    /// <summary>The rate now, those from later dates, and those from before now as they were.</summary>
+    private IEnumerable<RateStep> Rates(IReadOnlyList<RateStep> saved)
+    {
+        var now = RateText.On(saved, today);
+        var steps = new List<RateStep>(now is null ? [] : saved.Where(r => r.From.ToDay() < now.From.ToDay()));
+        steps.Add(new() { From = now?.From ?? today.ToProto(), RateBp = typed.Rate("rates", "Enter the rate.") });
+        for (var i = 0; form.ContainsKey(Later(i).Rate); i++)
+        {
+            var (rate, from) = Later(i);
+            if (typed.Text(rate).Length + typed.Text(from).Length == 0) continue;
+            steps.Add(new() { RateBp = typed.Rate(rate, "Enter the rate it changes to."), From = typed.Fields.Day(from, typed.Text(from)) });
+        }
+
+        return steps;
+    }
+
+    private long OptionalCents(string field) => typed.Text(field).Length == 0 ? 0 : typed.Fields.PositiveCents(field, typed.Text(field), orZero: true);
+
+    /// <summary>Unspecified when nothing is chosen, which the API has words for.</summary>
+    private T Choice<T>(string field) where T : struct, Enum => Enum.TryParse<T>(typed.Text(field), out var choice) ? choice : default;
+}
