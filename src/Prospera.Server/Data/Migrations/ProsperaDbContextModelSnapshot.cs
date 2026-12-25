@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225104641_ImportRowsLeftOut";
+    public override string LastMigrationId => "20261225112015_AddSplits";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -488,6 +488,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("import_id");
 
+                b.Property<bool>("IsSplit")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_split");
+
                 b.Property<string>("MatchText")
                     .IsRequired()
                     .HasMaxLength(500)
@@ -555,7 +559,43 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_transactions_one_transfer_form", "transfer_id IS NULL OR transfer_account_id IS NULL");
 
+                        t.HasCheckConstraint("ck_transactions_split_has_no_category", "NOT is_split OR (category_id IS NULL AND transfer_id IS NULL AND transfer_account_id IS NULL)");
+
                         t.HasCheckConstraint("ck_transactions_transfer_has_no_category", "category_id IS NULL OR (transfer_id IS NULL AND transfer_account_id IS NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.TransactionSplitEntity", b =>
+            {
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("transaction_id");
+
+                b.Property<int>("Part")
+                    .HasColumnType("integer")
+                    .HasColumnName("part");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("note");
+
+                b.HasKey("TransactionId", "Part");
+
+                b.HasIndex("CategoryId");
+
+                b.ToTable("transaction_splits", t =>
+                    {
+                        t.HasCheckConstraint("ck_transaction_splits_amount", "amount_cents <> 0");
                     });
             });
 
@@ -759,6 +799,21 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("TransferAccountId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.TransactionSplitEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.CategoryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("TransactionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountEntity", b =>

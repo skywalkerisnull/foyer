@@ -60,6 +60,25 @@ service TransactionService {
     };
   }
 
+  // Splits a transaction between categories, in place of its category or the parts it had. The parts have its sign and
+  // total its amount. FAILED_PRECONDITION when it is a transfer or its account is closed.
+  rpc SplitTransaction(SplitTransactionRequest) returns (SplitTransactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{id}:split"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Removes a transaction's split, which leaves it without a category. FAILED_PRECONDITION when it isn't split.
+  rpc UnsplitTransaction(UnsplitTransactionRequest) returns (UnsplitTransactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{id}:unsplit"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
   // Lists the transfers there are, of both forms, newest first, 50 to a page.
   rpc ListTransfers(ListTransfersRequest) returns (ListTransfersResponse) {
     option (google.api.http) = {get: "/v1/transfers"};
@@ -129,7 +148,7 @@ message Transaction {
   int64 amount_cents = 4;
   // What the bank or the person who added it says it is.
   string description = 5;
-  // The category's id; empty when it has none.
+  // The category's id; empty when it has none, or is split between several.
   string category_id = 6;
   // Whether a rule chose the category, not a person.
   bool categorised_by_rule = 7;
@@ -144,6 +163,48 @@ message Transaction {
   // The id of the transaction at the other end; empty when there is none, because that account's balance
   // comes from values.
   string transfer_transaction_id = 12;
+  // Its parts when it is split between categories, otherwise empty.
+  repeated SplitPart parts = 13;
+}
+
+// One part of a transaction that is split between categories.
+message SplitPart {
+  // How much of it: the same sign as the transaction, not zero.
+  int64 amount_cents = 1;
+  // The part's category.
+  string category_id = 2;
+  // The household's own note. May be empty.
+  string note = 3;
+}
+
+// Splits a transaction.
+message SplitTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+  // The version last read. ABORTED when it has changed since.
+  uint32 version = 2;
+  // From 2 to 20 parts that total its amount.
+  repeated SplitPart parts = 3;
+}
+
+// The transaction after the change.
+message SplitTransactionResponse {
+  // The transaction, with its parts.
+  Transaction transaction = 1;
+}
+
+// Removes a transaction's split.
+message UnsplitTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+  // The version last read. ABORTED when it has changed since.
+  uint32 version = 2;
+}
+
+// The transaction after the change.
+message UnsplitTransactionResponse {
+  // The transaction, without a category.
+  Transaction transaction = 1;
 }
 
 // Asks for transactions.

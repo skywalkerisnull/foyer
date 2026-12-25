@@ -17,7 +17,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<ListCategoriesResponse> ListCategories(ListCategoriesRequest request, ServerCallContext context)
     {
         var categories = await db.Categories.AsNoTracking().Where(c => request.IncludeArchived || !c.Archived)
-            .Select(c => new { Category = c, InUse = db.Transactions.Any(t => t.CategoryId == c.Id) || db.CategoryRules.Any(r => r.CategoryId == c.Id) })
+            .Select(c => new { Category = c, InUse = db.Transactions.Any(t => t.CategoryId == c.Id) || db.TransactionSplits.Any(s => s.CategoryId == c.Id) || db.CategoryRules.Any(r => r.CategoryId == c.Id) })
             .ToListAsync(context.CancellationToken);
         return new()
         {
@@ -165,7 +165,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         var ct = context.CancellationToken;
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var uncategorised = db.Transactions.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null);
+        var uncategorised = db.Transactions.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit);
         var accountIds = await db.Accounts.Where(a => a.ClosedOn == null && uncategorised.Any(t => t.AccountId == a.Id)).Select(a => a.Id).ToListAsync(ct);
         var open = (await db.LockAccountsAsync(accountIds, ct)).Values.Where(a => a.ClosedOn is null).Select(a => a.Id).ToList();
         var rules = await db.ActiveRulesAsync(ct);
@@ -247,7 +247,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         [new("text", rule.Text), new("account", rule.Account?.Name), new("category", $"{rule.Category.Group}: {rule.Category.Name}")];
 
     private async Task<Category> ToMessageAsync(CategoryEntity category, CancellationToken ct) =>
-        ToMessage(category, await db.Transactions.AnyAsync(t => t.CategoryId == category.Id, ct) || await db.CategoryRules.AnyAsync(r => r.CategoryId == category.Id, ct));
+        ToMessage(category, await db.Transactions.AnyAsync(t => t.CategoryId == category.Id, ct) || await db.TransactionSplits.AnyAsync(s => s.CategoryId == category.Id, ct) || await db.CategoryRules.AnyAsync(r => r.CategoryId == category.Id, ct));
 
     private static Category ToMessage(CategoryEntity category, bool inUse) => new()
     {
