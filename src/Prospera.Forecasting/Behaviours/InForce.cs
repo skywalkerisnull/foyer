@@ -20,18 +20,21 @@ internal static class InForceExtensions
     public static RateStep? RateOn(this IReadOnlyList<RateStep> steps, DateOnly date) =>
         steps.InForce(date, s => s.From) ?? steps.MinBy(s => s.From);
 
-    /// <summary>All the shifts in force for a kind of account added up, and the latest one's date and change.</summary>
-    public static (int DeltaBp, DateOnly? From, Guid? ChangeId) ShiftOn(this IReadOnlyList<RateShift>? shifts, DateOnly date, RateScope scope)
+    /// <summary>All the shifts in force for a kind of account added up.</summary>
+    public static Shifted ShiftOn(this IReadOnlyList<RateShift>? shifts, DateOnly date, RateScope scope)
     {
-        (int DeltaBp, DateOnly? From, Guid? ChangeId) total = default;
+        var total = default(Shifted);
         for (var i = 0; i < (shifts?.Count ?? 0); i++)
         {
             var shift = shifts![i];
             if (shift.From > date || (shift.Scope != scope && shift.Scope != RateScope.Both)) continue;
-            total.DeltaBp += shift.DeltaBp;
-            if (shift.ChangeId is not null && !(shift.From < total.From)) (total.From, total.ChangeId) = (shift.From, shift.ChangeId);
+            total = total with { DeltaBp = total.DeltaBp + shift.DeltaBp };
+            if (shift.ChangeId is not null && !(shift.From < total.From)) total = total with { From = shift.From, ChangeId = shift.ChangeId };
         }
 
         return total;
     }
 }
+
+/// <summary>Rate shifts added up, with the date and id of the latest that a scenario change made.</summary>
+internal readonly record struct Shifted(int DeltaBp, DateOnly? From, Guid? ChangeId);

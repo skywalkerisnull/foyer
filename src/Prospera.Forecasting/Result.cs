@@ -17,8 +17,13 @@ public sealed record Warning(WarningKind Kind, DateOnly Date, Guid? AccountId, l
 
 public enum WarningKind { Shortfall, LoanNotCleared, InterestOnlyEnded, ConcessionalCapPassed, AssumedTaxYear, ChangeLeftOut }
 
-/// <summary>One person's tax for a financial year.</summary>
-public sealed record TaxYearResult(Guid PersonId, int EndsIn);   // the rest comes with the tax lines, in F6
+/// <summary>One person's tax for a financial year that ends in the run.</summary>
+/// <param name="EndsIn">The year it ends in: 2027 is 1 July 2026 to 30 June 2027.</param>
+/// <param name="SettledCents">Tax for the year less what was withheld: negative for a refund. It may fall after the run ends.</param>
+/// <param name="PartEstimated">Whether the days before the start were worked out from the plan's schedules.</param>
+/// <param name="Assumed">Whether its rates stand in for some that are not published.</param>
+public sealed record TaxYearResult(Guid PersonId, int EndsIn, IReadOnlyList<TaxLine> Lines, TaxAssessment Assessment,
+    long WithheldCents, long SettledCents, DateOnly SettledOn, bool PartEstimated, bool Assumed);
 
 /// <summary>What a plan leads to: every event in order, and what is worked out from them.</summary>
 public sealed record ForecastResult(Plan Plan, IReadOnlyList<Event> Events, IReadOnlyList<TaxYearResult> TaxYears, IReadOnlyList<Warning> Warnings)

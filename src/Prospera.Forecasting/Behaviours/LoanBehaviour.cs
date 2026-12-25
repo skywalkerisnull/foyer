@@ -47,9 +47,7 @@ namespace Prospera.Forecasting.Behaviours
                 state.NextDue = state.Repaying.Repayments.NextAfter(DateOnly.FromDayNumber(Math.Max(0, day.Date.DayNumber - 1)));
             }
 
-            var step = terms.Rates.RateOn(day.Date);
-            var shift = terms.FixedUntil > day.Date ? default : day.Plan.Assumptions.RateShifts.ShiftOn(day.Date, RateScope.VariableLoans);
-            var rate = Math.Max(0, (step?.RateBp ?? 0) + shift.DeltaBp);
+            var (rate, step, shift) = RateOn(day.Plan, terms, day.Date);
             if (before is not null && rate != state.RateBp) state.WorkOutAfter = true;
             state.RateBp = rate;
 
@@ -109,16 +107,30 @@ namespace Prospera.Forecasting.Behaviours
 
         public void Close(DayContext day, PlanAccount account)
         {
+            var state = day.State<LoanState>(account);
+            state.Units += Rates.Accrue(AccruesOn(day, account), state.RateBp);
+        }
+
+        /// <summary>What a loan is charged interest on: what is owed less what its offset accounts hold.</summary>
+        internal static long AccruesOn(DayContext day, PlanAccount account)
+        {
             var owed = Owed(day, account);
-            if (owed == 0) return;
+            if (owed == 0) return 0;
             foreach (var offset in ((LoanTerms)account.Terms!).Offsets)
             {
                 // One that has been closed holds nothing.
                 if (day.Has(offset)) owed -= Math.Max(0, day.Balance(offset));
             }
 
-            var state = day.State<LoanState>(account);
-            state.Units += Rates.Accrue(Math.Max(0, owed), state.RateBp);
+            return Math.Max(0, owed);
+        }
+
+        /// <summary>A loan's rate on a date, with the step and the general shift that make it.</summary>
+        internal static (int RateBp, RateStep? Step, Shifted Shift) RateOn(Plan plan, LoanTerms terms, DateOnly date)
+        {
+            var step = terms.Rates.RateOn(date);
+            var shift = terms.FixedUntil > date ? default : plan.Assumptions.RateShifts.ShiftOn(date, RateScope.VariableLoans);
+            return (Math.Max(0, (step?.RateBp ?? 0) + shift.DeltaBp), step, shift);
         }
 
         private static long Owed(DayContext day, PlanAccount account) => Math.Max(0, -day.Balance(account.Id));
