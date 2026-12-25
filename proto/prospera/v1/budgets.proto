@@ -294,7 +294,7 @@ message BudgetDue {
   RecurringKind kind = 3;
   // The date it is due. One that is late counts today.
   google.type.Date due = 4;
-  // Whether that has passed.
+  // Whether that has passed. Not when other_account_has_it, because it clearly happened.
   bool late = 5;
   // How much, from the side of the budget's accounts: positive for money in, negative for money out.
   int64 amount_cents = 6;
@@ -305,6 +305,9 @@ message BudgetDue {
   // Whether the amount reserved for its spending envelope pays it, so that only what it is beyond that amount
   // comes off as well. Only in SafeToSpend.scheduled.
   bool from_reserve = 9;
+  // Whether the account at the other end of the transfer has shown it, and this budget's hasn't yet. Each budget goes
+  // by its own accounts: money out still counts as owing, and money in isn't counted.
+  bool other_account_has_it = 10;
 }
 
 // A budget for a week or a month.
@@ -402,7 +405,7 @@ message SafeToSpend {
   repeated HeldEnvelope held = 10;
   // What the accounts would hold at the end of each of the 35 days from today.
   repeated CashDay days = 11;
-  // What is still due in those days and what is late, by date.
+  // What is still due in those days and the money out that is late, by date.
   repeated BudgetDue scheduled = 12;
   // What is left in the spending envelopes this week, leaving out those that are over.
   int64 left_in_envelopes_cents = 13;
@@ -415,6 +418,8 @@ message SafeToSpend {
   repeated BudgetDue missed = 16;
   // The next date of each item that isn't counted only because an account it uses is closed. By date.
   repeated BudgetDue on_closed_accounts = 17;
+  // Money in that isn't here yet and isn't counted, by date: what is late, and what another account shows as sent.
+  repeated BudgetDue awaited = 18;
 }
 
 // What an account holds.

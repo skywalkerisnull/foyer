@@ -39,7 +39,7 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     public static ItemDue ToDue(RecurringItemEntity item, DateOnly due)
     {
         var amount = item.AmountOn(due);
-        return new(item.Id, due, amount.AmountCents, amount.Varies, item.AccountId, item.MatchText);
+        return new(item.Id, due, amount.AmountCents, amount.Varies, item.AccountId, item.MatchText, item.OtherAccountId);
     }
 
     /// <summary>One for each amount the item has had or will have, for telling its transactions whatever their dates.</summary>
@@ -55,15 +55,43 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
         return paid;
     }
 
-    /// <summary>The transactions that may pay something due between two dates, and those chosen by hand, whenever they were.</summary>
+    /// <summary>The dates nobody waits for any more, by item: those paid or skipped, from as far back as something can be late.</summary>
+    public async Task<IReadOnlySet<(Guid ItemId, DateOnly Due)>> SettledAsync(CancellationToken ct)
+    {
+        // What is further ahead can only have been settled by hand.
+        var settled = (await db.RecurringExceptions.Select(x => new { x.ItemId, x.Due }).ToListAsync(ct)).Select(x => (x.ItemId, x.Due)).ToHashSet();
+        var today = clock.Today();
+        settled.UnionWith((await BetweenAsync(today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(OccurrenceMatcher.DaysBefore), ct))
+            .Where(o => o.Occurrence.State is OccurrenceState.Paid or OccurrenceState.Skipped).Select(o => (o.Item.Id, o.Occurrence.Due)));
+        return settled;
+    }
+
+    /// <summary>The first date an item is still waited for: a late one, otherwise the next one that isn't paid already. Null when there is none.</summary>
+    public DateOnly? NextUnpaid(RecurringItemEntity item, IReadOnlySet<(Guid ItemId, DateOnly Due)> settled)
+    {
+        var schedule = item.Schedule;
+        var due = schedule.NextAfter(clock.Today().AddDays(-OccurrenceMatcher.LateDays - 1));
+        while (due is { } day && settled.Contains((item.Id, day))) due = schedule.NextAfter(day);
+        return due;
+    }
+
+    /// <summary>
+    /// The transactions that may pay something due between two dates, and those chosen by hand, whenever they were. At a
+    /// transfer's other end that is any that goes the right way and has no category, because its words are the bank's.
+    /// </summary>
     private Task<List<Candidate>> CandidatesAsync(DateOnly first, DateOnly last, CancellationToken ct)
     {
-        var (from, to) = (Shift(first, -OccurrenceMatcher.DaysBefore), Shift(last, OccurrenceMatcher.DaysAfter));
-        return db.Transactions
-            .Where(t => (t.Date >= from && t.Date <= to
-                    && db.RecurringItems.Any(i => i.AccountId == t.AccountId && i.Amounts.Any(a => a.AmountCents < 0 == t.AmountCents < 0) && t.MatchText.Contains(i.MatchText)))
-                || db.RecurringExceptions.Any(x => x.TransactionId == t.Id))
-            .Select(t => new Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct);
+        var (start, end) = (Shift(first, -OccurrenceMatcher.DaysBefore), Shift(last, OccurrenceMatcher.DaysAfter));
+        return (from t in db.Transactions
+                from pair in db.Transactions.Where(p => p.TransferId != null && p.TransferId == t.TransferId && p.Id != t.Id).DefaultIfEmpty()
+                where (t.Date >= start && t.Date <= end
+                        && db.RecurringItems.Any(i => (i.AccountId == t.AccountId && i.Amounts.Any(a => a.AmountCents < 0 == t.AmountCents < 0)
+                                && (t.MatchText.Contains(i.MatchText) || (i.OtherAccountId != null && t.CategoryId == null && !t.IsSplit)))
+                            || (i.OtherAccountId == t.AccountId && i.Amounts.Any(a => a.AmountCents < 0 != t.AmountCents < 0)
+                                && (t.MatchText.Contains(i.MatchText) || (t.CategoryId == null && !t.IsSplit)))))
+                    || db.RecurringExceptions.Any(x => x.TransactionId == t.Id || x.TransactionId == pair.Id)
+                select new Candidate(
+                    t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.TransferAccountId ?? (Guid?)pair.AccountId, (Guid?)pair.Id, t.CategoryId != null || t.IsSplit)).ToListAsync(ct);
     }
 
     private static DateOnly Shift(DateOnly day, int days) => DateOnly.FromDayNumber(Math.Clamp(day.DayNumber + days, 0, DateOnly.MaxValue.DayNumber));

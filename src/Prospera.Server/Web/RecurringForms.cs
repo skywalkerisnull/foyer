@@ -106,8 +106,8 @@ internal static class RecurringForms
     /// <summary>"Every four weeks".</summary>
     public static string Words(this Frequency frequency) => Frequencies.FromProto(frequency)?.Words() ?? "";
 
-    /// <summary>The amounts that take over after the next date it is due, earliest first.</summary>
-    public static IReadOnlyList<RecurringAmount> Coming(this RecurringItem item) => item.NextDue is not { } next ? []
+    /// <summary>The amounts that take over after the first date it is waited for, earliest first.</summary>
+    public static IReadOnlyList<RecurringAmount> Coming(this RecurringItem item) => item.NextUnpaid is not { } next ? []
         : [.. item.Amounts.Skip(1).Where(a => a.From.ToDay() > next.ToDay() && (item.LastDue is null || a.From.ToDay() <= item.LastDue.ToDay()))];
 
     /// <summary>"$95.00 from 12 Jan 2027".</summary>
@@ -141,7 +141,7 @@ internal sealed class RecurringInput(IFormCollection form)
         var since = string.IsNullOrWhiteSpace(Typed("amount_from")) ? null : typed.Day("amount_from", Typed("amount_from"));
         typed.ThrowIfWrong();
         // The date the form came with is left to the API: it is another one when the dates change too.
-        if (since is not null && since.Equals(saved?.NextDue)) since = null;
+        if (since is not null && since.Equals(saved?.NextUnpaid)) since = null;
 
         var wasReceived = saved is { AmountCents: > 0 };
         var (from, to) = saved is null || form.ContainsKey("account_id") ? (Typed("account_id"), Typed("other_account_id"))
