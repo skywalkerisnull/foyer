@@ -31,6 +31,13 @@ public class ForecastRunTests(ProsperaFixture fixture)
         return [.. run.Points.Select(p => p.BalancesCents[at])];
     }
 
+    /// <summary>Moves a cent out of an account yesterday, so that every week up to today is known to be complete.</summary>
+    private static async Task ImportedToYesterdayAsync(Household home, Account account)
+    {
+        var (paid, saved) = (await home.SpendAsync(account, Day(2026, 12, 27), -1), await home.SpendAsync(await home.AddAsync(AccountKind.Savings), Day(2026, 12, 27), 1));
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = saved.Id });
+    }
+
     private static Task<Account> AddLoanAsync(Household home, long owed)
     {
         var request = home.NewAccount(AccountKind.Mortgage, -owed);
@@ -76,7 +83,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         (string, ForecastGapKind, long)[] gaps = [.. run.Gaps.Select(g => (g.Name, g.Kind, g.WeeklyCents)).OrderBy(g => g.Kind)];
         Assert.Equal(
             [
-                (loan.Name, ForecastGapKind.NoTerms, 0L), (savings.Name, ForecastGapKind.NoTerms, 0L), (home.Alex.DisplayName, ForecastGapKind.SpendingFromHistory, 50_001L),
+                (loan.Name, ForecastGapKind.NoTerms, 20_000L), (savings.Name, ForecastGapKind.NoTerms, 0L), (home.Alex.DisplayName, ForecastGapKind.SpendingFromHistory, 50_001L),
                 (home.Alex.DisplayName, ForecastGapKind.IncomeFromHistory, 100_000L), (loan.Name, ForecastGapKind.TransfersFromHistory, 20_000L),
             ],
             gaps.OrderBy(g => g.Item2).ThenBy(g => g.Item1 == loan.Name ? 0 : 1));
@@ -85,14 +92,15 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var spending = run.Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);
         Assert.Equal((Day(2026, 9, 28), Day(2026, 12, 27)), (spending.HistoryFrom, spending.HistoryTo));
 
-        // Monday to Thursday is 50001 x 4 / 7. January has its other 31 days: 7 weeks' parts from Friday, less February's.
+        // Monday to Thursday is 50001 x 4 / 7. The average weeks' other money moves on each Monday, today included.
         const long Opening = 1_000_000 - 999_999 + 1_300_000 - 700_001 + 50_000 - 260_000;
         const long December = 50_001 * 4 / 7;
-        // Friday 1 January to Sunday 31 January is the rest of the first week and four whole ones. Four Mondays are paid.
+        // Friday 1 January to Sunday 31 January is the rest of the first week and four whole ones, with four Mondays.
         const long January = 50_001 - December + 4 * 50_001;
-        Assert.Equal([Opening, Opening - December, Opening - December - January + 4 * (100_000 - 20_000)], BalancesOf(run, everyday)[..3]);
+        Assert.Equal([Opening, Opening - December + 80_000, Opening - December - January + 5 * 80_000], BalancesOf(run, everyday)[..3]);
         Assert.Equal((400_000, January + 80_000), (run.Points[2].MoneyInCents, run.Points[2].MoneyOutCents));
-        Assert.All(BalancesOf(run, loan), b => Assert.Equal(-49_740_000, b));
+        // The loan was charged nothing, so all of the 20,000 comes off it.
+        Assert.Equal([-49_740_000, -49_720_000, -49_640_000], BalancesOf(run, loan)[..3]);
         Assert.All(BalancesOf(run, savings), b => Assert.Equal(200_000, b));
         Assert.Equal((Day(2026, 12, 28), Day(2027, 12, 31)), (run.Start, run.End));
         Assert.Equal(run.End, run.Points[^1].Date);
@@ -111,8 +119,9 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         Assert.Contains(run.Gaps, g => g.Kind == ForecastGapKind.NoTerms && g.AccountId == loan.Id);
         Assert.All(BalancesOf(run, loan), b => Assert.Equal(-50_000_000, b));
-        Assert.Equal(5_000_000 - 12 * 323_600, BalancesOf(run, everyday)[^1]);
-        Assert.Equal(323_600, run.Points[2].MoneyOutCents);
+        // Taking the repayments out of cash alone would have net worth fall by all of them.
+        Assert.All(BalancesOf(run, everyday), b => Assert.Equal(5_000_000, b));
+        Assert.Contains("repayments are left out", run.Gaps.Single(g => g.Kind == ForecastGapKind.NoTerms).Message);
 
         // With terms the loan is projected, and the transfer isn't paid as well.
         await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
@@ -120,6 +129,112 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Equal([ForecastGapKind.RepaidByTerms], run.Gaps.Where(g => g.AccountId == loan.Id).Select(g => g.Kind));
         Assert.True(BalancesOf(run, loan)[^1] > -50_000_000);
         Assert.Equal(run.Points[3].LoanRepaymentsCents, run.Points[3].MoneyOutCents);
+    }
+
+    [Fact]
+    public async Task Loan_without_terms_goes_by_its_own_history()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 90_000_000);
+        var (loan, drawn) = (await AddLoanAsync(home, 1_390_000), await AddLoanAsync(home, 50_000_000));
+        foreach (var month in new[] { 10, 11, 12 })
+        {
+            // 91,000 a month less 26,000 of interest: 273,000 less 78,000 over the 13 weeks is 15,000 a week.
+            await home.SpendAsync(loan, Day(2026, month, 1), -26_000, "Interest");
+            await PayAsync(month, loan, 91_000);
+        }
+
+        await ImportedToYesterdayAsync(home, everyday);
+        // More was drawn than repaid, so this one's average would say it is growing.
+        await home.SpendAsync(drawn, Day(2026, 10, 6), -5_000_000, "Redraw");
+        await PayAsync(10, drawn, 100_000);
+
+        var run = await RunAsync(home, 5);
+
+        var gap = run.Gaps.Single(g => g.Kind == ForecastGapKind.NoTerms && g.AccountId == loan.Id);
+        Assert.Equal((15_000, Day(2026, 9, 28)), (gap.WeeklyCents, gap.HistoryFrom));
+        // 1,195,000 is owed. Today's Monday, then 4 in January.
+        var owed = BalancesOf(run, loan);
+        Assert.Equal([-1_195_000, -1_180_000, -1_120_000], owed[..3]);
+        // 273,000 a quarter is 21,000 a week from the everyday account, so 6,000 a week is what the loan costs.
+        Assert.Equal(-6_000 * 4, run.Points[2].NetWorthCents - run.Points[1].NetWorthCents);
+        // 79 weeks of 15,000 and one of 10,000 clear it, on 3 July 2028. Nothing is paid after that.
+        var ends = run.Points.Select(p => p.Date).ToList();
+        Assert.Equal((-10_000, 0, 0), (owed[ends.IndexOf(Day(2028, 6, 30))], owed[ends.IndexOf(Day(2028, 7, 31))], owed[^1]));
+        Assert.Equal((21_000, 0), (run.Points[ends.IndexOf(Day(2028, 7, 31))].MoneyOutCents, run.Points[^1].MoneyOutCents));
+        Assert.All(BalancesOf(run, drawn), b => Assert.Equal(-54_900_000, b));
+
+        async Task PayAsync(int month, Account to, long cents)
+        {
+            var (paid, received) = (await home.SpendAsync(everyday, Day(2026, month, 2), -cents, "Loan"), await home.SpendAsync(to, Day(2026, month, 2), cents, "Repayment"));
+            await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        }
+    }
+
+    [Theory]
+    [InlineData(RecurringKind.Income)]
+    [InlineData(RecurringKind.Bill)]
+    [InlineData(RecurringKind.Transfer)]
+    public async Task Adding_a_suggested_item_does_not_count_it_twice(RecurringKind kind)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 9_000_000);
+        var joint = await home.AddAsync(home.NewJointAccount());
+        for (var day = new DateOnly(2026, 9, 28); day < Today; day = day.AddDays(7))
+        {
+            var on = Day(day.Year, day.Month, day.Day);
+            await home.SpendAsync(everyday, on, kind == RecurringKind.Income ? 100_000 : -100_000, "Weekly thing");
+            if (kind != RecurringKind.Transfer) continue;
+            await home.SpendAsync(joint, on, 100_000, "From Alex");
+        }
+
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -1_300, "Corner store");
+        // Money moved to the joint account isn't linked, so only a person can say it is a transfer.
+        var found = (await home.GetAsync<ListRecurringSuggestionsResponse>("/v1/recurring/suggestions")).Suggestions.Single(s => s.AccountId == everyday.Id);
+        var before = await RunAsync(home);
+        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Weekly thing", Kind = kind, AccountId = everyday.Id, OtherAccountId = kind == RecurringKind.Transfer ? joint.Id : "", AmountCents = found.AmountCents, Varies = found.Varies,
+            PersonId = kind == RecurringKind.Income ? home.Alex.Id : "", Frequency = found.Frequency, FirstDue = found.NextDue, MatchText = found.MatchText,
+            CategoryId = kind == RecurringKind.Transfer ? "" : (await home.AddCategoryAsync(kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending)).Id,
+        });
+        Assert.Equal(Day(2026, 12, 28), found.NextDue);
+
+        var after = await RunAsync(home);
+
+        Assert.True(after.Points.Sum(p => p.MoneyInCents) <= before.Points.Sum(p => p.MoneyInCents));
+        // An average is spent by the day and a bill on its day, so the last bill may fall in the run with only some of its week.
+        Assert.True(after.Points.Sum(p => p.MoneyOutCents) <= before.Points.Sum(p => p.MoneyOutCents) + (kind == RecurringKind.Bill ? 100_000 : 0));
+        // Only the corner store is left in the average.
+        Assert.Equal(100, after.Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory && g.Name == home.Alex.DisplayName).WeeklyCents);
+        Assert.DoesNotContain(after.Gaps, g => g.Kind is ForecastGapKind.IncomeFromHistory or ForecastGapKind.TransfersFromHistory);
+        Assert.Equal(kind == RecurringKind.Income ? 400_000 : 0, after.Points[2].MoneyInCents);
+    }
+
+    [Fact]
+    public async Task Repayments_that_are_not_linked_are_counted()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 9_000_000);
+        var loan = await AddLoanAsync(home, 50_000_000);
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
+        foreach (var month in new[] { 8, 10, 11, 12 })   // August is before the weeks averaged
+        {
+            await home.SpendAsync(everyday, Day(2026, month, 2), -323_600 - month, "Loan");
+            await home.SpendAsync(loan, Day(2026, month, 2), 323_600 + month, "Repayment");
+        }
+
+        await ImportedToYesterdayAsync(home, everyday);
+        var gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Equal(3, gap.TransferSuggestions);
+        Assert.Contains("3 loan or card repayments", gap.Message);
+
+        await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
+        gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Equal((0, 0), (gap.TransferSuggestions, gap.WeeklyCents));
     }
 
     [Fact]
