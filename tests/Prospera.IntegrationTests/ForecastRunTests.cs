@@ -294,26 +294,32 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Empty(built.Gaps);
     }
 
-    [Fact]
-    public async Task Set_aside_envelope_is_reduced_by_its_bills()
+    [Theory]
+    [InlineData(EnvelopeKind.SetAside)]
+    [InlineData(EnvelopeKind.Spending)]
+    public async Task An_envelope_is_reduced_by_its_bills(EnvelopeKind kind)
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
-        var (bills, repairs) = ((await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id);
+        var (bills, repairs, food) = ((await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id);
         // 44,150 a month is 529,800 a year: 10,188.46 a week, so 10,189.
         await AddItemAsync(home, everyday, RecurringKind.Bill, -44_150, "Insurance", Day(2027, 1, 5), category: bills);
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -1_000, "Garden", Day(2027, 1, 4), Frequency.Weekly, category: repairs);
+        // More than its envelope has, which then adds nothing.
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -5_000, "Meal kit", Day(2027, 1, 4), Frequency.Weekly, category: food);
         await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
         async Task<Envelope> AddAsync(string name, long weekly, string category) => await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
-            new CreateEnvelopeRequest { Name = name, Kind = EnvelopeKind.SetAside, WeeklyCents = weekly, CategoryIds = { category } });
+            new CreateEnvelopeRequest { Name = name, Kind = kind, WeeklyCents = weekly, CategoryIds = { category } });
         await AddAsync("Bills", 10_189, bills);
+        await AddAsync("Food", 4_000, food);
         var other = await AddAsync("Repairs", 3_000, repairs);
 
         await using var scope = host.Services.CreateAsyncScope();
         var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
 
-        Assert.Equal([(Guid.Parse(other.Id), 3_000L)], built.Plan.Spending.Select(s => (s.Id, s.WeeklyCents)));
-        Assert.Equal(["Insurance"], built.Plan.Flows.Select(f => f.Name));
+        Assert.Equal([(Guid.Parse(other.Id), 2_000L)], built.Plan.Spending.Select(s => (s.Id, s.WeeklyCents)));
+        Assert.Equal(["Garden", "Insurance", "Meal kit"], built.Plan.Flows.Select(f => f.Name).Order());
     }
 
     [Fact]

@@ -152,7 +152,7 @@ public sealed partial class PlanBuilder
             if (budget is not { HasEnvelopes: true, Main: { } main }) continue;
             foreach (var envelope in budget.Scheme.Envelopes.Where(e => !(e.ArchivedFrom <= start)))
             {
-                var bills = envelope.Kind == EnvelopeKind.SetAside ? budget.Scheme.BillsWeekly(envelope, items, start) : 0;
+                var bills = budget.Scheme.BillsWeekly(envelope, items, start);
                 var amounts = envelope.Amounts.OrderBy(a => a.FromWeek).ToList();
                 var begins = budget.Scheme.StartOf(envelope);
                 for (var i = 0; i < amounts.Count; i++)
