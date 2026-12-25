@@ -342,4 +342,189 @@ public class InterestBlameTests
         Assert.Equal(UnknownReason.ExtraCharge, Assert.Single(check.Charges, c => c.On == again.On).Reason);
         Assert.Equal(0, check.OverchargedCents);
     }
+
+    public enum Way
+    {
+        /// <summary>On the 1st, for the nights before it.</summary>
+        First,
+        /// <summary>On the 1st, that night counted.</summary>
+        OwnNight,
+        /// <summary>On the last business day, that night counted.</summary>
+        LastBusinessDay,
+    }
+
+    public static TheoryData<Way> Ways => [Way.First, Way.OwnNight, Way.LastBusinessDay];
+
+    private static Func<DateOnly, (DateOnly On, DateOnly Until)> Posting(Way way) => due =>
+    {
+        var on = way == Way.LastBusinessDay ? due.AddDays(-1) : due;
+        while (way == Way.LastBusinessDay && on.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday && on < due) on = on.AddDays(-1);
+        return (on, way == Way.First ? on : on.AddDays(1));
+    };
+
+    [Theory]
+    [MemberData(nameof(Ways))]
+    public void A_rate_typed_wrong_is_seen_however_the_bank_counts(Way way)
+    {
+        foreach (var (typed, real) in new[] { (589, 609), (584, 621) })
+        {
+            var check = InterestChecker.Check(new Bank { Rates = [(Start, real)], Posts = Posting(way) }.Records() with { Rates = [new(Start, typed)] });
+
+            NobodyIsBlamed(check);
+            Assert.Equal((PatternKind.Rate, real, typed), (Assert.Single(check.Patterns).Kind, check.Patterns[0].RateBp, check.Patterns[0].EnteredBp));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Ways))]
+    public void An_opening_balance_that_is_out_is_seen_however_the_bank_counts(Way way)
+    {
+        var records = new Bank { Posts = Posting(way) }.Records();
+
+        var check = InterestChecker.Check(records with { Loan = records.Loan with { OpeningCents = records.Loan.OpeningCents + 100_000 } });
+
+        NobodyIsBlamed(check);
+        Assert.InRange(Assert.Single(check.Patterns).BalanceCents, 99_000, 101_000);
+    }
+
+    [Theory]
+    [MemberData(nameof(Ways))]
+    public void An_offset_that_is_never_counted_is_seen_however_the_bank_counts(Way way)
+    {
+        var records = new Bank { Held = 6_000_000, Posts = Posting(way) }.Records(_ => true);
+
+        NobodyIsBlamed(InterestChecker.Check(records with { FixedUntil = D(2027, 1, 1) }));
+
+        var check = InterestChecker.Check(records);
+        Assert.True(check.HasTotal);
+        Assert.InRange(check.Charges.Count(c => c.State == ChargeState.Out && c.Cause?.Kind == CauseKind.OffsetIgnored), 21, 22);
+    }
+
+    [Theory]
+    [MemberData(nameof(Ways))]
+    public void Weekend_money_is_timing_however_the_bank_counts(Way way)
+    {
+        // Pay of $2,500 every second Saturday and spending through the week, Sundays among it.
+        var deposits = Enumerable.Range(0, 670).Select(d => Start.AddDays(d)).SelectMany(d => d.DayOfWeek switch
+        {
+            DayOfWeek.Saturday when d.DayNumber / 7 % 2 == 0 => new Entry[] { new(d, 250_000) },
+            DayOfWeek.Sunday => [new(d, -30_000 - (d.Day * 500))],
+            DayOfWeek.Wednesday => [new(d, -75_000)],
+            _ => [],
+        }).ToList();
+        static DateOnly Monday(Entry e) => e.On.DayOfWeek switch { DayOfWeek.Saturday => e.On.AddDays(2), DayOfWeek.Sunday => e.On.AddDays(1), _ => e.On };
+
+        var check = InterestChecker.Check(new Bank { Deposits = deposits, Counted = Monday, Posts = Posting(way) }.Records());
+
+        NobodyIsBlamed(check);
+        Assert.Empty(check.Patterns);
+    }
+
+    [Theory]
+    [MemberData(nameof(Ways))]
+    public void A_correct_bank_is_right_however_it_counts(Way way) =>
+        Assert.All(InterestChecker.Check(new Bank { Deposits = Monthly(100_000), Posts = Posting(way) }.Records()).Charges.Skip(1), c => Assert.Equal(ChargeState.Right, c.State));
+
+    [Fact]
+    public void A_cut_that_was_never_applied_has_its_amount()
+    {
+        var records = new Bank { RateOf = (i, _, _) => i < 14 ? 609 : 584 }.Records() with { Rates = [new(Start, 609), new(D(2025, 9, 1), 584)] };
+
+        var check = InterestChecker.Check(records);
+
+        NobodyIsBlamed(check);
+        var pattern = Assert.Single(check.Patterns);
+        Assert.Equal((609, 584, 6), (pattern.RateBp, pattern.EnteredBp, pattern.Charges));
+        // About $455,000 for 181 nights at 0.25%.
+        Assert.InRange(pattern.DifferenceCents, 55_000, 57_500);
+        Assert.Equal(pattern.DifferenceCents, check.Charges.Where(c => c.Reason == UnknownReason.RateDoubtful).Sum(c => c.DifferenceCents!.Value));
+    }
+
+    [Fact]
+    public void An_error_beside_a_run_keeps_its_own_amount()
+    {
+        // $45 for nothing in the month before four at another rate.
+        var check = InterestChecker.Check(new Bank { Extra = i => i == 7 ? 4_500 : 0, RateOf = (i, _, bp) => i is >= 8 and < 12 ? 634 : bp }.Records());
+
+        Assert.Equal((634, 4), (Assert.Single(check.Patterns).RateBp, check.Patterns[0].Charges));
+        Assert.Equal(4_500, Assert.Single(check.Charges, c => c.State == ChargeState.Out).DifferenceCents);
+        Assert.False(check.HasTotal);
+
+        // And in the middle of a run.
+        var inside = InterestChecker.Check(new Bank { Extra = i => i == 12 ? 4_500 : 0, Rates = [(Start, 621)] }.Records() with { Rates = [new(Start, 609)] });
+        Assert.Equal(D(2026, 2, 1), Assert.Single(inside.Charges, c => c.State == ChargeState.Out).On);
+        Assert.Single(inside.Patterns);
+
+        // Beside a balance that is out.
+        var records = new Bank { Extra = i => i == 7 ? 4_500 : 0 }.Records();
+        var balance = InterestChecker.Check(records with { Loan = records.Loan with { Entries = [.. records.Loan.Entries, new(D(2025, 9, 1), 330_000)] } });
+        Assert.Equal(4_500, Assert.Single(balance.Charges, c => c.State == ChargeState.Out).DifferenceCents);
+        Assert.Equal(PatternKind.RecordsOut, Assert.Single(balance.Patterns).Kind);
+    }
+
+    [Theory]
+    [InlineData(749)]
+    [InlineData(789)]
+    [InlineData(849)]
+    public void The_demo_loans_odd_charge_is_still_seen_when_its_later_rate_is_mistyped(int typed)
+    {
+        // The figures are from the script named in InterestCheckerTests.
+        long[] charged = [8473, 8045, 7343, 6432, 5262, 4480, 3971, 3320, 2870, 2004, 1306, 670];
+        Entry[] charges = [.. charged.Select((c, i) => new Entry(D(2025, 7, 1).AddMonths(i), c))];
+        var loan = new Ledger(Loan, D(2025, 6, 1), -1_200_000, [.. charges.Select(c => c with { Cents = -c.Cents }), .. Enumerable.Range(0, 12).Select(m => new Entry(D(2025, 6, 15).AddMonths(m), 100_000)), new(D(2026, 6, 1), 54_176)]);
+
+        var check = InterestChecker.Check(new(loan, [], [new(D(2025, 6, 1), 899), new(D(2025, 9, 1), typed)], 1, charges, [], D(2026, 6, 1)));
+
+        var odd = check.Charges[8];
+        Assert.Equal((ChargeState.Out, D(2026, 3, 1)), (odd.State, odd.On));
+        Assert.InRange(odd.DifferenceCents!.Value, 2_50, 6_00);
+    }
+
+    [Theory]
+    [InlineData(19)]
+    [InlineData(20)]
+    public void A_recent_change_that_was_not_entered_is_the_likely_cause_of_its_own_month(int month)
+    {
+        var from = Start.AddMonths(month).AddDays(12);
+        var check = InterestChecker.Check(new Bank { Rates = [(Start, 609), (from, 634)] }.Records() with { Rates = [new(Start, 609)] });
+
+        var changed = check.Charges[month].Cause;
+        Assert.Equal((CauseKind.RateDate, 634, from), (changed?.Kind, changed?.RateBp, changed?.From));
+        Assert.All(check.Charges.Skip(month + 1), c => Assert.Equal((CauseKind.OtherRate, 634), (c.Cause!.Kind, c.Cause.RateBp)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Ways))]
+    public void An_offset_file_missing_across_two_charges_blames_neither(Way way)
+    {
+        // Some in and out each week, and one with only a transfer or two.
+        Entry[][] files =
+        [
+            [.. Enumerable.Range(0, 90).Select(w => new Entry(Start.AddDays(5 + (w * 7)), w % 4 == 3 ? -120_000 : 95_000))],
+            [.. Enumerable.Range(0, 44).Select(w => new Entry(Start.AddDays(5 + (w * 14)), w % 2 == 0 ? 340_000 : -130_000))],
+            [.. Monthly(300_000, 15)],
+        ];
+        foreach (var file in files)
+        {
+            var records = new Bank { Deposits = [.. file], Posts = Posting(way) }.Records();
+            var check = InterestChecker.Check(records with { Offsets = [records.Offsets[0] with { Entries = [.. file.Where(e => e.On < D(2025, 8, 10) || e.On > D(2025, 9, 9))] }] });
+
+            NobodyIsBlamed(check);
+            Assert.Single(check.Patterns);
+        }
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(17)]
+    public void A_second_charge_for_the_same_month_is_shown_whole(int later)
+    {
+        var bank = new Bank { Months = 12 }.Records();
+        var again = bank.Charges[5] with { On = bank.Charges[5].On.AddDays(later) };
+
+        var check = InterestChecker.Check(bank with { Charges = [.. bank.Charges, again], Loan = bank.Loan with { Entries = [.. bank.Loan.Entries, again with { Cents = -again.Cents }] } });
+
+        Assert.Equal((UnknownReason.ExtraCharge, again.Cents), (check.Charges[6].Reason, check.Charges[6].ChargedCents));
+        NobodyIsBlamed(check);
+    }
 }

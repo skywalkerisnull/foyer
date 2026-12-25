@@ -6,8 +6,8 @@ namespace Prospera.Forecasting.Checks;
 /// Checks the interest a bank charged on a loan by the forecast's own rule: each night's closing debt less what the offset
 /// accounts hold, times the rate, 365 days to every year, added up exactly and rounded once. A charge covers the nights from
 /// the day of the charge before it to the night before its own day. A bank that charges at the end of a day counts that night
-/// and not the first, and some divide a leap year's nights by 366. The first is taken to be its way when at least three more charges
-/// come out right with it, and the second when six do.
+/// and not the first, and some divide a leap year's nights by 366. The first is taken to be its way when it explains at least three more
+/// charges, and the second when it explains six more.
 /// <para>
 /// A charge is only called out when nothing in the records explains it as well: what several charges in a row have in common is
 /// looked for first, because a balance or a rate that is wrong in the records makes every charge after it look wrong.
@@ -41,24 +41,31 @@ public static partial class InterestChecker
     public static InterestCheck Check(InterestRecords records)
     {
         var (first, own) = (Read(records, false, false), Read(records, true, false));
-        var way = Better(first, own, ToChangeWay);
-        if (TouchesLeapYear(records))
-        {
-            var (firstLeap, ownLeap) = (Read(records, false, true), Read(records, true, true));
-            way = Better(way, Better(firstLeap, ownLeap, ToChangeWay), ToCountLeapYears);
-            if (way.LeapYears) (first, own) = (firstLeap, ownLeap);
-        }
+        var way = Better(Conclude(records, first, own), Conclude(records, own, first), ToChangeWay);
+        if (!TouchesLeapYear(records)) return way.Check;
 
-        return Conclude(records, way, way == own ? first : own);
+        var (firstLeap, ownLeap) = (Read(records, false, true), Read(records, true, true));
+        return Better(way, Better(Conclude(records, firstLeap, ownLeap), Conclude(records, ownLeap, firstLeap), ToChangeWay), ToCountLeapYears).Check;
 
-        // One more way of its own has to earn its place.
-        static Reading Better(Reading now, Reading other, int more) => other.Right >= now.Right + more ? other : now;
+        // One more way of its own has to earn its place. A wrong rate or balance leaves no charge right either way, so everything
+        // that explains one counts. Where they explain about as many, those that are right as they are say more than a pattern does,
+        // and then so does an explanation that comes far closer: the wrong way puts a balance within rounding that the right one hits.
+        static Conclusion Better(Conclusion now, Conclusion other, int more) =>
+            other.Explained >= now.Explained + more || (other.Explained > now.Explained - more && (other.Right >= now.Right + more || (other.Explained >= more && now.LeftCents > (2 * other.LeftCents) + (now.Check.Charges.Count / 2)))) ? other : now;
     }
+
+    /// <param name="Right">How many charges were right before anything was made of the rest.</param>
+    /// <param name="Explained">How many are right, only timing, in a pattern, or what they would be without the offset.</param>
+    /// <param name="LeftCents">How far from explained to the cent they all are, together.</param>
+    private sealed record Conclusion(InterestCheck Check, int Right, int Explained, long LeftCents);
 
     /// <summary>The charges by one way of counting, before anything is made of those that don't fit.</summary>
     private sealed record Reading(Nights Nights, IReadOnlyList<Row> Rows, IReadOnlyList<ChargeGap> Gaps, IReadOnlyList<Entry> Corrections, bool OwnNight, bool LeapYears)
     {
-        public int Right { get; } = Rows.Count(r => r.State == ChargeState.Right);
+        /// <summary>The days of the charges that are right. <see cref="Conclude"/> changes the rows, and not this.</summary>
+        public IReadOnlySet<DateOnly> RightOn { get; } = Rows.Where(r => r.State == ChargeState.Right).Select(r => r.Charge.On).ToHashSet();
+
+        public int Right => RightOn.Count;
     }
 
     /// <param name="From">The first night it covers.</param>
@@ -70,6 +77,8 @@ public static partial class InterestChecker
         public UnknownReason? Reason { get; set; }
         public Cause? Cause { get; set; }
         public Entry? Correction { get; set; }
+        /// <summary>How far from what explains it the charge still is.</summary>
+        public long? LeftCents { get; set; }
 
         public int Days => End.DayNumber - From.DayNumber;
         public long ToleranceCents => Tolerance(Days);
@@ -98,14 +107,18 @@ public static partial class InterestChecker
         {
             var usual = Usual(charges);
             // A loan that began in the records is charged from the day it was drawn.
+            Charge? counted = null;
             var (since, afterCharge) = (records.Loan.OpeningCents >= 0 ? nights.Drawn() : null, false);
             foreach (var charge in charges)
             {
                 if (since == charge.On) since = null;
                 var (one, gap) = One(records, nights, charge, since, afterCharge, usual);
+                // The same amount again well before the next is due is the last one again, not half a month's.
+                if (counted is not null && one.State == ChargeState.Out && charge.On.DayNumber - counted.On.DayNumber < usual - LateDays && Math.Abs(charge.Net - counted.Net) <= Tolerance(usual))
+                    one.IsUnknown(UnknownReason.ExtraCharge);
                 found.Add(one);
                 if (gap is not null) gaps.Add(gap);
-                if (one.Reason != UnknownReason.ExtraCharge) (since, afterCharge) = (charge.On, true);
+                if (one.Reason != UnknownReason.ExtraCharge) (since, afterCharge, counted) = (charge.On, true, charge);
             }
 
             if (since is { } last && Next(last, usual) is var due && due.AddDays(LateDays) <= records.Through && nights.IsCharged(last, due)) gaps.Add(new(last, records.Through));
@@ -115,17 +128,14 @@ public static partial class InterestChecker
     }
 
     /// <param name="other">The charges with the nights counted the other way.</param>
-    private static InterestCheck Conclude(InterestRecords records, Reading reading, Reading other)
+    private static Conclusion Conclude(InterestRecords records, Reading reading, Reading other)
     {
         var (nights, rows) = (reading.Nights, reading.Rows);
         var loose = Attach(rows, reading.Corrections);
         FindFixed(records, nights, rows);
         if (reading.Right < other.Right + ToChangeWay)
         {
-            foreach (var (row, elsewhere) in Out(rows).Zip(Out(rows).Select(r => other.Rows.First(o => o.Charge.On == r.Charge.On))).ToList())
-            {
-                if (elsewhere.State == ChargeState.Right) row.IsUnknown(UnknownReason.CountingUndecided);
-            }
+            foreach (var row in Out(rows).Where(r => other.RightOn.Contains(r.Charge.On)).ToList()) row.IsUnknown(UnknownReason.CountingUndecided);
         }
 
         FindMovedDays(records, nights, rows);
@@ -133,11 +143,15 @@ public static partial class InterestChecker
         var patterns = FindPatterns(records, nights, rows);
         FindIncomplete(records, nights, rows);
         foreach (var row in Out(rows)) row.Cause = CauseOf(records, nights, row.Charge, row.From, row.End);
+        FindRecentRate(nights, rows);
 
         var hasTotal = Out(rows).Any() && patterns.TrueForAll(p => p.Kind != PatternKind.Rate);
         var total = hasTotal ? Out(rows).Sum(r => r.DifferenceCents) : 0;
         if (total > 0) total = Math.Max(0, total - loose.Where(c => c.Cents > 0 && c.On >= Out(rows).First().Charge.On).Sum(c => c.Cents));
-        return new([.. rows.Select(r => ToChecked(nights, r))], reading.Gaps, loose, patterns, reading.OwnNight, reading.LeapYears, hasTotal, total);
+        var explained = rows.Count(r => r.State is ChargeState.Right or ChargeState.Timing || r.Reason is UnknownReason.FixedRate or UnknownReason.RecordsOut or UnknownReason.RateDoubtful || r.Cause?.Kind == CauseKind.OffsetIgnored);
+        return new(new([.. rows.Select(r => ToChecked(nights, r))], reading.Gaps, loose, patterns, reading.OwnNight, reading.LeapYears, hasTotal, total), reading.Right, explained, rows.Sum(Left));
+
+        static long Left(Row row) => row.Reason is UnknownReason.BeforeRecords or UnknownReason.FirstCharge ? 0 : row.State == ChargeState.Right ? Math.Abs(row.DifferenceCents) : Math.Min(row.ToleranceCents, row.LeftCents ?? (row.Cause is { } cause ? Math.Abs(row.Net - cause.ExpectedCents) : row.ToleranceCents));
     }
 
     private static IEnumerable<Row> Out(IEnumerable<Row> rows) => rows.Where(r => r.State == ChargeState.Out);
@@ -367,7 +381,7 @@ public static partial class InterestChecker
         {
             (this.records, this.shift, LeapYears) = (records, shift, leapYears);
             first = records.Loan.Opened.DayNumber;
-            var last = records.Charges.Select(c => c.On.DayNumber).Append(records.Through.DayNumber).Append(first).Max() + LateDays + 1;
+            var last = records.Charges.Select(c => c.On.DayNumber).Append(records.Through.DayNumber).Concat(records.Offsets.Prepend(records.Loan).SelectMany(l => l.Stated ?? []).Select(s => s.On.DayNumber)).Append(first).Max() + LateDays + 1;
             End = DateOnly.FromDayNumber(Math.Min(last, DateOnly.MaxValue.DayNumber));
             loan = Closing(records.Loan);
             offsets = [.. records.Offsets.Select(Closing)];

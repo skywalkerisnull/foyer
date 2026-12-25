@@ -19,7 +19,7 @@ internal static class InterestSheets
         var offsets = AccountText.List([.. check.OffsetAccountIds.Select(accountName)]);
         var rateInDoubt = check.Patterns.Any(p => p.Kind == InterestPatternKind.Rate);
         var summary = book.AddSheet("Summary", $"Interest check, {accountName(loanId)}",
-            [.. check.Patterns.Select(p => $"{InterestText.Heading(p)}. {InterestText.Pattern(p)}"), $"Exported on {DayText.Short(today)}. Every sum is a formula. Change a rate or a balance on the Working sheet, and the total here follows.",
+            [.. check.Patterns.Select(p => $"{InterestText.Heading(p)}. {InterestText.Pattern(p)} {InterestText.NextStep(p)}"), $"Exported on {DayText.Short(today)}. Every sum is a formula. Change a rate or a balance on the Working sheet, and the total here follows.",
              "A difference is a strong hint, not proof. The loan contract decides how interest is worked out, and the bank can show how it got a charge."], new Column("How it is worked out"));
         var charges = book.AddSheet("Charges", "Each interest charge, and what it should have been",
             ["Below zero is too little. A charge that is out by no more than rounding isn't in the total. Nor is one with No under Count it?, which you can change.",
@@ -48,11 +48,11 @@ internal static class InterestSheets
         foreach (var (label, result) in new[]
                  {
                      ("Charges that are right", Right), ("Charges out by more than rounding", Out), ("Charges where only the days differ", InterestText.DaysDiffer), ("Charges soon after another", InterestText.SoonAfter),
-                     ("Charges that can't be checked", Unknown),
+                     ("Charges waiting on the rate", InterestText.WaitingOnRate), ("Charges that can't be checked", Unknown),
                  })
         {
             var found = check.Charges.Count(c => ResultOf(c) == result);
-            if (found == 0 && result is InterestText.DaysDiffer or InterestText.SoonAfter) continue;
+            if (found == 0 && result is InterestText.DaysDiffer or InterestText.SoonAfter or InterestText.WaitingOnRate) continue;
             summary.AddFact(label, charges.RowCount == 0 ? Cell.Number(found) : Cell.Formula($"COUNTIF({charges.FromElsewhere(charges.Range(Result))},\"{result}\")", Cell.Number(found)));
         }
 
@@ -85,6 +85,7 @@ internal static class InterestSheets
 
         summary.AddFact(InterestText.TotalLabel, settled is null ? Cell.Formula(total, Cell.Money(check.OverchargedCents)) : Cell.Formula($"IF({settled}=\"{Yes}\",{total},\"{InterestText.NoTotal}\")", Cell.Text(InterestText.NoTotal)));
 
+        if (settled is not null) summary.AddRow(Cell.Text(InterestText.AtRateEntered));
         if (settled is not null) summary.AddRow(Cell.Text("To settle the rate: put the right one on the Working sheet, put Yes under Count it? for those charges on the Charges sheet, and Yes beside \"Is the rate settled?\"."));
         summary.AddRow(Cell.Text(InterestText.CheckBalances));
         summary.AddRow(Cell.Text("Below zero means that too little was charged."));
@@ -94,7 +95,7 @@ internal static class InterestSheets
             : "A charge covers the nights from the day of the charge before it to the night before its own."));
         summary.AddRow(Cell.Text("The nights are added up and rounded once, half a cent up. The formula clears the last places of the cents first, because a computer's sums can leave a trace there that would tip half a cent the wrong way."));
         summary.AddRow(Cell.Text("Up to half a cent a day, rounded up, and one cent more counts as rounding, for a bank that rounds every day."));
-        summary.AddRow(Cell.Text("Charges that can't be checked, came soon after another or only differ in their days aren't in the total. Their notes say why."));
+        summary.AddRow(Cell.Text("Charges that can't be checked, wait on the rate, came soon after another or only differ in their days aren't in the total. Their notes say why."));
         summary.AddRow(Cell.Text("Each charge is checked on the balance as it was, so interest on an earlier mistake isn't in the total."));
 
         if (check.Gaps.Count == 0) return;
@@ -106,13 +107,13 @@ internal static class InterestSheets
     public static void AddInterestSummary(this Workbook book, IReadOnlyList<(Account Loan, CheckLoanInterestResponse Check)> loans)
     {
         var sheet = book.AddSheet("Loan interest", "Interest charged on loans, checked", ["A strong hint, not proof: the loan contract decides. The working is in the file from a loan's Interest check page. Below zero is too little. The differences are only right if your records and rates are complete."],
-            new("Loan"), new(Right), new("Out by more than rounding"), new(InterestText.DaysDiffer), new(InterestText.SoonAfter), new(Unknown), new("Differences found", Total: true), new("Note"));
+            new("Loan"), new(Right), new("Out by more than rounding"), new(InterestText.DaysDiffer), new(InterestText.SoonAfter), new(InterestText.WaitingOnRate), new(Unknown), new("Differences found", Total: true), new("Note"));
         foreach (var (loan, check) in loans)
         {
             var name = Cell.Text(loan.Name);
-            if (check.Block != InterestCheckBlock.Unspecified) sheet.AddRow(name, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Text(InterestText.Blocked(check.Block)));
-            else sheet.AddRow(name, In(Right), In(Out), In(InterestText.DaysDiffer), In(InterestText.SoonAfter), In(Unknown), check.Patterns.Any(p => p.Kind == InterestPatternKind.Rate) ? Cell.Blank : Cell.Money(check.OverchargedCents),
-                Cell.Text(string.Join(" ", check.Patterns.Select(InterestText.Pattern))));
+            if (check.Block != InterestCheckBlock.Unspecified) sheet.AddRow(name, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Text(InterestText.Blocked(check.Block)));
+            else sheet.AddRow(name, In(Right), In(Out), In(InterestText.DaysDiffer), In(InterestText.SoonAfter), In(InterestText.WaitingOnRate), In(Unknown), check.Patterns.Any(p => p.Kind == InterestPatternKind.Rate) ? Cell.Blank : Cell.Money(check.OverchargedCents),
+                Cell.Text(string.Join(" ", check.Patterns.Select(p => $"{InterestText.Pattern(p)} {InterestText.NextStep(p)}"))));
 
             Cell In(string result) => Cell.Number(check.Charges.Count(c => ResultOf(c) == result));
         }
@@ -126,7 +127,7 @@ internal static class InterestSheets
         InterestChargeState.Right => Right,
         InterestChargeState.Out => Out,
         InterestChargeState.Timing => InterestText.DaysDiffer,
-        _ => charge.UnknownReason == InterestUnknownReason.ExtraCharge ? InterestText.SoonAfter : Unknown,
+        _ => charge.UnknownReason switch { InterestUnknownReason.ExtraCharge => InterestText.SoonAfter, InterestUnknownReason.RateDoubtful => InterestText.WaitingOnRate, _ => Unknown },
     };
 
     private static void AddCharge(Sheet charges, Sheet working, InterestCharge charge, Google.Type.Date firstRate, Func<string, string> accountName)

@@ -14,6 +14,7 @@
             <Cell Label="Should be" Right="true"><Money Cents="charge.ExpectedCents" /></Cell>
             <Cell Label="Difference" Right="true">
                 @if (isOut) { <span class="state state--maybe"><Icon Name="alert" />@InterestText.Out(charge.DifferenceCents)</span> }
+                else if (charge.UnknownReason == InterestUnknownReason.RateDoubtful) { <span class="state state--seen"><Icon Name="question" />@(charge.DifferenceCents == 0 ? "None" : InterestText.Out(charge.DifferenceCents))</span> }
                 else if (timing) { <span class="state state--seen"><Icon Name="question" />@InterestText.Out(charge.DifferenceCents), timing</span> }
                 else if (charge.DifferenceCents == 0) { <span class="state state--new"><Icon Name="check" />None</span> }
                 else { <span class="state state--new"><Icon Name="check" />@MoneyText.Format(Math.Abs(charge.DifferenceCents)), rounding</span> }
