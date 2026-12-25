@@ -176,6 +176,17 @@ public class WorkbookTests
     }
 
     [Fact]
+    public void Fractions_keep_the_digits_a_spreadsheet_does()
+    {
+        var third = Written(Cell.Exact(-1, 3));
+        Assert.Equal(("-0.333333333333333", "\"$\"#,##0.0000;-\"$\"#,##0.0000"), (third.Text, third.Format));
+        // January's first 21 nights in LoanInterestTests.
+        Assert.Equal("1611.764383561643836", Written(Cell.Exact(46_000_000L * 609 * 21, 365_000_000)).Text);
+        Assert.Equal(("0.0584", "0.125", "0.0000"), (Written(Cell.Rate(584)).Text, Written(Cell.Rate(1, 8)).Text.TrimEnd('0'), Written(Cell.Exact(0, 7)).Text));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Cell.Exact(1, 0));
+    }
+
+    [Fact]
     public void Columns_after_Z()
     {
         Assert.Equal(["A", "Z", "AA", "AZ", "BA", "ZZ", "AAA", "XFD"], new[] { 0, 25, 26, 51, 52, 701, 702, 16_383 }.Select(Workbook.Letters));

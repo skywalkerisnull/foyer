@@ -97,10 +97,13 @@ internal sealed class Sheet
     public string At(string header, int row) => Workbook.Letters(IndexOf(header)) + row.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The addresses of a column's cells in every row so far, <c>C5:C40</c>. There must be a row.</summary>
-    public string Range(string header)
+    /// <param name="header">The column's heading.</param>
+    /// <param name="fixedInPlace"><c>$C$5:$C$40</c>, which stays the same when a formula is copied to other rows.</param>
+    public string Range(string header, bool fixedInPlace = false)
     {
         if (rows.Count == 0) throw new InvalidOperationException("The table has no rows yet.");
-        return $"{At(header, HeaderRow + 1)}:{At(header, HeaderRow + rows.Count)}";
+        var (letters, dollar) = (Workbook.Letters(IndexOf(header)), fixedInPlace ? "$" : "");
+        return FormattableString.Invariant($"{dollar}{letters}{dollar}{HeaderRow + 1}:{dollar}{letters}{dollar}{HeaderRow + rows.Count}");
     }
 
     /// <summary>An address in this sheet as another sheet's formula writes it: <c>'Loan'!$B$4</c>.</summary>
