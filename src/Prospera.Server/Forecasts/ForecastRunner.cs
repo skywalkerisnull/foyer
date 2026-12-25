@@ -79,6 +79,15 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         return applied with { LeftOut = [.. gone, .. applied.LeftOut] };
     }
 
+    /// <summary>
+    /// The same run as if no change had touched a loan's rate or repayments, to see what those alone do. Null when none does.
+    /// </summary>
+    internal static Ran? WithoutLoanChanges(Ran ran, Ran baseline)
+    {
+        var others = ran.Changes.Where(c => c.Kind is not (ChangeKind.SetRate or ChangeKind.ShiftRates or ChangeKind.SetRepayment or ChangeKind.SetRepaymentType or ChangeKind.Refinance)).ToList();
+        return others.Count == ran.Changes.Count ? null : others.Count == 0 ? baseline : Run(ran.Built, others, ran.Names);
+    }
+
     private static Ran Run(BuiltPlan built, IReadOnlyList<ScenarioChangeEntity> changes, PlanNames names)
     {
         var applied = Apply(built.Plan, changes);

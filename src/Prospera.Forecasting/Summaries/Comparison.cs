@@ -23,6 +23,20 @@ public static class Comparison
         return new(net, net - NetWorthAtEnd(baseline), interest, Cleared(scenario), lowest, on, tax);
     }
 
+    /// <summary>
+    /// How much less each envelope that pays a repayment spends in one run than in another, by what the runs spent. The runs differ
+    /// only in what changes repayments. What an envelope puts into accounts isn't spent.
+    /// </summary>
+    public static IReadOnlyList<(Guid Id, string Name, long Cents)> Spared(ForecastResult without, ForecastResult with)
+    {
+        var (before, after) = (Spent(without), Spent(with));
+        return [.. with.Plan.Spending.Where(l => l.Repays is not null).DistinctBy(l => l.Id)
+            .Select(l => (l.Id, l.Name, Cents: before.GetValueOrDefault(l.Id) - after.GetValueOrDefault(l.Id))).Where(l => l.Cents != 0)];
+
+        static Dictionary<Guid, long> Spent(ForecastResult result) =>
+            result.Events.Where(e => e.Kind == EventKind.Spending).GroupBy(e => e.SourceId).ToDictionary(e => e.Key, e => -e.Sum(each => each.AmountCents));
+    }
+
     private static long NetWorthAtEnd(ForecastResult result) => result.Plan.Accounts.Sum(a => a.OpeningCents) + result.Events.Sum(e => e.AmountCents);
 
     private static Dictionary<Guid, DateOnly?> Cleared(ForecastResult result)

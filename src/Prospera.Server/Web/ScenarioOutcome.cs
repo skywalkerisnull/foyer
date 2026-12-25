@@ -36,6 +36,8 @@ public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<Scena
 /// <param name="Horizon">The last day of those thirty years.</param>
 public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result, IReadOnlyList<DebtCleared> PlanLoans, IReadOnlyList<DebtCleared> Loans, DateOnly Horizon)
 {
+    private const long WorthSaying = 100_00;
+
     public DateOnly End => Result.Forecast.End.ToDay();
 
     public long NetWorth => Result.Summary.NetWorthDifferenceCents;
@@ -50,6 +52,34 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
         var (cents, on) = (Result.Summary.LowestCashCents, DayText.Short(Result.Summary.LowestCashOn));
         var against = ToTheDollar(LowestCash) == 0 ? "the same as on today's plan" : $"{MoneyText.Dollars(Math.Abs(LowestCash))} {(LowestCash < 0 ? "less" : "more")} than on today's plan";
         return cents < 0 ? $"Your cash would run out, reaching {MoneyText.Dollars(cents)} on {on}: {against}." : $"The least cash you'd have is {MoneyText.Dollars(cents)}, on {on}: {against}.";
+    }
+
+    /// <summary>
+    /// How much of the difference is only an envelope spending less because a higher repayment comes out of it, or more because a
+    /// lower one leaves more in it: "$2,141 of this is spending less from the Home loan envelope, because the higher repayment
+    /// comes out of it." Under $100 isn't worth saying.
+    /// </summary>
+    public IReadOnlyList<string> Spared()
+    {
+        return [.. new[] { Say(Result.Summary.Spared.Where(s => s.Cents > 0).ToList()), Say(Result.Summary.Spared.Where(s => s.Cents < 0).ToList()) }.OfType<string>()];
+
+        string? Say(IReadOnlyList<EnvelopeSpared> envelopes)
+        {
+            var cents = envelopes.Sum(e => e.Cents);
+            if (Math.Abs(cents) < WorthSaying) return null;
+            var (amount, less) = (MoneyText.Dollars(Math.Abs(cents)), cents > 0);
+            var (names, why) = (AccountText.List([.. envelopes.Select(e => e.Name)]), (envelopes.Count == 1, less) switch
+            {
+                (true, true) => "envelope, because the higher repayment comes out of it",
+                (true, false) => "envelope, because the lower repayment leaves more in it",
+                (false, true) => "envelopes, because the higher repayments come out of them",
+                (false, false) => "envelopes, because the lower repayments leave more in them",
+            });
+            var from = $"from the {names} {why}.";
+            if (Math.Sign(cents) == Math.Sign(NetWorth) && Math.Abs(cents) <= Math.Abs(NetWorth)) return $"{amount} of this is spending {(less ? "less" : "more")} {from}";
+            var rest = NetWorth - cents;
+            return $"{amount} {(less ? "less" : "more")} is spent {from} Without that {(ToTheDollar(rest) == 0 ? "there'd be no difference" : $"you'd be {MoneyText.Dollars(Math.Abs(rest))} {(rest > 0 ? "better off" : "worse off")}")}.";
+        }
     }
 
     /// <summary>When the last loan is gone; null when there are none either way.</summary>
