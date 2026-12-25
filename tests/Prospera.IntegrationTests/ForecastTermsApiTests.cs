@@ -216,6 +216,24 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Two_loans_saved_at_once_cannot_share_an_offset()
+    {
+        using var home = await CreateAsync(fixture);
+        var everyday = await home.AddAsync();
+        for (var i = 0; i < 10; i++)
+        {
+            var (offset, one, other) = (await home.AddAsync(AccountKind.Offset), await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
+            var saves = await Task.WhenAll(new[] { one, other }.Select(loan =>
+                home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, offset) })));
+
+            // Whichever is second is told on the field, whether the check or the unique index finds it.
+            Assert.Single(saves, s => s.IsSuccessStatusCode);
+            var refused = Assert.Single(saves, s => !s.IsSuccessStatusCode);
+            Assert.Equal(["offset_account_ids"], WrongFields(await Task.FromResult(refused).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        }
+    }
+
+    [Fact]
     public async Task Stale_version_is_refused()
     {
         using var home = await CreateAsync(fixture);
