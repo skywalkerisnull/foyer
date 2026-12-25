@@ -1,0 +1,81 @@
+@page "/changes"
+@using System.Globalization
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (account is not null) { <a class="back" href="/accounts/@account.Id">Back to @account.Name</a> }
+<PageHead Title="@(account is null ? "Changes" : $"Changes to {account.Name}")" Subtitle="Who changed what, newest first. This record can't be edited." />
+@if (recordId.Length > 0) { <p><a href="/changes">Show every change</a></p> }
+<section class="panel">
+    @if (changes.Count == 0)
+    {
+        <p>Nothing has been changed yet.</p>
+    }
+    else
+    {
+        <StackedTable Columns="@([new("What happened"), new("Details"), new("When")])">
+            @foreach (var change in changes)
+            {
+                var (text, lines) = ChangeText.Describe(change, names);
+                <tr>
+                    <th scope="row"><OwnerLabel Name="@change.PersonName" Order="OrderOf(change.PersonId)" /> @text</th>
+                    @if (lines.Count == 0) { <td></td> }
+                    else
+                    {
+                        <Cell Label="Details">
+                            @foreach (var line in lines)
+                            {
+                                <div class="from-to">
+                                    <span class="soft">@line.Label:</span>
+                                    @if (line is { Old: not null, New: not null }) { <del><span class="visually-hidden">was </span>@line.Old</del> <span>to @line.New</span> }
+                                    else { <span>@(line.New ?? line.Old)</span> }
+                                </div>
+                            }
+                        </Cell>
+                    }
+                    <Cell Label="When"><span class="num">@DayText.Time(Clock.Local(change.At.ToDateTimeOffset()))</span></Cell>
+                </tr>
+            }
+        </StackedTable>
+    }
+</section>
+@if (after.Length > 0 || next.Length > 0)
+{
+    <div class="pager">
+        @if (after.Length > 0) { <a class="btn" href="@Link("")">Newest</a> }
+        @if (next.Length > 0) { <a class="btn" href="@Link(next)">Older</a> }
+    </div>
+}
+
+@code {
+    /// <summary>Only changes to this record: an account's page links here with its id.</summary>
+    [SupplyParameterFromQuery(Name = "record_id")] private string? RecordId { get; set; }
+    [SupplyParameterFromQuery(Name = "page_token")] private string? PageToken { get; set; }
+
+    private IReadOnlyList<Change> changes = [];
+    private IReadOnlyList<Person> people = [];
+    private Dictionary<string, string> names = [];
+    private Account? account;
+    private string recordId = "", after = "", next = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // An address that was cut short shows the whole record rather than an error.
+        recordId = Guid.TryParse(RecordId, out var id) ? id.ToString() : "";
+        after = long.TryParse(PageToken, NumberStyles.None, CultureInfo.InvariantCulture, out var token) ? token.ToString(CultureInfo.InvariantCulture) : "";
+        var page = await Api.ListChangesAsync(new() { RecordId = recordId, PageToken = after });
+        (changes, next) = (page.Changes, page.NextPageToken);
+        people = await Api.ListPeopleAsync();
+        var accounts = await Api.ListAccountsAsync(includeClosed: true);
+        account = accounts.FirstOrDefault(a => a.Id == recordId);
+        names = people.Select(p => (p.Id, Name: p.DisplayName)).Concat(accounts.Select(a => (a.Id, a.Name))).ToDictionary(n => n.Id, n => n.Name);
+    }
+
+    private int OrderOf(string personId) => people.Index().FirstOrDefault(p => p.Item.Id == personId, (-1, null!)).Index + 1;
+
+    private string Link(string token)
+    {
+        var query = string.Join('&', new[] { recordId.Length == 0 ? null : $"record_id={recordId}", token.Length == 0 ? null : $"page_token={token}" }.OfType<string>());
+        return query.Length == 0 ? "/changes" : "/changes?" + query;
+    }
+}

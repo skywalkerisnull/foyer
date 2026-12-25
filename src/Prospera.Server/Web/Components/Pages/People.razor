@@ -11,11 +11,16 @@
         @foreach (var (order, person) in people.Index())
         {
             var isMe = person.Id == State.Me?.Person?.Id;
+            var owned = accounts.Count(a => a.Owners.Any(o => o.PersonId == person.Id));
             <li>
                 <Avatar Name="@person.DisplayName" Order="order + 1" />
                 <span class="list-main">
                     <strong>@person.DisplayName</strong>
-                    <small>@(isMe ? "This is you." : person.HasSignIn ? "Signs in." : "Hasn't signed in yet.")</small>
+                    <small>
+                        <span>@(isMe ? "This is you." : person.HasSignIn ? "Signs in." : "Hasn't signed in yet.")</span>
+                        @if (owned > 0) { <span>&#32;Owns <a href="/accounts?person=@person.Id&closed=true">@owned @(owned == 1 ? "account" : "accounts")</a>.</span> }
+                        @if (owned > 0 && !person.HasSignIn) { <span>&#32;Can't be deleted while they own any, open or closed.</span> }
+                    </small>
                 </span>
                 <RevealForm Action="@($"/people/{person.Id}/rename")" Label="Rename" Submit="Save name">
                     <input type="hidden" name="version" value="@person.Version" />
@@ -28,10 +33,10 @@
                         <p>@(isMe ? "You" : person.DisplayName) will be asked "Which of these is you?" when the next page opens. Accounts stay with @(isMe ? "you" : person.DisplayName).</p>
                     </RevealForm>
                 }
-                else
+                else if (owned == 0)
                 {
                     <RevealForm Action="@($"/people/{person.Id}/delete")" Label="Delete" Submit="Delete person" Danger="true">
-                        <p>@person.DisplayName will be removed. Someone who owns accounts can't be deleted.</p>
+                        <p>@person.DisplayName will be removed.</p>
                     </RevealForm>
                 }
             </li>
@@ -42,5 +47,11 @@
 @code {
     private IReadOnlyList<Person> people = [];
 
-    protected override async Task OnInitializedAsync() => people = await Api.ListPeopleAsync();
+    private IReadOnlyList<Account> accounts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        people = await Api.ListPeopleAsync();
+        accounts = await Api.ListAccountsAsync(includeClosed: true);
+    }
 }
