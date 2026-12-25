@@ -1,0 +1,131 @@
+@page "/categories"
+@inject ProsperaApiClient Api
+@inject PageState State
+@if (names is null) { return; } @* still loading *@
+<PageHead Title="Categories and rules" Subtitle="Rules sort new transactions for you." />
+@if (State.Refused is null && Ran is { } ran)
+{
+    <Notice Icon="check">
+        <p>@(ran switch { 0 => "No transaction without a category matched a rule.", 1 => "1 transaction was given a category.", _ => $"{ran} transactions were given a category." })</p>
+        <a class="btn" href="@(new TransactionFilter { Uncategorised = true }.Url())">See what is left</a>
+    </Notice>
+}
+<datalist id="category-groups">@foreach (var group in names.Categories.Select(c => c.Group).Distinct()) { <option value="@group"></option> }</datalist>
+<div class="columns columns--2">
+    <section class="panel" id="rules" aria-labelledby="rules-head">
+        <h2 id="rules-head">Rules</h2>
+        <p class="small soft">Tried from the top on each import. The first that matches wins. A category a person chose is never replaced.</p>
+        <div class="actions">
+            <RevealForm Action="/rules/add" Label="Add rule" Title="Add a rule" Icon="plus" Primary="true" Swap="main"><RuleFields Names="names" /></RevealForm>
+            @if (rules.Count > 0)
+            {
+                <form method="post" action="/rules/run" hx-post="/rules/run" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                    <AntiforgeryToken />
+                    <button class="btn" type="submit">Run on uncategorised</button>
+                </form>
+            }
+        </div>
+        @if (rules.Count == 0) { <p>No rules yet. After you choose a category in Transactions, you can make one from it.</p> }
+        <ol class="list">
+            @foreach (var (index, rule) in rules.Index())
+            {
+                var category = names.Category(rule.CategoryId);
+                <li>
+                    <span class="rule-order">@(index + 1)</span>
+                    <span class="list-main list-main--rule">
+                        Contains "@rule.Text" becomes <strong>@category?.Name</strong>
+                        <small>@(rule.AccountId.Length == 0 ? "Any account" : names.AccountName(rule.AccountId))</small>
+                        @if (category is { Archived: true }) { <small class="stale"><Icon Name="alert" />Does nothing: its category is archived.</small> }
+                    </span>
+                    <form class="actions" method="post" action="@($"/rules/{rule.Id}/move")" hx-post="@($"/rules/{rule.Id}/move")" hx-target="#rules" hx-select="#rules" hx-swap="outerHTML">
+                        <AntiforgeryToken />
+                        <button class="btn btn--icon" id="@($"up-{rule.Id}")" name="direction" value="up" aria-label="@($"Move rule {index + 1} up")" disabled="@(index == 0)">↑</button>
+                        <button class="btn btn--icon" id="@($"down-{rule.Id}")" name="direction" value="down" aria-label="@($"Move rule {index + 1} down")" disabled="@(index == rules.Count - 1)">↓</button>
+                    </form>
+                    <RevealForm Action="@($"/rules/{rule.Id}/edit")" Label="Edit" Submit="Save rule" Swap="main">
+                        <input type="hidden" name="version" value="@rule.Version" />
+                        <RuleFields Rule="rule" Names="names" />
+                    </RevealForm>
+                    <RevealForm Action="@($"/rules/{rule.Id}/delete")" Label="Delete" Submit="Delete rule" Danger="true" Swap="main">
+                        <p>Transactions it gave a category keep it.</p>
+                    </RevealForm>
+                </li>
+            }
+        </ol>
+    </section>
+    <section class="panel" aria-labelledby="categories-head">
+        <h2 id="categories-head">Categories</h2>
+        <RevealForm Action="/categories/add" Label="Add category" Title="Add a category" Icon="plus" Swap="main"><CategoryFields /></RevealForm>
+        @foreach (var group in names.Categories.Where(c => !c.Archived).GroupBy(c => (c.Kind, c.Group)))
+        {
+            <h3 class="tx-day">@Heading(group.Key.Kind, group.Key.Group)</h3>
+            <ul class="list">
+                @foreach (var category in group)
+                {
+                    var count = rules.Count(r => r.CategoryId == category.Id);
+                    <li>
+                        <span class="list-main">@category.Name@if (count > 0) { <small>@(count == 1 ? "1 rule" : $"{count} rules")</small> }</span>
+                        <RevealForm Action="@($"/categories/{category.Id}/edit")" Label="Edit" Submit="Save changes" Swap="main">
+                            <input type="hidden" name="version" value="@category.Version" />
+                            <CategoryFields Category="category" />
+                        </RevealForm>
+                        @if (category.InUse)
+                        {
+                            <RevealForm Action="@($"/categories/{category.Id}/archive")" Label="Archive" Submit="Archive category" Danger="true" Swap="main">
+                                <input type="hidden" name="version" value="@category.Version" />
+                                <p>Transactions in @category.Name keep it, but it can't be chosen any more@(count > 0 ? " and its rules stop working" : ""). You can restore it.</p>
+                            </RevealForm>
+                        }
+                        else
+                        {
+                            <RevealForm Action="@($"/categories/{category.Id}/delete")" Label="Delete" Submit="Delete category" Danger="true" Swap="main">
+                                <p>Nothing uses @category.Name, so it can be deleted.</p>
+                            </RevealForm>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        @if (names.Categories.Where(c => c.Archived).ToList() is { Count: > 0 } archived)
+        {
+            <h3 class="tx-day">Archived</h3>
+            <ul class="list">
+                @foreach (var category in archived)
+                {
+                    var address = $"/categories/{category.Id}/restore";
+                    <li>
+                        <span class="list-main">@category.Name<small>@category.Group</small></span>
+                        <form method="post" action="@address" hx-post="@address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="version" value="@category.Version" />
+                            <button class="btn" type="submit">Restore<span class="visually-hidden"> @category.Name</span></button>
+                        </form>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    /// <summary>The rules were just run: how many transactions they gave a category.</summary>
+    [SupplyParameterFromQuery(Name = "ran")] private int? Ran { get; set; }
+
+    private HouseholdNames? names;
+    private IReadOnlyList<CategoryRule> rules = [];
+
+    private static string Heading(CategoryKind kind, string group)
+    {
+        var word = kind == CategoryKind.Income ? "income" : "spending";
+        return group.Equals(word, StringComparison.OrdinalIgnoreCase) ? group : $"{group} ({word})";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (loading, ordered) = (HouseholdNames.LoadAsync(Api, Context.RequestAborted), Api.ListRulesAsync(Context.RequestAborted));
+        await Task.WhenAll(loading, ordered);
+        (names, rules) = (await loading, await ordered);
+    }
+}
