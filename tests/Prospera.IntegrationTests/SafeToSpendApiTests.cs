@@ -310,9 +310,9 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         await scene.ItemAsync("Transfer out", RecurringKind.Transfer, scene.AlexEveryday, -50000, Day(2026, 12, 25), other: scene.Everyday);
         await scene.TransferAsync(scene.AlexEveryday, savings, Day(2026, 12, 25), 50000);
 
-        // The same words and amount, but the money went to Alex's own savings. What is due today still counts.
+        // The same words and amount, but the money went to Alex's own savings. What is due today still counts, from tomorrow.
         var joint = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
-        Assert.Equal((50000, 0), (joint.SafeCents, joint.Awaited.Count));
+        Assert.Equal((0, 50000, 0), (joint.Days[0].Cents, joint.Days[1].Cents, joint.Awaited.Count));
     }
 
     /// <summary>Saves an item's new amount as the form does when its date is left as it came.</summary>
@@ -399,5 +399,70 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         Assert.Empty(safe.Scheduled);
         Assert.Equal([("Rent", Day(2026, 12, 28), -200000L), ("Top up", Day(2027, 1, 3), 5000L)], safe.OnClosedAccounts.Select(d => (d.Name, d.Due, d.AmountCents)));
         Assert.Equal(["Top up"], (await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct)).OnClosedAccounts.Select(d => d.Name));
+    }
+
+    [Theory]
+    [InlineData(10000, 25000, null)]
+    [InlineData(25000, 0, 75000L)]
+    public async Task Short_by_counts_the_amounts_already_set(long now, long later, long? shortBy)
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var category = await scene.Home.AddCategoryAsync();
+        // It starts this week, so it holds one week's amount. Five Mondays come before the bill.
+        var envelope = await scene.Api.CreateEnvelopeAsync(new()
+        {
+            BudgetId = BudgetScene.Joint, Name = "Bills", Kind = EnvelopeKind.SetAside, WeeklyCents = now, StartWeek = Day(2026, 12, 21), CategoryIds = { category.Id },
+        }, Ct);
+        await scene.ItemAsync("Insurance", RecurringKind.Bill, scene.Everyday, -100000, Day(2027, 1, 29), Frequency.Yearly, categoryId: category.Id);
+        await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = later, FromWeek = Day(2026, 12, 28) }, Ct);
+
+        Assert.Equal(shortBy, Assert.Single((await scene.WeekAsync()).Envelopes).Shortfall?.Cents);
+    }
+
+    [Theory]
+    [InlineData(EnvelopeKind.SetAside, false)]
+    [InlineData(EnvelopeKind.SetAside, true)]
+    [InlineData(EnvelopeKind.Spending, false)]
+    public async Task Paid_bill_without_a_category_yet_comes_off_once(EnvelopeKind kind, bool split)
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 11, 1), 300000);
+        // Full for the bill, with no weekly amount to muddle the sum.
+        var (envelope, category) = await scene.EnvelopeAsync(0, kind: kind, opening: 215000);
+        await scene.ItemAsync("Insurance", RecurringKind.Bill, scene.Everyday, -215000, Day(2026, 11, 20), Frequency.Yearly, categoryId: category.Id);
+        var paid = await scene.Home.SpendAsync(scene.Everyday, Day(2026, 11, 20), -215000, "Insurance");
+
+        // 3,000.00 less the 2,150.00 that went.
+        var before = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
+        Assert.Equal((85000, 0), (before.SafeCents, before.HeldCents));
+        Assert.Equal(215000, Assert.Single((await scene.WeekAsync()).Envelopes).LeftCents);
+
+        // Sorting it changes nothing here, whole or in parts; the envelope pays it then.
+        if (split) await scene.Api.SplitTransactionAsync(new() { Id = paid.Id, Version = paid.Version, Parts = { new SplitPart { AmountCents = -200000, CategoryId = category.Id }, new SplitPart { AmountCents = -15000, CategoryId = category.Id } } }, Ct);
+        else await scene.Api.CategoriseTransactionsAsync(new() { Ids = { paid.Id }, CategoryId = category.Id }, Ct);
+        var after = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
+        Assert.Equal((85000, 0), (after.SafeCents, after.HeldCents));
+        Assert.Equal(0, Assert.Single((await scene.WeekAsync()).Envelopes).LeftCents);
+    }
+
+    [Fact]
+    public async Task Pay_due_today_counts_from_tomorrow_until_it_arrives()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 11, 1), 50000);
+        await scene.ItemAsync("Pay", RecurringKind.Income, scene.AlexEveryday, 250000, Day(2026, 12, 25), Frequency.Fortnightly, categoryId: pay.Id);
+        await scene.ItemAsync("Rent", RecurringKind.Bill, scene.AlexEveryday, -200000, Day(2026, 12, 28), categoryId: (await scene.Home.AddCategoryAsync()).Id);
+
+        // 500.00 is here today, 3,000.00 would be tomorrow and 1,000.00 once the rent is paid.
+        var before = await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct);
+        Assert.Equal((50000, Day(2026, 12, 25), Day(2026, 12, 26), 0), (before.SafeCents, before.LowPointOn, before.NextPay, before.Awaited.Count));
+        Assert.Equal([50000L, 300000L, 300000L, 100000L], before.Days.Take(4).Select(d => d.Cents));
+        Assert.Equal((Day(2026, 12, 25), Day(2026, 12, 26)), (before.Scheduled[0].Due, before.Scheduled[0].CountedOn));
+
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 25), 250000, "Pay", pay.Id);
+
+        var after = await scene.Api.GetSafeToSpendAsync(scene.Home.Alex.Id, Ct);
+        Assert.Equal((100000, Day(2027, 1, 8)), (after.SafeCents, after.NextPay));
     }
 }

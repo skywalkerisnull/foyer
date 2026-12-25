@@ -138,24 +138,24 @@ public class EnvelopeLedgerTests
     {
         (DateOnly, long)[] bills = [(new(2027, 1, 12), 8900), (new(2027, 1, 14), 215000)];
 
-        Assert.Equal((36441, new DateOnly(2027, 1, 14)), EnvelopeLedger.Shortfall(156892, 10189, Today, bills));
-        Assert.Null(EnvelopeLedger.Shortfall(156892, 25000, Today, bills));
-        Assert.Null(EnvelopeLedger.Shortfall(0, 0, Today, []));
+        Assert.Equal((36441, new DateOnly(2027, 1, 14)), EnvelopeLedger.Shortfall(156892, _ => 10189, Today, bills));
+        Assert.Null(EnvelopeLedger.Shortfall(156892, _ => 25000, Today, bills));
+        Assert.Null(EnvelopeLedger.Shortfall(0, _ => 0, Today, []));
     }
 
     [Fact]
     public void Shortfall_counts_mondays_after_today_up_to_the_due_date()
     {
         // From Friday 25 December: none to Sunday the 27th, one to Monday the 28th.
-        Assert.Equal((100, new DateOnly(2026, 12, 27)), EnvelopeLedger.Shortfall(0, 100, Today, [(new(2026, 12, 27), 100)]));
-        Assert.Null(EnvelopeLedger.Shortfall(0, 100, Today, [(new(2026, 12, 28), 100)]));
+        Assert.Equal((100, new DateOnly(2026, 12, 27)), EnvelopeLedger.Shortfall(0, _ => 100, Today, [(new(2026, 12, 27), 100)]));
+        Assert.Null(EnvelopeLedger.Shortfall(0, _ => 100, Today, [(new(2026, 12, 28), 100)]));
         // Today is a Monday: its amount is already in what is left.
-        Assert.Equal((100, new DateOnly(2026, 12, 28)), EnvelopeLedger.Shortfall(0, 100, new(2026, 12, 28), [(new(2026, 12, 28), 100)]));
+        Assert.Equal((100, new DateOnly(2026, 12, 28)), EnvelopeLedger.Shortfall(0, _ => 100, new(2026, 12, 28), [(new(2026, 12, 28), 100)]));
         // Late: due before today, and still owed.
-        Assert.Equal((40, new DateOnly(2026, 12, 20)), EnvelopeLedger.Shortfall(60, 100, Today, [(new(2026, 12, 20), 100)]));
+        Assert.Equal((40, new DateOnly(2026, 12, 20)), EnvelopeLedger.Shortfall(60, _ => 100, Today, [(new(2026, 12, 20), 100)]));
     }
 
     [Fact]
     public void Bills_due_on_one_day_are_needed_together() =>
-        Assert.Equal((150, new DateOnly(2026, 12, 26)), EnvelopeLedger.Shortfall(50, 0, Today, [(new(2026, 12, 26), 100), (new(2026, 12, 26), 100)]));
+        Assert.Equal((150, new DateOnly(2026, 12, 26)), EnvelopeLedger.Shortfall(50, _ => 0, Today, [(new(2026, 12, 26), 100), (new(2026, 12, 26), 100)]));
 }
