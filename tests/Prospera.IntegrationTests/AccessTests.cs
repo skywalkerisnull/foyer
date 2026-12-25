@@ -58,7 +58,10 @@ public class AccessTests(ProsperaFixture fixture)
 
         Assert.Equal(HttpStatusCode.Redirect, home.StatusCode);
         Assert.Equal("/denied", home.Headers.Location!.AbsolutePath);
-        Assert.Contains("You don't have access", WebUtility.HtmlDecode(await denied.Content.ReadAsStringAsync(Ct)));
+        var html = await denied.ReadHtmlAsync();
+        Assert.Contains("You don't have access", html);
+        using var signOut = await client.SendAsync(Pages.FormRequest(html, "/signout"), Ct);
+        Assert.StartsWith(fixture.Issuer, signOut.Headers.Location!.AbsoluteUri, StringComparison.Ordinal);
     }
 
     [Fact]

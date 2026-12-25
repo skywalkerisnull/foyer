@@ -1,0 +1,88 @@
+/* Prospera design tokens. The only file with colour values (ARCH-071).
+   Copy to wwwroot/css/tokens.css and the font to wwwroot/fonts/ .
+   Theme follows the device; <html data-theme="light|dark"> overrides it. */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  /* first path: wwwroot/css; second: beside this file in docs/design */
+  src: url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2"),
+       url("fonts/atkinson-hyperlegible-next.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* surfaces and ink */
+  --c-ground:      light-dark(#f4f3f7, #141119);
+  --c-surface:     light-dark(#ffffff, #1f1b28);
+  --c-sunken:      light-dark(#ebe9f0, #2a2535);
+  --c-ink:         light-dark(#1d1929, #efecf5);
+  --c-ink-soft:    light-dark(#57516a, #b4aec6);
+  --c-line:        light-dark(#dcd9e4, #373145);
+  --c-line-strong: light-dark(#857f97, #7d7692);   /* control borders, 3:1 */
+
+  /* action: mulberry */
+  --c-accent:      light-dark(#6a2c70, #dba8e0);
+  --c-accent-hover:light-dark(#53205a, #e9c4ed);
+  --c-on-accent:   light-dark(#ffffff, #24102a);
+  --c-accent-wash: light-dark(#f3e9f4, #352339);
+  --c-focus:       light-dark(#1a56db, #8fb4ff);
+
+  /* people, in order of creation. Always beside a name. */
+  --c-p1:          light-dark(#007d9c, #219c9d);
+  --c-p2:          light-dark(#a86200, #c4831f);
+  --c-p3:          light-dark(#4a63b8, #7f96e0);
+  --c-on-person:   light-dark(#ffffff, #100e15);
+
+  /* meaning. Always with a sign, word or shape. */
+  --c-rise:        light-dark(#17693a, #6fd39a);
+  --c-fall:        light-dark(#a8231c, #ff9d92);
+  --c-fall-wash:   light-dark(#fbeceb, #3a1f22);
+  --c-warn:        light-dark(#7a4d00, #f0c46a);
+  --c-warn-wash:   light-dark(#fdf2da, #362b15);
+  --c-new:         light-dark(#17693a, #6fd39a);
+  --c-new-wash:    light-dark(#e6f4ec, #172d22);
+
+  --c-scrim:       light-dark(rgb(29 25 41 / .45), rgb(0 0 0 / .6));
+  --shadow-pop:    0 8px 28px light-dark(rgb(29 25 41 / .18), rgb(0 0 0 / .55));
+
+  /* type: one family; weight and size do the work */
+  --font: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fs-xs: .8125rem;   /* 13 */
+  --fs-s: .875rem;     /* 14 */
+  --fs-m: 1rem;        /* 16 */
+  --fs-l: 1.1875rem;   /* 19 */
+  --fs-xl: 1.5rem;     /* 24 */
+  --fs-2xl: 2rem;      /* 32 */
+  --fs-total: clamp(2.5rem, 1.7rem + 3.4vw, 3.75rem);
+  --lh-tight: 1.15;
+  --lh: 1.45;
+  --fw: 400;
+  --fw-medium: 550;
+  --fw-bold: 700;
+
+  /* spacing */
+  --s-1: .25rem;
+  --s-2: .5rem;
+  --s-3: .75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+
+  /* shape: controls soft, panels nearly square, people marks round or square */
+  --r-1: 3px;
+  --r-2: 8px;
+  --r-3: 14px;
+  --r-pill: 999px;
+
+  --tap: 2.75rem;      /* 44px: touch target on phones */
+  --control: 2.25rem;  /* control height with a mouse */
+  --rail-w: 13.5rem;
+  --page-max: 68rem;
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }

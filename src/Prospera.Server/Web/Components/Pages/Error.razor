@@ -1,5 +1,6 @@
 @page "/error"
 @page "/error/{Status:int}"
+@layout BareLayout
 @attribute [AllowAnonymous]
 @* What a failure renders (ErrorPages). Nothing of the failure itself is shown. *@
 @if (Status == StatusCodes.Status404NotFound)
@@ -10,7 +11,8 @@ else
 {
     <PageTitle>Something went wrong · Prospera</PageTitle>
     <h1>Something went wrong</h1>
-    <p>Your changes weren't saved. <a href="/">Go to the overview</a></p>
+    <p>Your changes weren't saved. Try again in a moment.</p>
+    <div class="actions"><a class="btn btn--primary" href="/">Go to the overview</a></div>
 }
 
 @code {
