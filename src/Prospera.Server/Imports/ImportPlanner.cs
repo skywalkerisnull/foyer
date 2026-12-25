@@ -50,7 +50,7 @@ public static class ImportPlanner
                 continue;
             }
 
-            var key = (row.Date, row.AmountCents, MatchText.From(row.Description));
+            var key = Key(row);
             if (!identical.TryGetValue(key, out var same)) identical[key] = same = new([]);
             if (same.TakeExisting() is { } match)
             {
@@ -66,6 +66,19 @@ public static class ImportPlanner
         MarkSimilar(plan, existing.Where(e => !matched.Contains(e.Id)));
         return plan;
     }
+
+    /// <summary>
+    /// The chosen rows of a plan, none of them already imported. Identical rows are numbered again without the gaps that the
+    /// ones not chosen would leave, so a later import counts them right.
+    /// </summary>
+    public static IReadOnlyList<PlannedRow> Choose(IReadOnlyList<PlannedRow> plan, Func<PlannedRow, bool> isChosen)
+    {
+        var numbers = plan.Where(p => p.State != RowState.AlreadyImported && p.Row.BankId is null).GroupBy(p => Key(p.Row))
+            .ToDictionary(g => g.Key, g => new Queue<int>(g.Select(p => p.Occurrence)));
+        return [.. plan.Where(isChosen).Select(p => p.Row.BankId is null ? p with { Occurrence = numbers[Key(p.Row)].Dequeue() } : p)];
+    }
+
+    private static (DateOnly Date, long AmountCents, string MatchText) Key(ParsedRow row) => (row.Date, row.AmountCents, MatchText.From(row.Description));
 
     /// <summary>Pairs new rows with transactions the file doesn't account for: the nearest dates first, and each only once.</summary>
     private static void MarkSimilar(PlannedRow[] plan, IEnumerable<ExistingRow> unmatched)
