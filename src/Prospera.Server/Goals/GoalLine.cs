@@ -19,6 +19,17 @@ internal readonly record struct GoalLine(long Floor, long Goal, bool IsDebt)
 
     public bool IsReached(long balance) => balance >= Goal;
 
+    /// <summary>The first of some balances that reaches it; null when none does.</summary>
+    public DateOnly? FirstReached(IEnumerable<(DateOnly Date, long Cents)> balances)
+    {
+        foreach (var (date, cents) in balances)
+        {
+            if (IsReached(cents)) return date;
+        }
+
+        return null;
+    }
+
     /// <summary>How much of the way a balance is, from 0 to 10000. Only a goal that is reached is at 10000.</summary>
     public int ProgressBp(long balance) =>
         IsReached(balance) ? 10_000 : Goal <= Floor || balance <= Floor ? 0 : (int)((Int128)(balance - Floor) * 10_000 / (Goal - Floor));

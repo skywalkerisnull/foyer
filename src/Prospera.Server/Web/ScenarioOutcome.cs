@@ -5,7 +5,7 @@ using Prospera.Server.Forecasts;
 
 namespace Prospera.Server.Web;
 
-/// <summary>Scenarios beside today's plan: over the period asked for, and over thirty years for when loans are gone.</summary>
+/// <summary>Scenarios beside today's plan: over the period asked for, and over thirty years for when loans are gone and goals are reached.</summary>
 /// <param name="Plan">Today's plan, which the API calls the baseline.</param>
 /// <param name="Results">One for each combination asked for.</param>
 public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<ScenarioOutcome> Results)
@@ -20,7 +20,7 @@ public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<Scena
         var longest = years == Longest ? asked : AskAsync(Longest);
         await Task.WhenAll(asked, longest);
         var (near, far) = (await asked, await longest);
-        return new(near.Baseline, [.. near.Combinations.Zip(far.Combinations, (r, l) => new ScenarioOutcome(near.Baseline, r, LoansOf(far.Baseline), LoansOf(l), far.Baseline.Forecast.End.ToDay()))]);
+        return new(near.Baseline, [.. near.Combinations.Zip(far.Combinations, (r, l) => new ScenarioOutcome(near.Baseline, r, LoansOf(far.Baseline), LoansOf(l), far.Baseline.Forecast.End.ToDay(), far.Baseline.Summary.Goals, l.Summary.Goals))]);
     }
 
     private static IReadOnlyList<DebtCleared> LoansOf(ScenarioResult result)
@@ -34,7 +34,10 @@ public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<Scena
 /// <param name="PlanLoans">When each loan is gone on today's plan, looking thirty years ahead.</param>
 /// <param name="Loans">The same with the scenarios.</param>
 /// <param name="Horizon">The last day of those thirty years.</param>
-public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result, IReadOnlyList<DebtCleared> PlanLoans, IReadOnlyList<DebtCleared> Loans, DateOnly Horizon)
+/// <param name="PlanGoals">When each goal is reached on today's plan, looking ten years ahead whatever the period.</param>
+/// <param name="Goals">The same with the scenarios.</param>
+public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result, IReadOnlyList<DebtCleared> PlanLoans, IReadOnlyList<DebtCleared> Loans, DateOnly Horizon,
+    IReadOnlyList<GoalAhead> PlanGoals, IReadOnlyList<GoalAhead> Goals)
 {
     private const long WorthSaying = 100_00;
 
@@ -45,6 +48,9 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
     public long Interest => Result.Summary.InterestChargedCents - Plan.Summary.InterestChargedCents;
 
     public long LowestCash => Result.Summary.LowestCashCents - Plan.Summary.LowestCashCents;
+
+    /// <summary>"$12,300 better off." or that there's no difference.</summary>
+    public string NetWorthInWords() => ToTheDollar(NetWorth) switch { 0 => "no difference.", > 0 => $"{MoneyText.Dollars(NetWorth)} better off.", _ => $"{MoneyText.Dollars(-NetWorth)} worse off." };
 
     /// <summary>"The least cash you'd have is $62,900, on 5 Mar 2027: $4,000 less than on today's plan."</summary>
     public string CashInWords()
@@ -68,19 +74,22 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
             var cents = envelopes.Sum(e => e.Cents);
             if (Math.Abs(cents) < WorthSaying) return null;
             var (amount, less) = (MoneyText.Dollars(Math.Abs(cents)), cents > 0);
-            var (names, why) = (AccountText.List([.. envelopes.Select(e => e.Name)]), (envelopes.Count == 1, less) switch
-            {
-                (true, true) => "envelope, because the higher repayment comes out of it",
-                (true, false) => "envelope, because the lower repayment leaves more in it",
-                (false, true) => "envelopes, because the higher repayments come out of them",
-                (false, false) => "envelopes, because the lower repayments leave more in them",
-            });
-            var from = $"from the {names} {why}.";
+            var from = FromEnvelopes([.. envelopes.Select(e => e.Name)], less);
             if (Math.Sign(cents) == Math.Sign(NetWorth) && Math.Abs(cents) <= Math.Abs(NetWorth)) return $"{amount} of this is spending {(less ? "less" : "more")} {from}";
             var rest = NetWorth - cents;
             return $"{amount} {(less ? "less" : "more")} is spent {from} Without that {(ToTheDollar(rest) == 0 ? "there'd be no difference" : $"you'd be {MoneyText.Dollars(Math.Abs(rest))} {(rest > 0 ? "better off" : "worse off")}")}.";
         }
     }
+
+    /// <summary>"from the Home loan envelope, because the higher repayment comes out of it."</summary>
+    /// <param name="less">Whether less is spent from them.</param>
+    public static string FromEnvelopes(IReadOnlyList<string> names, bool less) => $"from the {AccountText.List(names)} " + (names.Count == 1, less) switch
+    {
+        (true, true) => "envelope, because the higher repayment comes out of it.",
+        (true, false) => "envelope, because the lower repayment leaves more in it.",
+        (false, true) => "envelopes, because the higher repayments come out of them.",
+        (false, false) => "envelopes, because the lower repayments leave more in them.",
+    };
 
     /// <summary>When the last loan is gone; null when there are none either way.</summary>
     public string? LoansInWords()
@@ -121,13 +130,9 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
     public IReadOnlyList<string> PaidOff() =>
         [.. Result.Forecast.Warnings.Where(w => w.Kind == ForecastWarningKind.LoanPaidOff).Select(w => $"Payments into {w.Label} stop in {Month(w.Date.ToDay())}, when it is paid off. The rest of the money stays in the account it came from.")];
 
-    /// <summary>What today's plan doesn't warn of, or warns of less: accounts that go below zero, or further below, first.</summary>
+    /// <summary>What today's plan doesn't warn of. Accounts below zero are <see cref="BudgetAnswer.BelowZero"/>'s to tell.</summary>
     public IReadOnlyList<string> Concerns()
     {
-        var (before, after) = (Lowest(Plan), Lowest(Result));
-        var overdrawn = after.Where(a => !before.ContainsKey(a.Key)).Select(a => $"{a.Value.Label} would go below zero from {DayText.Short(a.Value.Date)}, down to {MoneyText.Dollars(a.Value.Cents)}.");
-        var further = after.Where(a => before.TryGetValue(a.Key, out var was) && ToTheDollar(a.Value.Cents) < ToTheDollar(was.Cents))
-            .Select(a => $"{a.Value.Label} would go further below zero: {MoneyText.Dollars(a.Value.Cents)}, not {MoneyText.Dollars(before[a.Key].Cents)}.");
         var known = Others(Plan).Select(w => (w.Kind, w.AccountId)).ToHashSet();
         var others = Others(Result).Where(w => !known.Contains((w.Kind, w.AccountId))).Select(w => w.Kind switch
         {
@@ -135,10 +140,7 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
             ForecastWarningKind.BillsPassAmount => $"From {DayText.Short(w.Date)} the bills and repayments in {w.Label} come to {MoneyText.Format(w.Cents)} a week, more than the {MoneyText.Format(w.OfCents)} you set for it. They are paid in full.",
             _ => $"{w.Label}.",
         });
-        return [.. overdrawn, .. further, .. others.Distinct()];
-
-        static Dictionary<string, ForecastWarning> Lowest(ScenarioResult result) =>
-            result.Forecast.Warnings.Where(w => w.Kind == ForecastWarningKind.Shortfall).GroupBy(w => w.AccountId).ToDictionary(w => w.Key, w => w.MinBy(each => each.Cents)!);
+        return [.. others.Distinct()];
 
         // What was left out is told with its reason, and tax years assumed are the same either way.
         static IEnumerable<ForecastWarning> Others(ScenarioResult result) =>
@@ -152,12 +154,12 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
     /// <summary>The day the last of them is gone; null when one still owes at the end.</summary>
     private static DateOnly? Gone(IReadOnlyList<DebtCleared> loans) => loans.Any(l => l.ClearedOn is null) ? null : loans.Max(l => l.ClearedOn.ToDay());
 
-    private static int Months(DateOnly from, DateOnly to) => 12 * (to.Year - from.Year) + to.Month - from.Month;
+    internal static int Months(DateOnly from, DateOnly to) => 12 * (to.Year - from.Year) + to.Month - from.Month;
 
     /// <summary>A month either way is only how repayments round.</summary>
     private static bool Differ(DateOnly was, DateOnly now) => Math.Abs(Months(was, now)) > 1;
 
-    private static string Apart(DateOnly was, DateOnly now)
+    internal static string Apart(DateOnly was, DateOnly now)
     {
         var months = Months(was, now);
         var (years, rest) = Math.DivRem(Math.Abs(months), 12);

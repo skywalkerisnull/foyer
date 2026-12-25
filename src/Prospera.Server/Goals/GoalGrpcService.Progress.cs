@@ -48,14 +48,8 @@ public sealed partial class GoalGrpcService
 
         var courses = await CoursesAsync(ids, view, today, ct);
         foreach (var (id, course) in await EnvelopeCoursesAsync([.. goals.Select(g => g.EnvelopeId).OfType<Guid>().Distinct()], today, ct)) courses[id] = course;
-        var taken = new Dictionary<Guid, long>();
-        foreach (var goal in goals)
+        foreach (var (goal, place, line) in GoalLines.Of(goals, g => g.AccountId ?? g.EnvelopeId, id => kinds.TryGetValue(id, out var kind) && kind.IsDebt(), id => courses[id].First))
         {
-            var place = goal.AccountId ?? goal.EnvelopeId!.Value;
-            var isDebt = goal.AccountId is { } account && kinds[account].IsDebt();
-            var floor = isDebt ? courses[place].First : taken.GetValueOrDefault(place);
-            var line = new GoalLine(floor, isDebt ? -goal.TargetCents : floor + goal.TargetCents, isDebt);
-            if (!isDebt) taken[place] = line.Goal;
             response.Goals.Add(Progress(goal, line, courses[place], today));
         }
 
@@ -71,8 +65,7 @@ public sealed partial class GoalGrpcService
 
         var now = course.Past[^1].Cents;
         (progress.NowCents, progress.ProgressBp) = (line.Amount(now), line.ProgressBp(now));
-        DateOnly? reached = null;
-        if (course.Ahead.Count > 0 && course.Ahead.FirstOrDefault(p => line.IsReached(p.Cents)) is { Date.Year: > 1 } first) reached = first.Date;
+        var reached = line.FirstReached(course.Ahead);
         if (course.Envelope is { } envelope)
         {
             (progress.PlanDate, progress.OverCents) = (reached.ToProto(), Math.Max(0, -now));

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Prospera.Contracts.V1;
+using Prospera.Server.Forecasts;
 
 namespace Prospera.Server.Web;
 
@@ -59,6 +60,11 @@ public sealed class ForecastShown
     public long Since(int row, Func<ForecastPoint, long> flow) => row == 0 ? 0 : run.Points.Take(at[row] + 1).Skip(at[row - 1] + 1).Sum(flow);
 
     public IReadOnlyList<(DateOnly Date, long Cents)> Line(Func<ForecastPoint, long> figure) => [.. at.Select(i => (run.Points[i].Date.ToDay(), figure(run.Points[i])))];
+
+    /// <summary>What the everyday, offset and savings accounts hold together at a point.</summary>
+    public static long Cash(RunForecastResponse run, ForecastPoint point) => Total(run, point, k => k.HoldsCash());
+
+    public static long Total(RunForecastResponse run, ForecastPoint point, Func<AccountKind, bool> which) => run.Accounts.Zip(point.BalancesCents).Where(b => which(b.First.Kind)).Sum(b => b.Second);
 
     /// <summary>The days a row's events are from: those after the row before.</summary>
     public (DateOnly From, DateOnly To) Days(int row) => (row == 0 ? Dates[0] : row == 1 ? Dates[0] : Dates[row - 1].AddDays(1), Dates[row]);

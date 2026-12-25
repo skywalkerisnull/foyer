@@ -1,5 +1,6 @@
 using Prospera.Forecasting;
 using Prospera.Server.Accounts;
+using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
@@ -44,4 +45,20 @@ public class SharesTests
 
     [Fact]
     public void Nobody_owns_nothing() => Assert.Empty(Shares.Split(100, []));
+
+    [Fact]
+    public void What_moves_between_two_amounts_is_the_difference_of_their_splits()
+    {
+        IReadOnlyList<Owner> thirds = [new(Id(1), 3333, 1), new(Id(2), 3333, 2), new(Id(3), 3334, 3)];
+        IReadOnlyList<Owner> halves = [new(Id(1), 5000, 2), new(Id(2), 5000, 1)];
+        var moved = new long[3];
+        foreach (var owners in new[] { thirds, halves })
+        {
+            foreach (var (was, now) in new[] { (0L, 101L), (101L, -50L), (-7L, -8L), (99_999L, 100_000L) })
+            {
+                Shares.Moved(was, now, owners, moved);
+                Assert.Equal(owners.Select(o => Shares.Split(now, owners)[o.PersonId] - Shares.Split(was, owners)[o.PersonId]), moved.Take(owners.Count));
+            }
+        }
+    }
 }

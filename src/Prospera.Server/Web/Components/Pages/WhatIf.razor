@@ -64,30 +64,61 @@
         @if (onlyTogether) { <p>This is all @picked.Count combined. Tick two to see them apart as well.</p> }
         @foreach (var (at, result) in compared.Results.Index())
         {
+            var budget = new BudgetAnswer(result);
+            var goals = budget.Goals();
             <div class="stack stack--tight">
                 <h3><span class="key">@Line(at)@lines[at].Name</span></h3>
-                <p>
-                    @(ScenarioOutcome.ToTheDollar(result.NetWorth) switch { 0 => "No difference to your net worth.", > 0 => $"{MoneyText.Dollars(result.NetWorth)} better off.", _ => $"{MoneyText.Dollars(-result.NetWorth)} worse off." })
-                    @string.Join(" ", result.Spared()) @result.CashInWords() @result.LoansInWords()
-                </p>
+                <p><strong class="networth-label">@budget.Headline</strong><br />@budget.When</p>
                 <LeftOutChanges Run="result.Result.Forecast" />
-                <ul class="stack stack--tight"><ConcernList Outcome="result" /></ul>
+                <ul class="stack stack--tight">
+                    <AnswerLines Lines="budget.Money().Concat(budget.BelowZero())" />
+                    <li>@result.CashInWords()</li>
+                    <ConcernList Outcome="result" />
+                    <AnswerLines Lines="goals.Where(g => g.Mark != AnswerMark.Same)" />
+                    @if (goals.Count > 0 && goals.All(g => g.Mark == AnswerMark.Same)) { <li>It makes no difference to when your goals are reached.</li> }
+                    <li>Net worth: @result.NetWorthInWords() @string.Join(" ", result.Spared()) @result.LoansInWords()</li>
+                </ul>
             </div>
         }
+        <p class="small soft">Left over is money in less money out, loan repayments and spending included.</p>
+        <EstimateNote />
+    </section>
+    <section class="panel" aria-labelledby="cash">
+        <h2 id="cash">Cash against today's plan</h2>
+        <LineChart Id="cash-compare" Title="How far your cash is from today's plan at each month's end" Series="@Drawn(ForecastShown.Cash)" LastLabel="@plan.RowName(plan.Dates.Count - 1)">
+            <Notes>Each line is that what-if less today's plan, so today's plan sits on zero. Cash is what is in your everyday, offset and savings accounts together.</Notes>
+        </LineChart>
+        <StackedTable Columns="@([new("What if"), new("Left over"), new("Least cash", true), new("Below zero")])">
+            <tr>
+                <th scope="row"><span class="key">@Base()Today's plan</span></th>
+                <Cell Label="Left over"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.WeekToWeek.Stretches[0].WeeklyLeftCents)</span> a week on average</Cell>
+                <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(compared.Plan.Summary.LowestCashOn)</span></Cell>
+                <Cell Label="Below zero">@Below(compared.Plan)</Cell>
+            </tr>
+            @foreach (var (at, result) in compared.Results.Index())
+            {
+                var budget = new BudgetAnswer(result);
+                <tr>
+                    <th scope="row"><span class="key">@Line(at)@lines[at].Name</span></th>
+                    <Cell Label="Left over">@budget.Headline<br /><span class="soft">@budget.When</span></Cell>
+                    <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(result.Result.Summary.LowestCashOn)</span><br /><AgainstPlan Cents="result.LowestCash" /></Cell>
+                    <Cell Label="Below zero">@Below(result.Result)</Cell>
+                </tr>
+            }
+        </StackedTable>
         <EstimateNote />
     </section>
     <section class="panel" aria-labelledby="worth">
         <h2 id="worth">Net worth against today's plan</h2>
-        <LineChart Id="compare" Title="How far net worth is from today's plan at each month's end" Series="Drawn" LastLabel="@plan.RowName(plan.Dates.Count - 1)">
+        <LineChart Id="compare" Title="How far net worth is from today's plan at each month's end" Series="@Drawn((_, point) => point.NetWorthCents)" LastLabel="@plan.RowName(plan.Dates.Count - 1)">
             <Notes>Each line is that what-if less today's plan, so today's plan sits on zero. On the full scale the lines would be too close to tell apart.</Notes>
         </LineChart>
-        <StackedTable Columns="@([new("What if"), new(WorthName, true), new("Against today's plan", true), new("Interest charged", true), new("Least cash", true), new("Loan-free", true)])">
+        <StackedTable Columns="@([new("What if"), new(WorthName, true), new("Against today's plan", true), new("Interest charged", true), new("Loan-free", true)])">
             <tr>
-                <th scope="row"><span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><line class="line s-base" x1="1" x2="25" y1="4" y2="4" /></svg>Today's plan</span></th>
+                <th scope="row"><span class="key">@Base()Today's plan</span></th>
                 <Cell Label="@WorthName" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.EndNetWorthCents)</span></Cell>
                 <Cell Label="Against today's plan" Right="true"></Cell>
                 <Cell Label="Interest charged" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.InterestChargedCents)</span></Cell>
-                <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(compared.Plan.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(compared.Plan.Summary.LowestCashOn)</span></Cell>
                 <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(compared.Results[0].PlanLoans, compared.Results[0].Horizon)</Cell>
             </tr>
             @foreach (var (at, result) in compared.Results.Index())
@@ -97,12 +128,11 @@
                     <Cell Label="@WorthName" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.EndNetWorthCents)</span></Cell>
                     <Cell Label="Against today's plan" Right="true"><AgainstPlan Cents="result.NetWorth" Better="true" /></Cell>
                     <Cell Label="Interest charged" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.InterestChargedCents)</span><br /><AgainstPlan Cents="result.Interest" /></Cell>
-                    <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(result.Result.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(result.Result.Summary.LowestCashOn)</span><br /><AgainstPlan Cents="result.LowestCash" /></Cell>
                     <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(result.Loans, result.Horizon)</Cell>
                 </tr>
             }
         </StackedTable>
-        <p class="small soft">Cash is what is in your everyday, offset and savings accounts together. Loan-free dates look 30 years ahead, whatever the period.</p>
+        <p class="small soft">Loan-free dates look 30 years ahead, whatever the period.</p>
         <EstimateNote />
     </section>
 }
@@ -137,9 +167,21 @@
     private Compared? Together => lines.Find(l => l.Ids.Count > 1);
     private string WorthName => $"Net worth, {ForecastShown.MonthName(compared!.Plan.Forecast.End.ToDay())}";
 
-    private List<ChartSeries> Drawn => [new("Today's plan", "s-base", plan.Line(_ => 0)), .. compared!.Results.Select((r, at) => new ChartSeries(lines[at].Name, $"s-{at + 1}", Less(new(r.Result.Forecast))))];
+    /// <summary>How far a figure of each run is from today's plan's.</summary>
+    private List<ChartSeries> Drawn(Func<RunForecastResponse, ForecastPoint, long> figure)
+    {
+        return [new("Today's plan", "s-base", plan.Line(_ => 0)), .. compared!.Results.Select((r, at) => new ChartSeries(lines[at].Name, $"s-{at + 1}", Less(r.Result.Forecast)))];
 
-    private IReadOnlyList<(DateOnly, long)> Less(ForecastShown shown) => [.. plan.Dates.Select((d, i) => (d, shown.Point(i).NetWorthCents - plan.Point(i).NetWorthCents))];
+        IReadOnlyList<(DateOnly, long)> Less(RunForecastResponse run)
+        {
+            var shown = new ForecastShown(run);
+            return [.. plan.Dates.Select((d, i) => (d, figure(run, shown.Point(i)) - figure(compared!.Plan.Forecast, plan.Point(i))))];
+        }
+    }
+
+    /// <summary>Which accounts go below zero, and when first.</summary>
+    private static string Below(ScenarioResult result) =>
+        result.Summary.BelowZero.Count == 0 ? "None" : string.Join(", ", result.Summary.BelowZero.Select(b => $"{b.Name} from {DayText.Short(b.From)}"));
 
     private string NameOf(string id) => scenarios!.First(s => s.Id == id).Name;
 
@@ -148,6 +190,7 @@
     private string Changes(Scenario scenario) => scenario.Changes.Count == 0 ? "No changes yet" : string.Join(", then ", scenario.Changes.Take(3).Select(c => text.Of(c).What)) + (scenario.Changes.Count > 3 ? $", and {scenario.Changes.Count - 3} more" : "");
 
     private static RenderFragment Line(int at) => @<svg viewBox="0 0 26 8" aria-hidden="true"><line class="@($"line s-{at + 1}")" x1="1" x2="25" y1="4" y2="4" /></svg>;
+    private static RenderFragment Base() => @<svg viewBox="0 0 26 8" aria-hidden="true"><line class="line s-base" x1="1" x2="25" y1="4" y2="4" /></svg>;
     private static RenderFragment Key(int at) => @<span class="key">@Line(at)</span>;
 
     protected override async Task OnInitializedAsync()
