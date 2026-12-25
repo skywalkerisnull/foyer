@@ -94,4 +94,12 @@ internal static class Catalogue
     /// <summary>What the rules make of a description, as Prospera would: the first that matches.</summary>
     public static DemoCategory? ByRule(Entry entry) =>
         Rules.FirstOrDefault(r => (r.Account is null || r.Account == entry.Account) && entry.Description.Contains(r.Text, StringComparison.Ordinal))?.Category;
+
+    /// <summary>What a shop sells, for those no rule knows.</summary>
+    public static DemoCategory? ByShop(string description) =>
+        ClothesShops.Contains(description) ? Clothing
+        : FirstHobbyShops.Contains(description) || SecondHobbyShops.Contains(description) ? Hobbies
+        : GiftShops.Contains(description) ? Gifts
+        : description == "CASH OUT MARLOW" ? OtherSpending
+        : Rules.FirstOrDefault(r => r.Account is null && description.Contains(r.Text, StringComparison.Ordinal))?.Category;
 }

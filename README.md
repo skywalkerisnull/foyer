@@ -31,6 +31,7 @@ Then, in another terminal:
 dotnet run --project tools/Prospera.DemoData -- plan               # prints what it would create, and changes nothing
 dotnet run --project tools/Prospera.DemoData -- load --as alex     # about 18 months of history, budgets, a forecast and what-ifs
 dotnet run --project tools/Prospera.DemoData -- extend --as alex   # adds what a household loaded earlier doesn't have yet
+dotnet run --project tools/Prospera.DemoData -- catch-up --as alex # what the household would have done since, up to today
 ```
 
 `load` needs an empty Prospera, and leaves a bank file in `demo-import/` for you to import yourself. `extend` can be run again:

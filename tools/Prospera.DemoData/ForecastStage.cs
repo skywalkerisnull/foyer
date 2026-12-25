@@ -58,7 +58,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
         var plan = await PlanAsync(ct);
         Preflight.RequireYes(options);
 
-        var safeBefore = await SafeAsync(ct);
+        var safeBefore = await SafeAsync(api, ct);
         foreach (var step in plan.Steps)
         {
             Current = $"entering {step.What}";
@@ -77,12 +77,13 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
         }
 
         Current = "running the forecast";
-        var safeAfter = await SafeAsync(ct);
-        foreach (var (name, cents) in safeAfter) output.WriteLine($"  Safe to spend, {name}: {Report.Money(cents)}{(safeBefore.GetValueOrDefault(name) == cents ? ", as before" : $", was {Report.Money(safeBefore.GetValueOrDefault(name))}")}");
+        var safeAfter = await SafeAsync(api, ct);
+        Report.Safe(safeBefore, safeAfter, output);
         return await CheckAsync(ct);
     }
 
-    private async Task<Dictionary<string, long>> SafeAsync(CancellationToken ct)
+    /// <summary>What each budget has safe to spend.</summary>
+    internal static async Task<IReadOnlyDictionary<string, long>> SafeAsync(ProsperaApi api, CancellationToken ct)
     {
         var safe = new Dictionary<string, long>();
         foreach (var budget in (await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets)
