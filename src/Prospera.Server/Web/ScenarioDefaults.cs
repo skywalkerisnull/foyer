@@ -14,14 +14,15 @@ internal static class ScenarioDefaults
         var from = home.NextMonth.ToProto();
         // These take some arranging.
         var later = home.NextMonth.AddMonths(3);
-        var loan = home.Loans.FirstOrDefault(l => l.HasTerms) ?? home.Loans.FirstOrDefault();
+        var loan = home.Loans.FirstOrDefault(l => l.HasTerms) ?? home.Loans.FirstOrDefault(l => l.CanChange);
+        var rated = loan ?? home.Savings.FirstOrDefault(a => a.CanChange);
         var item = home.Items.FirstOrDefault(i => !i.IsPay);
         var pay = home.Items.FirstOrDefault(i => i.IsPay);
         var everyday = home.Everyday?.Id ?? "";
         return kind.Slug switch
         {
             "rates" => new() { ShiftRates = new() { Scope = RateScope.Both, From = from, DeltaBp = 50 } },
-            "rate" => new() { SetRate = new() { AccountId = loan?.Id ?? home.Savings.FirstOrDefault()?.Id ?? "", From = from, RateBp = RateOf(loan ?? home.Savings.FirstOrDefault(), home.Today) ?? 0 } },
+            "rate" => new() { SetRate = new() { AccountId = rated?.Id ?? "", From = from, RateBp = RateOf(rated, home.Today) ?? 0 } },
             "repayment" => new() { SetRepayment = new() { LoanId = loan?.Id ?? "", From = from, RepaymentCents = Faster(loan?.Repaid ?? 0) } },
             "interest-only" => new() { SetRepaymentType = new() { LoanId = loan?.Id ?? "", From = from, RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = home.NextMonth.AddYears(2).ToProto() } },
             "refinance" => new()

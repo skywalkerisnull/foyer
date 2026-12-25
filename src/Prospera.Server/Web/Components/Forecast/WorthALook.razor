@@ -74,7 +74,8 @@
         ForecastWarningKind.LoanNotCleared or ForecastWarningKind.InterestOnlyEnded when Run.Accounts.Any(a => a.Id == warning.AccountId && a.ChangeId.Length > 0) => null,
         ForecastWarningKind.Shortfall => (Ask.Events(account: warning.AccountId, from: warning.Date.ToDay().AddDays(-14) is var before && before < Run.Start.ToDay() ? Run.Start.ToDay() : before, to: warning.Date.ToDay().AddDays(14)), "See it"),
         ForecastWarningKind.LoanNotCleared or ForecastWarningKind.InterestOnlyEnded => ($"/accounts/{warning.AccountId}#forecast", "See its terms"),
-        ForecastWarningKind.ConcessionalCapPassed => (Ask.Events(kind: ForecastEventKind.SuperContribution), "See what goes in"),
+        ForecastWarningKind.ConcessionalCapPassed when warning.EventsFrom is not null =>
+            (Ask.Events(account: warning.AccountId, kind: ForecastEventKind.SuperContribution, from: warning.EventsFrom.ToDay(), to: warning.EventsTo.ToDay()), "See what goes in"),
         ForecastWarningKind.AssumedTaxYear => (ForecastForms.AssumptionsPage + "#tax", "Tax rates"),
         ForecastWarningKind.TaxNotSettled => ("/accounts", "Accounts"),
         _ => null,

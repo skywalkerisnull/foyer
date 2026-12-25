@@ -70,6 +70,18 @@ public sealed class Scene : IAsyncDisposable
             Frequency = Frequency.Fortnightly, FirstDue = Day(new(2027, 1, 1)), MatchText = "EMPLOYER PAY",
         });
 
+    /// <summary>The home loan's rate and term, repaid each month from the everyday account.</summary>
+    /// <param name="loan">What each repayment covers.</param>
+    public Task<AccountTerms> EnterLoanAsync(LoanTerms loan)
+    {
+        loan.Rates.Add(new RateStep { From = new() { Year = 2026, Month = 1, Day = 1 }, RateBp = 584 });
+        loan.TermEnds = Day(new(2050, 6, 30));
+        loan.RepaymentFrequency = Frequency.Monthly;
+        loan.FirstRepayment = Day(new(2027, 1, 1));
+        loan.PaidFromAccountId = Everyday.Id;
+        return Api.CallAsync<AccountTerms>(HttpMethod.Put, $"/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest { Loan = loan });
+    }
+
     /// <summary>Everything else set up too: every page then has all it can show.</summary>
     /// <returns>The addresses of an envelope's page and a what-if's.</returns>
     public async Task<(string Envelope, string Scenario)> SetUpAsync()
@@ -83,14 +95,7 @@ public sealed class Scene : IAsyncDisposable
         var rent = await AddItemAsync("Rent for the unit", "Other income", 200_000);
         await Api.CallAsync<PayDetail>(HttpMethod.Put, $"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000, SuperAccountId = super.Id });
         await Api.CallAsync<RentalDetail>(HttpMethod.Put, $"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } });
-        await Api.CallAsync<AccountTerms>(HttpMethod.Put, $"/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest
-        {
-            Loan = new()
-            {
-                Rates = { new RateStep { From = new() { Year = 2026, Month = 1, Day = 1 }, RateBp = 584 } }, RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = Day(new(2028, 7, 1)),
-                TermEnds = Day(new(2050, 6, 30)), RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(new(2027, 1, 1)), PaidFromAccountId = Everyday.Id,
-            },
-        });
+        await EnterLoanAsync(new() { RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = Day(new(2028, 7, 1)) });
         // One with no category, and a week that is over.
         await SpendAsync(Today, -4_550, "Bus Fares", "");
         await SpendAsync(Today, -40_000, "Corner Grocer", "Groceries");

@@ -76,7 +76,9 @@ internal sealed class ScenarioText(ScenarioHousehold home)
                 return (paid, $"{(of is null ? "" : $"It is {MoneyText.Dollars(of.Cents)} a year before tax now. ")}{Between(pay.From, pay.To)}");
             case Case.AddPay:
                 var job = change.AddPay;
-                return ($"Add {job.Name}: {MoneyText.Dollars(job.GrossYearlyCents)} a year", $"Before tax, paid {Often(job.Frequency)} to {home.Names.People.FirstOrDefault(p => p.Id == job.PersonId)?.DisplayName ?? "someone since deleted"}. {Between(job.First, job.Last)}");
+                var earner = home.Names.People.FirstOrDefault(p => p.Id == job.PersonId)?.DisplayName ?? "someone since deleted";
+                return job.Frequency == Frequency.Once ? ($"Add {job.Name}: {MoneyText.Dollars(job.GrossYearlyCents)} once", $"Before tax, to {earner} on {DayText.Short(job.First)}")
+                    : ($"Add {job.Name}: {MoneyText.Dollars(job.GrossYearlyCents)} a year", $"Before tax, paid {Often(job.Frequency)} to {earner}. {Between(job.First, job.Last)}");
             case Case.BuyCar:
                 var car = change.BuyCar;
                 return ($"Buy {car.Name} for {MoneyText.Dollars(car.PriceCents)}", $"On {DayText.Short(car.On)}{Paid(car.PriceCents, car.DepositCents, 0, car.RateBp, car.Months % 12 == 0 ? $"{car.Months / 12} years" : $"{car.Months} months")}");

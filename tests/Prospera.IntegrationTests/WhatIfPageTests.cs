@@ -391,4 +391,53 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         using var missing = await browser.GetAsync($"/whatif/{Guid.NewGuid()}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
+
+    [Fact]
+    public async Task The_least_cash_has_its_date_and_the_interest_leads_to_its_charges()
+    {
+        await FurnishAsync();
+        var scenario = await ScenarioAsync("Boat", Buy("Boat", 10_000_000), Rates(100));
+        var result = (await api.CompareScenariosAsync(new() { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario.Id } } } }, Ct)).Combinations.Single();
+        var (cash, on) = (MoneyText.Dollars(result.Summary.LowestCashCents), DayText.Short(result.Summary.LowestCashOn));
+
+        var html = await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1");
+
+        Assert.Contains($"The least cash you'd have is {cash}, on {on}: ", Words(html));
+        Assert.Contains($"{cash} on {on}", Words(await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years=1")));
+        var link = Regex.Match(html, "<a [^>]*href=\"(?<href>/forecast/events[^\"]*InterestCharged[^\"]*)\">(?<text>[^<]*)</a>");
+        Assert.Contains(MoneyText.Dollars(result.Summary.InterestChargedCents), link.Groups["text"].Value);
+        Assert.Contains($"They add up to {MoneyText.Format(-result.Summary.InterestChargedCents, plus: true)}", Words(await browser.ReadPageAsync(WebUtility.HtmlDecode(link.Groups["href"].Value))));
+    }
+
+    [Fact]
+    public async Task Only_loans_with_their_terms_entered_can_be_chosen()
+    {
+        await FurnishAsync();
+        var bare = home.NewAccount(AccountKind.CarLoan, -1_000_000);
+        (bare.Name, bare.Source) = ("Car loan", BalanceSource.Transactions);
+        var id = (await home.AddAsync(bare)).Id;
+        var scenario = await ScenarioAsync("Any");
+
+        foreach (var kind in new[] { "repayment", "interest-only", "refinance", "rate" })
+        {
+            var html = await browser.ReadPageAsync($"/whatif/{scenario.Id}?add={kind}");
+            Assert.Contains($"value=\"{loan.Id}\"", html);
+            Assert.DoesNotContain($"value=\"{id}\"", html);
+        }
+    }
+
+    [Fact]
+    public async Task A_bonus_is_added_as_a_pay_that_comes_once()
+    {
+        await FurnishAsync();
+        var page = $"/whatif/{(await ScenarioAsync("Bonus year")).Id}";
+        using var made = await SendAsync($"{page}?add=new-pay", $"{page}/changes/add",
+            ("name", "Bonus"), ("gross_yearly_cents", "10,000"), ("frequency", "Once"), ("first", "2027-03-15"));
+        Assert.Equal(HttpStatusCode.Redirect, made.StatusCode);
+
+        var words = Words(await browser.ReadPageAsync(page));
+
+        Assert.Contains("Add Bonus: $10,000 once", words);
+        Assert.Contains($"Before tax, to {home.Alex.DisplayName} on 15 Mar 2027", words);
+    }
 }
