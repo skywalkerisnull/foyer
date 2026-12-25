@@ -1,6 +1,6 @@
 @* A budget on the overview: what is safe to spend, what its spending envelopes have left this week, and what is due next. *@
-<section class="glance" aria-labelledby="budget-@At.Budget.Id">
-    <h3 id="budget-@At.Budget.Id">@At.Budget.Name</h3>
+<div class="glance">
+    <h3>@At.Budget.Name</h3>
     @if (view == SafeView.NotSetUp) { <p><a class="tap" href="@At.Url">Add a pay, bills and envelopes</a></p> }
     else
     {
@@ -17,7 +17,7 @@
             @foreach (var line in envelopes) { <EnvelopeGlance Line="line" At="At" Pace="pace" /> }
         </ul>
     }
-    else if (view != SafeView.NotSetUp) { <p class="small soft">No spending envelopes this week. <a class="tap tap--after" href="@At.Url">Add one</a></p> }
+    else if (view != SafeView.NotSetUp) { <p class="small soft">No spending envelopes this week. <a class="tap tap--after" href="@At.Url">Add an envelope</a></p> }
     @foreach (var line in Week.Envelopes.Where(e => e.Shortfall is not null))
     {
         <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@line.Name will be short by @MoneyText.Format(line.Shortfall.Cents) for @line.Shortfall.Bill.Name on @BudgetText.Day(line.Shortfall.Bill.Due.ToDay())</span></p>
@@ -28,9 +28,9 @@
     }
     @if (Week.UnsortedCount > 0)
     {
-        <p class="small soft">@(Week.UnsortedCount == 1 ? "1 transaction" : $"{Week.UnsortedCount} transactions") this week @(Week.UnsortedCount == 1 ? "isn't" : "aren't") sorted yet, so @(Week.UnsortedCount == 1 ? "it counts" : "they count") in no envelope. <a class="tap tap--after" href="@At.Url">Sort</a></p>
+        <p class="small soft">@(Week.UnsortedCount == 1 ? "1 transaction" : $"{Week.UnsortedCount} transactions") this week @(Week.UnsortedCount == 1 ? "isn't" : "aren't") sorted yet, so @(Week.UnsortedCount == 1 ? "it counts" : "they count") in no envelope. <a class="tap tap--after" href="@At.Url">Sort them</a></p>
     }
-</section>
+</div>
 
 @code {
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
