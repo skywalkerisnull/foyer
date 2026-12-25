@@ -9,5 +9,5 @@
 
     private static string Tone(AnswerMark mark) => mark switch { AnswerMark.Worse => "state--maybe", AnswerMark.Better => "state--new", _ => "state--seen" };
 
-    private static string Symbol(AnswerMark mark) => mark switch { AnswerMark.Worse => "alert", AnswerMark.Better => "check", _ => "equal" };
+    private static string Symbol(AnswerMark mark) => mark switch { AnswerMark.Worse => "alert", AnswerMark.Better => "check", AnswerMark.Unknown => "question", _ => "equal" };
 }

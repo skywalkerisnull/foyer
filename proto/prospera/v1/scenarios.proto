@@ -674,6 +674,20 @@ message MoneyStretch {
   optional int64 first_year_weekly_cents = 9;
   // The same over the last 365 days.
   optional int64 last_year_weekly_cents = 10;
+  // How much less envelopes spend over all of these days because a changed repayment takes more of them.
+  int64 spared_cents = 11;
+  // How much more there is to spend or save than in the baseline, over all of these days: the difference less spared_cents, because
+  // money that an envelope gives up to a repayment is not spare.
+  int64 to_use_cents = 12;
+  // The same as an average week.
+  int64 weekly_to_use_cents = 13;
+  // How much less is spent week to week than in the baseline for any other reason, as an average week. It is in the difference.
+  // Negative when more is.
+  int64 weekly_cut_cents = 14;
+  // The average week's to_use_cents over the first 365 days. Not set for a stretch under two years.
+  optional int64 first_year_to_use_cents = 15;
+  // The same over the last 365 days.
+  optional int64 last_year_to_use_cents = 16;
 }
 
 // One person's part of a difference.
@@ -684,6 +698,10 @@ message PersonMoney {
   int64 difference_cents = 2;
   // The same as an average week.
   int64 weekly_difference_cents = 3;
+  // Their part of the stretch's to_use_cents. The parts add up to it.
+  int64 to_use_cents = 4;
+  // The same as an average week.
+  int64 weekly_to_use_cents = 5;
 }
 
 // Money that moves on one day only.
@@ -730,6 +748,10 @@ message GoalAhead {
   google.type.Date back_on = 7;
   // Whether there is enough at the end of wanted_by itself. False when that isn't set.
   bool in_time = 8;
+  // Whether the last month end looked at has it: false when it is lost for good, even after coming back once.
+  bool kept = 9;
+  // Whether it is on an envelope, which no forecast follows.
+  bool on_envelope = 10;
 }
 
 // What a changed repayment does to the rest of the envelope it is paid from. It is part of the difference in net worth.

@@ -1,10 +1,11 @@
 @* What a scenario comes to, in words, before any chart: week-to-week money first, then goals, then loans and net worth. *@
 <section class="panel" aria-labelledby="answer">
-    <h2 class="networth-label" id="answer">Money left over, against today's plan</h2>
+    <h2 class="networth-label" id="answer">Money to spend or save, against today's plan</h2>
     <p><span class="safe-figure">@budget.Headline</span>@budget.When</p>
+    <LookAhead Years="budget.LookAhead" Address="y => (Ask with { Years = y }).Page" />
     <ul class="stack stack--tight">
         <AnswerLines Lines="budget.Money()" />
-        @if (budget.Shares(People) is { Length: > 0 } shares) { <li>@shares</li> }
+        @if (budget.SharesOf(People) is { Length: > 0 } shares) { <li>@shares</li> }
         <AnswerLines Lines="budget.BelowZero()" />
         <li>@if (Outcome.Result.Summary.LowestCashCents < 0) { <span class="state state--maybe"><Icon Name="alert" />Runs short</span> @(" ") }@Outcome.CashInWords()</li>
         <ConcernList Outcome="Outcome" />
@@ -24,7 +25,7 @@
         @if (ScenarioOutcome.ToTheDollar(Outcome.Interest) != 0) { <li>You'd be charged <span class="money">@MoneyText.Dollars(Math.Abs(Outcome.Interest))</span> @(Outcome.Interest > 0 ? "more" : "less") interest by @ScenarioOutcome.Month(Outcome.End), <a class="tap tap--after" href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Outcome.Result.Summary.InterestChargedCents) in all</a>.</li> }
         <li>By @ScenarioOutcome.Month(Outcome.End) your net worth would be <span class="money">@MoneyText.Dollars(Outcome.Result.Summary.EndNetWorthCents)</span>, not <span class="money">@MoneyText.Dollars(Outcome.Plan.Summary.EndNetWorthCents)</span>: @Outcome.NetWorthInWords() @string.Join(" ", Outcome.Spared())</li>
     </ul>
-    <p class="small soft">Left over is money in less money out, loan repayments and spending included. Money that moves once and tax time are told apart from it. Cash is what is in your everyday, offset and savings accounts together.</p>
+    <p class="small soft">Left over is money in less money out, loan repayments and spending included. To spend or save is that, less what an envelope gives up to a higher repayment. Money that moves once and tax time are told apart from it. Cash is what is in your everyday, offset and savings accounts together.</p>
     <EstimateNote />
 </section>
 

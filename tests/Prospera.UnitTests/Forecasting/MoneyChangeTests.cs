@@ -25,7 +25,7 @@ public class MoneyChangeTests
     {
         Assert.Equal((before.Plan.Start, before.Plan.End), (change.Stretches[0].From, change.Stretches[^1].To));
         Assert.All(change.Stretches.Zip(change.Stretches.Skip(1)), s => Assert.Equal(s.First.To.AddDays(1), s.Second.From));
-        Assert.All(change.Stretches, s => Assert.Equal(s.DifferenceCents, s.ByPerson.Sum(p => p.Cents)));
+        Assert.All(change.Stretches, s => Assert.Equal((s.DifferenceCents, s.SparedCents), (s.ByPerson.Sum(p => p.Cents), s.ByPerson.Sum(p => p.Spared))));
         static long Flow(ForecastResult result) => MonthSeries.From(result).Sum(m => m.MoneyInCents - m.MoneyOutCents + m.OneOffCents);
         Assert.Equal(Flow(after) - Flow(before), change.Stretches.Sum(s => s.DifferenceCents) + change.Once.Sum(o => o.Cents) + change.TaxCents);
     }
@@ -63,7 +63,7 @@ public class MoneyChangeTests
         var (change, _, _) = Try(plan, new OneOff(Id(300), D(2027, 5, 3), Cash, null, 4_000_00, "Roof"), new OneOff(Id(301), D(2027, 2, 1), Cash, Other, 1_000_00, "Into shares"),
             new OneOff(Id(302), D(2027, 6, 1), null, Cash, 500_00, "Sold the bike"));
 
-        Assert.Equal(0, Assert.Single(change.Stretches).DifferenceCents);
+        Assert.All(change.Stretches, s => Assert.Equal(0, s.DifferenceCents));
         Assert.Equal([new("Into shares", D(2027, 2, 1), -1_000_00), new("Roof", D(2027, 5, 3), -4_000_00), new("Sold the bike", D(2027, 6, 1), 500_00)], change.Once);
     }
 
@@ -109,6 +109,8 @@ public class MoneyChangeTests
         Assert.Equal((D(2027, 3, 1), 46_16), (since.From, since.Weekly(since.SparedCents)));
         // Ten repayments of $200 more, which the envelope makes up for but for rounding.
         Assert.Equal(since.SparedCents - 2_000_00, since.DifferenceCents);
+        // All of the $2,000 is gone from what there is to spend or save, and nothing else is spent less.
+        Assert.Equal((-2_000_00, 0), (since.ToUseCents, since.CutCents));
         Assert.Equal(Assert.Single(Comparison.Spared(before, after)).Cents, change.Stretches.Sum(s => s.SparedCents));
     }
 
@@ -128,7 +130,7 @@ public class MoneyChangeTests
 
         var (change, _, _) = Try(plan, Bill(50_00, Weekly(D(2027, 3, 1), D(2027, 8, 29))), new AddFlow(Id(202), Flow(FlowKind.Bill, 10_00, Weekly(D(2027, 3, 1), D(2027, 8, 29)), Other, id: 202)));
 
-        Assert.Equal([(Ann, -650_00L), (Ben, -910_00L)], change.Stretches[1].ByPerson);
+        Assert.Equal([(Ann, -650_00L, 0L), (Ben, -910_00L, 0L)], change.Stretches[1].ByPerson);
     }
 
     [Fact]
@@ -140,8 +142,8 @@ public class MoneyChangeTests
         var whole = Assert.Single(Try(plan, new SetAssumption(Id(300), AssumptionKey.Inflation, 1_000)).Change.Stretches);
 
         // 184 days of 365 at $10; then 181 days at $21 and 184 at $33.10. Day parts round to a cent or two.
-        Assert.InRange(whole.FirstYearWeeklyCents!.Value, -5_06, -5_02);
-        Assert.InRange(whole.LastYearWeeklyCents!.Value, -27_12, -27_08);
+        Assert.InRange(whole.FirstYear!.DifferenceCents, -5_06, -5_02);
+        Assert.InRange(whole.LastYear!.DifferenceCents, -27_12, -27_08);
     }
 
     [Fact]

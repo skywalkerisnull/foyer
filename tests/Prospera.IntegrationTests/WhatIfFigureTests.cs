@@ -454,10 +454,11 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
         var less = await SpentAsync("Housing", one) - await SpentAsync("Housing", both);
         Assert.InRange(less, 10_000, 120_000);
         Assert.Contains($"{MoneyText.Dollars(less)} of this is spending less from the Housing envelope", (await AnswerAsync(both)).Page);
-        // Nothing is said when no repayment changed, nor of less than $100.
+        // Nothing is said when no repayment changed. Less than $100 is told of the weeks, whose figure leaves it out, and not of net worth.
         var little = await ScenarioAsync(new ScenarioChange { SetRepayment = new() { LoanId = loan.Id, From = Day(2027, 12, 20), RepaymentCents = 400_000 } });
         var prices = await ScenarioAsync(new ScenarioChange { SetAssumption = new() { Assumption = AssumptionKey.Inflation, ValueBp = 2_000 } });
-        foreach (var quiet in new[] { one, little, prices }) Assert.DoesNotContain("the Housing envelope", (await AnswerAsync(quiet)).Page);
+        Assert.DoesNotContain("of this is spending less", (await AnswerAsync(little)).Page);
+        foreach (var quiet in new[] { one, prices }) Assert.DoesNotContain("the Housing envelope", (await AnswerAsync(quiet)).Page);
     }
 
     // Paying a loan off.

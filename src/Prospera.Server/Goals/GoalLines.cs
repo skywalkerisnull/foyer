@@ -42,7 +42,7 @@ internal static class GoalLines
         var points = run.Points.Select(p => (Date: Day(p.Date), Point: p)).TakeWhile(p => p.Date <= last).ToList();
         foreach (var goal in goals)
         {
-            var ahead = new GoalAhead { GoalId = goal.Id.ToString(), Name = goal.Name, WantedBy = goal.TargetDate.ToProto(), InForecast = lines.ContainsKey(goal.Id) };
+            var ahead = new GoalAhead { GoalId = goal.Id.ToString(), Name = goal.Name, WantedBy = goal.TargetDate.ToProto(), InForecast = lines.ContainsKey(goal.Id), OnEnvelope = AccountOf(goal) is null };
             if (ahead.InForecast)
             {
                 var (_, account, line) = lines[goal.Id];
@@ -50,6 +50,7 @@ internal static class GoalLines
                 var reached = balances.FindIndex(b => line.IsReached(b.Cents));
                 var gone = reached < 0 ? -1 : balances.FindIndex(reached, b => !line.IsReached(b.Cents));
                 var back = gone < 0 ? -1 : balances.FindIndex(gone, b => line.IsReached(b.Cents));
+                ahead.Kept = balances.Count > 0 && line.IsReached(balances[^1].Cents);
                 ahead.InTime = goal.TargetDate is { } by && line.IsReached(result.BalanceOn(account, by));
                 (ahead.ReachedOn, ahead.ShortAgainOn, ahead.BackOn) = (On(reached), On(gone), On(back));
 
