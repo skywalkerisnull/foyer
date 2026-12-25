@@ -346,7 +346,7 @@ public sealed partial class BudgetGrpcService(
         if (categories.Count < newCategories.Count || categories.Exists(c => c.Archived || c.Kind != CategoryKind.Spending)) read.Wrong("category_ids", "Choose spending categories that aren't archived.");
         else if (await db.EnvelopeCategories.AnyAsync(c => c.BudgetId == envelope.BudgetId && newCategories.Contains(c.CategoryId), ct))
         {
-            read.Wrong("category_ids", "Another envelope of this budget, perhaps an archived one, already covers one of these categories. Take it out of that one first.");
+            read.Wrong("category_ids", "One of these is already in another envelope of this budget, perhaps an archived one. Each can be in one envelope at a time.");
         }
 
         var newAccounts = accountIds.Except(envelope.Accounts.Select(a => a.AccountId)).ToList();
@@ -356,7 +356,7 @@ public sealed partial class BudgetGrpcService(
         else if (accounts.Exists(a => inBudgets.Contains(a.Id))) read.Wrong("account_ids", "Choose accounts that no budget spends from, such as a loan.");
         else if (await db.EnvelopeAccounts.AnyAsync(a => a.BudgetId == envelope.BudgetId && newAccounts.Contains(a.AccountId), ct))
         {
-            read.Wrong("account_ids", "Another envelope of this budget, perhaps an archived one, already covers one of these accounts. Take it out of that one first.");
+            read.Wrong("account_ids", "One of these is already in another envelope of this budget, perhaps an archived one. Each can be in one envelope at a time.");
         }
 
         read.ThrowIfInvalid();

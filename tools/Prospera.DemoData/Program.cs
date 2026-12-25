@@ -39,6 +39,8 @@ internal static class DemoProgram
             return 0;
         }
 
+        if (options.Command == "extend") return await ExtendAsync(options, provider, server, output, ct);
+
         Ready ready;
         try
         {
@@ -93,10 +95,67 @@ internal static class DemoProgram
             return 1;
         }
 
-        output.WriteLine($"Loaded in {clock.Elapsed.TotalSeconds:0} seconds, and every balance agrees.");
+        output.WriteLine($"The history is loaded, in {clock.Elapsed.TotalSeconds:0} seconds, and every balance agrees.");
         Report.Balances(household, output);
         output.WriteLine($"A bank file for {household[AccountKey.Joint].Name} is waiting on the import page; it is also at {draftPath}.");
-        output.WriteLine("Skipped the budget and the forecast: this version of the tool doesn't load them yet.");
+
+        try
+        {
+            if (!await new BudgetStage(ready, output).IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the budget and the forecast: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            return await AddBudgetAsync(options, ready, output, ct);
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The history is loaded, but not the budget. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)} Run extend to add it.");
+            return 1;
+        }
+    }
+
+    /// <summary>Adds the stages a household that was loaded earlier doesn't have yet.</summary>
+    private static async Task<int> ExtendAsync(Options options, HttpClient provider, HttpClient server, TextWriter output, CancellationToken ct)
+    {
+        Ready? ready = null;
+        try
+        {
+            ready = await Preflight.SignInAsync(options, provider, server, output, ct);
+            return await AddBudgetAsync(options, ready, output, ct);
+        }
+        catch (Exception ex) when (ex is ApiException or OperationCanceledException)
+        {
+            // Once something was sent, AddBudgetAsync answers for it.
+            throw new RefusedException($"{(ex is ApiException ? ex.Message : "You stopped it.")} Nothing was added.");
+        }
+    }
+
+    private static async Task<int> AddBudgetAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var budget = new BudgetStage(ready, output);
+        var before = ready.Api.WritesSent;
+        try
+        {
+            var problems = await budget.AddAsync(options, ct);
+            if (problems.Count > 0)
+            {
+                output.WriteLine("The budget was added, but what Prospera shows isn't what was meant (it may have been changed meanwhile):");
+                foreach (var problem in problems) output.WriteLine($"  {problem}");
+                return 1;
+            }
+        }
+        catch (Exception ex) when (ex is ApiException or OperationCanceledException && ready.Api.WritesSent > before)
+        {
+            output.WriteLine(ex is ApiException ? ex.Message : "You stopped it.");
+            output.WriteLine($"It stopped half-way, while {budget.Current}. Finished before that: {(budget.Done.Count == 0 ? "nothing" : string.Join("; ", budget.Done))}.");
+            output.WriteLine("Nothing that was there before was changed or removed. If no envelope was added yet, run extend again and it adds the rest. Otherwise add the missing envelopes on the budget page.");
+            return 1;
+        }
+
+        output.WriteLine("The budget is added, and every envelope shows what was meant.");
+        output.WriteLine("Skipped the forecast: this version of the tool doesn't add it yet.");
         return 0;
     }
 

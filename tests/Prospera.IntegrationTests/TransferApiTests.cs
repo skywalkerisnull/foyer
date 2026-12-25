@@ -9,8 +9,8 @@ public class TransferApiTests(ProsperaFixture fixture)
 {
     private static long amounts = 7_000_000;
 
-    /// <summary>An amount no other test uses: suggestions are made across the whole database.</summary>
-    private static long NewAmount() => Interlocked.Increment(ref amounts);
+    /// <summary>An amount no other test uses, nor any near it: suggestions are made across the whole database.</summary>
+    private static long NewAmount() => Interlocked.Add(ref amounts, 10);
 
     private static async Task<(Transaction Out, Transaction In)> PairAsync(Household home, string outCategory = "", string inCategory = "")
     {

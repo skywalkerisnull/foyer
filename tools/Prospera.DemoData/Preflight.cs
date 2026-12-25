@@ -5,8 +5,8 @@ using Prospera.Contracts.V1;
 
 namespace Prospera.DemoData;
 
-/// <summary>A server that may be written to: the person to act as, everyone there, and the categories.</summary>
-internal sealed record Ready(ProsperaApi Api, Person Me, IReadOnlyList<Person> People, IReadOnlyList<Category> Categories);
+/// <summary>A server that may be written to: the person to act as, everyone there, the categories, and the server's date.</summary>
+internal sealed record Ready(ProsperaApi Api, Person Me, IReadOnlyList<Person> People, IReadOnlyList<Category> Categories, DateOnly Today);
 
 /// <summary>
 /// Everything that must be true before the tool writes anything. Each check that fails is a <see cref="RefusedException"/>, and
@@ -14,9 +14,10 @@ internal sealed record Ready(ProsperaApi Api, Person Me, IReadOnlyList<Person> P
 /// </summary>
 internal static class Preflight
 {
+    /// <summary>For any server: that it is a test one, and who the tool acts as there.</summary>
     /// <param name="provider">Reaches the sign-in's address. It must not follow redirects.</param>
     /// <param name="server">Reaches Prospera, with its address as the base. It must not follow redirects.</param>
-    public static async Task<Ready> CheckAsync(Options options, HttpClient provider, HttpClient server, TextWriter output, CancellationToken ct)
+    public static async Task<Ready> SignInAsync(Options options, HttpClient provider, HttpClient server, TextWriter output, CancellationToken ct)
     {
         RequireHttps("server", options.Server);
         RequireHttps("sign-in", options.Authority);
@@ -28,23 +29,36 @@ internal static class Preflight
             ?? throw new RefusedException($"The sign-in \"{options.As}\" isn't linked to a person: sign in to Prospera in a browser once and choose who you are, then run this again.");
         output.WriteLine($"Prospera at {options.Server.AbsoluteUri.TrimEnd('/')}, as {me.DisplayName}.");
 
-        if ((await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts.Count > 0)
+        var people = (await api.GetAsync<ListPeopleResponse>("/v1/people", ct)).People;
+        var categories = (await api.GetAsync<ListCategoriesResponse>("/v1/categories?include_archived=true", ct)).Categories;
+        var date = (await api.GetAsync<GetNetWorthResponse>("/v1/net-worth", ct)).Date;
+        return new Ready(api, me, people, categories, HistoryStage.FromDate(date));
+    }
+
+    /// <summary>For an empty server, to load the household into.</summary>
+    public static async Task<Ready> CheckAsync(Options options, HttpClient provider, HttpClient server, TextWriter output, CancellationToken ct)
+    {
+        var ready = await SignInAsync(options, provider, server, output, ct);
+        if ((await ready.Api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts.Count > 0)
         {
             throw new RefusedException("This Prospera already has accounts, so nothing was added: the invented household needs an empty one.");
         }
 
-        var people = (await api.GetAsync<ListPeopleResponse>("/v1/people", ct)).People;
-        if (people.Count > 2) throw new RefusedException($"This Prospera has {people.Count} people, and the invented household is two.");
+        if (ready.People.Count > 2) throw new RefusedException($"This Prospera has {ready.People.Count} people, and the invented household is two.");
 
-        var date = (await api.GetAsync<GetNetWorthResponse>("/v1/net-worth", ct)).Date;
-        if (options.Today > new DateOnly(date.Year, date.Month, date.Day)) throw new RefusedException("--today is after the server's own date, and it refuses anything in the future.");
+        if (options.Today > ready.Today) throw new RefusedException("--today is after the server's own date, and it refuses anything in the future.");
 
-        var categories = (await api.GetAsync<ListCategoriesResponse>("/v1/categories?include_archived=true", ct)).Categories;
-        var archived = categories.FirstOrDefault(c => c.Archived && HistoryStage.CategoriesUsed.Any(d => Matches(c, d)));
+        var archived = ready.Categories.FirstOrDefault(c => c.Archived && HistoryStage.CategoriesUsed.Any(d => Matches(c, d)));
         if (archived is not null) throw new RefusedException($"The category \"{archived.Name}\" is archived, and the invented household uses it: restore it first.");
 
+        RequireYes(options);
+        return ready;
+    }
+
+    /// <summary>Writing to a server elsewhere takes a second look at its address and the person, which have been printed.</summary>
+    public static void RequireYes(Options options)
+    {
         if (!Options.IsLocal(options.Server) && !options.Yes) throw new RefusedException("That server isn't on this machine. If it is the right one, run this again with --yes.");
-        return new Ready(api, me, people, categories);
     }
 
     public static bool Matches(Category category, DemoCategory wanted) => category.Kind == wanted.Kind

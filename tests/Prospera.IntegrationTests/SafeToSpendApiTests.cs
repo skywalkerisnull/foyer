@@ -67,8 +67,50 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
 
         var safe = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
 
-        Assert.Equal((60000, 60000, 2), (safe.CashCents, safe.SafeCents, safe.Accounts.Count));
-        Assert.Equal((Day(2027, 1, 1), false), (safe.NextPay, safe.NextPayKnown));
+        Assert.Equal((60000, 60000, 2), (safe.CashCents, safe.LowPointCents, safe.Accounts.Count));
+        Assert.Equal((null, false), (safe.NextPay, safe.NextPayKnown));
+    }
+
+    [Fact]
+    public async Task What_the_figure_stands_on()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var alex = scene.Home.Alex.Id;
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 11, 1), 50000);
+        var nothing = await scene.Api.GetSafeToSpendAsync(alex, Ct);
+        Assert.Equal((SafeToSpendBasis.NothingSetUp, 50000, 0), (nothing.Basis, nothing.CashCents, nothing.SafeCents));
+
+        // 26 December to 28 January is 34 days of 100.
+        var (envelope, _) = await scene.EnvelopeAsync(700, alex);
+        var spare = await scene.Api.GetSafeToSpendAsync(alex, Ct);
+        Assert.Equal((SafeToSpendBasis.NoPay, 50000 - 3400, Day(2026, 12, 26)), (spare.Basis, spare.SafeCents, spare.ReservedFrom));
+
+        var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
+        var item = await ItemAsync(scene, "Pay", RecurringKind.Income, scene.AlexEveryday, 100000, Day(2027, 1, 29), categoryId: pay.Id);
+        var far = await scene.Api.GetSafeToSpendAsync(alex, Ct);
+        Assert.Equal((SafeToSpendBasis.NoPay, false, null, spare.SafeCents), (far.Basis, far.NextPayKnown, far.NextPay, far.SafeCents));
+
+        await scene.Api.DeleteRecurringItemAsync(item.Id, Ct);
+        await ItemAsync(scene, "Pay", RecurringKind.Income, scene.AlexEveryday, 100000, Day(2027, 1, 28), categoryId: pay.Id);
+        var known = await scene.Api.GetSafeToSpendAsync(alex, Ct);
+        Assert.Equal((SafeToSpendBasis.NextPay, 50000, Day(2027, 1, 28), Day(2027, 1, 28)), (known.Basis, known.SafeCents, known.NextPay, known.ReservedFrom));
+    }
+
+    [Fact]
+    public async Task A_bill_in_a_spending_envelope_counts_once()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 11, 1), 100000);
+        var (envelope, category) = await scene.EnvelopeAsync(7000);
+        await ItemAsync(scene, "Phone", RecurringKind.Bill, scene.Everyday, -5000, Day(2027, 1, 2), categoryId: category.Id);
+        await ItemAsync(scene, "Early", RecurringKind.Bill, scene.Everyday, -300, Day(2026, 12, 25), categoryId: category.Id, last: Day(2026, 12, 25));
+
+        var safe = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
+
+        // 34 days of 1000 from tomorrow pay Phone; today's comes off as well.
+        Assert.Equal(100000 - 34000 - 300, safe.SafeCents);
+        Assert.Equal([("Early", false), ("Phone", true)], safe.Scheduled.Select(d => (d.Name, d.FromReserve)));
+        Assert.All(safe.Scheduled, d => Assert.Equal(envelope.Id, d.EnvelopeId));
     }
 
     [Fact]
