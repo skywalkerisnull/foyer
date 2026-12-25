@@ -46,7 +46,7 @@
                                     <tr>
                                         <th scope="row">@on.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)</th>
                                         <Cell Label="Due" Right="true"><span>@if (due.Count == 0) { <text>Nothing</text> }
-                                            @foreach (var each in due) { <span class="due-line">@each.Name@(each.Late ? " (late)" : "")@(each.FromReserve && spending.TryGetValue(each.EnvelopeId, out var envelope) ? $", from {envelope}" : "") <Money Cents="each.AmountCents" Flow="true" /></span> }</span></Cell>
+                                            @foreach (var each in due) { <span class="due-line">@each.Name@(each.OtherAccountHasIt ? " (not seen leaving yet)" : each.Late ? " (late)" : "")@(each.FromReserve && spending.TryGetValue(each.EnvelopeId, out var envelope) ? $", from {envelope}" : "") <Money Cents="each.AmountCents" Flow="true" /></span> }</span></Cell>
                                         <Cell Label="Accounts would hold" Right="true"><Money Cents="day.Cents" /></Cell>
                                     </tr>
                                 }
@@ -56,13 +56,26 @@
                     </Table>
                 </LineChart>
             </div>
-            <dl class="sums">
-                @Accounts
-                <dt>Lowest point, @BudgetText.Day(low)</dt><dd><Money Cents="Safe.LowPointCents" /></dd>
-                @foreach (var held in Safe.Held) { <dt>Held for @held.Name</dt><dd><a href="@At.Envelope(held.EnvelopeId)"><Money Cents="-held.HeldCents" /></a></dd> }
-                <dt class="sums-total">@(Safe.SafeCents < 0 ? "Short by" : Known ? "Safe to spend" : "Spare")</dt><dd class="sums-total"><Money Cents="Math.Abs(Safe.SafeCents)" /></dd>
-                <dt>Left in envelopes this week</dt><dd><Money Cents="Safe.LeftInEnvelopesCents" /></dd>
-            </dl>
+            <div>
+                <dl class="sums">
+                    @Accounts
+                    <dt>Lowest point, @BudgetText.Day(low)</dt><dd><Money Cents="Safe.LowPointCents" /></dd>
+                    @foreach (var held in Safe.Held) { <dt>Held for @held.Name</dt><dd><a href="@At.Envelope(held.EnvelopeId)"><Money Cents="-held.HeldCents" /></a></dd> }
+                    <dt class="sums-total">@(Safe.SafeCents < 0 ? "Short by" : Known ? "Safe to spend" : "Spare")</dt><dd class="sums-total"><Money Cents="Math.Abs(Safe.SafeCents)" /></dd>
+                    <dt>Left in envelopes this week</dt><dd><Money Cents="Safe.LeftInEnvelopesCents" /></dd>
+                </dl>
+                @if (Safe.Awaited.Count > 0)
+                {
+                    <h3 id="awaited">Not here yet</h3>
+                    <p class="small soft">@(Safe.Awaited.Count == 1 ? "This isn't counted until it arrives." : "These aren't counted until they arrive.")</p>
+                    <dl class="sums" aria-labelledby="awaited">
+                        @foreach (var due in Safe.Awaited)
+                        {
+                            <dt><span>@due.Name<br /><span class="small">@(due.OtherAccountHasIt ? "Sent, not in this account yet" : $"Was due {BudgetText.Day(due.Due.ToDay())}")</span></span></dt><dd><Money Cents="due.AmountCents" Flow="true" /></dd>
+                        }
+                    </dl>
+                }
+            </div>
         </div>
         @if (!Safe.Scheduled.Any(d => d.AmountCents < 0))
         {

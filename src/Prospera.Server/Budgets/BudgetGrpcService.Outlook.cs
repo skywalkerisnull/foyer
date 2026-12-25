@@ -12,8 +12,16 @@ namespace Prospera.Server.Budgets;
 public sealed partial class BudgetGrpcService
 {
     /// <summary>An occurrence as a budget counts it, its amounts from the side of the budget's accounts.</summary>
-    private sealed record Due(RecurringItemEntity Item, DateOnly Date, OccurrenceState State, bool IsOwing, Counted Counted, long Cents, long? ActualCents)
+    /// <param name="State">What became of it as far as this budget's accounts have shown.</param>
+    /// <param name="OtherHasIt">Whether only the account at the other end has shown it.</param>
+    private sealed record Due(RecurringItemEntity Item, DateOnly Date, OccurrenceState State, Counted Counted, long Cents, long? ActualCents, bool OtherHasIt)
     {
+        /// <summary>Whether it is still to happen here: due, or late.</summary>
+        public bool IsOwing => State is OccurrenceState.Due or OccurrenceState.Late;
+
+        /// <summary>Money in that can't be counted until it arrives: it is late, or was sent and isn't here yet.</summary>
+        public bool IsAwaited => IsOwing && Cents > 0 && (OtherHasIt || State == OccurrenceState.Late);
+
         /// <summary>Whether it is money out of the budgets altogether: a bill, or a transfer to an account outside them.</summary>
         public bool IsBill => Cents < 0 && Counted.Kind is LineKind.Envelope or LineKind.NoEnvelope or LineKind.Unsorted;
     }
@@ -42,9 +50,11 @@ public sealed partial class BudgetGrpcService
         foreach (var (item, occurrence) in await occurrences.BetweenAsync(from, to, ct))
         {
             if (scheme.OfItem(item, occurrence.Due) is not var (counted, cents)) continue;
-            // A transfer seen from its other end has the opposite sign.
-            var actual = scheme.IsOurs(item.AccountId) ? occurrence.ActualCents : -occurrence.ActualCents;
-            dues.Add(new(item, occurrence.Due, occurrence.State, occurrence.IsOwing, counted, cents, actual));
+            // Each budget goes by what its own accounts have shown, so that neither counts money it doesn't have.
+            var own = scheme.IsOurs(item.AccountId);
+            var elsewhere = occurrence.State == OccurrenceState.Paid && !(own ? occurrence.InAccount : occurrence.Other is not null);
+            var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today()) : occurrence.State;
+            dues.Add(new(item, occurrence.Due, state, counted, cents, elsewhere ? null : own ? occurrence.ActualCents : occurrence.Other?.AmountCents, elsewhere));
         }
 
         return dues;
@@ -57,7 +67,8 @@ public sealed partial class BudgetGrpcService
         var today = clock.Today();
         var (week, lateFrom, last) = (BudgetCalendar.WeekStart(today), today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(SafeToSpend.WindowDays - 1));
         var dues = await DuesAsync(scheme, from < lateFrom ? from : lateFrom, today.AddYears(1), ct);
-        var owing = dues.Where(d => d.IsOwing).ToList();
+        var owing = dues.Where(d => d.IsOwing && !d.IsAwaited).ToList();
+        var awaited = dues.Where(d => d.IsAwaited).ToList();
         var scheduled = owing.Where(d => d.Date <= last).ToList();
         var envelopes = scheme.Envelopes.Where(e => !(e.ArchivedFrom <= today)).Select(e =>
         {
@@ -74,10 +85,10 @@ public sealed partial class BudgetGrpcService
         var spends = spending.Select(e => e.Envelope.Id).ToHashSet();
         var result = SafeToSpend.Calculate(
             cash.Values.Sum(b => b.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.Date, d.Cents))],
-            [.. spending.Select(e => new SpendingReserve(EnvelopeLedger.WeeklyOn(e.Input, reservedFrom), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
+            [.. spending.Select(e => new SpendingReserve((from, to) => EnvelopeLedger.BudgetBetween(e.Input, from, to), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
             [.. setAside.Select(e => (e.Left, e.InWindow))]);
         var basis = result.NextPay is not null ? SafeToSpendBasis.NextPay
-            : scheduled.Count > 0 || envelopes.Count > 0 ? SafeToSpendBasis.NoPay : SafeToSpendBasis.NothingSetUp;
+            : scheduled.Count + awaited.Count + envelopes.Count > 0 ? SafeToSpendBasis.NoPay : SafeToSpendBasis.NothingSetUp;
         return new(dues, new Contracts.V1.SafeToSpend
         {
             SafeCents = basis == SafeToSpendBasis.NothingSetUp ? 0 : result.SafeCents,
@@ -100,6 +111,7 @@ public sealed partial class BudgetGrpcService
             },
             Days = { result.Days.Select(d => new CashDay { Date = d.Date.ToProto(), Cents = d.Cents }) },
             Scheduled = { scheduled.Select(d => ToMessage(d, IsSpending(d) && d.Date >= reservedFrom)) },
+            Awaited = { awaited.Select(d => ToMessage(d)) },
             LeftInEnvelopesCents = spending.Sum(e => Math.Max(0, e.Left)),
         }, setAside.Where(e => e.Started).ToDictionary(e => e.Envelope.Id, e => (ToShortfall(e.Left, EnvelopeLedger.WeeklyOn(e.Input, today), e.Bills), Next(e.Bills))));
 
@@ -148,10 +160,11 @@ public sealed partial class BudgetGrpcService
         Name = due.Item.Name,
         Kind = due.Item.Kind,
         Due = due.Date.ToProto(),
-        Late = due.State == OccurrenceState.Late,
+        Late = due.State == OccurrenceState.Late && !due.OtherHasIt,
         AmountCents = due.Cents,
         CountsAs = due.Counted.Kind,
         EnvelopeId = due.Counted.EnvelopeId?.ToString() ?? "",
         FromReserve = fromReserve,
+        OtherAccountHasIt = due.OtherHasIt,
     };
 }

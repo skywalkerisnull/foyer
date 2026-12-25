@@ -126,7 +126,9 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         var item = await AddBillAsync();
         var (page, action) = ($"/recurring?edit={item.Id}", $"/recurring/{item.Id}/edit");
         (string, string)[] Change(string amount, string from) => Typed(("first_due", "2026-12-12"), ("amount_cents", amount), ("amount_from", from));
+        // 12 December is late, so it is what a new amount would be for first.
         Assert.Contains("name=\"amount_from\"", await browser.ReadPageAsync(page));
+        Assert.Matches("value=\"2026-12-12\"[^>]*name=\"amount_from\"|name=\"amount_from\"[^>]*value=\"2026-12-12\"", await browser.ReadPageAsync(page));
 
         using var wrong = await browser.SendFormAsync(page, action, Change("95", "2027-02-13"));
         var html = await wrong.ReadHtmlAsync();
@@ -138,7 +140,7 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         using var february = await browser.SendFormAsync(page, action, Change("95", "2027-02-12"));
         using var march = await browser.SendFormAsync(page, action, Change("99.50", "2027-03-12"));
         // Saving something else, with the date the form comes with, leaves both.
-        using var renamed = await browser.SendFormAsync(page, action, [.. Change("89", "2027-01-12"), ("last_due", "2027-12-12")]);
+        using var renamed = await browser.SendFormAsync(page, action, [.. Change("89", "2026-12-12"), ("last_due", "2027-12-12")]);
         Assert.Equal("/recurring?done=saved", renamed.Headers.Location!.OriginalString);
         var list = await browser.ReadPageAsync("/recurring");
         foreach (var words in new[] { "$89.00", "$95.00 from 12 Feb 2027", "$99.50 from 12 Mar 2027" }) Assert.Contains(words, list);
@@ -152,7 +154,7 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal([(-8900L, Day(2026, 12, 12)), (-9500L, Day(2027, 2, 12))], await AmountsAsync());
 
         var before = await browser.ReadPageAsync(page);
-        using var saved = await browser.SendFormAsync(page, action, [.. Change("89", "2027-01-12"), ("last_due", "2027-11-12")]);
+        using var saved = await browser.SendFormAsync(page, action, [.. Change("89", "2026-12-12"), ("last_due", "2027-11-12")]);
         using var stale = await browser.SendAsync(Pages.FormRequest(before, Cancel("2027-02-12")), Ct);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         using var last = await browser.SendFormAsync(page, Cancel("2027-02-12"));
@@ -169,14 +171,14 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         var (page, action) = ($"/recurring?edit={item.Id}", $"/recurring/{item.Id}/edit");
         using var later = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-12"), ("amount_cents", "95"), ("amount_from", "2027-03-12")));
 
-        // The form came with 12 January, which is no longer a date it is due.
-        using var moved = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-15"), ("amount_from", "2027-01-12")));
+        // The form came with 12 December, which is no longer a date it is due.
+        using var moved = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-15"), ("amount_from", "2026-12-12")));
         Assert.Equal(HttpStatusCode.Redirect, moved.StatusCode);
         using var cancelled = await browser.SendFormAsync(page, $"/recurring/{item.Id}/amounts/2027-03-12/cancel");
         Assert.Equal(HttpStatusCode.Redirect, cancelled.StatusCode);
         Assert.Equal(-8900, Assert.Single(Assert.Single(await ItemsAsync()).Amounts).AmountCents);
 
-        using var both = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-18"), ("amount_cents", "91"), ("amount_from", "2027-01-15")));
+        using var both = await browser.SendFormAsync(page, action, Typed(("first_due", "2026-12-18"), ("amount_cents", "91"), ("amount_from", "2026-12-15")));
         Assert.Equal(HttpStatusCode.Redirect, both.StatusCode);
         item = Assert.Single(await ItemsAsync());
         Assert.Equal((-9100L, Day(2027, 1, 18)), (item.AmountCents, item.NextDue));
@@ -318,5 +320,28 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("Ended (1)", page);
         Assert.Contains("Its account is closed", page);
         Assert.Contains("All bills $10.00", Pages.Words(page));
+    }
+
+    [Fact]
+    public async Task What_paid_a_transfer_is_chosen_from_either_account()
+    {
+        var savings = await home.AddAsync(AccountKind.Savings);
+        var item = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Saving", Kind = RecurringKind.Transfer, AccountId = account.Id, OtherAccountId = savings.Id, AmountCents = -50000,
+            Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 20), MatchText = "saving",
+        });
+        await home.SpendAsync(account, Day(2026, 12, 18), -49000, "Left here");
+        var arrived = await home.SpendAsync(savings, Day(2026, 12, 19), 45000, "Came there");
+        await home.SpendAsync(savings, Day(2026, 12, 19), -45000, "Wrong way");
+        var choose = $"/recurring?item={item.Id}&due=2026-12-20";
+
+        var page = await browser.ReadPageAsync(choose);
+        foreach (var words in new[] { "Left here", "Came there" }) Assert.Contains(words, page);
+        Assert.DoesNotContain("Wrong way", page);
+        using var matched = await browser.SendFormAsync(choose, $"/recurring/{item.Id}/2026-12-20/paid/{arrived.Id}");
+
+        Assert.Equal("/recurring?done=matched", matched.Headers.Location!.OriginalString);
+        Assert.Contains($"It arrived in {savings.Name} and hasn't been seen leaving {account.Name} yet.", await browser.ReadPageAsync(choose));
     }
 }

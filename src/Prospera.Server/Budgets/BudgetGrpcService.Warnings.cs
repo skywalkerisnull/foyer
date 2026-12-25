@@ -42,6 +42,6 @@ public sealed partial class BudgetGrpcService
         var before = today.AddDays(-1);
         if (item.Account.ClosedOn is null && item.OtherAccount?.ClosedOn is null || item.Schedule.NextAfter(before) is not null) return null;
         if (new Schedule(item.Frequency, item.FirstDue, item.LastDue).NextAfter(before) is not { } next) return null;
-        return scheme.OfItem(item, next) is var (counted, cents) ? new(item, next, OccurrenceState.Due, false, counted, cents, null) : null;
+        return scheme.OfItem(item, next) is var (counted, cents) ? new(item, next, OccurrenceState.Due, counted, cents, null, OtherHasIt: false) : null;
     }
 }

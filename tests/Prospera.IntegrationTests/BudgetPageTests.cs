@@ -583,4 +583,29 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         // One that was asked for is still refused.
         await Assert.ThrowsAsync<ApiValidationException>(() => scene.EnvelopeAsync(100));
     }
+
+    [Fact]
+    public async Task Money_that_is_not_here_yet_is_listed_apart()
+    {
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 20), 100000);
+        await scene.ItemAsync("Salary", RecurringKind.Income, scene.Everyday, 250000, Day(2026, 12, 24), categoryId: (await scene.Home.AddCategoryAsync(CategoryKind.Income)).Id);
+        await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 24), Frequency.Fortnightly, scene.Everyday);
+        await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 24), -230000, "Contribution");
+
+        var page = Words(await browser.ReadPageAsync("/week"));
+
+        Assert.Contains("Not here yet These aren't counted until they arrive. Contribution Sent, not in this account yet +$2,300.00 Salary Was due 24 Dec +$2,500.00", page);
+        Assert.Contains("Not here yet, 1 day late", page);
+        Assert.Contains("In Test account Latest transaction 20 Dec 2026 $1,000.00", page);
+        Assert.DoesNotContain("Not here yet", Words(await browser.ReadPageAsync($"/week?budget={scene.Home.Alex.Id}")));
+    }
+
+    [Fact]
+    public async Task Money_out_that_only_the_other_account_shows_says_so()
+    {
+        await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 24), Frequency.Fortnightly, scene.Everyday);
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 24), 230000, "Contribution");
+
+        Assert.Contains("Arrived, not seen leaving yet", Words(await browser.ReadPageAsync($"/week?budget={scene.Home.Alex.Id}")));
+    }
 }

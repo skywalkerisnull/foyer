@@ -69,7 +69,8 @@ public static class EnvelopeLedger
         return worst;
     }
 
-    private static long BudgetBetween(EnvelopeInput e, DateOnly from, DateOnly to)
+    /// <summary>Its day parts between two days: each day's from the amount in force then, and none before it starts or once it is archived.</summary>
+    public static long BudgetBetween(EnvelopeInput e, DateOnly from, DateOnly to)
     {
         if (from < e.StartWeek) from = e.StartWeek;
         long total = 0;
