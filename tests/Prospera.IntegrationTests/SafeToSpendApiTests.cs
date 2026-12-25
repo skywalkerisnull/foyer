@@ -14,22 +14,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
     public async Task The_worked_example()
     {
         await using var scene = await BudgetScene.CreateAsync(fixture);
-        var home = scene.Home;
-        var bills = (await scene.WorkedExampleAsync())[2];
-        // The budget ignores what is before it starts, so this only sets the balances.
-        foreach (var (account, cents) in new[] { (scene.Everyday, 481236L), (scene.Card, -123690L) })
-        {
-            await home.SpendAsync(account, Day(2026, 11, 1), cents - (await home.TransactionsAsync(account)).Sum(t => t.AmountCents));
-        }
-
-        var (loan, samEveryday) = (await home.AddAsync(home.NewJointAccount(AccountKind.Savings)), await SamsAccountAsync(home));
-        var health = await home.AddCategoryAsync();
-        await ItemAsync(scene, "Health insurance", RecurringKind.Bill, scene.Everyday, -36800, Day(2026, 12, 28), categoryId: health.Id);
-        await ItemAsync(scene, "Contribution A", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 31), Frequency.Fortnightly, scene.Everyday);
-        await ItemAsync(scene, "Home loan", RecurringKind.Transfer, scene.Everyday, -323600, Day(2027, 1, 1), other: loan);
-        var internet = await ItemAsync(scene, "Internet", RecurringKind.Bill, scene.Everyday, -8900, Day(2027, 1, 12), categoryId: bills.Category.Id);
-        await ItemAsync(scene, "Home insurance", RecurringKind.Bill, scene.Everyday, -215000, Day(2027, 1, 14), Frequency.Yearly, categoryId: bills.Category.Id);
-        await ItemAsync(scene, "Contribution S", RecurringKind.Transfer, samEveryday, -420000, Day(2027, 1, 15), other: scene.Everyday);
+        var bills = await scene.WorkedExampleWithBillsAsync();
 
         var week = await scene.WeekAsync();
         var safe = week.SafeToSpend;
@@ -57,6 +42,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         Assert.Equal((0, 115000 + 96923, 0, 57189, 154734), (plan.IncomeCents, plan.ContributionsInCents, plan.ContributionsOutCents, plan.EnvelopesCents, plan.NotGivenAJobCents));
 
         // Internet goes up by 600 from 12 January, and everything after it by as much.
+        var internet = (await scene.Api.ListRecurringItemsAsync(ct: Ct)).Single(i => i.Name == "Internet");
         await scene.Api.UpdateRecurringItemAsync(new()
         {
             Id = internet.Id, Version = internet.Version, Name = internet.Name, Kind = internet.Kind, AccountId = internet.AccountId, CategoryId = internet.CategoryId, AmountCents = -9500,
@@ -96,12 +82,12 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         Assert.Equal((SafeToSpendBasis.NoPay, 50000 - 3400, Day(2026, 12, 26)), (spare.Basis, spare.SafeCents, spare.ReservedFrom));
 
         var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
-        var item = await ItemAsync(scene, "Pay", RecurringKind.Income, scene.AlexEveryday, 100000, Day(2027, 1, 29), categoryId: pay.Id);
+        var item = await scene.ItemAsync("Pay", RecurringKind.Income, scene.AlexEveryday, 100000, Day(2027, 1, 29), categoryId: pay.Id);
         var far = await scene.Api.GetSafeToSpendAsync(alex, Ct);
         Assert.Equal((SafeToSpendBasis.NoPay, false, null, spare.SafeCents), (far.Basis, far.NextPayKnown, far.NextPay, far.SafeCents));
 
         await scene.Api.DeleteRecurringItemAsync(item.Id, Ct);
-        await ItemAsync(scene, "Pay", RecurringKind.Income, scene.AlexEveryday, 100000, Day(2027, 1, 28), categoryId: pay.Id);
+        await scene.ItemAsync("Pay", RecurringKind.Income, scene.AlexEveryday, 100000, Day(2027, 1, 28), categoryId: pay.Id);
         var known = await scene.Api.GetSafeToSpendAsync(alex, Ct);
         Assert.Equal((SafeToSpendBasis.NextPay, 50000, Day(2027, 1, 28), Day(2027, 1, 28)), (known.Basis, known.SafeCents, known.NextPay, known.ReservedFrom));
     }
@@ -112,8 +98,8 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         await using var scene = await BudgetScene.CreateAsync(fixture);
         await scene.Home.SpendAsync(scene.Everyday, Day(2026, 11, 1), 100000);
         var (envelope, category) = await scene.EnvelopeAsync(7000);
-        await ItemAsync(scene, "Phone", RecurringKind.Bill, scene.Everyday, -5000, Day(2027, 1, 2), categoryId: category.Id);
-        await ItemAsync(scene, "Early", RecurringKind.Bill, scene.Everyday, -300, Day(2026, 12, 25), categoryId: category.Id, last: Day(2026, 12, 25));
+        await scene.ItemAsync("Phone", RecurringKind.Bill, scene.Everyday, -5000, Day(2027, 1, 2), categoryId: category.Id);
+        await scene.ItemAsync("Early", RecurringKind.Bill, scene.Everyday, -300, Day(2026, 12, 25), categoryId: category.Id, last: Day(2026, 12, 25));
 
         var safe = await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct);
 
@@ -128,7 +114,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
     {
         await using var scene = await BudgetScene.CreateAsync(fixture);
         var category = await scene.Home.AddCategoryAsync();
-        async Task<RecurringItem> OnceAsync(string name, long cents, Date due) => await ItemAsync(scene, name, RecurringKind.Bill, scene.Everyday, cents, due, categoryId: category.Id, last: due);
+        async Task<RecurringItem> OnceAsync(string name, long cents, Date due) => await scene.ItemAsync(name, RecurringKind.Bill, scene.Everyday, cents, due, categoryId: category.Id, last: due);
         await OnceAsync("late", -5000, Day(2026, 12, 22));
         await OnceAsync("paid", -6000, Day(2026, 12, 24));
         await OnceAsync("missed", -7000, Day(2026, 12, 4));
@@ -152,8 +138,8 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         await using var scene = await BudgetScene.CreateAsync(fixture);
         var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
         await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 11, 1), 300000);
-        await ItemAsync(scene, "Pay", RecurringKind.Income, scene.AlexEveryday, 500000, Day(2026, 12, 29), categoryId: pay.Id);
-        await ItemAsync(scene, "Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 31), Frequency.Fortnightly, scene.Everyday);
+        await scene.ItemAsync("Pay", RecurringKind.Income, scene.AlexEveryday, 500000, Day(2026, 12, 29), categoryId: pay.Id);
+        await scene.ItemAsync("Contribution", RecurringKind.Transfer, scene.AlexEveryday, -230000, Day(2026, 12, 31), Frequency.Fortnightly, scene.Everyday);
 
         var month = await scene.MonthAsync(scene.Home.Alex.Id);
 
@@ -169,7 +155,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
     {
         await using var scene = await BudgetScene.CreateAsync(fixture);
         var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
-        await ItemAsync(scene, "wages", RecurringKind.Income, scene.Everyday, 100000, Day(2026, 10, 22), Frequency.Fortnightly, categoryId: pay.Id);
+        await scene.ItemAsync("wages", RecurringKind.Income, scene.Everyday, 100000, Day(2026, 10, 22), Frequency.Fortnightly, categoryId: pay.Id);
         await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 3), 101000, "wages", pay.Id);
 
         // Due on 3, 17 and 31 December; next in the week of 28 December. October is before the budget starts.
@@ -180,19 +166,4 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
         Assert.Equal((0, 100000), ((await scene.WeekAsync()).IncomePlannedCents, (await scene.WeekAsync(date: Day(2026, 12, 28))).IncomePlannedCents));
         Assert.Equal(0, (await scene.MonthAsync(date: Day(2026, 10, 1))).IncomePlannedCents);
     }
-
-    private static async Task<Account> SamsAccountAsync(Household home)
-    {
-        var request = home.NewAccount();
-        request.Owners.Clear();
-        request.Owners.Add(new AccountOwner { PersonId = home.Sam.Id, BasisPoints = 10000 });
-        return await home.AddAsync(request);
-    }
-
-    private static Task<RecurringItem> ItemAsync(
-        BudgetScene scene, string name, RecurringKind kind, Account account, long cents, Date first, Frequency frequency = Frequency.Monthly, Account? other = null, string categoryId = "", Date? last = null) =>
-        scene.Api.CreateRecurringItemAsync(new()
-        {
-            Name = name, Kind = kind, AccountId = account.Id, OtherAccountId = other?.Id ?? "", CategoryId = categoryId, AmountCents = cents, Frequency = frequency, FirstDue = first, LastDue = last, MatchText = name,
-        }, Ct);
 }

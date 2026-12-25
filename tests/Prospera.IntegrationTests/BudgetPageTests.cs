@@ -60,6 +60,106 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
     }
 
     [Fact]
+    public async Task What_is_safe_to_spend_shows_with_its_working()
+    {
+        await scene.WorkedExampleWithBillsAsync();
+
+        // The design's worked example, to the cent, in both views.
+        foreach (var url in new[] { "/week", "/week?view=month" })
+        {
+            var words = Words(await browser.ReadPageAsync(url));
+            Assert.Contains("Safe to spend until Thursday 31 December $642.46 That leaves enough for everything due, and for your weekly envelopes, up to 28 January.", words);
+            Assert.Contains("Lowest point, 13 Jan $1,442.46 Held for Holidays −$800.00 Safe to spend $642.46 Left in envelopes this week $23.90", words);
+            Assert.Contains("Your envelopes are the tighter limit this week: $23.90 left in Groceries and Eating out.", words);
+            Assert.Contains("Next: Internet $89.00 on 12 Jan, Home insurance $2,150.00 on 14 Jan Short by $364.41 for Home insurance on 14 Jan", words);
+            Assert.Contains("Contributions in, as a weekly amount $2,119.23 Envelopes this week −$571.89 Not given a job $1,547.34 a week", words);
+            Assert.Contains("Health insurance and Home loan are due but in no envelope, so not counted here.", words);
+        }
+
+        var page = await browser.ReadPageAsync("/week");
+        Assert.Contains("Mon 28 Dec Health insurance Bill, in no envelope −$368.00 Due", Words(page));
+        Assert.Contains("Internet Bill, from Bills", Words(page));
+        Assert.Contains("No pay or contribution is due this week. The next is on Thursday 31 December.", Words(page));
+        Assert.Contains("href=\"/recurring\"", page);
+        Assert.Contains("Contributions in $2,300.00 $0.00", Words(await browser.ReadPageAsync("/week?view=month")));
+        Assert.DoesNotContain("Safe to spend", await browser.ReadPageAsync("/week?date=2026-12-16"));
+
+        Assert.Contains("Joint $642.46 until 31 Dec", Words(await browser.ReadPageAsync("/")));
+    }
+
+    [Fact]
+    public async Task What_can_be_spent_is_only_called_safe_once_a_pay_is_known()
+    {
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 11, 1), 500000);
+
+        // Nothing is set up: money in the bank isn't safe to spend.
+        var page = await browser.ReadPageAsync("/week");
+        Assert.Contains("$5,000.00 is in these accounts. Add your pay, your bills and some envelopes to see what is safe to spend.", Words(page));
+        Assert.DoesNotContain("safe-figure", page);
+        Assert.Contains("No regular pay or contribution is known", page);
+        Assert.Contains("Joint Add a pay, bills and envelopes", Words(await browser.ReadPageAsync("/")));
+
+        await scene.EnvelopeAsync(10000, name: "Food shop");
+        page = await browser.ReadPageAsync("/week");
+        Assert.Contains("Spare over the next five weeks</h2>", page);
+        Assert.Contains("No pay is entered for the next five weeks, so this counts only what is in the accounts now, less everything due and your envelopes to 28 January.", page);
+        Assert.DoesNotContain("Safe to spend until", page);
+        Assert.Contains("spare over five weeks, no pay entered", await browser.ReadPageAsync("/"));
+
+        // With a pay it is safe to spend, and says that no bill is counted.
+        var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
+        await scene.ItemAsync("wages", RecurringKind.Income, scene.Everyday, 100000, Day(2026, 12, 31), categoryId: pay.Id);
+        page = await browser.ReadPageAsync("/week");
+        Assert.Contains("Safe to spend until Thursday 31 December", page);
+        Assert.Contains("No bills are known for the next five weeks, so this may be too high.", page);
+
+        // Closing one of its accounts takes nothing away from that.
+        await scene.Api.CloseAccountAsync(new() { Id = scene.Card.Id, ClosedOn = Day(2026, 12, 24), Version = scene.Card.Version }, Ct);
+        Assert.Contains("Safe to spend until Thursday 31 December", await browser.ReadPageAsync("/week"));
+    }
+
+    [Fact]
+    public async Task The_envelope_picker_says_where_the_rest_is()
+    {
+        var (envelope, category) = await scene.EnvelopeAsync(10000, name: "Food shop");
+        // The invented name may start with a letter, and each line starts with a capital.
+        category = await scene.Api.UpdateCategoryAsync(new() { Id = category.Id, Name = "takeaway", Group = category.Group, Kind = category.Kind, Version = category.Version }, Ct);
+
+        var form = FormOf(await browser.ReadPageAsync("/week"), "/week/add");
+
+        Assert.Contains("<li>Takeaway is in Food shop.</li>", form);
+        Assert.DoesNotContain($"value=\"{category.Id}\"", form);
+
+        // Once that one has stopped, another can take over.
+        await scene.Api.ArchiveEnvelopeAsync(new() { Id = envelope.Id, FromWeek = Day(2026, 12, 21), Version = envelope.Version }, Ct);
+        form = FormOf(await browser.ReadPageAsync("/week"), "/week/add");
+        Assert.Contains("<li>Takeaway was in Food shop until 21 Dec 2026.</li>", form);
+        Assert.Contains($"value=\"{category.Id}\"", form);
+    }
+
+    [Fact]
+    public async Task Short_and_late_are_marked_with_words()
+    {
+        var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
+        var (_, category) = await scene.EnvelopeAsync(10000, name: "Groceries");
+        await scene.Home.SpendAsync(scene.Everyday, Day(2026, 11, 1), 20000);
+        await scene.ItemAsync("wages", RecurringKind.Income, scene.Everyday, 10000, Day(2026, 12, 31), categoryId: pay.Id);
+        await scene.ItemAsync("Power", RecurringKind.Bill, scene.Everyday, -50000, Day(2026, 12, 21), categoryId: category.Id);
+
+        var page = await browser.ReadPageAsync("/week");
+
+        Assert.Matches("""<span class="safe-figure safe-figure--short"><svg [^>]*><use href="#i-alert"[^>]*>(</use>)?</svg> Short by \$""", page);
+        Assert.Contains("the accounts run out by", page);
+        Assert.Matches("""<span class="state state--maybe"><svg [^>]*><use href="#i-alert"[^>]*>(</use>)?</svg>Late, 4 days</span>""", page);
+        Assert.Contains("but the accounts can cover none of it.", Words(page));
+        Assert.Matches("a week more than comes in", page);
+        // The one after the pay comes out of what is kept for the envelope.
+        Assert.Contains("Power (late) −$500.00", Words(page));
+        Assert.Contains("Power, from Groceries −$500.00", Words(page));
+        Assert.Contains("Short by $", Words(await browser.ReadPageAsync("/")));
+    }
+
+    [Fact]
     public async Task Budgets_views_and_periods_are_links()
     {
         await scene.WorkedExampleAsync();
@@ -394,7 +494,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         }
 
         Assert.Contains($"Left in all envelopes {Server.Web.MoneyText.Format(period.Envelopes.Sum(e => e.LeftCents))}", Words(page));
-        Assert.Contains($"Spent from envelopes {Server.Web.MoneyText.Format(period.Envelopes.Sum(e => e.SpentCents))}", Words(page));
+        Assert.Contains($"Envelopes {Server.Web.MoneyText.Format(period.Envelopes.Sum(e => e.BudgetCents))} {Server.Web.MoneyText.Format(period.Envelopes.Sum(e => e.SpentCents))}", Words(page));
     }
 
     /// <summary>The page as it reads, without its tags.</summary>

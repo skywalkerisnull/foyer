@@ -29,6 +29,52 @@ internal static class ForecastForms
             return Done(context, $"/accounts/{id}#forecast");
         });
 
+        app.MapForm("/recurring/{id}/pay", RecurringForms.Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new RateFields(context.Request.Form);
+            var asked = new SetPayDetailRequest
+            {
+                ItemId = id,
+                Version = version,
+                GrossYearlyCents = typed.Fields.PositiveCents("gross_yearly_cents", typed.Text("gross_yearly_cents")),
+                SacrificePerPayCents = typed.OptionalCents("sacrifice_per_pay_cents"),
+                SuperAccountId = typed.Text("super_account_id"),
+            };
+            if (typed.Text("net_per_pay_cents").Length > 0) asked.NetPerPayCents = typed.Fields.PositiveCents("net_per_pay_cents", typed.Text("net_per_pay_cents"));
+            typed.Fields.ThrowIfWrong();
+            await api.SetPayDetailAsync(asked, ct);
+            return Done(context, $"/recurring?edit={id}#pay");
+        });
+
+        app.MapForm("/recurring/{id}/pay/remove", RecurringForms.Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.ClearPayDetailAsync(id, ct);
+            return Done(context, $"/recurring?edit={id}#pay");
+        });
+
+        app.MapForm("/accounts/{id:guid}/rental", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new RateFields(context.Request.Form);
+            var asked = new SetRentalDetailRequest
+            {
+                AccountId = id.ToString(),
+                Version = version,
+                LoanAccountId = typed.Text("loan_account_id"),
+                CapitalWorksYearlyCents = typed.OptionalCents("capital_works_yearly_cents"),
+                LossesReduceOtherIncome = typed.Text("losses_reduce_other_income") != "false",
+                ItemIds = { context.Request.Form["item_ids"].OfType<string>() },
+            };
+            typed.Fields.ThrowIfWrong();
+            await api.SetRentalDetailAsync(asked, ct);
+            return Done(context, $"/accounts/{id}#rental");
+        });
+
+        app.MapForm("/accounts/{id:guid}/rental/remove", AccountPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.ClearRentalDetailAsync(id.ToString(), ct);
+            return Done(context, $"/accounts/{id}#rental");
+        });
+
         app.MapForm("/forecast/assumptions/change", AssumptionsPage, async (HttpContext context, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new RateFields(context.Request.Form);
@@ -67,6 +113,19 @@ internal static class ForecastForms
 
     public static bool IsFromForecast(HttpRequest request) => request.Query["from"] == "forecast" && AppPages.Exists("/forecast");
 
+    /// <summary>Details the API has, or null when it has none.</summary>
+    public static async Task<T?> OrNoneAsync<T>(Task<T> details) where T : class
+    {
+        try
+        {
+            return await details;
+        }
+        catch (ApiNotFoundException)
+        {
+            return null;
+        }
+    }
+
     private static IResult Done(HttpContext context, string otherwise) => Results.Redirect(IsFromForecast(context.Request) ? "/forecast#next" : otherwise);
 }
 
@@ -94,6 +153,9 @@ internal sealed class RateFields(IFormCollection form)
         Fields.Wrong(field, "Enter a whole number.");
         return 0;
     }
+
+    /// <summary>An amount; 0 when it is empty.</summary>
+    public long OptionalCents(string field) => Text(field).Length == 0 ? 0 : Fields.PositiveCents(field, Text(field), orZero: true);
 
     public Google.Type.Date? OptionalDay(string field) => Text(field).Length == 0 ? null : Fields.Day(field, Text(field));
 }
@@ -130,7 +192,7 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
         TermEnds = typed.OptionalDay("term_ends"),
         RepaymentFrequency = Choice<Frequency>("repayment_frequency"),
         FirstRepayment = typed.OptionalDay("first_repayment"),
-        SetRepaymentCents = OptionalCents("set_repayment_cents"),
+        SetRepaymentCents = typed.OptionalCents("set_repayment_cents"),
         PaidFromAccountId = typed.Text("paid_from_account_id"),
         OffsetAccountIds = { form["offset_account_ids"].OfType<string>() },
         ChargeDay = typed.Number("charge_day"),
@@ -181,8 +243,6 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
 
         return steps;
     }
-
-    private long OptionalCents(string field) => typed.Text(field).Length == 0 ? 0 : typed.Fields.PositiveCents(field, typed.Text(field), orZero: true);
 
     /// <summary>Unspecified when nothing is chosen, which the API has words for.</summary>
     private T Choice<T>(string field) where T : struct, Enum => Enum.TryParse<T>(typed.Text(field), out var choice) ? choice : default;

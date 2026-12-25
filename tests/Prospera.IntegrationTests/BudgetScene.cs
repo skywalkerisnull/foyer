@@ -97,6 +97,42 @@ internal sealed class BudgetScene : IAsyncDisposable
         return [groceries, eating, bills, holidays];
     }
 
+    /// <summary>The worked example with its balances, bills and contributions as well. Gives the Bills envelope.</summary>
+    public async Task<(Envelope Envelope, Category Category)> WorkedExampleWithBillsAsync()
+    {
+        var bills = (await WorkedExampleAsync())[2];
+        // The budget ignores what is before it starts, so this only sets the balances.
+        foreach (var (account, cents) in new[] { (Everyday, 481236L), (Card, -123690L) })
+        {
+            await Home.SpendAsync(account, Day(2026, 11, 1), cents - (await Home.TransactionsAsync(account)).Sum(t => t.AmountCents));
+        }
+
+        var (loan, samEveryday) = (await Home.AddAsync(Home.NewJointAccount(AccountKind.Savings)), await SamsAccountAsync());
+        var health = await Home.AddCategoryAsync();
+        await ItemAsync("Health insurance", RecurringKind.Bill, Everyday, -36800, Day(2026, 12, 28), categoryId: health.Id);
+        await ItemAsync("Contribution A", RecurringKind.Transfer, AlexEveryday, -230000, Day(2026, 12, 31), Frequency.Fortnightly, Everyday);
+        await ItemAsync("Home loan", RecurringKind.Transfer, Everyday, -323600, Day(2027, 1, 1), other: loan);
+        await ItemAsync("Internet", RecurringKind.Bill, Everyday, -8900, Day(2027, 1, 12), categoryId: bills.Category.Id);
+        await ItemAsync("Home insurance", RecurringKind.Bill, Everyday, -215000, Day(2027, 1, 14), Frequency.Yearly, categoryId: bills.Category.Id);
+        await ItemAsync("Contribution S", RecurringKind.Transfer, samEveryday, -420000, Day(2027, 1, 15), other: Everyday);
+        return bills;
+    }
+
+    public async Task<Account> SamsAccountAsync()
+    {
+        var request = Home.NewAccount();
+        request.Owners.Clear();
+        request.Owners.Add(new AccountOwner { PersonId = Home.Sam.Id, BasisPoints = 10000 });
+        return await Home.AddAsync(request);
+    }
+
+    public Task<RecurringItem> ItemAsync(
+        string name, RecurringKind kind, Account account, long cents, Date first, Frequency frequency = Frequency.Monthly, Account? other = null, string categoryId = "", Date? last = null) =>
+        Api.CreateRecurringItemAsync(new()
+        {
+            Name = name, Kind = kind, AccountId = account.Id, OtherAccountId = other?.Id ?? "", CategoryId = categoryId, AmountCents = cents, Frequency = frequency, FirstDue = first, LastDue = last, MatchText = name,
+        });
+
     private static Date FromStart(int days)
     {
         var day = new DateOnly(2026, 11, 2).AddDays(days);

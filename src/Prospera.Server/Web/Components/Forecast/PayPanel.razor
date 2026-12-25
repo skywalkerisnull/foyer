@@ -1,0 +1,61 @@
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject IHttpContextAccessor Accessor
+@* What tax and super are worked out from, for one income of a person's. *@
+@if (!loaded) { return; } @* still loading *@
+<section class="panel" id="pay" aria-labelledby="pay-head">
+    <h2 id="pay-head">Pay details for the forecast</h2>
+    @if (pay is not null)
+    {
+        <dl class="sums">
+            <dt>Before tax, a year</dt><dd>@MoneyText.Format(pay.GrossYearlyCents)</dd>
+            <dt>Take-home pay each time</dt><dd>@(pay.HasNetPerPayCents ? MoneyText.Format(pay.NetPerPayCents) : "Estimated from the pay before tax")</dd>
+            @if (pay.SacrificePerPayCents > 0) { <dt>Extra into super each time, before tax</dt><dd>@MoneyText.Format(pay.SacrificePerPayCents)</dd> }
+            <dt>Super goes to</dt><dd>@(pay.SuperAccountId.Length == 0 ? "An account that isn't here" : Names.AccountName(pay.SuperAccountId))</dd>
+        </dl>
+    }
+    else { <p>If this is a pay, say what it is before tax. The forecast can then work out tax, any refund, and what goes into super. Without it, @MoneyText.Format(Item.AmountCents) is taken to be after tax, and no super is added.</p> }
+    <div class="actions">
+        <RevealForm Action="@($"/recurring/{Item.Id}/pay")" Label="@(pay is null ? "Add pay details" : "Change pay details")" Submit="Save pay details" Primary="@(pay is null)" Open="@(pay is null && ForecastForms.IsFromForecast(Accessor.HttpContext!.Request))">
+            <input type="hidden" name="version" value="@(pay?.Version ?? 0)" />
+            <p>All of this is on a payslip or in the job's contract.</p>
+            <div class="form-grid">
+                <Field Name="gross_yearly_cents" Label="Pay before tax, a year" Money="true" Value="@(pay is null ? "" : MoneyText.ForInput(pay.GrossYearlyCents))" Hint="Without the super your employer adds." autocomplete="off" />
+                <Field Name="net_per_pay_cents" Label="Take-home pay each time (optional)" Money="true" Value="@TakeHome" Hint="What reaches the bank. Left empty, it is estimated." autocomplete="off" />
+                <Field Name="sacrifice_per_pay_cents" Label="Extra into super each time (optional)" Money="true" Value="@(pay is { SacrificePerPayCents: > 0 } ? MoneyText.ForInput(pay.SacrificePerPayCents) : "")" Hint="Salary sacrifice, before tax. Leave out what your employer adds." autocomplete="off" />
+                <Field Name="super_account_id" Label="Super goes to" Value="@(pay is null ? Likely : pay.SuperAccountId)" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">An account that isn't here</option>
+                        @foreach (var account in Names.Accounts.Where(a => a.Id == f.Value || (a.ClosedOn is null && a.Kind == AccountKind.Super))) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                    </select>
+                </Field>
+            </div>
+        </RevealForm>
+        @if (pay is not null)
+        {
+            <RevealForm Action="@($"/recurring/{Item.Id}/pay/remove")" Label="Remove them" Submit="Remove pay details" Danger="true">
+                <p>The forecast then takes this income to be after tax, and adds no super.</p>
+            </RevealForm>
+        }
+    </div>
+</section>
+
+@code {
+    /// <summary>Income that belongs to a person.</summary>
+    [Parameter, EditorRequired] public RecurringItem Item { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+
+    private PayDetail? pay;
+    private bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        pay = await ForecastForms.OrNoneAsync(Api.GetPayDetailAsync(Item.Id));
+        loaded = true;
+    }
+
+    private string TakeHome => pay is null ? Item.Varies ? "" : MoneyText.ForInput(Item.AmountCents) : pay.HasNetPerPayCents ? MoneyText.ForInput(pay.NetPerPayCents) : "";
+
+    /// <summary>Their only open super account.</summary>
+    private string Likely => Names.Accounts.Where(a => a.ClosedOn is null && a.Kind == AccountKind.Super && a.Owners.Any(o => o.PersonId == Item.PersonId)).ToList() is [var only] ? only.Id : "";
+}
