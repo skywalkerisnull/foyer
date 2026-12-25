@@ -50,7 +50,6 @@ internal sealed class HouseholdBuilder
     private DemoAccount[] Describe(string first, string second)
     {
         const int both = 5000, firstOnly = 10000, secondOnly = 0;
-        var cut = On(9, 1);
         DemoAccount[] all =
         [
             new() { Key = Joint, Name = AccountNames.Joint, Institution = AccountNames.FirstBank, Kind = AccountKind.Transaction, LastFour = "4821", FirstShare = both, OpeningCents = 3_850_00 },
@@ -61,24 +60,24 @@ internal sealed class HouseholdBuilder
             new()
             {
                 Key = HomeLoan, Name = AccountNames.HomeLoan, Institution = AccountNames.FirstBank, Kind = AccountKind.Mortgage, FirstShare = both, OpeningCents = -512_400_00,
-                Terms = new([new(start, 609), new(cut, 584)], start.AddYears(27)),
+                Terms = LoanTerms.Home(start),
             },
             new() { Key = Offset, Name = AccountNames.Offset, Institution = AccountNames.FirstBank, Kind = AccountKind.Offset, FirstShare = both, OpeningCents = 31_500_00 },
-            new() { Key = Home, Name = "Home", Kind = AccountKind.Property, FirstShare = both },
-            new() { Key = Unit, Name = "Unit, 4/18 Carrow Street", Kind = AccountKind.Property, FirstShare = both },
+            new() { Key = Home, Name = AccountNames.Home, Kind = AccountKind.Property, FirstShare = both },
+            new() { Key = Unit, Name = AccountNames.Unit, Kind = AccountKind.Property, FirstShare = both },
             new()
             {
                 Key = UnitLoan, Name = AccountNames.UnitLoan, Institution = AccountNames.FirstBank, Kind = AccountKind.Mortgage, FirstShare = both, OpeningCents = -416_000_00,
-                Terms = new([new(start, 640), new(cut, 615)], On(28 * 12 + 1, 1), On(37, 1)),
+                Terms = LoanTerms.Unit(start),
             },
-            new() { Key = Car, Name = $"{second}'s car", Kind = AccountKind.Vehicle, FirstShare = secondOnly },
+            new() { Key = Car, Name = second + AccountNames.CarOf, Kind = AccountKind.Vehicle, FirstShare = secondOnly },
             new()
             {
                 Key = CarLoan, Name = AccountNames.CarLoan, Institution = AccountNames.SecondBank, Kind = AccountKind.CarLoan, FirstShare = secondOnly, OpeningCents = -24_600_00,
-                Terms = new([new(start, 749)], start.AddYears(4)),
+                Terms = LoanTerms.Car(start),
             },
-            new() { Key = FirstSuper, Name = $"{first}'s super", Institution = "Banksia Super", Kind = AccountKind.Super, FirstShare = firstOnly },
-            new() { Key = SecondSuper, Name = $"{second}'s super", Institution = "Kestrel Super", Kind = AccountKind.Super, FirstShare = secondOnly },
+            new() { Key = FirstSuper, Name = first + AccountNames.SuperOf, Institution = "Banksia Super", Kind = AccountKind.Super, FirstShare = firstOnly },
+            new() { Key = SecondSuper, Name = second + AccountNames.SuperOf, Institution = "Kestrel Super", Kind = AccountKind.Super, FirstShare = secondOnly },
             new() { Key = Funds, Name = AccountNames.Funds, Institution = "Tallow Street Invest", Kind = AccountKind.Shares, FirstShare = firstOnly },
             new() { Key = OldSaver, Name = "Old saver", Institution = AccountNames.SecondBank, Kind = AccountKind.Savings, FirstShare = secondOnly, OpeningCents = 842_16, ClosedOn = On(2, 12) },
         ];
@@ -423,7 +422,7 @@ internal sealed class HouseholdBuilder
         homeInterest.AccrueDay(-BalanceAtClose(HomeLoan) - Math.Max(0, BalanceAtClose(Offset)), Rate(HomeLoan));
         unitInterest.AccrueDay(-BalanceAtClose(UnitLoan), Rate(UnitLoan));
         carInterest.AccrueDay(-BalanceAtClose(CarLoan), Rate(CarLoan));
-        savingsInterest.AccrueDay(BalanceAtClose(Rainy), 460);
+        savingsInterest.AccrueDay(BalanceAtClose(Rainy), LoanTerms.SavingsBasisPoints);
     }
 
     private void LeaveRecentTransfers()
