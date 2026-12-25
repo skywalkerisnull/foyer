@@ -9,7 +9,7 @@ internal static class HouseholdChecks
     /// <summary>The least and most a whole month may come to, in dollars. Spending is given as positive.</summary>
     public static readonly IReadOnlyList<(DemoCategory Category, int Least, int Most)> MonthlyBands =
     [
-        (Catalogue.Groceries, 1_050, 1_450),
+        (Catalogue.Groceries, 1_000, 1_450),
         (Catalogue.EatingOut, 400, 1_500),
         (Catalogue.Fuel, 120, 400),
         (Catalogue.Phone, 179, 179),

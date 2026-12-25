@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Prospera.Forecasting/Prospera.Forecasting.csproj" />
     <ProjectReference Include="../../src/Prospera.Server/Prospera.Server.csproj" />
+    <ProjectReference Include="../../tools/Prospera.DemoData/Prospera.DemoData.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

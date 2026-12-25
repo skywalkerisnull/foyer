@@ -112,8 +112,11 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             var preview = await api.GetAsync<ImportPreview>($"/v1/imports/{import.Id}/preview", ct);
             // The same price within three days of the last file's end is a coincidence here, not a repeat.
             var alike = preview.Rows.Where(r => r.State == ImportRowState.PossibleDuplicate).ToList();
+            var check = preview.BalanceCheck;
+            // Prospera can't tell which way round a file is when its rows are all on one day and cancel out, and then gives no balance for it.
+            var fileAgrees = check is { HasFileBalanceCents: true } ? check.FileBalanceCents == balances[account.Key] : rows[0].Date == rows[^1].Date;
             if (preview.Rows.Count != rows.Count || preview.Counts.NewRows + alike.Count != rows.Count
-                || preview.BalanceCheck is not { HasFileBalanceCents: true } check || check.DifferenceCents != alike.Sum(r => r.AmountCents) || check.FileBalanceCents != balances[account.Key])
+                || check is null || check.BalanceAfterCents + alike.Sum(r => r.AmountCents) != balances[account.Key] || !fileAgrees)
             {
                 throw new ApiException($"The preview of {name} doesn't match the file.");
             }

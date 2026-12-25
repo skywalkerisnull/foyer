@@ -46,7 +46,7 @@ internal sealed class ProsperaApi(HttpClient http, string token)
         {
             throw new ApiException($"Prospera took too long over {method} {route}.", ex);
         }
-        catch (InvalidProtocolBufferException ex)
+        catch (Exception ex) when (ex is InvalidProtocolBufferException or InvalidJsonException)
         {
             throw new ApiException($"The answer to {method} {route} wasn't from Prospera's API.", ex);
         }

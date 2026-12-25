@@ -79,7 +79,7 @@ internal static class Preflight
             // An error page or another program could answer 200 to anything.
             if (JsonParser.Default.Parse<GetMeResponse>(text).Person is not null) throw new RefusedException("That server says a made-up sign-in is somebody, so it isn't checking who signs in.");
         }
-        catch (InvalidProtocolBufferException)
+        catch (Exception ex) when (ex is InvalidProtocolBufferException or InvalidJsonException)
         {
             throw new RefusedException("What answered at that server's address isn't Prospera's API.");
         }
