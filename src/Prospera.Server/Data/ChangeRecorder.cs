@@ -21,6 +21,8 @@ internal static class RecordTypes
     public const string Assumptions = "assumptions";
     /// <summary>A recurring item, including the corrections to its dates.</summary>
     public const string Recurring = "recurring_item";
+    /// <summary>A what-if scenario, including its changes.</summary>
+    public const string Scenario = "scenario";
     public const string Budget = "budget";
     /// <summary>An envelope, including its weekly amounts.</summary>
     public const string Envelope = "envelope";

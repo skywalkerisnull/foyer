@@ -10,6 +10,7 @@ using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 using Contract = Prospera.Contracts.V1;
 using Frequency = Prospera.Contracts.V1.Frequency;
+using Indexation = Prospera.Forecasting.Indexation;
 
 namespace Prospera.IntegrationTests;
 

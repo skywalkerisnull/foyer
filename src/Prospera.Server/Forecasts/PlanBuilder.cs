@@ -9,6 +9,7 @@ using Prospera.Server.Infrastructure;
 using Prospera.Server.Recurring;
 using CardTerms = Prospera.Forecasting.CardTerms;
 using GrowthTerms = Prospera.Forecasting.GrowthTerms;
+using Indexation = Prospera.Forecasting.Indexation;
 using LoanTerms = Prospera.Forecasting.LoanTerms;
 using PlanAssumptions = Prospera.Forecasting.Assumptions;
 using RateStep = Prospera.Forecasting.RateStep;
@@ -24,9 +25,10 @@ namespace Prospera.Server.Forecasts;
 internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0);
 
 /// <param name="ValuedOn">The date of the recorded value an account's opening balance is from, for those that go by values.</param>
+/// <param name="EnteredGrowth">The growth rates that were entered for an account itself, not taken from the assumptions.</param>
 /// <param name="Kinds">What each of the household's accounts is.</param>
 internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, IReadOnlyDictionary<Guid, AccountKind> Kinds,
-    AssumptionsEntity Assumptions);
+    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth);
 
 /// <summary>
 /// Builds the plan a forecast runs from: accounts as they stood when the first day began, recurring items, and the terms and
@@ -36,8 +38,8 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 {
     internal async Task<BuiltPlan> BuildAsync(DateOnly start, DateOnly end, CancellationToken ct)
     {
-        // Everything is read as at one moment, so a change saved meanwhile is all in or all out.
-        await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        // Everything is read as at one moment, so a change saved meanwhile is all in or all out. A caller's own transaction will do.
+        await using var moment = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
         var gaps = new List<Gap>();
         var assumptions = await db.Assumptions.AsNoTracking().SingleOrDefaultAsync(ct) ?? new();
         var deductions = await db.PersonTax.AsNoTracking().ToDictionaryAsync(p => p.PersonId, p => p.OtherDeductionsYearlyCents, ct);
@@ -52,11 +54,13 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var order = people.ToDictionary(p => p.Id, p => p.CreatedOrder);
         var open = stored.ToDictionary(a => a.Id);
         var accounts = new List<PlanAccount>();
+        var entered = new Dictionary<Guid, int>();
         foreach (var account in stored)
         {
             var balance = opening.GetValueOrDefault(account.Id) ?? OpeningOf(account, start, first.GetValueOrDefault(account.Id));
             if (balance is null) gaps.Add(new(ForecastGapKind.NoBalance, account.Name, "It has no balance yet, so it starts from zero. Record what it is worth.", account.Id));
             var own = terms.GetValueOrDefault(account.Id) is { } t && t.Kind == account.Kind.Terms() ? t : null;
+            if (own is { Kind: TermsKind.Growth, YearlyRateBp: { } growth }) entered.Add(account.Id, growth);
             accounts.Add(new(account.Id, account.Name, account.Kind.PlanType(), balance?.Cents ?? 0,
                 [.. account.Shares.Select(s => new Owner(s.PersonId, s.BasisPoints, order[s.PersonId]))], Terms(account, own, assumptions, open, gaps)));
         }
@@ -117,7 +121,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.ContainsKey(loan) ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
-        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions);
+        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
     }
 
     /// <summary>What an account that wasn't open the day before began the first day with; null when nothing says.</summary>

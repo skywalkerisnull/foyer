@@ -5,6 +5,7 @@ using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Recurring;
 using Prospera.Server.Transactions;
+using Indexation = Prospera.Forecasting.Indexation;
 
 namespace Prospera.Server.Forecasts;
 

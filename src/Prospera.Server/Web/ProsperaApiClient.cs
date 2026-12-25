@@ -375,6 +375,40 @@ public sealed class ProsperaApiClient(HttpClient http)
             .. Day("from", request.From), .. Day("to", request.To), ("page_token", request.PageToken),
         ]), null, ct);
 
+    public async Task<IReadOnlyList<Scenario>> ListScenariosAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListScenariosResponse>(HttpMethod.Get, "v1/scenarios", null, ct)).Scenarios;
+
+    public Task<Scenario> GetScenarioAsync(string id, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Get, $"v1/scenarios/{Uri.EscapeDataString(id)}", null, ct);
+
+    public Task<Scenario> CreateScenarioAsync(CreateScenarioRequest request, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Post, "v1/scenarios", request, ct);
+
+    public Task<Scenario> UpdateScenarioAsync(UpdateScenarioRequest request, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Put, $"v1/scenarios/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task DeleteScenarioAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteScenarioResponse>(HttpMethod.Delete, $"v1/scenarios/{Uri.EscapeDataString(id)}", null, ct);
+
+    public Task<Scenario> CopyScenarioAsync(CopyScenarioRequest request, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Post, $"v1/scenarios/{Uri.EscapeDataString(request.Id)}:copy", request, ct);
+
+    /// <summary>Adds a change to a scenario, and gives the scenario back.</summary>
+    public Task<Scenario> AddChangeAsync(AddChangeRequest request, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Post, $"v1/scenarios/{Uri.EscapeDataString(request.ScenarioId)}/changes", request, ct);
+
+    public Task<Scenario> UpdateChangeAsync(UpdateChangeRequest request, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Put, $"v1/scenarios/{Uri.EscapeDataString(request.ScenarioId)}/changes/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task<Scenario> RemoveChangeAsync(string scenarioId, string id, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Delete, $"v1/scenarios/{Uri.EscapeDataString(scenarioId)}/changes/{Uri.EscapeDataString(id)}", null, ct);
+
+    public Task<Scenario> MoveChangeAsync(MoveChangeRequest request, CancellationToken ct = default) =>
+        SendAsync<Scenario>(HttpMethod.Post, $"v1/scenarios/{Uri.EscapeDataString(request.ScenarioId)}/changes/{Uri.EscapeDataString(request.Id)}:move", request, ct);
+
+    public Task<CompareScenariosResponse> CompareScenariosAsync(CompareScenariosRequest request, CancellationToken ct = default) =>
+        SendAsync<CompareScenariosResponse>(HttpMethod.Post, "v1/scenarios:compare", request, ct);
+
     /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
     private static string Query(params IEnumerable<(string Name, string Value)> parameters)
     {
