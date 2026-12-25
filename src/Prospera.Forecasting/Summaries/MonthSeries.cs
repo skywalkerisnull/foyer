@@ -47,7 +47,7 @@ public static class MonthSeries
             {
                 var e = result.Events[next];
                 balances[e.AccountId] = e.BalanceAfterCents;
-                sums = counting.Add(sums, e);
+                sums = Add(sums, e, counting.Of(e));
             }
 
             points.Add(Point(plan, close, balances, sums));
@@ -72,48 +72,62 @@ public static class MonthSeries
         return new(date, new Dictionary<Guid, long>(balances), assets, debts, assets - debts, sums.In, sums.Out, sums.Charged, sums.Earned, people, sums.OneOff);
     }
 
-    private readonly record struct Sums(long In, long Out, long OneOff, long Charged, long Earned);
-
-    /// <summary>Sorts events into money in, money out and one-off, as <see cref="MonthPoint"/> defines them.</summary>
-    private sealed class CashFlow(Plan plan)
+    private static Sums Add(Sums sums, Event e, CashFlowKind counted)
     {
-        private readonly Dictionary<Guid, PlanAccount> _accounts = plan.Accounts.ToDictionary(a => a.Id);
-
-        // The parts of a flow that a change split share its id and accounts.
-        private readonly Dictionary<Guid, Flow> _transfers = plan.Flows.Where(f => f.Kind == FlowKind.Transfer).DistinctBy(f => f.Id).ToDictionary(f => f.Id);
-
-        public Sums Add(Sums sums, Event e)
+        if (e.Kind == EventKind.InterestCharged) sums = sums with { Charged = sums.Charged - e.AmountCents };
+        if (e.Kind == EventKind.InterestEarned) sums = sums with { Earned = sums.Earned + e.AmountCents };
+        return counted switch
         {
-            if (e.Kind == EventKind.InterestCharged) sums = sums with { Charged = sums.Charged - e.AmountCents };
-            if (e.Kind == EventKind.InterestEarned) sums = sums with { Earned = sums.Earned + e.AmountCents };
+            CashFlowKind.In => sums with { In = sums.In + e.AmountCents },
+            CashFlowKind.Out => sums with { Out = sums.Out - e.AmountCents },
+            CashFlowKind.OneOff => sums with { OneOff = sums.OneOff + e.AmountCents },
+            _ => sums,
+        };
+    }
 
-            var type = _accounts[e.AccountId].Type;
-            if (!Counts(type)) return sums;
-            if (e.Kind is EventKind.TransferOut or EventKind.TransferIn or EventKind.Repayment or EventKind.CardPayment)
-            {
-                var (other, once) = OtherSide(e);
-                if (Counts(_accounts[other].Type)) return sums;
-                if (once) return sums with { OneOff = sums.OneOff + e.AmountCents };
-                return e.AmountCents > 0 ? sums with { In = sums.In + e.AmountCents } : sums with { Out = sums.Out - e.AmountCents };
-            }
+    private readonly record struct Sums(long In, long Out, long OneOff, long Charged, long Earned);
+}
 
-            // Money back on a card is less spent, not more earned.
-            return e.AmountCents > 0 && type != AccountType.Card ? sums with { In = sums.In + e.AmountCents } : sums with { Out = sums.Out - e.AmountCents };
+/// <summary>Which figure of a <see cref="MonthPoint"/> an event is part of.</summary>
+public enum CashFlowKind { None, In, Out, OneOff }
+
+/// <summary>Sorts events into money in, money out and one-off, as <see cref="MonthPoint"/> defines them.</summary>
+public sealed class CashFlow(Plan plan)
+{
+    private readonly Dictionary<Guid, PlanAccount> _accounts = plan.Accounts.ToDictionary(a => a.Id);
+
+    // The parts of a flow that a change split share its id and accounts.
+    private readonly Dictionary<Guid, Flow> _transfers = plan.Flows.Where(f => f.Kind == FlowKind.Transfer).DistinctBy(f => f.Id).ToDictionary(f => f.Id);
+
+    /// <summary>An event's amount is added to money in and one-off, and taken from money out.</summary>
+    public CashFlowKind Of(Event e)
+    {
+        var type = _accounts[e.AccountId].Type;
+        if (!Counts(type)) return CashFlowKind.None;
+        if (e.Kind is EventKind.TransferOut or EventKind.TransferIn or EventKind.Repayment or EventKind.CardPayment)
+        {
+            var (other, once) = OtherSide(e);
+            if (Counts(_accounts[other].Type)) return CashFlowKind.None;
+            if (once) return CashFlowKind.OneOff;
+            return e.AmountCents > 0 ? CashFlowKind.In : CashFlowKind.Out;
         }
 
-        /// <summary>Cash and cards together: what a card pays for has left the household, though the cash follows later.</summary>
-        private static bool Counts(AccountType type) => type.HoldsCash() || type == AccountType.Card;
+        // Money back on a card is less spent, not more earned.
+        return e.AmountCents > 0 && type != AccountType.Card ? CashFlowKind.In : CashFlowKind.Out;
+    }
 
-        private (Guid Account, bool Once) OtherSide(Event e)
+    /// <summary>Cash and cards together: what a card pays for has left the household, though the cash follows later.</summary>
+    private static bool Counts(AccountType type) => type.HoldsCash() || type == AccountType.Card;
+
+    private (Guid Account, bool Once) OtherSide(Event e)
+    {
+        if (e.Source == SourceKind.Flow)
         {
-            if (e.Source == SourceKind.Flow)
-            {
-                var flow = _transfers[e.SourceId];
-                return (e.Kind == EventKind.TransferOut ? flow.ToAccount!.Value : flow.Account, flow.Schedule.Frequency == Frequency.Once);
-            }
-
-            // A repayment: its source is the loan or card, which the money goes to from the account it is paid from.
-            return (e.Kind == EventKind.TransferOut ? e.SourceId : _accounts[e.SourceId].Terms!.MovesMoneyWith.First(), false);
+            var flow = _transfers[e.SourceId];
+            return (e.Kind == EventKind.TransferOut ? flow.ToAccount!.Value : flow.Account, flow.Schedule.Frequency == Frequency.Once);
         }
+
+        // A repayment: its source is the loan or card, which the money goes to from the account it is paid from.
+        return (e.Kind == EventKind.TransferOut ? e.SourceId : _accounts[e.SourceId].Terms!.MovesMoneyWith.First(), false);
     }
 }

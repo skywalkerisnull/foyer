@@ -360,6 +360,17 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<TaxTable>> ListTaxTablesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListTaxTablesResponse>(HttpMethod.Get, "v1/forecast/taxTables", null, ct)).Tables;
 
+    public Task<RunForecastResponse> RunForecastAsync(RunForecastRequest request, CancellationToken ct = default) =>
+        SendAsync<RunForecastResponse>(HttpMethod.Post, "v1/forecast:run", request, ct);
+
+    public Task<ListForecastEventsResponse> ListForecastEventsAsync(ListForecastEventsRequest request, CancellationToken ct = default) =>
+        SendAsync<ListForecastEventsResponse>(HttpMethod.Get, "v1/forecast/events" + Query(
+        [
+            ("years", $"{request.Years}"), .. request.ScenarioIds.Select(id => ("scenario_ids", id)), ("person_id", request.PersonId), ("account_id", request.AccountId),
+            ("kind", request.Kind == default ? "" : $"{(int)request.Kind}"), ("figure", request.Figure == default ? "" : $"{(int)request.Figure}"),
+            .. Day("from", request.From), .. Day("to", request.To), ("page_token", request.PageToken),
+        ]), null, ct);
+
     /// <summary>A query string of the parameters that have a value; empty when none has.</summary>
     private static string Query(params IEnumerable<(string Name, string Value)> parameters)
     {
