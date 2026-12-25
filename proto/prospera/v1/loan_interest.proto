@@ -215,12 +215,17 @@ message InterestPattern {
   google.type.Date from = 2;
   // The last night of the last charge.
   google.type.Date to = 3;
-  // How many charges fit it.
+  // How many charges fit it, with any that it began or ended in the middle of.
   int32 charge_count = 4;
   // For a balance, about how much more was owed, less offsets, than the records say. Negative for less.
   int64 balance_cents = 5;
   // For a rate, that rate in basis points.
   int32 rate_bp = 6;
+  // The rate entered for those days, in basis points. Zero when there was more than one.
+  int32 entered_bp = 7;
+  // What those charges are too much by, together, as the records and rates are now. Negative for too little. It isn't in
+  // overcharged_cents.
+  int64 difference_cents = 8;
 }
 
 // Interest the bank gave back or took that doesn't put one charge right.
@@ -252,7 +257,7 @@ message CheckLoanInterestResponse {
   // that can't be checked or are only timing aren't in it. Zero when has_total isn't set.
   int64 overcharged_cents = 5;
   // Whether this bank counts the night of the day it charges, and not that of the charge before. That is worked out
-  // from which way more charges come out right.
+  // from which way explains more charges.
   bool counts_own_night = 6;
   // The day the first rate entered starts. It is assumed for every day before.
   google.type.Date first_rate_from = 7;

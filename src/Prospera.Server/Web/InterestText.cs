@@ -7,8 +7,9 @@ namespace Prospera.Server.Web;
 internal static class InterestText
 {
     public const string TotalLabel = "Differences found, if your records and rates are complete";
-    public const string DaysDiffer = "Only the days differ", SoonAfter = "Soon after another", Unknown = "Can't be checked";
+    public const string DaysDiffer = "Only the days differ", SoonAfter = "Soon after another", Unknown = "Can't be checked", WaitingOnRate = "Waiting on the rate";
     public const string CheckBalances = "Before you ask the bank, check the balance of the loan and each offset account against a statement. A missing or repeated transaction makes a charge look wrong.";
+    public const string AtRateEntered = "The amounts are at the rate you entered, and aren't in a total.";
     public const string NoTotal = "No total until the rate is settled";
 
     /// <summary>What a pattern asks for first.</summary>
@@ -69,16 +70,24 @@ internal static class InterestText
         InterestUnknownReason.FixedRate => "It fits without the offset. Offsets often don't count while a rate is fixed, and this one was. Your loan contract says.",
         InterestUnknownReason.CountingUndecided => "It fits if this bank counts the night of the day it charges, as some do. A few more charges will show whether it does.",
         InterestUnknownReason.RecordsOut => "It fits if your records are out, as it says at the top.",
-        InterestUnknownReason.RateDoubtful => "It fits another rate, or follows ones that do, as it says at the top.",
+        InterestUnknownReason.RateDoubtful => "It fits another rate, as it says at the top.",
         _ => $"No rate is entered for before {DayText.Short(firstRate)}. At that day's rate it would be {MoneyText.Format(charge.ExpectedCents)}."
             + (charge.ImpliedRateBp > 0 ? $" The charge works out at {RateText.Format(charge.ImpliedRateBp)} a year. If that was your rate then, add it to the loan's rates." : " Add the rate from then to the loan's rates."),
     };
 
-    /// <summary>What charges in a row have in common, and what to compare.</summary>
-    public static string Pattern(InterestPattern pattern) => pattern.Kind == InterestPatternKind.Rate
-        ? $"{pattern.ChargeCount} charges for {Days(pattern.From, pattern.To)} all fit {RateText.Format(pattern.RateBp)}. Check the rate you entered against the bank's rate letter or a statement. If yours is what the letter says, ask the bank why it charged another."
-        : $"Your records look out by about {Dollars(pattern.BalanceCents)} from {DayText.Short(pattern.From)}: {pattern.ChargeCount} charges fit if {Dollars(pattern.BalanceCents)} {(pattern.BalanceCents > 0 ? "more" : "less")} was owed, after offsets. "
-            + "A transaction may be missing or repeated, or an opening balance wrong. Record a statement balance for the loan and each offset account to find where.";
+    /// <summary>What charges in a row have in common, and what it comes to.</summary>
+    public static string Pattern(InterestPattern pattern)
+    {
+        var together = pattern.DifferenceCents == 0 ? "they come to nothing together" : $"they are {Out(pattern.DifferenceCents)} together";
+        return pattern.Kind == InterestPatternKind.Rate
+            ? $"{pattern.ChargeCount} charges for {Days(pattern.From, pattern.To)} all fit {RateText.Format(pattern.RateBp)}. At the {(pattern.EnteredBp > 0 ? RateText.Format(pattern.EnteredBp) : "rates")} you entered, {together}."
+            : $"Your records look out by about {Dollars(pattern.BalanceCents)} from {DayText.Short(pattern.From)}. {pattern.ChargeCount} charges fit if {Dollars(pattern.BalanceCents)} {(pattern.BalanceCents > 0 ? "more" : "less")} was owed, after offsets. As your records are, {together}.";
+    }
+
+    /// <summary>What to compare, and what to do whichever way it comes out.</summary>
+    public static string NextStep(InterestPattern pattern) => pattern.Kind == InterestPatternKind.Rate
+        ? $"Look at the bank's rate letter. If it says {RateText.Format(pattern.RateBp)}, correct the rate here. If it says {(pattern.EnteredBp > 0 ? RateText.Format(pattern.EnteredBp) : "what you entered")}, ask the bank to explain{(pattern.DifferenceCents > 0 ? " and refund" : "")} the difference."
+        : "A transaction may be missing or repeated, or an opening balance wrong. Check the loan and each offset account against a recent statement. If they all agree, record the statement balances here and this page will show these as differences to ask the bank about.";
 
     private static string Dollars(long cents) => $"${Math.Abs(Forecasting.Rates.Portion(cents, 1, 100)):N0}";
 

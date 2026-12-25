@@ -10,15 +10,23 @@ public static partial class InterestChecker
 
     private static bool Matches(Row row, long units) => Math.Abs(row.Net - Cents(units)) <= row.ToleranceCents;
 
-    private static bool FitsWithoutOffsets(InterestRecords records, Nights nights, Row row)
+    /// <summary>How far it is from what it would be without one of the offsets, or all of them.</summary>
+    private static long? LeftWithoutOffsets(InterestRecords records, Nights nights, Row row)
     {
         var all = records.Offsets.Select(o => o.Id).ToList();
-        return all.Select(id => (IReadOnlyList<Guid>)[id]).Append(all).Any(without => without.Count > 0 && Matches(row, nights.Units(row.From, row.End, row.Charge, without: without)));
+        return all.Count == 0 ? null : all.Select(id => (IReadOnlyList<Guid>)[id]).Append(all).Min(without => Math.Abs(row.Net - Cents(nights.Units(row.From, row.End, row.Charge, without: without))));
     }
+
+    private static bool FitsWithoutOffsets(InterestRecords records, Nights nights, Row row) => LeftWithoutOffsets(records, nights, row) <= row.ToleranceCents;
 
     private static void FindFixed(InterestRecords records, Nights nights, IReadOnlyList<Row> rows)
     {
-        foreach (var row in Out(rows).Where(r => r.From <= records.FixedUntil && FitsWithoutOffsets(records, nights, r)).ToList()) row.IsUnknown(UnknownReason.FixedRate);
+        foreach (var row in Out(rows).Where(r => r.From <= records.FixedUntil).ToList())
+        {
+            row.LeftCents = LeftWithoutOffsets(records, nights, row);
+            if (row.LeftCents <= row.ToleranceCents) row.IsUnknown(UnknownReason.FixedRate);
+            else row.LeftCents = null;
+        }
     }
 
     /// <summary>
@@ -79,56 +87,91 @@ public static partial class InterestChecker
     /// <param name="Last">Where the last charge that fits is.</param>
     /// <param name="Fits">How many that were out fit.</param>
     /// <param name="LeftCents">How far from fitting exactly they are, together.</param>
-    private sealed record Run(PatternKind Kind, int Last, int Fits, long LeftCents, long BalanceCents, int RateBp);
+    /// <param name="IsRuledOut">Whether statements show that the balance is right after all. The charges are then out.</param>
+    private sealed record Run(PatternKind Kind, int Last, int Fits, long LeftCents, long BalanceCents, int RateBp, bool IsRuledOut = false);
 
     /// <summary>
-    /// Three or more charges in a row that one wrong balance, or one other rate, explains. The one before them goes with them: what
-    /// went wrong may have begun in the middle of it. So do those after them, until one comes out right.
+    /// Three or more charges in a row that one wrong balance, or one other rate, explains. What went wrong may have begun or ended in
+    /// the middle of a charge, so the one before them and the one after go with them when that explains it. Any other keeps its own
+    /// difference: it is another mistake.
     /// </summary>
     private static List<Pattern> FindPatterns(InterestRecords records, Nights nights, IReadOnlyList<Row> rows)
     {
         // An ignored offset and a leap year say more than any balance or rate that comes to the same.
         var open = Out(rows).Where(r => !FitsWithoutOffsets(records, nights, r) && !Matches(r, nights.Units(r.From, r.End, r.Charge, leapYears: !nights.LeapYears))).ToHashSet();
         var found = new List<Pattern>();
-        var (active, balanced) = (false, new HashSet<Row>());
+        // The last run, while no charge has come out right since, and what is in its pattern.
+        (Run? last, var members) = (null, new List<Row>());
         for (var i = 0; i < rows.Count; i++)
         {
-            if (rows[i].State == ChargeState.Right) active = false;
+            if (rows[i].State == ChargeState.Right) last = null;
             if (!open.Contains(rows[i])) continue;
             if (Likelier(Rate(i), Balance(i)) is not { } run)
             {
-                if (active) Mark(i, i, found[^1].Kind);
+                if (last is not null && last.Last == i - 1 && Partway(rows[i], last, false, 0)) Add([rows[i]]);
                 continue;
             }
 
-            var first = i;
-            if (!active)
+            if (run.IsRuledOut)
             {
-                var before = i - 1;
-                while (before >= 0 && rows[before].Reason == UnknownReason.ExtraCharge) before--;
-                if (before >= 0 && open.Contains(rows[before])) first = before;
+                (last, i) = (null, run.Last);
+                continue;
             }
 
-            Mark(first, run.Last, run.Kind);
-            var to = rows[run.Last].End.AddDays(-1);
-            if (active && found[^1] is var same && same.Kind == run.Kind && same.RateBp == run.RateBp && Math.Abs(same.BalanceCents - run.BalanceCents) * 20 <= Math.Abs(same.BalanceCents))
-                found[^1] = same with { To = to, Charges = same.Charges + run.Fits };
-            else found.Add(new(run.Kind, rows[first].From, to, run.Fits, run.BalanceCents, run.RateBp));
-            (active, i) = (true, run.Last);
+            var joined = rows.Skip(i).Take(run.Last - i + 1).Where(open.Contains).ToList();
+            // A file that is missing for a month spans two charges.
+            for (int at = i - 1, most = run.Kind == PatternKind.RecordsOut ? 2 : 1; at >= 0 && most > 0; at--)
+            {
+                if (rows[at].Reason == UnknownReason.ExtraCharge) continue;
+                if (!open.Contains(rows[at]) || rows[at].State != ChargeState.Out) break;
+                if (!Partway(rows[at], run, true, last?.RateBp ?? 0) && !(run.Kind == PatternKind.RecordsOut && IsSilent(records, rows[at]))) break;
+                joined.Insert(0, rows[at]);
+                most--;
+            }
+
+            if (!(last is not null && last.Kind == run.Kind && last.RateBp == run.RateBp && Math.Abs(last.BalanceCents - run.BalanceCents) * 20 <= Math.Abs(last.BalanceCents)))
+            {
+                members = [];
+                found.Add(new(run.Kind, default, default, 0, run.BalanceCents, run.RateBp));
+            }
+
+            foreach (var row in joined)
+            {
+                row.LeftCents = run.Kind == PatternKind.Rate ? Math.Abs(row.Net - Cents(nights.Units(row.From, row.End, row.Charge, rates: [new(row.From, run.RateBp)])))
+                    : Math.Abs(row.Net - Cents(nights.Units(row.From, row.End, row.Charge) + (run.BalanceCents * nights.EachCent(row.From, row.End, row.Charge))));
+            }
+
+            Add(joined);
+            (last, i) = (run, run.Last);
         }
 
         return found;
+
+        void Add(List<Row> more)
+        {
+            foreach (var row in more) row.IsUnknown(found[^1].Kind == PatternKind.Rate ? UnknownReason.RateDoubtful : UnknownReason.RecordsOut);
+            members.AddRange(more);
+            var entered = members.SelectMany(r => Days(r.From, r.End.AddDays(-1))).Select(d => records.Rates.RateOn(d)!.RateBp).Distinct().Take(2).ToList();
+            found[^1] = found[^1] with
+            {
+                From = members[0].From, To = members[^1].End.AddDays(-1), Charges = members.Count, EnteredBp = entered.Count == 1 ? entered[0] : 0, DifferenceCents = members.Sum(r => r.DifferenceCents),
+            };
+        }
+
+        // Whether it fits when what the run fits began, or ended, on some day of it. Before it began there may have been another rate.
+        bool Partway(Row row, Run run, bool begins, int rateBefore) => Days(row.From, row.End).Any(day =>
+        {
+            var (from, to) = begins ? (day, row.End) : (row.From, day);
+            if (run.Kind == PatternKind.RecordsOut) return Matches(row, nights.Units(row.From, row.End, row.Charge) + (run.BalanceCents * nights.EachCent(from, to, row.Charge)));
+            var rest = begins ? nights.Units(row.From, day, row.Charge, rates: rateBefore > 0 ? [new(row.From, rateBefore)] : null) : nights.Units(day, row.End, row.Charge);
+            return Matches(row, rest + nights.Units(from, to, row.Charge, rates: [new(from, run.RateBp)]));
+        });
 
         // The one that fits more, then the closer. Some balance always fits as well when what is owed hardly changes, but a whole number
         // of basis points seldom does by chance, so a rate that is as good but for rounding comes first.
         static Run? Likelier(Run? rate, Run? balance) =>
             rate is null || rate.Fits < InARow ? balance
             : balance is null || rate.Fits > balance.Fits || (rate.Fits == balance.Fits && rate.LeftCents <= balance.LeftCents + rate.Fits) ? rate : balance;
-
-        void Mark(int from, int to, PatternKind kind)
-        {
-            foreach (var row in rows.Skip(from).Take(to - from + 1).Where(open.Contains)) row.IsUnknown(kind == PatternKind.Rate ? UnknownReason.RateDoubtful : UnknownReason.RecordsOut);
-        }
 
         // Those that say something: one that can't be checked anyway is passed over, and one that is right has to stay so.
         IEnumerable<(int At, Row Row)> Telling(int from) => rows.Index().Skip(from).Select(r => (r.Index, r.Item)).Where(r => open.Contains(r.Item) || (r.Item.State == ChargeState.Right && r.Item.Correction is null));
@@ -153,14 +196,8 @@ public static partial class InterestChecker
             var balance = Math.Clamp(Rates.Portion(fits.Sum(f => f.Row.DifferenceCents), Parts, fits.Sum(f => f.Each)), low, high);
             // Statements that agree with every account since it began show that the balances are right.
             var second = fits[1].Row.From;
-            if (fits.Exists(f => balanced.Contains(f.Row))) return null;
-            if (records.Offsets.Prepend(records.Loan).All(l => l.Stated?.Any(s => s.On >= second && nights.Closed(l.Id, s.On) == s.Cents) == true))
-            {
-                balanced.UnionWith(fits.Select(f => f.Row));
-                return null;
-            }
-
-            return new(PatternKind.RecordsOut, last, fits.Count, fits.Sum(f => Math.Abs(f.Row.DifferenceCents - Rates.Portion(balance, f.Each, Parts))), balance, 0);
+            var agrees = records.Offsets.Prepend(records.Loan).All(l => l.Stated?.Any(s => s.On >= second && nights.Closed(l.Id, s.On) == s.Cents) == true);
+            return new(PatternKind.RecordsOut, last, fits.Count, fits.Sum(f => Math.Abs(f.Row.DifferenceCents - Rates.Portion(balance, f.Each, Parts))), balance, 0, agrees);
         }
 
         Run? Rate(int from)
@@ -181,6 +218,36 @@ public static partial class InterestChecker
 
                 return new(PatternKind.Rate, last, fits, left, 0, rate);
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether an account that usually has something every few days has nothing for far longer around a charge: its file for then is
+    /// probably missing, and what was in it may have gone up and down.
+    /// </summary>
+    private static bool IsSilent(InterestRecords records, Row row) => records.Offsets.Prepend(records.Loan).Any(ledger =>
+    {
+        var days = ledger.Entries.Select(e => e.On).Distinct().Order().ToList();
+        var gaps = days.Zip(days.Skip(1), (a, b) => (From: a, To: b, Days: b.DayNumber - a.DayNumber)).ToList();
+        if (gaps.Count < InARow) return false;
+        var usual = gaps.Select(g => g.Days).Order().ElementAt(gaps.Count / 2);
+        return gaps.Exists(g => g.Days > Math.Max(Month / 2, 2 * usual) && g.From < row.End && g.To > row.From);
+    });
+
+    /// <summary>
+    /// When the next charge fits another rate, that rate may have started in the middle of this one. It says more than anything this
+    /// one fits by itself.
+    /// </summary>
+    private static void FindRecentRate(Nights nights, IReadOnlyList<Row> rows)
+    {
+        for (var i = 0; i + 1 < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (row.State != ChargeState.Out || row.Cause?.Kind is CauseKind.OffsetIgnored or CauseKind.RateDate or CauseKind.LeapYear) continue;
+            if (rows[i + 1] is not { State: ChargeState.Out, Cause: { Kind: CauseKind.OtherRate, RateBp: var rate } } || row.Cause?.RateBp == rate) continue;
+            var best = Days(row.From.AddDays(1), row.End.AddDays(-1))
+                .Select(day => new Cause(CauseKind.RateDate, Cents(nights.Units(row.From, day, row.Charge) + nights.Units(day, row.End, row.Charge, rates: [new(day, rate)])), rate, day)).MinBy(c => Math.Abs(row.Net - c.ExpectedCents));
+            if (best is not null && Math.Abs(row.Net - best.ExpectedCents) is var left && left <= row.ToleranceCents && left * 4 <= Math.Abs(row.DifferenceCents)) row.Cause = best;
         }
     }
 

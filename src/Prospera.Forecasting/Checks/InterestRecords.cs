@@ -78,10 +78,12 @@ public enum PatternKind
 /// </summary>
 /// <param name="From">The first night of the first of them.</param>
 /// <param name="To">The last night of the last.</param>
-/// <param name="Charges">How many fit.</param>
+/// <param name="Charges">How many fit, with any that it began or ended in the middle of.</param>
 /// <param name="BalanceCents">How much more was owed, less offsets, than the records say; negative for less.</param>
 /// <param name="RateBp">The rate.</param>
-public sealed record Pattern(PatternKind Kind, DateOnly From, DateOnly To, int Charges, long BalanceCents = 0, int RateBp = 0);
+/// <param name="EnteredBp">The rate entered for those days; 0 when there was more than one.</param>
+/// <param name="DifferenceCents">What those charges are too much by, together, as the records and rates are now. Negative for too little.</param>
+public sealed record Pattern(PatternKind Kind, DateOnly From, DateOnly To, int Charges, long BalanceCents = 0, int RateBp = 0, int EnteredBp = 0, long DifferenceCents = 0);
 
 /// <summary>Days in a row with the same balances and rate.</summary>
 /// <param name="From">The first night counted.</param>

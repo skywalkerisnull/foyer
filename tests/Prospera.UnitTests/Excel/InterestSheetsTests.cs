@@ -89,11 +89,11 @@ public class InterestSheetsTests
     {
         var check = Sample();
         (check.HasTotal, check.OverchargedCents) = (false, 0);
-        check.Patterns.Add(new InterestPattern { Kind = InterestPatternKind.Rate, From = On(1, 1), To = On(4, 30), ChargeCount = 3, RateBp = 621 });
+        check.Patterns.Add(new InterestPattern { Kind = InterestPatternKind.Rate, From = On(1, 1), To = On(4, 30), ChargeCount = 3, RateBp = 621, EnteredBp = 584, DifferenceCents = 453_47 });
 
         var summary = File(check)["Summary"];
 
-        Assert.StartsWith("Check the rate first. 3 charges for 1 Jan 2026 to 30 Apr 2026 all fit 6.21%.", summary["A2"].Text, StringComparison.Ordinal);
+        Assert.StartsWith("Check the rate first. 3 charges for 1 Jan 2026 to 30 Apr 2026 all fit 6.21%. At the 5.84% you entered, they are $453.47 too much together. Look at the bank's rate letter.", summary["A2"].Text, StringComparison.Ordinal);
         var lines = Enumerable.Range(1, 30).ToDictionary(i => i, i => summary[$"A{i}"].Text);
         var (settled, total) = (summary[$"B{lines.Single(l => l.Value == "Is the rate settled?").Key}"], summary[$"B{lines.Single(l => l.Value == InterestText.TotalLabel).Key}"]);
         Assert.Equal(("No", InterestText.NoTotal), (settled.Text, total.Text));

@@ -73,7 +73,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         response.Gaps.AddRange(check.Gaps.Select(g => new InterestGap { From = g.From.ToProto(), To = g.To.ToProto() }));
         response.Patterns.AddRange(check.Patterns.Select(p => new InterestPattern
         {
-            Kind = p.Kind == PatternKind.Rate ? InterestPatternKind.Rate : InterestPatternKind.RecordsOut, From = p.From.ToProto(), To = p.To.ToProto(), ChargeCount = p.Charges, BalanceCents = p.BalanceCents, RateBp = p.RateBp,
+            Kind = p.Kind == PatternKind.Rate ? InterestPatternKind.Rate : InterestPatternKind.RecordsOut, From = p.From.ToProto(), To = p.To.ToProto(), ChargeCount = p.Charges, BalanceCents = p.BalanceCents, RateBp = p.RateBp, EnteredBp = p.EnteredBp, DifferenceCents = p.DifferenceCents,
         }));
         response.Corrections.AddRange(check.Corrections.Select(c => new InterestCorrection { Date = c.On.ToProto(), AmountCents = c.Cents }));
         return response;

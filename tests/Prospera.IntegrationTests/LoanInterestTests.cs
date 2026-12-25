@@ -134,15 +134,45 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         var check = await CheckAsync(loan);
         Assert.Equal((false, 0L, InterestPatternKind.Rate, 730), (check.HasTotal, check.OverchargedCents, Assert.Single(check.Patterns).Kind, check.Patterns[0].RateBp));
         var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
-        Assert.Contains("3 charges for 1 Feb 2026 to 30 Apr 2026 all fit 7.3%. Check the rate you entered against the bank's rate letter or a statement.", words);
-        Assert.DoesNotContain("too much", words);
+        Assert.Contains("3 charges for 1 Feb 2026 to 30 Apr 2026 all fit 7.3%. At the 3.7% you entered, they are $175.56 too much together.", words);
+        Assert.Contains("If it says 7.3%, correct the rate here. If it says 3.7%, ask the bank to explain and refund the difference.", words);
+        // They have their amounts, and not beside what doesn't mean that the bank is wrong.
+        Assert.Contains("Waiting on the rate 3 Can't be checked 1", words);
+        Assert.Contains("Waiting on the rate These fit another rate, as it says at the top.", words);
+        Assert.DoesNotContain("Differences found", words);
 
         // The workbook says the same, and has no total until someone says that the rate is settled.
         var file = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
         Assert.Contains("all fit 7.3%", file["Summary"]["A2"].Text);
+        Assert.Equal(["Can't be checked", "Waiting on the rate", "Waiting on the rate", "Waiting on the rate"], file["Charges"].Rows.Select(r => r["Result"].Text));
         Assert.All(file["Charges"].Rows, r => Assert.NotEqual("Yes", r["Count it?"].Text));
-        Assert.Equal(("Is the rate settled?", "No"), (file["Summary"]["A9"].Text, file["Summary"]["B9"].Text));
-        Assert.Equal("No total until the rate is settled", file["Summary"]["B11"].Text);
+        Assert.Equal(("Is the rate settled?", "No"), (file["Summary"]["A10"].Text, file["Summary"]["B10"].Text));
+        Assert.Equal("No total until the rate is settled", file["Summary"]["B12"].Text);
+    }
+
+    [Fact]
+    public async Task Records_that_look_out_become_differences_once_statements_agree()
+    {
+        // $20,000 at 7.3% is $4 a day, and the bank takes $2 more each month, as if $330 more were owed.
+        var loan = await AddAsync(AccountKind.CarLoan, "Car loan", -2_000_000);
+        foreach (var (month, cents) in new[] { (2, 124_00), (3, 114_00), (4, 126_00), (5, 122_00), (6, 126_00) })
+        {
+            await home.SpendAsync(loan, Day(2026, month, 1), -cents, "Interest");
+            await home.SpendAsync(loan, Day(2026, month, 1), cents, "Repayment");
+        }
+
+        await EnterAsync(loan, null, (Day(2026, 1, 1), 730));
+
+        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains("Check your records first Your records look out by about $33", words);
+        Assert.Contains("4 charges fit if $33", words);
+        Assert.Contains("As your records are, they are $8.00 too much together.", words);
+        Assert.Contains("If they all agree, record the statement balances here and this page will show these as differences to ask the bank about.", words);
+
+        await home.PutAsync<RecordedValue>($"/v1/accounts/{loan.Id}/values", new RecordValueRequest { Date = Day(2026, 12, 1), AmountCents = -2_000_000 });
+
+        var check = await CheckAsync(loan);
+        Assert.Equal((0, true, 8_00L), (check.Patterns.Count, check.HasTotal, check.OverchargedCents));
     }
 
     [Fact]

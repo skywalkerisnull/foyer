@@ -39,6 +39,7 @@
     {
         <p><span class="state state--maybe state--long"><Icon Name="alert" />@InterestText.Heading(pattern)</span></p>
         <p>@InterestText.Pattern(pattern)</p>
+        <p>@InterestText.NextStep(pattern)</p>
     }
     @if (off.Count > 0)
     {
@@ -60,6 +61,7 @@
         <dt>Out by more than rounding</dt><dd>@off.Count</dd>
         @if (timing.Count > 0) { <dt>@InterestText.DaysDiffer</dt><dd>@timing.Count</dd> }
         @if (extra.Count > 0) { <dt>@InterestText.SoonAfter</dt><dd>@extra.Count</dd> }
+        @if (doubtful.Count > 0) { <dt>@InterestText.WaitingOnRate</dt><dd>@doubtful.Count</dd> }
         <dt>@InterestText.Unknown</dt><dd>@unknown.Count</dd>
         @foreach (var correction in check.Corrections)
         {
@@ -71,7 +73,7 @@
         }
     </dl>
     @if (check.HasTotal) { <p>@InterestText.CheckBalances</p> }
-    else if (off.Count > 0) { <p>@InterestText.NoTotal, because it changes what every charge should be.</p> }
+    else if (off.Count > 0) { <p>@InterestText.NoTotal, because it changes what every charge should be. @InterestText.AtRateEntered</p> }
     @if (off.Count > 0) { <p>This is a strong hint, not proof. Your loan contract decides how interest is worked out, and the bank can show you how it got a charge.</p> }
 </section>
 @if (off.Count > 0 || extra.Count > 0)
@@ -88,6 +90,14 @@
             </ul>
         }
         @if (off.Count > 0) { <InterestCharges Charges="off" AccountName="names.AccountName" /> }
+    </section>
+}
+@if (doubtful.Count > 0)
+{
+    <section class="panel" aria-labelledby="rate-head">
+        <h2 id="rate-head">@InterestText.WaitingOnRate</h2>
+        <p>These fit another rate, as it says at the top. @InterestText.AtRateEntered</p>
+        <InterestCharges Charges="doubtful" AccountName="names.AccountName" />
     </section>
 }
 @if (timing.Count > 0)
@@ -144,7 +154,7 @@
     private HouseholdNames? names;
     private CheckLoanInterestResponse? check;
     private bool closed;
-    private List<InterestCharge> right = [], off = [], timing = [], extra = [], unknown = [];
+    private List<InterestCharge> right = [], off = [], timing = [], extra = [], doubtful = [], unknown = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -152,7 +162,8 @@
         var answer = await Api.CheckLoanInterestAsync($"{Id}");
         (right, off, timing, unknown) = (In(InterestChargeState.Right), In(InterestChargeState.Out), In(InterestChargeState.Timing), In(InterestChargeState.Unknown));
         extra = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.ExtraCharge);
-        unknown.RemoveAll(extra.Contains);
+        doubtful = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.RateDoubtful);
+        unknown.RemoveAll(c => extra.Contains(c) || doubtful.Contains(c));
         names = await HouseholdNames.LoadAsync(Api);
         closed = names.Account($"{Id}")?.ClosedOn is not null;
         check = answer;
