@@ -3,7 +3,7 @@
 <section class="panel" id="look" aria-labelledby="look-head">
     <h2 id="look-head">Worth a look</h2>
     @if (Run.Warnings.Count + old.Count == 0) { <p>Nothing stands out.</p> }
-    <ul class="list">
+    <ul class="list list--steps">
         @foreach (var group in Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)))
         {
             var (first, rest) = (group.First(), group.Skip(1).ToList());

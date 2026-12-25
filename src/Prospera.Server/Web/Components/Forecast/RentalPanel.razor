@@ -30,8 +30,8 @@
                 <Field Name="capital_works_yearly_cents" Label="Capital works and depreciation, a year (optional)" Money="true" Value="@(rental is { CapitalWorksYearlyCents: > 0 } ? MoneyText.ForInput(rental.CapitalWorksYearlyCents) : "")" Hint="From last year's tax return, or a depreciation schedule." autocomplete="off" />
                 <Field Name="losses_reduce_other_income" Label="If it makes a loss" Value="@(rental is { LossesReduceOtherIncome: false } ? "false" : "true")" Hint="From July 2027 a loss has to wait if this is an established property you signed for after 12 May 2026." Context="f">
                     <select class="select" @attributes="f.Attributes">
-                        <option value="true" selected="@(f.Value != "false")">It reduces your other income</option>
-                        <option value="false" selected="@(f.Value == "false")">It waits for later rent</option>
+                        <option value="true" selected="@(f.Value != "false")">Reduces other income</option>
+                        <option value="false" selected="@(f.Value == "false")">Waits for later rent</option>
                     </select>
                 </Field>
             </div>

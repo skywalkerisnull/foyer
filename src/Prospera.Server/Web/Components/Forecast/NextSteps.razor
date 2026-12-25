@@ -5,24 +5,31 @@
     @if (steps.Count > 0)
     {
         var first = steps[0];
-        <p>Start with the one that matters most. Each brings you back here for the next.</p>
+        <p>Everything here works without these details, but they make it more accurate. This one matters most.</p>
         <h3>@Heading(first)</h3>
         <p>@first.Message</p>
         <div class="actions"><a class="btn btn--primary" href="@Link(first).Href">@Link(first).Text</a></div>
     }
     @if (steps.Count > 1)
     {
-        <h3>@(steps.Count == 2 ? "Then this" : $"Then these {steps.Count - 1}")</h3>
-        <ul class="list">@foreach (var gap in steps.Skip(1)) { @Row(gap) }</ul>
+        <h3>After that</h3>
+        <ul class="list list--steps">@foreach (var gap in steps.Skip(1).Take(FewSteps)) { @Row(gap) }</ul>
+        if (steps.Count - 1 > FewSteps)
+        {
+            <details class="data-table"><summary>Show @(steps.Count - 1 - FewSteps) more</summary><ul class="list list--steps">@foreach (var gap in steps.Skip(1 + FewSteps)) { @Row(gap) }</ul></details>
+        }
     }
     @if (assumed.Count > 0)
     {
-        if (steps.Count > 0) { <h3>What it takes from the past and from your plans</h3> }
-        <ul class="list">@foreach (var gap in assumed) { @Row(gap) }</ul>
+        if (steps.Count > 0) { <h3>What it is based on</h3> }
+        <p>@Based</p>
+        <details class="data-table"><summary>@(assumed.Count == 1 ? "Show what was assumed" : $"Show all {assumed.Count}")</summary><ul class="list list--steps">@foreach (var gap in assumed) { @Row(gap) }</ul></details>
     }
 </section>
 
 @code {
+    private const int FewSteps = 3;
+
     /// <summary>As the forecast gave them.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<ForecastGap> Gaps { get; set; } = [];
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
@@ -55,6 +62,23 @@
     private static bool IsLoan(ForecastGap gap, HouseholdNames names) => names.Account(gap.AccountId)?.Kind is AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan;
 
     private static long Size(ForecastGap gap, HouseholdNames names) => Math.Max(Math.Abs(names.Account(gap.AccountId)?.BalanceCents ?? 0), Math.Abs(gap.WeeklyCents));
+
+    private string Based
+    {
+        get
+        {
+            var spending = Gaps.Where(g => g.Kind == ForecastGapKind.SpendingFromHistory).Sum(g => g.WeeklyCents);
+            var transfers = assumed.Any(g => g.Kind == ForecastGapKind.TransfersFromHistory);
+            var replaced = assumed.Count(g => g.Kind == ForecastGapKind.RepaidByTerms);
+            return string.Join(" ", new[]
+            {
+                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, the average of recent weeks, rising with inflation."
+                    : Gaps.All(g => g.Kind != ForecastGapKind.NoHistory) ? "Spending follows your envelopes, rising with inflation." : "",
+                transfers ? "Some transfers go on at their recent average too." : "",
+                replaced > 0 ? $"{(replaced == 1 ? "One recurring repayment is" : $"{replaced} recurring repayments are")} left out, because the loan's or card's own details already repay it." : "",
+            }.Where(s => s.Length > 0));
+        }
+    }
 
     private static string Heading(ForecastGap gap) => gap.Kind switch
     {
@@ -89,5 +113,5 @@
             <a href="@Link(gap).Href">@Link(gap).Text</a>
         </li>;
 
-    private string Weekly(ForecastGap gap) => MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind == ForecastGapKind.TransfersFromHistory ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");
+    private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind == ForecastGapKind.TransfersFromHistory ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");
 }

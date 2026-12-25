@@ -5,10 +5,10 @@
     <p>
         @if (Change == 0) { <span>No change</span> }
         else { <span class="delta @(Change > 0 ? "delta--up" : "delta--down")">@(Change > 0 ? "Up" : "Down") <span class="money">@MoneyText.Dollars(Math.Abs(Change))</span></span> }
-        <span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <a href="@Ask.Events()">See the events behind this</a>
+        @(" ")<span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <a href="@Ask.Events()">See the events behind this</a>
     </p>
     @if (Rough > 0) { <p>This is a rough start: <a href="#next">@(Rough == 1 ? "one detail" : $"{Rough} details") would make it more accurate</a>.</p> }
-    <LineChart Id="net-worth" Title="@($"{Whose} net worth at each month's end")" Series="Lines">
+    <LineChart Id="net-worth" Title="@($"{Whose} net worth at each month's end")" Series="Lines" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
         <Table>
             <DataTable Columns="@([new("Month end"), .. People.Select(p => new StackedTable.Column(p.Person.DisplayName, true)), new("Assets", true), new("Debts", true), new("Net worth", true)])">
                 @for (var i = 0; i < Shown.Dates.Count; i++)

@@ -503,3 +503,4 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .due-list .due-date, .due-list .due-state { grid-column: auto; }
 }
 .tax-amount { display: block; white-space: nowrap; }
+.list--steps .list-main { flex-basis: 15rem; }   /* on a phone its link goes under it */

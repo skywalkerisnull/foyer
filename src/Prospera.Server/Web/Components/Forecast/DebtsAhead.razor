@@ -2,10 +2,11 @@
 @using Prospera.Server.Web.Components.Charts
 @if (debts.Count == 0) { return; }
 <section class="panel" aria-labelledby="debts-ahead">
-    <div class="panel-head"><h2 id="debts-ahead">Debts</h2><a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">See the interest behind these</a></div>
-    <p>Owed goes from <span class="money money--debt">@MoneyText.Dollars(-Run.Points[0].DebtsCents)</span> to <span class="money money--debt">@MoneyText.Dollars(-Run.Points[^1].DebtsCents)</span>, with <a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Run.Points.Sum(p => p.InterestChargedCents)) of interest</a> charged on the way.@foreach (var each in debts) { if (ClearedIn(each) is { } month) { <text> @each.Account.Name is cleared in @ForecastShown.MonthName(month).</text> } }</p>
-    <LineChart Id="debts" Title="Amount owed on each debt at each month's end" Series="@([.. drawn.Select((d, i) => new ChartSeries(d.Account.Name, $"s-{i + 1}", Shown.Line(p => Owed(p, d.At))))])" Marks="Marks">
-        <Notes>@if (drawn.Count < debts.Count) { <text>@AccountText.List([.. debts.Except(drawn).Select(d => d.Account.Name)]) @(debts.Count - drawn.Count == 1 ? "is" : "are") too small to read on this scale, or one too many. See the table.</text> }</Notes>
+    <div class="panel-head"><h2 id="debts-ahead">Debts</h2><a href="@Ask.Events()">See the events behind these</a></div>
+    <p>Owed goes from <span class="money money--debt">@MoneyText.Dollars(-Run.Points[0].DebtsCents)</span> to <span class="money money--debt">@MoneyText.Dollars(-Run.Points[^1].DebtsCents)</span>@if (Interest > 0) { <text>, with <a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Interest) of interest</a> charged on the way</text> }.@Cleared</p>
+    @if (unrated.Count > 0) { <p>No interest is shown for @AccountText.List(unrated), because @(unrated.Count == 1 ? "its rate isn't" : "their rates aren't") entered.</p> }
+    <LineChart Id="debts" Title="Amount owed on each debt at each month's end" Series="@([.. drawn.Select((d, i) => new ChartSeries(d.Account.Name, $"s-{i + 1}", Shown.Line(p => Owed(p, d.At))))])" Marks="Marks" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
+        <Notes>@if (drawn.Count < debts.Count) { <text>@AccountText.List([.. debts.Except(drawn).Select(d => d.Account.Name)]) @(debts.Count - drawn.Count == 1 ? "isn't" : "aren't") drawn, because the others are much larger. The table has every debt.</text> }</Notes>
         <Table>
             <DataTable Columns="@([new("Month end"), .. debts.Select(d => new StackedTable.Column(d.Account.Name, true)), new(InterestName, true)])">
                 @for (var i = 0; i < Shown.Dates.Count; i++)
@@ -39,10 +40,16 @@
 
     private List<Debt> debts = [];
     private List<Debt> drawn = [];
+    private List<string> unrated = [];
+
+    private long Interest => Run.Points.Sum(p => p.InterestChargedCents);
+
+    private string Cleared => string.Concat(debts.Select(d => ClearedIn(d) is { } month ? $" {d.Account.Name} is cleared in {ForecastShown.MonthName(month)}." : ""));
 
     protected override void OnParametersSet()
     {
         debts = [.. Run.Accounts.Index().Where(a => IsDebt(a.Item.Kind)).Select(a => new Debt(a.Index, a.Item, Run.Points.Max(p => Owed(p, a.Index)))).Where(d => d.Most > 0).OrderByDescending(d => d.Most)];
+        unrated = [.. debts.Where(d => Run.Gaps.Any(g => g.AccountId == d.Account.Id && g.Kind is ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount)).Select(d => d.Account.Name)];
         // One below a tenth of the largest would lie on the axis.
         drawn = [.. debts.Where(d => d.Most >= debts[0].Most / 10).Take(3)];
     }
