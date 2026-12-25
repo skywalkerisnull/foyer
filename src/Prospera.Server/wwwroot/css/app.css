@@ -542,3 +542,14 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .table--stack td > div { min-width: 0; overflow-wrap: anywhere; }
 }
 .check > span, .reveal-body p { min-width: 0; overflow-wrap: anywhere; }   /* they hold names, which may have no spaces */
+
+/* A row that opens to the working of the one above it. */
+.table tr:has(+ .working) > * { border-bottom: 0; }
+.table .working > td { padding-top: 0; }
+@media (max-width: 47.99rem) {
+  .table--stack tr:has(+ .working) { border-bottom: 0; padding-bottom: 0; }
+  .table--stack .working { padding-top: 0; }
+  .table--stack td::before { text-align: left; }   /* a short label of a right-aligned cell */
+  .table--stack .working > td { display: block; }
+  .table--stack .working > td::before { content: none; }
+}

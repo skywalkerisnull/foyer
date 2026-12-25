@@ -96,6 +96,13 @@ public sealed class Scene : IAsyncDisposable
         await Api.CallAsync<PayDetail>(HttpMethod.Put, $"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000, SuperAccountId = super.Id });
         await Api.CallAsync<RentalDetail>(HttpMethod.Put, $"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } });
         await EnterLoanAsync(new() { RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = Day(new(2028, 7, 1)) });
+        // Interest for its check: $1,488.00 for 31 days and $1,344.00 for 28 are right, April's is $50 out and May's isn't there.
+        foreach (var (month, cents) in new[] { (2, 148_800), (3, 134_400), (4, 153_800), (6, 148_800) })
+        {
+            foreach (var (moved, text) in new[] { (-cents, "Interest charged"), (cents, "Repayment") })
+                await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = Loan.Id, Date = Day(new(2026, month, 1)), AmountCents = moved, Description = text });
+        }
+
         // One with no category, and a week that is over.
         await SpendAsync(Today, -4_550, "Bus Fares", "");
         await SpendAsync(Today, -40_000, "Corner Grocer", "Groceries");

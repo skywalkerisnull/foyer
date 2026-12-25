@@ -286,6 +286,13 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
             var last = (await GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={id}&text=INTEREST%20CHARGED")).Transactions.MaxBy(t => (t.Date.Year, t.Date.Month))!.AmountCents;
             var next = (await GetAsync<ListForecastEventsResponse>($"/v1/forecast/events?years=1&account_id={id}&kind=FORECAST_EVENT_KIND_INTEREST_CHARGED")).Events[0].AmountCents;
             Assert.InRange(next * 100 / last, 95, 105);
+
+            // And all it was ever charged is right to the cent.
+            var check = await GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{id}/interestCheck");
+            Assert.True(check.Charges.Count >= 12);
+            Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0L, false), (c.State, c.DifferenceCents, c.RateAssumed)));
+            Assert.Empty(check.Gaps);
+            Assert.Empty(check.Corrections);
         }
 
         // Refunds like the ones there have been.
