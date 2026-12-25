@@ -20,6 +20,9 @@ internal interface IAccountBehaviour
     /// <summary>Step 7: card payments.</summary>
     void CardStep(DayContext day, PlanAccount account) { }
 
+    /// <summary>Step 6: what repaying the account comes to a week, as things are today.</summary>
+    long RepaidWeekly(DayContext day, PlanAccount account) => 0;
+
     /// <summary>Step 9: interest accrues; at a month's end, savings interest and growth.</summary>
     void Close(DayContext day, PlanAccount account) { }
 }

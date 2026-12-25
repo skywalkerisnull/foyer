@@ -5,7 +5,9 @@ using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Recurring;
 using Prospera.Server.Transactions;
+using CardTerms = Prospera.Forecasting.CardTerms;
 using Indexation = Prospera.Forecasting.Indexation;
+using LoanTerms = Prospera.Forecasting.LoanTerms;
 
 namespace Prospera.Server.Forecasts;
 
@@ -147,10 +149,14 @@ public sealed partial class PlanBuilder
 
     /// <summary>
     /// A line for each envelope, at its weekly amounts, less the bills and transfers it pays for, which are in the forecast by
-    /// themselves. What is left changes on the day that one of those changes its amount, and the day after its last.
+    /// themselves. What is left changes on the day that one of those changes its amount, and the day after its last. The
+    /// repayments of the loans and cards it covers are taken off as the forecast goes, when they are paid from the budget.
     /// </summary>
-    private static IEnumerable<SpendingLine> EnvelopeLines(IReadOnlyList<SpendingBudget> budgets, IReadOnlyList<RecurringItemEntity> items, DateOnly start)
+    private static IEnumerable<SpendingLine> EnvelopeLines(IReadOnlyList<SpendingBudget> budgets, IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<PlanAccount> accounts, DateOnly start)
     {
+        // What a loan's or card's own terms repay is taken off as they say, so an item for it is not taken off as well.
+        var repaid = accounts.Where(a => PaidFrom(a) is not null).ToList();
+        items = [.. items.Where(i => i.Kind != RecurringKind.Transfer || repaid.All(a => a.Id != (i.AmountOn(start).AmountCents < 0 ? i.OtherAccountId : i.AccountId)))];
         var changes = items.SelectMany(i => i.Amounts.Select(a => a.From).Concat(i.LastDue is { } last ? [last.AddDays(1)] : [])).Where(d => d > start).Distinct().Order().ToList();
         foreach (var budget in budgets)
         {
@@ -164,6 +170,8 @@ public sealed partial class PlanBuilder
                     if (weekly != bills[^1].Weekly) bills.Add((day, weekly));
                 }
 
+                var covered = repaid.Where(a => budget.Scheme.IsOurs(PaidFrom(a)!.Value) && budget.Scheme.OfTransfer(a.Id, false, budget.Scheme.StartOf(envelope))?.EnvelopeId == envelope.Id).Select(a => a.Id).ToList();
+                var repays = covered.Count == 0 ? null : new Repays(covered);
                 var amounts = envelope.Amounts.OrderBy(a => a.FromWeek).ToList();
                 var begins = budget.Scheme.StartOf(envelope);
                 for (var i = 0; i < amounts.Count; i++)
@@ -178,11 +186,13 @@ public sealed partial class PlanBuilder
                         var first = j > 0 && !(later > bills[j].From) ? bills[j].From : later;
                         var last = j + 1 < bills.Count && !(to < bills[j + 1].From) ? bills[j + 1].From.AddDays(-1) : to;
                         if (last < (first ?? start) || amounts[i].WeeklyCents <= bills[j].Weekly) continue;
-                        yield return new(envelope.Id, envelope.Name, main, amounts[i].WeeklyCents - bills[j].Weekly, From: first, To: last, AmountAsAt: later);
+                        yield return new(envelope.Id, envelope.Name, main, amounts[i].WeeklyCents - bills[j].Weekly, From: first, To: last, AmountAsAt: later, Repays: repays);
                     }
                 }
             }
         }
+
+        static Guid? PaidFrom(PlanAccount account) => account.Terms switch { LoanTerms loan => loan.PaidFrom, CardTerms card => card.PaidFrom, _ => null };
     }
 
     /// <summary>
