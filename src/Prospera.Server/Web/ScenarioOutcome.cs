@@ -20,7 +20,7 @@ public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<Scena
         var longest = years == Longest ? asked : AskAsync(Longest);
         await Task.WhenAll(asked, longest);
         var (near, far) = (await asked, await longest);
-        return new(near.Baseline, [.. near.Combinations.Zip(far.Combinations, (r, l) => new ScenarioOutcome(near.Baseline, r, LoansOf(far.Baseline), LoansOf(l), far.Baseline.Forecast.End.ToDay(), far.Baseline.Summary.Goals, l.Summary.Goals))]);
+        return new(near.Baseline, [.. near.Combinations.Zip(far.Combinations, (r, l) => new ScenarioOutcome(near.Baseline, r, LoansOf(far.Baseline), LoansOf(l), far.Baseline.Forecast.End.ToDay(), far.Baseline, l))]);
     }
 
     private static IReadOnlyList<DebtCleared> LoansOf(ScenarioResult result)
@@ -34,12 +34,18 @@ public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<Scena
 /// <param name="PlanLoans">When each loan is gone on today's plan, looking thirty years ahead.</param>
 /// <param name="Loans">The same with the scenarios.</param>
 /// <param name="Horizon">The last day of those thirty years.</param>
-/// <param name="PlanGoals">When each goal is reached on today's plan, looking ten years ahead whatever the period.</param>
-/// <param name="Goals">The same with the scenarios.</param>
+/// <param name="FarPlan">Today's plan over those thirty years.</param>
+/// <param name="Far">The same with the scenarios.</param>
 public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result, IReadOnlyList<DebtCleared> PlanLoans, IReadOnlyList<DebtCleared> Loans, DateOnly Horizon,
-    IReadOnlyList<GoalAhead> PlanGoals, IReadOnlyList<GoalAhead> Goals)
+    ScenarioResult FarPlan, ScenarioResult Far)
 {
     private const long WorthSaying = 100_00;
+
+    /// <summary>When each goal is reached on today's plan, looking ten years ahead whatever the period.</summary>
+    public IReadOnlyList<GoalAhead> PlanGoals => FarPlan.Summary.Goals;
+
+    /// <summary>The same with the scenarios.</summary>
+    public IReadOnlyList<GoalAhead> Goals => Far.Summary.Goals;
 
     public DateOnly End => Result.Forecast.End.ToDay();
 
@@ -130,22 +136,48 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
     public IReadOnlyList<string> PaidOff() =>
         [.. Result.Forecast.Warnings.Where(w => w.Kind == ForecastWarningKind.LoanPaidOff).Select(w => $"Payments into {w.Label} stop in {Month(w.Date.ToDay())}, when it is paid off. The rest of the money stays in the account it came from.")];
 
-    /// <summary>What today's plan doesn't warn of. Accounts below zero are <see cref="BudgetAnswer.BelowZero"/>'s to tell.</summary>
+    /// <summary>
+    /// What today's plan doesn't warn of, and what comes after the period shown: interest only that ends, and accounts that run out. Accounts
+    /// below zero within the period are <see cref="BudgetAnswer.BelowZero"/>'s to tell.
+    /// </summary>
     public IReadOnlyList<string> Concerns()
     {
         var known = Others(Plan).Select(w => (w.Kind, w.AccountId)).ToHashSet();
-        var others = Others(Result).Where(w => !known.Contains((w.Kind, w.AccountId))).Select(w => w.Kind switch
+        var others = Others(Result).Where(w => w.Kind == ForecastWarningKind.InterestOnlyEnded ? IsNews(w) : !known.Contains((w.Kind, w.AccountId))).Select(w => w.Kind switch
         {
             ForecastWarningKind.LoanNotCleared => $"{w.Label} wouldn't be paid off by the end of its term.",
             ForecastWarningKind.BillsPassAmount => $"From {DayText.Short(w.Date)} the bills and repayments in {w.Label} come to {MoneyText.Format(w.Cents)} a week, more than the {MoneyText.Format(w.OfCents)} you set for it. They are paid in full.",
+            ForecastWarningKind.InterestOnlyEnded => $"On {DayText.Short(w.Date)}, {w.Label}.",
             _ => $"{w.Label}.",
         });
-        return [.. others.Distinct()];
+        return [.. others.Concat(Afterwards().Select(a => a.Words)).Distinct()];
 
         // What was left out is told with its reason, and tax years assumed are the same either way.
         static IEnumerable<ForecastWarning> Others(ScenarioResult result) =>
             result.Forecast.Warnings.Where(w => w.Kind is not (ForecastWarningKind.Shortfall or ForecastWarningKind.ChangeLeftOut or ForecastWarningKind.AssumedTaxYear or ForecastWarningKind.LoanPaidOff));
     }
+
+    /// <summary>The first day of what is a concern only after the period shown; null without any.</summary>
+    internal DateOnly? FirstConcernAfter() => Afterwards().Select(a => (DateOnly?)a.On).Min();
+
+    private IEnumerable<(DateOnly On, string Words)> Afterwards()
+    {
+        foreach (var jump in Far.Forecast.Warnings.Where(w => w.Kind == ForecastWarningKind.InterestOnlyEnded && w.Date.ToDay() > End && IsNews(w)))
+        {
+            yield return (jump.Date.ToDay(), $"After the period shown, on {DayText.Short(jump.Date)}, {jump.Label}.");
+        }
+
+        foreach (var below in Far.Summary.BelowZero.Where(b => b.From.ToDay() > End))
+        {
+            var was = FarPlan.Summary.BelowZero.FirstOrDefault(b => b.AccountId == below.AccountId);
+            if (was is not null && Months(below.From.ToDay(), was.From.ToDay()) <= 1) continue;
+            yield return (below.From.ToDay(), $"After the period shown, {below.Name} would go below zero from {DayText.Short(below.From)}. On today's plan {(was is null ? "it never does." : $"it does from {DayText.Short(was.From)}.")}");
+        }
+    }
+
+    /// <summary>Whether interest only ends on another day than on today's plan, or with a larger repayment after it.</summary>
+    private bool IsNews(ForecastWarning ended) =>
+        !FarPlan.Forecast.Warnings.Any(w => w.Kind == ended.Kind && w.AccountId == ended.AccountId && w.Date.Equals(ended.Date) && ToTheDollar(w.Cents) >= ToTheDollar(ended.Cents));
 
     public static string Month(DateOnly day) => day.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
 

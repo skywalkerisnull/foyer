@@ -103,7 +103,8 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
         var page = await WordsAsync($"/whatif/{scenario.Id}?years=1");
         foreach (var words in new[] { page, await WordsAsync($"/whatif?with={scenario.Id}&years=1") })
         {
-            Assert.Contains("$150 less a week From 1 Mar 2027 to 29 Aug 2027. About $245 a week is left over then. On today's plan it is $395. $900 goes out once, on 20 Feb 2027: Pram. From 30 Aug 2027 on: the same as on today's plan.", words);
+            Assert.Contains("$150 less a week", words);
+            Assert.Contains(" From 1 Mar 2027 to 29 Aug 2027. About $245 a week is left over then. On today's plan it is $395. $900 goes out once, on 20 Feb 2027: Pram. From 30 Aug 2027 on: the same as on today's plan.", words);
             Assert.Contains("No everyday, offset or savings account goes below zero.", words);
             Assert.True(words.IndexOf("$150 less a week", StringComparison.Ordinal) < words.IndexOf("$4,800 worse off", StringComparison.Ordinal));
             Assert.True(words.IndexOf("cash is from today's plan", StringComparison.Ordinal) < words.IndexOf("How far net worth is from today's plan", StringComparison.Ordinal));
@@ -207,13 +208,13 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
 
         // The goals look ten years ahead even over one year.
         var words = await WordsAsync($"/whatif/{less.Id}?years=1");
-        Assert.Contains("No change As much is left over each week as on today's plan.", words);
+        Assert.Contains("No change As much to spend or save each week as on today's plan.", words);
         Assert.Contains("Later Buffer: 1 month later, by the end of March 2027 instead of February 2027.", words);
         Assert.Contains("Later Trip: 7 months later, by the end of March 2028 instead of August 2027. That is after 31 Dec 2027, when it is wanted.", words);
-        Assert.Contains("Not in it Old one: not affected by this forecast", words);
+        Assert.Contains("Not forecast Old one: its account isn't in the forecast, so this doesn't say what the choice does to it.", words);
         words = await WordsAsync($"/whatif?with={car.Id}&years=1");
         Assert.Contains("Falls back Buffer: there by the end of February 2027, but short again by the end of May 2027. It is there again by the end of June 2027. On today's plan it stays there.", words);
         Assert.Contains("Later Trip: 4 months later, by the end of December 2027 instead of August 2027.", words);
-        Assert.DoesNotContain("Old one", words);
+        Assert.Contains("Old one can't be forecast here", words);
     }
 }

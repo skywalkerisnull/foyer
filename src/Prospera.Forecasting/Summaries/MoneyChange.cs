@@ -4,12 +4,16 @@ namespace Prospera.Forecasting;
 /// <param name="DifferenceCents">What is left over with the scenario less what is left over without it, over all of these days.</param>
 /// <param name="LeftCents">What is left over with it.</param>
 /// <param name="SparedCents">How much less envelopes spend because a repayment takes more of them. It is in the difference.</param>
-/// <param name="ByPerson">Each person's part of the difference, in the plan's order. The parts add up to it.</param>
-/// <param name="FirstYearWeeklyCents">The difference a week over the first 365 days; null for less than two years.</param>
-/// <param name="LastYearWeeklyCents">The same over the last 365.</param>
-public sealed record MoneyStretch(DateOnly From, DateOnly To, long DifferenceCents, long LeftCents, long SparedCents,
-    IReadOnlyList<(Guid Person, long Cents)> ByPerson, long? FirstYearWeeklyCents, long? LastYearWeeklyCents)
+/// <param name="CutCents">How much less is spent week to week for any other reason, such as a smaller envelope. It is in the difference too.</param>
+/// <param name="ByPerson">Each person's part of the difference and of what envelopes spare, in the plan's order. The parts add up to them.</param>
+/// <param name="FirstYear">The first 365 days as an average week; null for less than two years.</param>
+/// <param name="LastYear">The same of the last 365.</param>
+public sealed record MoneyStretch(DateOnly From, DateOnly To, long DifferenceCents, long LeftCents, long SparedCents, long CutCents,
+    IReadOnlyList<(Guid Person, long Cents, long Spared)> ByPerson, YearOfMoney? FirstYear, YearOfMoney? LastYear)
 {
+    /// <summary>How much more there is to spend or save. What an envelope gives up to a repayment isn't spare.</summary>
+    public long ToUseCents => DifferenceCents - SparedCents;
+
     /// <summary>In fewer days than these, whether a pay or a monthly bill falls in them says more than an average.</summary>
     public const int EnoughDays = 56;
 
@@ -21,6 +25,9 @@ public sealed record MoneyStretch(DateOnly From, DateOnly To, long DifferenceCen
     /// <summary>An amount over these days as an average week.</summary>
     public long Weekly(long cents) => Rates.Portion(cents, 7, Days);
 }
+
+/// <summary>A year's average week, as <see cref="MoneyStretch"/> has it for all of its days.</summary>
+public sealed record YearOfMoney(long DifferenceCents, long ToUseCents);
 
 /// <summary>What a scenario does to the money that is left over.</summary>
 /// <param name="Stretches">The whole run, in order, without gaps. One when it changes nothing.</param>
@@ -34,7 +41,7 @@ public sealed record MoneyChange(IReadOnlyList<MoneyStretch> Stretches, IReadOnl
     private const int Month = 31;
 
     /// <param name="spared">What envelopes spend less each day because of repayments.</param>
-    public static MoneyChange Between(DailyMoney plan, DailyMoney scenario, IReadOnlyDictionary<DateOnly, long>? spared = null)
+    public static MoneyChange Between(DailyMoney plan, DailyMoney scenario, IReadOnlyDictionary<(DateOnly On, Guid Account), long>? spared = null)
     {
         var (start, end) = (plan.Result.Plan.Start, plan.Result.Plan.End);
         var pieces = new List<Piece>();
@@ -42,7 +49,7 @@ public sealed record MoneyChange(IReadOnlyList<MoneyStretch> Stretches, IReadOnl
         foreach (var next in Breaks(plan.Result, scenario.Result).Where(d => d > start && d <= end).Append(end.AddDays(1)))
         {
             pieces.Add(new(from, next.AddDays(-1), scenario.Left(from, next.AddDays(-1)) - plan.Left(from, next.AddDays(-1)),
-                spared?.Where(s => s.Key >= from && s.Key < next).Sum(s => s.Value) ?? 0));
+                Spared(from, next.AddDays(-1)).Sum(s => s.Cents)));
             from = next;
         }
 
@@ -68,25 +75,36 @@ public sealed record MoneyChange(IReadOnlyList<MoneyStretch> Stretches, IReadOnl
         MoneyStretch Stretch(Piece piece)
         {
             var years = piece.Days >= 2 * 365;
-            return new(piece.From, piece.To, piece.Cents, scenario.Left(piece.From, piece.To), piece.Spared,
-                [.. plan.Result.Plan.People.Select(p => (p.Id, scenario.Left(p.Id, piece.From, piece.To) - plan.Left(p.Id, piece.From, piece.To)))],
+            var shares = Spared(piece.From, piece.To).Select(s => Shares.Split(s.Cents, plan.Result.Plan.Accounts.First(a => a.Id == s.Account).Owners)).ToList();
+            return new(piece.From, piece.To, piece.Cents, scenario.Left(piece.From, piece.To), piece.Spared, plan.Spent(piece.From, piece.To) - scenario.Spent(piece.From, piece.To) - piece.Spared,
+                [.. plan.Result.Plan.People.Select(p => (p.Id, scenario.Left(p.Id, piece.From, piece.To) - plan.Left(p.Id, piece.From, piece.To), shares.Sum(s => s.GetValueOrDefault(p.Id))))],
                 years ? Year(piece.From) : null, years ? Year(piece.To.AddDays(-364)) : null);
         }
 
-        long Year(DateOnly first) => Rates.Portion(scenario.Left(first, first.AddDays(364)) - plan.Left(first, first.AddDays(364)), 7, 365);
+        YearOfMoney Year(DateOnly first)
+        {
+            var last = first.AddDays(364);
+            var cents = scenario.Left(first, last) - plan.Left(first, last);
+            return new(Rates.Portion(cents, 7, 365), Rates.Portion(cents - Spared(first, last).Sum(s => s.Cents), 7, 365));
+        }
+
+        // By the account it would have been spent from, whose owners share it.
+        IEnumerable<(Guid Account, long Cents)> Spared(DateOnly first, DateOnly last) =>
+            spared?.Where(s => s.Key.On >= first && s.Key.On <= last).GroupBy(s => s.Key.Account, (account, days) => (account, days.Sum(d => d.Value))) ?? [];
     }
 
     /// <summary>
     /// The days from which the runs can differ by another amount: when something that only one of them has begins, or has ended. That
-    /// includes repayments, so also when a loan is paid off in one of them well before the other.
+    /// includes repayments, so also when a loan is paid off in one of them well before the other. Money that moves once is told apart, but
+    /// the interest on it is lost or earned from then on.
     /// </summary>
     private static SortedSet<DateOnly> Breaks(ForecastResult plan, ForecastResult scenario)
     {
         var days = new SortedSet<DateOnly>();
-        foreach (var schedule in Either(p => p.Flows.Where(f => !f.CaughtUp)).Select(f => f.Schedule).Concat(Either(p => p.Pays).Select(p => p.Schedule)).Where(s => s.Frequency != Frequency.Once))
+        foreach (var schedule in Either(p => p.Flows.Where(f => !f.CaughtUp)).Select(f => f.Schedule).Concat(Either(p => p.Pays).Select(p => p.Schedule)))
         {
             days.Add(schedule.Starting > schedule.First ? schedule.Starting.Value : schedule.First);
-            After(schedule.Last);
+            if (schedule.Frequency != Frequency.Once) After(schedule.Last);
         }
 
         foreach (var line in Either(p => p.Spending))

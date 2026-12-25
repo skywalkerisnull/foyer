@@ -37,13 +37,13 @@ public static class Comparison
             result.Events.Where(e => e.Kind == EventKind.Spending).GroupBy(e => e.SourceId).ToDictionary(e => e.Key, e => -e.Sum(each => each.AmountCents));
     }
 
-    /// <summary>What those envelopes spend less on each day, as <see cref="Spared"/> adds it up.</summary>
-    public static IReadOnlyDictionary<DateOnly, long> SparedByDay(ForecastResult without, ForecastResult with)
+    /// <summary>What those envelopes spend less on each day from each account, as <see cref="Spared"/> adds it up.</summary>
+    public static IReadOnlyDictionary<(DateOnly On, Guid Account), long> SparedByDay(ForecastResult without, ForecastResult with)
     {
-        var (repaying, days) = (with.Plan.Spending.Where(l => l.Repays is not null).Select(l => l.Id).ToHashSet(), new Dictionary<DateOnly, long>());
+        var (repaying, days) = (with.Plan.Spending.Where(l => l.Repays is not null).Select(l => l.Id).ToHashSet(), new Dictionary<(DateOnly, Guid), long>());
         if (repaying.Count == 0) return days;
-        foreach (var e in without.Events.Where(IsIt)) days[e.Date] = days.GetValueOrDefault(e.Date) - e.AmountCents;
-        foreach (var e in with.Events.Where(IsIt)) days[e.Date] = days.GetValueOrDefault(e.Date) + e.AmountCents;
+        foreach (var e in without.Events.Where(IsIt)) days[(e.Date, e.AccountId)] = days.GetValueOrDefault((e.Date, e.AccountId)) - e.AmountCents;
+        foreach (var e in with.Events.Where(IsIt)) days[(e.Date, e.AccountId)] = days.GetValueOrDefault((e.Date, e.AccountId)) + e.AmountCents;
         return days;
 
         bool IsIt(Event e) => e.Kind == EventKind.Spending && repaying.Contains(e.SourceId);

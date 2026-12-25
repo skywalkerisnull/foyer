@@ -97,7 +97,7 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
 
                 await Assertions.Expect(cash.Nth(at + 1).GetByRole(AriaRole.Rowheader)).ToHaveTextAsync(await words.Locator("h3").InnerTextAsync());
                 await Assertions.Expect(cash.Nth(at + 1).Locator("td[data-label=\"Least cash\"]")).ToContainTextAsync(Dollars(sum.LowestCashCents));
-                await Assertions.Expect(cash.Nth(at + 1).Locator("td[data-label=\"Left over\"]")).ToContainTextAsync(await words.Locator("strong").InnerTextAsync());
+                await Assertions.Expect(cash.Nth(at + 1).Locator("td[data-label=\"To spend or save\"]")).ToContainTextAsync((await words.Locator("strong").InnerTextAsync()).Replace(" to spend or save", "", StringComparison.Ordinal));
 
                 // The words have the month in full, the table in short.
                 var free = DateOnly.ParseExact(await row.Locator("td[data-label=Loan-free]").InnerTextAsync(), "MMM yyyy", CultureInfo.InvariantCulture);

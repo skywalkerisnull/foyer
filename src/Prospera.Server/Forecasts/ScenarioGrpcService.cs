@@ -273,10 +273,17 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         {
             From = stretch.From.ToProto(), To = stretch.To.ToProto(), DifferenceCents = stretch.DifferenceCents, WeeklyDifferenceCents = stretch.Weekly(stretch.DifferenceCents),
             WeeklyLeftCents = stretch.Weekly(stretch.LeftCents), Short = stretch.IsShort, WeeklySparedCents = stretch.Weekly(stretch.SparedCents),
-            People = { stretch.ByPerson.Select(p => new PersonMoney { PersonId = p.Person.ToString(), DifferenceCents = p.Cents, WeeklyDifferenceCents = stretch.Weekly(p.Cents) }) },
+            SparedCents = stretch.SparedCents, ToUseCents = stretch.ToUseCents, WeeklyToUseCents = stretch.Weekly(stretch.ToUseCents), WeeklyCutCents = stretch.Weekly(stretch.CutCents),
+            People =
+            {
+                stretch.ByPerson.Select(p => new PersonMoney
+                {
+                    PersonId = p.Person.ToString(), DifferenceCents = p.Cents, WeeklyDifferenceCents = stretch.Weekly(p.Cents), ToUseCents = p.Cents - p.Spared, WeeklyToUseCents = stretch.Weekly(p.Cents - p.Spared),
+                }),
+            },
         };
-        if (stretch.FirstYearWeeklyCents is { } first) message.FirstYearWeeklyCents = first;
-        if (stretch.LastYearWeeklyCents is { } last) message.LastYearWeeklyCents = last;
+        if (stretch.FirstYear is { } first) (message.FirstYearWeeklyCents, message.FirstYearToUseCents) = (first.DifferenceCents, first.ToUseCents);
+        if (stretch.LastYear is { } last) (message.LastYearWeeklyCents, message.LastYearToUseCents) = (last.DifferenceCents, last.ToUseCents);
         return message;
     }
 

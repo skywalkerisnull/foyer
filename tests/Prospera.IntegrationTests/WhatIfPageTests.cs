@@ -164,7 +164,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Matches(@"You'd be loan-free in \w+ 20[0-9]{2}, [0-9]+ years?( and [0-9]+ months?)? sooner than on today's plan\.", words);
         Assert.Contains("The least cash you'd have is", words);
         // The budget comes first, then net worth in words, then its chart.
-        Assert.True(words.IndexOf("Money left over, against today's plan", StringComparison.Ordinal) < words.IndexOf("better off", StringComparison.Ordinal));
+        Assert.True(words.IndexOf("Money to spend or save, against today's plan", StringComparison.Ordinal) < words.IndexOf("better off", StringComparison.Ordinal));
         Assert.True(words.IndexOf("better off", StringComparison.Ordinal) < words.IndexOf("Net worth against today's plan", StringComparison.Ordinal));
     }
 
