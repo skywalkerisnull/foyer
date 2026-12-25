@@ -84,6 +84,7 @@ namespace Prospera.Forecasting.Behaviours
             if (Owed(day, account) > state.OwedAfter) state.WorkOutBefore = true;
             if (state.WorkOutBefore) WorkOut(day, account, state, day.Date);
             state.WorkOutBefore = false;
+            state.Weekly = Weekly(day, account, state);
 
             if (day.IsDayOfMonth(terms.ChargeDay)) Charge(day, account, state);
             if (state.NextDue == day.Date)
@@ -114,6 +115,17 @@ namespace Prospera.Forecasting.Behaviours
                 day.Warn(WarningKind.LoanNotCleared, day.Date, account.Id, state.OwedAfter, account.Name);
                 state.WarnedNotCleared = true;
             }
+        }
+
+        public long RepaidWeekly(DayContext day, PlanAccount account) => day.State<LoanState>(account).Weekly;
+
+        /// <summary>The repayment in force, or a year's interest at today's debt and rate when that is all that is repaid, spread over the weeks.</summary>
+        private static long Weekly(DayContext day, PlanAccount account, LoanState state)
+        {
+            if (Owed(day, account) == 0) return 0;
+            var perYear = state.Repaying!.Repayments.PerYear;
+            var yearly = state.Minimum * perYear ?? Rates.Interest(Rates.Accrue(AccruesOn(day, account), state.RateBp) * 365);
+            return Rates.Weekly(Math.Max(yearly, state.Repaying.SetRepaymentCents * perYear));
         }
 
         public void Close(DayContext day, PlanAccount account)
@@ -234,6 +246,8 @@ namespace Prospera.Forecasting.Behaviours
             public long? Minimum;
             public long LastRepayment;
             public long OwedAfter;
+            /// <summary>What it is being repaid a week.</summary>
+            public long Weekly;
             public bool WorkOutBefore;
             public bool WorkOutAfter;
             public bool WarnedNotCleared;

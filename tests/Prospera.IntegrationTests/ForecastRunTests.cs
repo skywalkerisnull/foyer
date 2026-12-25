@@ -384,7 +384,42 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         var gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.PayAmountNotUsed);
         Assert.Equal((item.Id, "Salary"), (gap.ItemId, gap.Name));
-        Assert.Equal("The forecast uses the pay details, so the new amount from 28 January 2027 isn't used. Once it starts, change the pay before tax and after tax in its pay details.", gap.Message);
+        Assert.Equal("The forecast uses the pay details, so the new amount from 28 January 2027 isn't used. To see it now, add a pay change under What if. Once it starts, change the pay before tax and after tax in its pay details.", gap.Message);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]     // paid by a person's own account: the joint envelope pays nothing of it
+    public async Task An_envelope_pays_the_repayments_it_covers_once(bool transfer, bool paidElsewhere)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
+        var own = await home.AddAsync(opening: 9_000_000);
+        var loan = await AddLoanAsync(home, 50_000_000);
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(paidElsewhere ? own : joint) });
+        if (transfer) await AddItemAsync(home, joint, RecurringKind.Transfer, -400_000, "Home loan", Day(2027, 1, 1), other: loan);
+        var insurance = (await home.AddCategoryAsync()).Id;
+        await AddItemAsync(home, joint, RecurringKind.Bill, -10_000, "Insurance", Day(2027, 1, 4), Frequency.Weekly, category: insurance);
+        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+            new CreateEnvelopeRequest { Name = "Home", Kind = EnvelopeKind.SetAside, WeeklyCents = 110_000, CategoryIds = { insurance }, AccountIds = { loan.Id } });
+
+        await using var scope = host.Services.CreateAsyncScope();
+        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+
+        // The bill is taken off here, and the repayment as the forecast goes.
+        var line = Assert.Single(built.Plan.Spending);
+        Assert.Equal(100_000, line.WeeklyCents);
+        Assert.Equal(paidElsewhere ? null : [Guid.Parse(loan.Id)], line.Repays?.Accounts);
+
+        var (from, to) = (Day(2027, 1, 4), Day(2027, 1, 10));
+        var spent = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, From = from, To = to, Kind = ForecastEventKind.Spending }, Ct);
+        var repaid = (await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, From = Day(2027, 1, 1), To = Day(2027, 1, 1), AccountId = (paidElsewhere ? own : joint).Id }, Ct)).Events
+            .Single(e => e.Kind == ForecastEventKind.TransferOut).AmountCents;
+        // What a month's repayment comes to a week, rounded up to a cent.
+        Assert.Equal(paidElsewhere ? -100_000 : -(100_000 + Math.Floor(repaid * 12 / 52m)), (decimal)spent.Events.Sum(e => e.AmountCents));
     }
 
     [Fact]

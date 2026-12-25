@@ -52,7 +52,14 @@ public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Gui
 
 /// <summary>Week-to-week costs, taken in day parts. Both dates are included.</summary>
 public sealed record SpendingLine(Guid Id, string Name, Guid Account, long WeeklyCents, Indexation Index = Indexation.Inflation,
-    DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null, DateOnly? AmountAsAt = null);
+    DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null, DateOnly? AmountAsAt = null, Repays? Repays = null);
+
+/// <summary>
+/// The loans and cards whose repayments come out of a weekly amount too. What is spent is only what they leave of it, day by
+/// day as they change, and never less than nothing.
+/// </summary>
+/// <param name="ShareBp">How much of the repayments, for a line that a scenario has cut or raised by a percentage.</param>
+public sealed record Repays(IReadOnlyList<Guid> Accounts, int ShareBp = 10_000);
 
 /// <summary>A salary. Without a pay after tax, that is estimated from the year's tax.</summary>
 public sealed record Pay(Guid Id, Guid PersonId, string Name, Guid Account, long GrossYearlyCents, Schedule Schedule,

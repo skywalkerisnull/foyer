@@ -214,6 +214,8 @@ public static class ScenarioApplier
                 To = last,
                 WeeklyCents = c.WeeklyCents ?? Rates.Portion(line.WeeklyCents, c.PercentBp!.Value, 10_000),
                 AmountAsAt = c.WeeklyCents is null ? line.AmountAsAt : c.From,
+                // An amount given is what is spent. A percentage is of what the repayments leave.
+                Repays = c.WeeklyCents is null && line.Repays is { } repays ? repays with { ShareBp = checked((int)Rates.Portion(repays.ShareBp, c.PercentBp!.Value, 10_000)) } : null,
                 ChangeId = c.Id,
             });
             if (c.To is { } to && !(line.To <= to)) lines.Add(line with { From = to.AddDays(1) });
