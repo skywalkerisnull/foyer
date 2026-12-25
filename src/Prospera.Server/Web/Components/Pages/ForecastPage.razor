@@ -1,0 +1,88 @@
+@page "/forecast"
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PageHead Title="Forecast" Subtitle="@($"Where today's income, spending and debts lead, from {Clock.Today():d MMMM yyyy}.")" />
+@if (names.Accounts.All(a => a.ClosedOn is not null))
+{
+    <EmptyState Title="Nothing to look ahead from yet">
+        <p>The forecast starts from your accounts, so add those first. Then import transactions, so it knows what comes in and goes out.</p>
+        <a class="btn btn--primary" href="/accounts">Go to Accounts</a>
+    </EmptyState>
+    return;
+}
+<ForecastSwitches Ask="ask" Years="@(ask.Years == 0 ? run?.Assumptions.Years ?? 0 : ask.Years)" Names="names" Address="a => a.Page" />
+@if (run is null || shown is null)
+{
+    <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice>
+    <p><a href="@ForecastForms.AssumptionsPage">See the assumptions</a></p>
+    return;
+}
+<NetWorthAhead Ask="ask" Shown="shown" People="people" Whose="@Whose" Rough="@NextSteps.Steps(run.Gaps, names).Count" />
+<NextSteps Gaps="run.Gaps" Names="names" />
+<DebtsAhead Ask="ask" Run="run" Shown="shown" />
+<BalancesAhead Ask="ask" Run="run" Shown="shown" />
+<CashAhead Ask="ask" Run="run" Shown="shown" />
+<div class="columns columns--2">
+    <section class="panel" aria-labelledby="assumed">
+        <div class="panel-head"><h2 id="assumed">Assumptions</h2><a href="@ForecastForms.AssumptionsPage">Change assumptions</a></div>
+        <dl class="sums">
+            <dt>Inflation</dt><dd>@RateText.Format(run.Assumptions.InflationBp) a year</dd>
+            <dt>Wage growth</dt><dd>@RateText.Format(run.Assumptions.WageGrowthBp) a year</dd>
+            <dt>Interest rates</dt><dd>Stay as they are</dd>
+            <dt>Property</dt><dd>@RateText.Format(run.Assumptions.PropertyGrowthBp) a year</dd>
+            <dt>Shares</dt><dd>@RateText.Format(run.Assumptions.SharesGrowthBp) a year</dd>
+            <dt>Super, after fees and tax</dt><dd>@RateText.Format(run.Assumptions.SuperGrowthBp) a year</dd>
+            <dt>Vehicles</dt><dd>@RateText.Format(run.Assumptions.VehicleGrowthBp) a year</dd>
+        </dl>
+        <p class="small soft">These are starting points, not predictions. Change them to suit you. An account with a rate of its own uses that.</p>
+    </section>
+    <WorthALook Ask="ask" Run="run" CapConfirmed="@(tables.Count > 0 && tables[0].ConcessionalCapSource?.Standing == FigureStanding.Confirmed)" />
+</div>
+<TaxAhead Ask="ask" Run="run" People="names.People" Tables="tables" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
+    /// <summary>A person's id; empty for the household.</summary>
+    [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private ForecastAsk ask = null!;
+    private RunForecastResponse? run;
+    private ForecastShown? shown;
+    private List<(Person, ForecastShown)> people = [];
+    private IReadOnlyList<TaxTable> tables = [];
+    private string? refused;
+
+    private string Whose => names!.People.FirstOrDefault(p => p.Id == ask.PersonId) is { } person ? $"{person.DisplayName}'s" : "Household";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        ask = ForecastAsk.Of(Years, Who, known);
+        if (known.Accounts.Any(a => a.ClosedOn is null))
+        {
+            try
+            {
+                var apart = ask.PersonId.Length == 0 && known.People.Count > 1 ? known.People : [];
+                var (whole, rates) = (RunAsync(ask.PersonId), Api.ListTaxTablesAsync(ct));
+                var each = Task.WhenAll(apart.Select(p => RunAsync(p.Id)));
+                await Task.WhenAll(whole, rates, each);
+                (run, tables) = (await whole, await rates);
+                shown = new(run);
+                people = [.. apart.Zip((await each).Select(r => new ForecastShown(r)))];
+            }
+            catch (ApiPreconditionException e)
+            {
+                refused = e.Message;
+            }
+        }
+
+        names = known;
+
+        Task<RunForecastResponse> RunAsync(string person) => Api.RunForecastAsync(new() { Years = ask.Years, PersonId = person }, ct);
+    }
+}

@@ -1,0 +1,53 @@
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Web.Components.Charts
+<section class="panel" aria-labelledby="cash-ahead">
+    <div class="panel-head"><h2 id="cash-ahead">Cash flow, next 12 months</h2><span class="soft small">Transfers between your own everyday, offset and savings accounts are left out.</span></div>
+    @if (cash.Count > 0)
+    {
+        <p><strong>Lowest cash, total across @(cash.Count == 1 ? "one account" : $"{cash.Count} accounts"):</strong> <a class="money" href="@Ask.Events(from: Month(low.Date), to: low.Date.ToDay())">@MoneyText.Dollars(Total(low))</a> @(low == Run.Points[0] ? "today" : $"at the end of {ForecastShown.MonthName(low.Date.ToDay())}"), of every month's end to @ForecastShown.MonthName(Shown.Dates[^1]). One account can be lower than the total suggests.</p>
+    }
+    <ColumnChart Id="cash-flow" Title="Money in and money out each month" DateFormat="MMM" Series="@([new("Money in", "col-in", [.. months.Select(m => (m.Date.ToDay(), m.MoneyInCents))]), new("Money out", "col-out", [.. months.Select(m => (m.Date.ToDay(), m.MoneyOutCents))])])">
+        <Notes>Money out includes loan repayments.@(months.Any(m => m.OneOffCents != 0) ? " One-off transfers are only in the table." : "")</Notes>
+        <Table>
+            <DataTable Columns="@([new("Month"), new("Money in", true), new("Money out", true), new("Of that, loan repayments", true), .. OneOff, new("Left over", true)])">
+                @foreach (var month in months)
+                {
+                    var (from, to) = (Month(month.Date), month.Date.ToDay());
+                    <tr>
+                        <th scope="row"><a href="@Ask.Events(from: from, to: to)">@ForecastShown.MonthName(to)</a></th>
+                        <Cell Label="Money in" Right="true"><a class="money" href="@Ask.Events(figure: ForecastFigure.MoneyIn, from: from, to: to)">@MoneyText.Dollars(month.MoneyInCents)</a></Cell>
+                        <Cell Label="Money out" Right="true"><a class="money" href="@Ask.Events(figure: ForecastFigure.MoneyOut, from: from, to: to)">@MoneyText.Dollars(month.MoneyOutCents)</a></Cell>
+                        <Cell Label="Of that, loan repayments" Right="true"><span class="money">@MoneyText.Dollars(month.LoanRepaymentsCents)</span></Cell>
+                        @if (OneOff.Count > 0) { <Cell Label="One-off transfers" Right="true"><a class="money" href="@Ask.Events(figure: ForecastFigure.OneOff, from: from, to: to)">@MoneyText.Dollars(month.OneOffCents)</a></Cell> }
+                        <Cell Label="Left over" Right="true"><span class="money">@MoneyText.Dollars(month.MoneyInCents - month.MoneyOutCents + month.OneOffCents)</span></Cell>
+                    </tr>
+                }
+            </DataTable>
+        </Table>
+    </ColumnChart>
+    <EstimateNote />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+    [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;
+
+    private List<ForecastPoint> months = [];
+    private List<int> cash = [];
+    private ForecastPoint low = null!;
+
+    protected override void OnParametersSet()
+    {
+        // The rest of this month isn't a whole one, unless it begins today.
+        months = [.. Run.Points.Skip(Run.Start.Day == 1 ? 1 : 2).Take(12)];
+        cash = [.. Run.Accounts.Index().Where(a => a.Item.Kind.HoldsCash()).Select(a => a.Index)];
+        low = Run.Points.MinBy(Total)!;
+    }
+
+    private List<StackedTable.Column> OneOff => months.Any(m => m.OneOffCents != 0) ? [new("One-off transfers", true)] : [];
+
+    private long Total(ForecastPoint point) => cash.Sum(at => point.BalancesCents[at]);
+
+    private static DateOnly Month(Google.Type.Date end) => new(end.Year, end.Month, 1);
+}

@@ -3,7 +3,7 @@
 <nav class="nav" aria-label="Main">
     <a class="brand" href="/"><BrandMark />Prospera</a>
     <ul class="nav-list">
-        @foreach (var link in AppPages.Links.Where(l => l.Place != NavPlace.SetUp)) { <li class="@(link.Place == NavPlace.MoreOnPhone ? "nav-extra" : null)">@Link(link)</li> }
+        @foreach (var link in AppPages.Links.Where(l => l.Place is NavPlace.Main or NavPlace.MoreOnPhone)) { <li class="@(link.Place == NavPlace.MoreOnPhone ? "nav-extra" : null)">@Link(link)</li> }
         <li class="nav-only-phone">
             <details class="nav-more">
                 <summary><Icon Name="more" /><span>More</span></summary>
@@ -15,12 +15,8 @@
             </details>
         </li>
     </ul>
-    <div class="nav-extra">
-        <p class="nav-group-label" id="setup">Set up</p>
-        <ul class="nav-list" aria-labelledby="setup">
-            @foreach (var link in AppPages.Links.Where(l => l.Place == NavPlace.SetUp)) { <li>@Link(link)</li> }
-        </ul>
-    </div>
+    @Group("ahead-links", "Looking ahead", NavPlace.LookingAhead)
+    @Group("setup", "Set up", NavPlace.SetUp)
     <div class="nav-foot">
         @if (State.Me?.Person is { } me) { <p class="small soft">Signed in as @me.DisplayName</p> }
         <ThemeSwitch />
@@ -30,6 +26,14 @@
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private RenderFragment Group(string id, string label, NavPlace place) =>
+        @<div class="nav-extra">
+            <p class="nav-group-label" id="@id">@label</p>
+            <ul class="nav-list" aria-labelledby="@id">
+                @foreach (var link in AppPages.Links.Where(l => l.Place == place)) { <li>@Link(link)</li> }
+            </ul>
+        </div>;
 
     private RenderFragment Link(MenuLink link) =>
         @<a class="nav-link" href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Context.Request.Path) ? "page" : null)"><Icon Name="@link.Icon" /><span>@link.Label</span></a>;

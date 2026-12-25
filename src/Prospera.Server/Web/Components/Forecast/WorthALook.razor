@@ -1,0 +1,76 @@
+@using Prospera.Server.Infrastructure
+@* Everything the forecast warns of, in plain words. The same warning about the same account is told once, with its other dates under it. *@
+<section class="panel" id="look" aria-labelledby="look-head">
+    <h2 id="look-head">Worth a look</h2>
+    @if (Run.Warnings.Count + old.Count == 0) { <p>Nothing stands out.</p> }
+    <ul class="list">
+        @foreach (var group in Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)))
+        {
+            var (first, rest) = (group.First(), group.Skip(1).ToList());
+            var (label, urgent, title, more) = Say(first);
+            <li>
+                <span class="state @(urgent ? "state--maybe" : "state--seen")"><Icon Name="@(urgent ? "alert" : "info")" />@label</span>
+                <span class="list-main">@title<small>@more</small>
+                    @if (rest.Count > 0)
+                    {
+                        <details class="data-table"><summary>@(rest.Count == 1 ? "Once more" : $"{rest.Count} more times")</summary>
+                            @foreach (var again in rest) { <small>@Say(again).More</small> }
+                        </details>
+                    }
+                </span>
+                @if (Link(first) is var (href, text)) { <a href="@href">@text</a> }
+            </li>
+        }
+        @foreach (var account in old)
+        {
+            <li>
+                <span class="state state--seen"><Icon Name="info" />Old value</span>
+                <span class="list-main">@account.Name was last valued on @DayText.Short(account.ValuedOn)<small>The forecast starts from that figure.</small></span>
+                <a href="/accounts/@account.Id">Record a value</a>
+            </li>
+        }
+    </ul>
+    <EstimateNote />
+</section>
+
+@code {
+    private const int DaysUntilOld = 90;
+
+    [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+    /// <summary>Whether the cap on before-tax super has been checked with the tax office or in an Act.</summary>
+    [Parameter] public bool CapConfirmed { get; set; }
+
+    private List<ForecastAccount> old = [];
+
+    protected override void OnParametersSet() =>
+        old = [.. Run.Accounts.Where(a => a.ChangeId.Length == 0 && a.ValuedOn is not null && a.ValuedOn.ToDay() < Run.Start.ToDay().AddDays(-DaysUntilOld))];
+
+    private (string Label, bool Urgent, string Title, string More) Say(ForecastWarning warning)
+    {
+        var (on, amount) = (DayText.Short(warning.Date), MoneyText.Dollars(warning.Cents));
+        return warning.Kind switch
+        {
+            ForecastWarningKind.Shortfall => ("Runs short", true, $"{warning.Label} goes below zero",
+                $"From {on}, down to {amount}.{(Ask.PersonId.Length > 0 ? " That is the whole account." : "")} Money in other accounts isn't moved to cover it."),
+            ForecastWarningKind.LoanNotCleared => ("Not paid off", true, $"{warning.Label} isn't paid off by the end of its term", $"{amount} is still owed on {on}."),
+            ForecastWarningKind.InterestOnlyEnded => ("Repayment changes", true, warning.Label, $"Its interest-only period ends on {on}."),
+            ForecastWarningKind.ConcessionalCapPassed => ("Over the cap", true, warning.Label,
+                $"They come to {amount} by the end of that tax year. The forecast doesn't add the extra tax.{(CapConfirmed ? "" : " This cap isn't confirmed, so check it with the tax office.")}"),
+            ForecastWarningKind.AssumedTaxYear => ("Assumed", false, warning.Label, "Rates for later years aren't published yet."),
+            ForecastWarningKind.LastTaxYearLeftOut => ("Left out", false, warning.Label, "Prospera doesn't know last year's tax, so allow for it yourself."),
+            ForecastWarningKind.TaxNotSettled => ("Left out", true, warning.Label, $"It would be settled on {on}, but isn't in these figures. Add an everyday account of theirs."),
+            _ => ("Note", false, warning.Label, on),
+        };
+    }
+
+    private (string Href, string Text)? Link(ForecastWarning warning) => warning.Kind switch
+    {
+        ForecastWarningKind.Shortfall => (Ask.Events(account: warning.AccountId, from: warning.Date.ToDay().AddDays(-14) is var before && before < Run.Start.ToDay() ? Run.Start.ToDay() : before, to: warning.Date.ToDay().AddDays(14)), "See it"),
+        ForecastWarningKind.LoanNotCleared or ForecastWarningKind.InterestOnlyEnded => ($"/accounts/{warning.AccountId}#forecast", "See its terms"),
+        ForecastWarningKind.ConcessionalCapPassed => (Ask.Events(kind: ForecastEventKind.SuperContribution), "See what goes in"),
+        ForecastWarningKind.AssumedTaxYear => (ForecastForms.AssumptionsPage + "#tax", "Tax rates"),
+        ForecastWarningKind.TaxNotSettled => ("/accounts", "Accounts"),
+        _ => null,
+    };
+}
