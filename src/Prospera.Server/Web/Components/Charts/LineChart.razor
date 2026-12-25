@@ -151,7 +151,13 @@
         var marksAt = MarksAt(marks, marksLow, x, Y, bottom);
 
         var every = ChartScale.LabelEvery((right - Left) / (Dates.Count - 1), Daily ? 6 : 8, Daily);
-        var labelled = Enumerable.Range(0, Dates.Count).Where(i => (LastLabel is null ? i : Dates.Count - 1 - i) % every == 0);
+        // Dates aren't all as far apart: today comes soon after a month's end. One too near the label before it goes without.
+        var (labelled, least) = (new List<int>(), 6.6 * (Daily ? 6 : 8) + 4);
+        for (var step = 0; step < Dates.Count; step += every)
+        {
+            var i = LastLabel is null ? step : Dates.Count - 1 - step;
+            if (labelled.Count == 0 || Math.Abs(x(Dates[i].Date) - x(Dates[labelled[^1]].Date)) >= least) labelled.Add(i);
+        }
 
         // Labels at the ends, moved apart from the top down, then back up from the bottom of the drawing.
         var ends = Series.Select(s => (Series: s, At: Y(s.Points[^1].Cents), Label: Y(s.Points[^1].Cents) - 1)).OrderBy(e => e.At).ToArray();
