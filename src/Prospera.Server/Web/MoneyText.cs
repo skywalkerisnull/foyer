@@ -17,6 +17,13 @@ internal static partial class MoneyText
         return string.Create(CultureInfo.InvariantCulture, $"{sign}${size / 100:N0}.{size % 100:00}");
     }
 
+    /// <summary>To the dollar, for estimates: <c>$1,235</c>.</summary>
+    public static string Dollars(long cents)
+    {
+        var dollars = ((cents < 0 ? (ulong)-(cents + 1) + 1 : (ulong)cents) + 50) / 100;
+        return string.Create(CultureInfo.InvariantCulture, $"{(cents < 0 && dollars > 0 ? Minus.ToString() : "")}${dollars:N0}");
+    }
+
     /// <summary>For an input's value: <c>1,234.50</c> and <c>-45.00</c>, which <see cref="TryParse"/> reads back.</summary>
     public static string ForInput(long cents) => Format(cents).Replace("$", "", StringComparison.Ordinal).Replace(Minus, '-');
 

@@ -1,0 +1,15 @@
+@* The money axis of a chart: a faint line and a label for each step, and a stronger line at zero. *@
+@foreach (var tick in Scale.Ticks)
+{
+    var y = ChartScale.At(Scale.Y(tick, Top, Bottom));
+    <line class="@(tick == 0 ? "axis" : "grid")" x1="@ChartScale.At(Left)" x2="@ChartScale.At(Right)" y1="@y" y2="@y" />
+    <g><text x="@ChartScale.At(Left - 6)" y="@ChartScale.At(Scale.Y(tick, Top, Bottom) + 4)" text-anchor="end">@Scale.TickLabel(tick)</text></g>
+}
+
+@code {
+    [Parameter, EditorRequired] public ChartScale Scale { get; set; } = null!;
+    [Parameter, EditorRequired] public double Left { get; set; }
+    [Parameter, EditorRequired] public double Right { get; set; }
+    [Parameter, EditorRequired] public double Top { get; set; }
+    [Parameter, EditorRequired] public double Bottom { get; set; }
+}

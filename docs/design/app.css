@@ -394,8 +394,11 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 
 /* ---------- overview: a fourth person, and history as lines ---------- */
 .fill-other { background: var(--c-ink-soft); fill: var(--c-ink-soft); }
-.chart .line.s-p3, .key .line.s-p3 { stroke: var(--c-p3); }
-.chart .line.s-other, .key .line.s-other { stroke: var(--c-ink-soft); }
+.chart .line.s-p3, .key .line.s-p3 { stroke: var(--c-p3); stroke-dasharray: 2 3; }
+.chart .dot.s-p3 { fill: var(--c-p3); }
+.chart .line.s-other, .key .line.s-other { stroke: var(--c-ink-soft); stroke-dasharray: 9 3 2 3; }
+.chart .dot.s-other { fill: var(--c-ink-soft); }
+figcaption.chart-notes { margin-top: var(--s-2); }
 .table .flow-loose th, .table .flow-loose td { font-weight: var(--fw); color: var(--c-ink-soft); }
 .table.flow td { width: 28%; }   /* with the padding below, bars in both months are to one scale */
 .table.flow td, .table.flow thead th + th { padding-inline: var(--s-3) 0; }
