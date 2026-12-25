@@ -399,6 +399,9 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<Goal>> ListGoalsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListGoalsResponse>(HttpMethod.Get, "v1/goals", null, ct)).Goals;
 
+    public Task<CheckLoanInterestResponse> CheckLoanInterestAsync(string accountId, CancellationToken ct = default) =>
+        SendAsync<CheckLoanInterestResponse>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/interestCheck", null, ct);
+
     public Task<Goal> CreateGoalAsync(CreateGoalRequest request, CancellationToken ct = default) =>
         SendAsync<Goal>(HttpMethod.Post, "v1/goals", request, ct);
 

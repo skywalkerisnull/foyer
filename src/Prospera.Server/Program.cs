@@ -10,6 +10,7 @@ using Prospera.Server.Forecasts;
 using Prospera.Server.Goals;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Loans;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
 using Prospera.Server.Recurring;
@@ -117,6 +118,7 @@ app.MapGrpcService<ChangeGrpcService>();
 app.MapGrpcService<ForecastGrpcService>();
 app.MapGrpcService<ScenarioGrpcService>();
 app.MapGrpcService<GoalGrpcService>();
+app.MapGrpcService<LoanInterestGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
 

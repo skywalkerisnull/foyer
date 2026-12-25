@@ -1,0 +1,104 @@
+namespace Prospera.Forecasting.Checks;
+
+/// <summary>Money in, or out when negative, on a day.</summary>
+public sealed record Entry(DateOnly On, long Cents);
+
+/// <summary>An account as its records have it: a balance at the start of a day, and what has moved since.</summary>
+/// <param name="Opened">The first day there are records for.</param>
+/// <param name="QuietUntil">The last day that no entry means nothing happened, not that the records stop. Null when that is every day.</param>
+public sealed record Ledger(Guid Id, DateOnly Opened, long OpeningCents, IReadOnlyList<Entry> Entries, DateOnly? QuietUntil = null);
+
+/// <summary>Everything a loan's interest is checked against.</summary>
+/// <param name="Loan">What is owed is negative. Its entries include the interest.</param>
+/// <param name="Offsets">The accounts that reduce what the interest is on.</param>
+/// <param name="Rates">One or more. The earliest is assumed before its date.</param>
+/// <param name="ChargeDay">The day of the month interest is due to be charged.</param>
+/// <param name="Charges">The interest the bank charged, positive.</param>
+/// <param name="Corrections">What the bank corrected: positive is money back.</param>
+/// <param name="Through">The last day the loan's records go to.</param>
+public sealed record InterestRecords(Ledger Loan, IReadOnlyList<Ledger> Offsets, IReadOnlyList<RateStep> Rates, int ChargeDay,
+    IReadOnlyList<Entry> Charges, IReadOnlyList<Entry> Corrections, DateOnly Through);
+
+public enum ChargeState
+{
+    /// <summary>Within rounding.</summary>
+    Right,
+    /// <summary>Out by more than rounding, and nothing is missing that would explain it.</summary>
+    Out,
+    /// <summary>The records don't say enough to call it wrong.</summary>
+    Unknown,
+}
+
+/// <summary>Why a charge can't be checked.</summary>
+public enum UnknownReason
+{
+    /// <summary>Some of its days are before the loan's records.</summary>
+    BeforeRecords,
+    /// <summary>No charge before it is recorded, so nothing says which day it counts from.</summary>
+    FirstCharge,
+    /// <summary>A charge seems to be missing before it.</summary>
+    ChargeMissing,
+    /// <summary>It came soon after another, so its days can't be told.</summary>
+    ExtraCharge,
+    /// <summary>Some of its days are before an offset account's records.</summary>
+    OffsetBeforeRecords,
+    /// <summary>An offset account's records stop before its last day.</summary>
+    OffsetRecordsStop,
+    /// <summary>No rate was entered for some of its days.</summary>
+    NoRate,
+}
+
+/// <summary>Days in a row with the same balances and rate.</summary>
+/// <param name="From">The first night counted.</param>
+/// <param name="To">The last.</param>
+/// <param name="OwedCents">What was owed when each of those days closed.</param>
+/// <param name="OffsetCents">What the offset accounts held then.</param>
+/// <param name="Units">The interest, exactly: <see cref="Rates.UnitsPerCent"/> to a cent.</param>
+public sealed record Stretch(DateOnly From, DateOnly To, int Days, long OwedCents, long OffsetCents, int RateBp, long Units);
+
+public enum CauseKind
+{
+    /// <summary>A rate that started on another day than the one entered.</summary>
+    RateDate,
+    /// <summary>Offset accounts that weren't counted.</summary>
+    OffsetIgnored,
+    /// <summary>Interest for other days.</summary>
+    OtherDays,
+    /// <summary>One transaction counted a day earlier or later.</summary>
+    TransactionDay,
+    /// <summary>Another rate for all of its days.</summary>
+    OtherRate,
+}
+
+/// <summary>What would explain a charge: with it, the interest comes to within rounding of what was charged.</summary>
+/// <param name="ExpectedCents">What the interest comes to with it.</param>
+/// <param name="RateBp">The rate, for the two that are about one.</param>
+/// <param name="From">The day that rate started, or the first night of the other days.</param>
+/// <param name="To">The last night of the other days.</param>
+/// <param name="Accounts">The offset accounts not counted, or the account the transaction is in.</param>
+/// <param name="Moved">The transaction.</param>
+/// <param name="Days">1 when it was counted a day later, -1 for a day earlier.</param>
+public sealed record Cause(CauseKind Kind, long ExpectedCents, int RateBp = 0, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<Guid>? Accounts = null, Entry? Moved = null, int Days = 0);
+
+/// <summary>One charge beside what it should have been.</summary>
+/// <param name="From">The first night it covers, of as many in a row as there are days.</param>
+/// <param name="Count">How many entries on that day make it up.</param>
+/// <param name="CorrectedCents">What the bank gave back for it later; negative when it took more.</param>
+/// <param name="ExpectedCents">Null when it can't be told.</param>
+/// <param name="ToleranceCents">How far out it may be from rounding alone.</param>
+/// <param name="ImpliedRateBp">The single rate that would give what was charged. Null when it was charged on nothing.</param>
+public sealed record CheckedCharge(DateOnly On, DateOnly From, int Days, long ChargedCents, int Count, long CorrectedCents, DateOnly? CorrectedOn, long? ExpectedCents,
+    long ToleranceCents, ChargeState State, UnknownReason? Reason, bool RateAssumed, int? ImpliedRateBp, IReadOnlyList<Stretch> Stretches, Cause? Cause)
+{
+    /// <summary>What was charged too much, after corrections; negative when too little.</summary>
+    public long? DifferenceCents => ChargedCents - CorrectedCents - ExpectedCents;
+}
+
+/// <summary>Days that interest was due for and no charge is recorded for.</summary>
+public sealed record ChargeGap(DateOnly From, DateOnly To);
+
+/// <param name="Charges">In date order.</param>
+/// <param name="Corrections">Those that don't put one charge right.</param>
+/// <param name="CountsOwnNight">Whether this bank counts the night of the day it charges, and not that of the charge before.</param>
+/// <param name="OverchargedCents">The charges that are out, added up, less those corrections. Negative when too little was charged.</param>
+public sealed record InterestCheck(IReadOnlyList<CheckedCharge> Charges, IReadOnlyList<ChargeGap> Gaps, IReadOnlyList<Entry> Corrections, bool CountsOwnNight, long OverchargedCents);
