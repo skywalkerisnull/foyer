@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261226130537_AddAssistantAccess : Migration
+public partial class _20261226144950_AddAssistantAccess : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

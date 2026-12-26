@@ -22,7 +22,7 @@ internal sealed record CategoryFigures(string Category, string Group, Money Amou
 internal sealed class WorthTools(ProsperaApiClient api, AssistantNote note, HouseholdClock clock)
 {
     [McpServerTool(Name = "list_accounts", Title = "Accounts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The open accounts: name, kind, who owns how much of each, and today's balance. Debts are negative. An account whose balance comes from a value someone recorded, such as super or a home, has the date of it.")]
+    [Description("The open accounts: name, kind, who owns how much of each, and today's balance. Debts are negative. An account whose balance comes from a value someone recorded, such as super or a home, has the date of it. An account of shares is one figure: what it holds, trades, prices and gains aren't here.")]
     public async Task<AccountList> AccountsAsync(CancellationToken ct)
     {
         var accounts = await api.ListAccountsAsync(ct: ct);
@@ -30,7 +30,9 @@ internal sealed class WorthTools(ProsperaApiClient api, AssistantNote note, Hous
         note.Rows = accounts.Count;
         return new([.. accounts.Select(a => new AccountFigures(
             a.Id, Said.Name(a.Name), Said.Kind(a.Kind), a.IsDebt, [.. a.Owners.Select(o => new OwnerShare(people.GetValueOrDefault(o.PersonId, ""), Said.Percent(o.BasisPoints)))],
-            a.HasBalanceCents ? Said.Money(a.BalanceCents) : null, Said.DayOrNone(a.ValueDate)))]);
+            a.HasBalanceCents ? Said.Money(a.BalanceCents) : null,
+            // What an account holds goes by its last price, which is often from the day something was bought.
+            a.Source == BalanceSource.Values ? Said.DayOrNone(a.ValueDate) : null))]);
     }
 
     [McpServerTool(Name = "get_net_worth", Title = "Net worth", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -47,7 +49,7 @@ internal sealed class WorthTools(ProsperaApiClient api, AssistantNote note, Hous
     }
 
     [McpServerTool(Name = "get_spending", Title = "Money in and out", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What came in and went out in one or more whole months that are over, added up by category. Spending is negative. Transfers between the household's own accounts are left out. There are no single transactions, and nothing for this month yet.")]
+    [Description("What came in and went out in one or more whole months that are over, added up by category. Spending is negative. Transfers between the household's own accounts are left out. Single transactions aren't given, and nothing for this month yet.")]
     public async Task<SpendingFigures> SpendingAsync(
         [Description("The first month, YYYY-MM.")] string from, [Description("The last month, YYYY-MM: the same one, or at most 12 months in all.")] string to, CancellationToken ct)
     {

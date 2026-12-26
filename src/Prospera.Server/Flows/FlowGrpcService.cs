@@ -74,7 +74,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock) 
         var charged = rows.Where(r => loans.Contains(r.AccountId) && r.PairAccountId is null && r.MarkedAccountId is null).GroupBy(r => r.TransactionId)
             .SelectMany(g => InterestIn([.. g])).Select(r => (r.TransactionId, r.Part)).ToHashSet();
         return MoneyFlow.Of(
-            [.. accounts.Select(a => new FlowingAccount(a.Id, a.Name, a.Kind, a.Source == BalanceSource.Values, a.OpeningDate, a.ClosedOn, a.OpeningBalanceCents + before.GetValueOrDefault(a.Id)))],
+            [.. accounts.Select(a => new FlowingAccount(a.Id, a.Name, a.Kind, a.Source != BalanceSource.Transactions, a.OpeningDate, a.ClosedOn, a.OpeningBalanceCents + before.GetValueOrDefault(a.Id)))],
             [.. rows.Select(r => new FlowLine(r.AccountId, r.Date, r.Cents, CategoryOf(r), r.PairAccountId is { } id ? (id, r.PairDate!.Value) : null, r.MarkedAccountId, charged.Contains((r.TransactionId, r.Part))))],
             from, to);
 

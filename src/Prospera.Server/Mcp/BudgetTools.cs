@@ -42,7 +42,7 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
         note.Rows = people.Count + budgets.Count;
         return new(DayText.ForInput(clock.Today()), people, budgets,
             ["budgets and what is safe to spend", "bills, income and whether they are paid", "goals", "accounts and balances", "net worth", "spending by category", "the forecast and what-ifs"],
-            ["single transactions and their descriptions", "notes", "account numbers and banks", "imported files", "pay before tax, salary packaging, what employers pay into super, and tax worked out", "who changed what", "changing, saving or deleting anything"]);
+            ["single transactions and their descriptions", "notes", "account numbers and banks", "which shares are held, trades, what they cost and gains", "imported files", "pay before tax, salary packaging, what employers pay into super, and tax worked out", "who changed what", "changing, saving or deleting anything"]);
     }
 
     [McpServerTool(Name = "get_budget", Title = "Budget", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]

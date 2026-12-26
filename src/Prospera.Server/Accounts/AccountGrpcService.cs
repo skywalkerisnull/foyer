@@ -5,6 +5,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
+using Prospera.Server.Holdings;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Accounts;
@@ -74,12 +75,19 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         }
 
         var earliest = await EarliestEntryAsync(id, ct);
-        if (earliest is not null && details.Source != account.Source)
+        // Between values and holdings nothing is lost: the values stay, and are its history up to its first entry.
+        var toOrFromHoldings = details.Source is BalanceSource.Values or BalanceSource.Holdings && account.Source is BalanceSource.Values or BalanceSource.Holdings;
+        if (toOrFromHoldings && account.Source == BalanceSource.Holdings && details.Source != account.Source && await HasHoldingEntriesAsync(id, ct))
+        {
+            throw RpcErrors.Precondition("This account has holdings. Delete their entries first, and its recorded values count again.");
+        }
+
+        if (earliest is not null && details.Source != account.Source && !toOrFromHoldings)
         {
             throw RpcErrors.Precondition("This account has transactions or values, so where its balance comes from is fixed.");
         }
 
-        if (details.Source != account.Source && await db.Transactions.AnyAsync(t => t.TransferAccountId == id, ct))
+        if (details.Source != account.Source && !toOrFromHoldings && await db.Transactions.AnyAsync(t => t.TransferAccountId == id, ct))
         {
             throw RpcErrors.Precondition("A transfer is marked to or from this account, so where its balance comes from is fixed.");
         }
@@ -149,8 +157,15 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         if (await HasEntriesAfterAsync(id, closedOn, ct)) throw RpcErrors.Precondition("This account has transactions or values after that date.");
         var balance = (await balances.DetailAsync(db.Accounts.Where(a => a.Id == id), closedOn, ct)).GetValueOrDefault(id);
         if (balance is { Cents: not 0 }) throw RpcErrors.Precondition("The account's balance must be zero on the day it closes.");
+        // Units worth nothing are still held.
+        if (account.Source == BalanceSource.Holdings && (await db.HoldingBooksAsync([id], onlyOn: closedOn, ct)).In(id).Any(h => h.Line.UnitsOn(closedOn) > 0))
+        {
+            throw RpcErrors.Precondition("The account still holds units on that day, though they are worth nothing. Enter where they went first, or correct them to none.");
+        }
 
         account.ClosedOn = closedOn;
+        // Its opening date says nothing while its balance comes from holdings, and it may not be after the last day.
+        if (account.Source == BalanceSource.Holdings && account.OpeningDate > closedOn) account.OpeningDate = closedOn;
         changes.Record(RecordTypes.Account, id, "closed", FieldChange.Between([RecordedField.Date("closed_on", null)], [RecordedField.Date("closed_on", closedOn)]));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -236,6 +251,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = (await db.LockAccountAsync(id, ct)).RequireOpen();
+        if (account.Source == BalanceSource.Holdings) throw RpcErrors.Precondition("This account's balance comes from what it holds. Enter a price or a buy instead.");
         if (account.Source == BalanceSource.Transactions && date < account.OpeningDate)
         {
             throw RpcErrors.Invalid("date", "This is before the account's opening date.");
@@ -285,17 +301,21 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return account.Version == version ? account : throw RpcErrors.Stale();
     }
 
-    /// <summary>The date of the account's first transaction or value; null when it has neither.</summary>
+    private Task<bool> HasHoldingEntriesAsync(Guid id, CancellationToken ct) => db.HoldingEntries.AnyAsync(e => e.AccountId == id || e.OtherAccountId == id, ct);
+
+    /// <summary>The date of the account's first transaction, value or holding's entry; null when it has none.</summary>
     private async Task<DateOnly?> EarliestEntryAsync(Guid id, CancellationToken ct)
     {
+        var entry = await db.HoldingEntries.Where(e => e.AccountId == id || e.OtherAccountId == id).MinAsync(e => (DateOnly?)e.Date, ct);
         var value = await db.RecordedValues.Where(v => v.AccountId == id).MinAsync(v => (DateOnly?)v.Date, ct);
         var transaction = await db.Transactions.Where(t => t.AccountId == id).MinAsync(t => (DateOnly?)t.Date, ct);
-        return value is null || transaction < value ? transaction : value;
+        return new[] { value, transaction, entry }.Min();
     }
 
     private async Task<bool> HasEntriesAfterAsync(Guid id, DateOnly date, CancellationToken ct) =>
         await db.RecordedValues.AnyAsync(v => v.AccountId == id && v.Date > date, ct)
-        || await db.Transactions.AnyAsync(t => t.AccountId == id && t.Date > date, ct);
+        || await db.Transactions.AnyAsync(t => t.AccountId == id && t.Date > date, ct)
+        || await db.HoldingEntries.AnyAsync(e => (e.AccountId == id || e.OtherAccountId == id) && e.Date > date, ct);
 
     /// <summary>What a create or update asks for, once every field is known to be right.</summary>
     private sealed record Details(
@@ -320,16 +340,16 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         {
             var sources = kind.Sources();
             if (source == BalanceSource.Unspecified && sources.Count == 1) source = sources[0];
-            if (!sources.Contains(source))
+            if (!sources.Contains(source) && !(source == BalanceSource.Holdings && kind.CanHaveHoldings()))
             {
                 read.Wrong("source", sources.Count > 1 ? "Choose where the balance comes from." : "This kind of account doesn't take its balance from there.");
             }
         }
 
-        var fromValues = source == BalanceSource.Values;
+        var fromValues = source is BalanceSource.Values or BalanceSource.Holdings;
         var opening = read.PastDay("opening_date", openingDate, clock.Today(), fromValues ? null : "Enter the opening date.");
         read.Cents("opening_balance_cents", openingBalanceCents);
-        if (fromValues && openingBalanceCents != 0) read.Wrong("opening_balance_cents", "This account's balance comes from its values. Record a value instead.");
+        if (fromValues && openingBalanceCents != 0) read.Wrong("opening_balance_cents", "This kind of account has no opening balance. Record a value instead.");
 
         var shares = await ReadOwnersAsync(read, owners, ct);
         read.ThrowIfInvalid();

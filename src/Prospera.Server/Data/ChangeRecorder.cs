@@ -31,6 +31,10 @@ internal static class RecordTypes
     public const string Goal = "goal";
     /// <summary>A person's agreement that AI assistants may read, by the person's id.</summary>
     public const string Assistant = "assistant";
+    /// <summary>A security, including the prices entered for it and its splits.</summary>
+    public const string Security = "security";
+    /// <summary>Something that happened to a holding.</summary>
+    public const string HoldingEntry = "holding_entry";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

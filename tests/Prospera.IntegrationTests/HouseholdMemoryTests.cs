@@ -30,6 +30,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         "INSERT INTO budget_accounts (account_id, in_budget) SELECT id, true FROM accounts WHERE kind = 'Savings' LIMIT 1",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
         "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
+        "INSERT INTO security_past_codes (security_id, code, until) SELECT id, 'OLD', '2026-01-01' FROM securities LIMIT 1",
         "INSERT INTO transaction_splits (transaction_id, part, amount_cents, category_id, note) SELECT id, 1, amount_cents, category_id, '' FROM transactions WHERE category_id IS NOT NULL LIMIT 1",
     ];
 

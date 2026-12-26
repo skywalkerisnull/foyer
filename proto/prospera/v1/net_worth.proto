@@ -83,7 +83,8 @@ message AccountWorth {
   int64 balance_cents = 4;
   // Each owner's part of the balance, in the order the people were added.
   repeated PersonAmount owners = 5;
-  // The date of the recorded value the balance is from; not set when it comes from transactions.
+  // The date of the recorded value the balance is from, or the oldest price's among what it holds; not set when it comes
+  // from transactions.
   google.type.Date value_date = 6;
   // Whether that value is more than 90 days old, so its date should be shown with it.
   bool value_is_old = 7;
