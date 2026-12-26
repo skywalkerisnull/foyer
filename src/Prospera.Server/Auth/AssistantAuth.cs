@@ -57,7 +57,13 @@ internal static class AssistantAuth
     /// <summary>Stops the start when the settings would let an assistant's token be taken for a person's, or its calls leave this machine.</summary>
     public static void Check(ProsperaAuthOptions o, string apiBaseUrl)
     {
+        if (o.InventedData && !o.MockSignIn) throw new InvalidOperationException("Auth:InventedData is only for the mock sign-in provider. Take it out.");
         if (!o.HasAssistant) return;
+        if (o.MockSignIn && !o.InventedData)
+        {
+            throw new InvalidOperationException("The mock sign-in provider gives anyone an assistant's token for any name. Set Auth:InventedData to true if everything in this Prospera is invented. Otherwise leave out Auth:AssistantAudience, or use a real provider.");
+        }
+
         if (string.IsNullOrWhiteSpace(o.AssistantScope) || string.IsNullOrWhiteSpace(o.AssistantClientId))
         {
             throw new InvalidOperationException("Auth:AssistantAudience is set, so Auth:AssistantScope and Auth:AssistantClientId must be too.");

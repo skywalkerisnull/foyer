@@ -226,11 +226,17 @@ public class AssistantToolTests(ProsperaFixture fixture)
         // Unlinking them ends the others' agreements too, and whoever signs in next as the same person hasn't agreed.
         await kim.CallAsync<Person>(HttpMethod.Post, $"/v1/people/{person.Id}:unlink", new UnlinkPersonRequest { Id = person.Id, Version = person.Version });
         await AllRefuse("someone was unlinked");
-        await scene.BothAllowAsync();
-        await AllAnswer();
+        await scene.Sam.CallRawAsync(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
+        await AllRefuse("someone has no sign-in");
         var next = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("next"));
         await next.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { PersonId = person.Id });
         await AllRefuse("another sign-in took a person over");
+        await scene.BothAllowAsync();
+        await AllRefuse("whoever took a person over hasn't agreed");
+        await scene.AllowAsync(next);
+        await AllAnswer();
+        await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:stop", new StopAssistantRequest());
+        await AllRefuse("one of three stopped it");
 
         var calls = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/v1/assistant/calls")).Calls;
         Assert.Equal((50, true, 0), (calls.Count, calls[0].Refused, calls[0].Rows));
@@ -480,6 +486,59 @@ public class AssistantToolTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Shares_are_only_a_worth()
+    {
+        await using var scene = await CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        await using var client = await scene.ConnectAsync(fixture);
+        var request = scene.Home.NewAccount(AccountKind.Shares);
+        (request.Name, request.Source) = ("Index funds", BalanceSource.Holdings);
+        var account = await scene.Home.AddAsync(request);
+        const long Unit = 100_000_000;
+        var bought = await scene.Home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        {
+            AccountId = account.Id, NewSecurity = new() { Code = "ZQCODE", Name = "ZQSECURITY", Exchange = SecurityExchange.Asx, Kind = SecurityKind.Etf }, Kind = HoldingEntryKind.Buy,
+            Date = Household.Day(2026, 12, 10), UnitsE8 = 10 * Unit, AmountCents = 1_234_50, Reference = "ZQREFERENCE",
+        });
+
+        // The only price is from the trade, so its date is the trade's.
+        Assert.Equal(Household.Day(2026, 12, 10), (await scene.Home.AccountAsync(account.Id)).ValueDate);
+        Assert.Null(await ValuedOnAsync("Index funds"));
+        Assert.NotNull(await ValuedOnAsync("Shares"));
+
+        await scene.Home.PutAsync<SecurityPrice>($"/v1/securities/{bought.SecurityId}/prices", new RecordPriceRequest { Date = Household.Day(2026, 12, 18), PriceMicros = 150_000_000 });
+        var told = await AnswersAsync();
+        Assert.Contains("150000", told["list_accounts"], StringComparison.Ordinal);
+        Assert.All(told.Values, answer => Assert.DoesNotContain("ZQCODE", answer, StringComparison.Ordinal));
+        Assert.All(told.Values, answer => Assert.DoesNotContain("ZQSECURITY", answer, StringComparison.Ordinal));
+        Assert.All(told.Values, answer => Assert.DoesNotContain("ZQREFERENCE", answer, StringComparison.Ordinal));
+
+        // Neither what was paid, nor when, nor a dividend with its franking credit, changes anything.
+        await scene.Home.PutAsync<HoldingEntry>($"/v1/holdings/entries/{bought.Id}", new UpdateEntryRequest { Id = bought.Id, Version = bought.Version, Date = Household.Day(2026, 12, 14), UnitsE8 = 10 * Unit, AmountCents = 1_400_00, BrokerageCents = 9_95 });
+        await scene.Home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        {
+            AccountId = account.Id, SecurityId = bought.SecurityId, Kind = HoldingEntryKind.Dividend, Date = Household.Day(2026, 12, 17), AmountCents = 70_00, FrankedCents = 70_00, FrankingCreditCents = 30_00,
+        });
+        Assert.Equal(told, await AnswersAsync());
+
+        async Task<Dictionary<string, string>> AnswersAsync()
+        {
+            var answers = new Dictionary<string, string>();
+            foreach (var (tool, arguments) in scene.Calls)
+            {
+                var (refused, text) = await CallAsync(client, tool, arguments);
+                Assert.False(refused, $"{tool}: {text}");
+                answers[tool] = answers.GetValueOrDefault(tool) + text;
+            }
+
+            return answers;
+        }
+
+        async Task<string?> ValuedOnAsync(string name) =>
+            (string?)(await ReadAsync(client, "list_accounts", []))["accounts"]!.AsArray().Single(a => (string)a!["name"]! == name)!["valued_on"];
+    }
+
+    [Fact]
     public async Task A_month_that_is_over_has_no_running_totals_to_take_apart()
     {
         await using var scene = await CreateAsync(fixture);
@@ -510,16 +569,89 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await scene.AllowAsync(scene.Home.Client);
         var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
 
-        // Sam never agreed. Without him, Alex's agreement alone would do.
         await scene.Home.PostAsync<Person>($"/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
 
         var access = await scene.Home.GetAsync<AssistantAccess>("/v1/assistant");
         Assert.False(access.On);
-        Assert.Null(Assert.Single(access.People).Until);
+        Assert.All(access.People, p => Assert.Null(p.Until));
+        Assert.Equal(["Alex", "Sam"], access.People.Select(p => p.DisplayName[..Math.Min(p.DisplayName.Length, 4)].TrimEnd('-')).Order(StringComparer.Ordinal));
         Assert.Equal(0, await fixture.WithDatabaseAsync(db => db.AssistantAgreements.CountAsync(Ct), scene.Host));
         Assert.Equal("stopped_by_unlinking", (await scene.Home.ChangesAsync(sam.Id)).First(c => c.RecordType == "assistant").Action);
         using var page = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
         Assert.Contains("by unlinking Sam", await page.GetStringAsync("/changes", Ct), StringComparison.Ordinal);
+    }
+
+    /// <summary>Sam's figures would go out with the household's, and he can't say no.</summary>
+    [Fact]
+    public async Task Nobody_can_turn_it_on_alone_by_unlinking_the_other()
+    {
+        await using var scene = await EmptyAsync(fixture);
+        var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
+        await scene.Home.PostAsync<Person>($"/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
+
+        await scene.Home.Client.CallRawAsync(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
+
+        Assert.False((await scene.Home.GetAsync<AssistantAccess>("/v1/assistant")).On);
+        await using var client = await scene.ConnectAsync(fixture);
+        Assert.True((await CallAsync(client, "list_accounts", [])).Refused);
+        using var browser = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
+        var html = System.Net.WebUtility.HtmlDecode(await browser.GetStringAsync("/profile", Ct));
+        Assert.Contains($"It can't be turned on while {sam.DisplayName} has no sign-in", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Allow for 90 days", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_household_of_one_can_turn_it_on()
+    {
+        await using var host = fixture.OnNewDatabase();
+        var subject = ProsperaFixture.NewSubject("only");
+        using var only = await fixture.ApiClientAsync(host, "member", subject);
+        await only.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Only" });
+
+        Assert.True((await only.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest())).On);
+    }
+
+    /// <summary>One that was given up on is still being worked out: another would wait behind it, and so on without end.</summary>
+    [Fact]
+    public async Task A_forecast_is_refused_while_an_assistants_is_still_worked_out_and_the_pages_are_not()
+    {
+        await using var scene = await CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        await using var client = await scene.ConnectAsync(fixture);
+        var memory = scene.Host.Services.GetRequiredService<Server.Infrastructure.HouseholdMemory>();
+        var (begun, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        using var impatient = new CancellationTokenSource();
+
+        var givenUp = Task.Run(() =>
+        {
+            scene.Host.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new(new System.Security.Claims.ClaimsIdentity([new(Server.Auth.ProsperaRoles.ClaimType, Server.Auth.ProsperaRoles.Assistant)], "test")),
+            };
+            return fixture.WithDatabaseAsync(db => memory.AskAsync<string>(db, new object(), async (_, _) =>
+            {
+                begun.SetResult();
+                await go.Task;
+                return () => Task.FromResult("");
+            }, _ => 1, impatient.Token), scene.Host);
+        }, Ct);
+        await begun.Task.WaitAsync(Ct);
+        await impatient.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givenUp);
+
+        var asked = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        foreach (var (tool, arguments) in scene.Calls.Where(c => c.Tool is "get_forecast" or "compare_what_ifs" or "try_what_if" or "list_goals"))
+        {
+            var (refused, text) = await CallAsync(client, tool, arguments).WaitAsync(asked.Token);
+            Assert.True(refused, tool);
+            Assert.Contains("busy", text, StringComparison.Ordinal);
+        }
+
+        await scene.Home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1 });
+        go.SetResult();
+        var answered = false;
+        for (var i = 0; i < 100 && !answered; i++, await Task.Delay(100, Ct)) answered = !(await CallAsync(client, "get_forecast", [])).Refused;
+        Assert.True(answered);
     }
 
     [Fact]

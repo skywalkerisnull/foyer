@@ -29,6 +29,7 @@ public sealed class AssistantGrpcService(
         await db.LockPeopleAsync(ct);
         // Read once the rows are held: someone unlinked a moment ago has no say any more.
         var me = await current.RequireAsync(ct);
+        if (await db.People.AnyAsync(p => p.Subject == null, ct)) throw RpcErrors.Precondition("Someone in the household has no sign-in linked, so they can't allow it themselves. It can't be turned on without them.");
         var now = clock.GetUtcNow();
         var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct);
         var before = agreement?.EndsAt;
@@ -102,7 +103,7 @@ public sealed class AssistantGrpcService(
             {
                 agreements.Select(a => new AssistantAgreement
                 {
-                    PersonId = a.PersonId.ToString(), DisplayName = a.Name, Agreed = a.Holds(now), Until = a.EndsAt is { } ends ? Local(ends).ToProto() : null,
+                    PersonId = a.PersonId.ToString(), DisplayName = a.Name, Agreed = a.Holds(now), SignsIn = a.SignsIn, Until = a.EndsAt is { } ends ? Local(ends).ToProto() : null,
                 }),
             },
         };

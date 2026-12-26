@@ -18,7 +18,10 @@ internal sealed class AssistantNote
     public int Rows { get; set; }
 }
 
-/// <summary>Lets each person's assistants work out one forecast at a time: a few long ones at once would keep the pages waiting.</summary>
+/// <summary>
+/// Lets each person's assistants ask for one forecast at a time. The work itself is held to one by <see cref="HouseholdMemory"/>, which goes on
+/// when its caller has given up.
+/// </summary>
 internal sealed class AssistantTurns
 {
     /// <summary>The tools that run a forecast. Goals are held against one.</summary>
@@ -47,7 +50,6 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
     private const string NotLinked = "This sign-in isn't linked to a person in Prospera. Open Prospera, sign in and choose who you are.";
     private const string NotAgreed =
         "Not everyone in the household lets AI assistants read its figures, or someone's 90 days are over. Each person turns it on for themselves in Prospera, on their profile page.";
-    private const string Busy = "Prospera is busy with another forecast for you. Wait for its answer, then try again.";
     private const string Unexpected = "Something went wrong in Prospera, and there is no answer.";
 
     /// <param name="tool">The tool's name; null when there is no such tool.</param>
@@ -84,7 +86,7 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
     private async ValueTask<CallToolResult> InTurnAsync(string tool, Guid person, Func<ValueTask<CallToolResult>> run)
     {
         using var turn = turns.Take(tool, person);
-        return turn is null ? Refuse(Busy) : await AnswerAsync(run);
+        return turn is null ? Refuse(HouseholdMemory.Busy) : await AnswerAsync(run);
     }
 
     private async ValueTask<CallToolResult> AnswerAsync(Func<ValueTask<CallToolResult>> run)

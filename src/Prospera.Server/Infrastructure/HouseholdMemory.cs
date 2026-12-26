@@ -20,13 +20,17 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>About how many bytes of memory a message takes for each one it is sent as: small numbers are sent in less.</summary>
     public const long BytesEach = 4;
 
+    /// <summary>What an assistant is told while another answer is worked out for one.</summary>
+    public const string Busy = "Prospera is busy with another forecast for an assistant. Wait a little, then try again.";
+
     private readonly Lock gate = new();
 
     // A comparison over thirty years holds some 280 MB while it is worked out, and uses every processor. Several at once would be no
     // quicker, and more than the server has room for.
     private readonly SemaphoreSlim turns = new(1);
 
-    // Assistants wait here for each other first, so a page never waits for more than one of theirs, however many they ask for and give up on.
+    // Held for as long as something is worked out for an assistant, also when whoever asked has given up. Another is refused meanwhile, not
+    // queued, so there is never more than one of theirs and a page waits for one at most.
     private readonly SemaphoreSlim assistantTurns = new(1);
     private readonly Dictionary<Key, Answer> answers = [];
     private Moment? held;
@@ -71,6 +75,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
 
             if (!answers.TryGetValue(key, out answer!))
             {
+                if (key.ForAssistant && !assistantTurns.Wait(0, CancellationToken.None)) throw RpcErrors.Precondition(Busy);
                 answer = new();
                 answers.Add(key, answer);
                 answer.Task = Task.Run(() => WorkOutAsync(now, key, answer, read, bytes), CancellationToken.None);
@@ -88,16 +93,10 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
 
     private async Task<T> WorkOutAsync<T>(Moment asked, Key question, Answer answer, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes) where T : class
     {
-        var (stays, size, waited) = (false, 0L, false);
+        var (stays, size) = (false, 0L);
         try
         {
             var ct = lifetime.ApplicationStopping;
-            if (question.ForAssistant)
-            {
-                await assistantTurns.WaitAsync(ct);
-                waited = true;
-            }
-
             Interlocked.Increment(ref workedOut);
             Func<Task<T>> finish;
             Moment seen;
@@ -128,7 +127,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         }
         finally
         {
-            if (waited) assistantTurns.Release();
+            if (question.ForAssistant) assistantTurns.Release();
             Finish(question, answer, stays, size);
         }
     }

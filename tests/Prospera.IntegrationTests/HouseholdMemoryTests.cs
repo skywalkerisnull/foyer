@@ -393,7 +393,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task A_person_waits_for_one_answer_of_an_assistants_at_most()
+    public async Task An_assistants_answers_are_never_queued_and_a_person_waits_for_one_at_most()
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
@@ -403,22 +403,22 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         var (begun, go) = (new TaskCompletionSource(), new TaskCompletionSource());
         using var impatient = new CancellationTokenSource();
 
-        var first = AskAsync("assistant 1", true, Ct);
+        var first = AskAsync("assistant", true, impatient.Token);
         await begun.Task.WaitAsync(Ct);
-        // One that is asked for and given up on is worked out all the same.
-        var givenUp = AskAsync("assistant 2", true, impatient.Token);
-        // The next one's request takes the place of this one's in the accessor.
-        await Task.Delay(300, Ct);
-        var third = AskAsync("assistant 3", true, Ct);
-        await Task.Delay(300, Ct);
+        // Its caller gives up, but it is still being worked out, so no other is taken on: neither again nor behind it.
         await impatient.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givenUp);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        for (var i = 0; i < 5; i++) await Assert.ThrowsAsync<Grpc.Core.RpcException>(() => AskAsync($"another {i}", true, Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct));
+        // Whoever asks the same is given that answer.
+        var same = AskAsync("assistant", true, Ct);
+        await Task.Delay(300, Ct);
         var person = AskAsync("person", false, Ct);
         await Task.Delay(300, Ct);
         go.SetResult();
-        await Task.WhenAll(first, third, person);
+        await Task.WhenAll(same, person);
 
-        Assert.Equal(["assistant 1", "person", "assistant 2", "assistant 3"], order);
+        Assert.Equal(["assistant", "person"], order);
+        Assert.Equal("another", await AskAsync("another", true, Ct));
 
         Task<string> AskAsync(string name, bool assistant, CancellationToken ct)
         {

@@ -84,7 +84,7 @@ public class AccessTests(ProsperaFixture fixture)
     public async Task With_a_required_scope_an_id_token_is_no_access_token()
     {
         await using var factory = fixture.Factory.WithWebHostBuilder(b => b
-            .UseSetting("Auth:MockSignIn", "false").UseSetting("Auth:RequiredScope", "access_as_user").UseSetting("Auth:Audience", "prospera-web"));
+            .UseSetting("Auth:MockSignIn", "false").UseSetting("Auth:InventedData", "false").UseSetting("Auth:RequiredScope", "access_as_user").UseSetting("Auth:Audience", "prospera-web"));
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
         using var signOut = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync("/denied"), "/signout"), Ct);
         var idToken = QueryHelpers.ParseQuery(signOut.Headers.Location!.Query)["id_token_hint"].Single();
@@ -99,7 +99,7 @@ public class AccessTests(ProsperaFixture fixture)
     [Fact]
     public async Task With_a_required_scope_the_api_and_the_pages_work()
     {
-        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Auth:MockSignIn", "false").UseSetting("Auth:RequiredScope", "access_as_user"));
+        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Auth:MockSignIn", "false").UseSetting("Auth:InventedData", "false").UseSetting("Auth:RequiredScope", "access_as_user"));
         using var api = factory.CreateClient();
         api.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AccessTokenAsync("access_as_user", ProsperaFixture.NewSubject()));
         var username = ProsperaFixture.NewSubject("scoped");

@@ -37,6 +37,11 @@ public sealed class ProsperaAuthOptions
     /// </summary>
     public bool MockSignIn { get; set; }
     /// <summary>
+    /// Says that nothing in the database is about real people. AI assistants with <see cref="MockSignIn"/> need it, because the mock gives anyone an
+    /// assistant's token for any name. Never set with a real provider.
+    /// </summary>
+    public bool InventedData { get; set; }
+    /// <summary>
     /// The audience of AI assistants' tokens, never the pages' or the API's. With it Prospera has an MCP server at <c>/mcp</c>
     /// (ADR-0004); empty, it has none.
     /// </summary>

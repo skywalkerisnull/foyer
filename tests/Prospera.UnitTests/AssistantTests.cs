@@ -47,8 +47,29 @@ public class AssistantTests
     {
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Auth:Authority"] = "https://issuer", ["Auth:MockSignIn"] = "true", ["Auth:ClientId"] = "web", ["Auth:Audience"] = "api", ["Api:BaseUrl"] = api,
+            ["Auth:Authority"] = "https://issuer", ["Auth:MockSignIn"] = "true", ["Auth:InventedData"] = "true", ["Auth:ClientId"] = "web", ["Auth:Audience"] = "api", ["Api:BaseUrl"] = api,
             ["Auth:AssistantAudience"] = audience, ["Auth:AssistantScope"] = scope, ["Auth:AssistantClientId"] = client,
+        }).Build();
+
+        var failure = Record.Exception(() => new ServiceCollection().AddProsperaAuth(settings));
+
+        if (refusal is null) Assert.Null(failure);
+        else Assert.Contains(refusal, Assert.IsType<InvalidOperationException>(failure).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The mock provider gives anyone anyone's token, so what it opens must be invented.</summary>
+    [Theory]
+    [InlineData("true", null, "Auth:InventedData")]
+    [InlineData("true", "false", "Auth:InventedData")]
+    [InlineData("true", "true", null)]
+    [InlineData("false", null, null)]
+    [InlineData("false", "true", "Auth:InventedData")]
+    public void With_the_mock_sign_in_someone_has_to_say_that_the_data_is_invented(string mock, string? invented, string? refusal)
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Auth:Authority"] = "https://issuer", ["Auth:MockSignIn"] = mock, ["Auth:RequiredScope"] = mock == "true" ? null : "access_as_user", ["Auth:ClientId"] = "web", ["Auth:Audience"] = "api",
+            ["Api:BaseUrl"] = "http://127.0.0.1:8080/", ["Auth:AssistantAudience"] = "assistant-api", ["Auth:AssistantScope"] = "assistant_read", ["Auth:AssistantClientId"] = "assistant", ["Auth:InventedData"] = invented,
         }).Build();
 
         var failure = Record.Exception(() => new ServiceCollection().AddProsperaAuth(settings));

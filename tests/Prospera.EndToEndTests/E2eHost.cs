@@ -35,6 +35,7 @@ public sealed class E2eHost : IAsyncDisposable
             b.UseSetting("ConnectionStrings:prospera", database);
             b.UseSetting("Auth:Authority", fixture.Issuer);
             b.UseSetting("Auth:MockSignIn", "true");
+            b.UseSetting("Auth:InventedData", "true");
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
             b.UseSetting("Auth:AssistantAudience", "prospera-assistant-api");
             b.UseSetting("Auth:AssistantScope", "assistant_read");
@@ -98,6 +99,9 @@ public sealed class E2eHost : IAsyncDisposable
         using var answer = await client.SendAsync(request);
         answer.EnsureSuccessStatusCode();
     }
+
+    /// <summary>A client with the token of this person's assistant.</summary>
+    public Task<HttpClient> AssistantAsync(string username) => ClientAsync(username, "assistant_read");
 
     private async Task<HttpClient> ClientAsync(string username, string scope)
     {

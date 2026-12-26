@@ -169,6 +169,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.UseSetting("ConnectionStrings:prospera", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:MockSignIn", "true");
+        builder.UseSetting("Auth:InventedData", "true");
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         builder.UseSetting("Auth:AssistantAudience", "prospera-assistant-api");
         builder.UseSetting("Auth:AssistantScope", "assistant_read");

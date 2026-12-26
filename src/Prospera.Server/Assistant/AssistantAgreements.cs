@@ -3,18 +3,19 @@ using Prospera.Server.Data;
 
 namespace Prospera.Server.Assistant;
 
-/// <summary>Someone who signs in, and when their agreement ends or ended; null when they have none.</summary>
-internal sealed record Agreement(Guid PersonId, string Name, DateTimeOffset? EndsAt)
+/// <summary>A person, and when their agreement ends or ended; null when they have none.</summary>
+/// <param name="SignsIn">Whether a sign-in is linked to them. Without one they can't agree.</param>
+internal sealed record Agreement(Guid PersonId, string Name, DateTimeOffset? EndsAt, bool SignsIn)
 {
-    public bool Holds(DateTimeOffset now) => EndsAt > now;
+    public bool Holds(DateTimeOffset now) => SignsIn && EndsAt > now;
 }
 
 internal static class AssistantAgreements
 {
-    /// <summary>Everyone who signs in, in the order they were added.</summary>
+    /// <summary>Everyone there is a person for, in the order they were added: an assistant sees the figures of all of them, whether they sign in or not.</summary>
     public static async Task<IReadOnlyList<Agreement>> AgreementsAsync(this ProsperaDbContext db, CancellationToken ct) =>
-        await db.People.Where(p => p.Subject != null).OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
-            .Select(p => new Agreement(p.Id, p.DisplayName, db.AssistantAgreements.Where(a => a.PersonId == p.Id).Select(a => (DateTimeOffset?)a.EndsAt).SingleOrDefault()))
+        await db.People.OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
+            .Select(p => new Agreement(p.Id, p.DisplayName, db.AssistantAgreements.Where(a => a.PersonId == p.Id).Select(a => (DateTimeOffset?)a.EndsAt).SingleOrDefault(), p.Subject != null))
             .ToListAsync(ct);
 
     /// <summary>
@@ -24,6 +25,7 @@ internal static class AssistantAgreements
     public static Task LockPeopleAsync(this ProsperaDbContext db, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"SELECT 1 FROM people ORDER BY id FOR UPDATE", ct);
 
-    /// <summary>Whether assistants may read: everyone who signs in agrees now. Joint figures can't be divided, so one missing stops it for all.</summary>
+    /// <summary>Whether assistants may read: everyone agrees now. Joint figures can't be divided, so one missing stops it for all, and so does
+    /// one with no sign-in: unlinking someone must not take away their say.</summary>
     public static bool Allow(this IReadOnlyList<Agreement> agreements, DateTimeOffset now) => agreements.Count > 0 && agreements.All(a => a.Holds(now));
 }
