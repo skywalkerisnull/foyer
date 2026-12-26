@@ -18,7 +18,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
 {
     private const int CombinationsMax = 3;
     private const int TriedMax = 20;
-    private const string NoPay = "An assistant can't look at what changes someone's pay, how wages rise or taxed income: the result would give the pay away. Look at it in Prospera.";
+    private const string NoPay = "An assistant can't look at a change to someone's pay, to how wages rise or to taxed income: its forecast has no pay before tax and no tax. Look at it in Prospera.";
 
     [AssistantMayRead]
     public override async Task<ListScenariosResponse> ListScenarios(ListScenariosRequest request, ServerCallContext context)
@@ -221,8 +221,13 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         foreach (var combination in request.Combinations.Take(CombinationsMax)) combinations.Add(await runner.ReadScenariosAsync(read, "combinations", combination.ScenarioIds, ct));
         read.ThrowIfInvalid();
 
+        if (IsAssistant(context))
+        {
+            var chosen = combinations.SelectMany(c => c).ToList();
+            await RefusePayAsync(await db.ScenarioChanges.AsNoTracking().Where(c => chosen.Contains(c.ScenarioId)).ToListAsync(ct), ct);
+        }
+
         var runs = await runner.RunAsync(years, combinations, ct);
-        if (IsAssistant(context) && runs.Any(r => r.Changes.Any(ChangeMapper.TellsPay))) throw RpcErrors.Precondition(NoPay);
         var results = await ResultsAsync(runs, ct);
         foreach (var (result, combination) in results.Zip(combinations)) result.ScenarioIds.AddRange(combination.Select(id => id.ToString()));
         return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
@@ -245,14 +250,24 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
             if (ChangeMapper.KindOf(asked) is not { } kind) throw RpcErrors.Invalid($"changes[{i}].change", "Choose what to change.");
             // Never given to the database: it lives as long as this call.
             var change = new ScenarioChangeEntity { Id = Guid.CreateVersion7(), Kind = kind, Position = i + 1 };
+            // Before it is read: an assistant's plan has no pay to find.
+            if (IsAssistant(context)) await RefusePayAsync([change], ct);
             ChangeMapper.Read(one, asked, change, ForecastRunner.Apply(built.Plan, changes).Plan);
             one.ThrowIfInvalid();
             changes.Add(change);
         }
 
-        if (IsAssistant(context) && changes.Exists(ChangeMapper.TellsPay)) throw RpcErrors.Precondition(NoPay);
+        if (IsAssistant(context)) await RefusePayAsync(changes, ct);
         var results = await ResultsAsync(await runner.TryAsync(built, changes, ct), ct);
         return new() { Baseline = results[0], Changed = results[1] };
+    }
+
+    /// <summary>An assistant can't change a pay, by its details or as the income that its forecast has instead.</summary>
+    private async Task RefusePayAsync(IEnumerable<ScenarioChangeEntity> asked, CancellationToken ct)
+    {
+        var all = asked.ToList();
+        var subjects = all.Select(c => c.SubjectId).OfType<Guid>().ToList();
+        if (all.Exists(ChangeMapper.TellsPay) || await db.PayDetails.AnyAsync(p => subjects.Contains(p.RecurringItemId), ct)) throw RpcErrors.Precondition(NoPay);
     }
 
     private static bool IsAssistant(ServerCallContext context) => context.GetHttpContext().User.IsAssistant();
