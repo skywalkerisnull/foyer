@@ -838,7 +838,8 @@ public sealed class ImportGrpcService(
     private static TransactionEntity ToTransaction(PlannedRow planned, ImportEntity import, IReadOnlyList<Rule> rules)
     {
         var matchText = MatchText.From(planned.Row.Description);
-        var categoryId = RuleMatcher.Match(matchText, import.AccountId!.Value, rules);
+        var rule = RuleMatcher.First(matchText, import.AccountId!.Value, rules);
+        var categoryId = rule?.CategoryId;
         return new TransactionEntity
         {
             Id = Guid.CreateVersion7(),
@@ -849,6 +850,8 @@ public sealed class ImportGrpcService(
             MatchText = matchText,
             CategoryId = categoryId,
             CategorisedBy = categoryId is null ? CategorySource.None : CategorySource.Rule,
+            ForBudgetId = rule?.ForBudgetId,
+            ForChosenBy = rule?.ForBudgetId is null ? ForSource.None : ForSource.Rule,
             ImportId = import.Id,
             BankId = planned.Row.BankId,
             Occurrence = planned.Occurrence,

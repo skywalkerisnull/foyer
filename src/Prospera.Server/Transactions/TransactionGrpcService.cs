@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
+using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Reconciliations;
@@ -312,8 +313,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
             ? []
             : await db.Transactions.Where(t => transferIds.Contains(t.TransferId)).Select(t => new { t.Id, t.AccountId, t.TransferId }).ToListAsync(ct);
         var splitIds = rows.Where(r => r.IsSplit).Select(r => r.Id).ToList();
-        var parts = (splitIds.Count == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => splitIds.Contains(s.TransactionId)).OrderBy(s => s.Part).ToListAsync(ct))
-            .ToLookup(s => s.TransactionId, s => new SplitPart { AmountCents = s.AmountCents, CategoryId = s.CategoryId.ToString(), Note = s.Note });
+        var splits = (splitIds.Count == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => splitIds.Contains(s.TransactionId)).OrderBy(s => s.Part).ToListAsync(ct)).ToLookup(s => s.TransactionId);
+        var whose = await ForAsync(rows, splits, row => row.TransferAccountId ?? (row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id)?.AccountId), ct);
         var reconciled = await db.ReconciledOnAsync([.. rows.Select(r => r.Id)], ct);
         return [.. rows.Select(row =>
         {
@@ -333,7 +334,17 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 Version = row.Version,
                 TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",
                 TransferTransactionId = other?.Id.ToString() ?? "",
-                Parts = { parts[row.Id] },
+                Parts =
+                {
+                    splits[row.Id].Select(s => new SplitPart
+                    {
+                        AmountCents = s.AmountCents, CategoryId = s.CategoryId.ToString(), Note = s.Note, ForBudgetId = s.ForBudgetId?.ToString() ?? "",
+                        CountsForBudgetId = CountsFor(row.Id, s.Part), ForReason = whose.GetValueOrDefault((row.Id, s.Part)).Why,
+                    }),
+                },
+                ForBudgetId = Sharing.OwnOf(row)?.ToString() ?? "",
+                CountsForBudgetId = CountsFor(row.Id, 0),
+                ForReason = whose.GetValueOrDefault((row.Id, 0)).Why,
                 ReconciledOn = reconciled.TryGetValue(row.Id, out var statement) ? statement.ToProto() : null,
                 LinkedBy = !row.IsTransfer ? TransferLinker.Unspecified : row.LinkedBy switch
                 {
@@ -344,5 +355,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 LinkedReason = row.IsTransfer ? row.LinkedReason : "",
             };
         })];
+
+        string CountsFor(Guid id, int part) => whose.TryGetValue((id, part), out var found) ? found.Budget.ToString() : "";
     }
 }

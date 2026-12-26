@@ -147,6 +147,8 @@ message CategoryRule {
   string category_id = 4;
   // Changes each time the rule is saved. Send it back when changing it.
   uint32 version = 5;
+  // The id of the budget what it matches is for; empty when the rule doesn't say.
+  string for_budget_id = 6;
 }
 
 // Asks for the categories.
@@ -251,6 +253,8 @@ message CreateRuleRequest {
   string account_id = 2;
   // The id of the category it chooses, which must not be archived.
   string category_id = 3;
+  // The id of the budget what it matches is for. Empty to leave that to the category and the account.
+  string for_budget_id = 4;
 }
 
 // The rule added.
@@ -271,6 +275,8 @@ message UpdateRuleRequest {
   string account_id = 4;
   // The id of the category it chooses, which must not be archived unless it already was.
   string category_id = 5;
+  // The id of the budget what it matches is for; empty for none. Not sent, it stays as it is.
+  optional string for_budget_id = 6;
 }
 
 // The rule after the change.

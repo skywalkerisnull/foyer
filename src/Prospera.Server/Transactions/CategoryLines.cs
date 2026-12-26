@@ -14,6 +14,8 @@ public sealed record CategoryLine
     public long AmountCents { get; init; }
     /// <summary>Null when it has none, as a transfer always has.</summary>
     public Guid? CategoryId { get; init; }
+    /// <summary>The budget the part, or else the transaction, was itself said to be for.</summary>
+    public Guid? ForBudgetId { get; init; }
 }
 
 /// <summary>The one place that knows a transaction's category can be in its parts instead.</summary>
@@ -34,6 +36,8 @@ public static class CategoryLines
             Date = t.Date,
             AmountCents = (long?)s!.AmountCents ?? t.AmountCents,
             CategoryId = (Guid?)s!.CategoryId ?? t.CategoryId,
+            // As Sharing.OwnOf.
+            ForBudgetId = s!.ForBudgetId ?? (t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId),
         };
 
     /// <summary>The transactions in a category, whole or in part.</summary>

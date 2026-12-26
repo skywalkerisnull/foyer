@@ -332,17 +332,22 @@ public sealed partial class PlanBuilder
         var lines = await (from l in CategoryLines.Query(db, recent.Where(t => t.TransferId == null && t.TransferAccountId == null))
                            join c in db.Categories on l.CategoryId equals c.Id into sorted
                            from c in sorted.DefaultIfEmpty()
-                           select new { l.TransactionId, l.AccountId, l.Date, l.AmountCents, l.CategoryId, Kind = (CategoryKind?)c!.Kind }).ToListAsync(ct);
+                           select new { l.TransactionId, l.AccountId, l.Date, l.AmountCents, l.CategoryId, l.ForBudgetId, Kind = (CategoryKind?)c!.Kind }).ToListAsync(ct);
         lines.RemoveAll(l => matched.Contains(l.TransactionId));
         var weekly = new Schedule(Forecasting.Frequency.Weekly, OnMonday(start));
         var suggested = await UnlinkedAsync([.. open.Keys], ct);
         var unlinked = suggested.Where(s => repaid.Contains(s.To) && !matched.Contains(s.Out.Id)).Select(s => s.Out).ToList();
         var alike = suggested.Select(s => s.Out.Id).ToHashSet();
 
+        // A purchase is the spending of the budget it was for, so a payment that only pays that back is left out of the transfers.
+        var sharing = known[0].Scheme.Sharing;
+        var owing = await budgetLines.OwingAsync(known[0].Scheme, last, ct);
+
         foreach (var budget in known)
         {
             var (weeks, main) = (budget.History!, budget.Main!.Value);
-            var own = lines.Where(l => budget.Accounts.Contains(l.AccountId) && l.Date >= weeks.From && l.Date <= weeks.To).ToList();
+            var own = lines.Where(l => l.Date >= weeks.From && l.Date <= weeks.To && (l.Kind != CategoryKind.Income && sharing.BudgetByAccount.ContainsKey(l.AccountId)
+                ? sharing.Resolve(l.AccountId, l.CategoryId, l.ForBudgetId, l.Date).Budget == budget.Scheme.Budget.Id : budget.Accounts.Contains(l.AccountId))).ToList();
             // What hasn't been sorted goes by its direction. A refund in a spending category is less spent.
             var income = own.Where(l => l.Kind == CategoryKind.Income || (l.Kind is null && l.AmountCents > 0)).Sum(l => l.AmountCents);
             var spent = income - own.Sum(l => l.AmountCents);
@@ -421,7 +426,7 @@ public sealed partial class PlanBuilder
             var planned = items.Where(i => i.OtherAccountId is not null && i.Schedule.NextAfter(start.AddDays(-1)) is not null)
                 .Select(i => Pair(At(i.AccountId), At(i.OtherAccountId!.Value))).ToHashSet();
 
-            foreach (var pair in moves.Select(m => (m.Date, m.Cents, From: At(m.From), To: At(m.To))).Where(m => m.From != m.To).GroupBy(m => Pair(m.From, m.To)).OrderBy(p => p.Key))
+            foreach (var pair in moves.Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), From: At(m.From), To: At(m.To))).Where(m => m.From != m.To).GroupBy(m => Pair(m.From, m.To)).OrderBy(p => p.Key))
             {
                 var (one, two) = pair.Key;
                 if (planned.Contains(pair.Key) || repaid.Contains(one) || repaid.Contains(two)) continue;

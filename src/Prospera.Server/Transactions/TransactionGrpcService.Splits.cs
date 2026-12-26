@@ -25,6 +25,7 @@ public sealed partial class TransactionGrpcService
             AmountCents = ReadAmount(read, part.AmountCents, Field(i, "amount_cents")),
             CategoryId = ReadCategory(read, part.CategoryId, Field(i, "category_id")),
             Note = ReadNote(read, part.Note, Field(i, "note")),
+            ForBudgetId = read.OptionalId(Field(i, "for_budget_id"), part.ForBudgetId),
         }).ToList();
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
@@ -41,6 +42,9 @@ public sealed partial class TransactionGrpcService
         read.ThrowIfInvalid();
         // How much is left over is for the page to say: this message is logged.
         if (parts.Sum(p => p.AmountCents) != row.AmountCents) throw RpcErrors.Invalid("parts", "The parts have to total the transaction's amount.");
+
+        var budgets = await db.Budgets.Select(b => b.Id).ToListAsync(ct);
+        if (parts.Exists(p => p.ForBudgetId is { } id && !budgets.Contains(id))) throw RpcErrors.Invalid("for_budget_id", "Choose the household or a person.");
 
         // One that is archived may stay where it already is.
         var before = await db.TransactionSplits.Where(s => s.TransactionId == id).Select(s => s.CategoryId).ToListAsync(ct);
