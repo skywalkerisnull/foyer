@@ -45,15 +45,16 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
 
         // A copy has the same changes, so the same answer.
         await page.GotoAsync($"{scene.Host.BaseUrl}/whatif/{faster}");
-        var answer = await page.Locator("section[aria-labelledby=answer]").InnerTextAsync();
+        // The words folded away, which say nothing of the name.
+        var answer = await page.Locator("details.fold > div").TextContentAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Make a copy" }).ClickAsync();
         await ArrivedAsync("Copy of Pay $500 more a month", from: faster);
-        Assert.Equal(answer, await page.Locator("section[aria-labelledby=answer]").InnerTextAsync());
+        Assert.Equal(answer, await page.Locator("details.fold > div").TextContentAsync());
         await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
         await Assertions.Expect(page.Locator(".pick a")).ToHaveCountAsync(3);
 
         // Unticking everything compares nothing, unlike opening the page.
-        foreach (var box in await page.Locator(".pick input:checked").AllAsync()) await box.UncheckAsync();
+        foreach (var box in await page.Locator(".pick input").AllAsync()) await box.UncheckAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await Assertions.Expect(main.GetByText("Tick a what-if and press Compare")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("details.fold")).ToHaveCountAsync(0);

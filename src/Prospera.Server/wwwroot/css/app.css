@@ -519,8 +519,9 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .kinds a[aria-current] { background: var(--c-accent-wash); border-color: var(--c-accent); color: var(--c-accent); font-weight: var(--fw-bold); }
 /* what-ifs to compare: a chip each, that wraps */
 .picks { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-.pick { display: flex; align-items: center; gap: var(--s-2); min-width: 0; max-width: 100%; padding: 0 var(--s-3); border: 1px solid var(--c-line-strong); border-radius: var(--r-pill); font-size: var(--fs-s); }
-.pick .check { min-width: var(--tap); justify-content: center; }
+.pick { display: flex; align-items: center; min-width: 0; max-width: 100%; padding-right: var(--s-3); border: 1px solid var(--c-line-strong); border-radius: var(--r-pill); font-size: var(--fs-s); }
+.pick .check { min-width: var(--tap); padding-inline: var(--s-3); }
+.picks + .actions { margin-top: var(--s-3); }
 .pick svg { width: 1.625rem; height: .5rem; flex: none; }
 .pick svg .line { fill: none; stroke-width: 2; }
 .pick a, .list--starts a { display: inline-flex; align-items: center; min-height: var(--tap); }

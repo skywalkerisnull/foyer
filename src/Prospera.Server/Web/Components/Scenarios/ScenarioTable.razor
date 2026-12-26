@@ -4,10 +4,10 @@
     <tr>
         <th scope="row"><span class="key"><LineKey Class="s-base" />Today's plan</span></th>
         <Cell Label="To spend or save"><span class="money">@MoneyText.Dollars(Plan.Summary.WeekToWeek.Stretches[0].WeeklyLeftCents)</span> a week is left over, on average</Cell>
-        <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(Plan.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(Plan.Summary.LowestCashOn)</span></Cell>
+        <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(Plan.Summary.LowestCashCents)</span><br /><span class="soft num">on @DayText.Short(Plan.Summary.LowestCashOn)</span></Cell>
         <Cell Label="Below zero">@Below(Plan)</Cell>
         <Cell Label="@WorthName" Right="true"><span class="money">@MoneyText.Dollars(Plan.Summary.EndNetWorthCents)</span></Cell>
-        <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(Rows[0].Outcome.PlanLoans, Rows[0].Outcome.Horizon)</Cell>
+        <Cell Label="Loan-free" Right="true"><span class="num">@ScenarioOutcome.LoanFree(Rows[0].Outcome.PlanLoans, Rows[0].Outcome.Horizon)</span></Cell>
     </tr>
     @foreach (var (name, line, outcome) in Rows)
     {
@@ -26,10 +26,10 @@
                 @budget.Headline<br /><span class="soft">@budget.When</span>@foreach (var also in budget.Also()) { <br /><span class="soft">@also</span> }
                 <LookAhead Years="budget.LookAhead" Address="Address" />
             </Cell>
-            <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(outcome.Result.Summary.LowestCashCents)</span> <span class="soft">on @DayText.Short(outcome.Result.Summary.LowestCashOn)</span><br /><AgainstPlan Cents="outcome.LowestCash" /></Cell>
+            <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(outcome.Result.Summary.LowestCashCents)</span><br /><span class="soft num">on @DayText.Short(outcome.Result.Summary.LowestCashOn)</span><br /><AgainstPlan Cents="outcome.LowestCash" /></Cell>
             <Cell Label="Below zero">@Below(outcome.Result)</Cell>
             <Cell Label="@WorthName" Right="true"><AgainstPlan Cents="outcome.NetWorth" Better="true" /></Cell>
-            <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(outcome.Loans, outcome.Horizon)</Cell>
+            <Cell Label="Loan-free" Right="true"><span class="num">@ScenarioOutcome.LoanFree(outcome.Loans, outcome.Horizon)</span></Cell>
         </tr>
     }
 </StackedTable>
