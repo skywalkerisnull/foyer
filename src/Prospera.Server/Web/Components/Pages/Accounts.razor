@@ -39,7 +39,7 @@ else
     @foreach (var group in open.GroupBy(r => AccountText.Group(r.Account.Kind)).OrderBy(g => Array.IndexOf(GroupOrder, g.Key)))
     {
         <section class="panel">
-            <div class="group-head"><h2>@group.Key</h2><strong><Money Cents="group.Sum(r => r.Cents ?? 0)" Debt="@(group.Sum(r => r.Cents ?? 0) < 0)" /></strong></div>
+            <div class="group-head"><h2>@group.Key</h2>@if (group.Key == "Debts" && group.Any(r => r.Account.IsLoan())) { <a class="tap" href="/loans">Loans</a> }<strong><Money Cents="group.Sum(r => r.Cents ?? 0)" Debt="@(group.Sum(r => r.Cents ?? 0) < 0)" /></strong></div>
             <ul class="account-list">
                 @foreach (var row in group)
                 {

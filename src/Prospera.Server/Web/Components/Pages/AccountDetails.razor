@@ -3,6 +3,7 @@
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Charts
+@using Prospera.Server.Web.Components.Loans
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @{
@@ -11,6 +12,19 @@
 }
 <a class="back" href="/accounts">Back to accounts</a>
 <PageHead Title="@account.Name" />
+@if (Added is "loan" or "investment" && loan is not null)
+{
+    <Notice Tone="Notice.NoticeTone.Info" Icon="check">
+        <div>
+            <p><strong>Loan added.</strong> Next:</p>
+            <ul>
+                <li><a class="tap" href="/import?account_id=@account.Id">Import its file from the bank</a></li>
+                <li><a class="tap" href="@Address/interest">Then check the interest</a></li>
+                @if (Added == "investment") { <li>Choose this loan in the property's rental details, so the forecast has its tax right. <a class="tap tap--after" href="/accounts">Find the property</a></li> }
+            </ul>
+        </div>
+    </Notice>
+}
 <section class="panel">
     <div class="row soft small">
         <AccountOwners Account="account" People="names.People" />
@@ -42,7 +56,23 @@
             </div>
         }
     }
+    @if (loan is not null)
+    {
+        <LoanFacts Loan="loan" Names="names" Today="today" />
+        <EstimateNote />
+    }
     <div class="actions">
+        @if (loan?.Terms is { } terms)
+        {
+            <RevealForm Action="@($"{Address}/rate")" Label="Change the rate" Submit="Save rate" Title="Change the rate" Icon="plus">
+                <input type="hidden" name="version" value="@termsVersion" />
+                <div class="form-grid">
+                    <Field Name="rate" Label="New rate, % a year" Hint="Such as 6.09." inputmode="decimal" autocomplete="off" />
+                    <Field Name="rate_from" Label="From" Type="date" Value="@DayText.ForInput(today)" Hint="An earlier or later date is fine. The same date as one entered replaces it." />
+                </div>
+                <p class="small soft">Entered so far: @string.Join(", ", terms.Rates.Select(r => $"{RateText.Format(r.RateBp)} from {DayText.Short(r.From)}")).</p>
+            </RevealForm>
+        }
         @if (account.ClosedOn is not null)
         {
             <RevealForm Action="@($"{Address}/reopen")" Label="Reopen account" Primary="true">
@@ -191,6 +221,11 @@
     private IReadOnlyList<RecurringItem> items = [];
 
     [Parameter] public Guid Id { get; set; }
+    /// <summary>"loan" or "investment" just after /loans/new added it.</summary>
+    [SupplyParameterFromQuery] private string? Added { get; set; }
+
+    private LoanView? loan;
+    private uint termsVersion;
 
     private Account? account;
     private HouseholdNames? names;
@@ -220,6 +255,11 @@
         fromValues = account.Source == BalanceSource.Values;
         names = await HouseholdNames.LoadAsync(Api);
         values = await Api.ListValuesAsync(account.Id);
+        if (account.ClosedOn is null && account.IsLoan())
+        {
+            loan = (await LoanFigures.LoadAsync(Api, [account], names.Accounts))[0];
+            termsVersion = loan.TermsVersion;
+        }
         if (account.ClosedOn is null && account.BalanceCents == 0) items = [.. (await Api.ListRecurringItemsAsync()).Where(i => i.NextDue is not null && (i.AccountId == account.Id || i.OtherAccountId == account.Id))];
         if (fromValues) return;
 
