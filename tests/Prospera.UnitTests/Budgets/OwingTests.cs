@@ -88,7 +88,7 @@ public class OwingTests
         var (card, everyday, groceries, hobbies) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var late = new DateOnly(2026, 12, 7);
         var sharing = new Sharing(Start, new Dictionary<Guid, Guid> { [card] = Sam, [everyday] = Joint }, new Dictionary<Guid, DateOnly> { [Joint] = Start, [Sam] = Start, [Aubrey] = late },
-            new Dictionary<Guid, Guid> { [card] = Joint }, new Dictionary<Guid, Guid> { [hobbies] = Sam }, new Dictionary<Guid, long>());
+            new Dictionary<Guid, Guid> { [card] = Joint }, new Dictionary<Guid, Guid> { [hobbies] = Sam }, new Dictionary<(Guid, Guid), long>());
         var day = On(11, 20);
 
         Assert.Equal((Aubrey, ForReason.Purchase), sharing.Resolve(card, hobbies, Aubrey, late));

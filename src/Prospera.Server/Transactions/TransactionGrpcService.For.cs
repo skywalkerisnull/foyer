@@ -114,7 +114,7 @@ public sealed partial class TransactionGrpcService
             foreach (var (part, category, said) in row.IsSplit ? splits[row.Id].Select(s => (s.Part, (Guid?)s.CategoryId, s.ForBudgetId)) : [(0, row.CategoryId, null)])
             {
                 if (category is { } id && income.Contains(id)) continue;
-                var (budget, why) = sharing.Resolve(row.AccountId, category, said ?? Sharing.OwnOf(row), row.Date);
+                var (budget, why) = sharing.Resolve(row.AccountId, category, said ?? Sharing.OwnOf(row), row.Date, otherAccount(row));
                 if (why == ForReason.Purchase && said is null && row.ForChosenBy != ForSource.Person) why = row.SettledFor is not null ? ForReason.Payment : ForReason.Rule;
                 found[(row.Id, part)] = (budget, why);
             }

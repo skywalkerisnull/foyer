@@ -411,22 +411,22 @@ public sealed partial class PlanBuilder
             var linked = from t in recent.Where(t => t.TransferId != null && t.AmountCents < 0)
                          join o in db.Transactions on t.TransferId equals o.TransferId
                          where o.Id != t.Id
-                         select new { t.Id, OtherId = (Guid?)o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
-            var marked = from t in recent.Where(t => t.TransferAccountId != null)
-                         select new
-                         {
-                             t.Id, OtherId = (Guid?)null, t.Date, From = t.AmountCents < 0 ? t.AccountId : t.TransferAccountId!.Value,
-                             To = t.AmountCents < 0 ? t.TransferAccountId!.Value : t.AccountId, Cents = Math.Abs(t.AmountCents),
-                         };
-            var moves = (await linked.ToListAsync(ct)).Concat(await marked.ToListAsync(ct))
-                .Where(m => !matched.Contains(m.Id) && !(m.OtherId is { } id && matched.Contains(id)) && open.ContainsKey(m.From) && open.ContainsKey(m.To));
+                         select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
+            // What was marked on both accounts moved once.
+            var marked = (await BudgetLines.MarkedMovesAsync(recent, ct)).Where(m => !matched.Overlaps(IdsOf(m))).ToList();
+            var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), m.From, m.To))
+                .Concat(marked.Select(m => (Date: m.On, m.Cents, m.From, m.To))).Where(m => open.ContainsKey(m.From) && open.ContainsKey(m.To)).ToList();
+            // What those paid back is taken off apart, since one can have reached accounts of several budgets.
+            var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => IdsOf(m).Contains(c.Crossing.Id) && sharing.BudgetByAccount.GetValueOrDefault(m.To) == c.Crossing.To).Take(1)
+                .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.From), To: At(m.To)))).ToList();
+            static IEnumerable<Guid> IdsOf(MarkedMove m) => m.Arrived.Select(a => a.Side.Id).Concat(m.Left is null ? [] : [m.Left.Id]);
             // Everything a budget earns and spends is on its main account, so its transfers are too.
             Guid At(Guid account) => MainOf(account, budgets) ?? account;
             static (Guid, Guid) Pair(Guid a, Guid b) => a.CompareTo(b) < 0 ? (a, b) : (b, a);
             var planned = items.Where(i => i.OtherAccountId is not null && i.Schedule.NextAfter(start.AddDays(-1)) is not null)
                 .Select(i => Pair(At(i.AccountId), At(i.OtherAccountId!.Value))).ToHashSet();
 
-            foreach (var pair in moves.Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), From: At(m.From), To: At(m.To))).Where(m => m.From != m.To).GroupBy(m => Pair(m.From, m.To)).OrderBy(p => p.Key))
+            foreach (var pair in moves.Select(m => (m.Date, m.Cents, From: At(m.From), To: At(m.To))).Concat(back).Where(m => m.From != m.To).GroupBy(m => Pair(m.From, m.To)).OrderBy(p => p.Key))
             {
                 var (one, two) = pair.Key;
                 if (planned.Contains(pair.Key) || repaid.Contains(one) || repaid.Contains(two)) continue;

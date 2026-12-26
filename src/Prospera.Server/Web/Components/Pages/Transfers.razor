@@ -40,7 +40,7 @@
             @foreach (var payment in joined.Take(MostShown))
             {
                 <li>
-                    <span class="list-main">@TransferText.Joined(payment, names)@foreach (var side in payment.Left.Concat(payment.Arrived)) { <small>@TransferText.Side(side, names)</small> }</span>
+                    <span class="list-main">@TransferText.Joined(payment, names)@foreach (var side in payment.Left.Concat(payment.Arrived)) { <small>@TransferText.Side(side, names)</small> }@if (TransferText.StillMissing(payment) is { } missing) { <small><Icon Name="alert" /> @missing</small> }</span>
                     <Money Cents="payment.Left.Sum(s => -s.AmountCents)" />
                 </li>
             }

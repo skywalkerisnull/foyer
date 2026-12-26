@@ -290,7 +290,10 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         Assert.Contains("Enter an amount, such as 120.50.", await unread.ReadHtmlAsync());
         Assert.False((await month.Api.GetSharingAsync(Ct)).On);
 
-        using var on = await browser.SendFormAsync(address, "/settle/on", ($"owed-{month.Alex}", "200"), ($"owed-{month.Sam}", "80"));
+        // Another amount than was worked out is shown with its figures first.
+        using var shown = await browser.SendFormAsync(address, "/settle/on", ($"owed-{month.Alex}", "200"), ($"owed-{month.Sam}", "80"));
+        Assert.False((await month.Api.GetSharingAsync(Ct)).On);
+        using var on = await browser.SendAsync(Pages.FormRequest(await shown.Content.ReadAsStringAsync(Ct), "/settle/on", ($"owed-{month.Alex}", "200"), ($"owed-{month.Sam}", "80")), Ct);
         Assert.Equal("/settle", on.Headers.Location?.ToString());
         var settled = Pages.Words(await browser.ReadPageAsync("/settle"));
         Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", settled);

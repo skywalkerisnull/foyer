@@ -125,7 +125,7 @@ public sealed partial class BudgetGrpcService
         var reservedFrom = SafeToSpend.ReservedFrom(today, pay);
         var spends = spending.Select(e => e.Envelope.Id).ToHashSet();
         var scheduled = await WithExpectedAsync(scheme, [.. owing.Where(d => d.Date <= last)], today, reservedFrom, unpaid, spends,
-            day => spending.Sum(e => EnvelopeLedger.BudgetBetween(e.Input, reservedFrom, day)), ct);
+            (id, day) => EnvelopeLedger.BudgetBetween(spending.Single(e => e.Envelope.Id == id).Input, reservedFrom, day), ct);
         var result = SafeToSpend.Calculate(
             cash.Values.Sum(b => b.Cents) + between.Sum(o => o.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.CountedOn(today), d.CountedCents))],
             [.. spending.Select(e => new SpendingReserve((from, to) => EnvelopeLedger.BudgetBetween(e.Input, from, to), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
@@ -181,10 +181,10 @@ public sealed partial class BudgetGrpcService
     /// <summary>
     /// Says of each payment between budgets how much of what is over what is owed today will pay back what is bought until it is due. Nobody knows that
     /// yet, so it goes by the last four full weeks, and by the one that leaves less to spend. For a payment out that is the week in which the envelopes put
-    /// the least on the other's accounts, and none of it is more than the envelopes are taken to spend by then, because only that was taken off already. For a
+    /// the least on the other's accounts, and of no envelope is it more than that one is taken to spend by then, because only that was taken off already. For a
     /// payment in it is the week in which this budget's accounts paid the most for the other.
     /// </summary>
-    private async Task<List<Due>> WithExpectedAsync(BudgetScheme scheme, List<Due> scheduled, DateOnly today, DateOnly reservedFrom, IReadOnlyDictionary<Guid, long> unpaid, HashSet<Guid> spends, Func<DateOnly, long> reserved, CancellationToken ct)
+    private async Task<List<Due>> WithExpectedAsync(BudgetScheme scheme, List<Due> scheduled, DateOnly today, DateOnly reservedFrom, IReadOnlyDictionary<Guid, long> unpaid, HashSet<Guid> spends, Func<Guid, DateOnly, long> reserved, CancellationToken ct)
     {
         if (scheme.Sharing.From is not { } start || !scheduled.Exists(d => d.OtherBudget is not null && d.CountedCents != 0)) return scheduled;
         var week = BudgetCalendar.WeekStart(today);
@@ -203,8 +203,8 @@ public sealed partial class BudgetGrpcService
                 var from = goesOut ? reservedFrom : today.AddDays(1);
                 var days = Math.Max(0, d.Date.DayNumber - from.DayNumber + 1);
                 // Fewer weeks than four may only have been quiet ones.
-                var weekly = goesOut ? (weeks.Length == ExpectedWeeks ? onTheirs[other].DefaultIfEmpty().Min() : 0) : onOurs[other].DefaultIfEmpty().Max();
-                var expected = goesOut ? Math.Min(weekly * days / 7, reserved(d.Date) - (left - used.GetValueOrDefault(key))) : (weekly * days + 6) / 7;
+                var expected = !goesOut ? (onOurs[other].DefaultIfEmpty().Max() * days + 6) / 7 : weeks.Length < ExpectedWeeks ? 0
+                    : Math.Min(ExpectedBack.Least(onTheirs, other, weeks.Length, days, id => reserved(id, d.Date)), spends.Sum(id => reserved(id, d.Date)) - (left - used.GetValueOrDefault(key)));
                 var back = Math.Clamp(expected - used.GetValueOrDefault(key), 0, Math.Abs(d.CountedCents));
                 used[key] = used.GetValueOrDefault(key) + back;
                 // What the envelopes spend is on one person's accounts or the other's, not both.

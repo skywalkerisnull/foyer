@@ -12,10 +12,10 @@ namespace Prospera.Server.Budgets;
 /// <param name="Starts">The day each budget starts. Nothing is for a budget before it, or it would be nobody's spending.</param>
 /// <param name="ForAccounts">What is bought on an account is usually for, where someone has said.</param>
 /// <param name="ForCategories">What spending in a category is for, where someone has said.</param>
-/// <param name="Opening">What the household owed each person that day, by the person's budget; negative when they owed it.</param>
+/// <param name="Opening">What was owed that day already, by who owed whom, as <see cref="Pair"/> has them; negative when it was the other way round.</param>
 public sealed record Sharing(
     DateOnly? From, IReadOnlyDictionary<Guid, Guid> BudgetByAccount, IReadOnlyDictionary<Guid, DateOnly> Starts,
-    IReadOnlyDictionary<Guid, Guid> ForAccounts, IReadOnlyDictionary<Guid, Guid> ForCategories, IReadOnlyDictionary<Guid, long> Opening)
+    IReadOnlyDictionary<Guid, Guid> ForAccounts, IReadOnlyDictionary<Guid, Guid> ForCategories, IReadOnlyDictionary<(Guid Debtor, Guid Creditor), long> Opening)
 {
     /// <summary>The budget of whoever owns an account, also one that is in no budget.</summary>
     public IReadOnlyDictionary<Guid, Guid> Owners { get; init; } = new Dictionary<Guid, Guid>();
@@ -41,6 +41,24 @@ public sealed record Sharing(
             : (owner, ForReason.Owner);
         return budget == owner || (Starts.TryGetValue(budget, out var start) && start <= date) ? (budget, why) : (owner, ForReason.Owner);
     }
+
+    /// <summary>
+    /// The same for a transfer to or from an account in no budget, and whose money that was when it was someone else's than the payer's or the
+    /// household's: paying one person's household card from another's savings pays the first back, and is owed to the second from then on. Not when
+    /// someone said whom the transfer was for.
+    /// </summary>
+    public (Guid Budget, Guid? Funder) ResolveOutside(Guid accountId, Guid? own, DateOnly date, Guid outside)
+    {
+        var (budget, why) = Resolve(accountId, null, own, date, outside);
+        return (budget, why == ForReason.Account && budget != BudgetByAccount[accountId] && Owners.TryGetValue(outside, out var owner) && owner != budget
+            && Starts.TryGetValue(owner, out var start) && start <= date ? owner : null);
+    }
+
+    /// <summary>Two budgets, always the same way round: the household as the one that owes.</summary>
+    public static (Guid Debtor, Guid Creditor) Pair(Guid one, Guid two) => one == BudgetEntity.JointId || (two != BudgetEntity.JointId && one.CompareTo(two) < 0) ? (one, two) : (two, one);
+
+    /// <summary>Every two budgets.</summary>
+    public IEnumerable<(Guid Debtor, Guid Creditor)> Pairs => Starts.Keys.SelectMany(one => Starts.Keys.Where(two => one != two).Select(two => Pair(one, two))).Distinct().Order();
 
     /// <summary>What a transaction itself says: a person's word before a payment's, and that before a rule's.</summary>
     public static Guid? OwnOf(TransactionEntity row) => row.ForChosenBy == ForSource.Person ? row.ForBudgetId : row.SettledFor ?? row.ForBudgetId;

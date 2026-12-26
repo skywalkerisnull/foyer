@@ -76,8 +76,16 @@ public sealed class BudgetScheme(
             : For(accountId, sharing.Resolve(accountId, categoryId, own, date).Budget, () => OfCategory(categoryId, date));
 
     /// <summary>The same for a transfer between any budget's account and one outside them all.</summary>
-    public IEnumerable<(Counted Counted, Guid? Other, int Sign)> OfOutside(Guid accountId, Guid otherAccountId, Guid? own, DateOnly date) =>
-        For(accountId, sharing.Resolve(accountId, null, own, date, otherAccountId).Budget, () => In(byAccount[otherAccountId], date));
+    public IEnumerable<(Counted Counted, Guid? Other, int Sign)> OfOutside(Guid accountId, Guid otherAccountId, Guid? own, DateOnly date)
+    {
+        var (spender, funder) = sharing.ResolveOutside(accountId, own, date, otherAccountId);
+        if (funder is not { } whose) return For(accountId, spender, () => In(byAccount[otherAccountId], date));
+        // Someone else's money paid the payer back for what the household bought, which it bought all the same.
+        var payer = budgetByAccount[accountId];
+        return budget.Id == spender ? [(new(LineKind.PaidBy), payer, -1), (new(LineKind.PaidBy), whose, 1)]
+            : budget.Id == payer ? [(new(LineKind.PaidFor), spender, 1)]
+            : budget.Id == whose ? [(In(byAccount[otherAccountId], date), null, 1), (new(LineKind.PaidFor), spender, -1)] : [];
+    }
 
     private IEnumerable<(Counted Counted, Guid? Other, int Sign)> For(Guid accountId, Guid spender, Func<Counted> spent)
     {
@@ -106,6 +114,9 @@ public sealed class BudgetScheme(
         if (item.Kind != RecurringKind.Transfer) return InBudgets(item.AccountId) ? Mine(OfPurchase(item.AccountId, item.CategoryId, null, day), amount) : null;
         if (item.OtherAccountId is { } end && InBudgets(item.AccountId) != InBudgets(end))
         {
+            // Money from outside that pays another budget's card moves nothing on this one's accounts.
+            var (ours, outside) = InBudgets(item.AccountId) ? (item.AccountId, end) : (end, item.AccountId);
+            if (sharing.ResolveOutside(ours, null, day, outside).Funder is not null) return null;
             return InBudgets(item.AccountId) ? Mine(OfOutside(item.AccountId, end, null, day), amount) : Mine(OfOutside(end, item.AccountId, null, day), -amount);
         }
 

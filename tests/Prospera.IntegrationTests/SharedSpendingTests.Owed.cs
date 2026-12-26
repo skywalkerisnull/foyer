@@ -64,28 +64,38 @@ public partial class SharedSpendingTests
         Assert.Equal((180_00, 80_00), (await OwedToAsync(month, month.Alex), await OwedToAsync(month, month.Sam)));
     }
 
-    /// <summary>With $95.00 saved for the start on 23 November, moving it to 9 November shows $0.00 worked out, since everything was bought from the 10th on, and $95.00 to choose.</summary>
-    [Theory]
-    [InlineData(false, 80_00)]
-    [InlineData(true, 175_00)]
-    public async Task The_page_shows_what_was_owed_on_the_new_day_beside_what_was_saved(bool keep, long owed)
+    /// <summary>
+    /// With $95.00 saved for the start on 23 November, moving it to 9 November shows $0.00 worked out, since everything was bought from the 10th on. What is typed
+    /// instead is shown with the figures it makes first, and saved the second time.
+    /// </summary>
+    [Fact]
+    public async Task What_is_typed_for_the_first_day_is_shown_before_it_is_saved()
     {
         await using var month = await MonthAsync();
         var choice = month.Choice(Day(2026, 11, 23));
         choice.Opening.Add(new OwedAmount { BudgetId = month.Sam, Cents = 95_00 });
         await month.TurnOnAsync(choice);
+        // $100.00 is paid to Sam, so what was owed decides how much of it pays back.
+        await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 14), 100_00);
         using var browser = await BrowserAsync(month);
         var address = "/settle?from=2026-11-09";
+        Assert.Contains("$95.00 is saved for the start on 23 Nov 2026", Pages.Words(await browser.ReadPageAsync(address)));
 
-        var page = await browser.ReadPageAsync(address);
-        Assert.Contains($"name=\"keep-{month.Sam}\" value=\"95.00\"", page);
-        Assert.Contains("Use $95.00 instead, as saved for the start on 23 Nov 2026", Pages.Words(page));
+        using var shown = await browser.SendFormAsync(address, "/settle/change", ($"owed-{month.Sam}", "95.00"));
+        Assert.Equal(HttpStatusCode.OK, shown.StatusCode);
+        var page = await shown.Content.ReadAsStringAsync(Ct);
+        Assert.Contains($"name=\"shown-{month.Sam}\" value=\"95.00\"", page);
+        Assert.Equal(23, (await month.Api.GetSharingAsync(Ct)).From.Day);
 
-        using var saved = await browser.SendFormAsync(address, "/settle/change", [($"owed-{month.Sam}", "0.00"), .. keep ? new[] { ($"keep-{month.Sam}", "95.00") } : []]);
+        // The preview has just what then happens.
+        var wanted = new SharingChoice { On = true, From = Day(2026, 11, 9), Opening = { new OwedAmount { BudgetId = month.Sam, Cents = 95_00 } } };
+        var preview = await month.Api.PreviewSharingAsync(new(wanted), Ct);
+        using var saved = await browser.SendAsync(Pages.FormRequest(page, "/settle/change", ($"owed-{month.Sam}", "95.00")), Ct);
         Assert.Equal("/settle", saved.Headers.Location?.ToString());
-        Assert.Equal(owed, await OwedToAsync(month, month.Sam));
-        Assert.Equal(9, (await month.Api.GetSharingAsync(Ct)).From.Day);
+        Assert.Equal(75_00, await OwedToAsync(month, month.Sam));
         Assert.Single((await month.Api.GetSharingAsync(Ct)).Categories);
+        Assert.Empty((await month.Api.PreviewSharingAsync(new(wanted), Ct)).Changes);
+        Assert.NotEmpty(preview.Changes);
     }
 
     /// <summary>$1,240.00 goes from the joint account to one in no budget, and from there to Sam's card.</summary>
@@ -296,6 +306,8 @@ public partial class SharedSpendingTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
     public async Task Every_cent_of_a_random_month_is_in_one_budget_and_it_all_adds_up(int seed)
     {
         await using var month = await MonthAsync();
@@ -306,6 +318,7 @@ public partial class SharedSpendingTests
         var (salary, fun) = (await home.AddCategoryAsync(CategoryKind.Income), await home.AddCategoryAsync());
         var samsOwn = home.NewAccount(AccountKind.Savings);
         samsOwn.Owners[0].PersonId = home.Sam.Id;
+        var alexsOwn = await home.AddAsync(AccountKind.Savings);
         Account[] outside = [await home.AddAsync(samsOwn), await home.AddAsync(home.NewJointAccount(AccountKind.Savings))];
         var accounts = new Dictionary<Account, string>
         {
@@ -313,12 +326,13 @@ public partial class SharedSpendingTests
         };
         Account Any() => accounts.Keys.ElementAt(random.Next(accounts.Count));
         string AnyBudget() => new[] { "", BudgetScene.Joint, month.Alex, month.Sam }[random.Next(4)];
+        var kept = 0L;
         for (var i = 0; i < 45; i++)
         {
-            var at = new DateOnly(2026, 11, 2).AddDays(random.Next(51));
+            var at = new DateOnly(2026, 11, 2).AddDays(random.Next(42));
             Date On(int later) => Day(at.AddDays(later).Year, at.AddDays(later).Month, at.AddDays(later).Day);
             var (account, cents) = (Any(), (long)random.Next(1_00, 400_00));
-            switch (random.Next(10))
+            switch (random.Next(14))
             {
                 case 0:
                     await home.SpendAsync(account, On(0), cents, "Pay", salary.Id);
@@ -353,6 +367,24 @@ public partial class SharedSpendingTests
                     await MarkedAsync(month, end, On(1), cents - 37, account);
                     await MarkedAsync(month, end, On(2), 37, account);
                     break;
+                case 7:
+                    // The same amount twice, a week apart and four days late, or once with a fee kept on the way.
+                    var (sender, reached) = (scene.Everyday, random.Next(2) == 0 ? month.SamCard : month.AlexCard);
+                    var weekly = random.Next(2) == 0;
+                    if (!weekly) kept += cents / 40;
+                    foreach (var later in weekly ? new[] { 0, 7 } : [0]) await MarkedApartAsync(month, sender, On(later), -cents, reached);
+                    foreach (var later in weekly ? new[] { 4, 11 } : [4]) await MarkedApartAsync(month, reached, On(later), weekly ? cents : cents - (cents / 40), sender);
+                    break;
+                case 8:
+                    // One payment for two people's cards.
+                    await MarkedApartAsync(month, scene.Everyday, On(0), -cents, month.SamCard);
+                    await MarkedApartAsync(month, month.SamCard, On(3), cents - 50, scene.Everyday);
+                    await MarkedApartAsync(month, month.AlexCard, On(2), 50, scene.Everyday);
+                    break;
+                case 9:
+                    // Alex's savings pay Sam's card, which is the household's.
+                    await scene.TransferAsync(alexsOwn, month.SamCard, On(0), cents);
+                    break;
                 default:
                     var bought = await home.SpendAsync(account, On(0), -cents, "Shop", random.Next(3) switch { 0 => month.Groceries.Id, 1 => fun.Id, _ => "" });
                     if (random.Next(2) == 0) await month.Api.SetForAsync(new() { Ids = { bought.Id }, ForBudgetId = AnyBudget() }, Ct);
@@ -382,8 +414,20 @@ public partial class SharedSpendingTests
             Assert.Equal(changed + owedTo, its.Where(l => own.Contains(l.Kind) || contributed.Contains(l.Kind)).Sum(l => l.AmountCents));
         }
 
-        // Between them the contributions are nothing, so the budgets' spending is what all the accounts changed by.
-        Assert.Equal(0, lines.Values.SelectMany(l => l).Where(l => contributed.Contains(l.Kind)).Sum(l => l.AmountCents));
-        Assert.Equal(all.Sum(t => t.AmountCents), whole.SelectMany(l => l).Sum());
+        // Between them the contributions are nothing but the fees, which left one budget and reached none.
+        Assert.Equal(-kept, lines.Values.SelectMany(l => l).Where(l => contributed.Contains(l.Kind)).Sum(l => l.AmountCents));
+        // The budgets' spending is what all the accounts changed by, apart from them.
+        Assert.Equal(all.Sum(t => t.AmountCents) + kept, whole.SelectMany(l => l).Sum());
+
+        // Payments whose every side is marked pay back no more than what left the paying accounts, and no more than arrived with the fees.
+        var transfers = all.Where(t => inBudgets.Contains(t.TransferAccountId)).ToList();
+        var paidBack = lines.Values.SelectMany(l => l).Where(l => l.Kind == LineKind.PaidBack).ToList();
+        Assert.True(-paidBack.Where(l => l.AmountCents < 0).Sum(l => l.AmountCents) <= -transfers.Where(t => t.AmountCents < 0).Sum(t => t.AmountCents));
+        Assert.True(paidBack.Where(l => l.AmountCents > 0).Sum(l => l.AmountCents) <= transfers.Where(t => t.AmountCents > 0).Sum(t => t.AmountCents));
+        foreach (var (budget, other) in new[] { (BudgetScene.Joint, month.Sam), (BudgetScene.Joint, month.Alex), (month.Alex, month.Sam) })
+        {
+            Assert.Equal(0, lines[budget].Where(l => l.Kind == LineKind.PaidBack && l.OtherBudgetId == other).Sum(l => l.AmountCents)
+                + lines[other].Where(l => l.Kind == LineKind.PaidBack && l.OtherBudgetId == budget).Sum(l => l.AmountCents));
+        }
     }
 }
