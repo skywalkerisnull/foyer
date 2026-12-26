@@ -677,6 +677,23 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .flow-picture a:hover .flow-box { fill: var(--c-sunken); }
 .chart .flow-name { fill: var(--c-ink); font-weight: var(--fw-bold); }
 .chart .flow-amount { fill: var(--c-ink); font-size: .75rem; paint-order: stroke; stroke: var(--c-surface); stroke-width: 3px; stroke-linejoin: round; }
+.flow-route { list-style: none; margin: 0; padding: 0; }
+.flow-route li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-3); align-items: baseline; padding: var(--s-1) 0 var(--s-2); border-bottom: 1px solid var(--c-line); }
+.flow-route li:last-child { border-bottom: 0; }
+.flow-route a { display: inline-flex; align-items: center; min-height: var(--tap); overflow-wrap: anywhere; font-weight: var(--fw-bold); }
+.flow-route small { grid-column: 1 / -1; margin-top: calc(-1 * var(--s-2)); color: var(--c-ink-soft); }
+.flow-depth-1 { margin-left: var(--s-4); }
+.flow-depth-2 { margin-left: calc(2 * var(--s-4)); }
+.flow-depth-3 { margin-left: calc(3 * var(--s-4)); }
+.flow-depth-4 { margin-left: calc(4 * var(--s-4)); }
+.flow-card--line { border-bottom: 1px solid var(--c-line); }
+.flow-card--line:last-child { border-bottom: 0; }
+.flow-card--line > summary { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); padding: var(--s-2) 0; cursor: pointer; }
+.flow-card--line > summary::before { content: "+"; flex: none; width: 1em; text-align: center; color: var(--c-accent); }
+.flow-card--line[open] > summary::before { content: "−"; }
+.flow-line-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-bold); }
+.flow-card--line summary small { display: block; font-weight: var(--fw); color: var(--c-ink-soft); }
+.flow-card--line summary .money { text-align: right; }
 .flow-cards { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); align-items: start; }
 .main > h2 + .flow-cards { margin-top: var(--s-3); }
 .flow-card .panel-head { margin-block: calc(-1 * var(--s-2)); }
@@ -692,4 +709,4 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .flow-bar--out > span { background: transparent; box-shadow: inset 0 0 0 1px var(--c-ink); }
 @media (max-width: 47.99rem) { .flow-sums tr:not(.flow-sum) > * { padding-block: 0 var(--s-2); } .flow-sums tr:not(.flow-sum) td { line-height: var(--tap); } .flow-sums tr:not(.flow-sum) small { margin-top: calc(-1 * var(--s-2)); } }
 @media (min-width: 48rem) { .flow-wide { display: block; } span.flow-wide { display: inline; } }
-@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } }
+@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } .flow-route { display: none; } }

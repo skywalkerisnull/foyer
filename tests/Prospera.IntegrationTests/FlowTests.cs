@@ -117,6 +117,46 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(400_00, flow.Movements.Single(m => m.To.Kind == FlowEndKind.OnItsWay && m.To.AccountId == holding.Id).AmountCents);
     }
 
+    /// <summary>Two people with a card each and one between them that the joint account pays, once a month for several purchases.</summary>
+    [Fact]
+    public async Task What_is_bought_on_a_card_is_spent_once_and_paying_the_card_is_a_transfer()
+    {
+        var (alexEveryday, samEveryday) = (await AddAsync("Alex everyday", AccountKind.Transaction, 0, home.Alex), await AddAsync("Sam everyday", AccountKind.Transaction, 0, home.Sam));
+        var (alexCard, samCard, jointCard) = (await AddAsync("Alex card", AccountKind.CreditCard, 0, home.Alex), await AddAsync("Sam card", AccountKind.CreditCard, 0, home.Sam), await AddAsync("Joint card", AccountKind.CreditCard, 0));
+        foreach (var budget in (await home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets)
+            await home.PutAsync<Budget>($"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { StartWeek = Day(2026, 11, 2), Version = budget.Version });
+        await SpendAsync(alexEveryday, 5, 3_000_00, "Employer", "Salary");
+        await SpendAsync(samEveryday, 6, 4_000_00, "Another employer", "Salary");
+        await TransferAsync(alexEveryday, 9, everyday, 9, 1_500_00);
+        await TransferAsync(samEveryday, 9, everyday, 9, 1_500_00);
+        await SpendAsync(jointCard, 10, -120_00, "Corner grocer", "Groceries");
+        await SpendAsync(jointCard, 12, -80_00, "Fuel stop", "Fuel");
+        await SpendAsync(jointCard, 15, -45_50, "Noodle bar", "Eating out");
+        await SpendAsync(alexCard, 16, -60_00, "Shirts", "Clothing");
+        await SpendAsync(samCard, 17, -35_00, "Yarn", "Hobbies");
+        await TransferAsync(everyday, 27, jointCard, 27, 245_50);
+        await TransferAsync(alexEveryday, 28, alexCard, 28, 60_00);
+
+        var flow = await FlowAsync("?date.year=2026&date.month=11&date.day=9");
+
+        // 120.00 + 80.00 + 45.50 on the joint card, and 60.00 and 35.00 on their own. No payment is in it.
+        Assert.Equal(340_50, flow.Movements.Where(m => m.To.Kind == FlowEndKind.Spending).Sum(m => m.AmountCents));
+        Assert.DoesNotContain(flow.Movements, m => m.To.Kind == FlowEndKind.Spending && m.From.AccountId == everyday.Id);
+        var payment = flow.Movements.Single(m => m.To.AccountId == jointCard.Id);
+        Assert.Equal((FlowEndKind.Account, everyday.Id, 245_50, 1), (payment.From.Kind, payment.From.AccountId, payment.AmountCents, payment.Count));
+        var card = flow.Accounts.Single(a => a.AccountId == jointCard.Id);
+        Assert.Equal((0, 245_50, 245_50, 0), (card.StartedCents, card.InCents, card.OutCents, card.EndedCents));
+        var joint = await home.GetAsync<BudgetPeriod>($"/v1/budgets/{Prospera.Server.Data.BudgetEntity.JointId}/period?view=BUDGET_VIEW_MONTH&date.year=2026&date.month=11&date.day=9");
+        Assert.Equal((245_50, 3_000_00), (joint.NoEnvelopeCents, joint.ContributionsInActualCents));
+
+        var page = await PageAsync("/flow?date=2026-11-09");
+        Assert.Contains("$7,000.00 came in from outside and $340.50 went out.", page);
+        Assert.Contains("<title>Joint everyday to Joint card: $245.50, 1 card payment, 27 Nov</title>", page);
+        Assert.Contains("Paying the card only moves money between your accounts.", page);
+        Assert.Contains("Bought on the card", page);
+        Assert.Contains("Paid to the card", page);
+    }
+
     [Fact]
     public async Task What_cant_be_asked_is_refused_and_an_odd_address_shows_a_month()
     {
@@ -135,9 +175,16 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    private Task<Account> AddAsync(string name, AccountKind kind, long opening)
+    /// <param name="owner">Null for both.</param>
+    private Task<Account> AddAsync(string name, AccountKind kind, long opening, Person? owner = null)
     {
         var request = home.NewJointAccount(kind, opening);
+        if (owner is not null)
+        {
+            request.Owners.Clear();
+            request.Owners.Add(new AccountOwner { PersonId = owner.Id, BasisPoints = 10000 });
+        }
+
         (request.Name, request.Source) = (name, BalanceSource.Transactions);
         return home.AddAsync(request);
     }

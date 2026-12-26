@@ -1,9 +1,10 @@
+using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
-/// <summary>Adding a loan, and a change to a loan's rate from its account page.</summary>
+/// <summary>Adding a loan, and from its account page a change to its rate or to the account that pays it.</summary>
 internal static class LoanForms
 {
     private const string AccountPage = "/accounts/{id:guid}";
@@ -50,6 +51,15 @@ internal static class LoanForms
             }
 
             return Results.Redirect($"/accounts/{id}");
+        });
+
+        app.MapForm("/accounts/{id:guid}/paid-from", AccountPage, async (Guid id, [FromForm] uint version, [FromForm(Name = "paid_from_account_id")] string? paidFrom, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var saved = await api.GetAccountTermsAsync(id.ToString(), ct);
+            if (saved.TermsCase != AccountTerms.TermsOneofCase.Loan) throw new ApiNotFoundException();
+            var loan = saved.Loan.Clone();
+            loan.PaidFromAccountId = paidFrom ?? "";
+            await api.SetAccountTermsAsync(new() { AccountId = id.ToString(), Version = version, Loan = loan }, ct);
         });
     }
 
