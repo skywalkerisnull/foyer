@@ -348,6 +348,7 @@ public sealed class ImportGrpcService(
         var goingIds = plan.Going;
         var linked = await db.Transactions.Where(t => goingIds.Contains(t.Id) && t.TransferId != null).ToListAsync(ct);
         await TransferLinks.ClearAsync(db, changes, linked, accounts, ct, leaving: goingIds);
+        await PaymentSettler.DissolveAsync(db, changes, await db.Transactions.Where(t => goingIds.Contains(t.Id) && (t.SettledBy != null || t.Settling != Settling.None)).ToListAsync(ct), ct);
         // What another import vouches for is that import's from now on.
         foreach (var (owner, kept) in plan.Kept)
         {

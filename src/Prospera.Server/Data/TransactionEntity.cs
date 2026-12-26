@@ -44,6 +44,8 @@ public enum Settling
     Person,
     /// <summary>A person said it wasn't for particular purchases.</summary>
     Left,
+    /// <summary>A person undid it, so Prospera never chooses for it again.</summary>
+    Undone,
 }
 
 /// <summary>

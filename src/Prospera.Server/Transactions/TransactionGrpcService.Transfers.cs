@@ -120,6 +120,10 @@ public sealed partial class TransactionGrpcService
         if (outgoing.AmountCents >= 0 || outgoing.AmountCents != -incoming.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
         await ClearedCategories.ClearAsync(db, changes, rows, ct);
         Link(outgoing, incoming, accounts);
+        // A purchase that is a transfer after all wasn't what a payment was for.
+        await PaymentSettler.DissolveAsync(db, changes, rows, ct);
+        await db.SaveChangesAsync(ct);
+        await settler.SettleCertainAsync([incoming.AccountId], incoming.Date, incoming.Date, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         var messages = await ToMessagesAsync([outgoing, incoming], ct);
@@ -140,6 +144,10 @@ public sealed partial class TransactionGrpcService
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         await ClearedCategories.ClearAsync(db, changes, rows.Values, ct);
         foreach (var pair in pairs) Link(rows[pair.OutId], rows[pair.InId], accounts);
+        await PaymentSettler.DissolveAsync(db, changes, [.. rows.Values], ct);
+        await db.SaveChangesAsync(ct);
+        var arrived = pairs.Select(p => rows[p.InId]).ToList();
+        if (arrived.Count > 0) await settler.SettleCertainAsync([.. arrived.Select(r => r.AccountId)], arrived.Min(r => r.Date), arrived.Max(r => r.Date), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Count = pairs.Count };
@@ -169,6 +177,7 @@ public sealed partial class TransactionGrpcService
         await ClearedCategories.ClearAsync(db, changes, [row], ct);
         changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name)]);
         (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (target.Id, LinkSource.Person, "");
+        await PaymentSettler.DissolveAsync(db, changes, [row], ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         // The other side may be here already.
@@ -200,6 +209,7 @@ public sealed partial class TransactionGrpcService
             var name = await db.Accounts.Where(a => a.Id == targetId).Select(a => a.Name).SingleAsync(ct);
             changes.Record(RecordTypes.Transaction, row.Id, "unlinked", [new("transfer_account", name, null)]);
             (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (null, LinkSource.Undone, "");
+            await PaymentSettler.DissolveAsync(db, changes, [row], ct);
             await ClearedCategories.RestoreAsync(db, changes, rows, ct);
         }
 
@@ -263,6 +273,8 @@ internal static class TransferLinks
         }
 
         await ClearedCategories.RestoreAsync(db, changes, freed, ct);
+        // One whose other side only left with its import is a payment still.
+        await PaymentSettler.DissolveAsync(db, changes, [.. sides.Where(s => !s.IsTransfer)], ct);
     }
 
     /// <summary>What the change record keeps about a transfer.</summary>

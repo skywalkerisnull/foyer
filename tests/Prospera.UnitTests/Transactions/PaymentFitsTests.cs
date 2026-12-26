@@ -1,0 +1,101 @@
+using System.Diagnostics;
+using Prospera.Server.Transactions;
+
+namespace Prospera.UnitTests.Transactions;
+
+/// <summary>Every figure expected here was worked out by hand.</summary>
+public class PaymentFitsTests
+{
+    private static FitCandidate Bought(int day, long cents, bool theirs = false) => new(new Guid(day, 0, 0, new byte[8]), new DateOnly(2026, 12, 1).AddDays(day), cents, theirs);
+
+    private static long[] Cents(IEnumerable<FitCandidate> set) => [.. set.Select(c => c.Cents)];
+
+    [Fact]
+    public void The_only_set_is_found()
+    {
+        // 86.20 + 64.90 + 61.37 = 212.47, the design's example.
+        var found = PaymentFits.Find(212_47, [Bought(1, 86_20), Bought(2, 64_90), Bought(3, 61_37), Bought(4, 18_50), Bought(5, 42_00), Bought(6, 129_95)]);
+
+        Assert.Equal([86_20, 64_90, 61_37], Cents(found.Only!));
+        Assert.Equal((1, true), (found.Count, found.Finished));
+    }
+
+    [Fact]
+    public void Two_the_same_amount_are_two_sets_and_neighbours_come_first()
+    {
+        // 50 + 30, with either of the two 30s.
+        var found = PaymentFits.Find(80_00, [Bought(1, 30_00), Bought(5, 12_34), Bought(8, 50_00), Bought(9, 30_00)]);
+
+        Assert.Null(found.Only);
+        Assert.Equal(2, found.Count);
+        Assert.Equal([8, 9], found.Sets[0].Select(c => c.Date.Day - 1));
+    }
+
+    [Fact]
+    public void What_is_already_that_budgets_comes_before_neighbours()
+    {
+        var found = PaymentFits.Find(80_00, [Bought(1, 30_00, theirs: true), Bought(5, 12_34), Bought(8, 50_00, theirs: true), Bought(9, 30_00)]);
+
+        Assert.Equal([1, 8], found.Sets[0].Select(c => c.Date.Day - 1));
+    }
+
+    [Fact]
+    public void A_refund_takes_some_off()
+    {
+        // 90.00 - 25.50 = 64.50. Neither purchase alone, nor both, comes to it.
+        var found = PaymentFits.Find(64_50, [Bought(1, 90_00), Bought(2, -25_50), Bought(3, 41_00)]);
+
+        Assert.Equal([90_00, -25_50], Cents(found.Only!));
+    }
+
+    [Fact]
+    public void Nothing_fits()
+    {
+        var found = PaymentFits.Find(10_00, [Bought(1, 9_99), Bought(2, 25_00)]);
+
+        Assert.Equal((0, true), (found.Count, found.Finished));
+        Assert.Empty(found.Sets);
+        Assert.Empty(PaymentFits.Find(10_00, []).Sets);
+    }
+
+    [Fact]
+    public void Every_answer_agrees_with_trying_each_set()
+    {
+        var random = new Random(20261227);
+        for (var round = 0; round < 200; round++)
+        {
+            var items = Enumerable.Range(0, 9).Select(i => Bought(i, random.Next(4) == 0 ? -random.Next(1, 12) : random.Next(1, 25))).ToArray();
+            var payment = random.Next(1, 60);
+            var tried = Enumerable.Range(0, 1 << items.Length).Count(set => items.Where((_, i) => (set >> i & 1) == 1).Sum(c => c.Cents) == payment);
+
+            var found = PaymentFits.Find(payment, items);
+
+            Assert.Equal(Math.Min(PaymentFits.CountMost, tried), found.Count);
+            Assert.Equal(Math.Min(PaymentFits.SetsMost, tried), found.Sets.Count);
+            Assert.All(found.Sets, s => Assert.Equal(payment, s.Sum(c => c.Cents)));
+        }
+    }
+
+    [Fact]
+    public void Sixty_purchases_and_the_largest_payment_stay_within_bounds_and_never_count_as_the_only_set()
+    {
+        var random = new Random(7);
+        FitCandidate[] items = [.. Enumerable.Range(0, 60).Select(i => Bought(i, random.Next(5_00, 900_00)))];
+        PaymentFits.Find(1_00, items);
+        var (before, clock) = (GC.GetAllocatedBytesForCurrentThread(), Stopwatch.StartNew());
+
+        var found = PaymentFits.Find(PaymentFits.CentsMost, items);
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"It took {clock.Elapsed}.");
+        // Forty-one rows of 2 million bits, and one of as many bytes, are under 13 MB.
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 20_000_000);
+        Assert.False(found.Finished);
+        Assert.Null(found.Only);
+        Assert.Equal(PaymentFits.SetsMost, found.Sets.Count);
+
+        // One that fits exactly among sixty isn't taken for the only one either: twenty weren't looked at.
+        Assert.Null(PaymentFits.Find(items[^1].Cents, items).Only);
+        // Over the ceiling nothing is looked for.
+        Assert.False(PaymentFits.Find(PaymentFits.CentsMost + 1, items).Finished);
+    }
+}

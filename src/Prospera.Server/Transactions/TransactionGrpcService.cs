@@ -14,7 +14,7 @@ namespace Prospera.Server.Transactions;
 
 /// <summary>Transactions and what the household says about them. Every write locks the accounts it touches first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PaymentLinker linker)
+public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PaymentLinker linker, PaymentSettler settler)
     : TransactionService.TransactionServiceBase
 {
     private const int PageSize = 50, LargestPage = 1000;
@@ -178,6 +178,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var row = rows[0];
         if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so it can't be deleted by itself. Remove its import instead.");
         await UnlinkPairsAsync(rows, accounts, ct);
+        await PaymentSettler.DissolveAsync(db, changes, rows, ct);
         changes.Record(RecordTypes.Transaction, row.Id, "deleted", FieldChange.Between(Describe(row, accounts[row.AccountId]), []));
         db.Transactions.Remove(row);
         await db.SaveChangesAsync(ct);
@@ -315,6 +316,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var splitIds = rows.Where(r => r.IsSplit).Select(r => r.Id).ToList();
         var splits = (splitIds.Count == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => splitIds.Contains(s.TransactionId)).OrderBy(s => s.Part).ToListAsync(ct)).ToLookup(s => s.TransactionId);
         var whose = await ForAsync(rows, splits, row => row.TransferAccountId ?? (row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id)?.AccountId), ct);
+        var payments = await PaymentSettler.PaymentsOfAsync(db, rows, ct);
         var reconciled = await db.ReconciledOnAsync([.. rows.Select(r => r.Id)], ct);
         return [.. rows.Select(row =>
         {
@@ -342,7 +344,10 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                         CountsForBudgetId = CountsFor(row.Id, s.Part), ForReason = whose.GetValueOrDefault((row.Id, s.Part)).Why,
                     }),
                 },
-                ForBudgetId = Sharing.OwnOf(row)?.ToString() ?? "",
+                ForBudgetId = row.ForBudgetId?.ToString() ?? "",
+                SettledById = row.SettledBy?.ToString() ?? "",
+                SettledOn = row.SettledBy is { } by && payments.TryGetValue(by, out var paid) ? paid.On.ToProto() : null,
+                SettledFromAccountId = row.SettledBy is { } from && payments.TryGetValue(from, out var payer) ? payer.From.ToString() : "",
                 CountsForBudgetId = CountsFor(row.Id, 0),
                 ForReason = whose.GetValueOrDefault((row.Id, 0)).Why,
                 ReconciledOn = reconciled.TryGetValue(row.Id, out var statement) ? statement.ToProto() : null,
