@@ -8,7 +8,13 @@
     if (old) old.remove();
   }
 
-  function show() {
+  function show(event) {
+    // A search changes nothing, so it can't have failed to save.
+    var status = event.detail && event.detail.elt && event.detail.elt.closest('[data-changes-nothing]') && document.getElementById('search-status');
+    if (status) {
+      status.textContent = "Search didn't work. Check your connection, then try again.";
+      return;
+    }
     var template = document.getElementById('request-failed-template');
     var main = document.getElementById('main');
     if (!template || !main) return;
@@ -40,5 +46,66 @@
     form.querySelectorAll('input[name$=".amount_cents"]').forEach(function (input) { left -= cents(input.value); });
     var amount = (Math.abs(left) / 100).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     form.querySelector('[data-split-left]').textContent = left === 0 ? 'All allocated' : '$' + amount + (left > 0 ? ' left over' : ' too much');
+  });
+})();
+
+// Search. What is typed is kept here in memory only, never in an address or the browser's storage. It fills /search again when
+// the field in the side rail takes it there, and when back leads there from a result.
+(function () {
+  'use strict';
+
+  var typed = '', fromRail = false;
+
+  // The search page's own field, or else the side rail's where it shows.
+  function field() {
+    var input = document.getElementById('search-q') || document.getElementById('rail-q');
+    return input && input.offsetParent !== null ? input : null;
+  }
+
+  document.addEventListener('input', function (event) {
+    if (event.target.id === 'search-q') typed = event.target.value;
+  });
+
+  // Before pages.js, which swaps in /search instead of sending the form.
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (form.hasAttribute && form.hasAttribute('data-finds')) {
+      typed = form.elements.q.value;
+      fromRail = true;
+    }
+  });
+
+  // pages.js has put a page in place.
+  document.addEventListener('prospera:shown', function (event) {
+    var input = document.getElementById('search-q');
+    var again = fromRail || event.detail.back;
+    fromRail = false;
+    if (!input || input.value || !typed || !again) return;
+    input.value = typed;
+    window.htmx.trigger(input.form, 'submit');
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    var at = event.target;
+    if (event.key === '/') {
+      if (at.closest && at.closest('input, textarea, select, [contenteditable]')) return;
+      var input = field();
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+      return;
+    }
+    // Down and up go through the results, and back to the field.
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    var search = document.getElementById('search-q');
+    var results = document.getElementById('search-results');
+    if (!search || !results || (at !== search && !results.contains(at))) return;
+    var stops = [search].concat(Array.prototype.slice.call(results.querySelectorAll('a[href]')));
+    var next = stops[stops.indexOf(at) + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (!next) return;
+    event.preventDefault();
+    next.focus();
   });
 })();

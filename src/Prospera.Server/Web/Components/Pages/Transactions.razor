@@ -11,6 +11,7 @@
             <summary class="btn"><Icon Name="list" />Filter</summary>
             <div class="reveal-body">
                 <form class="filters" method="get" action="/transactions" role="search">
+                    @if (filter.Search.Length > 0) { <input type="hidden" name="search" value="@filter.Search" /> }
                     <div class="field field--wide"><label for="f-text">Description or note</label><input class="input" id="f-text" name="text" type="search" value="@filter.Text" /></div>
                     <div class="field">
                         <label for="f-person">Person</label>

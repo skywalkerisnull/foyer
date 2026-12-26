@@ -5,6 +5,7 @@
 //   throws them away.
 // - Anything but a good page of MainLayout's from this same version of Prospera loads the ordinary way. So a session that has ended
 //   signs in again, an error shows its page, and a new version brings its own styles and scripts.
+// - A form with data-changes-nothing posts without any of that: it only asks.
 // - X-Prospera-Page tells the server that the page may never be looked at (FormPage.IsFetchedPage).
 (function () {
   'use strict';
@@ -122,6 +123,7 @@
       if (!document.querySelector('#app [autofocus]')) focusOn(at || document.getElementById('main'));
       going = '';
       if (lost) document.dispatchEvent(new CustomEvent('htmx:sendError')); // app.js says so
+      document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: how === 'back' } }));
       lookAhead();
     }).catch(function () {
       clearTimeout(slow);
@@ -156,6 +158,12 @@
   document.addEventListener('submit', function (event) {
     var form = event.target;
     if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+    // The search field in the side rail: /search is swapped in, and js/app.js fills it there, so the text is in no address.
+    if (form.hasAttribute('data-finds') && form.closest('#app') && !leaving) {
+      event.preventDefault();
+      go(new URL('/search', location.href).href, 'push');
+      return;
+    }
     if (form.method !== 'get') {
       // The browser opens the answer. Whatever is pressed before then has to take its place, as only an ordinary load does.
       forget();
@@ -181,7 +189,9 @@
   function written() { return Promise.all(writes).then(function (all) { return all.find(function (one) { return one !== 'saved'; }) || 'saved'; }); }
   document.addEventListener('htmx:beforeRequest', function (event) {
     var config = event.detail.requestConfig, xhr = event.detail.xhr;
-    if (!config || String(config.verb).toLowerCase() === 'get') return;
+    // Some posts only ask, such as a search as it is typed: they change nothing, so nothing is thrown away and nothing waits.
+    var by = event.detail.elt;
+    if (!config || String(config.verb).toLowerCase() === 'get' || (by && by.closest('[data-changes-nothing]'))) return;
     forget();
     var write = new Promise(function (done) {
       xhr.addEventListener('loadend', function () {

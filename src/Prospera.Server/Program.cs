@@ -14,6 +14,7 @@ using Prospera.Server.Loans;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
 using Prospera.Server.Recurring;
+using Prospera.Server.Search;
 using Prospera.Server.Transactions;
 using Prospera.Server.Web;
 using Prospera.Server.Web.Components;
@@ -127,6 +128,7 @@ app.MapGrpcService<ScenarioGrpcService>();
 app.MapGrpcService<GoalGrpcService>();
 app.MapGrpcService<LoanInterestGrpcService>();
 app.MapGrpcService<LoanGrpcService>();
+app.MapGrpcService<SearchGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
 

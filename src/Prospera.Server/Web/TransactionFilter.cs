@@ -22,6 +22,8 @@ public sealed record TransactionFilter
     public string From { get; init; } = "";
     public string To { get; init; } = "";
     public string Text { get; init; } = "";
+    /// <summary>What was searched for on /search, when "See all" there led here.</summary>
+    public string Search { get; init; } = "";
     public string PageToken { get; init; } = "";
 
     /// <summary>Whether it leaves anything out. A later page of everything doesn't.</summary>
@@ -40,6 +42,7 @@ public sealed record TransactionFilter
             From = Read("from"),
             To = Read("to"),
             Text = Read("text"),
+            Search = Read("search"),
             PageToken = Read("page_token"),
         };
     }
@@ -50,7 +53,7 @@ public sealed record TransactionFilter
         IEnumerable<(string Name, string Value)> own =
         [
             ("person_id", PersonId), ("account_id", AccountId), ("category_id", Uncategorised ? NoCategory : CategoryId),
-            ("from", From), ("to", To), ("text", Text), ("page_token", PageToken),
+            ("from", From), ("to", To), ("text", Text), ("search", Search), ("page_token", PageToken),
         ];
         var query = new QueryBuilder(own.Concat(more).Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value)));
         return "/transactions" + query.ToQueryString();
@@ -60,6 +63,7 @@ public sealed record TransactionFilter
     public string Words(HouseholdNames names)
     {
         var parts = new List<string>();
+        if (Search.Length > 0) parts.Add($"a search for “{Search}”");
         if (Text.Length > 0) parts.Add($"“{Text}”");
         if (names.People.FirstOrDefault(p => p.Id == PersonId) is { } person) parts.Add(person.DisplayName);
         if (AccountId.Length > 0) parts.Add(names.AccountName(AccountId));
@@ -78,7 +82,7 @@ public sealed record TransactionFilter
         var typed = new TypedFields();
         var request = new ListTransactionsRequest
         {
-            PersonId = PersonId, AccountId = AccountId, CategoryId = CategoryId, Uncategorised = Uncategorised, Text = Text, PageToken = PageToken,
+            PersonId = PersonId, AccountId = AccountId, CategoryId = CategoryId, Uncategorised = Uncategorised, Text = Text, Search = Search, PageToken = PageToken,
             From = From.Length == 0 ? null : typed.Day("from", From),
             To = To.Length == 0 ? null : typed.Day("to", To),
         };
