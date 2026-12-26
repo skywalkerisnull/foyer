@@ -3,7 +3,7 @@
    Drawn twice; app.css picks one by the chart's own width. Its table goes under it. *@
 @if (Small)
 {
-    <div class="chart">@DrawSmall()</div>
+    <div class="chart" data-series="@ChartTip.Names(Series)" data-dates="@string.Join('|', Enumerable.Range(0, Dates.Count).Select(DateOf))" data-values="@string.Join('|', Dates.Select(p => Amount(p.Cents)))">@DrawSmall()</div>
     return;
 }
 @if (Series.Count > 1 || Added.Count > 0)
@@ -16,7 +16,7 @@
         @if (Added.Count > 0) { <span class="legend-marker">An account was added</span> }
     </div>
 }
-<figure class="chart">
+<figure class="chart" data-series="@ChartTip.Names(Series)" data-ahead="@Ahead">
     <div class="chart--narrow">@Draw(Id + "-narrow", 340, 230, wide: false)</div>
     <div class="chart--wide">@Draw(Id + "-wide", 900, 300, wide: true)</div>
     @if (Notes is not null) { <figcaption class="chart-notes">@Notes</figcaption> }
@@ -51,6 +51,8 @@
     [Parameter] public string? LastLabel { get; set; }
     /// <summary>One small drawing without words, on a scale of its own, for a set of them. The table for the set is the page's.</summary>
     [Parameter] public bool Small { get; set; }
+    /// <summary>Where a line that starts in the past becomes a forecast: today. Leave it out when the line is all one or the other.</summary>
+    [Parameter] public DateOnly? ForecastAfter { get; set; }
     [Parameter] public RenderFragment? Notes { get; set; }
     /// <summary>A table with more than the lines have, instead of the usual one.</summary>
     [Parameter] public RenderFragment? Table { get; set; }
@@ -60,8 +62,24 @@
     private string DateText(int index) =>
         index == Dates.Count - 1 && LastLabel is not null ? LastLabel : Dates[index].Date.ToString(Daily ? "d MMM" : "MMM yyyy", CultureInfo.InvariantCulture);
 
-    private string Describe(int index) =>
-        DateText(index) + ": " + string.Join("; ", Series.Select(s => $"{s.Name} {(Exact ? MoneyText.Format(s.Points[index].Cents) : MoneyText.Dollars(s.Points[index].Cents))}"));
+    private string Amount(long cents) => Exact ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
+
+    /// <summary>A date's name in the tooltip: with its day when another in the drawing is in the same month, as today is.</summary>
+    private string DateOf(int index)
+    {
+        if (Dates[index].Date == ForecastAfter) return "Today";
+        if (Daily || (index == Dates.Count - 1 && LastLabel is not null)) return DateText(index);
+        var alone = (index == 0 || !SameMonth(index - 1)) && (index == Dates.Count - 1 || !SameMonth(index + 1));
+        return Dates[index].Date.ToString(alone ? "MMM yyyy" : "d MMM yyyy", CultureInfo.InvariantCulture);
+
+        bool SameMonth(int other) => (Dates[other].Date.Year, Dates[other].Date.Month) == (Dates[index].Date.Year, Dates[index].Date.Month);
+    }
+
+    /// <summary>What js/charts.js and the browser's own tooltip show for a date.</summary>
+    private string Describe(int index) => ChartTip.Text(DateOf(index), Series.Where(s => !(Dates[index].Date <= s.FollowsUntil)).Select(s => (s.Name, Amount(s.Points[index].Cents))));
+
+    /// <summary>The place of the first date that is a forecast.</summary>
+    private int? Ahead => ForecastAfter is { } today ? Dates.Count(p => p.Date <= today) : null;
 
     private static string Shorten(string name, int most) => name.Length <= most ? name : name[..(most - 1)].TrimEnd() + "…";
 

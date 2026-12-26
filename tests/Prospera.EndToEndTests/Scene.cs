@@ -47,8 +47,8 @@ public sealed class Scene : IAsyncDisposable
 
     public string Category(string name) => categories[name];
 
-    public Task<IPage> SignInAsync(bool javaScript = true, bool phone = false, ColorScheme? colorScheme = null) =>
-        phone ? Host.SignInAsync(Username, javaScript, 390, 844, colorScheme) : Host.SignInAsync(Username, javaScript, colorScheme: colorScheme);
+    public Task<IPage> SignInAsync(bool javaScript = true, bool phone = false, ColorScheme? colorScheme = null, bool touch = false) =>
+        phone ? Host.SignInAsync(Username, javaScript, 390, 844, colorScheme, touch: touch) : Host.SignInAsync(Username, javaScript, colorScheme: colorScheme, touch: touch);
 
     public static Date Day(DateOnly day) => new() { Year = day.Year, Month = day.Month, Day = day.Day };
 

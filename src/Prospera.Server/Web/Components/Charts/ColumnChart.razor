@@ -12,7 +12,7 @@
         @if (Added.Count > 0) { <span class="legend-marker">An account was added</span> }
     </div>
 }
-<figure class="chart">
+<figure class="chart" data-series="@ChartTip.Names(Series, Total)">
     <div class="chart--narrow">@Draw(Id + "-narrow", 340, 220)</div>
     <div class="chart--wide">@Draw(Id + "-wide", 900, 260)</div>
     @if (Notes is not null) { <figcaption class="chart-notes">@Notes</figcaption> }
@@ -59,8 +59,8 @@
     private string Describe(int index)
     {
         string Amount(long cents) => Exact ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
-        var parts = Series.Select(s => $"{s.Name} {Amount(s.Points[index].Cents)}");
-        return $"{DateText(index, "MMM yyyy")}: {string.Join("; ", Total is null ? parts : parts.Prepend($"{Total} {Amount(Sum(index))}"))}";
+        var parts = Series.Select(s => (s.Name, Amount(s.Points[index].Cents)));
+        return ChartTip.Text(DateText(index, "MMM yyyy"), Total is null ? parts : parts.Prepend((Total, Amount(Sum(index)))));
     }
 
     private RenderFragment Draw(string id, int width, int height)

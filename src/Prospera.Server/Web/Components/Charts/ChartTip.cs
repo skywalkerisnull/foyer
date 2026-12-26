@@ -1,0 +1,21 @@
+using System.Text.Json;
+
+namespace Prospera.Server.Web.Components.Charts;
+
+/// <summary>What js/charts.js reads from a chart to show the tooltip. The browser shows the same text itself when there is no script.</summary>
+internal static class ChartTip
+{
+    /// <summary>
+    /// Each series' name and look, in the order <see cref="Text"/> has them, as <c>[["Alex","s-p1"]]</c>. The <paramref name="total"/>
+    /// comes first and has no look.
+    /// </summary>
+    public static string Names(IEnumerable<ChartSeries> series, string? total = null)
+    {
+        var names = series.Select(s => new[] { s.Name, s.Class });
+        return JsonSerializer.Serialize(total is null ? names : names.Prepend([total, null!]));
+    }
+
+    /// <summary><c>Jan 2027: Forecast $15,820; Goal $18,000</c>. The script takes it apart by the names, so its form is fixed.</summary>
+    public static string Text(string date, IEnumerable<(string Name, string Amount)> parts) =>
+        $"{date}: {string.Join("; ", parts.Select(p => $"{p.Name} {p.Amount}"))}";
+}
