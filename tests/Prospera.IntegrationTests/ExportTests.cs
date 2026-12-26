@@ -258,6 +258,38 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Shares_have_what_is_held_every_entry_dividends_and_prices()
+    {
+        var request = Home.NewAccount(AccountKind.Shares);
+        (request.Name, request.Source) = ("Index funds", BalanceSource.Holdings);
+        var account = await Home.AddAsync(request);
+        Assert.DoesNotContain("Holdings", (await DownloadAsync("/export/everything", "everything")).Names);
+        // A name like a formula stays text.
+        var entry = await AddAsync(HoldingEntryKind.Buy, Day(2026, 7, 1), 1_050_000_000, 1_000_00);
+        await AddAsync(HoldingEntryKind.Dividend, Day(2026, 12, 1), 0, 45_50);
+        await Home.PutAsync<SecurityPrice>($"/v1/securities/{entry.SecurityId}/prices", new RecordPriceRequest { Date = Day(2026, 12, 24), PriceMicros = 98_765_400 });
+
+        var file = await DownloadAsync(await LinkOnAsync("/shares"), "shares");
+
+        Assert.Equal(["Holdings", "Share entries", "Dividends", "Prices"], file.Names);
+        // 10.5 at $98.7654 is $1,037.0367. With $45.50 paid out, that is $82.54 more than was put in.
+        var held = Assert.Single(file["Holdings"].Rows);
+        Assert.Equal(("=1+1", "10.50000000", "98.765400"), (held["Name"].Text, held["Units"].Text, held["Price"].Text));
+        Assert.Equal((1_037_04, 1_000_00, 82_54), (held["Worth"].Cents, held["Cost"].Cents, held["Gain"].Cents));
+        Assert.Equal(1_037_04, file["Holdings"].Totals["Worth"].Cents);
+        Assert.Equal(["Dividend", "Bought"], file["Share entries"].Rows.Select(r => r["What"].Text));
+        var year = Assert.Single(file["Dividends"].Rows);
+        Assert.Equal(("2027", 45_50), (year["Year to June"].Text, year["Paid to you"].Cents));
+        Assert.Contains("98.765400", file["Prices"].Rows.Select(r => r["Price"].Text));
+        Assert.Contains("Holdings", (await DownloadAsync("/export/everything", "everything")).Names);
+
+        Task<HoldingEntry> AddAsync(HoldingEntryKind kind, Google.Type.Date on, long units, long cents) => Home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        {
+            AccountId = account.Id, NewSecurity = new() { Code = "TSAU1", Name = "=1+1", Exchange = SecurityExchange.NotListed, Kind = SecurityKind.Fund }, Kind = kind, Date = on, UnitsE8 = units, AmountCents = cents,
+        });
+    }
+
+    [Fact]
     public async Task Tax_years_are_those_of_the_forecast()
     {
         var pay = await Api.CreateRecurringItemAsync(new()

@@ -136,7 +136,7 @@ public sealed partial class TransactionGrpcService
         var row = await db.Transactions.SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
         if (row.IsTransfer) throw AlreadyTransfer();
         if (row.IsSplit) throw AlreadySplit();
-        if (target.Source != BalanceSource.Values) throw RpcErrors.Precondition("That account has transactions of its own. Link the matching one instead.");
+        if (target.Source == BalanceSource.Transactions) throw RpcErrors.Precondition("That account has transactions of its own. Link the matching one instead.");
         changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name)]);
         (row.TransferAccountId, row.CategoryId, row.CategorisedBy) = (target.Id, null, CategorySource.None);
         await db.SaveChangesAsync(ct);

@@ -86,6 +86,6 @@ public sealed partial class BudgetGrpcService
 
     private static void RequireTransactions(AccountEntity account)
     {
-        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance comes from recorded values, so there is no spending to see.");
+        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance doesn't come from transactions, so there is no spending to see.");
     }
 }
