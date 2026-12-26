@@ -5,6 +5,7 @@ package prospera.v1;
 import "google/api/annotations.proto";
 import "google/type/date.proto";
 import "prospera/v1/accounts.proto";
+import "prospera/v1/recurring.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
@@ -132,6 +133,8 @@ message GetFlowRequest {
   google.type.Date date = 2;
   // The recurring income whose pays the cycles go by; the one that pays the most in a year when left out.
   string pay_item_id = 3;
+  // Whether to give what was planned as well.
+  bool include_planned = 4;
 }
 
 // What moved in one period.
@@ -164,4 +167,24 @@ message GetFlowResponse {
   repeated FlowPay pays = 13;
   // The one the period goes by; empty for a month.
   string pay_item_id = 14;
+  // The usual route: what recurring pays, transfers and bills had due in the period. Set only when asked for.
+  PlannedFlow planned = 15;
+}
+
+// What was planned for a period, whether or not it happened. Only recurring items are in it, and not those skipped.
+message PlannedFlow {
+  // The last day looked at: the period's own, or for a pay cycle that isn't over the day before the next pay is due.
+  google.type.Date to = 1;
+  // The movements, largest first.
+  repeated PlannedMovement movements = 2;
+  // What goes round and comes back, largest first.
+  repeated FlowLoop loops = 3;
+}
+
+// Everything planned one way between the same two ends.
+message PlannedMovement {
+  // The ends, the planned amounts together, how many there are, and the first and last dates due.
+  FlowMovement movement = 1;
+  // The dates it is made of and what became of each, in order. A pay whose cycles are shown is in the one it arrived in.
+  repeated Occurrence dues = 2;
 }
