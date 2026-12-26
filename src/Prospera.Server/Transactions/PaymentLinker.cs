@@ -163,9 +163,9 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
     }
 
     /// <summary>The last date a person linked two accounts with each pair of words.</summary>
-    private async Task<Dictionary<(Guid, Guid, string, string), DateOnly>> LinkedByPeopleAsync(Guid[] from, CancellationToken ct)
+    private async Task<Dictionary<(Guid, Guid, string, string), DateOnly>> LinkedByPeopleAsync(Guid[] payers, CancellationToken ct)
     {
-        var rows = await (from o in db.Transactions.Where(t => from.Contains(t.AccountId) && t.TransferId != null && t.AmountCents < 0)
+        var rows = await (from o in db.Transactions.Where(t => payers.Contains(t.AccountId) && t.TransferId != null && t.AmountCents < 0)
                           join i in db.Transactions on o.TransferId equals i.TransferId
                           where i.Id != o.Id && (o.LinkedBy == LinkSource.None || o.LinkedBy == LinkSource.Person || i.LinkedBy == LinkSource.None || i.LinkedBy == LinkSource.Person)
                           select new { From = o.AccountId, To = i.AccountId, Out = o.MatchText, In = i.MatchText, o.Date }).ToListAsync(ct);

@@ -1,6 +1,7 @@
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Accounts;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
@@ -21,9 +22,8 @@ public sealed partial class TransactionGrpcService
         if (ours.Count == 0) return response;
 
         var suggestions = TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, ct));
-        var owed = await db.Accounts.AsNoTracking()
-            .Where(a => a.ClosedOn == null && a.Source == BalanceSource.Transactions && (a.Kind == AccountKind.CreditCard || a.Kind == AccountKind.Mortgage || a.Kind == AccountKind.Loan))
-            .Select(a => a.Id).ToListAsync(ct);
+        var kinds = await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && a.Source == BalanceSource.Transactions).Select(a => new { a.Id, a.Kind }).ToListAsync(ct);
+        var owed = kinds.Where(a => a.Kind.IsDebt()).Select(a => a.Id).ToList();
         var suggested = suggestions.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToArray();
         var rows = await db.Transactions.AsNoTracking()
             .Where(t => suggested.Contains(t.Id)
