@@ -15,7 +15,7 @@ namespace Prospera.Server.Flows;
 
 /// <summary>How money moved through the accounts. Everything is worked out from one moment's records when asked for.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock) : FlowService.FlowServiceBase
+public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, RecurringOccurrences occurrences) : FlowService.FlowServiceBase
 {
     /// <summary>How far either side of a day to look for pays: a yearly one is still found.</summary>
     private const int PayDays = 400;
@@ -51,14 +51,44 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock) 
             Earlier = dates.Earlier.ToProto(), Later = dates.Later.ToProto(), PayItemId = cycle is null ? "" : pay!.Id.ToString(),
             Accounts = { flow.Accounts.Select(a => ToMessage(a, dates)) },
             Movements = { flow.Movements.Select(ToMessage) },
-            Loops = { flow.Loops.Select(l => new FlowLoop { AmountCents = l.Cents, AccountIds = { l.AccountIds.Select(id => id.ToString()) } }) },
+            Loops = { flow.Loops.Select(ToMessage) },
             Pays = { pays.Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
         };
         var moved = flow.Accounts.Select(a => a.Account.Id).ToHashSet();
         response.QuietAccountIds.AddRange(accounts.Where(a => a.Source == BalanceSource.Transactions && !moved.Contains(a.Id) && a.OpeningDate <= dates.To && (a.ClosedOn is null || a.ClosedOn >= dates.From))
             .Select(a => a.Id.ToString()));
         (response.UnlinkedCount, response.UnlinkedCents) = Unlinked(await TransferCandidates.FreeAsync(db, ct), dates.From, dates.To);
+        if (request.IncludePlanned) response.Planned = await PlannedAsync(cycle is null ? null : pay, dates, today, ct);
         return response;
+    }
+
+    /// <param name="pay">The income the period goes by; null for a month.</param>
+    private async Task<PlannedFlow> PlannedAsync(RecurringItemEntity? pay, FlowDates dates, DateOnly today, CancellationToken ct)
+    {
+        // A cycle that isn't over goes on to the day before its next pay. That one may be late already, and the last may have come early.
+        var to = pay is not null && dates.Ongoing && pay.Schedule.NextAfter(dates.From.AddDays(OccurrenceMatcher.DaysBefore)) is { } next && next > today ? next.AddDays(-1) : dates.To;
+        var dues = await occurrences.BetweenAsync(dates.From.AddDays(-OccurrenceMatcher.DaysAfter), to.AddDays(OccurrenceMatcher.DaysBefore), ct);
+        var planned = PlannedRoute.Of(dues.Where(d => DayOf(d) >= dates.From && DayOf(d) <= to), await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct));
+        return new()
+        {
+            To = to.ToProto(),
+            Movements =
+            {
+                planned.Movements.Select(m => new PlannedMovement
+                {
+                    Movement = new()
+                    {
+                        From = ToMessage(m.From), To = ToMessage(m.To), AmountCents = m.Cents, OneWayCents = m.OneWayCents, Count = m.Dues.Count,
+                        FirstDate = m.Dues.Min(d => d.Occurrence.Due).ToProto(), LastDate = m.Dues.Max(d => d.Occurrence.Due).ToProto(),
+                    },
+                    Dues = { m.Dues.Select(RecurringGrpcService.ToMessage) },
+                }),
+            },
+            Loops = { planned.Loops.Select(ToMessage) },
+        };
+
+        // The cycle began when its pay arrived, which may not be the day it was due.
+        DateOnly DayOf(ItemOccurrence due) => due.Item.Id == pay?.Id && due.Occurrence.PaidOn is { } arrived ? arrived : due.Occurrence.Due;
     }
 
     private async Task<MoneyFlow> FlowAsync(IReadOnlyList<AccountEntity> accounts, DateOnly from, DateOnly to, CancellationToken ct)
@@ -130,6 +160,8 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock) 
         From = ToMessage(movement.From), To = ToMessage(movement.To), AmountCents = movement.Cents, Count = movement.Count, FirstDate = movement.First.ToProto(), LastDate = movement.Last.ToProto(),
         OneWayCents = movement.OneWayCents, CategoryId = movement.CategoryId?.ToString() ?? "",
     };
+
+    private static FlowLoop ToMessage(Loop loop) => new() { AmountCents = loop.Cents, AccountIds = { loop.AccountIds.Select(id => id.ToString()) } };
 
     private static FlowEnd ToMessage(End end) => new() { Kind = end.Kind, AccountId = end.AccountId?.ToString() ?? "", Name = end.Name };
 }

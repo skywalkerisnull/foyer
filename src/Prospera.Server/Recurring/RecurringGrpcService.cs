@@ -471,7 +471,7 @@ public sealed class RecurringGrpcService(
         };
     }
 
-    private static Occurrence ToMessage(ItemOccurrence due)
+    internal static Occurrence ToMessage(ItemOccurrence due)
     {
         var (item, occurrence) = due;
         var message = new Occurrence

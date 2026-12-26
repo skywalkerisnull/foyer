@@ -11,11 +11,12 @@ internal static class FlowText
     public const string Page = "/flow";
 
     /// <summary>The page for a day in a period; for a pay cycle, with the income it goes by.</summary>
-    public static string Url(string payItemId, Google.Type.Date? date)
+    public static string Url(string payItemId, Google.Type.Date? date, bool planned = false)
     {
         var query = new QueryBuilder();
         if (payItemId.Length > 0) query.Add("pay", payItemId);
         if (date is not null) query.Add("date", DayText.ForInput(date.ToDay()));
+        if (planned) query.Add("view", PlannedView.Name);
         return Page + query.ToQueryString();
     }
 

@@ -475,7 +475,7 @@ public sealed class ProsperaApiClient(HttpClient http)
 
     /// <summary>What moved through the accounts in a month or a pay cycle.</summary>
     public Task<GetFlowResponse> GetFlowAsync(GetFlowRequest request, CancellationToken ct = default) =>
-        SendAsync<GetFlowResponse>(HttpMethod.Get, "v1/flow" + Query([("period", Number((int)request.Period)), .. Day("date", request.Date), ("pay_item_id", request.PayItemId)]), null, ct);
+        SendAsync<GetFlowResponse>(HttpMethod.Get, "v1/flow" + Query([("period", Number((int)request.Period)), .. Day("date", request.Date), ("pay_item_id", request.PayItemId), ("include_planned", request.IncludePlanned ? "true" : "")]), null, ct);
 
     /// <param name="envelopeId">For only the goals on an envelope, which needs no forecast.</param>
     /// <param name="ct">Stops it.</param>

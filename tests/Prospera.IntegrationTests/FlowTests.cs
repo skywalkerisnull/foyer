@@ -67,6 +67,40 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_planned_route_is_beside_what_happened_and_says_what_was_not_seen()
+    {
+        await ItemAsync("Employer", RecurringKind.Income, everyday, 6_000_00, 10, category: "Salary");
+        await ItemAsync("Loan money", RecurringKind.Transfer, everyday, -3_300_00, 12, holding);
+        await ItemAsync("Loan top-up", RecurringKind.Transfer, everyday, -650_00, 21, holding);
+        await ItemAsync("Home loan", RecurringKind.Transfer, holding, -3_300_00, 29, loan);
+        await home.SpendAsync(everyday, Day(2026, 12, 10), 6_000_00, "Employer", categories["Salary"].Id);
+        await home.SpendAsync(everyday, Day(2026, 12, 12), -3_300_00, "Loan money");
+        await home.SpendAsync(holding, Day(2026, 12, 12), 3_300_00, "Loan money");
+
+        Assert.Null((await FlowAsync("")).Planned);
+        var planned = (await FlowAsync("?include_planned=true")).Planned;
+
+        Assert.Equal(Day(2026, 12, 31), planned.To);
+        Assert.Equal([("Salary", "Joint everyday", 6_000_00), ("Joint everyday", "Loan holding", 3_950_00), ("Loan holding", "Home loan", 3_300_00)], planned.Movements.Select(m => (m.Movement.From.Name, m.Movement.To.Name, m.Movement.AmountCents)));
+        Assert.Equal([OccurrenceState.Paid, OccurrenceState.Late], planned.Movements[1].Dues.Select(d => d.State));
+        Assert.Equal(OccurrenceState.Due, Assert.Single(planned.Movements[2].Dues).State);
+
+        var page = await PageAsync("/flow?view=planned");
+        Assert.Contains("4 payments were planned: 2 seen, 1 not seen and 1 still to come.", page);
+        Assert.Contains("Joint everyday to Loan holding. Planned $650.00<", page);
+        Assert.Contains("Not seen, 4 days late", page);
+        Assert.Contains("<title>Joint everyday to Loan holding: Planned $3,950.00, 2 transfers, 12 Dec to 21 Dec. 1 of 2 not seen</title>", page);
+        Assert.Contains("An estimate from your own figures and the assumptions shown.", page);
+        // What happened is what the page opens with.
+        Assert.DoesNotContain("Not seen", await PageAsync("/flow"));
+    }
+
+    private Task<RecurringItem> ItemAsync(string name, RecurringKind kind, Account account, long cents, int day, Account? other = null, string? category = null) => home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+    {
+        Name = name, Kind = kind, AccountId = account.Id, OtherAccountId = other?.Id ?? "", CategoryId = category is null ? "" : categories[category].Id, AmountCents = cents, Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, day), MatchText = name.ToUpperInvariant(),
+    });
+
+    [Fact]
     public async Task A_pay_cycle_goes_by_when_pays_arrived_even_before_the_item_was_first_due()
     {
         var pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
