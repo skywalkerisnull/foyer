@@ -15,6 +15,7 @@ h2 { font-size: var(--fs-l); }
 h3 { font-size: var(--fs-m); }
 p { margin: 0; max-width: 68ch; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
+.bullets { list-style: disc; padding-left: var(--s-5); }
 a { color: var(--c-accent); text-underline-offset: .18em; }
 a:hover { color: var(--c-accent-hover); }
 :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; border-radius: var(--r-1); }
@@ -64,6 +65,8 @@ a:hover { color: var(--c-accent-hover); }
 .nav-more[open] > summary { color: var(--c-ink); background: var(--c-sunken); }
 .nav-menu { position: absolute; right: var(--s-2); bottom: calc(100% + var(--s-2)); width: 14rem; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-2); box-shadow: var(--shadow-pop); padding: var(--s-2); }
 .nav-menu .nav-link { flex-direction: row; justify-content: flex-start; gap: var(--s-3); min-height: var(--tap); padding: 0 var(--s-3); font-size: var(--fs-m); }
+/* In the menu, the tab bar's line would sit above one row of a list. */
+.nav-menu .nav-link[aria-current="page"] { box-shadow: none; background: var(--c-accent-wash); border-radius: var(--r-1); }
 .nav-link .avatar { width: 1.5rem; height: 1.5rem; font-size: var(--fs-xs); }
 .nav-link .avatar + span { min-width: 0; overflow-wrap: anywhere; }
 
