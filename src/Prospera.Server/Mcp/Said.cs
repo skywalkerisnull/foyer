@@ -15,7 +15,10 @@ internal sealed record Money(string Text, long Cents);
 internal static class Said
 {
     public const int NameMax = 100;
-    public const string EstimateNote = "An estimate, worked out from the assumptions given and the plans entered in Prospera. It is not advice.";
+    public const string EstimateNote =
+        "An estimate, worked out from the assumptions given and the plans entered in Prospera. It is not advice. "
+        + "It leaves out what employers and salary sacrifice put into super, and all tax: refunds, bills, and what a rental, interest or dividends do to tax. "
+        + "So super, and with it net worth, is lower or different here from what Prospera's own pages show.";
 
     /// <summary><c>-$1,234.50</c>, with an ordinary minus sign.</summary>
     public static Money Money(long cents) => new(MoneyText.Format(cents).Replace('\u2212', '-'), cents);
@@ -77,6 +80,18 @@ internal static class Said
         if (last < first) throw new AssistantRefusal("to: this is before from.");
         if (first.Year < 9998 && last >= first.AddMonths(12)) throw new AssistantRefusal("to: ask about at most 12 months at a time.");
         return (first.ToProto(), last.ToProto());
+    }
+
+    /// <summary>
+    /// A month that is over, as its first and last day. Nothing finer: a day's total is often one purchase, and asking about
+    /// two stretches that end a day apart comes to the same.
+    /// </summary>
+    public static (DateOnly First, DateOnly Last) ReadMonth(string argument, string value, DateOnly today)
+    {
+        if (!DateOnly.TryParseExact(value.Trim(), "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first) || first.Year is < Fields.EarliestYear or > 9998)
+            throw new AssistantRefusal($"{argument}: give a month as YYYY-MM.");
+        var last = first.AddMonths(1).AddDays(-1);
+        return last < today ? (first, last) : throw new AssistantRefusal($"{argument}: that month isn't over yet. Only whole months that are over can be asked about.");
     }
 
     /// <summary>An id of the API's; anything else never becomes part of an address.</summary>

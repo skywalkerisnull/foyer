@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Prospera.Contracts.V1;
+using Prospera.Server.Infrastructure;
 using Prospera.Server.Web;
 
 namespace Prospera.Server.Mcp;
@@ -18,7 +19,7 @@ internal sealed record CategoryFigures(string Category, string Group, Money Amou
 
 /// <summary>What there is, and where it went.</summary>
 [McpServerToolType]
-internal sealed class WorthTools(ProsperaApiClient api, AssistantNote note)
+internal sealed class WorthTools(ProsperaApiClient api, AssistantNote note, HouseholdClock clock)
 {
     [McpServerTool(Name = "list_accounts", Title = "Accounts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The open accounts: name, kind, who owns how much of each, and today's balance. Debts are negative. An account whose balance comes from a value someone recorded, such as super or a home, has the date of it.")]
@@ -46,11 +47,13 @@ internal sealed class WorthTools(ProsperaApiClient api, AssistantNote note)
     }
 
     [McpServerTool(Name = "get_spending", Title = "Money in and out", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What came in and went out between two dates, added up by category. Spending is negative. Transfers between the household's own accounts are left out. There are no single transactions.")]
+    [Description("What came in and went out in one or more whole months that are over, added up by category. Spending is negative. Transfers between the household's own accounts are left out. There are no single transactions, and nothing for this month yet.")]
     public async Task<SpendingFigures> SpendingAsync(
-        [Description("The first date, YYYY-MM-DD.")] string from, [Description("The last date, YYYY-MM-DD, at most 12 months later.")] string to, CancellationToken ct)
+        [Description("The first month, YYYY-MM.")] string from, [Description("The last month, YYYY-MM: the same one, or at most 12 months in all.")] string to, CancellationToken ct)
     {
-        var (first, last) = Said.ReadPeriod(note, from, to);
+        // This month so far would do as days do: ask today and tomorrow, and the difference is a day's purchases.
+        var (start, end) = (Said.ReadMonth("from", from, clock.Today()).First, Said.ReadMonth("to", to, clock.Today()).Last);
+        var (first, last) = Said.ReadPeriod(note, DayText.ForInput(start), DayText.ForInput(end));
         var sums = await api.GetMoneyInOutAsync(first, last, ct);
         note.Rows = sums.Income.Count + sums.Spending.Count;
         return new(Said.Day(first), Said.Day(last), [.. sums.Income.Select(Of)], [.. sums.Spending.Select(Of)],

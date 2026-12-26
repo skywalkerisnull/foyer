@@ -490,8 +490,8 @@ public sealed class ProsperaApiClient(HttpClient http)
         SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:stop", new StopAssistantRequest(), ct);
 
     /// <summary>What assistants asked for lately, newest first.</summary>
-    public async Task<IReadOnlyList<AssistantCall>> ListAssistantCallsAsync(CancellationToken ct = default) =>
-        (await SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, "v1/assistant/calls", null, ct)).Calls;
+    public Task<ListAssistantCallsResponse> ListAssistantCallsAsync(string pageToken = "", CancellationToken ct = default) =>
+        SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, $"v1/assistant/calls{Query(("page_token", pageToken))}", null, ct);
 
     public Task<CompareScenariosResponse> CompareScenariosAsync(CompareScenariosRequest request, CancellationToken ct = default) =>
         SendAsync<CompareScenariosResponse>(HttpMethod.Post, "v1/scenarios:compare", request, ct);

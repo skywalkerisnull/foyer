@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -17,6 +18,23 @@ internal sealed class AssistantNote
     public int Rows { get; set; }
 }
 
+/// <summary>Lets each person's assistants work out one forecast at a time: a few long ones at once would keep the pages waiting.</summary>
+internal sealed class AssistantTurns
+{
+    /// <summary>The tools that run a forecast. Goals are held against one.</summary>
+    private static readonly HashSet<string> Forecasts = ["get_forecast", "compare_what_ifs", "try_what_if", "list_goals"];
+
+    private readonly ConcurrentDictionary<Guid, bool> busy = [];
+
+    /// <returns>The turn, to dispose of when the tool is done; null when this person's assistant has one already.</returns>
+    public IDisposable? Take(string tool, Guid person) => !Forecasts.Contains(tool) ? new Turn(() => { }) : busy.TryAdd(person, true) ? new Turn(() => busy.TryRemove(person, out _)) : null;
+
+    private sealed class Turn(Action done) : IDisposable
+    {
+        public void Dispose() => done();
+    }
+}
+
 /// <summary>Why an assistant gets no answer, in words for it and the person. They never quote what is stored.</summary>
 internal sealed class AssistantRefusal(string message) : Exception(message);
 
@@ -24,11 +42,12 @@ internal sealed class AssistantRefusal(string message) : Exception(message);
 /// Stands before every tool. It checks that everyone agrees, and writes each call down before its answer leaves. When the call can't be
 /// recorded, there is no answer.
 /// </summary>
-internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current, TimeProvider clock, AssistantNote note, ILogger<AssistantGate> logger)
+internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current, TimeProvider clock, AssistantNote note, AssistantTurns turns, ILogger<AssistantGate> logger)
 {
     private const string NotLinked = "This sign-in isn't linked to a person in Prospera. Open Prospera, sign in and choose who you are.";
     private const string NotAgreed =
         "Not everyone in the household lets AI assistants read its figures, or someone's 90 days are over. Each person turns it on for themselves in Prospera, on their profile page.";
+    private const string Busy = "Prospera is busy with another forecast for you. Wait for its answer, then try again.";
     private const string Unexpected = "Something went wrong in Prospera, and there is no answer.";
 
     /// <param name="tool">The tool's name; null when there is no such tool.</param>
@@ -42,7 +61,9 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
             var result = person is null ? Refuse(NotLinked)
                 : !(await db.AgreementsAsync(ct)).Allow(clock.GetUtcNow()) ? Refuse(NotAgreed)
                 : tool is null ? Refuse("There is no such tool.")
-                : await AnswerAsync(run);
+                : await InTurnAsync(tool, person.Id, run);
+            // Someone may have stopped it while the tool was working.
+            if (result.IsError != true && !(await db.AgreementsAsync(ct)).Allow(clock.GetUtcNow())) result = Refuse(NotAgreed);
             var refused = result.IsError == true;
             db.AssistantCalls.Add(new()
             {
@@ -58,6 +79,12 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
             Log(ex);
             return Refuse(Unexpected);
         }
+    }
+
+    private async ValueTask<CallToolResult> InTurnAsync(string tool, Guid person, Func<ValueTask<CallToolResult>> run)
+    {
+        using var turn = turns.Take(tool, person);
+        return turn is null ? Refuse(Busy) : await AnswerAsync(run);
     }
 
     private async ValueTask<CallToolResult> AnswerAsync(Func<ValueTask<CallToolResult>> run)

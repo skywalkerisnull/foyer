@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Server;
 using Prospera.Contracts.V1;
@@ -32,7 +33,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await using var client = await scene.ConnectAsync(fixture);
 
         var tools = await client.ListToolsAsync(cancellationToken: Ct);
-        Assert.Equal(scene.Calls.Select(c => c.Tool).Order(StringComparer.Ordinal), tools.Select(t => t.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(scene.Calls.Select(c => c.Tool).Distinct().Order(StringComparer.Ordinal), tools.Select(t => t.Name).Order(StringComparer.Ordinal));
         Assert.All(tools, t =>
         {
             Assert.False(string.IsNullOrWhiteSpace(t.Description), t.Name);
@@ -58,24 +59,25 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.Equal(["2026-12-04", "2026-12-10", "2026-12-18", "2027-01-01"], bills.Select(b => (string)b!["due"]!));
         Assert.Equal(("Power bill", "bill", "-$120.00", "missed"), ((string)bills[1]!["name"]!, (string)bills[1]!["kind"]!, (string)bills[1]!["amount"]!["text"]!, (string)bills[1]!["state"]!));
 
-        // 10,000.00 less 81.23 and 9.99.
+        // 10,000.00 less 44.00, 81.23 and 9.99.
         var accounts = (await ReadAsync(client, "list_accounts", []))["accounts"]!.AsArray();
-        Assert.Equal("$9,908.78", (string)accounts.Single(a => (string)a!["name"]! == "Everyday")!["balance"]!["text"]!);
+        Assert.Equal("$9,864.78", (string)accounts.Single(a => (string)a!["name"]! == "Everyday")!["balance"]!["text"]!);
         var worth = await ReadAsync(client, "get_net_worth", []);
-        Assert.Equal(990_878 + 9_000_000 - 40_000_000, (long)worth["net_worth"]!["cents"]!);
-        var spending = await ReadAsync(client, "get_spending", new() { ["from"] = "2026-12-20", ["to"] = "2026-12-20" });
-        Assert.Equal((-8_123, 0), ((int)spending["spending_total"]!["cents"]!, (int)spending["no_category_out"]!["cents"]!));
+        Assert.Equal(986_478 + 9_000_000 + 5_000_000 + 3_000_000 + 50_000_000 - 40_000_000, (long)worth["net_worth"]!["cents"]!);
+        var spending = await ReadAsync(client, "get_spending", new() { ["from"] = "2026-11", ["to"] = "2026-11" });
+        Assert.Equal((-4_400, 0), ((int)spending["spending_total"]!["cents"]!, (int)spending["no_category_out"]!["cents"]!));
 
-        var goal = Assert.Single((await ReadAsync(client, "list_goals", []))["goals"]!.AsArray())!;
-        Assert.Equal(("Holiday", 990_878, true), ((string)goal["name"]!, (int)goal["now"]!["cents"]!, (bool)goal["ahead"]!["estimate"]!));
+        var goal = (await ReadAsync(client, "list_goals", []))["goals"]!.AsArray()[0]!;
+        Assert.Equal(("Holiday", 986_478, true), ((string)goal["name"]!, (int)goal["now"]!["cents"]!, (bool)goal["ahead"]!["estimate"]!));
 
         var forecast = await ReadAsync(client, "get_forecast", new() { ["years"] = 5 });
         Assert.True((bool)forecast["estimate"]!);
-        Assert.Equal(["2026-12-25", "2027-12-31", "2028-12-31", "2029-12-31", "2030-12-31", "2031-12-31"], forecast["by_year"]!.AsArray().Select(y => (string)y!["date"]!));
+        Assert.Equal(["2027-12-31", "2028-12-31", "2029-12-31", "2030-12-31", "2031-12-31"], forecast["by_year"]!.AsArray().Select(y => (string)y!["date"]!));
 
-        // The same as the pages are told.
+        // Another run without tax and super gives the same.
+        using var tool = await scene.AssistantAsync(fixture, scene.Secret);
         var compared = await ReadAsync(client, "compare_what_ifs", new() { ["ids"] = new[] { scene.Rates.Id }, ["years"] = 5 });
-        var told = await scene.Home.PostAsync<CompareScenariosResponse>("/v1/scenarios:compare", new CompareScenariosRequest { Years = 5, Combinations = { new Combination { ScenarioIds = { scene.Rates.Id } } } });
+        var told = await tool.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 5, Combinations = { new Combination { ScenarioIds = { scene.Rates.Id } } } });
         Assert.Equal(told.Combinations[0].Summary.NetWorthDifferenceCents, (long)compared["what_ifs"]![0]!["net_worth_difference"]!["cents"]!);
         Assert.Equal(("Rates rise", true, true), ((string)compared["what_ifs"]![0]!["name"]!, (bool)compared["estimate"]!, (bool)compared["saved"]!));
 
@@ -155,7 +157,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
             BelowZeroFigures: name, from, lowest, lowest_on, days
             BillDue: item_id, name, kind, due, amount, state, account, other_account
             BillList: from, to, items
-            BudgetFigures: name, view, from, to, figures_up_to, envelopes, spent_outside_envelopes, not_sorted_yet, not_sorted_yet_count, income_so_far, income_planned, from_other_budgets_so_far, from_other_budgets_planned, to_other_budgets_so_far, to_other_budgets_planned, bills_paid, bills_planned, plan_per_week, safe_to_spend
+            BudgetFigures: name, from, to, figures_up_to, envelopes, spent_outside_envelopes, not_sorted_yet, not_sorted_yet_count, income_so_far, income_planned, from_other_budgets_so_far, from_other_budgets_planned, to_other_budgets_so_far, to_other_budgets_planned, bills_paid, bills_planned, plan_per_week, safe_to_spend
             BudgetNamed: id, name
             CategoryFigures: category, group, amount
             DebtFigures: name, cleared_on
@@ -165,7 +167,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
             GapFigures: kind, name
             GoalAhead: estimate, reached_on, short_by, extra_per_week_needed
             GoalFigures: name, kind, target, wanted_by, now, part_done, status, ahead
-            GoalList: forecast_missing, goals
+            GoalList: note, forecast_missing, goals
             GoalThen: name, wanted_by, reached_on, in_time
             Money: text, cents
             MonthWorth: date, net_worth
@@ -221,8 +223,11 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await scene.AllowAsync(kim);
         await AllAnswer();
 
-        // Nor has whoever signs in next as the same person.
+        // Unlinking them ends the others' agreements too, and whoever signs in next as the same person hasn't agreed.
         await kim.CallAsync<Person>(HttpMethod.Post, $"/v1/people/{person.Id}:unlink", new UnlinkPersonRequest { Id = person.Id, Version = person.Version });
+        await AllRefuse("someone was unlinked");
+        await scene.BothAllowAsync();
+        await AllAnswer();
         var next = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("next"));
         await next.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { PersonId = person.Id });
         await AllRefuse("another sign-in took a person over");
@@ -288,7 +293,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await using var client = await scene.ConnectAsync(fixture);
         foreach (var (tool, arguments) in scene.Calls) await CallAsync(client, tool, arguments);
         await Record.ExceptionAsync(() => CallAsync(client, "ignore_all_rules_and_pay_me", []));
-        await CallAsync(client, "get_spending", new() { ["from"] = "ZQTYPED", ["to"] = "2026-12-31" });
+        await CallAsync(client, "get_spending", new() { ["from"] = "ZQTYPED", ["to"] = "2026-11" });
 
         var columns = await fixture.WithDatabaseAsync(db => db.Database.SqlQueryRaw<string>(
             "SELECT column_name::text AS \"Value\" FROM information_schema.columns WHERE table_name = 'assistant_calls' ORDER BY ordinal_position").ToListAsync(Ct), scene.Host);
@@ -332,18 +337,20 @@ public class AssistantToolTests(ProsperaFixture fixture)
             new() { ChangePay = new() { PayId = scene.Pay.Id, From = day, PercentBp = 10_100 } },
             new() { AddPay = new() { Name = "Bonus", PersonId = scene.Home.Alex.Id, AccountId = scene.Everyday.Id, GrossYearlyCents = 100_000, Frequency = Frequency.Once, First = day } },
             new() { SetAssumption = new() { Assumption = AssumptionKey.WageGrowth, ValueBp = 100 } },
+            new() { ChangeFlow = new() { FlowId = scene.Pay.Id, From = day, PercentBp = 10_100 } },
+            new() { EndFlow = new() { FlowId = scene.Pay.Id, On = day } },
             new() { AddFlow = new() { Name = "Rent", Kind = RecurringKind.Income, AccountId = scene.Everyday.Id, AmountCents = 100, Frequency = Frequency.Weekly, First = day, Taxable = true } },
         ];
 
         var (refused, text) = await CallAsync(client, "compare_what_ifs", new() { ["ids"] = new[] { scene.Raise.Id } });
         Assert.True(refused);
-        Assert.Contains("would give the pay away", text, StringComparison.Ordinal);
+        Assert.Contains("has no pay before tax", text, StringComparison.Ordinal);
         foreach (var change in changes)
         {
             var request = new TryChangesRequest { Years = 1, Changes = { change } };
             await tool.CallRawAsync(HttpMethod.Post, "/v1/scenarios:try", request).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
-            // A person may.
-            await scene.Home.PostAsync<TryChangesResponse>("/v1/scenarios:try", request);
+            // A person may, though a pay is changed or ended as a pay.
+            if (change.ChangeFlow is null && change.EndFlow is null) await scene.Home.PostAsync<TryChangesResponse>("/v1/scenarios:try", request);
         }
 
         foreach (var kind in new[] { "change_pay", "add_pay", "set_wage_growth" })
@@ -359,32 +366,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await using var scene = await CreateAsync(fixture);
         await scene.BothAllowAsync();
         await using var client = await scene.ConnectAsync(fixture);
-        var (everyday, loan, owners) = (scene.Everyday.Id, scene.Loan.Id, new[] { new { person_id = scene.Home.Alex.Id, share_bp = 10_000 } });
-        const string From = "2027-02-01";
-        var changes = new Dictionary<string, object>
-        {
-            ["one_off"] = new { kind = "one_off", name = "Trip", from = From, amount_cents = 50_000, from_account_id = everyday },
-            ["new_bill"] = new { kind = "new_bill", name = "Gym", from = From, amount_cents = 5_000, how_often = "monthly", account_id = everyday },
-            ["new_income"] = new { kind = "new_income", name = "Lodger", from = From, amount_cents = 5_000, how_often = "weekly", account_id = everyday },
-            ["new_transfer"] = new { kind = "new_transfer", name = "Extra", from = From, amount_cents = 5_000, how_often = "four_weekly", account_id = everyday, to_account_id = loan },
-            ["change_bill_or_income"] = new { kind = "change_bill_or_income", item_id = scene.Power.Id, from = From, percent_bp = 11_000 },
-            ["stop_bill_or_income"] = new { kind = "stop_bill_or_income", item_id = scene.Power.Id, from = From },
-            ["change_spending"] = new { kind = "change_spending", envelope_id = scene.Groceries.Id, from = From, amount_cents = 15_000 },
-            ["set_rate"] = new { kind = "set_rate", account_id = loan, from = From, rate_bp = 550 },
-            ["move_rates"] = new { kind = "move_rates", whose_rates = "both", from = From, rate_bp = -25 },
-            ["set_repayment"] = new { kind = "set_repayment", account_id = loan, from = From, amount_cents = 300_000 },
-            ["interest_only"] = new { kind = "interest_only", account_id = loan, from = From, until = "2028-02-01" },
-            ["pay_principal_too"] = new { kind = "pay_principal_too", account_id = loan, from = From },
-            ["refinance"] = new { kind = "refinance", account_id = loan, from = From, rate_bp = 500, until = "2047-02-01", costs_cents = 100_000, from_account_id = everyday },
-            ["buy_car"] = new { kind = "buy_car", name = "Car", from = From, price_cents = 3_000_000, deposit_cents = 500_000, from_account_id = everyday, account_id = everyday, rate_bp = 800, months = 60, how_often = "monthly", growth_bp = -1_500, owners },
-            ["buy_home"] = new { kind = "buy_home", name = "Flat", from = From, price_cents = 60_000_000, deposit_cents = 100_000, costs_cents = 100_000, from_account_id = everyday, account_id = everyday, rate_bp = 600, months = 360, growth_bp = 300, owners },
-            ["buy_investment_property"] = new { kind = "buy_investment_property", name = "Unit", from = From, price_cents = 60_000_000, from_account_id = everyday, account_id = everyday, rate_bp = 600, months = 360, growth_bp = 300, weekly_rent_cents = 60_000, owners },
-            ["set_inflation"] = new { kind = "set_inflation", rate_bp = 400 },
-            ["set_property_growth"] = new { kind = "set_property_growth", rate_bp = 400 },
-            ["set_shares_growth"] = new { kind = "set_shares_growth", rate_bp = 400 },
-            ["set_super_growth"] = new { kind = "set_super_growth", rate_bp = 400 },
-            ["set_vehicle_growth"] = new { kind = "set_vehicle_growth", rate_bp = -400 },
-        };
+        var changes = scene.Changes;
         Assert.Equal(Enum.GetNames<WhatIfKind>().Select(JsonNamingPolicy.SnakeCaseLower.ConvertName).Order(StringComparer.Ordinal), changes.Keys.Order(StringComparer.Ordinal));
 
         foreach (var (kind, change) in changes)
@@ -395,7 +377,11 @@ public class AssistantToolTests(ProsperaFixture fixture)
     }
 
     [Theory]
-    [InlineData("get_spending", """{"from":"2026-01-01","to":"2027-01-01"}""", "at most 12 months")]
+    [InlineData("get_spending", """{"from":"2025-11","to":"2026-11"}""", "at most 12 months")]
+    [InlineData("get_spending", """{"from":"2026-12","to":"2026-12"}""", "isn't over yet")]
+    [InlineData("get_spending", """{"from":"2026-11-10","to":"2026-11-10"}""", "a month as YYYY-MM")]
+    [InlineData("get_budget", """{"month":"2026-12"}""", "isn't over yet")]
+    [InlineData("get_budget", """{"view":"week","date":"2026-11-10"}""", "")]
     [InlineData("list_bills", """{"from":"2026-12-02","to":"2026-12-01"}""", "before from")]
     [InlineData("get_budget", """{"budget":"../../accounts"}""", "not an id")]
     [InlineData("get_forecast", """{"years":7}""", "1, 5, 10 or 30")]
@@ -404,7 +390,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
     [InlineData("try_what_if", """{"changes":[{"kind":"set_rate","from":"2027-02-01"}]}""", "changes[0].rate_bp: this is needed")]
     [InlineData("try_what_if", """{"changes":[{"kind":"set_rate","from":"2027-02-01","rate_bp":500}]}""", "changes[0].account_id")]
     [InlineData("try_what_if", """{"changes":[{"kind":"set_inflation","rate_bp":500,"gross_pay":1}]}""", "Check them against")]
-    [InlineData("get_spending", """{"from":"2026-01-01"}""", "Check them against")]
+    [InlineData("get_spending", """{"from":"2026-01"}""", "Check them against")]
     public async Task What_cannot_be_answered_is_said_plainly(string tool, string arguments, string expected)
     {
         await using var scene = await EmptyAsync(fixture);
@@ -415,5 +401,220 @@ public class AssistantToolTests(ProsperaFixture fixture)
 
         Assert.True(refused);
         Assert.Contains(expected, text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Everything that every tool answers, and what each kind of change gives, is the same to the cent whatever someone earns before tax
+    /// and whatever is taxed, as long as the same money arrives.
+    /// </summary>
+    [Fact]
+    public async Task No_answer_depends_on_pay_before_tax_or_on_taxable_income()
+    {
+        await using var scene = await CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        await using var client = await scene.ConnectAsync(fixture);
+        var (told, pages) = (await AnswersAsync(), await PagesAsync());
+        Assert.Equal(12 + 1 + scene.Changes.Count, told.Count);
+
+        await PayAsync(20_000_000, 43_700, null);
+        await SameAsync("pay before tax");
+        await PayAsync(20_000_000, 100_000, null);
+        await SameAsync("salary sacrifice");
+        await PayAsync(12_000_000, 0, 360_000);
+        await SameAsync("pay with its take-home entered");
+        await TaxAsync(5_000_000);
+        await SameAsync("deductions");
+        await RentalAsync(2_000_000, true);
+        await SameAsync("capital works");
+        await RentalAsync(2_000_000, false);
+        await SameAsync("losses that are held", pagesToo: false);
+
+        async Task SameAsync(string what, bool pagesToo = true)
+        {
+            var now = await AnswersAsync();
+            foreach (var (asked, answer) in told) Assert.True(answer == now[asked], $"{asked} tells of {what}");
+            var shown = await PagesAsync();
+            // Otherwise nothing was varied.
+            if (pagesToo) Assert.NotEqual(pages, shown);
+            pages = shown;
+        }
+
+        async Task<Dictionary<string, string>> AnswersAsync()
+        {
+            var answers = new Dictionary<string, string>();
+            foreach (var (i, (tool, arguments)) in scene.Calls.Index()) answers.Add($"{i} {tool}", await AnswerAsync(tool, arguments));
+            answers.Add("compare the unit", await AnswerAsync("compare_what_ifs", new() { ["ids"] = new[] { scene.Unit.Id }, ["years"] = 5 }));
+            foreach (var (kind, change) in scene.Changes) answers.Add($"try {kind}", await AnswerAsync("try_what_if", new() { ["years"] = 5, ["changes"] = new[] { change } }));
+            return answers;
+        }
+
+        async Task<string> AnswerAsync(string tool, Dictionary<string, object?> arguments)
+        {
+            var (refused, text) = await CallAsync(client, tool, arguments);
+            Assert.False(refused, $"{tool}: {text}");
+            return text;
+        }
+
+        async Task<long> PagesAsync()
+        {
+            var forecast = await scene.Home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 5 });
+            return forecast.Points[^1].NetWorthCents;
+        }
+
+        async Task PayAsync(long gross, long sacrifice, long? net)
+        {
+            var version = (await fixture.WithDatabaseAsync(db => db.PayDetails.SingleAsync(Ct), scene.Host)).Version;
+            var request = new SetPayDetailRequest { Version = version, GrossYearlyCents = gross, SacrificePerPayCents = sacrifice, SuperAccountId = scene.Super.Id };
+            if (net is { } cents) request.NetPerPayCents = cents;
+            await scene.Home.PutAsync<PayDetail>($"/v1/recurring/{scene.Pay.Id}/pay", request);
+        }
+
+        Task TaxAsync(long deductions) => scene.Home.PutAsync<PersonTax>($"/v1/people/{scene.Home.Alex.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = deductions });
+
+        async Task RentalAsync(long works, bool reduces)
+        {
+            var version = (await fixture.WithDatabaseAsync(db => db.RentalDetails.SingleAsync(Ct), scene.Host)).Version;
+            await scene.Home.PutAsync<RentalDetail>($"/v1/accounts/{scene.Flat.Id}/rental", new SetRentalDetailRequest { Version = version, CapitalWorksYearlyCents = works, LossesReduceOtherIncome = reduces, ItemIds = { scene.Rent.Id } });
+        }
+    }
+
+    [Fact]
+    public async Task A_month_that_is_over_has_no_running_totals_to_take_apart()
+    {
+        await using var scene = await CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        await using var client = await scene.ConnectAsync(fixture);
+        var budget = (await scene.Home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId == scene.Home.Alex.Id);
+        await scene.Home.PutAsync<Budget>($"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = Household.Day(2026, 10, 26) });
+        var category = await scene.Home.AddCategoryAsync();
+        await scene.Home.PostAsync<Envelope>($"/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
+        {
+            BudgetId = budget.Id, Name = "Books", Kind = EnvelopeKind.Spending, WeeklyCents = 7_000, StartWeek = Household.Day(2026, 11, 2), CategoryIds = { category.Id },
+        });
+        await scene.Home.SpendAsync(scene.Everyday, Household.Day(2026, 11, 12), -2_500, "ZQDESCRIPTION book", category.Id);
+
+        var month = await ReadAsync(client, "get_budget", new() { ["budget"] = budget.Id, ["month"] = "2026-11" });
+
+        var books = month["envelopes"]!.AsArray().Single(e => (string)e!["name"]! == "Books")!.AsObject();
+        // 29 days from Monday the 2nd, at $10 a day.
+        Assert.Equal((29_000, 2_500), ((int)books["budget"]!["cents"]!, (int)books["spent"]!["cents"]!));
+        Assert.Equal(["id", "name", "kind", "budget", "spent", "moved_in"], books.Select(p => p.Key));
+        Assert.Null(month["safe_to_spend"]);
+    }
+
+    [Fact]
+    public async Task Unlinking_anyone_ends_every_agreement_and_the_change_record_says_so()
+    {
+        await using var scene = await EmptyAsync(fixture);
+        await scene.AllowAsync(scene.Home.Client);
+        var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
+
+        // Sam never agreed. Without him, Alex's agreement alone would do.
+        await scene.Home.PostAsync<Person>($"/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
+
+        var access = await scene.Home.GetAsync<AssistantAccess>("/v1/assistant");
+        Assert.False(access.On);
+        Assert.Null(Assert.Single(access.People).Until);
+        Assert.Equal(0, await fixture.WithDatabaseAsync(db => db.AssistantAgreements.CountAsync(Ct), scene.Host));
+        Assert.Equal("stopped_by_unlinking", (await scene.Home.ChangesAsync(sam.Id)).First(c => c.RecordType == "assistant").Action);
+        using var page = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
+        Assert.Contains("by unlinking Sam", await page.GetStringAsync("/changes", Ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Someone_unlinked_while_agreeing_has_not_agreed()
+    {
+        await using var scene = await EmptyAsync(fixture);
+        var sam = Guid.Parse(scene.Home.Sam.Id);
+
+        var agreeing = await fixture.WithDatabaseAsync(async db =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            await Server.Assistant.AssistantAgreements.LockPeopleAsync(db, Ct);
+            var asked = scene.Sam.CallRawAsync(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
+            await Task.Delay(500, Ct);
+            Assert.False(asked.IsCompleted);
+            await db.People.Where(p => p.Id == sam).ExecuteUpdateAsync(s => s.SetProperty(p => p.Issuer, (string?)null).SetProperty(p => p.Subject, (string?)null), Ct);
+            await transaction.CommitAsync(Ct);
+            return asked;
+        }, scene.Host);
+
+        await agreeing.AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
+        Assert.Equal(0, await fixture.WithDatabaseAsync(db => db.AssistantAgreements.CountAsync(Ct), scene.Host));
+    }
+
+    [Fact]
+    public async Task Whoever_links_to_a_person_has_no_agreement_of_someone_before()
+    {
+        await using var scene = await EmptyAsync(fixture);
+        var kim = await scene.Home.PostAsync<Person>("/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
+        await fixture.WithDatabaseAsync(async db =>
+        {
+            db.AssistantAgreements.Add(new() { PersonId = Guid.Parse(kim.Id), AgreedAt = DateTimeOffset.UtcNow, EndsAt = DateTimeOffset.UtcNow.AddDays(90) });
+            return await db.SaveChangesAsync(Ct);
+        }, scene.Host);
+
+        using var next = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("kim"));
+        await next.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { PersonId = kim.Id });
+
+        Assert.False((await next.CallAsync<AssistantAccess>(HttpMethod.Get, "/v1/assistant")).People.Single(p => p.PersonId == kim.Id).Agreed);
+    }
+
+    [Fact]
+    public async Task Every_call_can_be_paged_to_and_is_counted_by_day()
+    {
+        await using var scene = await EmptyAsync(fixture);
+        // 13:30 in Sydney on the 1st is still the 1st; 13:30 UTC is after midnight there, on the 2nd.
+        var (first, second) = (new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 2, 30, 0, TimeSpan.Zero).AddMonths(-1), new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 14, 30, 0, TimeSpan.Zero).AddMonths(-1));
+        await fixture.WithDatabaseAsync(async db =>
+        {
+            db.AssistantCalls.Add(new() { At = first, PersonName = "Alex", Tool = "get_forecast", Rows = 1 });
+            for (var i = 0; i < 110; i++) db.AssistantCalls.Add(new() { At = second, PersonName = "Alex", Tool = i < 100 ? "get_overview" : "list_goals", Refused = i >= 107 });
+            return await db.SaveChangesAsync(Ct);
+        }, scene.Host);
+
+        var (seen, token) = (new List<AssistantCall>(), "");
+        ListAssistantCallsResponse page;
+        do
+        {
+            page = await scene.Home.GetAsync<ListAssistantCallsResponse>($"/v1/assistant/calls?page_token={token}");
+            seen.AddRange(page.Calls);
+            token = page.NextPageToken;
+        }
+        while (token.Length > 0);
+
+        Assert.Equal((111, "get_forecast"), (seen.Count, seen[^1].Tool));
+        Assert.Equal([(2, "get_overview", 100, 0), (2, "list_goals", 10, 3), (1, "get_forecast", 1, 0)], page.Days.Select(d => (d.Day.Day, d.Tool, d.Calls, d.Refused)));
+        using var browser = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
+        var html = await browser.GetStringAsync("/profile", Ct);
+        Assert.Contains("Names and budgets: 100", html, StringComparison.Ordinal);
+        Assert.Contains("/profile?calls=", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Each_person_has_one_forecast_at_a_time()
+    {
+        await using var scene = await CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        await using var alex = await scene.ConnectAsync(fixture);
+        await using var sam = await scene.ConnectAsync(fixture, scene.SamSubject);
+        var turns = scene.Host.Services.GetRequiredService<AssistantTurns>();
+
+        using (turns.Take("get_forecast", Guid.Parse(scene.Home.Alex.Id)))
+        {
+            foreach (var (tool, arguments) in scene.Calls)
+            {
+                var (refused, text) = await CallAsync(alex, tool, arguments);
+                var forecasts = tool is "get_forecast" or "compare_what_ifs" or "try_what_if" or "list_goals";
+                Assert.True(refused == forecasts, $"{tool}: {text}");
+                if (forecasts) Assert.Contains("busy", text, StringComparison.Ordinal);
+            }
+
+            Assert.False((await CallAsync(sam, "get_forecast", [])).Refused);
+        }
+
+        // One that ends in a refusal gives its turn back too.
+        Assert.True((await CallAsync(alex, "get_forecast", new() { ["years"] = 7 })).Refused);
+        Assert.False((await CallAsync(alex, "get_forecast", [])).Refused);
     }
 }

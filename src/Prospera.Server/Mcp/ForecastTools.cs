@@ -35,7 +35,7 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
     private const string YearsMeans = "How many years ahead: 1, 5, 10 or 30.";
 
     [McpServerTool(Name = "get_forecast", Title = "Forecast", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("An estimate of where the household is heading if things go on as entered: net worth, cash and debts a year at a time, when debts are cleared, what to watch out for, and what was assumed.")]
+    [Description("An estimate of where the household is heading if things go on as entered: net worth, cash and debts a year at a time, when debts are cleared, what to watch out for, and what was assumed. It leaves out what goes into super from pay, and all tax.")]
     public async Task<ForecastFigures> ForecastAsync([Description(YearsMeans)] int years = 10, CancellationToken ct = default)
     {
         // The baseline of a comparison with nothing has the summary too.
@@ -71,7 +71,7 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
     }
 
     [McpServerTool(Name = "compare_what_ifs", Title = "Compare what-ifs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Estimates up to three saved what-ifs beside the forecast without them: net worth, cash, debts, money left over from week to week, and goals. One that changes someone's pay can't be compared here, only in Prospera.")]
+    [Description("Estimates up to three saved what-ifs beside the forecast without them: net worth, cash, debts, money left over from week to week, and goals. What each does to tax is left out. One that changes someone's pay can't be compared here, only in Prospera.")]
     public async Task<WhatIfComparison> CompareAsync(
         [Description("One to three ids from list_what_ifs. Each is compared on its own.")] string[] ids, [Description(YearsMeans)] int years = 10, CancellationToken ct = default)
     {
@@ -84,7 +84,7 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
 
     [McpServerTool(Name = "try_what_if", Title = "Try a what-if", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Estimates what some changes would do, beside the forecast without them, such as buying a car, paying more off a loan or spending less. "
-        + "Nothing is saved: to keep one, the person enters it in Prospera under What if. Changes to pay, wages or tax can't be tried here.")]
+        + "What it does to tax is left out, which matters most for an investment property. Nothing is saved: to keep one, the person enters it in Prospera under What if. Changes to pay, wages or tax can't be tried here.")]
     public async Task<WhatIfComparison> TryAsync(
         [Description("1 to 20 changes, made in this order.")] WhatIfChange[] changes, [Description(YearsMeans)] int years = 10, CancellationToken ct = default)
     {
@@ -101,7 +101,7 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
         return new(true, Said.EstimateNote, saved, Said.Day(forecast.Start), Said.Day(forecast.End), Figures("The forecast without changes", baseline), whatIfs);
     }
 
-    // Left out on purpose: tax settled, the difference in tax, and each person's part of the money.
+    // Left out on purpose: tax, which an assistant's forecast doesn't have, and each person's part of the money.
     private static WhatIfFigures Figures(string name, ScenarioResult result)
     {
         var s = result.Summary;
@@ -118,12 +118,15 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
 
     private static IReadOnlyList<DebtFigures> Debts(ScenarioSummary summary) => [.. summary.Debts.Select(d => new DebtFigures(Said.Name(d.Name), Said.DayOrNone(d.ClearedOn)))];
 
-    /// <summary>Today, then the last day and the same day of each year before it. One less than a month away says no more than today.</summary>
+    /// <summary>
+    /// The last day and the same day of each year before it, from a month away. Not today: a run starts from yesterday's balances, and with today's
+    /// from the accounts that would be what moved in one day.
+    /// </summary>
     private static List<YearFigures> ByYear(RunForecastResponse forecast)
     {
         var cash = forecast.Accounts.Index().Where(a => a.Item.Kind is AccountKind.Transaction or AccountKind.Savings or AccountKind.Offset).Select(a => a.Index).ToList();
         var (soon, end) = (forecast.Start.ToDay().AddMonths(1), forecast.End.ToDay());
-        return [.. forecast.Points.Where((p, i) => i == 0 || (p.Date.ToDay() is var day && (day == end || (day > soon && day.Month == end.Month && day.AddDays(1).Day == 1))))
+        return [.. forecast.Points.Where(p => p.Date.ToDay() is var day && (day == end || (day > soon && day.Month == end.Month && day.AddDays(1).Day == 1)))
             .Select(p => new YearFigures(Said.Day(p.Date), Said.Money(p.NetWorthCents), Said.Money(p.AssetsCents), Said.Money(cash.Sum(i => p.BalancesCents[i])), Said.Money(-p.DebtsCents)))];
     }
 
@@ -132,13 +135,13 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
         var accounts = forecast.Accounts.ToDictionary(a => a.Id, a => Said.Name(a.Name));
         return [.. forecast.Warnings.Select(Of).OfType<WarningFigures>()];
 
-        // Written out kind by kind: a label may be a sentence with amounts, and some amounts are tax or what goes to super before tax.
+        // Written out kind by kind: a label may be a sentence with amounts.
         WarningFigures? Of(ForecastWarning w) => w.Kind switch
         {
             ForecastWarningKind.Shortfall or ForecastWarningKind.LoanNotCleared or ForecastWarningKind.InterestOnlyEnded or ForecastWarningKind.LoanPaidOff =>
                 new(Said.Words(w.Kind), Said.Day(w.Date), accounts.GetValueOrDefault(w.AccountId), Said.Money(w.Cents)),
             ForecastWarningKind.BillsPassAmount => new(Said.Words(w.Kind), Said.Day(w.Date), null, Said.Money(w.Cents)),
-            ForecastWarningKind.AssumedTaxYear or ForecastWarningKind.LastTaxYearLeftOut or ForecastWarningKind.ChangeLeftOut => new(Said.Words(w.Kind), Said.Day(w.Date), null, null),
+            ForecastWarningKind.ChangeLeftOut => new(Said.Words(w.Kind), Said.Day(w.Date), null, null),
             _ => null,
         };
     }

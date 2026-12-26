@@ -2,6 +2,7 @@ using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Assistant;
 using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
@@ -51,6 +52,8 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
 
         var before = newName is null ? Describe(person) : [];
         (person.Issuer, person.Subject, _) = current.SignIn;
+        // Unlinking ended it. If one were left all the same, this sign-in didn't give it.
+        if (await db.AssistantAgreements.FindAsync([person.Id], ct) is { } left) db.AssistantAgreements.Remove(left);
         current.Became(person);
         changes.Record(RecordTypes.Person, person.Id, newName is null ? "linked" : "created", FieldChange.Between(before, Describe(person)));
         try
@@ -131,16 +134,22 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
 
     public override async Task<UnlinkPersonResponse> UnlinkPerson(UnlinkPersonRequest request, ServerCallContext context)
     {
-        var person = await FindAsync(RpcErrors.ParseId("id", request.Id), context.CancellationToken);
+        var ct = context.CancellationToken;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockPeopleAsync(ct);
+        var person = await FindAsync(RpcErrors.ParseId("id", request.Id), ct);
         if (person.Version != request.Version) throw RpcErrors.Stale();
         if (person.Subject is null) return new() { Person = ToMessage(person) };
-        await current.GetAsync(context.CancellationToken);
+        await current.GetAsync(ct);
         var before = Describe(person);
         (person.Issuer, person.Subject) = (null, null);
-        // It was given by whoever signed in: the next one hasn't agreed to anything.
-        if (await db.AssistantAgreements.FindAsync([person.Id], context.CancellationToken) is { } agreement) db.AssistantAgreements.Remove(agreement);
+        // Everyone's agreement, not only theirs: otherwise unlinking whoever said no would be a way to a yes.
+        var agreements = await db.AssistantAgreements.ToListAsync(ct);
+        db.AssistantAgreements.RemoveRange(agreements);
         changes.Record(RecordTypes.Person, person.Id, "unlinked", FieldChange.Between(before, Describe(person)));
-        await db.SaveChangesAsync(context.CancellationToken);
+        if (agreements.Count > 0) changes.Record(RecordTypes.Assistant, person.Id, "stopped_by_unlinking", [new("person", person.DisplayName, null)]);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return new() { Person = ToMessage(person) };
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -15,7 +16,7 @@ namespace Prospera.Server.Assistant;
 public sealed class AssistantGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<ProsperaAuthOptions> auth) : AssistantService.AssistantServiceBase
 {
-    private const int CallsMost = 50;
+    private const int PageSize = 50;
 
     public override async Task<GetAssistantAccessResponse> GetAssistantAccess(GetAssistantAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(context.CancellationToken) };
@@ -24,6 +25,9 @@ public sealed class AssistantGrpcService(
     {
         var ct = context.CancellationToken;
         if (!auth.Value.HasAssistant) throw RpcErrors.Precondition("This Prospera isn't set up for AI assistants.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockPeopleAsync(ct);
+        // Read once the rows are held: someone unlinked a moment ago has no say any more.
         var me = await current.RequireAsync(ct);
         var now = clock.GetUtcNow();
         var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct);
@@ -31,21 +35,16 @@ public sealed class AssistantGrpcService(
         if (agreement is null) db.AssistantAgreements.Add(agreement = new() { PersonId = me.Id });
         (agreement.AgreedAt, agreement.EndsAt) = (now, now + AssistantAgreementEntity.Lasts);
         changes.Record(RecordTypes.Assistant, me.Id, "allowed", [new("until_date", before is { } was ? Day(was) : null, Day(agreement.EndsAt))]);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (RpcErrors.IsDuplicate(ex))
-        {
-            // A double click: the other one agreed.
-        }
-
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return new() { Access = await ReadAsync(ct) };
     }
 
     public override async Task<StopAssistantResponse> StopAssistant(StopAssistantRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockPeopleAsync(ct);
         var me = await current.RequireAsync(ct);
         if (await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct) is { } agreement)
         {
@@ -54,21 +53,39 @@ public sealed class AssistantGrpcService(
             await db.SaveChangesAsync(ct);
         }
 
+        await transaction.CommitAsync(ct);
         return new() { Access = await ReadAsync(ct) };
     }
 
     public override async Task<ListAssistantCallsResponse> ListAssistantCalls(ListAssistantCallsRequest request, ServerCallContext context)
     {
+        var ct = context.CancellationToken;
         var since = clock.GetUtcNow() - AssistantCallEntity.KeptFor;
-        var calls = await db.AssistantCalls.AsNoTracking().Where(c => c.At > since).OrderByDescending(c => c.Id).Take(CallsMost).ToListAsync(context.CancellationToken);
+        var after = long.MaxValue;
+        if (request.PageToken.Length > 0 && !long.TryParse(request.PageToken, NumberStyles.None, CultureInfo.InvariantCulture, out after))
+            throw RpcErrors.Invalid("page_token", "This page doesn't exist. Start from the first one.");
+
+        var kept = db.AssistantCalls.AsNoTracking().Where(c => c.At > since);
+        // One more than a page, to know whether there is another.
+        var calls = await kept.Where(c => c.Id < after).OrderByDescending(c => c.Id).Take(PageSize + 1).ToListAsync(ct);
+        var page = calls.Take(PageSize).ToList();
+        var zone = household.ZoneId;
+        var days = await kept.GroupBy(c => new { Day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(c.At.UtcDateTime, zone)), c.Tool })
+            .Select(g => new { g.Key.Day, g.Key.Tool, Calls = g.Count(), Refused = g.Count(c => c.Refused) }).ToListAsync(ct);
         return new()
         {
             Calls =
             {
-                calls.Select(c => new AssistantCall
+                page.Select(c => new AssistantCall
                 {
                     At = c.At.ToTimestamp(), PersonName = c.PersonName, Tool = c.Tool, From = c.From.ToProto(), To = c.To.ToProto(), Rows = c.Rows, Refused = c.Refused,
                 }),
+            },
+            NextPageToken = calls.Count > PageSize ? page[^1].Id.ToString(CultureInfo.InvariantCulture) : "",
+            Days =
+            {
+                days.OrderByDescending(d => d.Day).ThenByDescending(d => d.Calls).ThenBy(d => d.Tool, StringComparer.Ordinal)
+                    .Select(d => new AssistantCallCount { Day = d.Day.ToProto(), Tool = d.Tool, Calls = d.Calls, Refused = d.Refused }),
             },
         };
     }

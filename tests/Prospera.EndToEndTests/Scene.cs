@@ -124,7 +124,7 @@ public sealed class Scene : IAsyncDisposable
         // An assistant that was refused, then allowed.
         await Host.AskAsAssistantAsync(Username, "list_accounts");
         await Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
-        await Host.AskAsAssistantAsync(Username, "get_spending", """{"from":"2026-12-01","to":"2026-12-25"}""");
+        await Host.AskAsAssistantAsync(Username, "get_spending", """{"from":"2026-10","to":"2026-11"}""");
         SetAside = $"/week/envelopes/{bills.Id}";
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 

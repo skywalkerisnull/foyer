@@ -11,7 +11,8 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // Whether AI assistants may read the household's figures, and what they looked at.
 //
 // Every method needs the "member" role, which an assistant never has. Assistants connect at /mcp, not here, and can
-// only read. They can as long as everyone who signs in has agreed to it. One person's agreement lasts 90 days.
+// only read. They can as long as everyone who signs in has agreed to it. One person's agreement lasts 90 days, and all of
+// them end when anyone's sign-in is unlinked.
 service AssistantService {
   // Tells whether assistants can read, and who has agreed.
   rpc GetAssistantAccess(GetAssistantAccessRequest) returns (GetAssistantAccessResponse) {
@@ -40,7 +41,7 @@ service AssistantService {
     };
   }
 
-  // Lists what assistants asked for in the last 90 days, newest first, at most 50.
+  // Lists what assistants asked for in the last 90 days, newest first, a page at a time, and how often each day.
   rpc ListAssistantCalls(ListAssistantCallsRequest) returns (ListAssistantCallsResponse) {
     option (google.api.http) = {get: "/v1/assistant/calls"};
   }
@@ -114,10 +115,29 @@ message StopAssistantResponse {
 }
 
 // Asks what assistants asked for.
-message ListAssistantCallsRequest {}
+message ListAssistantCallsRequest {
+  // Where to go on from: the last answer's next_page_token, or empty for the newest.
+  string page_token = 1;
+}
+
+// How often one tool was asked for on one day.
+message AssistantCallCount {
+  // The day, where the household lives.
+  google.type.Date day = 1;
+  // The tool, such as "get_budget". Empty for ones that don't exist.
+  string tool = 2;
+  // How often it was asked for.
+  int32 calls = 3;
+  // How many of those were refused.
+  int32 refused = 4;
+}
 
 // What assistants asked for.
 message ListAssistantCallsResponse {
   // Newest first.
   repeated AssistantCall calls = 1;
+  // Asks for the next page; empty on the last one.
+  string next_page_token = 2;
+  // Every call of the last 90 days, counted by day, newest first, and by tool, most often first. The same on every page.
+  repeated AssistantCallCount days = 3;
 }

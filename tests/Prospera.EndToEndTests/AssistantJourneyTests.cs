@@ -25,9 +25,9 @@ public sealed class AssistantJourneyTests(E2eFixture fixture)
 
         await panel.GetByRole(AriaRole.Button, new() { Name = "Allow for 90 days" }).ClickAsync();
         await Expect(panel).ToContainTextAsync("Allows it until");
-        await scene.Host.AskAsAssistantAsync("alex", "get_spending", """{"from":"2026-12-01","to":"2026-12-25"}""");
+        await scene.Host.AskAsAssistantAsync("alex", "get_spending", """{"from":"2026-10","to":"2026-11"}""");
         await page.ReloadAsync();
-        await Expect(panel.GetByRole(AriaRole.Row).Filter(new() { HasText = "Spending by category" })).ToContainTextAsync("1 Dec 2026 to 25 Dec 2026");
+        await Expect(panel.GetByRole(AriaRole.Row).Filter(new() { HasText = "Spending by category" })).ToContainTextAsync("1 Oct 2026 to 30 Nov 2026");
 
         await panel.GetByRole(AriaRole.Button, new() { Name = "Stop now" }).ClickAsync();
         await Expect(panel).ToContainTextAsync("Hasn't allowed it");

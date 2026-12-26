@@ -16,7 +16,7 @@ internal static class AssistantForms
     }
 
     /// <summary>What a tool gives, in words. One this doesn't know is still described.</summary>
-    public static string Looked(AssistantCall call) => call.Tool switch
+    public static string Looked(string tool) => tool switch
     {
         "get_overview" => "Names and budgets",
         "get_budget" => "A budget",
