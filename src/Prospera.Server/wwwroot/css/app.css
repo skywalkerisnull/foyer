@@ -588,13 +588,17 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .drop-name { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .field-error[hidden] { display: none; }
 /* With the script, choosing sends: no button, and the field is there for the keyboard only. */
-.has-drop form[data-drop] .drop-input { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; overflow: hidden; }
-.has-drop form[data-drop] > .actions { display: none; }
+[data-has-drop] form[data-drop] .drop-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+[data-has-drop] form[data-drop] > .actions { display: none; }
 .drop-area { position: relative; }
 .drop-narrow { display: none; }
-@media (pointer: coarse) { .drop-wide { display: none; } .drop-narrow { display: inline; } }
-html:not(.has-drop) .drop-wide { display: none; }
-html:not(.has-drop) .drop-narrow { display: inline; }
+@media (pointer: coarse), (max-width: 47.99rem) { .drop-wide { display: none; } .drop-narrow { display: inline; } }
+html:not([data-has-drop]) .drop-wide { display: none; }
+html:not([data-has-drop]) .drop-narrow { display: inline; }
+
+/* The files already uploaded: on a narrow screen the button goes under its file. */
+.files li { flex-wrap: wrap; }
+.files .list-main { flex: 1 1 14rem; }
 
 /* Which account a file is from. */
 .account-picks { display: grid; gap: var(--s-2); }

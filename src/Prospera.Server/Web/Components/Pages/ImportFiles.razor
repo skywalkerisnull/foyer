@@ -38,7 +38,7 @@ else
                 @foreach (var each in filters) { <a href="@($"/import?show_account={each.Id}")" aria-current="@(ShowAccount == each.Id ? "true" : null)">@each.Name</a> }
             </nav>
         }
-        <ul class="list">
+        <ul class="list files">
             @foreach (var import in shown)
             {
                 <li>

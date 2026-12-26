@@ -10,7 +10,7 @@
   var TYPES = /\.(csv|ofx|qfx|qif|txt|tsv)$/i;
   var depth = 0, sending = null;
 
-  document.documentElement.classList.add('has-drop');
+  document.documentElement.setAttribute('data-has-drop', '');
 
   function form() { return document.querySelector('form[data-drop]'); }
   function part(f, name) { return f.querySelector('[data-drop-' + name + ']'); }

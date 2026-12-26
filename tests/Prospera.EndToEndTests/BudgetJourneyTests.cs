@@ -51,7 +51,7 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         Assert.Equal(before - 200m, await SafeAsync(page));
 
         // A big shop is imported, and sorted by the rule: the week's groceries are over.
-        await page.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Corner Grocer feast,-400.00\n"));
+        await page.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Corner Grocer feast,-400.00\n"), javaScript);
         await page.ChooseAccountAsync("Everyday");
         await page.ClickAsync("button:text-is('Import ticked rows')");
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Imported");
