@@ -91,8 +91,9 @@ public sealed class BudgetLines(ProsperaDbContext db)
     {
         if (sharing.From is not { } start) return Owing.Nothing;
         var accounts = sharing.BudgetByAccount.Keys.ToArray();
-        // One that was on its way when it started is in what was owed that day.
-        var crossings = (await CrossingsAsync(sharing, ct)).Where(c => c.Date >= start).ToList();
+        // One that was on its way when it started is in what was owed that day, and so is what it settled, which can be a few days later than it.
+        var all = await CrossingsAsync(sharing, ct, start.AddDays(-PaymentSettler.LaterDays));
+        var crossings = all.Where(c => c.Date >= start).ToList();
 
         // A day's purchases come before its transfers, so what is added up for each stretch ends with a day that has one.
         var turns = sharing.Turns.Concat(crossings.Select(c => c.Date.AddDays(1))).Append(asAt.AddDays(1));
@@ -106,14 +107,15 @@ public sealed class BudgetLines(ProsperaDbContext db)
             .GroupBy(t => new { Stretch = WidthBucket(t.Date, from), t.AccountId, t.ForBudgetId, t.OtherAccountId })
             .Select(g => new { g.Key.Stretch, g.Key.AccountId, CategoryId = (Guid?)null, g.Key.ForBudgetId, Outside = (Guid?)g.Key.OtherAccountId, SettledBy = (Guid?)null, Cents = g.Sum(t => t.AmountCents) }).ToListAsync(ct);
         // What a payment settled was owed by the time it left, however much later the card shows either.
-        var payments = crossings.SelectMany(c => c.In.Select(i => (i.Id, Crossing: c))).DistinctBy(p => p.Id).ToDictionary(p => p.Id, p => p.Crossing);
+        var payments = all.SelectMany(c => c.In.Select(i => (i.Id, Crossing: c))).DistinctBy(p => p.Id).ToDictionary(p => p.Id, p => p.Crossing);
         var bought = purchases.Concat(outside).SelectMany(p =>
         {
             var (day, payer) = (from[p.Stretch - 1], sharing.BudgetByAccount[p.AccountId]);
             if (p.Outside is not { } other)
             {
                 var whom = sharing.Resolve(p.AccountId, p.CategoryId, p.ForBudgetId, day).Budget;
-                return [new Bought(p.SettledBy is { } by && payments.TryGetValue(by, out var paid) && paid.From == whom && paid.Date < day ? paid.Date : day, whom, payer, -p.Cents)];
+                if (p.SettledBy is not { } by || !payments.TryGetValue(by, out var paid) || paid.From != whom || paid.Date >= day) return [new Bought(day, whom, payer, -p.Cents)];
+                return paid.Date < start ? [] : [new(paid.Date, whom, payer, -p.Cents)];
             }
 
             var (budget, funder) = sharing.ResolveOutside(p.AccountId, p.ForBudgetId, day, other);
@@ -123,9 +125,10 @@ public sealed class BudgetLines(ProsperaDbContext db)
     }
 
     /// <summary>The transfers between accounts of two budgets since shared spending started, and those that were on their way then.</summary>
-    public async Task<IReadOnlyList<Crossing>> CrossingsAsync(Sharing sharing, CancellationToken ct)
+    /// <param name="since">The first day either side of them may be on, when that isn't the start.</param>
+    public async Task<IReadOnlyList<Crossing>> CrossingsAsync(Sharing sharing, CancellationToken ct, DateOnly? since = null)
     {
-        if (sharing.From is not { } start) return [];
+        if ((sharing.IsOn ? since ?? sharing.From : null) is not { } start) return [];
         var (accounts, budgets) = (sharing.BudgetByAccount.Keys.ToArray(), sharing.BudgetByAccount);
         var linked = await (from o in db.Transactions
                             join i in db.Transactions on o.TransferId equals i.TransferId

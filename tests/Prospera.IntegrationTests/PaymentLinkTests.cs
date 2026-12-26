@@ -535,4 +535,19 @@ public class PaymentLinkTests(ProsperaFixture fixture)
     /// <summary>The budget's own start, which is this week's Monday for one just made.</summary>
     private static async Task<Google.Type.Date> TodayAsync(Household home, Budget budget) =>
         (await home.GetAsync<BudgetPeriod>($"/v1/budgets/{budget.Id}/period")).From;
+
+    /// <summary>A fee has the word "payment" in it, which says nothing about whom a payment is from.</summary>
+    [Fact]
+    public async Task A_payment_after_a_late_payment_fee_is_linked()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        await CardPaymentAsync(home, joint, card, cents);
+        await ImportAsync(home, joint, (1, 14, -cents, "Visa autopay"));
+
+        await ImportAsync(home, card, (1, 10, -2000, "Late payment fee"), (1, 14, cents, "Payment received"));
+
+        Assert.Equal(joint.Id, (await OneAsync(home, card, cents)).TransferAccountId);
+    }
 }

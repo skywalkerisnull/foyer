@@ -442,6 +442,91 @@ public partial class SharedSpendingTests
         Assert.Equal((1, SettleDoubt.BeforeStart), (waiting.SetCount, waiting.Doubt));
     }
 
+    /// <summary>
+    /// $120.00 leaves on 11 December and settles $80.00 of the 9th and $40.00 of the 14th. The card has it on the 14th, or on the 12th. Wherever it starts, that is paid.
+    /// </summary>
+    [Theory]
+    [InlineData(14)]
+    [InlineData(12)]
+    public async Task Moving_the_start_into_a_settling_and_back_owes_nothing_twice(int arrived)
+    {
+        await using var month = await MonthAsync();
+        await month.TurnOnAsync(Owing(month, 0));
+        var (first, second) = (await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 9), -80_00, "Fuel"), await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 14), -40_00, "Chemist"));
+        await SettleAsync(month, await PaidAsync(month, 11, arrived, 120_00), first, second);
+        Assert.Equal(0, await OwedToAsync(month, month.Sam));
+
+        var preview = await month.Api.PreviewSharingAsync(month.Choice(Day(2026, 12, 14)), Ct);
+        Assert.Equal(0, preview.Opening.Where(o => o.BudgetId == month.Sam).Sum(o => o.Cents));
+        await month.TurnOnAsync(month.Choice(Day(2026, 12, 14)));
+        Assert.Equal(0, await OwedToAsync(month, month.Sam));
+        // It is still listed, and can be undone.
+        Assert.Single((await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled);
+
+        await month.TurnOnAsync(month.Choice(Day(2026, 11, 23)));
+        Assert.Equal(0, await OwedToAsync(month, month.Sam));
+        Assert.Equal(BudgetScene.Joint, (await month.Home.ReadAsync(second)).CountsForBudgetId);
+    }
+
+    /// <summary>
+    /// The same $120.00, and $50.00 of the 10th for the household. $240.00 was bought by the 13th, and $80.00 of the payment was for that. Of the $160.00 left the
+    /// newest are the $50.00, $80.00 for the household and Sam's own $30.00. It isn't $120.00, as if the 14th's $40.00 had paid older ones too.
+    /// </summary>
+    [Theory]
+    [InlineData(14)]
+    [InlineData(12)]
+    public async Task The_cards_say_the_same_in_the_middle_of_a_settling(int arrived)
+    {
+        await using var month = await MonthAsync();
+        await month.TurnOnAsync(Owing(month, 0));
+        var (first, second) = (await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 9), -80_00, "Fuel"), await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 14), -40_00, "Chemist"));
+        var unpaid = await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 10), -50_00, "Plumber");
+        await month.Api.SetForAsync(new() { Ids = { unpaid.Id }, ForBudgetId = BudgetScene.Joint }, Ct);
+        await SettleAsync(month, await PaidAsync(month, 11, arrived, 120_00), first, second);
+        Assert.Equal(50_00, await OwedToAsync(month, month.Sam));
+
+        await month.TurnOnAsync(month.Choice(Day(2026, 12, 14)));
+        Assert.Equal(50_00, await OwedToAsync(month, month.Sam));
+
+        // With that start chosen already, it goes by the cards.
+        Assert.Equal(130_00, Assert.Single((await month.Api.PreviewSharingAsync(month.Choice(Day(2026, 12, 14)), Ct)).Opening, o => o.BudgetId == month.Sam).Cents);
+    }
+
+    /// <summary>It starts on 30 November. $71.37 left on the 27th and reaches the card on the 30th, when something for $71.37 is bought: it was for what was owed before.</summary>
+    [Fact]
+    public async Task A_payment_that_left_before_the_start_settles_nothing()
+    {
+        await using var month = await MonthAsync();
+        var choice = month.Choice(Day(2026, 11, 30));
+        choice.Opening.Add(new OwedAmount { BudgetId = month.Sam, Cents = 0 });
+        await month.TurnOnAsync(choice);
+        var bought = await month.Home.SpendAsync(month.SamCard, Day(2026, 11, 30), -71_37, "Paint");
+        var (took, gave) = (await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 11, 27), -71_37, "To card"), await month.Home.SpendAsync(month.SamCard, Day(2026, 11, 30), 71_37, "From joint"));
+
+        await month.Api.LinkTransferAsync(new() { OutId = took.Id, InId = gave.Id }, Ct);
+
+        Assert.Empty((await month.Home.ReadAsync(bought)).SettledById);
+        Assert.Equal(0, (await month.Api.ListCardPaymentsAsync(ct: Ct)).WaitingCount);
+        await Assert.ThrowsAsync<ApiNotFoundException>(() => month.Api.GetCardPaymentAsync(gave.Id, false, Ct));
+        Assert.Equal(0, await OwedToAsync(month, month.Sam));
+    }
+
+    /// <summary>$351.37 and a $20.00 late payment fee, less the $270.00 Sam paid, is the joint account's $101.37. "Payment" is no shop's name.</summary>
+    [Fact]
+    public async Task A_payment_after_a_late_payment_fee_is_no_refund()
+    {
+        await using var month = await MonthAsync();
+        await month.TurnOnAsync(Owing(month, 0));
+        await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 3), -351_37, "Tyres");
+        await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 4), -20_00, "Late payment fee");
+        await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 7), 270_00, "Payment received");
+        await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 11), 101_37);
+
+        var waiting = Assert.Single((await month.Api.ListCardPaymentsAsync(ct: Ct)).Waiting);
+
+        Assert.Equal((1, SettleDoubt.UnsureRefund), (waiting.SetCount, waiting.Doubt));
+    }
+
     /// <summary>Each week for three years groceries go on Sam's card and are paid from the joint account. This week asks how many payments wait.</summary>
     [Fact]
     public async Task Years_of_payments_take_no_more_queries_than_a_few()

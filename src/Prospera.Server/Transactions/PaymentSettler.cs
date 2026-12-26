@@ -88,17 +88,27 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
 
     /// <summary>
     /// Which of these transactions are payments to one person's card from another budget's account, since shared spending started. What a person pays off a
-    /// joint card is a contribution, and says nothing about whom its purchases were for.
+    /// joint card is a contribution, and says nothing about whom its purchases were for. One that left before the start was for what was owed then, so it is
+    /// only among them when what it was for is said already.
     /// </summary>
     public async Task<IReadOnlyList<CardPaymentRow>> PaymentsAsync(Sharing sharing, IQueryable<TransactionEntity> among, CancellationToken ct)
     {
         if (sharing.From is not { } start) return [];
         var inBudgets = sharing.BudgetByAccount.Keys.ToArray();
         var cards = await db.Accounts.Where(a => a.Kind == AccountKind.CreditCard && a.ClosedOn == null && inBudgets.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
-        var rows = await among.Where(t => cards.Contains(t.AccountId) && t.AmountCents > 0 && t.Date >= start && (t.TransferId != null || t.TransferAccountId != null)).ToListAsync(ct);
+        var rows = await among.Where(t => cards.Contains(t.AccountId) && t.AmountCents > 0 && (t.TransferId != null || t.TransferAccountId != null)
+            && (t.Date >= start || db.Transactions.Any(p => p.SettledBy == t.Id && p.Date >= start))).ToListAsync(ct);
+        if (rows.Exists(IsOpen))
+        {
+            var early = (await lines.CrossingsAsync(sharing, ct)).Where(c => c.Date < start).SelectMany(c => c.In).Select(i => i.Id).ToHashSet();
+            rows.RemoveAll(r => IsOpen(r) && early.Contains(r.Id));
+        }
+
         var froms = await FromAsync(db, rows, ct);
         return [.. rows.Where(r => froms.TryGetValue(r.Id, out var from) && sharing.BudgetByAccount.TryGetValue(from, out var payer) && payer != sharing.BudgetByAccount[r.AccountId] && sharing.BudgetByAccount[r.AccountId] != BudgetEntity.JointId)
             .Select(r => new CardPaymentRow(r, froms[r.Id], sharing.BudgetByAccount[froms[r.Id]]))];
+
+        static bool IsOpen(TransactionEntity row) => row.Settling is Settling.None or Settling.Undone;
     }
 
     /// <summary>
