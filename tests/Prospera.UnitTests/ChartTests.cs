@@ -224,6 +224,46 @@ public partial class ChartTests
     }
 
     [Fact]
+    public async Task Each_persons_part_of_money_in_and_out_is_stacked()
+    {
+        var parameters = Chart(Line("Alex", "col-in of-p1", 60_00, 0) with { Group = "Money in" }, Line("Sam", "col-in of-p2", 40_00, 50_00) with { Group = "Money in" },
+            Line("Alex", "col-out of-p1", 30_00, -10_00) with { Group = "Money out" }, Line("Sam", "col-out of-p2", 20_00, 50_00) with { Group = "Money out" });
+        parameters["Stacked"] = true;
+
+        var html = await RenderAsync<ColumnChart>(parameters);
+
+        Assert.Contains("<title>Jan 2027: Money in $100 (Alex $60, Sam $40); Money out $50 (Alex $30, Sam $20)</title>", html);
+        // Hatching for each person, which money in has none of.
+        Assert.Equal(2, Regex.Count(html, "<pattern id=\"c-(narrow|wide)-hatch-of-p2\" class=\"of-p2\""));
+        Assert.Equal(4, Regex.Count(html, "fill=\"url\\(#c-(narrow|wide)-hatch-of-p1\\)\""));
+        // 0 to 100 is 160 high on a phone, from 196 up to 36. January's lower part ends at 60 and the upper one starts 2 above it.
+        var january = Regex.Matches(html[..html.IndexOf("chart--wide", StringComparison.Ordinal)], "<path class=\"col-in of-p[12]\" d=\"M[0-9.]+ ([0-9.]+)V([0-9.]+)").Take(2).Select(m => (m.Groups[1].Value, m.Groups[2].Value));
+        // The scale goes to -50 for the money back in February: 150 is 160 high, so 100 is 106.7 above zero at 142.7.
+        Assert.Equal([("142.7", "78.7"), ("76.7", "40")], january);
+        Assert.DoesNotMatch(ColourLiteral(), html);
+    }
+
+    [Theory]
+    [InlineData(60_00, 40_00)]
+    [InlineData(-60_00, -40_00)]
+    public async Task Bands_add_up_to_the_top_line(long alex, long sam)
+    {
+        var parameters = Chart(Line("Alex", "s-p1", alex, alex), Line("Sam", "s-p2", sam, sam));
+        (parameters["Stacked"], parameters["Total"]) = (true, "In all");
+
+        var html = await RenderAsync<LineChart>(parameters);
+
+        var all = MoneyText.Dollars(alex + sam);
+        Assert.Equal(2, Regex.Count(html, Regex.Escape($"<title>Jan 2027: In all {all}; Alex {MoneyText.Dollars(alex)}; Sam {MoneyText.Dollars(sam)}</title>")));
+        // 100 is 180 high on a phone: Sam's line is at the far end of the scale, and Alex's is 108 from zero.
+        var (zero, end, middle) = alex > 0 ? ("204", "24", "96") : ("24", "204", "132");
+        Assert.Contains($"<path class=\"line s-p2\" d=\"M54 {end}L266 {end}\"", html);
+        Assert.Contains($"<path class=\"line s-p1\" d=\"M54 {middle}L266 {middle}\"", html);
+        Assert.Contains($"<path class=\"band s-p1\" d=\"M54 {middle}L266 {middle}L266 {zero}L54 {zero}z\"", html);
+        Assert.Contains($"<path class=\"band s-p2\" d=\"M54 {end}L266 {end}L266 {middle}L54 {middle}z\"", html);
+    }
+
+    [Fact]
     public async Task A_small_chart_is_one_drawing_without_words()
     {
         var parameters = Chart(Line("Offset", "s-base", 5, 9));

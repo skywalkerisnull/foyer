@@ -183,6 +183,22 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Forecast_has_each_persons_part_when_the_page_does()
+    {
+        await scene.WorkedExampleWithBillsAsync();
+
+        var file = await DownloadAsync(await LinkOnAsync("/forecast?years=1&people=1"), "forecast");
+
+        var months = file["Forecast by month"];
+        foreach (var figure in new[] { "Money in", "Money out", "Debts", "Net worth" })
+            Assert.All(months.Rows, r => Assert.Equal(r[figure].Cents, r[$"{figure}, {Home.Alex.DisplayName}"].Cents + r[$"{figure}, {Home.Sam.DisplayName}"].Cents));
+        var balances = file["Forecast balances"];
+        foreach (var account in balances.Headings.Skip(1).Where(h => !h.Contains(", ", StringComparison.Ordinal)))
+            Assert.All(balances.Rows, r => Assert.Equal(r[account].Cents, r[$"{account}, {Home.Alex.DisplayName}"].Cents + r[$"{account}, {Home.Sam.DisplayName}"].Cents));
+        Assert.DoesNotContain($"Money in, {Home.Alex.DisplayName}", (await DownloadAsync("/export/forecast?years=1&people=0", "forecast"))["Forecast by month"].Headings);
+    }
+
+    [Fact]
     public async Task What_the_forecast_warns_of_is_in_its_file()
     {
         // $2,000 a week out of an account with nothing in it, and shares last valued long ago.

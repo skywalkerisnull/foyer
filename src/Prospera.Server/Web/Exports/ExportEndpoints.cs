@@ -41,8 +41,8 @@ internal static class ExportEndpoints
         app.MapExport("/export/forecast", "/forecast", "forecast", async (context, api, today, ct) =>
         {
             var names = await ToldApart.LoadAsync(api, ct);
-            var ask = ForecastAsk.Of(context.Request.Query["years"], context.Request.Query["who"], names);
-            var run = await api.RunForecastAsync(new() { Years = ask.Years, PersonId = ask.PersonId }, ct);
+            var ask = ForecastAsk.Of(context.Request, names);
+            var run = await api.RunForecastAsync(ask.ToRequest(names), ct);
             var book = new Workbook();
             book.AddForecast(run, names, ask.PersonId, await api.ListTaxTablesAsync(ct));
             return book;
