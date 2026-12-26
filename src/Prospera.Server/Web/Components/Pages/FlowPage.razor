@@ -42,7 +42,7 @@
     else
     {
         var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
-        <p>@MoneyText.Format(into) came in from outside and @MoneyText.Format(outOf) went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a href="/transactions?category_id=none">Sort them</a>.</text> }</p>
+        <p>@MoneyText.Format(into) came in from outside and @MoneyText.Format(outOf) went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a class="tap tap--after" href="/transactions?category_id=none">Sort them</a></text> }</p>
         @if (picture is not null)
         {
             <div class="chart"><FlowChart Picture="picture" /></div>
