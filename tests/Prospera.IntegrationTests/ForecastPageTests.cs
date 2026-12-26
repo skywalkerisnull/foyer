@@ -260,10 +260,11 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
     [InlineData("")]
     [InlineData("Alex")]
     [InlineData("Sam")]
+    [InlineData("each")]
     public async Task Every_figure_leads_to_events_that_add_up_to_it(string who)
     {
         await ArrangeTwoAsync();
-        var person = who.Length == 0 ? "" : $"&who={(who == "Alex" ? home.Alex : home.Sam).Id}";
+        var person = who.Length == 0 ? "" : who == "each" ? "&people=1" : $"&who={(who == "Alex" ? home.Alex : home.Sam).Id}";
         var html = await browser.ReadPageAsync($"/forecast?years=1{person}");
         // Settled in the second year of a longer run too.
         html += string.Concat(PanelsOf(await browser.ReadPageAsync($"/forecast?years=5{person}")).Where(p => p.Contains("id=\"tax-ahead\"")));
@@ -280,6 +281,41 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         Assert.Empty(wrong);
         Assert.Contains(links, l => l.Text.Contains("Refund of") || l.Text.StartsWith("Pay ", StringComparison.Ordinal));
         Assert.True(links.Count > 24);
+    }
+
+    [Fact]
+    public async Task Each_person_is_shown_when_asked_for_and_that_is_remembered()
+    {
+        await ArrangeTwoAsync();
+        var key = $"<title>[^<]*Money in [^<]*{Regex.Escape(home.Alex.DisplayName)} \\$";
+        var html = await browser.ReadPageAsync("/forecast?years=1");
+        Assert.DoesNotMatch(key, html);
+        Assert.Contains("aria-pressed=\"false\">Show each person", html);
+        Assert.DoesNotContain("s-p1", html);
+
+        var on = await browser.SendFormAsync("/forecast?years=1", "/forecast/people", ("people", "1"));
+        Assert.Equal("/forecast?years=1&people=1", on.Headers.Location!.OriginalString);
+        html = WebUtility.HtmlDecode(await browser.ReadPageAsync("/forecast?years=1&people=1"));
+        Assert.Matches(key, html);
+        Assert.Matches("aria-pressed=\"true\">.*Show each person", html);
+        Assert.Contains("href=\"/forecast?years=5&people=1\"", html);
+        Assert.Contains("href=\"/export/forecast?years=1&people=1\"", html);
+        foreach (var panel in PanelsOf(html).Where(p => p.Contains("<svg viewBox=\"0 0 900") || p.Contains("class=\"multiples\"")))
+            Assert.All(new[] { home.Alex, home.Sam }, p => Assert.Matches($"<th scope=\"col\" class=\"r\">{Regex.Escape(p.DisplayName)}", panel));
+
+        // This browser remembers it, and an address that says otherwise wins.
+        Assert.Matches(key, WebUtility.HtmlDecode(await browser.ReadPageAsync("/forecast")));
+        Assert.DoesNotMatch(key, WebUtility.HtmlDecode(await browser.ReadPageAsync("/forecast?people=0")));
+
+        // One person's graphs are in their colour, and need no such choice.
+        html = WebUtility.HtmlDecode(await browser.ReadPageAsync($"/forecast?people=1&who={home.Sam.Id}"));
+        Assert.Contains("class=\"whose of-p2\"", html);
+        Assert.DoesNotContain("Show each person", html);
+        Assert.Contains("href=\"/forecast?people=1\"", html);
+
+        var off = await browser.SendFormAsync("/forecast?years=1&people=1", "/forecast/people", ("people", "0"));
+        Assert.Equal("/forecast?years=1&people=0", off.Headers.Location!.OriginalString);
+        Assert.DoesNotMatch(key, WebUtility.HtmlDecode(await browser.ReadPageAsync("/forecast")));
     }
 
     [Fact]

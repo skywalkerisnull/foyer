@@ -19,11 +19,13 @@
     <p><a class="tap" href="@ForecastForms.AssumptionsPage">See the assumptions</a></p>
     return;
 }
-<CashAhead Ask="ask" Run="run" Shown="shown" />
-<BalancesAhead Ask="ask" Run="run" Shown="shown" />
+<div class="whose @look">
+<CashAhead Ask="ask" Run="run" Shown="shown" People="people" />
+<BalancesAhead Ask="ask" Run="run" Shown="shown" People="people" />
 <NetWorthAhead Ask="ask" Shown="shown" People="people" Whose="@Whose" Rough="@NextSteps.Steps(run.Gaps, names).Count" />
 <NextSteps Gaps="run.Gaps" Names="names" />
-<DebtsAhead Ask="ask" Run="run" Shown="shown" />
+<DebtsAhead Ask="ask" Run="run" Shown="shown" People="people" />
+</div>
 <div class="columns columns--2">
     <section class="panel" aria-labelledby="assumed">
         <div class="panel-head"><h2 id="assumed">Assumptions</h2><a href="@ForecastForms.AssumptionsPage">Change assumptions</a></div>
@@ -44,18 +46,19 @@
 <div><ExportLink Page="@ask.Page" /></div>
 
 @code {
-    [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
-    /// <summary>A person's id; empty for the household.</summary>
-    [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private HouseholdNames? names;
     private ForecastAsk ask = null!;
     private RunForecastResponse? run;
     private ForecastShown? shown;
-    private List<(Person, ForecastShown)> people = [];
+    /// <summary>Each person's part, when the graphs show them.</summary>
+    private IReadOnlyList<PersonAhead> people = [];
     private IReadOnlyList<TaxTable> tables = [];
     private string? refused;
+
+    /// <summary>One person's graphs are in their own colour.</summary>
+    private string look => ask.PersonId.Length == 0 ? "" : PersonAhead.LookOf(names!.OrderOf(ask.PersonId));
 
     private string Whose => names!.People.FirstOrDefault(p => p.Id == ask.PersonId) is { } person ? $"{person.DisplayName}'s" : "Household";
 
@@ -63,19 +66,15 @@
     {
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
-        ask = ForecastAsk.Of(Years, Who, known);
+        ask = ForecastAsk.Of(Context.Request, known);
         if (known.Accounts.Any(a => a.ClosedOn is null))
         {
             try
             {
-                // Each person's forecast is a run of its own. The chart can tell three people apart; more are seen one at a time.
-                var apart = ask.PersonId.Length == 0 && known.People.Count is 2 or 3 ? known.People : [];
-                var (whole, rates) = (RunAsync(ask.PersonId), Api.ListTaxTablesAsync(ct));
-                var each = Task.WhenAll(apart.Select(p => RunAsync(p.Id)));
-                await Task.WhenAll(whole, rates, each);
+                var (whole, rates) = (Api.RunForecastAsync(ask.ToRequest(known), ct), Api.ListTaxTablesAsync(ct));
+                await Task.WhenAll(whole, rates);
                 (run, tables) = (await whole, await rates);
-                shown = new(run);
-                people = [.. apart.Zip((await each).Select(r => new ForecastShown(r)))];
+                (shown, people) = (new(run), PersonAhead.Of(run, known));
             }
             catch (ApiPreconditionException e)
             {
@@ -84,7 +83,5 @@
         }
 
         names = known;
-
-        Task<RunForecastResponse> RunAsync(string person) => Api.RunForecastAsync(new() { Years = ask.Years, PersonId = person }, ct);
     }
 }
