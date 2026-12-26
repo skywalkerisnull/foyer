@@ -11,6 +11,7 @@ using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Reconciliations;
 using Prospera.Server.Transactions;
+using DaySpan = Prospera.Forecasting.DaySpan;
 using RateStep = Prospera.Forecasting.RateStep;
 
 namespace Prospera.Server.Loans;
@@ -31,9 +32,11 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         if (terms is null || terms.RateSteps.Count == 0) return new() { Block = InterestCheckBlock.NoRate };
 
         var today = clock.Today();
-        var named = terms.Offsets.Select(o => o.OffsetId).ToList();
-        // One that is closed since still held what it held.
-        var offsets = await db.Accounts.AsNoTracking().Where(a => named.Contains(a.Id) && a.Kind == AccountKind.Offset && a.Source == BalanceSource.Transactions).OrderBy(a => a.Id).ToListAsync(ct);
+        // Its offsets at any time. One that is closed since still held what it held, and one that became something else was one for its time.
+        var named = terms.Offsets.Where(o => !(o.From > today)).Select(o => o.OffsetId).ToHashSet();
+        var ended = terms.Offsets.Where(o => o.To is not null).Select(o => o.OffsetId).ToHashSet();
+        var offsets = await db.Accounts.AsNoTracking().Where(a => named.Contains(a.Id) && (a.Kind == AccountKind.Offset || ended.Contains(a.Id)) && a.Source == BalanceSource.Transactions).OrderBy(a => a.Id).ToListAsync(ct);
+        var elsewhere = (await db.AccountOffsets.AsNoTracking().Where(o => named.Contains(o.OffsetId) && o.LoanId != id).ToListAsync(ct)).ToLookup(o => o.OffsetId, o => o.Days);
         var ids = offsets.Select(o => o.Id).Append(id).ToList();
         var entries = (await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date <= today).OrderBy(t => t.Date).ThenBy(t => t.Id)
             .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.AccountId, t => new Entry(t.Date, t.AmountCents));
@@ -61,9 +64,11 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         var (charges, corrections) = InterestTransactions.Find(lines);
         if (charges.Count == 0) return new() { Block = InterestCheckBlock.NoCharges };
 
-        var check = InterestChecker.Check(new(Ledger(loan), [.. offsets.Select(Ledger)], [.. terms.RateSteps.OrderBy(s => s.From).Select(s => new RateStep(s.From, s.RateBp))],
+        var check = InterestChecker.Check(new(Ledger(loan), [.. offsets.Select(o => Ledger(o) with { Linked = [.. DaysOf(o)], Elsewhere = [.. elsewhere[o.Id]] })], [.. terms.RateSteps.OrderBy(s => s.From).Select(s => new RateStep(s.From, s.RateBp))],
             terms.ChargeDay ?? 1, charges, corrections, entries[id].Max(e => e.On), terms.FixedUntil));
-        return ToMessage(check, terms.RateSteps.Min(s => s.From), offsets);
+        return ToMessage(check, terms.RateSteps.Min(s => s.From), offsets, terms.Offsets.Where(o => named.Contains(o.OffsetId)));
+
+        IEnumerable<DaySpan> DaysOf(AccountEntity account) => terms.Offsets.Where(o => o.OffsetId == account.Id && (account.Kind == AccountKind.Offset || o.To is not null)).Select(o => o.Days);
 
         Ledger Ledger(AccountEntity account)
         {
@@ -75,12 +80,12 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         }
     }
 
-    private static CheckLoanInterestResponse ToMessage(InterestCheck check, DateOnly firstRate, IEnumerable<AccountEntity> offsets)
+    private static CheckLoanInterestResponse ToMessage(InterestCheck check, DateOnly firstRate, IReadOnlyCollection<AccountEntity> offsets, IEnumerable<AccountOffsetEntity> periods)
     {
         var response = new CheckLoanInterestResponse
         {
             HasTotal = check.HasTotal, OverchargedCents = check.OverchargedCents, CountsOwnNight = check.CountsOwnNight, CountsLeapYears = check.CountsLeapYears, FirstRateFrom = firstRate.ToProto(),
-            OffsetAccountIds = { offsets.Select(o => o.Id.ToString()) },
+            OffsetAccountIds = { offsets.Select(o => o.Id.ToString()) }, OffsetPeriods = { periods.Where(p => offsets.Any(o => o.Id == p.OffsetId)).ToMessages() },
         };
         response.Charges.AddRange(check.Charges.Select(ToMessage));
         response.Gaps.AddRange(check.Gaps.Select(g => new InterestGap { From = g.From.ToProto(), To = g.To.ToProto() }));
@@ -112,6 +117,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
             UnknownReason.CountingUndecided => InterestUnknownReason.CountingUndecided,
             UnknownReason.RecordsOut => InterestUnknownReason.RecordsOut,
             UnknownReason.RateDoubtful => InterestUnknownReason.RateDoubtful,
+            UnknownReason.OffsetStart => InterestUnknownReason.OffsetStart,
             _ => InterestUnknownReason.NoRate,
         },
         HasExpected = charge.ExpectedCents is not null, ExpectedCents = charge.ExpectedCents ?? 0, DifferenceCents = charge.DifferenceCents ?? 0, ToleranceCents = charge.ToleranceCents,
@@ -130,6 +136,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
             CauseKind.OtherDays => InterestCauseKind.OtherDays,
             CauseKind.TransactionDay => InterestCauseKind.TransactionDay,
             CauseKind.Weekend => InterestCauseKind.Weekend,
+            CauseKind.OffsetStart => InterestCauseKind.OffsetStart,
             _ => InterestCauseKind.OtherRate,
         },
         ExpectedCents = cause.ExpectedCents, RateBp = cause.RateBp, From = cause.From.ToProto(), To = cause.To.ToProto(),

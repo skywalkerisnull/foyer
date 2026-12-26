@@ -260,8 +260,12 @@ internal static class DemoProgram
         }
 
         output.WriteLine(goals.Done.Count > 0 ? "The goals are added." : "The goals were there already, so nothing was changed.");
-        var loan = await AddOldLoanAsync(ready, output, ct);
-        return loan != 0 ? loan : await AddReconciliationsAsync(ready, output, ct);
+        foreach (var loan in new OldLoanStage[] { new(ready, output, OldLoan.CarName, OldLoan.Car), new(ready, output, OldLoan.RenovationName, OldLoan.Renovation) })
+        {
+            if (await AddOldLoanAsync(loan, ready, output, ct) is not 0 and var failure) return failure;
+        }
+
+        return await AddReconciliationsAsync(ready, output, ct);
     }
 
     private static async Task<int> AddReconciliationsAsync(Ready ready, TextWriter output, CancellationToken ct)
@@ -288,27 +292,26 @@ internal static class DemoProgram
         return 0;
     }
 
-    private static async Task<int> AddOldLoanAsync(Ready ready, TextWriter output, CancellationToken ct)
+    private static async Task<int> AddOldLoanAsync(OldLoanStage loan, Ready ready, TextWriter output, CancellationToken ct)
     {
-        var loan = new OldLoanStage(ready, output);
         try
         {
             if (!await loan.IsOfferedAsync(ct))
             {
-                output.WriteLine($"Skipped \"{OldLoan.Name}\": this Prospera doesn't check interest yet. Run extend once it does.");
+                output.WriteLine($"Skipped \"{loan.Name}\": this Prospera doesn't check interest yet. Run extend once it does.");
                 return 0;
             }
 
-            if (await RunStageAsync($"\"{OldLoan.Name}\"", ready, () => loan.AddAsync(ct), () => (loan.Current, loan.Done),
-                "To have it whole, undo the import of old-car-loan.csv if it is there, delete that account, and run extend again.", output) is { } failed) return failed;
+            if (await RunStageAsync($"\"{loan.Name}\"", ready, () => loan.AddAsync(ct), () => (loan.Current, loan.Done),
+                "To have it whole, undo the import of its file if it is there, delete what was added for it, and run extend again.", output) is { } failed) return failed;
         }
         catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
         {
-            output.WriteLine($"The rest is there, but not \"{OldLoan.Name}\". {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            output.WriteLine($"The rest is there, but not \"{loan.Name}\". {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
             return 1;
         }
 
-        output.WriteLine(loan.Done.Count > 0 ? $"\"{OldLoan.Name}\" is added, for the interest check." : $"\"{OldLoan.Name}\" was there already, so nothing was changed.");
+        output.WriteLine(loan.Done.Count > 0 ? $"\"{loan.Name}\" is added, for the interest check." : $"\"{loan.Name}\" was there already, so nothing was changed.");
         return 0;
     }
 
