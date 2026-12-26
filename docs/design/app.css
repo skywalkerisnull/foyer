@@ -43,7 +43,7 @@ a:hover { color: var(--c-accent-hover); }
 /* ---------- shell and navigation ---------- */
 .shell { min-height: 100vh; }
 .main { padding: var(--s-4) var(--s-4) calc(var(--tap) + var(--s-7) + env(safe-area-inset-bottom)); max-width: var(--page-max); margin-inline: auto; min-width: 0; }
-.main > * + * { margin-top: var(--s-5); }
+.main > * + *, .whose > * + * { margin-top: var(--s-5); }
 .brand { display: flex; align-items: center; gap: var(--s-2); font-weight: 800; font-size: var(--fs-l); letter-spacing: -.01em; color: var(--c-ink); text-decoration: none; }
 .brand-mark { width: 1.5rem; height: 1.5rem; flex: none; }
 .brand-mark .half-1 { fill: var(--c-p1); }
@@ -492,27 +492,39 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .list-main:has(~ .evidence) { flex-basis: 12rem; }
 
 /* chart series. People keep their colours; the baseline is ink; scenarios and debts take s1 to s3 */
-.chart .line.s-base, .key .line.s-base { stroke: var(--c-ink); stroke-width: 2.5; }
+.chart .line.s-base, .key .line.s-base { stroke: var(--c-who, var(--c-ink)); stroke-width: 2.5; }
 .chart .line.s-p1, .key .line.s-p1 { stroke: var(--c-p1); }
 .chart .line.s-p2, .key .line.s-p2 { stroke: var(--c-p2); stroke-dasharray: 7 3; }
-.chart .line.s-1, .key .line.s-1 { stroke: var(--c-s1); }
-.chart .line.s-2, .key .line.s-2 { stroke: var(--c-s2); stroke-dasharray: 7 3; }
-.chart .line.s-3, .key .line.s-3 { stroke: var(--c-s3); stroke-dasharray: 2 3; }
-.chart .dot.s-base { fill: var(--c-ink); }
+.chart .line.s-1, .key .line.s-1 { stroke: var(--c-who, var(--c-s1)); }
+.chart .line.s-2, .key .line.s-2 { stroke: var(--c-who, var(--c-s2)); stroke-dasharray: 7 3; }
+.chart .line.s-3, .key .line.s-3 { stroke: var(--c-who, var(--c-s3)); stroke-dasharray: 2 3; }
+.chart .dot.s-base { fill: var(--c-who, var(--c-ink)); }
 .chart .dot.s-p1 { fill: var(--c-p1); }
 .chart .dot.s-p2 { fill: var(--c-p2); }
-.chart .dot.s-1 { fill: var(--c-s1); }
-.chart .dot.s-2 { fill: var(--c-s2); }
-.chart .dot.s-3 { fill: var(--c-s3); }
+.chart .dot.s-1 { fill: var(--c-who, var(--c-s1)); }
+.chart .dot.s-2 { fill: var(--c-who, var(--c-s2)); }
+.chart .dot.s-3 { fill: var(--c-who, var(--c-s3)); }
 .chart .mark-line { stroke: var(--c-line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
-.chart .col-in { fill: var(--c-ink); }
-.chart .col-out { fill: var(--c-fall-wash); stroke: var(--c-fall); stroke-width: 1; }
-.chart .col-out-hatch { stroke: var(--c-fall); stroke-width: 1.5; }
+/* one person's colour for everything within, and for columns, their hatching and their keys */
+.of-p1 { --c-who: var(--c-p1); }
+.of-p2 { --c-who: var(--c-p2); }
+.of-p3 { --c-who: var(--c-p3); }
+.of-other { --c-who: var(--c-ink-soft); }
+:is(.of-p1, .of-p2, .of-p3, .of-other) { --c-who-wash: color-mix(in srgb, var(--c-who) 14%, var(--c-surface)); }
+.chart .band { fill-opacity: .3; }
+.chart .band.s-p1 { fill: var(--c-p1); }
+.chart .band.s-p2 { fill: var(--c-p2); }
+.chart .band.s-p3 { fill: var(--c-p3); }
+.chart .band-gap { fill: none; stroke: var(--c-surface); stroke-width: 6; stroke-linejoin: round; }
+.parts { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
+.chart .col-in { fill: var(--c-who, var(--c-ink)); }
+.chart .col-out { fill: var(--c-who-wash, var(--c-fall-wash)); stroke: var(--c-who, var(--c-fall)); stroke-width: 1; }
+.chart .col-out-hatch { stroke: var(--c-who, var(--c-fall)); stroke-width: 1.5; }
 .key { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 .key svg { width: 1.625rem; height: .5rem; flex: none; }
 .key .line { fill: none; stroke-width: 2; }
-.key-box { width: .8rem; height: .8rem; flex: none; border-radius: 2px; background: var(--c-ink); }
-.key-box.hatch { background-color: var(--c-fall-wash); }
+.key-box { width: .8rem; height: .8rem; flex: none; border-radius: 2px; background: var(--c-who, var(--c-ink)); }
+.key-box.hatch { --c-hatch: var(--c-who, var(--c-fall)); background: repeating-linear-gradient(135deg, var(--c-hatch) 0 2px, transparent 2px 5px) var(--c-who-wash, var(--c-fall-wash)); box-shadow: inset 0 0 0 1px var(--c-hatch); }
 
 /* small multiples: one small chart per kind of account, each on its own scale */
 .multiples { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr)); }

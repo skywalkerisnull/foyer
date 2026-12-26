@@ -5,7 +5,8 @@ namespace Prospera.Server.Web.Components.Charts;
 /// <summary>A line or a set of columns.</summary>
 /// <param name="Class">Its look in app.css: <c>s-base</c>, <c>s-p1</c> or <c>s-1</c> for a line; <c>fill-p1</c>, <c>col-in</c> or <c>col-out</c> for columns.</param>
 /// <param name="Points">Oldest first.</param>
-public sealed record ChartSeries(string Name, string Class, IReadOnlyList<(DateOnly Date, long Cents)> Points);
+/// <param name="Group">For stacked columns, which of the columns beside each other this is a part of, such as "Money in".</param>
+public sealed record ChartSeries(string Name, string Class, IReadOnlyList<(DateOnly Date, long Cents)> Points, string Group = "");
 
 /// <summary>A dated event that explains a change in a line, such as "Interest only ends".</summary>
 public sealed record ChartMark(DateOnly Date, string Text);

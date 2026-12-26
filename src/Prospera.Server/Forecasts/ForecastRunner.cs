@@ -123,7 +123,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
 
     // What the contract shows.
 
-    internal static RunForecastResponse ToMessage(Ran ran, Guid? person = null)
+    internal static RunForecastResponse ToMessage(Ran ran, Guid? person = null, bool byPerson = false)
     {
         var (built, view) = (ran.Built, new ForecastView(ran.Result, person));
         var shown = view.Accounts.Select(a => a.Id).ToHashSet();
@@ -195,6 +195,12 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             LowestCashCents = lowest?.Cents ?? 0,
             LowestCashOn = lowest?.On.ToProto(),
         };
+        if (byPerson)
+        {
+            response.People.Add(ran.Result.Plan.People.OrderBy(p => p.CreatedOrder)
+                .Select(p => new ForecastPart { PersonId = p.Id.ToString(), Points = { new ForecastView(ran.Result, p.Id, everyAccount: true).Points() } }));
+        }
+
         foreach (var change in ran.Changes.Where(c => c.Kind == ChangeKind.SetAssumption && !leftOut.ContainsKey(c.Id)))
         {
             Assume(response.Assumptions, change.Assumption!.Value, change.ValueBp!.Value);
