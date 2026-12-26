@@ -43,6 +43,16 @@
     {
         var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
         <p>@MoneyText.Format(into) came in from outside and @MoneyText.Format(outOf) went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a class="tap tap--after" href="/transactions?category_id=none">Sort them</a></text> }</p>
+        <ol class="flow-route" aria-label="The way the money went">
+            @foreach (var line in route)
+            {
+                <li class="@($"flow-depth-{Math.Min(line.Depth, 4)}")">
+                    <a href="#@FlowPicture.CardId(line.Account.AccountId)">@line.Account.Name</a>
+                    <span class="money">@MoneyText.Format(line.OnlyReceived ? line.InCents : line.OutCents)</span>
+                    <small>@(line.OnlyReceived ? FlowRoute.Received(line.Account) : line.OutCents == 0 ? "nothing left it" : FlowRoute.Words(line))@(line.From.Count > 1 ? $", from {AccountText.List(line.From)}" : "")</small>
+                </li>
+            }
+        </ol>
         @if (picture is not null)
         {
             <div class="chart"><FlowChart Picture="picture" /></div>
@@ -52,6 +62,7 @@
         {
             <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)).<span class="flow-wide"> The picture leaves it out.</span></p>
         }
+        @if (flow.Movements.Any(m => FlowText.IsCardPayment(flow, m))) { <p class="chart-notes">What you buy on a card counts as spending once, on the day you buy it. Paying the card only moves money between your accounts.</p> }
         <p class="chart-notes">Money in an account is mixed. This shows what moved between accounts and what each paid, not which dollar paid for what.</p>
     }
 </section>
@@ -77,8 +88,15 @@
     </section>
     <h2>Account by account</h2>
     <div class="flow-cards">
-        @foreach (var account in flow.Accounts) { <FlowCard Flow="flow" Account="account" /> }
+        @foreach (var line in route.Where(l => !l.OnlyReceived)) { <FlowCard Flow="flow" Account="line.Account" /> }
     </div>
+    @if (route.Any(l => l.OnlyReceived))
+    {
+        <section class="panel" aria-labelledby="flow-received">
+            <h2 id="flow-received">Only received money</h2>
+            @foreach (var line in route.Where(l => l.OnlyReceived)) { <FlowCard Flow="flow" Account="line.Account" Route="line" /> }
+        </section>
+    }
 }
 @if (flow.QuietAccountIds.Count > 0) { <p class="small soft">Nothing moved through @AccountText.List([.. flow.QuietAccountIds.Select(names.AccountName)]).</p> }
 
@@ -96,6 +114,7 @@
     private GetFlowResponse? flow;
     private HouseholdNames? names;
     private FlowPicture? picture;
+    private IReadOnlyList<FlowRouteLine> route = [];
 
     private string Wanted => Pay ?? "";
     private bool ByPay => flow!.Period == FlowPeriod.PayCycle;
@@ -115,6 +134,7 @@
         await Task.WhenAll(loading, asking);
         flow = await asking;
         picture = FlowPicture.Of(flow);
+        route = FlowRoute.Of(flow);
         names = await loading;
     }
 

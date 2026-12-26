@@ -59,6 +59,8 @@ public sealed partial class FlowPictureTests
         {
             var inOrder = column.OrderBy(n => n.Y).ToList();
             Assert.All(inOrder, n => Assert.InRange(n.Y, -0.01, picture.Height - n.Height + 0.01));
+            // Its money is about the middle, so no column hangs in a corner.
+            Assert.InRange(picture.Height / 2, inOrder[0].Y, inOrder[^1].Y + inOrder[^1].Height);
             Assert.All(inOrder.Zip(inOrder.Skip(1)), p => Assert.True(p.First.Y + p.First.Height + 10 < p.Second.Y, $"{p.First.Title} runs into {p.Second.Title}"));
         }
 
@@ -115,6 +117,28 @@ public sealed partial class FlowPictureTests
         // 100 + 200 + 300 + 400 + 500 in from the hub, and 90% of it out and 10 more to the largest pot, once the loop is off.
         Assert.Equal(["In $1,500.00", "Out $1,360.00", "Left $140.00"], rest.Amounts);
         Assert.Contains("5 accounts", Assert.Single(picture.Notes), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_route_puts_each_account_after_all_that_paid_into_it_and_says_what_it_passed_on()
+    {
+        Described();
+
+        var route = FlowRoute.Of(flow);
+
+        Assert.Equal(
+            ["0 Sam everyday", "0 Aubrey everyday", "1 Joint everyday", "2 Loan holding", "3 Home loan", "3 Car loan", "2 Rewards card", "2 Bills holding", "2 Savings holding",
+                "3 Rainy day", "3 Holidays", "3 New car", "3 Christmas"],
+            route.Select(l => $"{l.Depth} {l.Account.Name}"));
+        var joint = route.Single(l => l.Account.Name == "Joint everyday");
+        // By hand: 3,900 + 1,900 + 1,500 + 2,800 went on to accounts.
+        Assert.Equal((11_039_81, 10_100_00, 133_99, 0), (joint.InCents, joint.PassedOnCents, joint.SpentCents, joint.NotSortedCents));
+        Assert.Equal("passed on $10,100.00, spent $133.99", FlowRoute.Words(joint));
+        Assert.Equal(["Aubrey everyday", "Sam everyday"], joint.From);
+        Assert.Equal("all passed on", FlowRoute.Words(route.Single(l => l.Account.Name == "Loan holding")));
+        Assert.Equal("all spent", FlowRoute.Words(route.Single(l => l.Account.Name == "Rewards card")));
+        Assert.Equal(["Home loan", "Car loan", "Rainy day", "Holidays", "New car", "Christmas"], route.Where(l => l.OnlyReceived).Select(l => l.Account.Name));
+        Assert.Equal("repaid", FlowRoute.Received(route.Single(l => l.Account.Name == "Car loan").Account));
     }
 
     [Fact]
