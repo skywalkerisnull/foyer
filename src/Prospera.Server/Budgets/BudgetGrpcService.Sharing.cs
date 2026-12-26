@@ -293,14 +293,19 @@ public sealed partial class BudgetGrpcService
         var income = await db.Categories.Where(c => c.Kind == CategoryKind.Income).Select(c => c.Id).ToListAsync(ct);
         var bought = (await CategoryLines.Query(db, db.Transactions.Where(t => cards.Contains(t.AccountId) && t.Date >= since && t.Date < from && t.TransferId == null && t.TransferAccountId == null))
             .Where(l => l.AmountCents < 0 && (l.CategoryId == null || !income.Contains(l.CategoryId.Value))).ToListAsync(ct)).ToLookup(l => l.AccountId);
-        var onTheWay = (await lines.CrossingsAsync(sharing, ct)).Where(c => c.Date < from && c.From == BudgetEntity.JointId).SelectMany(c => c.In).Where(i => i.On >= from).ToLookup(i => i.AccountId, i => i.Cents);
+        var paid = (await lines.CrossingsAsync(sharing, ct, from.AddDays(-PaymentSettler.LaterDays))).Where(c => c.Date < from && c.From == BudgetEntity.JointId).SelectMany(c => c.In).ToList();
+        var onTheWay = paid.Where(i => i.On >= from).ToLookup(i => i.AccountId, i => i.Cents);
+        // What such a payment settled of the days since took none of the older ones off the card.
+        var ids = paid.Select(i => i.Id).ToArray();
+        var later = (await CategoryLines.Query(db, db.Transactions.Where(t => cards.Contains(t.AccountId) && t.Date >= from && t.SettledBy != null && ids.Contains(t.SettledBy.Value))).ToListAsync(ct))
+            .Where(l => sharing.Resolve(l.AccountId, l.CategoryId, l.ForBudgetId, l.Date).Budget == BudgetEntity.JointId).ToLookup(l => l.AccountId, l => -l.AmountCents);
         // As it would have been on the first day, when purchases could already be for another budget.
         return cards.GroupBy(card => sharing.BudgetByAccount[card]).OrderBy(g => g.Key).Select(person => new OwedAmount { BudgetId = person.Key.ToString(), Cents = person.Sum(Unpaid) });
 
         long Unpaid(Guid card)
         {
             var (left, forHousehold) = (held.TryGetValue(card, out var balance) ? -balance.Cents : 0, 0L);
-            left -= onTheWay[card].Sum();
+            left += later[card].Sum() - onTheWay[card].Sum();
             foreach (var line in bought[card].OrderByDescending(l => l.Date).ThenByDescending(l => l.TransactionId).ThenBy(l => l.Part))
             {
                 if (left <= 0) break;

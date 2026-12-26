@@ -13,8 +13,15 @@ internal static partial class RefundDoubt
     /// <summary>A word shorter than this says nothing about who it is from.</summary>
     private const int WordMin = 4;
 
+    /// <summary>What banks call payments, fees and interest: "Payment received" after a "Late payment fee" isn't from the same shop.</summary>
+    private static readonly HashSet<string> OfPaymentsAndFees =
+    [
+        "PAYMENT", "PAYMENTS", "PAID", "AUTOPAY", "BPAY", "TRANSFER", "RECEIVED", "THANK", "THANKS", "CARD", "CREDIT",
+        "FEES", "LATE", "ANNUAL", "INTEREST", "CHARGE", "CHARGES", "CHARGED",
+    ];
+
     /// <summary>
-    /// Those of these transactions that may be refunds: they say so, or share a word with something bought earlier from the same account. What a
+    /// Those of these transactions that may be refunds: they say so, or share a word with something bought earlier from the same account, other than what payments and fees are called. What a
     /// person has linked before with the same words on that account isn't one.
     /// </summary>
     public static async Task<HashSet<Guid>> MayBeRefundsAsync(ProsperaDbContext db, IEnumerable<TransactionEntity> rows, CancellationToken ct)
@@ -39,7 +46,7 @@ internal static partial class RefundDoubt
         ];
     }
 
-    private static IEnumerable<string> Long(string matchText) => Letters().Matches(matchText).Select(m => m.Value).Where(word => word.Length >= WordMin).Distinct();
+    private static IEnumerable<string> Long(string matchText) => Letters().Matches(matchText).Select(m => m.Value).Where(word => word.Length >= WordMin && !OfPaymentsAndFees.Contains(word)).Distinct();
 
     [GeneratedRegex(@"\b(REFUND|REFUNDED|REVERSAL|REVERSED|CHARGEBACK|RETURN|RETURNED)\b")]
     private static partial Regex SaysSo();
