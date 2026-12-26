@@ -176,6 +176,68 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task Older_history_imported_later_goes_on_the_earliest_statement_and_it_still_agrees()
+    {
+        await ReconcileJanuaryAsync();
+        var content = ByteString.CopyFromUtf8("Date,Amount,Description\n15/11/2025,-200.00,Old rent\n10/12/2025,50.00,Old refund\n");
+        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "old.csv", Content = content });
+        // 150.00 more than on 1 January, because the two rows take that much off by then.
+        var import = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest
+        {
+            Version = draft.Version, NewOpening = new OpeningBalance { Date = Day(2025, 11, 1), BalanceCents = 1_150_00 },
+        });
+
+        var statement = Assert.Single((await ReadAsync()).Finished);
+        Assert.Equal((0, 5), (statement.DifferenceCents, statement.TransactionCount));
+        // Undoing it puts the old opening back, so there is nothing to warn about.
+        Assert.Equal(0, import.ReconciledCount);
+        await StartAsync(2, 28, 1_395_00);
+        Assert.Equal(["Late that day"], (await ReadAsync()).Lines.Select(l => l.Description));
+
+        await home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest());
+
+        statement = Assert.Single((await ReadAsync()).Finished);
+        Assert.Equal((0, 3), (statement.DifferenceCents, statement.TransactionCount));
+    }
+
+    [Fact]
+    public async Task One_moved_past_its_statement_date_can_go_on_the_next()
+    {
+        await ReconcileJanuaryAsync();
+        var current = await home.ReadAsync(rent);
+        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/v1/transactions/{rent.Id}", new UpdateTransactionRequest { Date = Day(2026, 2, 5), Version = current.Version });
+        Assert.Equal(-400_00, (await ReadAsync()).Finished[0].DifferenceCents);
+        Assert.Null((await home.ReadAsync(rent)).ReconciledOn);
+
+        // 1,000 - 80 + 900 = 1,820.00 is January's now, and February takes the 400.00 and the 25.00 off it.
+        await StartAsync(2, 28, 1_395_00);
+        Assert.Equal(["Late that day", "Rent"], (await ReadAsync()).Lines.Select(l => l.Description));
+        var open = await TickAsync(true, rent, late);
+        Assert.Equal((0, 2), (open.DifferenceCents, open.TickedCount));
+        await DoneAsync(open.Id, "finish", open.Version);
+        Assert.Equal(Day(2026, 2, 28), (await home.ReadAsync(rent)).ReconciledOn);
+    }
+
+    [Fact]
+    public async Task Adding_from_the_statement_ticks_it_once_however_often_it_is_sent()
+    {
+        var open = await StartAsync(1, 31, 1_390_00);
+        var request = new AddToReconciliationRequest { TransactionId = Guid.NewGuid().ToString(), Date = Day(2026, 1, 31), AmountCents = -30_00, Description = "Bank fee" };
+        Task<AddToReconciliationResponse> AddAsync() => home.PostAsync<AddToReconciliationResponse>($"/v1/reconciliations/{open.Id}:add", request);
+
+        Assert.True((await AddAsync()).Ticked);
+        Assert.True((await AddAsync()).Ticked);
+        Assert.Equal((5, 1), ((await ReadAsync()).LineCount, (await ReadAsync()).Open.TickedCount));
+
+        // Discarded in the meantime: a new one is refused and nothing is added.
+        await DoneAsync(open.Id, "discard", (await ReadAsync()).Open.Version);
+        request.TransactionId = Guid.NewGuid().ToString();
+        await home.PostRawAsync($"/v1/reconciliations/{open.Id}:add", request).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await StartAsync(1, 31, 1_390_00);
+        Assert.Equal(5, (await ReadAsync()).LineCount);
+    }
+
+    [Fact]
     public async Task Many_transactions_come_a_page_at_a_time_and_can_all_be_ticked()
     {
         for (var i = 0; i < 101; i++) await home.SpendAsync(account, Day(2026, 2, 1), -1_00, $"Coffee {i}");

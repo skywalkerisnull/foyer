@@ -143,7 +143,8 @@ message Import {
   bool moved_opening = 10;
   // Changes each time the draft is saved. Send it back when changing or confirming it.
   uint32 version = 11;
-  // How many of its transactions are on a reconciled bank statement, which would no longer agree without them.
+  // How many of its transactions are on a reconciled bank statement that would no longer agree without them. Those dated
+  // before an opening this import moved back aren't counted: undoing it puts the old opening back.
   int32 reconciled_count = 12;
 }
 

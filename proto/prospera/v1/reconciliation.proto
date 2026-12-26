@@ -49,6 +49,15 @@ service ReconciliationService {
       body: "*"
     };
   }
+  // Adds a transaction the statement has and the account hasn't, and ticks it, both or neither. One dated after the
+  // statement is added unticked. Sent again with the same transaction_id it does nothing more. FAILED_PRECONDITION,
+  // with nothing added, when the reconciliation has been finished or discarded.
+  rpc AddToReconciliation(AddToReconciliationRequest) returns (AddToReconciliationResponse) {
+    option (google.api.http) = {
+      post: "/v1/reconciliations/{id}:add"
+      body: "*"
+    };
+  }
   // Finishes it. FAILED_PRECONDITION unless the ticked transactions come to the statement's balance; ABORTED when
   // anything was ticked or changed since it was read.
   rpc FinishReconciliation(FinishReconciliationRequest) returns (FinishReconciliationResponse) {
@@ -261,6 +270,26 @@ message TickTransactionsRequest {
 }
 
 message TickTransactionsResponse {}
+
+message AddToReconciliationRequest {
+  // The reconciliation's id.
+  string id = 1;
+  // The new transaction's id: a UUID the caller makes up, and sends again when it repeats the request.
+  string transaction_id = 2;
+  // The day it happened.
+  google.type.Date date = 3;
+  // Positive for money in, negative for money out. Not zero.
+  int64 amount_cents = 4;
+  // What it was.
+  string description = 5;
+  // Its category, or empty for none.
+  string category_id = 6;
+}
+
+message AddToReconciliationResponse {
+  // Whether it is ticked: false when it is dated after the statement.
+  bool ticked = 1;
+}
 
 message FinishReconciliationRequest {
   // The reconciliation's id.

@@ -22,5 +22,5 @@
 
     private string Address => $"/accounts/{Account}/reconcile/tick/{Transaction}{Accessor.HttpContext!.Request.QueryString}";
     private string Target => Row ?? "#rec";
-    private string? Oob => Row is null ? null : "#rec-bar,#rec-help,#rec-all";
+    private string? Oob => Row is null ? null : "#rec-bar,#rec-help,#rec-all,#rec-end";
 }

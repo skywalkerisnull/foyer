@@ -31,7 +31,7 @@ internal static class Statements
                               {
                                   r.Id, r.AccountId, r.StatementDate, r.Version, a.OpeningBalanceCents,
                                   Closing = v == null ? r.ClosingCents : v.AmountCents,
-                                  Count = db.ReconciliationTicks.Count(k => k.ReconciliationId == r.Id),
+                                  Count = db.ReconciliationTicks.Count(k => k.ReconciliationId == r.Id && db.Transactions.Any(t => t.Id == k.TransactionId && t.Date <= r.StatementDate)),
                                   Sum = (from k in db.ReconciliationTicks
                                          join t in db.Transactions on k.TransactionId equals t.Id
                                          where k.ReconciliationId == r.Id && t.Date <= r.StatementDate
@@ -44,14 +44,18 @@ internal static class Statements
         }).ToLookup(s => s.AccountId);
     }
 
-    /// <summary>The transactions that are on no finished statement.</summary>
+    /// <summary>
+    /// The transactions that are on no finished statement. One given a date after its statement's is off it, so a later
+    /// statement can have it.
+    /// </summary>
     public static IQueryable<TransactionEntity> Unreconciled(this ProsperaDbContext db) =>
-        db.Transactions.Where(t => !db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished)));
+        db.Transactions.Where(t => !db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished && t.Date <= r.StatementDate)));
 
     /// <summary>The statement date of each of these that is reconciled, by transaction id.</summary>
     public static async Task<IReadOnlyDictionary<Guid, DateOnly>> ReconciledOnAsync(this ProsperaDbContext db, IReadOnlyCollection<Guid> transactionIds, CancellationToken ct) =>
         await (from k in db.ReconciliationTicks
                join r in db.Reconciliations on k.ReconciliationId equals r.Id
-               where r.IsFinished && transactionIds.Contains(k.TransactionId)
+               join t in db.Transactions on k.TransactionId equals t.Id
+               where r.IsFinished && transactionIds.Contains(k.TransactionId) && t.Date <= r.StatementDate
                select new { k.TransactionId, r.StatementDate }).ToDictionaryAsync(k => k.TransactionId, k => k.StatementDate, ct);
 }

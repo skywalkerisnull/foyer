@@ -69,6 +69,8 @@ else
                 }
                 <RevealForm Action="@($"{Address}/add")" Label="Add a missing transaction" Submit="Add and tick it" Title="Add a transaction from the statement" Icon="plus">
                     <input type="hidden" name="reconciliation" value="@open.Id" />
+                    @* Made afresh each time the page is, so sending one form twice adds one transaction. *@
+                    <input type="hidden" name="transaction_id" value="@Guid.NewGuid()" />
                     <Field Name="description" Label="Description" autocomplete="off" />
                     <div class="form-grid">
                         <DirectionField IsIn="open.DifferenceCents > 0" />
@@ -130,7 +132,8 @@ else
                     }
                 }
             </section>
-            <div class="actions">
+            @* Replaced after a tick too: both forms carry the version, which each tick changes. *@
+            <div class="actions" id="rec-end">
                 <RevealForm Action="@($"{Address}/change")" Label="Change the statement" Submit="Save statement">
                     <input type="hidden" name="reconciliation" value="@open.Id" />
                     <input type="hidden" name="version" value="@open.Version" />

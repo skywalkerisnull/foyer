@@ -5,6 +5,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Reconciliations;
 
@@ -13,7 +14,8 @@ namespace Prospera.Server.Reconciliations;
 /// transactions still holds when it commits.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock)
+public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock,
+    TransactionGrpcService transactions)
     : ReconciliationService.ReconciliationServiceBase
 {
     private const int TickMax = 1000;
@@ -94,7 +96,9 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
                 if (await wanted.CountAsync(ct) != ids.Count) throw RpcErrors.Precondition("That can't be ticked for this statement. It may have changed.");
             }
 
-            var added = await wanted.Where(t => !db.ReconciliationTicks.Any(k => k.TransactionId == t.Id)).Select(t => t.Id).ToListAsync(ct);
+            var added = await wanted.Where(t => !db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && k.ReconciliationId == row.Id)).Select(t => t.Id).ToListAsync(ct);
+            // A tick left on a finished statement by a date since moved past it gives way to this one.
+            await db.ReconciliationTicks.Where(k => added.Contains(k.TransactionId)).ExecuteDeleteAsync(ct);
             db.ReconciliationTicks.AddRange(added.Select(t => new ReconciliationTickEntity { TransactionId = t, ReconciliationId = row.Id }));
             changed = added.Count;
         }
@@ -103,6 +107,51 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new();
+    }
+
+    public override async Task<AddToReconciliationResponse> AddToReconciliation(AddToReconciliationRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("id", request.Id);
+        var read = new Fields();
+        var transactionId = read.Id("transaction_id", request.TransactionId);
+        var date = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        var cents = TransactionGrpcService.ReadAmount(read, request.AmountCents);
+        var description = TransactionGrpcService.ReadDescription(read, request.Description);
+        var categoryId = read.OptionalId("category_id", request.CategoryId);
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var accountId = await db.Reconciliations.Where(r => r.Id == id).Select(r => (Guid?)r.AccountId).SingleOrDefaultAsync(ct)
+            ?? throw RpcErrors.Precondition("This reconciliation has been discarded, so nothing was added.");
+        var account = RequireReconcilable((await db.LockAccountAsync(accountId, ct)).RequireOpen());
+        // Sent again: the first one did it.
+        if (await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == transactionId, ct) is { } sent)
+        {
+            if ((sent.AccountId, sent.Date, sent.AmountCents, sent.Description) != (accountId, date!.Value, cents, description))
+            {
+                throw RpcErrors.Precondition("That form was already sent with other details. Check the list, then add what is missing.");
+            }
+
+            return new() { Ticked = await db.ReconciliationTicks.AnyAsync(k => k.TransactionId == sent.Id && k.ReconciliationId == id, ct) };
+        }
+
+        var row = await db.Reconciliations.SingleOrDefaultAsync(r => r.Id == id, ct)
+            ?? throw RpcErrors.Precondition("This reconciliation has been discarded, so nothing was added.");
+        if (row.IsFinished) throw RpcErrors.Precondition("This reconciliation is already finished, so nothing was added.");
+        var added = await transactions.AddAsync(account, transactionId!.Value, date!.Value, cents, description, categoryId, "", ct);
+        // One dated after the statement isn't on it.
+        var ticked = added.Date <= row.StatementDate;
+        if (ticked)
+        {
+            db.ReconciliationTicks.Add(new ReconciliationTickEntity { TransactionId = added.Id, ReconciliationId = row.Id });
+            row.Revision++;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Ticked = ticked };
     }
 
     public override async Task<FinishReconciliationResponse> FinishReconciliation(FinishReconciliationRequest request, ServerCallContext context)

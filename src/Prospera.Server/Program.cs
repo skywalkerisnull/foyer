@@ -43,6 +43,7 @@ builder.Services.AddScoped<ForecastRunner>();
 builder.Services.AddScoped<RecurringSuggestions>();
 // Adding a loan calls on all three, in one transaction.
 builder.Services.AddScoped<AccountGrpcService>();
+builder.Services.AddScoped<Prospera.Server.Transactions.TransactionGrpcService>(); // reconciling adds through it
 builder.Services.AddScoped<ForecastGrpcService>();
 builder.Services.AddScoped<RecurringGrpcService>();
 

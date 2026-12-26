@@ -35,27 +35,22 @@ internal static class ReconcileForms
         app.MapForm(Page + "/all/{ticked:bool}", Page, (bool ticked, [FromForm(Name = "reconciliation")] string reconciliation, ProsperaApiClient api, CancellationToken ct) =>
             api.TickTransactionsAsync(new() { Id = reconciliation, Ticked = ticked, All = true }, ct));
 
-        app.MapForm(Page + "/add", Page, async (Guid id, [FromForm(Name = "reconciliation")] string reconciliation, [FromForm] string? date, [FromForm] string? direction,
-            [FromForm(Name = "amount_cents")] string? amount, [FromForm] string? description, [FromForm(Name = "category_id")] string? categoryId,
-            ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm(Page + "/add", Page, async (Guid id, [FromForm(Name = "reconciliation")] string reconciliation, [FromForm(Name = "transaction_id")] string transaction,
+            [FromForm] string? date, [FromForm] string? direction, [FromForm(Name = "amount_cents")] string? amount, [FromForm] string? description,
+            [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
-            var request = new CreateTransactionRequest
+            var request = new AddToReconciliationRequest
             {
-                AccountId = id.ToString(),
+                Id = reconciliation,
+                TransactionId = transaction,
                 Date = typed.Day("date", date),
                 AmountCents = typed.FlowCents("amount_cents", amount, "direction", direction),
                 Description = description ?? "",
                 CategoryId = categoryId ?? "",
             };
             typed.ThrowIfWrong();
-            var added = await api.CreateTransactionAsync(request, ct);
-            // Ticked at once, because it is being added from the statement. One dated later isn't on it.
-            var open = (await api.GetReconciliationAsync(id.ToString(), ct: ct)).Open;
-            if (open?.Id != reconciliation || added.Date.ToDay() > open.StatementDate.ToDay()) return;
-            var tick = new TickTransactionsRequest { Id = reconciliation, Ticked = true };
-            tick.TransactionIds.Add(added.Id);
-            await api.TickTransactionsAsync(tick, ct);
+            await api.AddToReconciliationAsync(request, ct);
         });
 
         app.MapForm(Page + "/finish", Page, async (Guid id, [FromForm(Name = "reconciliation")] string reconciliation, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>

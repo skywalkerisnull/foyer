@@ -48,7 +48,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
             var from = DateOnly.FromDayNumber(Math.Max(0, statement.Date.DayNumber - DifferenceFinder.RepeatDays));
             carried[(statement.AccountId, statement.Date)] = await db.Transactions
                 .Where(t => t.AccountId == statement.AccountId && t.Date >= from && t.Date <= statement.Date
-                    && !db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished && r.StatementDate <= statement.Date)))
+                    && db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished && r.StatementDate > statement.Date && t.Date <= r.StatementDate)))
                 .SumAsync(t => (long?)t.AmountCents, ct) ?? 0;
         }
 

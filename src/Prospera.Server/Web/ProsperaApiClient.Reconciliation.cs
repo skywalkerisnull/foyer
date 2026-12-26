@@ -19,6 +19,9 @@ public sealed partial class ProsperaApiClient
     public Task TickTransactionsAsync(TickTransactionsRequest request, CancellationToken ct = default) =>
         SendAsync<TickTransactionsResponse>(HttpMethod.Post, $"v1/reconciliations/{Uri.EscapeDataString(request.Id)}:tick", request, ct);
 
+    public Task AddToReconciliationAsync(AddToReconciliationRequest request, CancellationToken ct = default) =>
+        SendAsync<AddToReconciliationResponse>(HttpMethod.Post, $"v1/reconciliations/{Uri.EscapeDataString(request.Id)}:add", request, ct);
+
     public Task FinishReconciliationAsync(FinishReconciliationRequest request, CancellationToken ct = default) =>
         SendAsync<FinishReconciliationResponse>(HttpMethod.Post, $"v1/reconciliations/{Uri.EscapeDataString(request.Id)}:finish", request, ct);
 
