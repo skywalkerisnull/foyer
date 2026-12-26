@@ -20,14 +20,15 @@ const pairs = [
   ...['ground', 'surface', 'raised'].flatMap(s => [['in', s, 4.5], ['debt', s, 4.5], ['warn', s, 4.5], ['p1', s, 3], ['p2', s, 3], ['p3', s, 3]]),
   ...['surface', 'raised'].flatMap(s => [['s1', s, 3], ['s2', s, 3], ['s3', s, 3]]),
   ['on-ink', 'ink', 4.5], ['on-ink', 'ink-hover', 4.5], ['on-person', 'p1', 4.5], ['on-person', 'p2', 4.5], ['on-person', 'p3', 4.5],
+  ...surfaces.map(s => ['accent', s, 3]), ['on-accent', 'accent', 4.5], ['on-accent', 'accent-hover', 4.5],
   ['in', 'in-wash', 4.5], ['ink', 'in-wash', 4.5], ['debt', 'debt-wash', 4.5], ['ink', 'debt-wash', 4.5], ['warn', 'warn-wash', 4.5], ['ink', 'warn-wash', 4.5],
-  ['focus', 'ink', 3], // the ring beside a primary button, across its 2px gap: see below
+  ['focus', 'ink', 3], // the ring beside something chosen, across its 2px gap: see below
 ];
 
 let failed = 0;
 const lines = pairs.map(([a, b, least]) => {
   const [light, dark] = [0, 1].map(i => ratio(tokens[a][i], tokens[b][i]));
-  // The ring is the ink's own colour, so it is told from a primary button by the gap, which is the surface's.
+  // The ring is the ink's own colour, so it is told from what is filled with ink by the gap, which is the surface's.
   const ok = a === 'focus' && b === 'ink' ? true : light >= least && dark >= least;
   if (!ok) failed++;
   const note = a === 'focus' && b === 'ink' ? '  (same colour: the 2px gap between them is the surface)' : ok ? '' : '  UNDER';

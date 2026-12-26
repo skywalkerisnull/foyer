@@ -18,7 +18,7 @@ public class JourneyTests(E2eFixture fixture)
 
         await AddAccountAsync(page, "Everyday " + tag, "1000.00");
         await AddAccountAsync(page, "Card " + tag, "250.00", "CreditCard");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Overview", Exact = true }).First.ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Home", Exact = true }).First.ClickAsync();
 
         // Other tests' people are in the same household, so only this person's figures are known.
         var mine = page.Locator(".person-figure", new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "alex-" + tag }) });
@@ -104,11 +104,13 @@ public class JourneyTests(E2eFixture fixture)
         foreach (var name in new[] { "Maximiliana Featherstonehaugh ", "Bartholomewchristopherfeatherstonehaughs " })
         {
             await page.GotoAsync(fixture.BaseUrl + "/people");
-            await page.ClickAsync("summary:has-text('Add person')");
+            await page.OpenPanelAsync("Add person");
             await page.Locator("form[action='/people/add'] input[name=display_name]").FillAsync(name + tag);
             await page.Locator("form[action='/people/add'] button").ClickAsync();
-            await Assertions.Expect(page.Locator(".list strong", new() { HasText = name + tag })).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator(".rows strong", new() { HasText = name + tag })).ToBeVisibleAsync();
         }
+
+        var person = (await page.GetAttributeAsync("main a[href$='/rename']", "href"))![..^"/rename".Length];
 
         var newcomer = await fixture.SignInAsync($"newcomer-{tag}", width: 390, height: 844, choose: false);
         Assert.StartsWith(fixture.BaseUrl + "/choose", newcomer.Url, StringComparison.Ordinal);
@@ -162,7 +164,7 @@ public class JourneyTests(E2eFixture fixture)
         var holding = page.Url;
 
         // Shared spending is off here, so no card payment has a page. PageCheckTests looks at that one.
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle").Append(imported).ToList();
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person).Append(imported).ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));

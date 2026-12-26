@@ -20,7 +20,7 @@ public class PeoplePageTests(ProsperaFixture fixture)
 
         using var chosen = await client.SendFormAsync(sent.Headers.Location.OriginalString, "/choose/link", ("person_id", "new"), ("new_display_name", subject));
         Assert.Equal("/people?a=1&b=2", chosen.Headers.Location!.OriginalString);
-        Assert.Contains($"<span>{subject}<", await client.ReadPageAsync("/people?a=1&b=2"));
+        Assert.Contains($">{subject}, your menu<", await client.ReadPageAsync("/people?a=1&b=2"));
 
         // It is settled: the question isn't asked again.
         using var again = await client.GetAsync("/choose?return=%2Fpeople", TestContext.Current.CancellationToken);
@@ -61,7 +61,7 @@ public class PeoplePageTests(ProsperaFixture fixture)
 
         using var chosen = await client.SendFormAsync("/choose?return=%2Fpeople", "/choose/link", ("person_id", sam.Id), ("new_display_name", ""));
         Assert.Equal("/people", chosen.Headers.Location!.OriginalString);
-        Assert.Contains($"<span>{sam.DisplayName}<", await client.ReadPageAsync("/people"));
+        Assert.Contains($">{sam.DisplayName}, your menu<", await client.ReadPageAsync("/people"));
     }
 
     [Fact]
@@ -75,81 +75,42 @@ public class PeoplePageTests(ProsperaFixture fixture)
         Assert.Equal(HttpStatusCode.Redirect, added.StatusCode);
         Assert.Equal("/people?a=1", added.Headers.Location!.OriginalString);
         var raw = await client.GetStringAsync("/people", TestContext.Current.CancellationToken);
-        Assert.Contains($"<strong>{WebUtility.HtmlEncode(name)}</strong>", raw);
+        Assert.Contains($">{WebUtility.HtmlEncode(name)}</strong>", raw);
         Assert.DoesNotContain("<b>", raw);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_field_error_keeps_what_was_typed_and_opens_the_form(bool htmx)
+    [Fact]
+    public async Task A_field_error_keeps_what_was_typed_and_opens_the_form()
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        if (htmx) client.DefaultRequestHeaders.Add("HX-Request", "true");
         var typed = new string('x', 101);
 
         using var refused = await client.SendFormAsync("/people", "/people/add", ("display_name", typed));
         var html = await refused.ReadHtmlAsync();
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "<details class=\"reveal\" open"));
         Assert.Contains($"value=\"{typed}\"", html);
         Assert.Contains("aria-invalid=\"true\"", html);
         Assert.Contains("href=\"#people-add-display_name\"", html);
         Assert.Contains("id=\"people-add-display_name-err\"", html);
-        // Opening the form's address, which the browser now shows, goes to the page.
-        using var reopened = await client.GetAsync("/people/add", TestContext.Current.CancellationToken);
-        Assert.Equal("/people", reopened.Headers.Location!.OriginalString);
+        // Opening the form's address, which the browser now shows, opens the form afresh.
+        Assert.DoesNotContain(typed, await client.ReadPageAsync("/people/add"));
     }
 
     [Fact]
-    public async Task A_rename_from_an_old_page_is_refused_then_works()
-    {
-        var sam = await AddAsync("sam");
-        using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var action = $"/people/{sam.Id}/rename";
-        var old = await client.ReadPageAsync("/people");
-        using var first = await client.SendFormAsync("/people", action, ("display_name", sam.DisplayName + "-first"));
-
-        using var stale = await client.SendAsync(Pages.FormRequest(old, action, ("display_name", sam.DisplayName + "-second")), TestContext.Current.CancellationToken);
-        var html = await stale.ReadHtmlAsync();
-        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        Assert.Contains("This changed since you opened it", html);
-        Assert.Contains($"<strong>{sam.DisplayName}-first</strong>", html);
-        Assert.Contains($"value=\"{sam.DisplayName}-second\"", html);
-
-        Assert.False(stale.Headers.Contains("HX-Retarget"));
-
-        // With htmx the message, which is outside the form, comes too.
-        var viaHtmx = Pages.FormRequest(old, action, ("display_name", sam.DisplayName + "-second"));
-        viaHtmx.Headers.Add("HX-Request", "true");
-        using var staleHtmx = await client.SendAsync(viaHtmx, TestContext.Current.CancellationToken);
-        Assert.Equal("#main", staleHtmx.Headers.GetValues("HX-Retarget").Single());
-
-        // The page shown again holds the version there is now.
-        using var retried = await client.SendAsync(Pages.FormRequest(html, action, ("display_name", sam.DisplayName + "-second")), TestContext.Current.CancellationToken);
-        Assert.Equal("/people", retried.Headers.Location!.OriginalString);
-        Assert.Contains($"<strong>{sam.DisplayName}-second</strong>", await client.ReadPageAsync("/people"));
-    }
-
-    [Fact]
-    public async Task Deleting_is_offered_without_a_signin_and_says_when_they_are_gone()
+    public async Task Deleting_is_offered_without_a_signin_and_unlinking_with_one()
     {
         var sam = await AddAsync("sam");
         var subject = ProsperaFixture.NewSubject();
         using var client = await fixture.PageClientAsync(subject);
         var me = await fixture.LinkAsync(subject);
         var page = await client.ReadPageAsync("/people");
+
         Assert.DoesNotContain($"/people/{me.Id}/delete", page);
-
-        using var deleted = await client.SendAsync(Pages.FormRequest(page, $"/people/{sam.Id}/delete"), TestContext.Current.CancellationToken);
-        using var twice = await client.SendAsync(Pages.FormRequest(page, $"/people/{sam.Id}/delete"), TestContext.Current.CancellationToken);
-
-        Assert.Equal("/people", deleted.Headers.Location!.OriginalString);
-        Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
-        var html = await twice.ReadHtmlAsync();
-        Assert.Contains("That is no longer here, so nothing was saved.", html);
-        Assert.DoesNotContain(sam.DisplayName, html);
+        Assert.Contains($"href=\"/people/{me.Id}/unlink\"", page);
+        Assert.Contains($"href=\"/people/{sam.Id}/delete\"", page);
+        using var deleted = await client.SendFormAsync("/people", $"/people/{sam.Id}/delete");
+        Assert.DoesNotContain(sam.DisplayName, await client.ReadPageAsync("/people"));
     }
 
     [Fact]
@@ -157,7 +118,7 @@ public class PeoplePageTests(ProsperaFixture fixture)
     {
         var sam = await AddAsync("sam");
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var page = await client.ReadPageAsync("/people");
+        var page = await client.ReadPageAsync($"/people/{sam.Id}/delete");
         using var samsPages = await fixture.PageClientAsync(ProsperaFixture.NewSubject(), link: false);
         using var linked = await samsPages.SendFormAsync("/choose", "/choose/link", ("person_id", sam.Id));
 

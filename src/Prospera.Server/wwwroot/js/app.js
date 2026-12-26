@@ -1,4 +1,4 @@
-// An htmx request that fails (an error status, or no answer) says so at the top of the page instead of failing silently.
+// An htmx request that fails (an error status, or no answer) says so at the top of the page, or of the panel over it, instead of failing silently.
 // Refused forms (409, 422) aren't failures: they come back as the page, with what is wrong beside each field.
 (function () {
   'use strict';
@@ -8,7 +8,11 @@
     if (old) old.remove();
   }
 
+  // A request nobody made by hand, such as for the count on the bell, neither says anything nor takes away what another said.
+  function isQuiet(event) { return !!(event.detail && event.detail.elt && event.detail.elt.closest('[data-quiet]')); }
+
   function show(event) {
+    if (isQuiet(event)) return;
     // A search changes nothing, so it can't have failed to save.
     var status = event.detail && event.detail.elt && event.detail.elt.closest('[data-changes-nothing]') && document.getElementById('search-status');
     if (status) {
@@ -16,7 +20,8 @@
       return;
     }
     var template = document.getElementById('request-failed-template');
-    var main = document.getElementById('main');
+    // With a panel open over the page, only what is in that can be seen.
+    var main = document.querySelector('#over[open] .over-body') || document.getElementById('main');
     if (!template || !main) return;
     clear();
     main.prepend(template.content.cloneNode(true));
@@ -26,7 +31,7 @@
   document.addEventListener('htmx:responseError', show);
   document.addEventListener('htmx:sendError', show);
   document.addEventListener('htmx:afterRequest', function (event) {
-    if (event.detail && event.detail.successful) clear();
+    if (event.detail && event.detail.successful && !isQuiet(event)) clear();
   });
 })();
 

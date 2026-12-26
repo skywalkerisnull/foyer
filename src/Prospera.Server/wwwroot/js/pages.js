@@ -5,6 +5,8 @@
 //   throws them away.
 // - Anything but a good page of MainLayout's from this same version of Prospera loads the ordinary way. So a session that has ended
 //   signs in again, an error shows its page, and a new version brings its own styles and scripts.
+// - A link to a panel ([data-panel]) is js/panel.js's, which opens it over the page with window.prosperaPages. The address is then the
+//   panel's, so the page shown is known by "shown" here and never by the address.
 // - A form with data-changes-nothing posts without any of that: it only asks.
 // - X-Prospera-Page tells the server that the page may never be looked at (FormPage.IsFetchedPage). "whole" asks for one with
 //   every figure in it. Otherwise figures that take a moment have grey shapes in their place (Later), and are fetched here.
@@ -17,6 +19,9 @@
   var NOT_PAGES = /^\/(whole$|export\/|v1\/|signin|signout|health\/)|\.[a-z0-9]+$/i;
   var kept = {}, asked = 0, timer = null, scrolled = null, going = '', leaving = false;
   var shown = location.pathname + location.search;
+  function pathOf(href) { var url = new URL(href, location.href); return url.pathname + url.search; }
+  // What js/panel.js keeps with an address stays.
+  function record(state) { history.replaceState(Object.assign({}, history.state, state), ''); }
 
   // The server may leave slow figures for later only for a browser that runs this (Later.CookieName).
   document.cookie = 'prospera.script=1; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : '');
@@ -26,6 +31,8 @@
   function linkOf(event) {
     var a = event.target instanceof Element ? event.target.closest('#app a[href]') : null;
     if (!a || a.target || a.hasAttribute('download') || a.hasAttribute('hx-get') || a.getAttribute('hx-boost') === 'false') return null;
+    // On a panel's own page there is nothing to open one over.
+    if (a.hasAttribute('data-panel') && !document.querySelector('#app #panel')) return null;
     var url = new URL(a.href);
     // The browser moves within a page by itself.
     if (!isPage(url) || (url.hash && url.pathname + url.search === shown)) return null;
@@ -56,7 +63,7 @@
   function lookAhead() {
     clearTimeout(timer);
     timer = setTimeout(function () {
-      var mine = asked, left = Array.prototype.filter.call(document.querySelectorAll('#app a[data-ahead]'), function (a) { return a.offsetParent !== null && keyOf(a.href) !== keyOf(location.href); });
+      var mine = asked, left = Array.prototype.filter.call(document.querySelectorAll('#app a[data-ahead]'), function (a) { return a.offsetParent !== null && pathOf(a.href) !== shown; });
       (function next() {
         var a = left.shift();
         if (!a || mine !== asked || document.hidden) return;
@@ -74,10 +81,10 @@
   // The pressed tab or choice is the current one straight away, and the old one again if the page stays after all.
   var lit = null;
   function light(link) {
-    var group = link.closest('nav.nav, .segmented');
+    var group = link.closest('nav, .segmented, .switch');
     if (!group) return;
     unlight();
-    var old = group.querySelector('a[aria-current]'), says = group.matches('.nav') ? 'page' : 'true';
+    var old = group.querySelector('a[aria-current]'), says = group.matches('nav') ? 'page' : 'true';
     lit = { link: link, old: old, says: says };
     if (old) old.removeAttribute('aria-current');
     link.setAttribute('aria-current', says);
@@ -94,8 +101,9 @@
     el.focus({ preventScroll: true });
   }
 
-  // how: 'push' for a link or a form, 'back' for the browser's own back and forward, which keep where the page was scrolled to.
-  function go(href, how, top) {
+  // how: 'push' for a link or a form, 'back' for the browser's own back and forward, which keep where the page was scrolled to. Going
+  // back to a panel, js/panel.js asks for the page under it: the address is the panel's already.
+  function go(href, how, top, then) {
     var mine = ++asked, keepsPlace = how === 'push' && going !== 'back', lost = false;
     var slow = setTimeout(function () { if (mine === asked) busy(true); }, SLOW);
     going = how;
@@ -112,16 +120,16 @@
       if (html === null || mine !== asked) return; // something else was pressed meanwhile
       if (!isOurs(html)) throw new Error('not a page to swap in');
       delete kept[keyOf(href)]; // coming back to it asks again
-      if (keepsPlace) history.replaceState({ top: window.scrollY }, '');
+      if (keepsPlace) record({ top: window.scrollY });
       if (how === 'push') {
         if (href === location.href) history.replaceState({ top: 0 }, '');
         else history.pushState({ top: 0 }, '', href);
       }
-      shown = location.pathname + location.search;
+      shown = pathOf(href);
       lit = null;
       window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' });
       busy(false);
-      var at = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+      var at = place();
       if (how === 'back') window.scrollTo({ top: top, behavior: 'instant' });
       else if (at) at.scrollIntoView({ behavior: 'instant' });
       else window.scrollTo({ top: 0, behavior: 'instant' });
@@ -132,6 +140,7 @@
       document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: how === 'back' } }));
       fill();
       lookAhead();
+      if (then) then();
     }).catch(function () {
       clearTimeout(slow);
       if (mine === asked) leave(href, how);
@@ -199,7 +208,7 @@
     filling = null;
     var parts = waiting();
     if (!parts.length) return;
-    var mine = filling = new AbortController(), here = location.pathname + location.search, from = window.scrollY, had = place();
+    var mine = filling = new AbortController(), here = shown, from = window.scrollY, had = place();
     var stuck = setTimeout(function () { failed(); mine.abort(); }, LATE);
     parts.forEach(function (part) {
       part.classList.remove('is-failed');
@@ -260,7 +269,9 @@
         forget();
         writes.splice(writes.indexOf(write), 1);
         if (filling) fill(); // the figures may be from before it
-        done(xhr.getResponseHeader('HX-Redirect') ? 'redirected' : xhr.status >= 200 && xhr.status < 400 ? 'saved' : 'refused');
+        var became = xhr.getResponseHeader('HX-Redirect') ? 'redirected' : xhr.status >= 200 && xhr.status < 400 ? 'saved' : 'refused';
+        done(became);
+        if (became === 'saved') document.dispatchEvent(new CustomEvent('prospera:written')); // the count on the bell asks again
       });
     });
     writes.push(write);
@@ -269,7 +280,7 @@
   // ---- Back and forward ----
   window.addEventListener('scroll', function () {
     clearTimeout(scrolled);
-    scrolled = setTimeout(function () { if (!going) history.replaceState({ top: window.scrollY }, ''); }, 200);
+    scrolled = setTimeout(function () { if (!going) record({ top: window.scrollY }); }, 200);
   }, { passive: true });
   window.addEventListener('popstate', function (event) {
     clearTimeout(scrolled);
@@ -277,6 +288,47 @@
     if (leaving) { leave(location.href, 'back'); return; }
     go(location.href, 'back', event.state && event.state.top || 0);
   });
+
+  // ---- For js/panel.js ----
+  // The page under a panel once something in that was saved: the same page again, where it was scrolled to, with the same thing in focus.
+  function mark(el) {
+    if (!el || !el.closest || !el.closest('#app')) return null;
+    if (el.id) return function () { return document.getElementById(el.id); };
+    var how = el.getAttribute('href') !== null ? 'href' : el.getAttribute('popovertarget') !== null ? 'popovertarget' : null;
+    return how && function () {
+      return Array.prototype.find.call(document.querySelectorAll('#app [' + how + ']'), function (one) { return one.getAttribute(how) === el.getAttribute(how) && one.offsetParent !== null; });
+    };
+  }
+  function refresh() {
+    var mine = ++asked, page = shown;
+    going = 'back';
+    return written().then(function () { return mine === asked ? ask(page).html : null; }).then(function (html) {
+      if (html === null || mine !== asked) return;
+      if (!isOurs(html)) throw new Error('not a page to swap in');
+      delete kept[keyOf(page)];
+      var top = window.scrollY, find = mark(document.activeElement);
+      window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' });
+      window.scrollTo({ top: top, behavior: 'instant' });
+      if (find) focusOn(find() || document.getElementById('main'));
+      going = '';
+      document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: true, same: true } }));
+      fill();
+      lookAhead();
+    }).catch(function () { if (mine === asked) location.replace(pathOf(location.href)); });
+  }
+  window.prosperaPages = {
+    shown: function () { return shown; },
+    pathOf: pathOf,
+    isPage: function (href) { return isPage(new URL(href, location.href)); },
+    isOurs: isOurs,
+    // A page's own HTML, with every figure in it. Asked for when a finger lands on its link, and then given once.
+    ask: function (href) { return (fresh(href) || ask(href, 'whole')).html; },
+    take: function (href) { var html = this.ask(href); return html.then(function (it) { delete kept[keyOf(href)]; return it; }); },
+    go: go,
+    stay: stay,
+    refresh: refresh,
+    isLeaving: function () { return leaving; }
+  };
 
   window.addEventListener('pageshow', function (event) {
     leaving = false;

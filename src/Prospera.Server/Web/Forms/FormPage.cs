@@ -53,6 +53,13 @@ internal static partial class FormPage
     /// </summary>
     public static bool IsFetchedPage(this HttpRequest request) => request.Headers.ContainsKey("X-Prospera-Page");
 
+    /// <summary>A form sent from a panel over a page (js/panel.js), which stays: the answer is that panel again, or where to go next.</summary>
+    public static bool IsFromPanel(this HttpRequest request) => request.Headers.ContainsKey("X-Prospera-Panel");
+
+    /// <summary>Whether two addresses with parameters are the same, whatever each asks of a parameter: /a/{id} and /a/{id:guid}.</summary>
+    public static bool IsSame(string? pattern, string? other) =>
+        pattern is not null && other is not null && string.Equals(Parameter().Replace(pattern, "{$1}"), Parameter().Replace(other, "{$1}"), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Sends the browser to another page, whether it or htmx made the request.</summary>
     public static void GoTo(this HttpResponse response, string url)
     {

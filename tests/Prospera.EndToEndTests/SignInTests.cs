@@ -18,8 +18,8 @@ public class SignInTests(E2eFixture fixture)
         await page.ClickAsync("button:text-is('Continue')");
         await page.WaitForURLAsync(fixture.BaseUrl + "/");
 
-        Assert.Equal("Overview", await page.Locator("h1").InnerTextAsync());
-        Assert.StartsWith($"Alex {username}", await page.Locator(".nav-foot a > span:not(.avatar)").InnerTextAsync(), StringComparison.Ordinal);
+        Assert.Equal("Home", await page.Locator("h1").InnerTextAsync());
+        Assert.StartsWith($"Alex {username}", await page.Locator("[popovertarget=you] .visually-hidden").InnerTextAsync(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -33,18 +33,18 @@ public class SignInTests(E2eFixture fixture)
         var name = $"Sam {Guid.NewGuid():N}";
         await page.GotoAsync(fixture.BaseUrl + "/people");
 
-        await page.ClickAsync("summary:has-text('Add person')");
+        await page.OpenPanelAsync("Add person", javaScript);
         var form = page.Locator("form[action='/people/add']");
         await form.GetByLabel("Name").FillAsync(new string('x', 101));
-        await form.GetByRole(AriaRole.Button).ClickAsync();
+        await form.GetByRole(AriaRole.Button, new() { Name = "Add person" }).ClickAsync();
         await Assertions.Expect(form.Locator(".field-error")).ToBeVisibleAsync();
         await Assertions.Expect(form.Locator(".notice--error")).ToBeFocusedAsync();
-        // htmx stays on the page; a plain post goes to the form's address.
-        Assert.Equal(fixture.BaseUrl + (javaScript ? "/people" : "/people/add"), page.Url);
+        Assert.Equal(fixture.BaseUrl + "/people/add", page.Url);
+        Assert.Equal(javaScript, await page.EvaluateAsync<bool>("document.getElementById('over').open"));
 
         await form.GetByLabel("Name").FillAsync(name);
-        await form.GetByRole(AriaRole.Button).ClickAsync();
-        await Assertions.Expect(page.Locator(".list strong", new() { HasText = name })).ToBeVisibleAsync();
+        await form.GetByRole(AriaRole.Button, new() { Name = "Add person" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".rows strong", new() { HasText = name })).ToBeVisibleAsync();
 
         Assert.Equal(fixture.BaseUrl + "/people", page.Url);
         // Nothing the Content-Security-Policy refuses: no eval, no inline script or style.
@@ -59,12 +59,12 @@ public class SignInTests(E2eFixture fixture)
         var username = $"alex-{Guid.NewGuid():N}";
         var page = await fixture.SignInAsync(username, javaScript);
         await page.GotoAsync(fixture.BaseUrl + "/people");
-        await page.ClickAsync("summary:has-text('Add person')");
+        await page.OpenPanelAsync("Add person", javaScript);
         var form = page.Locator("form[action='/people/add']");
         await form.GetByLabel("Name").FillAsync("Too late " + username);
         await page.Context.ClearCookiesAsync(new() { Name = "prospera.auth" });
 
-        await form.GetByRole(AriaRole.Button).ClickAsync();
+        await form.GetByRole(AriaRole.Button, new() { Name = "Add person" }).ClickAsync();
         await page.FillAsync("input[name=username]", username);
         await page.ClickAsync("input[type=submit]");
         await page.WaitForURLAsync(fixture.BaseUrl + "/people");
@@ -78,7 +78,7 @@ public class SignInTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync($"alex-{Guid.NewGuid():N}");
 
-        await page.Locator(".nav-foot a").ClickAsync();
+        await page.ClickAsync("[popovertarget=you]");
         await page.ClickAsync("button:text-is('Sign out')");
         await page.WaitForURLAsync(url => !url.StartsWith(fixture.BaseUrl, StringComparison.Ordinal));
 

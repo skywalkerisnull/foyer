@@ -1,5 +1,4 @@
 @page "/profile"
-@inject ProsperaApiClient Api
 @inject PageState State
 <PageHead Title="Your profile" />
 @if (State.Me?.Person is { } me)
@@ -7,7 +6,7 @@
     <section class="panel">
         <ul class="list">
             <li>
-                <Avatar Name="@me.DisplayName" Order="order" />
+                <Avatar Name="@me.DisplayName" Order="State.MyOrder" />
                 <span class="list-main"><strong>@me.DisplayName</strong><small>Change your name or your sign-in under <a href="/people">People</a>.</small></span>
             </li>
         </ul>
@@ -19,14 +18,11 @@
     <p class="small soft">Auto follows your device. The choice is for this browser only.</p>
 </section>
 <AssistantPanel />
+@* The same links as the menu under your avatar, for a browser without popovers. *@
+<section class="panel" aria-labelledby="household">
+    <h2 id="household">The household</h2>
+    <ul class="list">
+        @foreach (var link in AppPages.SetUp.Where(l => l.Href != "/profile")) { <li><Icon Name="@link.Icon" /><span class="list-main"><a class="tap" href="@link.Href">@link.Label</a></span></li> }
+    </ul>
+</section>
 <SignOutForm />
-
-@code {
-    private int order;
-
-    protected override async Task OnInitializedAsync()
-    {
-        var people = await Api.ListPeopleAsync();
-        order = people.Select(p => p.Id).ToList().IndexOf(State.Me?.Person?.Id ?? "") + 1;
-    }
-}

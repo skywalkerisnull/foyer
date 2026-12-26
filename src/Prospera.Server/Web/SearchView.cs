@@ -81,7 +81,7 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
                 Facts: Facts(date, hit.AccountName, hit.Context)),
             SearchKind.Bill => new(RecurringForms.Url(null, ("edit", hit.Id)), "repeat", hit.Name, BillName(hit.RecurringKind), cents is { } c ? Math.Abs(c) : null,
                 Facts: Facts(hit.Inactive ? "Ended" : $"Next due {date}", hit.AccountName), PersonIds: hit.PersonIds),
-            SearchKind.Envelope => new($"/week/envelopes/{id}", "week", hit.Name, "Envelope", cents, Per: "a week", PersonIds: hit.PersonIds, Joint: hit.Joint),
+            SearchKind.Envelope => new($"/week/envelopes/{id}", "budget", hit.Name, "Envelope", cents, Per: "a week", PersonIds: hit.PersonIds, Joint: hit.Joint),
             SearchKind.Category => new(new TransactionFilter { CategoryId = hit.Id }.Url(), "tag", hit.Name, "Category", Facts: Facts(hit.Context)),
             SearchKind.Goal => new($"/goals#goal-{id}", "flag", hit.Name, "Goal", cents, Per: "target", Facts: Facts(hit.AccountName)),
             SearchKind.WhatIf => new($"/whatif/{id}", "branch", hit.Name, "What if", Facts: Facts(hit.Context)),

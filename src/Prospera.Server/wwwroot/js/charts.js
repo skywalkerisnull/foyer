@@ -27,7 +27,8 @@
     parent.append(el);
     return el;
   }
-  // These sit beside #app, which is what a page swap replaces.
+  // These sit beside #app, which is what a page swap replaces, or in the panel that is open over it with the chart: only what is in
+  // that can be seen and read out.
   var tip = make('div', 'chart-tip', document.body);
   tip.hidden = true;
   tip.setAttribute('aria-hidden', 'true');
@@ -145,6 +146,8 @@
   function show(plot, svg, at, by) {
     var model = modelOf(svg), point = model.points[at];
     if (current && current.svg === svg && current.at === at && !tip.hidden) { current.by = by; return; }
+    var home = svg.closest('#over') || document.body;
+    if (tip.parentNode !== home) home.append(tip, spoken);
     unmark();
     current = { plot: plot, svg: svg, at: at, by: by };
 
@@ -186,8 +189,9 @@
       down = above >= EDGE ? above : below + high <= low ? below : middle > window.innerHeight / 2 ? EDGE : low - high;
     }
     // Within the page, so that it moves with the chart as the page scrolls.
-    tip.style.left = left + window.scrollX + 'px';
-    tip.style.top = down + window.scrollY + 'px';
+    var over = tip.parentNode !== document.body; // it stays where it is on the screen
+    tip.style.left = left + (over ? 0 : window.scrollX) + 'px';
+    tip.style.top = down + (over ? 0 : window.scrollY) + 'px';
   }
 
   function unmark() {
@@ -699,7 +703,8 @@
     });
     document.querySelectorAll('.chart-window:not([data-ready])').forEach(mapOf);
   }
-  document.addEventListener('prospera:shown', function () {
+  document.addEventListener('prospera:shown', function (event) {
+    if (event.detail && event.detail.same) { prepare(); return; } // the same page, brought up to date
     hide();
     resting = true;
     prepare();

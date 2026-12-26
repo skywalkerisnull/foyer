@@ -11,14 +11,14 @@
 }
 @if (accounts.Count == 0)
 {
-    <PageHead Title="Overview" />
+    <PageHead Title="Home" />
     <EmptyState Title="Add your first account">
         <p>What you can spend, money in and out, and net worth appear here once there is an account. Start with the one you use every day.</p>
         <a class="btn btn--primary" href="/accounts"><Icon Name="plus" />Add account</a>
     </EmptyState>
     return;
 }
-<PageHead Title="Overview" Subtitle="@today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)" />
+<PageHead Title="Home" Subtitle="@today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)" />
 
 @if (budgets.Count > 0)
 {

@@ -8,18 +8,38 @@
     <AntiforgeryToken />
     <NavMenu />
     <TopBar />
-    <main class="main" id="main" tabindex="-1">
+    <main class="@(Panel is null ? "main" : "main main--panel")" id="main" tabindex="-1">
         @if (State.ChangeWasLost)
         {
             <Notice Tone="Notice.NoticeTone.Warn"><p>You were signed out, so that change wasn't saved.</p></Notice>
         }
-        @if (State.Refused is { Errors.Count: 0 } refused)
+        @* A panel says it itself, as js/panel.js shows nothing but the panel. *@
+        @if (Panel is null && State.Refused is { Errors.Count: 0 } refused)
         {
             <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@refused.Message</p></Notice>
         }
         @Body
     </main>
 </div>
+@* What js/panel.js opens over the page: one, so never a panel on a panel. Then what it says once something is saved. *@
+<dialog class="over" id="over" aria-labelledby="panel-title"></dialog>
+<p class="toast" id="said" role="status"></p>
+<template id="over-waiting">
+    <section id="panel" aria-busy="true">
+        <div class="over-head">
+            <div class="over-title"><h1 id="panel-title" tabindex="-1">Opening</h1></div>
+            <button class="round-btn" type="button" data-panel-close aria-label="Close"><Icon Name="close" /></button>
+        </div>
+        <div class="over-body"><ShapeLines Count="3" /></div>
+    </section>
+</template>
+<template id="over-discard">
+    <div class="over-foot over-ask" role="group" aria-labelledby="over-ask-words">
+        <p id="over-ask-words">Discard what you typed?</p>
+        <button class="btn btn--danger" type="button" data-panel-discard>Discard</button>
+        <button class="btn" type="button" data-panel-keep>Keep editing</button>
+    </div>
+</template>
 @* app.js shows it when an htmx request fails. *@
 <template id="request-failed-template">
     <div class="notice notice--error" role="alert" id="request-failed" tabindex="-1">
@@ -27,3 +47,9 @@
         <p>That didn't work, so nothing was saved. Check your connection, then try again.</p>
     </div>
 </template>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private PanelAttribute? Panel => Context.GetEndpoint()?.Metadata.GetMetadata<PanelAttribute>();
+}

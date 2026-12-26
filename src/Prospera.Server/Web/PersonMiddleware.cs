@@ -23,7 +23,10 @@ internal sealed class PersonMiddleware(RequestDelegate next)
             return;
         }
 
-        state.Me = await api.GetMeAsync(context.RequestAborted);
+        // The top of every page has your name, in the colour that goes by your place among everyone.
+        var (me, people) = (api.GetMeAsync(context.RequestAborted), api.ListPeopleAsync(context.RequestAborted));
+        await Task.WhenAll(me, people);
+        (state.Me, state.People) = (await me, await people);
         var isLinked = state.Me.Person is not null;
         if (metadata.GetMetadata<ChoosesPersonAttribute>() is not null)
         {

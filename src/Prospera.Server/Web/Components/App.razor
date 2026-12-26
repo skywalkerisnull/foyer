@@ -13,11 +13,19 @@
     <link rel="preload" href="/fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="@("/" + Versions.Url("css/tokens.css"))" />
     <link rel="stylesheet" href="@("/" + Versions.Url("css/app.css"))" />
+    @* One for each area's own parts. *@
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/home.css"))" />
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/budget.css"))" />
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/accounts.css"))" />
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/plan.css"))" />
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/activity.css"))" />
+    <link rel="stylesheet" href="@("/" + Versions.Url("css/setup.css"))" />
     @* Pages hold financial data: htmx keeps no copies of them in the browser's storage. It needs no eval, inline script or inline
        style, which the Content-Security-Policy refuses. A refused form (409, 422) is swapped in like any answer. *@
     <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409|422","swap":true},{"code":"[45]..","swap":false,"error":true}]}' />
     <script src="@("/" + Versions.Url("js/htmx.min.js"))" defer></script>
     <script src="@("/" + Versions.Url("js/app.js"))" defer></script>
+    <script src="@("/" + Versions.Url("js/panel.js"))" defer></script>
     <script src="@("/" + Versions.Url("js/pages.js"))" defer></script>
     <script src="@("/" + Versions.Url("js/charts.js"))" defer></script>
     <script src="@("/" + Versions.Url("js/drop.js"))" defer></script>

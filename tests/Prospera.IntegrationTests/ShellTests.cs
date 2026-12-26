@@ -77,16 +77,60 @@ public partial class ShellTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task Every_link_in_the_navigation_opens()
+    public async Task Every_page_is_two_taps_away_at_most()
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
 
-        var links = MenuLink().Matches(await client.ReadPageAsync("/people")).Select(m => m.Groups[1].Value).Distinct().ToList();
+        var html = await client.ReadPageAsync("/people");
+        var areas = LinksIn(html, "<nav class=\"nav\"", "</nav>");
+        Assert.Equal(["/", "/week", "/accounts", "/goals", "/transactions"], areas.Distinct());
+        var found = areas.Concat(LinksIn(html, "id=\"you\"", "</header>")).ToHashSet();
+        foreach (var area in areas.Distinct())
+        {
+            var page = await client.ReadPageAsync(area);
+            if (area != "/") found.UnionWith(LinksIn(page, "<nav class=\"tabs\"", "</nav>"));
+            else Assert.DoesNotContain("<nav class=\"tabs\"", page);
+        }
 
-        Assert.Contains("/", links);
-        Assert.Contains("/people", links);
-        foreach (var link in links) await client.ReadPageAsync(link);
+        Assert.Superset(new HashSet<string>
+        {
+            "/", "/week", "/accounts", "/transactions", "/flow", "/goals", "/loans", "/shares", "/recurring", "/settle", "/transfers", "/reconcile", "/import",
+            "/forecast", "/whatif", "/categories", "/people", "/changes", "/export", "/profile",
+        }, found);
+        foreach (var link in found) await client.ReadPageAsync(link);
+        // Without popovers the same links are on the profile page.
+        Assert.Superset(new HashSet<string> { "/categories", "/people", "/changes", "/export" }, LinksIn(await client.ReadPageAsync("/profile"), "<main", "</main>").ToHashSet());
     }
+
+    [Theory]
+    [InlineData("/week/settings", "Budget", "This week")]
+    [InlineData("/recurring", "Budget", "Bills and income")]
+    [InlineData("/shares", "Accounts", "Shares")]
+    [InlineData("/forecast/assumptions", "Plan", "Forecast")]
+    [InlineData("/import", "Activity", "Import")]
+    [InlineData("/search", "Home", null)]
+    [InlineData("/people", null, null)]
+    public async Task A_page_is_lit_in_the_menu_and_in_its_tabs(string page, string? area, string? tab)
+    {
+        using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+
+        var html = await client.ReadPageAsync(page);
+
+        Assert.Equal(area, Current(html, "<nav class=\"nav\"", "</nav>"));
+        Assert.Equal(tab, html.Contains("<nav class=\"tabs\"", StringComparison.Ordinal) ? Current(html, "<nav class=\"tabs\"", "</nav>") : null);
+    }
+
+    private static string Part(string html, string from, string to)
+    {
+        var start = html.IndexOf(from, StringComparison.Ordinal);
+        Assert.True(start >= 0, from);
+        return html[start..html.IndexOf(to, start, StringComparison.Ordinal)];
+    }
+
+    private static List<string> LinksIn(string html, string from, string to) => [.. MenuLink().Matches(Part(html, from, to)).Select(m => m.Groups[1].Value)];
+
+    private static string? Current(string html, string from, string to) =>
+        CurrentLink().Matches(Part(html, from, to)).Select(m => Pages.Words(m.Groups[1].Value).Trim()).SingleOrDefault();
 
     [Fact]
     public void Only_tokens_css_has_colour_literals()
@@ -123,6 +167,9 @@ public partial class ShellTests(ProsperaFixture fixture)
     [GeneratedRegex("""name="__RequestVerificationToken" value="([^"]+)""")]
     private static partial Regex Token();
 
-    [GeneratedRegex("""<a class="nav-link" href="([^"]+)""")]
+    [GeneratedRegex("""<a [^>]*href="([^"?#]+)""")]
     private static partial Regex MenuLink();
+
+    [GeneratedRegex("""<a [^>]*aria-current="page"[^>]*>(.*?)</a>""", RegexOptions.Singleline)]
+    private static partial Regex CurrentLink();
 }

@@ -1,42 +1,14 @@
-@inject PageState State
-@* A tab bar on phones, a side rail when wide. The links are in AppPages. *@
+@* The five areas: a bar along the bottom of a phone, a rail down the side when wide. They are in AppPages. *@
 <nav class="nav" aria-label="Main">
-    <a class="brand" href="/"><BrandMark />Prospera</a>
+    <a class="brand" href="/" aria-label="Prospera, home"><BrandMark /></a>
     <ul class="nav-list">
-        @foreach (var link in AppPages.Links.Where(l => l.Place is NavPlace.Main or NavPlace.MoreOnPhone)) { <li class="@(link.Place == NavPlace.MoreOnPhone ? "nav-extra" : null)">@Link(link)</li> }
-        <li class="nav-only-phone">
-            <details class="nav-more">
-                <summary><Icon Name="more" /><span>More</span></summary>
-                <div class="nav-menu">
-                    <ul>@foreach (var link in AppPages.Links.Where(l => l.Place != NavPlace.Main)) { <li>@Link(link)</li> }</ul>
-                </div>
-            </details>
-        </li>
+        @foreach (var area in AppPages.Areas)
+        {
+            <li><a class="nav-link" href="@area.Href" aria-current="@(area.Has(Context.Request.Path) ? "page" : null)" data-ahead="@area.Ahead"><span class="nav-ico"><Icon Name="@area.Icon" /></span><span>@area.Label</span></a></li>
+        }
     </ul>
-    @Group("ahead-links", "Looking ahead", NavPlace.LookingAhead)
-    @Group("setup", "Set up", NavPlace.SetUp)
-    <div class="nav-foot">
-        @Profile
-    </div>
 </nav>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
-
-    private RenderFragment Group(string id, string label, NavPlace place) =>
-        @<div class="nav-extra">
-            <p class="nav-group-label" id="@id">@label</p>
-            <ul class="nav-list" aria-labelledby="@id">
-                @foreach (var link in AppPages.Links.Where(l => l.Place == place)) { <li>@Link(link)</li> }
-            </ul>
-        </div>;
-
-    // The theme and signing out are on this page.
-    private RenderFragment Profile =>
-        @<a class="nav-link" href="/profile" aria-current="@(Context.Request.Path == "/profile" ? "page" : null)"><Avatar Name="@Name" /><span>@Name<span class="visually-hidden">, your profile</span></span></a>;
-
-    private string Name => State.Me?.Person?.DisplayName ?? "You";
-
-    private RenderFragment Link(MenuLink link) =>
-        @<a class="nav-link" href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Context.Request.Path) ? "page" : null)" data-ahead="@(link.Place == NavPlace.Main)"><Icon Name="@link.Icon" /><span>@link.Label</span></a>;
 }

@@ -1,57 +1,101 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Routing.Template;
 
 namespace Prospera.Server.Web;
 
-/// <summary>Where a link sits: always in view, in the rail but under "More" on a phone, or in the "Looking ahead" or "Set up" group.</summary>
-internal enum NavPlace
+/// <param name="Href">The page's address.</param>
+/// <param name="Label">What it is called.</param>
+/// <param name="Icon">From IconSprite.</param>
+/// <param name="Tab">Its tab's word, when that is shorter than the page's name.</param>
+internal sealed record MenuLink(string Href, string Label, string Icon, string? Tab = null);
+
+/// <summary>One of the five places in the menu, with the pages that are its tabs.</summary>
+/// <param name="Href">Where it opens.</param>
+/// <param name="Label">What the menu calls it.</param>
+/// <param name="Icon">From IconSprite.</param>
+/// <param name="Links">Its pages in order. A single one shows no tabs.</param>
+/// <param name="Ahead">js/pages.js fetches it before it is asked for. Not for one that works out a forecast.</param>
+/// <param name="Also">Other addresses that belong to it.</param>
+internal sealed record AppArea(string Href, string Label, string Icon, IReadOnlyList<MenuLink> Links, bool Ahead = false, string? Also = null)
 {
-    Main,
-    MoreOnPhone,
-    LookingAhead,
-    SetUp,
+    /// <summary>Whether the page shown is one of its, or belongs to one: /recurring and /week/settings are Budget's.</summary>
+    public bool Has(PathString path) => Links.Any(l => AppPages.IsCurrent(l, path)) || (Also is not null && path.StartsWithSegments(Also));
 }
 
-internal sealed record MenuLink(string Href, string Label, string Icon, NavPlace Place = NavPlace.Main);
-
-/// <summary>The pages there are, and the navigation to them.</summary>
+/// <summary>The pages there are, and the menu to them.</summary>
 internal static class AppPages
 {
-    /// <summary>
-    /// The navigation, in order: one line for each link. A link shows once a page with that <c>@page</c> address exists.
-    /// </summary>
-    private static readonly MenuLink[] All =
+    /// <summary>The menu, in order. A tab shows once a page with that <c>@page</c> address exists.</summary>
+    public static readonly IReadOnlyList<AppArea> Areas = AreasThere(
     [
-        new("/", "Overview", "home"),
-        new("/week", "This week", "week"),
-        new("/accounts", "Accounts", "accounts"),
-        new("/transactions", "Transactions", "list"),
-        new("/flow", "Money flow", "flow", NavPlace.MoreOnPhone),
-        new("/goals", "Goals", "flag", NavPlace.MoreOnPhone),
-        new("/loans", "Loans", "loan", NavPlace.MoreOnPhone),
-        new("/shares", "Shares", "shares", NavPlace.MoreOnPhone),
-        new("/recurring", "Bills and income", "repeat", NavPlace.MoreOnPhone),
-        new("/settle", "Settling up", "people", NavPlace.MoreOnPhone),
-        new("/transfers", "Transfers", "transfer", NavPlace.MoreOnPhone),
-        new("/reconcile", "Reconcile", "check", NavPlace.MoreOnPhone),
-        new("/import", "Import", "import", NavPlace.MoreOnPhone),
-        new("/forecast", "Forecast", "ahead", NavPlace.LookingAhead),
-        new("/whatif", "What if", "branch", NavPlace.LookingAhead),
-        new("/categories", "Categories", "tag", NavPlace.SetUp),
-        new("/people", "People", "people", NavPlace.SetUp),
-        new("/changes", "Changes", "history", NavPlace.SetUp),
-        new("/export", "Export", "export", NavPlace.SetUp),
-    ];
+        new("/", "Home", "home", [new("/", "Home", "home")], Ahead: true, Also: SearchEndpoints.Page),
+        new("/week", "Budget", "budget",
+        [
+            new("/week", "This week", "budget"),
+            new("/recurring", "Bills and income", "repeat"),
+            new("/settle", "Settling up", "people"),
+        ], Ahead: true),
+        new("/accounts", "Accounts", "accounts",
+        [
+            new("/accounts", "Accounts", "accounts", "All"),
+            new("/loans", "Loans", "loan"),
+            new("/shares", "Shares", "shares"),
+            new("/reconcile", "Reconcile", "check"),
+        ], Ahead: true),
+        new("/goals", "Plan", "plan",
+        [
+            new("/goals", "Goals", "flag"),
+            new("/forecast", "Forecast", "ahead"),
+            new("/whatif", "What if", "branch"),
+        ]),
+        new("/transactions", "Activity", "activity",
+        [
+            new("/transactions", "Transactions", "list"),
+            new("/transfers", "Transfers", "transfer"),
+            new("/flow", "Money flow", "flow"),
+            new("/import", "Import", "import"),
+        ], Ahead: true),
+    ]);
 
-    private static readonly HashSet<string> Routes =
-        [.. typeof(AppPages).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)];
+    /// <summary>What is seldom changed: under your avatar, and listed on /profile.</summary>
+    public static readonly IReadOnlyList<MenuLink> SetUp = There(
+    [
+        new("/profile", "Profile and theme", "gear"),
+        new("/categories", "Categories and rules", "tag"),
+        new("/people", "People", "people"),
+        new("/export", "Export", "export"),
+        new("/changes", "Changes", "history"),
+    ]);
 
-    public static readonly IReadOnlyList<MenuLink> Links = [.. All.Where(l => Exists(l.Href))];
+    /// <summary>Every page of the menu.</summary>
+    public static readonly IReadOnlyList<MenuLink> Links = [.. Areas.SelectMany(a => a.Links), .. SetUp];
+
+    private static HashSet<string>? routes;
+    private static List<(TemplateMatcher Matcher, PanelAttribute? Panel)>? matchers;
+
+    private static IEnumerable<Type> Pages => typeof(AppPages).Assembly.GetTypes().Where(t => t.GetCustomAttributes<RouteAttribute>().Any());
 
     /// <summary>Whether a page has exactly this <c>@page</c> address, such as "/accounts/{id}".</summary>
-    public static bool Exists(string template) => Routes.Contains(template);
+    public static bool Exists(string template) => (routes ??= [.. Pages.SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)]).Contains(template);
+
+    /// <summary>Whether a page has this address, whatever its parameters have to be.</summary>
+    public static bool AnyAt(string pattern) => Exists(pattern) || routes!.Any(r => FormPage.IsSame(r, pattern));
 
     /// <summary>Whether a link leads to the page shown, or to one it belongs to: /accounts for /accounts/123.</summary>
     public static bool IsCurrent(MenuLink link, PathString path) =>
         link.Href == "/" ? path == "/" : path.StartsWithSegments(link.Href);
+
+    /// <summary>The area of the page shown. Null for what is under your avatar.</summary>
+    public static AppArea? AreaOf(PathString path) => Areas.FirstOrDefault(a => a.Has(path));
+
+    /// <summary>How the page at this address opens over another, or null when it is only ever a page.</summary>
+    public static PanelAttribute? PanelAt(string path) =>
+        (matchers ??= [.. Pages.SelectMany(t => t.GetCustomAttributes<RouteAttribute>().Select(r => (Template: TemplateParser.Parse(r.Template.TrimStart('/')), Panel: t.GetCustomAttribute<PanelAttribute>())))
+            .OrderBy(p => RoutePrecedence.ComputeInbound(p.Template)).Select(p => (new TemplateMatcher(p.Template, []), p.Panel))])
+        .FirstOrDefault(m => m.Matcher.TryMatch(path, [])).Panel;
+
+    private static AppArea[] AreasThere(AppArea[] areas) => [.. areas.Select(a => a with { Links = There([.. a.Links]) }).Where(a => a.Links.Count > 0)];
+
+    private static MenuLink[] There(MenuLink[] links) => [.. links.Where(l => Exists(l.Href))];
 }

@@ -1,7 +1,8 @@
 @inject PageState State
 @inject IHttpContextAccessor Accessor
 @* A form that posts to a MapForm endpoint. After a refusal it says which fields are wrong and its Fields keep
-   what was typed. Only one form on a page may have a given Action: that is how the refused one is known. *@
+   what was typed. Only one form on a page may have a given Action: that is how the refused one is known. In a PanelPage js/panel.js
+   sends it, so Swap has no effect there. *@
 <form class="form" method="post" action="@Address" @attributes="All">
     <AntiforgeryToken />
     @if (Title is not null) { <h2>@Title</h2> }
@@ -22,11 +23,14 @@
     <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
     <div class="actions">
         <button class="@($"btn {(Danger ? "btn--danger" : "btn--primary")}")" type="submit">@Submit</button>
-        @if (Cancel) { <a class="btn btn--quiet" href="@Page">Cancel</a> }
+        @if (Panel is not null && (Cancel || Keep is not null)) { <a class="btn" href="@Panel.Close" data-panel-close>@(Keep ?? "Cancel")</a> }
+        else if (Cancel) { <a class="btn btn--quiet" href="@Page">Cancel</a> }
     </div>
 </form>
 
 @code {
+    [CascadingParameter] private PanelPage? Panel { get; set; }
+
     /// <summary>The MapForm address, without a query: <c>/people/add</c>.</summary>
     [Parameter, EditorRequired] public string Action { get; set; } = "";
     /// <summary>The button: it names the act.</summary>
@@ -36,6 +40,10 @@
     [Parameter] public bool Danger { get; set; }
     /// <summary>Adds a link that opens the page afresh.</summary>
     [Parameter] public bool Cancel { get; set; }
+    /// <summary>In a panel, a button that closes it, named for what then stays as it is: "Keep Groceries" beside "Delete envelope".</summary>
+    [Parameter] public string? Keep { get; set; }
+    /// <summary>In a panel, what is said once it is saved: "Added". HttpContext.Say says more.</summary>
+    [Parameter] public string? Said { get; set; }
     /// <summary>
     /// With htmx, the id of the element this form replaces, without loading the page. The page has it, and so does any
     /// fragment the endpoint returns. Without htmx the form posts as usual.
@@ -59,9 +67,9 @@
     private string Page => Request.Path + Request.QueryString;
 
     // Razor takes one @attributes on an element, and writes a second out as text.
-    private Dictionary<string, object> All => new((Htmx ?? []).Concat(Attributes ?? new Dictionary<string, object>()));
+    private Dictionary<string, object> All => new((Extra ?? []).Concat(Attributes ?? new Dictionary<string, object>()));
 
-    private Dictionary<string, object>? Htmx => Swap is null ? null : new()
+    private Dictionary<string, object>? Extra => Panel is not null ? (Said is null ? null : new() { ["data-said"] = Said }) : Swap is null ? null : new()
     {
         ["hx-post"] = Address, ["hx-target"] = "#" + Swap, ["hx-select"] = "#" + Swap, ["hx-swap"] = "outerHTML", ["hx-disabled-elt"] = "find button",
     };

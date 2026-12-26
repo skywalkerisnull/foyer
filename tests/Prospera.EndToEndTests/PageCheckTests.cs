@@ -8,7 +8,7 @@ namespace Prospera.EndToEndTests;
 
 /// <summary>
 /// Every page of a household with everything set up, with its forms open: nothing sideways, nothing in the console, nothing that
-/// axe finds, on a phone nothing too small to tap, and a tooltip on every chart. JourneyTests looks at sideways scrolling with long names, and in WebKit.
+/// axe finds, on a phone nothing too small to tap, and a tooltip on every chart. The same for each panel, opened over the first page with a link to it. JourneyTests looks at sideways scrolling with long names, and in WebKit.
 /// </summary>
 public sealed class PageCheckTests(E2eFixture fixture)
 {
@@ -18,6 +18,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
     public async Task Every_page_is_in_order()
     {
         await using var scene = await Scene.StartAsync(fixture);
+        var opened = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
         var (envelope, scenario) = await scene.SetUpAsync();
         // For the money flow: on through a holding account, some of it and back.
         var holding = await scene.AddAccountAsync("Loan holding", AccountKind.Savings, 5_000);
@@ -55,7 +56,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting)
+        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}")
             .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
                 imported, imported + "?remove=true", asking]).ToList();
 
@@ -105,13 +106,46 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 // Axe looks at the forms open on the phone, and closed on the desktop. It takes seconds over a long table, whose rows are alike.
                 if (on == "phone") wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooSmall)).Select(p => $"{on} {url}: too small: {p}"));
                 else await page.EvaluateAsync(Checks.CloseEverything);
-                await page.EvaluateAsync(Checks.Shorten);
-                var axe = await page.RunAxe(new AxeRunOptions { ResultTypes = [ResultType.Violations] });
-                Assert.NotEmpty(axe.Passes);
-                wrong.AddRange(axe.Violations.Select(v => $"{on} {url}: {v.Id}: {v.Help}: {string.Join(" | ", v.Nodes.Take(3).Select(n => n.Html))}"));
+                await LookAsync("");
+
+                // Each panel that opens from here, once for each shape of address: over the page this time.
+                await page.GotoAsync(scene.Host.BaseUrl + url);
+                await page.FiguresAsync();
+                wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.PopoverOff)).Select(p => $"{on} {url}: popover {p}"));
+                foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app a[data-panel]')].map(a => a.getAttribute('href'))"))
+                    .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
+                {
+                    var link = page.Locator($"#app a[data-panel][href='{href}']").First;
+                    if (await link.EvaluateAsync<string?>("a => a.closest('[popover]')?.id") is { } menu) await page.ClickAsync($"[popovertarget='{menu}']");
+                    await link.ClickAsync();
+                    await Assertions.Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
+                    await Assertions.Expect(page.Locator("#look-ahead [data-quiet]")).ToHaveCountAsync(0);
+                    var over = $", panel {ShapeOf(href)}";
+                    await page.EvaluateAsync(Checks.OpenEverything);
+                    wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}{over}: {p}"));
+                    wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.NoTooltip)).Select(p => $"{on} {url}{over}: {p}"));
+                    wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.PopoverOff)).Select(p => $"{on} {url}{over}: popover {p}"));
+                    if (on == "phone") wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooSmall)).Select(p => $"{on} {url}{over}: too small: {p}"));
+                    await LookAsync(over);
+                    await page.Keyboard.PressAsync("Escape");
+                    await Assertions.Expect(page.Locator("#over[open]")).ToHaveCountAsync(0);
+                    await Assertions.Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + url);
+                    if (await page.EvaluateAsync<bool>("document.activeElement === document.body")) wrong.Add($"{on} {url}{over}: focus isn't back on its link");
+                }
             }
 
             return wrong;
+
+            async Task LookAsync(string over)
+            {
+                await page.EvaluateAsync(Checks.Shorten);
+                var axe = await page.RunAxe(new AxeRunOptions { ResultTypes = [ResultType.Violations] });
+                Assert.NotEmpty(axe.Passes);
+                wrong.AddRange(axe.Violations.Select(v => $"{on} {url}{over}: {v.Id}: {v.Help}: {string.Join(" | ", v.Nodes.Take(3).Select(n => n.Html))}"));
+            }
         }
     }
+
+    /// <summary>An address without its query, and with any id left open: /people/…/rename.</summary>
+    private static string ShapeOf(string href) => System.Text.RegularExpressions.Regex.Replace(href.Split('?', '#')[0], "[0-9a-f]{8}-[0-9a-f-]{27}", "…");
 }

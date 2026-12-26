@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using Prospera.Server.Web;
 
 namespace Prospera.IntegrationTests;
 
@@ -21,10 +22,17 @@ internal static partial class Pages
 
     /// <summary>
     /// Opens a page and sends its form with this action, with the form's hidden fields (antiforgery token, version) and the
-    /// fields given. The form must be on the page.
+    /// fields given. A form that opens in a panel isn't on the page: it is at its own address, with the page's query.
     /// </summary>
     public static async Task<HttpResponseMessage> SendFormAsync(this HttpClient client, string page, string action, params (string Name, string Value)[] fields) =>
-        await client.SendAsync(FormRequest(await client.ReadPageAsync(page), action, fields), Ct);
+        await client.SendAsync(FormRequest(await client.ReadFormPageAsync(page, action), action, fields), Ct);
+
+    private static async Task<string> ReadFormPageAsync(this HttpClient client, string page, string action)
+    {
+        var html = await client.ReadPageAsync(page);
+        if (Form().Matches(html).Any(f => f.Groups["action"].Value.Split('?')[0] == action) || AppPages.PanelAt(action) is null) return html;
+        return await client.ReadPageAsync(action + (page.IndexOf('?', StringComparison.Ordinal) is >= 0 and var query ? page[query..] : ""));
+    }
 
     /// <summary>The same for a page already opened, however long ago.</summary>
     public static HttpRequestMessage FormRequest(string html, string action, params (string Name, string Value)[] fields)
