@@ -15,12 +15,24 @@ internal sealed class Sheet
     private const int MostRows = 1_048_576, MostColumns = 16_384;
 
     private readonly List<(string Label, Cell Value)> facts = [];
+    private readonly string[] asked;
     private readonly List<Cell[]> rows = [];
     private bool started;
 
     internal Sheet(string name, string title, IEnumerable<string> notes, IEnumerable<Column> columns)
     {
         (Name, Title, Notes, Columns) = (name, title, [.. notes], [.. columns]);
+        asked = [.. Columns.Select(c => c.Header)];
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Columns =
+        [
+            .. Columns.Select(c =>
+            {
+                var free = c.Header;
+                for (var number = 2; !taken.Add(free); number++) free = FormattableString.Invariant($"{c.Header} ({number})");
+                return c with { Header = free };
+            }),
+        ];
         if (Columns.Count > MostColumns) throw new ArgumentException("A sheet can't have that many columns.", nameof(columns));
     }
 
@@ -32,6 +44,8 @@ internal sealed class Sheet
 
     internal string Title { get; }
     internal IReadOnlyList<string> Notes { get; }
+
+    /// <summary>Its columns. A heading that is there already gets a number, as a sheet's name does.</summary>
     internal IReadOnlyList<Column> Columns { get; }
     internal IReadOnlyList<(string Label, Cell Value)> Facts => facts;
     internal IReadOnlyList<Cell[]> Rows => rows;
@@ -88,7 +102,7 @@ internal sealed class Sheet
                 var cells = rows.Where(r => i < r.Length && r[i].Kind != CellKind.Blank).Select(r => r[i]).ToList();
                 if (cells.Any(c => c.Kind is not (CellKind.Money or CellKind.Number) || c.Kind != cells[0].Kind)) throw new InvalidOperationException($"The column {column.Header} can't be added up.");
                 var sum = cells.Sum(c => c.Value);
-                return Cell.Formula($"SUBTOTAL(109,{Range(column.Header)})", cells.Count > 0 && cells[0].Kind == CellKind.Number ? Cell.Number(sum) : Cell.Money(sum));
+                return Cell.Formula($"SUBTOTAL(109,{Range(i)})", cells.Count > 0 && cells[0].Kind == CellKind.Number ? Cell.Number(sum) : Cell.Money(sum));
             }),
         ];
     }
@@ -102,7 +116,12 @@ internal sealed class Sheet
     public string Range(string header, bool fixedInPlace = false)
     {
         if (rows.Count == 0) throw new InvalidOperationException("The table has no rows yet.");
-        var (letters, dollar) = (Workbook.Letters(IndexOf(header)), fixedInPlace ? "$" : "");
+        return Range(IndexOf(header), fixedInPlace);
+    }
+
+    private string Range(int column, bool fixedInPlace = false)
+    {
+        var (letters, dollar) = (Workbook.Letters(column), fixedInPlace ? "$" : "");
         return FormattableString.Invariant($"{dollar}{letters}{dollar}{HeaderRow + 1}:{dollar}{letters}{dollar}{HeaderRow + rows.Count}");
     }
 
@@ -111,11 +130,8 @@ internal sealed class Sheet
 
     private int IndexOf(string header)
     {
-        for (var i = 0; i < Columns.Count; i++)
-        {
-            if (Columns[i].Header == header) return i;
-        }
-
-        throw new ArgumentException($"No column is called {header}.", nameof(header));
+        var at = Array.IndexOf(asked, header);
+        if (at < 0) throw new ArgumentException($"No column is called {header}.", nameof(header));
+        return Array.LastIndexOf(asked, header) == at ? at : throw new ArgumentException($"More than one column is called {header}.", nameof(header));
     }
 }

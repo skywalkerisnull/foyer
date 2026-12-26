@@ -9,9 +9,14 @@ namespace Prospera.Server.Web;
 /// <summary>The sheets of the Excel files. Amounts have the signs the API gives them.</summary>
 internal static class ExportSheets
 {
-    public static void AddTransactions(this Workbook book, IReadOnlyList<Transaction> transactions, HouseholdNames names, TransactionFilter filter, DateOnly today)
+    /// <summary>For a file made while its transactions kept changing.</summary>
+    public const string MayBeMissing = "Transactions were being changed while this file was made, so one may be missing. Export again to be sure.";
+
+    public static void AddTransactions(this Workbook book, AllTransactions all, HouseholdNames names, TransactionFilter filter, DateOnly today)
     {
+        var transactions = all.Rows;
         var notes = new List<string> { $"Exported on {DayText.Short(today)}. {(filter.IsSet ? $"Only: {filter.Words(names)}." : "All transactions.")}" };
+        if (!all.Complete) notes.Add(MayBeMissing);
         if (filter.PersonId.Length > 0) notes.Add("Transactions of joint accounts are shown in full, not as a share.");
         if (transactions.Any(t => t.Parts.Count > 0))
         {
@@ -41,7 +46,8 @@ internal static class ExportSheets
     }
 
     /// <param name="budgets">Budgets for the same week or month.</param>
-    public static void AddEnvelopes(this Workbook book, IReadOnlyList<(BudgetAddress At, BudgetPeriod Period)> budgets)
+    /// <param name="envelopes">Every envelope, for telling two with one name apart.</param>
+    public static void AddEnvelopes(this Workbook book, IReadOnlyList<(BudgetAddress At, BudgetPeriod Period)> budgets, GoalEnvelopes envelopes)
     {
         var at = budgets[0].At;
         var sheet = book.AddSheet(BudgetText.Title(at), $"Envelopes, {Days(at)}", ["Spent is less refunds. Left is carried in plus budget, less spent, plus moved.", UpTo(budgets)],
@@ -50,7 +56,7 @@ internal static class ExportSheets
         {
             foreach (var line in period.Envelopes.OrderBy(e => e.Kind))
             {
-                sheet.AddRow(Cell.Text(address.Budget.Name), Cell.Text(line.Name), Cell.Text(BudgetText.Name(line.Kind)),
+                sheet.AddRow(Cell.Text(address.Budget.Name), Cell.Text(envelopes.NameApart(line.EnvelopeId) ?? line.Name), Cell.Text(BudgetText.Name(line.Kind)),
                     Cell.Money(line.CarriedInCents), Cell.Money(line.BudgetCents), Cell.Money(line.SpentCents), Cell.Money(line.MovedCents), Cell.Money(line.LeftCents));
             }
         }
@@ -82,8 +88,10 @@ internal static class ExportSheets
         }
     }
 
-    public static void AddForecast(this Workbook book, RunForecastResponse run, HouseholdNames names, string personId)
+    public static void AddForecast(this Workbook book, RunForecastResponse run, HouseholdNames names, string personId, IReadOnlyList<TaxTable> tables)
     {
+        // The forecast has the names as they were entered.
+        string Name(string accountId, string otherwise) => names.Account(accountId) is { } account && run.Accounts.Any(a => a.Id == accountId && a.Name == otherwise) ? account.Name : otherwise;
         var whose = names.People.FirstOrDefault(p => p.Id == personId) is { } one ? $"{one.DisplayName}'s share" : "household";
         var (from, to) = (DayText.Short(run.Start), DayText.Short(run.End));
         var months = book.AddSheet("Forecast by month", $"Forecast, {whose}, {from} to {to}", [EstimateNote.Words, "Money, repayments and interest are what happened since the row above. Assets, debts and net worth are on the date."],
@@ -94,7 +102,21 @@ internal static class ExportSheets
                 Cell.Money(p.InterestChargedCents), Cell.Money(p.InterestEarnedCents), Cell.Money(p.AssetsCents), Cell.Money(p.DebtsCents), Cell.Money(p.NetWorthCents));
         }
 
-        var balances = book.AddSheet("Forecast balances", $"Forecast balance of each account, {whose}", [EstimateNote.Words], [new("Date"), .. run.Accounts.Select(a => new Column(a.Name))]);
+        var look = book.AddSheet("Worth a look", "What the forecast warns of", [EstimateNote.Words, .. run.Warnings.Count > 0 ? Array.Empty<string>() : ["The forecast itself warns of nothing."]],
+            new("Date"), new("Kind"), new("What"), new("Details"));
+        var capConfirmed = tables.Count > 0 && tables[0].ConcessionalCapSource?.Standing == FigureStanding.Confirmed;
+        foreach (var warning in run.Warnings)
+        {
+            var (kind, _, what, details) = WorthALook.Say(new(warning) { Label = Name(warning.AccountId, warning.Label) }, personId.Length > 0, capConfirmed);
+            look.AddRow(Day(warning.Date), Cell.Text(kind), Cell.Text(what), Cell.Text(details));
+        }
+
+        foreach (var account in WorthALook.Old(run))
+        {
+            look.AddRow(Day(account.ValuedOn), Cell.Text("Old value"), Cell.Text($"{Name(account.Id, account.Name)} was last valued on {DayText.Short(account.ValuedOn)}"), Cell.Text(WorthALook.OldMore));
+        }
+
+        var balances = book.AddSheet("Forecast balances", $"Forecast balance of each account, {whose}", [EstimateNote.Words], [new("Date"), .. run.Accounts.Select(a => new Column(Name(a.Id, a.Name)))]);
         foreach (var p in run.Points) balances.AddRow([Day(p.Date), .. p.BalancesCents.Select(c => Cell.Money(c))]);
 
         var years = book.AddSheet("Tax years", "Tax for each financial year", [EstimateNote.Words, "Still to pay is below zero for a refund."],
@@ -119,7 +141,7 @@ internal static class ExportSheets
             assumed.AddFact(name, Cell.Rate(rate));
         }
 
-        foreach (var gap in run.Gaps) assumed.AddRow(Cell.Text(gap.Name), Cell.Text(gap.Message));
+        foreach (var gap in run.Gaps) assumed.AddRow(Cell.Text(Name(gap.AccountId, gap.Name)), Cell.Text(gap.Message));
     }
 
     public static void AddGoals(this Workbook book, IReadOnlyList<GoalProgress> goals, HouseholdNames names, GoalEnvelopes envelopes, DateOnly today)
@@ -128,9 +150,10 @@ internal static class ExportSheets
             new("Goal"), new("Account or envelope"), new("Kind"), new("Amount wanted"), new("Wanted by"), new("Now"), new("Of the way"), new("Status"), new("Recent change a month"), new("Date at that pace"),
             new("Forecast or plan date"), new("Short on its date"), new("More a week needed"));
         var over = book.AddSheet("Goals over time", "Goals over time", ["For a debt, amounts are what is owed.", EstimateNote.Words], new("Goal"), new("Date"), new("Figures"), new("Amount"));
+        var called = ToldApart.Names(goals.Select(g => (g.Goal.Id, g.Goal.Name, "")));
         foreach (var each in goals)
         {
-            var name = Cell.Text(each.Goal.Name);
+            var name = Cell.Text(called[each.Goal.Id]);
             sheet.AddRow(name, Cell.Text(Place(each.Goal)), Cell.Text(each.IsDebt ? "Pay down" : "Save"), Cell.Money(each.Goal.TargetCents), Day(each.Goal.TargetDate),
                 Cell.Money(each.NowCents), Cell.Rate(each.ProgressBp), Cell.Text(GoalText.Status(each, today)), Cell.Money(each.PaceKnown ? each.PaceMonthlyCents : null), Day(each.PaceDate),
                 Day(GoalText.Expected(each, today)), Cell.Money(each.ShortCents == 0 ? null : each.ShortCents), Cell.Money(each.ExtraWeeklyCents == 0 ? null : each.ExtraWeeklyCents));
@@ -141,7 +164,7 @@ internal static class ExportSheets
         }
 
         string Place(Goal goal) => goal.EnvelopeId.Length == 0 ? names.AccountName(goal.AccountId)
-            : $"{envelopes.Find(goal.EnvelopeId)?.Name ?? "An envelope"}, in {envelopes.BudgetOf(goal.EnvelopeId)}";
+            : $"{envelopes.NameApart(goal.EnvelopeId) ?? "An envelope"}, in {BudgetText.Budget(envelopes.BudgetIn(goal.EnvelopeId) is { } budget ? ToldApart.Of(budget, names).Name : null)}";
     }
 
     public static void AddNetWorth(this Workbook book, IReadOnlyList<NetWorthHistoryPoint> points, HouseholdNames names, DateOnly today)

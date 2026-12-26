@@ -31,6 +31,11 @@ public sealed class ApiPreconditionException(string message) : Exception(message
 /// <summary>ABORTED from the API: the record changed since it was opened. The message is for the user.</summary>
 public sealed class ApiStaleException(string message) : Exception(message);
 
+/// <summary>Every transaction that some filters find.</summary>
+/// <param name="Rows">Each once, newest first.</param>
+/// <param name="Complete">False when they were being changed each time they were read, so that one may be missing.</param>
+public sealed record AllTransactions(IReadOnlyList<Transaction> Rows, bool Complete);
+
 /// <summary>
 /// The web front end's only way to the data: the API's transcoded REST/JSON routes. Messages are the proto-generated types,
 /// in proto3 JSON form.
@@ -101,18 +106,32 @@ public sealed class ProsperaApiClient(HttpClient http)
         ]), null, ct);
 
     /// <summary>Every transaction the filters find, newest first, however many pages that takes.</summary>
-    public async Task<IReadOnlyList<Transaction>> ListAllTransactionsAsync(ListTransactionsRequest request, CancellationToken ct = default)
+    public async Task<AllTransactions> ListAllTransactionsAsync(ListTransactionsRequest request, CancellationToken ct = default)
     {
-        var (all, next) = (new List<Transaction>(), request.Clone());
-        (next.PageToken, next.PageSize) = ("", 1000);
-        do
+        const int tries = 3;
+        for (var tried = 1; ; tried++)
         {
-            var page = await ListTransactionsAsync(next, ct);
-            all.AddRange(page.Transactions);
-            next.PageToken = page.NextPageToken;
+            var (all, last, totals, next) = (new List<Transaction>(), new Dictionary<string, int>(), new HashSet<int>(), request.Clone());
+            (next.PageToken, next.PageSize) = ("", 1000);
+            do
+            {
+                var page = await ListTransactionsAsync(next, ct);
+                foreach (var row in page.Transactions)
+                {
+                    last[row.Id] = all.Count;
+                    all.Add(row);
+                }
+
+                totals.Add(page.TotalCount);
+                next.PageToken = page.NextPageToken;
+            }
+            while (next.PageToken.Length > 0);
+
+            // One whose date is changed between two pages can be missed or come twice. Then a count is off, or changes on the way.
+            var complete = totals.Count == 1 && totals.Contains(all.Count) && last.Count == all.Count;
+            // The last copy of one that came twice is the newer.
+            if (complete || tried == tries) return new([.. all.Where((row, i) => last[row.Id] == i)], complete);
         }
-        while (next.PageToken.Length > 0);
-        return all;
     }
 
     public Task<Transaction> GetTransactionAsync(string id, CancellationToken ct = default) =>

@@ -17,7 +17,7 @@ internal static class ExportEndpoints
         app.MapExport("/export/transactions", "/transactions", "transactions", async (context, api, today, ct) =>
         {
             var filter = TransactionFilter.Of(context.Request.Query) with { PageToken = "" };
-            var (names, all) = (HouseholdNames.LoadAsync(api, ct), api.ListAllTransactionsAsync(filter.ToRequest(), ct));
+            var (names, all) = (ToldApart.LoadAsync(api, ct), api.ListAllTransactionsAsync(filter.ToRequest(), ct));
             await Task.WhenAll(names, all);
             var book = new Workbook();
             book.AddTransactions(await all, await names, filter, today);
@@ -27,9 +27,12 @@ internal static class ExportEndpoints
         app.MapExport("/export/week", "/week", "budget", async (context, api, today, ct) =>
         {
             var at = BudgetAddress.Of(context.Request.Query, await api.ListBudgetsAsync(ct), today);
-            var period = await PeriodAsync(api, at, ct);
+            var (names, envelopes, periodRead) = (ToldApart.LoadAsync(api, ct), GoalEnvelopes.LoadAsync(api, today, ct), PeriodAsync(api, at, ct));
+            await Task.WhenAll(names, envelopes, periodRead);
+            var period = await periodRead;
+            at = at with { Budget = ToldApart.Of(at.Budget, await names) };
             var book = new Workbook();
-            book.AddEnvelopes([(at, period)]);
+            book.AddEnvelopes([(at, period)], await envelopes);
             if (at.IsMonth) book.AddWeeks([(at, period)]);
             book.AddPlanned([(at, period)]);
             return book;
@@ -37,17 +40,17 @@ internal static class ExportEndpoints
 
         app.MapExport("/export/forecast", "/forecast", "forecast", async (context, api, today, ct) =>
         {
-            var names = await HouseholdNames.LoadAsync(api, ct);
+            var names = await ToldApart.LoadAsync(api, ct);
             var ask = ForecastAsk.Of(context.Request.Query["years"], context.Request.Query["who"], names);
             var run = await api.RunForecastAsync(new() { Years = ask.Years, PersonId = ask.PersonId }, ct);
             var book = new Workbook();
-            book.AddForecast(run, names, ask.PersonId);
+            book.AddForecast(run, names, ask.PersonId, await api.ListTaxTablesAsync(ct));
             return book;
         });
 
         app.MapExport("/export/goals", "/goals", "goals", async (context, api, today, ct) =>
         {
-            var (names, goals) = (HouseholdNames.LoadAsync(api, ct), api.ListGoalProgressAsync(ct: ct));
+            var (names, goals) = (ToldApart.LoadAsync(api, ct), api.ListGoalProgressAsync(ct: ct));
             var envelopes = GoalEnvelopes.LoadAsync(api, today, ct);
             await Task.WhenAll(names, goals, envelopes);
             var book = new Workbook();
@@ -59,7 +62,7 @@ internal static class ExportEndpoints
         app.MapExport("/export/net-worth", "/", "net-worth", async (context, api, today, ct) =>
         {
             var range = context.Request.Query["range"].FirstOrDefault() switch { "5-years" => HistoryRange.FiveYears, "all" => HistoryRange.All, _ => HistoryRange.OneYear };
-            var (names, points) = (HouseholdNames.LoadAsync(api, ct), api.GetNetWorthHistoryAsync(range, ct));
+            var (names, points) = (ToldApart.LoadAsync(api, ct), api.GetNetWorthHistoryAsync(range, ct));
             await Task.WhenAll(names, points);
             var book = new Workbook();
             book.AddNetWorth(await points, await names, today);
@@ -69,7 +72,7 @@ internal static class ExportEndpoints
         app.MapExport("/export/accounts", "/accounts", "accounts", async (context, api, today, ct) =>
         {
             var book = new Workbook();
-            book.AddAccounts(await HouseholdNames.LoadAsync(api, ct), today, context.Request.Query["person"], context.Request.Query["show"]);
+            book.AddAccounts(await ToldApart.LoadAsync(api, ct), today, context.Request.Query["person"], context.Request.Query["show"]);
             return book;
         });
 
@@ -88,8 +91,16 @@ internal static class ExportEndpoints
 
     /// <param name="page">The page it is of, which shows what is wrong when the API refuses, such as a date in the filters.</param>
     private static void MapExport(this WebApplication app, string address, string page, string name, Func<HttpContext, ProsperaApiClient, DateOnly, CancellationToken, Task<Workbook>> make) =>
-        app.MapGet(address, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        app.MapGet(address, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, ExportTurn turns, CancellationToken ct) =>
         {
+            using var turn = await turns.TakeAsync(ct);
+            if (turn is null)
+            {
+                // Pages/Error.razor says it in words.
+                context.Response.Headers.RetryAfter = "30";
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+
             try
             {
                 var today = clock.Today();
@@ -108,7 +119,7 @@ internal static class ExportEndpoints
     private static async Task<Workbook> EverythingAsync(ProsperaApiClient api, DateOnly today, CancellationToken ct)
     {
         var (namesRead, transactionsRead, itemsRead, pointsRead, goalsRead, budgetsRead) = (
-            HouseholdNames.LoadAsync(api, ct), api.ListAllTransactionsAsync(new(), ct), api.ListRecurringItemsAsync(includeEnded: true, ct),
+            ToldApart.LoadAsync(api, ct), api.ListAllTransactionsAsync(new(), ct), api.ListRecurringItemsAsync(includeEnded: true, ct),
             api.GetNetWorthHistoryAsync(HistoryRange.All, ct), api.ListGoalProgressAsync(ct: ct), api.ListBudgetsAsync(ct));
         await Task.WhenAll(namesRead, transactionsRead, itemsRead, pointsRead, goalsRead, budgetsRead);
         var names = await namesRead;
@@ -118,7 +129,7 @@ internal static class ExportEndpoints
         var (weeks, months) = (new List<(BudgetAddress, BudgetPeriod)>(), new List<(BudgetAddress, BudgetPeriod)>());
         foreach (var budget in (await budgetsRead).Where(b => b.AccountIds.Count > 0))
         {
-            var week = new BudgetAddress(budget, BudgetView.Week, today, today);
+            var week = new BudgetAddress(ToldApart.Of(budget, names), BudgetView.Week, today, today);
             var month = week with { View = BudgetView.Month };
             weeks.Add((week, await PeriodAsync(api, week, ct)));
             months.Add((month, await PeriodAsync(api, month, ct)));
@@ -141,11 +152,13 @@ internal static class ExportEndpoints
             }
         }
 
+        var envelopes = await GoalEnvelopes.LoadAsync(api, today, ct);
         var book = new Workbook();
         var about = book.AddSheet("About", "Prospera, everything", [
             $"Exported on {DayText.Short(today)}.",
             "This file isn't protected. It holds all of the household's finances, and anyone who has it can read it.",
             "Keep it somewhere safe, and delete it when you're done.",
+            .. (await transactionsRead).Complete ? Array.Empty<string>() : [ExportSheets.MayBeMissing],
             .. run is null ? [$"There is no forecast. {refused}"] : Array.Empty<string>(),
         ], new("Sheet"), new("Rows"));
         book.AddAccounts(names, today);
@@ -153,16 +166,16 @@ internal static class ExportEndpoints
         book.AddTransactions(await transactionsRead, names, new(), today);
         if (weeks.Count > 0)
         {
-            book.AddEnvelopes(weeks);
-            book.AddEnvelopes(months);
+            book.AddEnvelopes(weeks, envelopes);
+            book.AddEnvelopes(months, envelopes);
             book.AddWeeks(months);
             book.AddPlanned(months);
         }
 
         book.AddRecurring(await itemsRead, names);
         if (loans.Count > 0) book.AddInterestSummary(loans);
-        if (run is not null) book.AddForecast(run, names, "");
-        book.AddGoals((await goalsRead).Goals, names, await GoalEnvelopes.LoadAsync(api, today, ct), today);
+        if (run is not null) book.AddForecast(run, names, "", await api.ListTaxTablesAsync(ct));
+        book.AddGoals((await goalsRead).Goals, names, envelopes, today);
         book.AddNetWorth(await pointsRead, names, today);
         book.AddCategories(names.Categories);
         foreach (var sheet in book.Sheets.Skip(1)) about.AddRow(Cell.Text(sheet.Name), Cell.Number(sheet.RowCount));
