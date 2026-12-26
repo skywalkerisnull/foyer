@@ -68,6 +68,15 @@ public sealed class Scene : IAsyncDisposable
             AccountId = Everyday.Id, Date = Day(day), AmountCents = cents, Description = description, CategoryId = category.Length == 0 ? "" : Category(category),
         });
 
+    /// <summary>A linked transfer, on one day.</summary>
+    public async Task TransferAsync(Account from, Account to, DateOnly day, long cents)
+    {
+        var sides = new List<Transaction>();
+        foreach (var (account, moved) in new[] { (from, -cents), (to, cents) })
+            sides.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(day), AmountCents = moved, Description = "Transfer" }));
+        await Api.CallAsync<LinkTransferResponse>(HttpMethod.Post, "/v1/transfers", new LinkTransferRequest { OutId = sides[0].Id, InId = sides[1].Id });
+    }
+
     /// <summary>The pay as a recurring item, without what it is before tax.</summary>
     public Task<RecurringItem> AddPayAsync() =>
         Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
