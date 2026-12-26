@@ -565,7 +565,8 @@ public class ImportApiTests(ProsperaFixture fixture)
         var again = await StartAsync(home, account, file, "a.ofx");
         Assert.Contains("account", (await PreviewAsync(home, again)).Rows[0].SkippedReason, StringComparison.Ordinal);
         Assert.Equal(0, (await ConfirmAsync(home, again)).Result.Saved);
-        await UndoAsync(home, first);
+        // The second file found both, so they would stay unless told otherwise.
+        await home.PostAsync<Import>($"/v1/imports/{first.Id}:undo", new UndoImportRequest { RemoveShared = true });
         Assert.Equal(2, (await ImportAsync(home, account, file, "a.ofx")).Result.Saved);
         Assert.Equal(-3_00, (await home.AccountAsync(account.Id)).BalanceCents);
     }
@@ -588,7 +589,7 @@ public class ImportApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task Undo_gives_no_opening_balance_to_an_account_that_takes_values()
+    public async Task Removing_leaves_the_opening_of_an_account_that_takes_values()
     {
         using var home = await CreateAsync(fixture);
         var request = home.NewAccount(AccountKind.Mortgage, 500);
@@ -601,7 +602,10 @@ public class ImportApiTests(ProsperaFixture fixture)
         edit.Source = BalanceSource.Values;
         await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
 
-        await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        var opening = (await home.AccountAsync(account.Id)).OpeningDate;
+
+        Assert.Equal(ImportState.Undone, (await UndoAsync(home, done)).State);
+        Assert.Equal(opening, (await home.AccountAsync(account.Id)).OpeningDate);
     }
 
     [Fact]

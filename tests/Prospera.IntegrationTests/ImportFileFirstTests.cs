@@ -244,9 +244,11 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var right = await home.AddAsync();
-        await ConfirmAsync(home, await UploadAsync(home, Rows, account: right));
+        // Words no other test has: the database is shared.
+        var rows = Rows.Replace("Invented", "Elsewhere", StringComparison.Ordinal);
+        await ConfirmAsync(home, await UploadAsync(home, rows, account: right));
 
-        var preview = await PreviewAsync(home, await UploadAsync(home, Rows, account: await home.AddAsync()));
+        var preview = await PreviewAsync(home, await UploadAsync(home, rows, account: await home.AddAsync()));
 
         Assert.Equal((right.Id, 2), (preview.MostlyInAccountId, preview.MostlyInCount));
     }

@@ -74,6 +74,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var page = await DraftAsync(browser, account, February + "nonsense,1.00,secret text,\n");
         var html = await browser.ReadPageAsync(page);
 
+        System.IO.File.WriteAllText("/tmp/p1.html", html);
         Assert.Contains("1 new. 1 already here, left out. 1 may be a repeat, left out unless you tick it. 1 can&#x27;t be read.", html);
         Assert.Contains("Looks like “Typed in” on 5 Feb 2026", html);
         Assert.Contains("Line 5 of the file", html);
@@ -312,6 +313,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var version = Version().Match(html).Groups["version"].Value;
         Assert.Equal(page, AddressOf(await browser.SendFormAsync(page, page + "/account", ("version", version), ("account_id", account.Id))));
         html = await browser.ReadPageAsync(page);
+        System.IO.File.WriteAllText("/tmp/p2.html", html);
         Assert.Contains("Check before importing", html);
         Assert.Contains("You chose it.", html);
         Assert.Contains("Change account", html);

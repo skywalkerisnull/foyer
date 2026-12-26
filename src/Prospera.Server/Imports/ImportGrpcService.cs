@@ -337,7 +337,8 @@ public sealed class ImportGrpcService(
 
         if (plan.Message.OpeningRestored) SetOpening(account, import.PreviousOpeningDate!.Value, import.PreviousOpeningBalanceCents!.Value);
         import.State = ImportState.Undone;
-        (import.RemovedAt, import.RemovedBy, import.RemovedCount, import.KeptCount) = (time.GetUtcNow(), me.Id, plan.Message.Removed, plan.Message.Kept);
+        var now = time.GetUtcNow();
+        (import.RemovedAt, import.RemovedBy, import.RemovedCount, import.KeptCount) = (now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond)), me.Id, plan.Message.Removed, plan.Message.Kept);
         var about = Describe(import, account);
         about[^1] = new("saved_count", plan.Message.Removed.ToString(CultureInfo.InvariantCulture));
         changes.Record(RecordTypes.Import, id, "undone", FieldChange.Between(about, []));
@@ -484,22 +485,35 @@ public sealed class ImportGrpcService(
     private static List<(Guid Row, Held Other)> Lookalikes(IEnumerable<Held> rows, Dictionary<long, List<Held>> byAmount, Guid importId)
     {
         var used = new HashSet<Guid>();
-        var pairs = new List<(Guid, Held)>();
+        var paired = new Dictionary<Guid, Held>();
         var left = rows.OrderBy(r => r.Date).ThenBy(r => r.Id).ToList();
         for (var days = 0; days <= ImportPlanner.SimilarDays; days++)
         {
-            foreach (var row in left.ToList())
+            foreach (var row in left)
             {
-                var other = byAmount[row.AmountCents]
-                    .Find(o => o.ImportId != importId && Math.Abs(o.Date.DayNumber - row.Date.DayNumber) == days && !used.Contains(o.Id));
-                if (other is null) continue;
-                used.Add(other.Id);
-                pairs.Add((row.Id, other));
-                left.Remove(row);
+                if (paired.ContainsKey(row.Id)) continue;
+                var others = byAmount[row.AmountCents];
+                // Sorted by date, so only those within reach are looked at.
+                var (low, high) = (0, others.Count);
+                while (low < high)
+                {
+                    var middle = (low + high) / 2;
+                    if (others[middle].Date.DayNumber < row.Date.DayNumber - days) low = middle + 1;
+                    else high = middle;
+                }
+
+                for (var i = low; i < others.Count && others[i].Date.DayNumber <= row.Date.DayNumber + days; i++)
+                {
+                    var other = others[i];
+                    if (other.ImportId == importId || used.Contains(other.Id)) continue;
+                    used.Add(other.Id);
+                    paired.Add(row.Id, other);
+                    break;
+                }
             }
         }
 
-        return pairs;
+        return [.. paired.Select(p => (p.Key, p.Value))];
     }
 
     private static void Fill(Import message, Holdings holdings)
