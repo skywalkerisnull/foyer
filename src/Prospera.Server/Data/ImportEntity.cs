@@ -79,6 +79,8 @@ public sealed class ImportEntity
     public Guid? RemovedBy { get; set; }
     public int RemovedCount { get; set; }
     public int KeptCount { get; set; }
+    /// <summary>Whether it was confirmed by a version that records which rows it found already there.</summary>
+    public bool RecordsShared { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -96,7 +98,8 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
     {
         e.ToTable("imports", t =>
         {
-            t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NOT NULL) = (state = 'Draft')");
+            // A draft of a file with several accounts reads the group's one copy, in import_files.
+            t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NULL OR state = 'Draft') AND (state <> 'Draft' OR content IS NOT NULL OR group_id IS NOT NULL)");
             t.HasCheckConstraint("ck_imports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
             t.HasCheckConstraint("ck_imports_opening_whole", "num_nulls(previous_opening_date, previous_opening_balance_cents, new_opening_date, new_opening_balance_cents) IN (0, 4)");
         });
@@ -136,6 +139,7 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
         e.Property(i => i.RemovedBy).HasColumnName("removed_by");
         e.Property(i => i.RemovedCount).HasColumnName("removed_count");
         e.Property(i => i.KeptCount).HasColumnName("kept_count");
+        e.Property(i => i.RecordsShared).HasColumnName("records_shared");
         e.Property(i => i.Version).IsRowVersion();
         // Transactions keep their import, so only an account without any can go, and its old imports with it.
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);

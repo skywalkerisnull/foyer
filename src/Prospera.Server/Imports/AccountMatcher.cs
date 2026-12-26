@@ -15,7 +15,7 @@ public sealed record Matched(Guid? AccountId, ImportAccountMatch How, string Not
 
 /// <summary>
 /// Settles which account a file is from. Certain: its full number was confirmed for that account before. Looks like: exactly one
-/// open account fits by last four digits and kind. Otherwise someone is asked.
+/// account, closed ones counted, fits by last four digits and kind, and it can take a file. Otherwise someone is asked.
 /// </summary>
 public static class AccountMatcher
 {
@@ -30,14 +30,11 @@ public static class AccountMatcher
 
         if (known.Count > 1 || file.LastFour is null) return new(null, ImportAccountMatch.Unspecified);
         var fits = accounts.Where(a => a.LastFour == file.LastFour && SameFamily(file.Kind, a.Kind) && !HasOtherNumber(file, a.Id, numbers)).ToList();
-        var open = fits.Where(a => a.CanImport).ToList();
-        if (open.Count == 1) return new(open[0].Id, ImportAccountMatch.LooksLike);
-        if (open.Count == 0 && fits.Count > 0)
-        {
-            return new(null, ImportAccountMatch.Unspecified, $"{fits[0].Name} ends {file.LastFour}, but it can't take a file now.");
-        }
-
-        return new(null, ImportAccountMatch.Unspecified);
+        if (fits is [{ CanImport: true } only]) return new(only.Id, ImportAccountMatch.LooksLike);
+        if (fits.Count == 0) return new(null, ImportAccountMatch.Unspecified);
+        return new(null, ImportAccountMatch.Unspecified, fits.Count == 1
+            ? $"{fits[0].Name} ends {file.LastFour}, but it can't take a file now."
+            : fits.Exists(a => !a.CanImport) ? $"More than one account ends {file.LastFour}, counting those that can't take a file now." : "");
     }
 
     /// <summary>How the file disagrees with what is known of an account; empty when it doesn't.</summary>

@@ -18,7 +18,7 @@ public sealed class ImportSecrets(ProsperaDbContext db, IDataProtectionProvider 
 
     private readonly IDataProtector files = protection.CreateProtector("Prospera.ImportDraft");
     private readonly IDataProtector keys = protection.CreateProtector("Prospera.AccountNumberKey");
-    private byte[]? key;
+    private (int Id, byte[] Secret)? key;
 
     public byte[] Protect(byte[] content) => files.Protect(content);
 
@@ -40,32 +40,52 @@ public sealed class ImportSecrets(ProsperaDbContext db, IDataProtectionProvider 
     public async Task<(string? Number, string? Bsb)> PrintsAsync(FileAccount account, CancellationToken ct)
     {
         if (account.Number is null) return (null, null);
-        var secret = await KeyAsync(ct);
+        var secret = (await KeyAsync(ct)).Secret;
         string Print(string text) => Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(text)));
         return (Print("number:" + account.Number), account.Bsb is null ? null : Print("bsb:" + account.Bsb));
     }
 
-    private async Task<byte[]> KeyAsync(CancellationToken ct)
+    /// <summary>The id of the key this server's fingerprints are made with.</summary>
+    public async Task<int> KeyIdAsync(CancellationToken ct) => (await KeyAsync(ct)).Id;
+
+    /// <summary>The remembered numbers this server can compare: those made with its own key.</summary>
+    public async Task<List<AccountNumberEntity>> NumbersAsync(CancellationToken ct)
     {
-        if (key is not null) return key;
-        var stored = await db.AccountNumberKeys.AsNoTracking().SingleOrDefaultAsync(ct);
-        if (stored is not null)
+        var id = await KeyIdAsync(ct);
+        return await db.AccountNumbers.AsNoTracking().Where(n => n.KeyId == id).ToListAsync(ct);
+    }
+
+    private async Task<(int Id, byte[] Secret)> KeyAsync(CancellationToken ct)
+    {
+        if (key is { } known) return known;
+        var (found, next) = await FindKeyAsync(ct);
+        if (found is null)
+        {
+            // None yet, or only ones made under other Data Protection keys, which are left alone: whoever has those may still use them.
+            var made = keys.Protect(RandomNumberGenerator.GetBytes(32));
+            // Another upload may have made it meanwhile: that one stands.
+            await db.Database.ExecuteSqlAsync($"INSERT INTO account_number_keys (id, protected_key) VALUES ({next}, {made}) ON CONFLICT (id) DO NOTHING", ct);
+            found = (await FindKeyAsync(ct)).Found ?? throw new InvalidOperationException("No account number key could be made.");
+        }
+
+        return (key = found).Value;
+    }
+
+    private async Task<((int Id, byte[] Secret)? Found, int Next)> FindKeyAsync(CancellationToken ct)
+    {
+        var stored = await db.AccountNumberKeys.AsNoTracking().OrderByDescending(k => k.Id).ToListAsync(ct);
+        foreach (var each in stored)
         {
             try
             {
-                return key = keys.Unprotect(stored.ProtectedKey);
+                return ((each.Id, keys.Unprotect(each.ProtectedKey)), 0);
             }
             catch (CryptographicException)
             {
-                // The Data Protection keys were lost: nothing remembered with the old key can be found again.
-                await db.AccountNumbers.ExecuteDeleteAsync(ct);
-                await db.AccountNumberKeys.ExecuteDeleteAsync(ct);
+                // Made under other Data Protection keys.
             }
         }
 
-        var fresh = keys.Protect(RandomNumberGenerator.GetBytes(32));
-        // Another upload may have made it meanwhile: that one stands.
-        await db.Database.ExecuteSqlAsync($"INSERT INTO account_number_keys (id, protected_key) VALUES (1, {fresh}) ON CONFLICT (id) DO NOTHING", ct);
-        return key = keys.Unprotect((await db.AccountNumberKeys.AsNoTracking().SingleAsync(ct)).ProtectedKey);
+        return (null, stored.Count == 0 ? 1 : stored[0].Id + 1);
     }
 }

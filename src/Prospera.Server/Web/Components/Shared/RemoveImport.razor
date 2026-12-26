@@ -2,14 +2,24 @@
 @{ var keeping = Detail.Keeping; var all = Detail.RemovingAll; }
 <div id="remove">
     <RevealForm Action="@($"/import/{Detail.Import.Id}/undo")" Label="Remove this import" Submit="Remove it" Danger="true" Open="Open">
+        <input type="hidden" name="plan" value="@Detail.PlanToken" />
         <p><strong>@ImportWords.Count(keeping.Removed, "transaction") will be removed from @AccountName.</strong></p>
         @if (Lost(keeping) is { Length: > 0 } lost) { <p>@lost</p> }
         <p>@(Balance(keeping))</p>
         @if (keeping.OpeningRestored) { <p>The account goes back to the opening date and balance it had before.</p> }
-        @if (keeping.OpeningStays)
+        @if (keeping.OpeningPassedTo.Length > 0)
+        {
+            <p>This import moved the account’s opening date and balance. They stay for now, as @keeping.OpeningPassedTo rests on them, and go back when that import is removed too.</p>
+        }
+        else if (keeping.OpeningStays)
         {
             <p>This import moved the account’s opening date and balance. They stay as they are now, <Money Cents="keeping.OpeningNow.BalanceCents" /> on @ImportWords.Day(keeping.OpeningNow.Date), because they changed since or something is dated before the old ones. Check them on the account’s page.</p>
         }
+        @if (keeping.SharedWith.Sum(s => s.SimilarCount) is > 0 and var otherwise)
+        {
+            <p>@ImportWords.Count(otherwise, "row is", "rows are") in another file with another date or wording, and @(otherwise == 1 ? "was" : "were") left out there as @(otherwise == 1 ? "a repeat" : "repeats"). Kept, @(otherwise == 1 ? "it takes" : "they take") that file’s date and wording.</p>
+        }
+        @if (keeping.Unrecorded) { <p>Files imported before this version recorded nothing about rows they share with this one, so none of theirs are counted here.</p> }
         @if (all is not null)
         {
             <fieldset class="field">

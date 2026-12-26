@@ -98,7 +98,7 @@ internal static class ImportForms
 
         app.MapForm(Draft + "/undo", Draft, async (Guid id, [FromForm] string? shared, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
         {
-            await api.UndoImportAsync(id.ToString(), shared == "remove", context.Request.Form.ContainsKey("reopen_account"), ct);
+            await api.UndoImportAsync(id.ToString(), shared == "remove", context.Request.Form.ContainsKey("reopen_account"), context.Request.Form["plan"].ToString(), ct);
             return Results.Redirect($"/import/{id}");
         });
     }

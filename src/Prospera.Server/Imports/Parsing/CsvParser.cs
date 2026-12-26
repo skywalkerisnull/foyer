@@ -8,7 +8,10 @@ namespace Prospera.Server.Imports.Parsing;
 /// </summary>
 public static class CsvParser
 {
-    public static ParsedFile Parse(byte[] content, CsvMapping mapping)
+    public static ParsedFile Parse(byte[] content, CsvMapping mapping) => Parse(content, mapping, null);
+
+    /// <summary>As <see cref="Parse(byte[], CsvMapping)"/>, of only the rows that start on these lines, when given.</summary>
+    internal static ParsedFile Parse(byte[] content, CsvMapping mapping, IReadOnlySet<int>? lines)
     {
         var rows = new List<ParsedRow>();
         var balances = new List<long?>();
@@ -23,6 +26,8 @@ public static class CsvParser
                 toSkip--;
                 continue;
             }
+
+            if (lines?.Contains(record.Line) == false) continue;
 
             if (rows.Count + problems.Count >= ImportText.MaxRows) throw ImportText.TooManyRows();
             ParsedRow? row = null;

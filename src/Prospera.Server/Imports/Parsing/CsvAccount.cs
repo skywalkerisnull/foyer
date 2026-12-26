@@ -34,7 +34,16 @@ internal static partial class CsvAccount
         return -1;
     }
 
-    public static FileAccount Read(byte[] content)
+    /// <summary>An account a file holds, with the lines its rows start on; null for all of them.</summary>
+    public sealed record Part(FileAccount Account, IReadOnlySet<int>? Lines);
+
+    public static FileAccount Read(byte[] content) => ReadAll(content)[0].Account;
+
+    /// <summary>
+    /// One part, unless the column naming the account or its BSB holds more than one value: then one for each, in the order their
+    /// first rows come. Throws <see cref="ImportFileException"/> for more than <see cref="ImportText.MaxAccounts"/>.
+    /// </summary>
+    public static IReadOnlyList<Part> ReadAll(byte[] content)
     {
         var records = CsvReader.Read(ImportText.Decode(content)).Where(r => r.Problem is null).ToList();
         var header = HeaderIndex(records);
@@ -42,10 +51,12 @@ internal static partial class CsvAccount
         var above = header >= 0 ? header : firstDated < 0 ? 0 : firstDated;
 
         string? number = null, bsb = null, name = null, bank = null;
+        List<((string Number, string Bsb) Key, List<int> Lines)> groups = [];
         if (header >= 0)
         {
             var names = records[header].Cells.Select(Clean).ToList();
-            var rows = records.Skip(header + 1).Where(r => r.Cells.Any(IsDate)).ToList();
+            var after = records.Skip(header + 1).ToList();
+            var rows = after.Where(r => r.Cells.Any(IsDate)).ToList();
             string? Column(string[] wanted)
             {
                 var at = names.FindIndex(n => wanted.Contains(n));
@@ -55,6 +66,19 @@ internal static partial class CsvAccount
             }
 
             (number, bsb, name, bank) = (Column(NumberNames), Column(BsbNames), Column(NameNames), Column(BankNames));
+            var (numberAt, bsbAt) = (names.FindIndex(n => NumberNames.Contains(n)), names.FindIndex(n => BsbNames.Contains(n)));
+            if (numberAt >= 0)
+            {
+                (string Number, string Bsb) KeyOf(CsvRecord r) => (r.Cell(numberAt).Trim(), bsbAt < 0 ? "" : r.Cell(bsbAt).Trim());
+                // Totals and notes under the rows go with the first; a dated row that names no account is a part of its own.
+                var keys = rows.Select(KeyOf).Where(k => k.Number.Length > 0).Distinct().Take(ImportText.MaxAccounts + 1).ToList();
+                if (keys.Count > ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+                if (keys.Count > 1)
+                {
+                    groups = [.. after.GroupBy(r => r.Cells.Any(IsDate) ? KeyOf(r) is { Number.Length: > 0 } key ? key : ("", "") : keys[0])
+                        .Select(g => (g.Key, g.Select(r => r.Line).ToList()))];
+                }
+            }
         }
 
         foreach (var record in records.Take(Math.Min(above, HeaderWithin)))
@@ -83,6 +107,14 @@ internal static partial class CsvAccount
             }
         }
 
+        if (groups.Count < 2) return [new(Of(number, bsb, name, bank), null)];
+        if (groups.Count > ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+        return [.. groups.Select(g => new Part(
+            g.Key.Number.Length == 0 ? FileAccount.Unknown : Of(g.Key.Number, g.Key.Bsb.Length > 0 ? g.Key.Bsb : null, null, bank), g.Lines.ToHashSet()))];
+    }
+
+    private static FileAccount Of(string? number, string? bsb, string? name, string? bank)
+    {
         // A column headed "Account" may hold its name rather than its number.
         if (number is not null && FileAccount.ReadNumber(number) == default)
         {

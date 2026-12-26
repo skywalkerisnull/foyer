@@ -32,6 +32,8 @@ public sealed class ImportGrpcService(
     private const int DateFormatMax = 20;
     private const int FirstRows = 5;
     private const int ShownTransactions = 500;
+    // Refusals are logged, so this names neither the account nor any digits; the preview says which.
+    private const string Disagrees = "The file's account number doesn't match this account. Check it, and confirm that it is the right one.";
 
     public override async Task<StartImportResponse> StartImport(StartImportRequest request, ServerCallContext context)
     {
@@ -67,7 +69,7 @@ public sealed class ImportGrpcService(
         }
 
         var accounts = await MatchAccountsAsync(ct);
-        var numbers = await db.AccountNumbers.AsNoTracking().ToListAsync(ct);
+        var numbers = await secrets.NumbersAsync(ct);
         var about = files.Select(f => f.Account).ToList();
         // The file's name is the last place to look, and only when the file is one account's.
         if (about is [{ LastFour: null } only] && FileAccount.EndingInFileName(request.FileName) is { } ending)
@@ -138,11 +140,12 @@ public sealed class ImportGrpcService(
                 CreatedBy = me.Id,
                 // Listed newest first, so the file's first account comes first.
                 CreatedAt = now.AddMicroseconds(-i),
-                Content = stored,
+                Content = group is null ? stored : null,
                 Mapping = ToColumns(columns),
             });
         }
 
+        if (group is { } shared) db.ImportFiles.Add(new ImportFileEntity { Id = shared, Content = stored });
         db.Imports.AddRange(imports);
         await db.SaveChangesAsync(ct);
         return new() { Import = ToMessage(imports[0], 0), Imports = { imports.Select(i => ToMessage(i, 0)) } };
@@ -162,14 +165,14 @@ public sealed class ImportGrpcService(
         account.RequireOpen();
         RequireTransactions(account);
         var mismatch = AccountMatcher.Mismatch(
-            About(import), new(account.Id, account.Name, account.LastFour, account.Kind, true), await db.AccountNumbers.AsNoTracking().ToListAsync(ct));
-        if (mismatch.Length > 0 && !request.AcceptMismatch) throw RpcErrors.Precondition(mismatch);
+            About(import), new(account.Id, account.Name, account.LastFour, account.Kind, true), await secrets.NumbersAsync(ct));
+        if (mismatch.Length > 0 && !request.AcceptMismatch) throw RpcErrors.Precondition(Disagrees);
 
         if (import.AccountId != accountId) (import.AccountId, import.Match) = (accountId, ImportAccountMatch.Chosen);
         import.MismatchAccepted = mismatch.Length > 0;
         if (import.Format == ImportFormat.Csv && !import.MappingChosen)
         {
-            import.Mapping = ToColumns(ImportReader.ChooseMapping(Content(import), await RememberedAsync(accountId, ct), clock.Today()));
+            import.Mapping = ToColumns(ImportReader.ChooseMapping(await ContentAsync(import, ct), await RememberedAsync(accountId, ct), clock.Today()));
         }
 
         await db.SaveChangesAsync(ct);
@@ -198,7 +201,7 @@ public sealed class ImportGrpcService(
         if (import.Format != ImportFormat.Csv) throw RpcErrors.Precondition("Only a CSV file has columns to choose.");
         try
         {
-            ImportReader.Read(import.Format, Content(import), mapping, clock.Today());
+            ImportReader.Read(import.Format, await ContentAsync(import, ct), mapping, clock.Today());
         }
         catch (ImportFileException ex)
         {
@@ -231,14 +234,17 @@ public sealed class ImportGrpcService(
         if (import.Format == ImportFormat.Csv && import.Mapping is null) throw RpcErrors.Precondition("Choose what the file's columns hold first.");
         if (import.AccountId is not { } accountId) throw RpcErrors.Precondition("Choose which account the file is from first.");
         var account = RequireTransactions((await db.LockAccountAsync(accountId, ct)).RequireOpen());
-        if (await MismatchAsync(import, account, ct) is { Length: > 0 } mismatch) throw RpcErrors.Precondition(mismatch);
+        if ((await MismatchAsync(import, account, ct)).Length > 0) throw RpcErrors.Precondition(Disagrees);
 
         // Planned again under the lock: the account may have changed since the preview.
-        var file = ImportReader.Read(import.Format, Content(import), ToMapping(import.Mapping), clock.Today(), import.Section);
+        var file = ImportReader.Read(import.Format, await ContentAsync(import, ct), ToMapping(import.Mapping), clock.Today(), import.Section);
         var reading = await ImportReader.PlanAsync(db, account.Id, file, ct);
         if (request.PlanToken.Length > 0 && request.PlanToken != PlanToken(reading)) throw RpcErrors.Stale();
         var included = request.IncludeLines.ToHashSet();
         var excluded = request.ExcludeLines.ToHashSet();
+        // Rows passed over only for what was answered before, and ticked all the same, are planned as if it never was.
+        var insisted = reading.Plan.Where(p => p.Answered && included.Contains(p.Row.Line)).Select(p => p.Row.Line).ToHashSet();
+        if (insisted.Count > 0) reading = await ImportReader.PlanAsync(db, account.Id, file, ct, insisted);
         if (excluded.Overlaps(included)) throw RpcErrors.Invalid("exclude_lines", "A row can't be both imported and left out.");
         if (!excluded.IsSubsetOf(reading.Plan.Where(p => p.State == RowState.New).Select(p => p.Row.Line)))
         {
@@ -257,14 +263,14 @@ public sealed class ImportGrpcService(
         var rules = await db.ActiveRulesAsync(ct);
         db.Transactions.AddRange(saved.Select(p => ToTransaction(p, import, rules)));
         await GiveIdsAsync(import, reading, ct);
-        db.ImportRecognised.AddRange(reading.Plan.Where(p => p.Recognised is not null && !p.RepeatsInFile).Select(p => p.Recognised!.Value).Distinct()
-            .Select(t => new ImportRecognisedEntity { ImportId = import.Id, TransactionId = t }));
+        RememberRecognised(import, reading, included);
         // A caller who saw these as possible duplicates and left them out has said what they are.
         if (request.PlanToken.Length > 0) RememberAnswers(import, reading, included);
         await RememberNumberAsync(import, account, ct);
 
         import.State = ImportState.Confirmed;
         import.Content = null;
+        import.RecordsShared = true;
         import.SavedCount = saved.Count;
         import.AlreadyImportedCount = reading.Plan.Count(p => p.State == RowState.AlreadyImported);
         import.DuplicatesLeftOutCount = reading.Plan.Count - import.AlreadyImportedCount - excluded.Count - saved.Count;
@@ -273,6 +279,7 @@ public sealed class ImportGrpcService(
         if (import.Mapping is not null) await RememberMappingAsync(accountId, import, ct);
         changes.Record(RecordTypes.Import, import.Id, "confirmed", FieldChange.Between([], Describe(import, account)));
         await db.SaveChangesAsync(ct);
+        await ReleaseFileAsync(import, ct);
         await transaction.CommitAsync(ct);
         return new() { Import = await ToMessageAsync(import, ct) };
     }
@@ -289,6 +296,7 @@ public sealed class ImportGrpcService(
             if (import.State != ImportState.Draft) throw RpcErrors.Precondition("This import was already confirmed.");
             (import.State, import.Content) = (ImportState.Discarded, null);
             await db.SaveChangesAsync(ct);
+            await ReleaseFileAsync(import, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -314,6 +322,7 @@ public sealed class ImportGrpcService(
         var account = accounts[accountId];
 
         var plan = await PlanRemovalAsync(import, account, request.RemoveShared, ct);
+        if (request.PlanToken.Length > 0 && request.PlanToken != plan.Token) throw RpcErrors.Stale();
         if (plan.Message.NeedsReopen)
         {
             if (!request.ReopenAccount)
@@ -336,6 +345,14 @@ public sealed class ImportGrpcService(
         }
 
         if (plan.Message.OpeningRestored) SetOpening(account, import.PreviousOpeningDate!.Value, import.PreviousOpeningBalanceCents!.Value);
+        if (plan.Heir is { } heirId)
+        {
+            // What this import's move rests on now rests on the heir, which restores it when it goes.
+            var heir = await db.Imports.SingleAsync(i => i.Id == heirId, ct);
+            heir.NewOpeningDate ??= import.NewOpeningDate;
+            heir.NewOpeningBalanceCents ??= import.NewOpeningBalanceCents;
+            (heir.PreviousOpeningDate, heir.PreviousOpeningBalanceCents) = (import.PreviousOpeningDate, import.PreviousOpeningBalanceCents);
+        }
         import.State = ImportState.Undone;
         var now = time.GetUtcNow();
         (import.RemovedAt, import.RemovedBy, import.RemovedCount, import.KeptCount) = (now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond)), me.Id, plan.Message.Removed, plan.Message.Kept);
@@ -345,6 +362,7 @@ public sealed class ImportGrpcService(
         await db.SaveChangesAsync(ct);
         await db.ImportRecognised.Where(r => r.ImportId == id).ExecuteDeleteAsync(ct);
         await db.Transactions.Where(t => goingIds.Contains(t.Id)).ExecuteDeleteAsync(ct);
+        foreach (var (rowId, wrote) in plan.Rewritten) await RewriteAsync(rowId, wrote, account, ct);
         await ForgetAsync(import, account, ct);
         await transaction.CommitAsync(ct);
         return new() { Import = await ToMessageAsync(import, ct) };
@@ -377,40 +395,62 @@ public sealed class ImportGrpcService(
             return row;
         }));
 
+        var aside = await (
+            from r in db.ImportRecognised.AsNoTracking()
+            join t in db.Transactions.AsNoTracking() on r.TransactionId equals t.Id
+            where r.ImportId == id && r.AsDate != null
+            orderby r.AsDate descending, t.Id
+            select new { r.AsDate, r.AsDescription, Taken = t }).Take(ShownTransactions).ToListAsync(ct);
+        response.LeftOut.AddRange(aside.Select(a => new ImportedTransaction
+        {
+            Date = a.AsDate!.Value.ToProto(), Description = a.AsDescription, AmountCents = a.Taken.AmountCents,
+            Similar = new SimilarTransaction { Id = a.Taken.Id.ToString(), Date = a.Taken.Date.ToProto(), Description = a.Taken.Description },
+            SimilarImportId = a.Taken.ImportId?.ToString() ?? "",
+        }));
+
         if (import.State == ImportState.Confirmed)
         {
             var account = await db.Accounts.AsNoTracking().SingleAsync(x => x.Id == accountId, ct);
-            response.Keeping = (await PlanRemovalAsync(import, account, false, ct)).Message;
+            var keeping = await PlanRemovalAsync(import, account, false, ct);
+            (response.Keeping, response.PlanToken) = (keeping.Message, keeping.Token);
             if (response.Keeping.Kept > 0) response.RemovingAll = (await PlanRemovalAsync(import, account, true, ct)).Message;
         }
 
         return response;
     }
 
-    /// <summary>What removing an import takes out, what another import keeps, and what that does to the account.</summary>
-    private sealed record Removal(ImportRemoval Message, List<Guid> Going, List<(Guid Owner, List<Guid> Rows)> Kept);
+    /// <summary>How the import that keeps a transaction wrote it.</summary>
+    private sealed record Wrote(DateOnly Date, string Description, string? BankId);
+
+    /// <summary>
+    /// What removing an import takes out, what another import keeps, and what that does to the account. The heir is the import
+    /// the earlier opening passes to; the token changes with anything the removal was worked out from.
+    /// </summary>
+    private sealed record Removal(
+        ImportRemoval Message, List<Guid> Going, List<(Guid Owner, List<Guid> Rows)> Kept, Dictionary<Guid, Wrote> Rewritten, Guid? Heir, string Token);
 
     private async Task<Removal> PlanRemovalAsync(ImportEntity import, AccountEntity account, bool removeShared, CancellationToken ct)
     {
         var id = import.Id;
-        var rows = await db.Transactions.Where(t => t.ImportId == id)
-            .Select(t => new { t.Id, t.AmountCents, Sorted = t.CategoryId != null || t.IsSplit, t.IsSplit, Noted = t.Note != "", t.TransferId })
+        var rows = await db.Transactions.Where(t => t.ImportId == id).OrderBy(t => t.Id)
+            .Select(t => new { t.Id, t.AmountCents, Sorted = t.CategoryId != null || t.IsSplit, t.IsSplit, Noted = t.Note != "", t.TransferId, t.Version })
             .ToListAsync(ct);
         var shared = await (
             from r in db.ImportRecognised
             join other in db.Imports on r.ImportId equals other.Id
             join t in db.Transactions on r.TransactionId equals t.Id
             where t.ImportId == id && other.Id != id && other.State == ImportState.Confirmed
-            orderby other.CreatedAt, other.Id
-            select new { r.TransactionId, other.Id, other.FileName }).ToListAsync(ct);
-        // Each transaction goes to the earliest import that found it.
-        var owners = shared.GroupBy(s => s.TransactionId).ToDictionary(g => g.Key, g => g.First().Id);
+            orderby r.AsDate != null, other.CreatedAt, other.Id
+            select new { r.TransactionId, other.Id, other.FileName, r.AsDate, r.AsDescription, r.AsBankId }).ToListAsync(ct);
+        // Each goes to an import that had it as it is, when one did, otherwise to the earliest that had it some way.
+        var owners = shared.GroupBy(s => s.TransactionId).ToDictionary(g => g.Key, g => g.First());
         var kept = removeShared ? [] : owners;
         var going = rows.Where(r => !kept.ContainsKey(r.Id)).ToList();
         var goingIds = going.Select(r => r.Id).ToList();
 
         var moved = import is { PreviousOpeningDate: not null, PreviousOpeningBalanceCents: not null };
         var restore = false;
+        ImportEntity? heir = null;
         if (moved && account.Source == BalanceSource.Transactions)
         {
             var date = import.PreviousOpeningDate!.Value;
@@ -418,6 +458,7 @@ public sealed class ImportGrpcService(
                 && (account.ClosedOn is null || date <= account.ClosedOn)
                 && !await db.Transactions.AnyAsync(t => t.AccountId == account.Id && t.Date < date && !goingIds.Contains(t.Id), ct)
                 && !await db.RecordedValues.AnyAsync(v => v.AccountId == account.Id && v.Date < date, ct);
+            if (!restore) heir = await HeirAsync(import, account, kept.ToDictionary(k => k.Key, k => k.Value.Id), goingIds, ct);
         }
 
         var total = await db.Transactions.Where(t => t.AccountId == account.Id).SumAsync(t => t.AmountCents, ct);
@@ -433,14 +474,73 @@ public sealed class ImportGrpcService(
             Linked = going.Where(r => r.TransferId != null).Select(r => r.TransferId).Distinct().Count(),
             OpeningRestored = restore,
             OpeningStays = moved && !restore,
+            OpeningPassedTo = heir?.FileName ?? "",
             OpeningNow = new OpeningBalance { Date = account.OpeningDate.ToProto(), BalanceCents = account.OpeningBalanceCents },
             BalanceBeforeCents = before,
             BalanceAfterCents = after,
             AccountClosed = account.ClosedOn is not null,
             NeedsReopen = account.ClosedOn is not null && after != 0 && after != before,
+            Unrecorded = await db.Imports.AnyAsync(i => i.AccountId == account.Id && i.Id != id && i.State == ImportState.Confirmed && !i.RecordsShared, ct),
         };
-        message.SharedWith.AddRange(shared.GroupBy(s => (s.Id, s.FileName)).Select(g => new SharedImport { ImportId = g.Key.Id.ToString(), FileName = g.Key.FileName, Count = g.Count() }));
-        return new(message, goingIds, [.. kept.GroupBy(k => k.Value).Select(g => (g.Key, g.Select(k => k.Key).ToList()))]);
+        message.SharedWith.AddRange(shared.GroupBy(s => (s.Id, s.FileName)).Select(g => new SharedImport
+        {
+            ImportId = g.Key.Id.ToString(), FileName = g.Key.FileName, Count = g.Count(), SimilarCount = g.Count(s => s.AsDate != null),
+        }));
+
+        var seen = string.Create(CultureInfo.InvariantCulture,
+            $"{string.Join(';', rows.Select(r => $"{r.Id}:{r.Version}"))}|{string.Join(';', shared.Select(s => $"{s.TransactionId}:{s.Id}"))}|{account.OpeningDate:O}:{account.OpeningBalanceCents}:{account.ClosedOn:O}:{total}:{restore}:{heir?.Id}");
+        return new(
+            message, goingIds,
+            [.. kept.GroupBy(k => k.Value.Id).Select(g => (g.Key, g.Select(k => k.Key).ToList()))],
+            kept.Where(k => k.Value.AsDate is not null).ToDictionary(k => k.Key, k => new Wrote(k.Value.AsDate!.Value, k.Value.AsDescription!, k.Value.AsBankId)),
+            heir?.Id,
+            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(seen))));
+    }
+
+    /// <summary>
+    /// Who an opening this import moved, and can't put back yet, passes to: the import that moved it again from there, otherwise
+    /// one that moved nothing and holds something dated before the old date. Null when nothing of theirs keeps it.
+    /// </summary>
+    private async Task<ImportEntity?> HeirAsync(ImportEntity import, AccountEntity account, Dictionary<Guid, Guid> owners, List<Guid> goingIds, CancellationToken ct)
+    {
+        var others = await db.Imports.AsNoTracking()
+            .Where(i => i.Id != import.Id && i.AccountId == account.Id && i.State == ImportState.Confirmed)
+            .OrderBy(i => i.CreatedAt).ThenBy(i => i.Id)
+            .Select(i => new ImportEntity
+            {
+                Id = i.Id, FileName = i.FileName, Format = i.Format, PreviousOpeningDate = i.PreviousOpeningDate,
+                PreviousOpeningBalanceCents = i.PreviousOpeningBalanceCents, NewOpeningDate = i.NewOpeningDate,
+            })
+            .ToListAsync(ct);
+        var built = others.LastOrDefault(i => i.PreviousOpeningDate == import.NewOpeningDate && i.PreviousOpeningBalanceCents == import.NewOpeningBalanceCents);
+        if (built is not null) return built;
+        if (account.OpeningDate != import.NewOpeningDate || account.OpeningBalanceCents != import.NewOpeningBalanceCents) return null;
+        var earlier = await db.Transactions.Where(t => t.AccountId == account.Id && t.Date < import.PreviousOpeningDate && !goingIds.Contains(t.Id))
+            .Select(t => new { t.Id, t.ImportId }).ToListAsync(ct);
+        var holding = earlier.Select(t => owners.TryGetValue(t.Id, out var owner) ? owner : t.ImportId).ToHashSet();
+        return others.LastOrDefault(i => i.NewOpeningDate is null && holding.Contains(i.Id));
+    }
+
+    /// <summary>A transaction kept for an import that wrote it another way takes that way: the file it came from is gone.</summary>
+    private async Task RewriteAsync(Guid id, Wrote wrote, AccountEntity account, CancellationToken ct)
+    {
+        var row = await db.Transactions.SingleAsync(t => t.Id == id, ct);
+        if (wrote.Date >= account.OpeningDate && (account.ClosedOn is null || wrote.Date <= account.ClosedOn)) row.Date = wrote.Date;
+        row.Description = wrote.Description;
+        row.MatchText = MatchText.From(wrote.Description);
+        row.BankId = wrote.BankId is not null && !await db.Transactions.AnyAsync(t => t.AccountId == row.AccountId && t.BankId == wrote.BankId && t.Id != id, ct)
+            ? wrote.BankId : null;
+        row.Occurrence = 1;
+        if (row.BankId is null)
+        {
+            var taken = await db.Transactions
+                .Where(t => t.BankId == null && t.Id != id && t.AccountId == row.AccountId && t.Date == row.Date && t.AmountCents == row.AmountCents && t.MatchText == row.MatchText)
+                .Select(t => t.Occurrence).ToListAsync(ct);
+            if (taken.Count > 0) row.Occurrence = taken.Max() + 1;
+        }
+
+        // One at a time, so the next one sees it.
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>What the imports of some accounts hold now.</summary>
@@ -657,6 +757,22 @@ public sealed class ImportGrpcService(
         }
     }
 
+    /// <summary>
+    /// The transactions this file has too: those found as they are, and those a row was left out as a repeat of, with how the
+    /// file wrote it.
+    /// </summary>
+    private void RememberRecognised(ImportEntity import, ImportReading reading, HashSet<int> included)
+    {
+        var found = reading.Plan.Where(p => p is { Recognised: not null, RepeatsInFile: false, Answered: false }).Select(p => p.Recognised!.Value).ToHashSet();
+        db.ImportRecognised.AddRange(found.Select(t => new ImportRecognisedEntity { ImportId = import.Id, TransactionId = t }));
+        db.ImportRecognised.AddRange(reading.Plan
+            .Where(p => p.Answered || (p.State == RowState.PossibleDuplicate && !included.Contains(p.Row.Line)))
+            .Select(p => (Id: p.Answered ? p.Recognised!.Value : p.SimilarTo!.Value, p.Row))
+            .Where(p => !found.Contains(p.Id))
+            .DistinctBy(p => p.Id)
+            .Select(p => new ImportRecognisedEntity { ImportId = import.Id, TransactionId = p.Id, AsDate = p.Row.Date, AsDescription = p.Row.Description, AsBankId = p.Row.BankId }));
+    }
+
     private void RememberAnswers(ImportEntity import, ImportReading reading, HashSet<int> included) =>
         db.ImportAnswers.AddRange(reading.Plan.Where(p => p.State == RowState.PossibleDuplicate && !included.Contains(p.Row.Line)).Select(p => new ImportAnswerEntity
         {
@@ -675,11 +791,12 @@ public sealed class ImportGrpcService(
         if (import.FileNumberPrint is { } number)
         {
             var known = await db.AccountNumbers.Where(n => n.NumberPrint == number).ToListAsync(ct);
+            var keyId = await secrets.KeyIdAsync(ct);
             // The last confirmation wins: it was moved, or put right.
             db.AccountNumbers.RemoveRange(known.Where(n => n.AccountId != account.Id && (n.BsbPrint == null || import.FileBsbPrint == null || n.BsbPrint == import.FileBsbPrint)));
             if (!known.Exists(n => n.AccountId == account.Id))
             {
-                db.AccountNumbers.Add(new AccountNumberEntity { AccountId = account.Id, NumberPrint = number, BsbPrint = import.FileBsbPrint });
+                db.AccountNumbers.Add(new AccountNumberEntity { KeyId = keyId, AccountId = account.Id, NumberPrint = number, BsbPrint = import.FileBsbPrint });
             }
         }
 
@@ -746,7 +863,15 @@ public sealed class ImportGrpcService(
         : AccountMatcher.Mismatch(About(import), new(account.Id, account.Name, account.LastFour, account.Kind, true),
             await db.AccountNumbers.AsNoTracking().Where(n => n.AccountId == account.Id || n.NumberPrint == import.FileNumberPrint).ToListAsync(ct));
 
-    private byte[] Content(ImportEntity import) => secrets.Open(import.Content!) ?? throw RpcErrors.Precondition("This file is no longer held. Upload it again.");
+    private async Task<byte[]> ContentAsync(ImportEntity import, CancellationToken ct)
+    {
+        var stored = import.Content ?? await db.ImportFiles.Where(f => f.Id == import.GroupId).Select(f => f.Content).SingleOrDefaultAsync(ct);
+        return (stored is null ? null : secrets.Open(stored)) ?? throw RpcErrors.Precondition("This file is no longer held. Upload it again.");
+    }
+
+    /// <summary>Drops a group's copy of its file once no draft reads it. One two confirmations at once both leave is cleared later.</summary>
+    private Task ReleaseFileAsync(ImportEntity import, CancellationToken ct) => import.GroupId is not { } group ? Task.CompletedTask
+        : db.ImportFiles.Where(f => f.Id == group && !db.Imports.Any(i => i.GroupId == group && i.State == ImportState.Draft)).ExecuteDeleteAsync(ct);
 
     /// <summary>Changes when what any row would do changes.</summary>
     private static string PlanToken(ImportReading reading)
@@ -759,7 +884,7 @@ public sealed class ImportGrpcService(
     private async Task<ImportPreview> PreviewAsync(ImportEntity import, CancellationToken ct)
     {
         var mapping = ToMapping(import.Mapping);
-        var content = Content(import);
+        var content = await ContentAsync(import, ct);
         var file = ImportReader.Read(import.Format, content, mapping, clock.Today(), import.Section);
         var preview = new ImportPreview { Import = ToMessage(import, 0), Summary = Summarise(file) };
         if (import.Format == ImportFormat.Csv)
@@ -769,7 +894,7 @@ public sealed class ImportGrpcService(
         }
 
         var accounts = await MatchAccountsAsync(ct);
-        var numbers = await db.AccountNumbers.AsNoTracking().ToListAsync(ct);
+        var numbers = await secrets.NumbersAsync(ct);
         if (import.AccountId is not { } accountId)
         {
             preview.Suggestions.AddRange(await SuggestAsync(import, file, mapping, accounts, numbers, ct));
@@ -782,7 +907,7 @@ public sealed class ImportGrpcService(
         var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == accountId, ct);
         preview.Mismatch = await MismatchAsync(import, account, ct);
         var reading = await ImportReader.PlanAsync(db, account.Id, file, ct);
-        var similarIds = reading.Plan.Where(p => p.SimilarTo is not null).Select(p => p.SimilarTo!.Value).ToList();
+        var similarIds = reading.Plan.Where(p => p.SimilarTo is not null || p.Answered).Select(p => (p.SimilarTo ?? p.Recognised)!.Value).ToList();
         var similar = await db.Transactions.Where(t => similarIds.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.Description }).ToDictionaryAsync(t => t.Id, ct);
 
         var newRows = reading.Plan.Where(p => p.State == RowState.New).Select(p => p.Row).ToList();
@@ -815,7 +940,12 @@ public sealed class ImportGrpcService(
                 Description = p.Row.Description,
                 BeforeOpening = p.Row.Date < account.OpeningDate,
                 SkippedReason = p.State != RowState.AlreadyImported ? "" : p.RepeatsInFile ? "The file has this transaction twice." : "Already in the account.",
+                CanInclude = p.Answered,
             };
+            if (p.Answered && similar.TryGetValue(p.Recognised!.Value, out var taken))
+            {
+                row.SkippedReason = $"Left out before as a repeat of “{taken.Description}” on {taken.Date.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}. Tick it if it is a different one.";
+            }
             if (p.SimilarTo is { } id && similar.TryGetValue(id, out var s)) row.Similar = new SimilarTransaction { Id = s.Id.ToString(), Date = s.Date.ToProto(), Description = s.Description };
             return row;
         }).Concat(file.Problems.Select(p => new ImportRow { Line = p.Line, State = ImportRowState.Problem, Problem = p.Reason })).OrderBy(r => r.Line));

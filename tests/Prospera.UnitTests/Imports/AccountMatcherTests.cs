@@ -17,6 +17,17 @@ public class AccountMatcherTests
     private static AccountNumberEntity Number(MatchAccount account, string number, string? bsb = null) => new() { AccountId = account.Id, NumberPrint = number, BsbPrint = bsb };
 
     [Fact]
+    public void A_closed_account_with_the_same_ending_means_asking()
+    {
+        var open = new MatchAccount(Guid.NewGuid(), "New", "5530", AccountKind.Transaction, true);
+
+        var matched = AccountMatcher.Match(File("5530"), [Closed, open], []);
+
+        Assert.Null(matched.AccountId);
+        Assert.NotEmpty(matched.Note);
+    }
+
+    [Fact]
     public void A_number_confirmed_before_is_certain_whatever_the_digits_say() =>
         Assert.Equal(new Matched(Saver.Id, ImportAccountMatch.Certain), AccountMatcher.Match(File("4821", number: "n"), All, [Number(Saver, "n")]));
 

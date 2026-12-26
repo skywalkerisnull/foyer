@@ -241,8 +241,8 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task DiscardImportAsync(string id, CancellationToken ct = default) =>
         SendAsync<DiscardImportResponse>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:discard", new DiscardImportRequest(), ct);
 
-    public Task<Import> UndoImportAsync(string id, bool removeShared = false, bool reopenAccount = false, CancellationToken ct = default) =>
-        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:undo", new UndoImportRequest { RemoveShared = removeShared, ReopenAccount = reopenAccount }, ct);
+    public Task<Import> UndoImportAsync(string id, bool removeShared = false, bool reopenAccount = false, string planToken = "", CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:undo", new UndoImportRequest { RemoveShared = removeShared, ReopenAccount = reopenAccount, PlanToken = planToken }, ct);
 
     public Task<GetImportResponse> GetImportAsync(string id, CancellationToken ct = default) =>
         SendAsync<GetImportResponse>(HttpMethod.Get, $"v1/imports/{Uri.EscapeDataString(id)}", null, ct);

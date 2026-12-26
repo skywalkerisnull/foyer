@@ -50,7 +50,7 @@ public class ImportPlannerTests
     {
         var plan = ImportPlanner.Plan(
             [Row(1, -500, "Reworded", "a"), Row(9, -500, bankId: "b"), Row(9, -500, bankId: "c"), Row(9, -500, bankId: "c")],
-            [Here(4, -700, bankId: "a")]);
+            [Here(4, -500, bankId: "a")]);
 
         Assert.Equal([RowState.AlreadyImported, RowState.New, RowState.New, RowState.AlreadyImported], plan.Select(p => p.State));
     }
@@ -208,5 +208,49 @@ public class ImportPlannerTests
 
         Assert.InRange(watch.Elapsed.TotalSeconds, 0, 5);
 
+    }
+
+    private static ExistingRow Answer(ExistingRow of, int day, string description, string? bankId = null) =>
+        new(of.Id, new DateOnly(2026, 2, day), of.AmountCents, MatchText.From(description), bankId, 0, true);
+
+    // A is saved; B, the next day, was left out as a repeat of it. A later file has both.
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(true, "b")]
+    [InlineData(false, "b")]
+    public void A_remembered_answer_never_takes_what_another_row_is(bool newestFirst, string? id)
+    {
+        var a = Here(1, -500, "Cafe");
+        var (rowA, rowB) = (Row(1, -500, "Cafe", id is null ? null : "a"), Row(2, -500, "Cafe again", id));
+        var rows = newestFirst ? new[] { rowB, rowA } : [rowA, rowB];
+
+        var plan = ImportPlanner.Plan(rows, [a, Answer(a, 2, "Cafe again", id)]);
+
+        Assert.Equal(a.Id, plan.Single(p => p.Row.Line == rowA.Line).Recognised);
+        Assert.Equal(RowState.New, plan.Single(p => p.Row.Line == rowB.Line).State);
+    }
+
+    [Fact]
+    public void Answers_wait_for_every_real_match_in_a_mixed_file()
+    {
+        var (a, c) = (Here(1, -500, "Cafe"), Here(3, -500, "Kiosk"));
+        var rows = new[] { Row(2, -500, "Cafe again"), Row(3, -500, "Kiosk"), Row(1, -500, "Cafe") };
+
+        var plan = ImportPlanner.Plan(rows, [a, c, Answer(a, 2, "Cafe again"), Answer(c, 1, "Cafe")]);
+
+        Assert.Equal([RowState.New, RowState.AlreadyImported, RowState.AlreadyImported], plan.Select(p => p.State));
+        Assert.Equal([c.Id, a.Id], plan.Skip(1).Select(p => p.Recognised!.Value));
+    }
+
+    [Theory]
+    [InlineData(1, -900)]
+    [InlineData(20, -500)]
+    public void A_bank_id_used_again_for_something_else_loses_nothing(int day, long cents)
+    {
+        var plan = ImportPlanner.Plan([Row(day, cents, "Other", "a")], [Here(1, -500, bankId: "a")]);
+
+        var row = Assert.Single(plan);
+        Assert.Equal((RowState.New, null), (row.State, row.Row.BankId));
     }
 }

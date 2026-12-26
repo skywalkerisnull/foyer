@@ -22,13 +22,20 @@ public class FileAccountTests
     [InlineData("number-column.csv", "00123456", "062000", "3456", null, null, null)]
     [InlineData("bsb-and-name.csv", "000123456", "032000", "3456", AccountKind.Savings, null, "Rainy day saver")]
     [InlineData("above-the-header.csv", "99887766", "062000", "7766", null, null, "Home expenses")]
-    [InlineData("two-numbers.csv", null, null, null, null, null, null)]
     [InlineData("quicken.qif", null, null, "4821", null, null, "Everyday 4821")]
     public void A_file_says_what_it_can_about_its_account(string file, string? number, string? bsb, string? lastFour, AccountKind? kind, string? bank, string? name)
     {
         var account = Sample(file).Account;
 
         Assert.Equal((number, bsb, lastFour, kind, bank, name), (account.Number, account.Bsb, account.LastFour, account.Kind, account.Bank, account.Name));
+    }
+
+    [Fact]
+    public void A_column_with_two_numbers_is_two_accounts()
+    {
+        var parts = CsvAccount.ReadAll(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Imports", "Samples", "two-numbers.csv")));
+
+        Assert.Equal(["11112222", "33334444"], parts.Select(p => p.Account.Number));
     }
 
     [Theory]

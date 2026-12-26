@@ -36,16 +36,13 @@ internal static class ImportReader
         {
             ImportFormat.Ofx => OfxParser.ParseAll(content),
             ImportFormat.Qif => QifParser.ParseAll(content),
-            _ => [ForCsv(content, mapping)],
+            _ => ForCsv(content, mapping),
         };
         return [.. files.Select(f => Checked(f, today))];
     }
 
-    private static ParsedFile ForCsv(byte[] content, CsvMapping? mapping)
-    {
-        var account = CsvAccount.Read(content);
-        return (mapping is null ? Nothing : CsvParser.Parse(content, mapping)) with { Account = account };
-    }
+    private static IReadOnlyList<ParsedFile> ForCsv(byte[] content, CsvMapping? mapping) =>
+        [.. CsvAccount.ReadAll(content).Select(part => (mapping is null ? Nothing : CsvParser.Parse(content, mapping, part.Lines)) with { Account = part.Account })];
 
     /// <summary>The remembered mapping when it reads at least one row, otherwise a guess; null when there is none.</summary>
     public static CsvMapping? ChooseMapping(byte[] content, CsvMapping? remembered, DateOnly today)
@@ -68,7 +65,7 @@ internal static class ImportReader
     /// <summary>Whether a CSV file has anything on any line.</summary>
     public static bool HasRecords(byte[] content) => CsvReader.Read(ImportText.Decode(content)).Any();
 
-    public static async Task<ImportReading> PlanAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct)
+    public static async Task<ImportReading> PlanAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct, IReadOnlySet<int>? insisted = null)
     {
         var transactions = db.Transactions.Where(t => t.AccountId == accountId);
         if (file.Rows.Count == 0) return new(file, [], !await transactions.AnyAsync(ct));
@@ -90,7 +87,7 @@ internal static class ImportReader
             .Where(a => ((a.Date >= from && a.Date <= to) || bankIds.Contains(a.BankId)) && transactions.Any(t => t.Id == a.TransactionId))
             .OrderBy(a => a.Id)
             .Select(a => new ExistingRow(a.TransactionId, a.Date, a.AmountCents, a.MatchText, a.BankId, 0, true)).ToListAsync(ct));
-        return new(file, ImportPlanner.Plan(file.Rows, existing), empty);
+        return new(file, ImportPlanner.Plan(file.Rows, existing, insisted), empty);
     }
 
     /// <summary>What each column holds, for choosing a mapping. Account numbers are reduced, as they are in descriptions.</summary>

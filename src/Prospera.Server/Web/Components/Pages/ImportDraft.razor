@@ -36,6 +36,26 @@
                 <p><strong>@ImportWords.Count(import.RepeatCount, "row looks", "rows look") like a repeat of another in the account.</strong> The same amount within three days. They are listed first below.</p>
             </Notice>
         }
+        @if (detail.LeftOut.Count > 0)
+        {
+            <section class="panel" aria-labelledby="aside">
+                <h2 id="aside">@ImportWords.Count(detail.LeftOut.Count, "row") left out as @(detail.LeftOut.Count == 1 ? "a repeat" : "repeats")</h2>
+                <p class="small soft">Check these. If one is a separate purchase, drop the file again and tick it.</p>
+                <ul class="list">
+                    @foreach (var row in detail.LeftOut.Take(PageSize))
+                    {
+                        <li>
+                            <span class="list-main">
+                                @(row.Description.Length > 0 ? row.Description : "No description")
+                                <small>@ImportWords.Day(row.Date)</small>
+                                <small>Taken for “@row.Similar.Description” on @ImportWords.Day(row.Similar.Date).</small>
+                            </span>
+                            <Money Cents="row.AmountCents" Flow="true" />
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
         <section class="panel">
             <h2>What happened to each row</h2>
             <dl class="sums">
@@ -231,7 +251,7 @@ else
 
     private string PersonName(string id) => people.FirstOrDefault(p => p.Id == id)?.DisplayName ?? "someone";
 
-    private bool CanImport => preview!.Counts.NewRows + preview.Counts.PossibleDuplicates > 0;
+    private bool CanImport => preview!.Counts.NewRows + preview.Counts.PossibleDuplicates > 0 || preview.Rows.Any(r => r.CanInclude);
 
     /// <summary>An earlier opening is needed for what is ticked, or could be set with the account's first import.</summary>
     private bool OffersOpening => selection!.BeforeOpening > 0 || (preview!.FirstImport && preview.SuggestedOpening is not null);
@@ -282,7 +302,9 @@ else
         rows = [.. inOrder.Skip((page - 1) * PageSize).Take(PageSize)];
     }
 
-    private string Shown(ImportRowState state) => ImportChoices.Pack([.. rows.Where(r => r.CanPick && r.Row.State == state).Select(r => r.Index)]);
+    // One left out before is ticked like a possible duplicate: not until someone does.
+    private string Shown(ImportRowState state) =>
+        ImportChoices.Pack([.. rows.Where(r => r.CanPick && (r.Row.CanInclude ? ImportRowState.PossibleDuplicate : r.Row.State) == state).Select(r => r.Index)]);
 
     private static string Number(int count) => count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 

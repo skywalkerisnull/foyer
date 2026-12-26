@@ -15,9 +15,11 @@ public sealed class AccountNumberEntity
     public Guid AccountId { get; set; }
     public required string NumberPrint { get; set; }
     public string? BsbPrint { get; set; }
+    /// <summary>The key the fingerprints were made with: a server only sees those made with one it can read.</summary>
+    public int KeyId { get; set; }
 }
 
-/// <summary>The one key the fingerprints are made with, protected by the app's Data Protection keys, which aren't in the database.</summary>
+/// <summary>A key fingerprints are made with, protected by the app's Data Protection keys, which aren't in the database.</summary>
 public sealed class AccountNumberKeyEntity
 {
     public int Id { get; set; }
@@ -47,6 +49,25 @@ public sealed class ImportGivenIdEntity
     public required string BankId { get; set; }
 }
 
+/// <summary>The one copy of a file that several drafts read, one for each account in it. Encrypted, and gone when no draft is left.</summary>
+public sealed class ImportFileEntity
+{
+    /// <summary>The drafts' group.</summary>
+    public Guid Id { get; set; }
+    public required byte[] Content { get; set; }
+}
+
+internal sealed class ImportFileConfiguration : IEntityTypeConfiguration<ImportFileEntity>
+{
+    public void Configure(EntityTypeBuilder<ImportFileEntity> e)
+    {
+        e.ToTable("import_files");
+        e.HasKey(f => f.Id);
+        e.Property(f => f.Id).HasColumnName("id").ValueGeneratedNever();
+        e.Property(f => f.Content).HasColumnName("content");
+    }
+}
+
 /// <summary>
 /// A transaction an import found in its file and passed over because it was there already. Removing the import that saved it
 /// keeps it, as this one's, unless told otherwise.
@@ -55,6 +76,12 @@ public sealed class ImportRecognisedEntity
 {
     public Guid ImportId { get; set; }
     public Guid TransactionId { get; set; }
+    /// <summary>
+    /// How the file wrote it, when that was another way and the row was left out as a repeat; all null when it was the same.
+    /// </summary>
+    public DateOnly? AsDate { get; set; }
+    public string? AsDescription { get; set; }
+    public string? AsBankId { get; set; }
 }
 
 internal sealed class ImportRecognisedConfiguration : IEntityTypeConfiguration<ImportRecognisedEntity>
@@ -65,6 +92,9 @@ internal sealed class ImportRecognisedConfiguration : IEntityTypeConfiguration<I
         e.HasKey(r => new { r.ImportId, r.TransactionId });
         e.Property(r => r.ImportId).HasColumnName("import_id");
         e.Property(r => r.TransactionId).HasColumnName("transaction_id");
+        e.Property(r => r.AsDate).HasColumnName("as_date");
+        e.Property(r => r.AsDescription).HasColumnName("as_description").HasMaxLength(TransactionEntity.DescriptionMax);
+        e.Property(r => r.AsBankId).HasColumnName("as_bank_id").HasMaxLength(255);
         e.HasOne<ImportEntity>().WithMany().HasForeignKey(r => r.ImportId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<TransactionEntity>().WithMany().HasForeignKey(r => r.TransactionId).OnDelete(DeleteBehavior.Cascade);
         e.HasIndex(r => r.TransactionId);
@@ -80,6 +110,7 @@ internal sealed class AccountNumberConfiguration : IEntityTypeConfiguration<Acco
         e.Property(n => n.AccountId).HasColumnName("account_id");
         e.Property(n => n.NumberPrint).HasColumnName("number_print").HasMaxLength(AccountNumberEntity.PrintLength);
         e.Property(n => n.BsbPrint).HasColumnName("bsb_print").HasMaxLength(AccountNumberEntity.PrintLength);
+        e.Property(n => n.KeyId).HasColumnName("key_id");
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(n => n.AccountId).OnDelete(DeleteBehavior.Cascade);
         e.HasIndex(n => n.NumberPrint);
     }
