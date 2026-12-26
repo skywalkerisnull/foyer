@@ -94,6 +94,11 @@ internal static class ExportSheets
             new("Whose budget"), new("With"), new("Month"), new("Bought for the other"), new("Bought by the other"), new("Paid back"), new("Owed"));
         foreach (var owed in sharing.Owed)
         {
+            if (owed.OpeningCents != 0)
+            {
+                sheet.AddRow(Cell.Text(names.BudgetName(owed.BudgetId)), Cell.Text(SharingText.For(owed.OtherBudgetId, names)), Cell.Text("At the start"), Cell.Blank, Cell.Blank, Cell.Blank, Cell.Money(owed.OpeningCents));
+            }
+
             foreach (var month in owed.Months.Reverse())
             {
                 sheet.AddRow(Cell.Text(names.BudgetName(owed.BudgetId)), Cell.Text(SharingText.For(owed.OtherBudgetId, names)), Day(month.Month), Cell.Money(month.BoughtCents), Cell.Money(month.BoughtForCents), Cell.Money(month.PaidBackCents), Cell.Money(month.OwedCents));

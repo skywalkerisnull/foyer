@@ -17,6 +17,9 @@ public sealed record Sharing(
     DateOnly? From, IReadOnlyDictionary<Guid, Guid> BudgetByAccount, IReadOnlyDictionary<Guid, DateOnly> Starts,
     IReadOnlyDictionary<Guid, Guid> ForAccounts, IReadOnlyDictionary<Guid, Guid> ForCategories, IReadOnlyDictionary<Guid, long> Opening)
 {
+    /// <summary>The budget of whoever owns an account, also one that is in no budget.</summary>
+    public IReadOnlyDictionary<Guid, Guid> Owners { get; init; } = new Dictionary<Guid, Guid>();
+
     public bool IsOn => From is not null;
 
     /// <summary>The days on which what a purchase is for may change.</summary>
@@ -24,13 +27,17 @@ public sealed record Sharing(
 
     /// <summary>The budget a purchase is for, and what said so. Its account must be in a budget. Not for income, which stays with its account.</summary>
     /// <param name="own">What the purchase itself says; null when nobody has.</param>
-    public (Guid Budget, ForReason Why) Resolve(Guid accountId, Guid? categoryId, Guid? own, DateOnly date)
+    /// <param name="outside">
+    /// The account at the other end, when it is a transfer to or from one in no budget. What an account is usually for says nothing about its owners moving
+    /// their own money: paying a card that is for the household from one's own savings isn't the household's money.
+    /// </param>
+    public (Guid Budget, ForReason Why) Resolve(Guid accountId, Guid? categoryId, Guid? own, DateOnly date, Guid? outside = null)
     {
         var owner = BudgetByAccount[accountId];
         if (!(From <= date)) return (owner, ForReason.Owner);
         var (budget, why) = own is { } said ? (said, ForReason.Purchase)
             : categoryId is { } category && ForCategories.TryGetValue(category, out var byCategory) ? (byCategory, ForReason.Category)
-            : ForAccounts.TryGetValue(accountId, out var byAccount) ? (byAccount, ForReason.Account)
+            : ForAccounts.TryGetValue(accountId, out var byAccount) && !(outside is { } other && Owners.TryGetValue(other, out var theirs) && theirs == owner) ? (byAccount, ForReason.Account)
             : (owner, ForReason.Owner);
         return budget == owner || (Starts.TryGetValue(budget, out var start) && start <= date) ? (budget, why) : (owner, ForReason.Owner);
     }

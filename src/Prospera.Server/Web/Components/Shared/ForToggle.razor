@@ -1,6 +1,7 @@
 @* Says with one tap that a purchase was for another budget, and with the next that it wasn't. Each button is a plain form post. *@
 <form class="tx-for" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML">
     <AntiforgeryToken />
+    <input type="hidden" name="version" value="@Row.Version" />
     @foreach (var budget in SharingText.Offered(Account, Row.CountsForBudgetId, Names))
     {
         var on = budget.Id == Row.CountsForBudgetId;

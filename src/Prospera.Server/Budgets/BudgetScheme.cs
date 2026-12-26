@@ -77,7 +77,7 @@ public sealed class BudgetScheme(
 
     /// <summary>The same for a transfer between any budget's account and one outside them all.</summary>
     public IEnumerable<(Counted Counted, Guid? Other, int Sign)> OfOutside(Guid accountId, Guid otherAccountId, Guid? own, DateOnly date) =>
-        For(accountId, sharing.Resolve(accountId, null, own, date).Budget, () => In(byAccount[otherAccountId], date));
+        For(accountId, sharing.Resolve(accountId, null, own, date, otherAccountId).Budget, () => In(byAccount[otherAccountId], date));
 
     private IEnumerable<(Counted Counted, Guid? Other, int Sign)> For(Guid accountId, Guid spender, Func<Counted> spent)
     {

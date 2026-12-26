@@ -5,15 +5,21 @@ public sealed record Bought(DateOnly Date, Guid For, Guid PaidBy, long Cents);
 
 /// <summary>A transfer between accounts of two budgets.</summary>
 /// <param name="Id">Its transaction that went out, or the only one there is.</param>
-/// <param name="Date">The day the money left.</param>
+/// <param name="Date">The first day either bank shows it.</param>
+/// <param name="Cents">How much of it could pay back what is owed: what left, without a fee that was kept on the way.</param>
 public sealed record Crossing(Guid Id, DateOnly Date, Guid From, Guid To, long Cents)
 {
-    /// <summary>Its transaction that came in, when it has two.</summary>
-    public Guid? InId { get; init; }
-    /// <summary>The bank's date where it left, and where it arrived; null where no transaction shows it.</summary>
-    public DateOnly? OutOn { get; init; }
-    public DateOnly? InOn { get; init; }
+    /// <summary>The transactions that show it leaving, and arriving; empty where none does.</summary>
+    public IReadOnlyList<CrossingSide> Out { get; init; } = [new(Id, Date, Cents)];
+    public IReadOnlyList<CrossingSide> In { get; init; } = [];
+    public long FeeCents { get; init; }
 }
+
+/// <summary>How much of one transaction paid back what was owed.</summary>
+/// <param name="Budget">The budget whose account it is on, and the one at the other end.</param>
+/// <param name="Cents">Negative where the money left.</param>
+/// <param name="Crossing">The transfer it is a side of.</param>
+public sealed record Repaid(Guid Id, DateOnly On, Guid Budget, Guid Other, long Cents, Crossing Crossing);
 
 /// <summary>Something that changed what one budget owes another.</summary>
 /// <param name="Cents">How much more <paramref name="Debtor"/> owes; negative for less.</param>
@@ -30,7 +36,8 @@ public sealed class Owing
 {
     private readonly List<OwedEntry> entries = [];
     private readonly Dictionary<Guid, long> paidBack = [];
-    private readonly List<(Crossing Crossing, long Cents)> repayments = [];
+    private readonly List<Repaid> repayments = [];
+    private readonly Dictionary<Guid, long> crossed = [];
 
     /// <summary>What nobody owes: while shared spending is off.</summary>
     public static readonly Owing Nothing = new([], [], []);
@@ -49,10 +56,24 @@ public sealed class Owing
             while (purchases.TryPeek(out var next) && next.Date <= crossing.Date) Add(purchases.Dequeue());
             var paid = Math.Clamp(Between(crossing.From, crossing.To), 0, crossing.Cents);
             if (paid == 0) continue;
-            paidBack[crossing.Id] = paid;
-            if (crossing.InId is { } other) paidBack[other] = paid;
-            repayments.Add((crossing, paid));
+            crossed[crossing.Id] = paid;
+            Share(crossing.Out, crossing.From, crossing.To, -1);
+            Share(crossing.In, crossing.To, crossing.From, 1);
             Enter(new(crossing.Date, crossing.From, crossing.To, -paid, OwedKind.PaidBack));
+
+            // The first of its transactions have paid it back first.
+            void Share(IReadOnlyList<CrossingSide> sides, Guid budget, Guid other, int sign)
+            {
+                var left = paid;
+                foreach (var side in sides)
+                {
+                    var part = Math.Min(left, side.Cents);
+                    if (part == 0) continue;
+                    left -= part;
+                    paidBack[side.Id] = paidBack.GetValueOrDefault(side.Id) + part;
+                    repayments.Add(new(side.Id, side.On, budget, other, sign * part, crossing));
+                }
+            }
         }
 
         while (purchases.TryDequeue(out var last)) Add(last);
@@ -72,8 +93,11 @@ public sealed class Owing
     /// <summary>How much of a transfer between two budgets paid back what was owed, by the id of either of its transactions.</summary>
     public long PaidBack(Guid transactionId) => paidBack.GetValueOrDefault(transactionId);
 
-    /// <summary>The transfers that paid something back, and how much.</summary>
-    public IReadOnlyList<(Crossing Crossing, long Cents)> Repayments => repayments;
+    /// <summary>The same for a whole transfer, by its own id.</summary>
+    public long PaidBackOf(Guid crossingId) => crossed.GetValueOrDefault(crossingId);
+
+    /// <summary>The transactions that paid something back, on either account.</summary>
+    public IReadOnlyList<Repaid> Repayments => repayments;
 
     /// <summary>What one budget owes another at the end of a day; negative when it is the other way round.</summary>
     public long Owes(Guid debtor, Guid creditor, DateOnly on) => entries.Where(e => e.Date <= on).Sum(e =>

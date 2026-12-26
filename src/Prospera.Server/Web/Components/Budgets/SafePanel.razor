@@ -81,6 +81,7 @@
                 }
             </div>
         </div>
+        @if (paysBack.Count > 0) { <Notice><div>@foreach (var line in paysBack) { <p>@line</p> }</div></Notice> }
         @if (!Safe.Scheduled.Any(d => d.AmountCents < 0))
         {
             <Notice Tone="Notice.NoticeTone.Warn"><p>No bills are known for the next five weeks, so this may be too high.</p><a class="btn" href="/recurring">Add bills</a></Notice>
@@ -109,6 +110,8 @@
     private DateOnly today, low, last;
     private IReadOnlyList<AccountCash> old = [];
     private IReadOnlyList<BudgetDue> payday = [];
+    /// <summary>What is assumed about payments between budgets that pay back what is still to be bought.</summary>
+    private IReadOnlyList<string> paysBack = [];
 
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
     /// <summary>The week with today in it, whatever the page shows.</summary>
@@ -178,6 +181,7 @@
     {
         view = SafeText.View(Safe);
         (old, payday) = (SafeText.Old(Safe), SafeText.DueInToday(Safe));
+        paysBack = [.. Safe.Scheduled.Select(d => SafeText.PaysBack(d, Names)).OfType<string>()];
         spending = Week.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).ToDictionary(e => e.EnvelopeId, e => e.Name);
         (today, low, last) = (Safe.AsAt.ToDay(), Safe.LowPointOn.ToDay(), Safe.Days[^1].Date.ToDay());
     }

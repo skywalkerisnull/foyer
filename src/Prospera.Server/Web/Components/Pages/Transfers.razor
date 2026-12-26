@@ -31,6 +31,23 @@
         @Hidden(missing.Count)
     </section>
 }
+@if (joined.Count > 0)
+{
+    <section class="panel" id="joined">
+        <h2>@(joined.Count == 1 ? "1 payment marked on both accounts" : $"{joined.Count} payments marked on both accounts")</h2>
+        <p class="small soft">Each is taken for one payment, so it pays back what is owed once. If one of its transactions wasn't part of it, unlink that one below.</p>
+        <ul class="list">
+            @foreach (var payment in joined.Take(MostShown))
+            {
+                <li>
+                    <span class="list-main">@TransferText.Joined(payment, names)@foreach (var side in payment.Left.Concat(payment.Arrived)) { <small>@TransferText.Side(side, names)</small> }</span>
+                    <Money Cents="payment.Left.Sum(s => -s.AmountCents)" />
+                </li>
+            }
+        </ul>
+        @Hidden(joined.Count)
+    </section>
+}
 @if (clear.Count + unclear.Count == 0)
 {
     <section class="panel">
@@ -114,6 +131,9 @@
     private List<TransferSuggestion> clear = [];
     private List<TransferSuggestion> unclear = [];
     private IReadOnlyList<MissingSide> missing = [];
+    private IReadOnlyList<JoinedPayment> joined = [];
+    /// <summary>Their transactions, which wait for no other side.</summary>
+    private HashSet<string> together = [];
     private ListTransfersResponse confirmed = new();
     private ListTransfersResponse automatic = new();
     /// <summary>Those marked as a transfer already that are also in a suggestion.</summary>
@@ -133,8 +153,11 @@
         var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct),
             ListAsync(TransferLinker.Person, PageToken), ListAsync(TransferLinker.Prospera, AutomaticToken));
         var lost = Api.ListMissingSidesAsync(ct);
-        await Task.WhenAll(loading, suggesting, listing, linking, lost);
-        missing = await lost;
+        var joining = Api.ListJoinedPaymentsAsync(ct);
+        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining);
+        joined = await joining;
+        together = joined.SelectMany(p => p.Left.Concat(p.Arrived)).Select(s => s.TransactionId).ToHashSet();
+        missing = [.. (await lost).Where(m => !together.Contains(m.TransactionId))];
         (clear, unclear) = ([.. (await suggesting).Where(s => s.Unambiguous)], [.. (await suggesting).Where(s => !s.Unambiguous)]);
         (confirmed, automatic) = (await listing, await linking);
         names = await loading;
@@ -161,7 +184,7 @@
         var open = new[] { transfer.Outgoing, transfer.Incoming }.All(t => t is null || names!.IsOpen(t.AccountId));
         return @<li>
             <span class="list-main">@(names!.AccountName(from)) to @names.AccountName(to)<small>@DayText.Short(row.Date.ToDay()), @row.Description</small>
-                @if (TransferText.IsWaiting(row, names)) { <small>@(names.AccountName(row.TransferAccountId)), @TransferText.NotInRecords@(waited.Contains(row.Id) ? ". What may be its other side is above." : "")</small> }
+                @if (together.Contains(row.Id)) { <small>Taken together with its other side, above</small> } else if (TransferText.IsWaiting(row, names)) { <small>@(names.AccountName(row.TransferAccountId)), @TransferText.NotInRecords@(waited.Contains(row.Id) ? ". What may be its other side is above." : "")</small> }
                 @if (why is not null) { <small>@why</small> }
             </span>
             <Money Cents="Math.Abs(row.AmountCents)" />

@@ -24,6 +24,14 @@ internal static class TransferText
     public static string Missing(MissingSide side) =>
         $"{MoneyText.Format(Math.Abs(side.AmountCents))} {(side.AmountCents < 0 ? "from" : "into")} {side.AccountName} on {DayText.Short(side.Date.ToDay())} counts as a transfer {(side.AmountCents < 0 ? "to" : "from")} {side.OtherAccountName}, and {side.OtherAccountName} doesn't show it";
 
+    /// <summary>"Joint everyday to Sam's card", and what was kept on the way.</summary>
+    public static string Joined(JoinedPayment payment, HouseholdNames names) =>
+        $"{names.AccountName(payment.Left[0].AccountId)} to {names.AccountName(payment.Arrived[0].AccountId)}{(payment.FeeCents > 0 ? $", {MoneyText.Format(payment.FeeCents)} of it a fee" : "")}";
+
+    /// <summary>"$1,500.00 reached Sam's card on 2 December".</summary>
+    public static string Side(JoinedSide side, HouseholdNames names) =>
+        $"{MoneyText.Format(Math.Abs(side.AmountCents))} {(side.AmountCents < 0 ? "left" : "reached")} {names.AccountName(side.AccountId)} on {DayText.Short(side.Date.ToDay())}";
+
     /// <summary>"3 transfers aren't in the other account's records", for one line.</summary>
     public static string Missing(int count) => count == 1 ? "1 transfer isn't in the other account's records" : $"{count} transfers aren't in the other accounts' records";
 
