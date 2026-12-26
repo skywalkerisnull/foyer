@@ -444,6 +444,7 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .estimate { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--fs-s); color: var(--c-ink-soft); }
 .estimate .icon { width: 1rem; height: 1rem; margin-top: .2em; }
 .switches { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; justify-content: space-between; }
+.switches > * { min-width: 0; max-width: 100%; } /* a long name wraps in its switch, rather than widening the page */
 .period-nav { display: flex; align-items: center; gap: var(--s-1); font-size: var(--fs-s); }
 .period-nav a { display: inline-flex; align-items: center; min-height: var(--tap); padding-inline: var(--s-2); }
 
