@@ -4,6 +4,7 @@
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @inject PageState State
+@inject IHttpContextAccessor Accessor
 @if (securities is null) { return; } @* still loading *@
 <a class="back" href="/shares">Back to shares</a>
 <PageHead Title="Prices" Subtitle="What one unit of each holding is worth" />
@@ -12,6 +13,34 @@
 {
     <section class="panel"><p>Nothing is held yet, so there is nothing to price. <a class="tap tap--after" href="@ShareText.Add(HoldingEntryKind.AlreadyOwn)">Add what you own</a></p></section>
     return;
+}
+@if (read is not null)
+{
+    var good = read.Count(l => l.Problem is null);
+    <section class="panel" id="read" aria-labelledby="read-head">
+        <h2 id="read-head">Check before saving</h2>
+        <p>@(good == 0 ? "No line could be read as a price." : $"{(good == 1 ? "1 price" : $"{good} prices")} will be saved.")@(good > 0 && good < read.Count ? $" {(read.Count - good == 1 ? "1 line" : $"{read.Count - good} lines")} will be left out." : "")</p>
+        <StackedTable Columns="@([new("Line"), new("Date"), new("Price", Right: true)])">
+            @foreach (var line in read)
+            {
+                <tr>
+                    @if (line.Problem is { } problem)
+                    {
+                        <th scope="row">@line.Text</th>
+                        <Cell Label="Date"><span class="state state--maybe"><Icon Name="alert" />Left out</span></Cell>
+                        <Cell Label="Price" Right="true">@problem</Cell>
+                    }
+                    else
+                    {
+                        <th scope="row">@line.Security!.Code</th>
+                        <Cell Label="Date">@DayText.Short(line.Date)</Cell>
+                        <Cell Label="Price" Right="true">@UnitText.Price(line.Micros)</Cell>
+                    }
+                </tr>
+            }
+        </StackedTable>
+        @if (good > 0) { <PostForm Action="/shares/prices/paste" Submit="@(good == 1 ? "Save 1 price" : $"Save {good} prices")"><input type="hidden" name="lines" value="@pasted" /></PostForm> }
+    </section>
 }
 <section class="panel" aria-labelledby="type">
     <PostForm Action="/shares/prices/record" Submit="Save prices">
@@ -26,8 +55,20 @@
         </div>
     </PostForm>
 </section>
+<section class="panel" aria-labelledby="paste">
+    <PostForm Action="/shares/prices/preview" Submit="Check these prices" data-changes-nothing="true">
+        <h2 id="paste">Paste many at once</h2>
+        <p>One to a line: a code, a date and a price, as copied from your broker's page or a spreadsheet. Without a date it is today's.</p>
+        <Field Name="lines" Label="Prices" Value="@pasted" Hint="@($"Such as {securities[0].Code}, {DayText.Short(today)}, 98.765")" Context="f">
+            <textarea class="textarea" rows="6" autocomplete="off" @attributes="f.Attributes">@f.Value</textarea>
+        </Field>
+    </PostForm>
+</section>
 
 @code {
+    private IReadOnlyList<PriceLine>? read;
+    private string? pasted;
+
     [SupplyParameterFromQuery] private bool? Saved { get; set; }
 
     private IReadOnlyList<Security>? securities;
@@ -36,7 +77,15 @@
     protected override async Task OnInitializedAsync()
     {
         today = Clock.Today();
-        securities = [.. (await Api.ListSecuritiesAsync()).Where(s => s.Held)];
+        var all = await Api.ListSecuritiesAsync();
+        // Shown from the form's post: what was pasted is never in an address.
+        if (Accessor.HttpContext!.Request is { HasFormContentType: true } request && (await request.ReadFormAsync()).ContainsKey("lines"))
+        {
+            pasted = (await request.ReadFormAsync())["lines"].ToString();
+            read = PriceLines.Read(pasted, all, today);
+        }
+
+        securities = [.. all.Where(s => s.Held)];
     }
 
     private string Last(Security security) => security.LastPrice is not { } price ? "No price yet"

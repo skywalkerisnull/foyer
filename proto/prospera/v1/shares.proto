@@ -22,6 +22,16 @@ service ShareService {
     option (google.api.http) = {get: "/v1/holdings"};
   }
 
+  // Gets one holding with the working of its gain.
+  rpc GetHolding(GetHoldingRequest) returns (GetHoldingResponse) {
+    option (google.api.http) = {get: "/v1/holdings/{account_id}/{security_id}"};
+  }
+
+  // Gets what holdings were worth over a period, against what was put in.
+  rpc GetHoldingHistory(GetHoldingHistoryRequest) returns (GetHoldingHistoryResponse) {
+    option (google.api.http) = {get: "/v1/holdings/history"};
+  }
+
   // Lists entries, newest first.
   rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse) {
     option (google.api.http) = {get: "/v1/holdings/entries"};
@@ -98,6 +108,20 @@ service ShareService {
   rpc DeletePrice(DeletePriceRequest) returns (DeletePriceResponse) {
     option (google.api.http) = {delete: "/v1/securities/{security_id}/prices"};
   }
+
+  // Records a split or a consolidation, which changes the units of every holding from its day.
+  rpc RecordSplit(RecordSplitRequest) returns (RecordSplitResponse) {
+    option (google.api.http) = {
+      post: "/v1/securities/{security_id}/splits"
+      body: "*"
+      response_body: "split"
+    };
+  }
+
+  // Removes a split.
+  rpc DeleteSplit(DeleteSplitRequest) returns (DeleteSplitResponse) {
+    option (google.api.http) = {delete: "/v1/securities/{security_id}/splits"};
+  }
 }
 
 // Where a security trades.
@@ -160,6 +184,24 @@ enum HoldingEntryKind {
   HOLDING_ENTRY_KIND_CORRECTION = 8;
 }
 
+// A period that ends today.
+enum HoldingPeriod {
+  // The same as all.
+  HOLDING_PERIOD_UNSPECIFIED = 0;
+  // From the same day a month ago.
+  HOLDING_PERIOD_ONE_MONTH = 1;
+  // Three months.
+  HOLDING_PERIOD_THREE_MONTHS = 2;
+  // Six months.
+  HOLDING_PERIOD_SIX_MONTHS = 3;
+  // A year.
+  HOLDING_PERIOD_ONE_YEAR = 4;
+  // From the end of the last 30 June.
+  HOLDING_PERIOD_FINANCIAL_YEAR = 5;
+  // Since the first entry.
+  HOLDING_PERIOD_ALL = 6;
+}
+
 // How well the cost of units is known.
 enum CostBasis {
   // Not given.
@@ -207,7 +249,10 @@ message SecurityPrice {
 }
 
 // Asks for every holding.
-message ListHoldingsRequest {}
+message ListHoldingsRequest {
+  // The period of the gains. All, when it is left out.
+  HoldingPeriod period = 1;
+}
 
 // What the household holds.
 message ListHoldingsResponse {
@@ -221,6 +266,8 @@ message ListHoldingsResponse {
   repeated Holding holdings = 4;
   // The oldest price among what is held; not set when nothing is.
   google.type.Date oldest_price = 5;
+  // The day whose end the period starts from. Not set for all time.
+  google.type.Date from = 6;
 }
 
 // What a holding, or all of them, comes to.
@@ -232,7 +279,141 @@ message HoldingFigures {
   optional int64 gain_cents = 2;
   // How many holdings the gain leaves out, because their cost isn't known.
   int32 gain_leaves_out = 3;
+  // The gain as a part of the money that was at work, in basis points: what it was worth at the start, and what was put in or taken out for the part
+  // of the period it was there or gone. Not set when no money was at work, or a cost isn't known.
+  optional int32 return_bp = 4;
+  // The yearly rate that compounds to it, in basis points. Only when something was held for more than a year of the period.
+  optional int32 yearly_bp = 5;
+  // Dividends of the last twelve months, whatever the period, those that were reinvested too.
+  int64 dividends_year_cents = 6;
+  // How far the last price moved these units' worth from the price before it. Not set when there is no price in the week before the last one.
+  optional DayChange day_change = 7;
 }
+
+// How far one price moved from the one before, for the units held now.
+message DayChange {
+  // The date of the last price.
+  google.type.Date date = 1;
+  // The date of the price before it.
+  google.type.Date since = 2;
+  // The change in what the units are worth.
+  int64 change_cents = 3;
+  // The same as a part of what they were worth, in basis points.
+  int32 change_bp = 4;
+}
+
+// One holding and how its gain came about.
+message GetHoldingRequest {
+  // The account that holds it.
+  string account_id = 1;
+  // What it is.
+  string security_id = 2;
+  // The period of the gain. All, when it is left out.
+  HoldingPeriod period = 3;
+}
+
+// One holding.
+message GetHoldingResponse {
+  // The holding, over the period.
+  Holding holding = 1;
+  // The day whose end the period starts from. Not set for all time.
+  google.type.Date from = 2;
+  // What is held now is worth this much more than it cost, by average. Not set when the cost isn't known. This, the next and all dividends add up to
+  // the gain for all time.
+  optional int64 held_gain_cents = 3;
+  // What sales brought in, less what the units sold had cost, by average. Not set when a cost isn't known.
+  optional int64 sold_gain_cents = 4;
+  // Every dividend, those that were reinvested too.
+  int64 dividends_cents = 5;
+  // Dividends by financial year, latest first.
+  repeated DividendYear years = 6;
+  // Splits and consolidations, latest first.
+  repeated SecuritySplit splits = 7;
+}
+
+// A financial year's dividends, July to June.
+message DividendYear {
+  // The year it ends in.
+  int32 ending = 1;
+  // Paid in cash.
+  int64 cash_cents = 2;
+  // Paid in units.
+  int64 reinvested_cents = 3;
+  // Franking credits, as far as they were entered.
+  int64 franking_credit_cents = 4;
+  // Tax withheld, as far as it was entered.
+  int64 withheld_cents = 5;
+}
+
+// New units for old, from a date.
+message SecuritySplit {
+  // The first day of the new units.
+  google.type.Date date = 1;
+  // How many there are now.
+  int32 new_units = 2;
+  // For how many there were.
+  int32 old_units = 3;
+}
+
+// Asks how holdings went over a period.
+message GetHoldingHistoryRequest {
+  // Only this account's. Every account's, when empty.
+  string account_id = 1;
+  // Only this security.
+  string security_id = 2;
+  // How far back. All, when it is left out.
+  HoldingPeriod period = 3;
+}
+
+// Holdings over time.
+message GetHoldingHistoryResponse {
+  // Oldest first: each day up to three months, each week up to a year, else each month's end. The first day and today are always there.
+  repeated HoldingPoint points = 1;
+  // How many holdings are left out, because a cost isn't known.
+  int32 leaves_out = 2;
+}
+
+// One day of a chart.
+message HoldingPoint {
+  // The day.
+  google.type.Date date = 1;
+  // What was held is worth this much at the end of it.
+  int64 worth_cents = 2;
+  // What was put in up to then, less what came out: sales, and dividends in cash. It starts from what was held at the period's start, and the worth less
+  // this is the gain.
+  int64 put_in_cents = 3;
+  // The price of one unit, as units are today. Only for one security.
+  int64 price_micros = 4;
+}
+
+// Asks to record a split or a consolidation.
+message RecordSplitRequest {
+  // The security.
+  string security_id = 1;
+  // The first day of the new units, not after today.
+  google.type.Date date = 2;
+  // 2 for a 2 for 1 split; 1 for a 1 for 10 consolidation.
+  int32 new_units = 3;
+  // 1 for a 2 for 1 split; 10 for a 1 for 10 consolidation.
+  int32 old_units = 4;
+}
+
+// The split is recorded.
+message RecordSplitResponse {
+  // The split.
+  SecuritySplit split = 1;
+}
+
+// Asks to remove a split.
+message DeleteSplitRequest {
+  // The security.
+  string security_id = 1;
+  // The split's date.
+  google.type.Date date = 2;
+}
+
+// The split is gone.
+message DeleteSplitResponse {}
 
 // One person's part of some figures, by the shares that own each account. The parts add up to the whole.
 message HoldingPart {
@@ -242,6 +423,8 @@ message HoldingPart {
   int64 worth_cents = 2;
   // Their part of what it has made; not set when that isn't known. For a total, of the holdings where it is.
   optional int64 gain_cents = 3;
+  // Their part of the last twelve months' dividends.
+  int64 dividends_year_cents = 4;
 }
 
 // One security in one account.

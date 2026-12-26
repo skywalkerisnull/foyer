@@ -149,6 +149,53 @@ public sealed partial class ShareGrpcService
         return new();
     }
 
+    public override async Task<RecordSplitResponse> RecordSplit(RecordSplitRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var id = read.Id("security_id", request.SecurityId);
+        var date = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        if (request.NewUnits is < 1 or > SecuritySplitEntity.Most) read.Wrong("new_units", $"Enter a whole number, 1 to {SecuritySplitEntity.Most}.");
+        if (request.OldUnits is < 1 or > SecuritySplitEntity.Most) read.Wrong("old_units", $"Enter a whole number, 1 to {SecuritySplitEntity.Most}.");
+        else if (request.OldUnits == request.NewUnits) read.Wrong("old_units", "That would change nothing.");
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var security = await LockSecurityAsync(id!.Value, ct);
+        if (await db.SecuritySplits.AnyAsync(s => s.SecurityId == id && s.Date == date, ct)) throw RpcErrors.Invalid("date", "There is a split on that day already. Remove it first.");
+        var split = new SecuritySplitEntity { SecurityId = security.Id, Date = date!.Value, NewUnits = request.NewUnits, OldUnits = request.OldUnits };
+        db.SecuritySplits.Add(split);
+        changes.Record(RecordTypes.Security, security.Id, "split_recorded", FieldChange.Between([], Describe(security, split)));
+        await db.SaveChangesAsync(ct);
+        await CheckedAsync(security.Id, null, ct);
+        await transaction.CommitAsync(ct);
+        return new() { Split = ToMessage(split) };
+    }
+
+    public override async Task<DeleteSplitResponse> DeleteSplit(DeleteSplitRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var id = read.Id("security_id", request.SecurityId);
+        var date = read.Day("date", request.Date, "Enter a date.");
+        read.ThrowIfInvalid();
+        await current.RequireAsync(ct);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var security = await LockSecurityAsync(id!.Value, ct);
+        var split = await db.SecuritySplits.SingleOrDefaultAsync(s => s.SecurityId == id && s.Date == date, ct) ?? throw RpcErrors.NotFound("Split");
+        changes.Record(RecordTypes.Security, security.Id, "split_deleted", FieldChange.Between(Describe(security, split), []));
+        db.SecuritySplits.Remove(split);
+        await db.SaveChangesAsync(ct);
+        await CheckedAsync(security.Id, null, ct);
+        await transaction.CommitAsync(ct);
+        return new();
+    }
+
+    private static RecordedField[] Describe(SecurityEntity security, SecuritySplitEntity split) =>
+        [new("security", security.Code), RecordedField.Date("date", split.Date), new("split", $"{split.NewUnits} for {split.OldUnits}")];
+
     /// <summary>Records a person's price for a day, in place of the one they had. The caller saves.</summary>
     /// <returns>Whether that changes anything.</returns>
     private async Task<bool> RecordAsync(SecurityEntity security, DateOnly date, long micros, CancellationToken ct)

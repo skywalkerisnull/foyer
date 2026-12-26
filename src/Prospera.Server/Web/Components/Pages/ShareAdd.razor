@@ -47,6 +47,15 @@
                 </Field>
             }
         </div>
+        @if (kind == HoldingEntryKind.TransferOut)
+        {
+            <Field Name="other_account_id" Label="Where they went" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">An account that isn't here</option>
+                    @foreach (var account in accounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                </select>
+            </Field>
+        }
         @if (CanBeNew) { <div class="for-new-security"><SecurityFields /></div> }
         <EntryFields Kind="kind" Today="Clock.Today()" />
     </PostForm>
@@ -70,14 +79,37 @@
     /// <summary>Whether it can be something never held before.</summary>
     private bool CanBeNew => kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.Buy or HoldingEntryKind.TransferIn;
 
-    private string Title => kind switch { HoldingEntryKind.AlreadyOwn => "Add what you already own", HoldingEntryKind.Sell => "Add a sale", _ => "Add a buy" };
+    private string Title => kind switch
+    {
+        HoldingEntryKind.AlreadyOwn => "Add what you already own",
+        HoldingEntryKind.Sell => "Add a sale",
+        HoldingEntryKind.Dividend => "Record a dividend",
+        HoldingEntryKind.Reinvested => "Record a reinvested dividend",
+        HoldingEntryKind.TransferIn => "Transfer in",
+        HoldingEntryKind.TransferOut => "Transfer out",
+        HoldingEntryKind.Correction => "Correct the units",
+        _ => "Add a buy",
+    };
 
-    private string Submit => kind switch { HoldingEntryKind.AlreadyOwn => "Add holding", HoldingEntryKind.Sell => "Add sale", _ => "Add buy" };
+    private string Submit => kind switch
+    {
+        HoldingEntryKind.AlreadyOwn => "Add holding",
+        HoldingEntryKind.Sell => "Add sale",
+        HoldingEntryKind.Dividend or HoldingEntryKind.Reinvested => "Save dividend",
+        HoldingEntryKind.TransferIn or HoldingEntryKind.TransferOut => "Save transfer",
+        HoldingEntryKind.Correction => "Correct the units",
+        _ => "Add buy",
+    };
 
     private string About => kind switch
     {
         HoldingEntryKind.AlreadyOwn => "The quickest start: how many you have now, and about what they cost.",
         HoldingEntryKind.Sell => "What you received counts as taken out. The cost of the units goes with them, by average.",
+        HoldingEntryKind.Dividend => "Money paid to you. It counts as part of the gain and changes no units.",
+        HoldingEntryKind.Reinvested => "A dividend that bought more units instead of being paid out.",
+        HoldingEntryKind.TransferIn => "Units that came from an account that isn't here, or from someone else. For one of your own accounts here, enter a transfer out of it instead.",
+        HoldingEntryKind.TransferOut => "Units that went without being sold. Their cost goes with them.",
+        HoldingEntryKind.Correction => "For a small difference, such as rounding after a split. The units change and what was paid stays.",
         _ => "One purchase, as the broker's note has it.",
     };
 
@@ -88,7 +120,7 @@
         await Task.WhenAll(namesRead, securities);
         var read = await namesRead;
         accounts = [.. read.HoldingAccounts];
-        choices = [.. (await securities).Where(s => CanBeNew || s.Held || s.Id == SecurityId)];
+        choices = [.. (await securities).Where(s => kind is not (HoldingEntryKind.Sell or HoldingEntryKind.TransferOut or HoldingEntryKind.Correction) || s.Held || s.Id == SecurityId)];
         names = read;
     }
 }

@@ -16,16 +16,20 @@ else if (held.Count > 0)
 {
     @if (names.People.Count > 1)
     {
-        <nav class="segmented" aria-label="Whose shares">
-            <a href="/shares" aria-current="@(who is null ? "true" : null)">Everyone</a>
-            @foreach (var person in names.People) { <a href="/shares?person=@person.Id" aria-current="@(who?.Id == person.Id ? "true" : null)">@person.DisplayName</a> }
-        </nav>
+        <div class="switches"><nav class="segmented" aria-label="Whose shares">
+            <a href="@ShareText.WithPeriod("/shares", period)" aria-current="@(who is null ? "true" : null)">Everyone</a>
+            @foreach (var person in names.People) { <a href="@ShareText.WithPeriod("/shares", period, person.Id)" aria-current="@(who?.Id == person.Id ? "true" : null)">@person.DisplayName</a> }
+        </nav></div>
     }
+    <div class="switches"><PeriodLinks Page="/shares" Period="period" PersonId="@who?.Id" /></div>
     <section class="panel" aria-labelledby="totals">
         <h2 id="totals">@(who is null ? "Worth now" : $"{who.DisplayName}'s part, worth now")</h2>
         <p class="balance-now"><Money Cents="mine?.WorthCents ?? all.Total.WorthCents" /></p>
         <dl class="sums">
-            <dt>Gain since you began</dt><dd><GainText Cents="Gain" /></dd>
+            @if (who is null && all.Total.DayChange is { } day) { <dt>Last move, @ShareText.DayOf(day)</dt><dd><GainText Cents="day.ChangeCents" Bp="day.ChangeBp" /></dd> }
+            <dt>Gain @ShareText.Since(all.From)</dt><dd><GainText Cents="Gain" /></dd>
+            @if (who is null && all.Total.HasReturnBp) { <dt>Return on the money you had in it</dt><dd>@ShareText.Percent(all.Total.ReturnBp)@(all.Total.HasYearlyBp ? $", or {ShareText.Percent(all.Total.YearlyBp)} a year" : "")</dd> }
+            <dt>Dividends, last 12 months</dt><dd><Money Cents="mine?.DividendsYearCents ?? all.Total.DividendsYearCents" /></dd>
             @if (who is null && names.People.Count > 1)
             {
                 @foreach (var (order, part) in all.People.Index()) { <dt><OwnerLabel Name="@names.People[order].DisplayName" Order="order + 1" /></dt><dd><Money Cents="part.WorthCents" /></dd> }
@@ -36,6 +40,13 @@ else if (held.Count > 0)
         @if (held.Any(h => h.PriceIsOld)) { <Notice Tone="Notice.NoticeTone.Warn" Icon="history"><p>Some prices are more than @ShareText.FreshDays days old. <a class="tap tap--after" href="/shares/prices">Enter new prices</a></p></Notice> }
         <NotAdvice />
     </section>
+    @if (who is null)
+    {
+        <section class="panel" aria-labelledby="against">
+            <h2 id="against">Worth against what was put in</h2>
+            <WorthChart Id="worth" History="history" />
+        </section>
+    }
 }
 @foreach (var account in accounts.Where(a => who is null || a.Owners.Any(o => o.PersonId == who.Id)))
 {
@@ -44,28 +55,45 @@ else if (held.Count > 0)
         <div class="group-head"><h2 id="@($"in-{account.Id}")">@account.Name</h2><strong><Money Cents="own.Sum(h => ShareText.For(h, who?.Id).Worth)" /></strong></div>
         <div class="row soft small"><AccountOwners Account="account" People="names.People" /><a class="tap" href="/accounts/@account.Id">Open the account</a></div>
         @if (own.Count == 0) { <p>Nothing is held here@(all.Holdings.Any(h => h.AccountId == account.Id) ? " now" : " yet").</p> }
-        else { <HoldingsTable Holdings="own" PersonId="@who?.Id" Today="all.Date.ToDay()" /> }
+        else { <HoldingsTable Holdings="own" PersonId="@who?.Id" Period="period" Today="all.Date.ToDay()" /> }
         <div class="actions">
             <a class="btn" href="@ShareText.Add(HoldingEntryKind.AlreadyOwn, account.Id)"><Icon Name="plus" />Add what you already own</a>
         </div>
+    </section>
+}
+@if (held.Count > 1 && held.Sum(h => ShareText.For(h, who?.Id).Worth) is > 0 and var whole)
+{
+    <section class="panel" aria-labelledby="spread">
+        <h2 id="spread">How it is spread</h2>
+        <ul class="list list--steps">
+            @foreach (var (name, worth) in held.GroupBy(h => h.Security.Id).Select(g => (g.First().Security.Code, g.Sum(h => ShareText.For(h, who?.Id).Worth))).OrderByDescending(s => s.Item2))
+            {
+                <li>
+                    <div class="spread"><div class="row"><span>@name</span><strong>@Share(worth, whole)%</strong></div><div class="meter owned-bar" style="width:@Share(worth, whole)%" aria-hidden="true"></div></div>
+                </li>
+            }
+        </ul>
     </section>
 }
 @if (sold.Count > 0)
 {
     <section class="panel" aria-labelledby="sold">
         <h2 id="sold">Sold</h2>
+        <details class="data-table"><summary>@(sold.Count == 1 ? "1 holding" : $"{sold.Count} holdings") with no units left</summary>
         <ul class="list">
             @foreach (var holding in sold)
             {
                 <li><span class="list-main"><a href="@ShareText.Link(holding)">@holding.Security.Code</a><small>@holding.Security.Name, @names.AccountName(holding.AccountId)</small></span><GainText Cents="ShareText.For(holding, who?.Id).Gain" /></li>
             }
         </ul>
-        <p class="small soft">What each made in the end.</p>
+        <p class="small soft">What each made @(all.From is null ? "in the end" : ShareText.Since(all.From)).</p>
+        </details>
     </section>
 }
 @if (accounts.Count > 0)
 {
     <div class="actions">
+        <a class="btn" href="@ShareText.Add(HoldingEntryKind.Dividend)">Record a dividend</a>
         <a class="btn" href="@ShareText.Add(HoldingEntryKind.Sell)">Add a sale</a>
         <a class="btn" href="/shares/prices">Prices</a>
     </div>
@@ -100,9 +128,13 @@ else if (held.Count > 0)
 
 @code {
     [SupplyParameterFromQuery] private string? Person { get; set; }
+    /// <summary>As ShareText.Periods has it.</summary>
+    [SupplyParameterFromQuery(Name = "period")] private string? PeriodName { get; set; }
 
     private HouseholdNames? names;
     private ListHoldingsResponse? all;
+    private GetHoldingHistoryResponse history = new();
+    private HoldingPeriod period;
     private Person? who;
     private HoldingPart? mine;
     private IReadOnlyList<Account> accounts = [], valued = [];
@@ -110,10 +142,15 @@ else if (held.Count > 0)
 
     private long? Gain => mine is not null ? (mine.HasGainCents && all!.Total.HasGainCents ? mine.GainCents : null) : all!.Total.HasGainCents ? all.Total.GainCents : null;
 
+    /// <summary>A whole percent, for words and a bar's width.</summary>
+    private static long Share(long cents, long whole) => Prospera.Server.Holdings.Whole.Divide((Int128)cents * 100, whole);
+
     protected override async Task OnInitializedAsync()
     {
-        var (namesRead, read) = (HouseholdNames.LoadAsync(Api), Api.ListHoldingsAsync());
-        await Task.WhenAll(namesRead, read);
+        period = ShareText.PeriodOf(PeriodName);
+        var (namesRead, read, historyRead) = (HouseholdNames.LoadAsync(Api), Api.ListHoldingsAsync(period), Api.GetHoldingHistoryAsync(period));
+        await Task.WhenAll(namesRead, read, historyRead);
+        history = await historyRead;
         var known = await namesRead;
         all = await read;
         who = known.People.Count > 1 ? known.People.FirstOrDefault(p => p.Id == Person) : null;

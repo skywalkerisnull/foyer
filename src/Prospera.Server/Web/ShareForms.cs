@@ -82,6 +82,37 @@ internal static class ShareForms
             await api.UpdateSecurityAsync(request, ct);
         });
 
+        app.MapForm(HoldingPage + "/split", HoldingPage, (Guid account, Guid security, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new TypedFields();
+            var request = new RecordSplitRequest { SecurityId = $"{security}", Date = typed.Day("date", form["date"]), NewUnits = Whole("new_units"), OldUnits = Whole("old_units") };
+            typed.ThrowIfWrong();
+            return api.RecordSplitAsync(request, ct) as Task;
+
+            int Whole(string field)
+            {
+                if (int.TryParse(form[field], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var units)) return units;
+                typed.Wrong(field, "Enter a whole number, such as 2.");
+                return 0;
+            }
+        });
+
+        app.MapForm(HoldingPage + "/splits/{date}/delete", HoldingPage, (Guid account, Guid security, string date, ProsperaApiClient api, CancellationToken ct) =>
+            DayText.TryParse(date, out var day) ? api.DeleteSplitAsync(new() { SecurityId = $"{security}", Date = day.ToProto() }, ct) : throw new ApiNotFoundException());
+
+        // Saves nothing: the page shows what was read, with a form that does.
+        app.MapForm("/shares/prices/preview", PricesPage, (HttpContext _) => FormEndpoints.ShowPage());
+
+        app.MapForm("/shares/prices/paste", PricesPage, async (IFormCollection form, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        {
+            // Read again, as the lines were, so what is saved is what the page said it would be.
+            var lines = PriceLines.Read(form["lines"], await api.ListSecuritiesAsync(ct), clock.Today());
+            var prices = lines.Where(l => l.Problem is null).Select(l => new RecordPriceRequest { SecurityId = l.Security!.Id, Date = l.Date.ToProto(), PriceMicros = l.Micros }).ToList();
+            if (prices.Count == 0) throw new ApiPreconditionException("None of those lines could be read as a price.");
+            await api.RecordPricesAsync(new() { Prices = { prices } }, ct);
+            return Results.LocalRedirect(PricesPage + "?saved=true");
+        });
+
         app.MapForm("/shares/prices/record", PricesPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
@@ -146,6 +177,12 @@ internal sealed class EntryInput(IFormCollection form, HoldingEntryKind kind)
         if (form["security_id"] == ShareForms.New) request.NewSecurity = Security(form);
         else request.SecurityId = form["security_id"].ToString();
         if (Came && !string.IsNullOrWhiteSpace(form["price_micros"])) request.PriceMicros = ShareForms.Price(typed, "price_micros", form["price_micros"]);
+        if (kind == HoldingEntryKind.TransferOut) request.OtherAccountId = form["other_account_id"].ToString();
+        if (update.HasFrankingCreditCents) request.FrankingCreditCents = update.FrankingCreditCents;
+        if (update.HasFrankedCents) request.FrankedCents = update.FrankedCents;
+        if (update.HasUnfrankedCents) request.UnfrankedCents = update.UnfrankedCents;
+        if (update.HasWithheldCents) request.WithheldCents = update.WithheldCents;
+        if (update.HasCarriedForwardCents) request.CarriedForwardCents = update.CarriedForwardCents;
         if (request.AccountId.Length == 0) typed.Wrong("account_id", "Choose an account.");
         if (request.NewSecurity is null && request.SecurityId.Length == 0) typed.Wrong("security_id", "Choose what it is.");
         typed.ThrowIfWrong();
@@ -165,14 +202,23 @@ internal sealed class EntryInput(IFormCollection form, HoldingEntryKind kind)
     {
         var request = new UpdateEntryRequest { Date = typed.Day("date", form["date"]), Reference = form["reference"].ToString() };
         if (!string.IsNullOrWhiteSpace(form["settles_on"])) request.SettlesOn = typed.Day("settles_on", form["settles_on"]);
-        request.UnitsE8 = Units();
+        if (kind != HoldingEntryKind.Dividend) request.UnitsE8 = Units();
         if (Came)
         {
             var known = !string.IsNullOrWhiteSpace(form["amount_cents"]);
             if (known) request.AmountCents = typed.PositiveCents("amount_cents", form["amount_cents"], orZero: true);
             request.CostBasis = !known ? CostBasis.NotKnown : form.ContainsKey("cost_exact") ? CostBasis.Exact : CostBasis.Estimate;
         }
-        else
+        else if (kind is HoldingEntryKind.Dividend or HoldingEntryKind.Reinvested)
+        {
+            request.AmountCents = typed.PositiveCents("amount_cents", form["amount_cents"]);
+            if (Tax("franking_credit_cents") is { } credit) request.FrankingCreditCents = credit;
+            if (Tax("franked_cents") is { } franked) request.FrankedCents = franked;
+            if (Tax("unfranked_cents") is { } unfranked) request.UnfrankedCents = unfranked;
+            if (Tax("withheld_cents") is { } withheld) request.WithheldCents = withheld;
+            if (kind == HoldingEntryKind.Reinvested && Tax("carried_forward_cents") is { } carried) request.CarriedForwardCents = carried;
+        }
+        else if (kind is HoldingEntryKind.Buy or HoldingEntryKind.Sell)
         {
             request.AmountCents = typed.PositiveCents("amount_cents", form["amount_cents"], orZero: kind == HoldingEntryKind.Sell);
             if (!string.IsNullOrWhiteSpace(form["brokerage_cents"])) request.BrokerageCents = typed.PositiveCents("brokerage_cents", form["brokerage_cents"], orZero: true);
@@ -180,6 +226,8 @@ internal sealed class EntryInput(IFormCollection form, HoldingEntryKind kind)
 
         return request;
     }
+
+    private long? Tax(string field) => string.IsNullOrWhiteSpace(form[field]) ? null : typed.PositiveCents(field, form[field], orZero: true);
 
     private long Units()
     {

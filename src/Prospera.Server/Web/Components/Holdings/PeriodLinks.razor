@@ -1,0 +1,9 @@
+<nav class="kinds" aria-label="Period">
+    @foreach (var each in ShareText.Periods) { <a href="@(ShareText.WithPeriod(Page, each.Period, PersonId))" aria-current="@(each.Period == Period ? "true" : null)">@each.Name</a> }
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public string Page { get; set; } = "";
+    [Parameter, EditorRequired] public HoldingPeriod Period { get; set; }
+    [Parameter] public string? PersonId { get; set; }
+}

@@ -15,7 +15,50 @@ internal static class ShareText
         (HoldingEntryKind.AlreadyOwn, "already-own", "Already own"),
         (HoldingEntryKind.Buy, "buy", "Buy"),
         (HoldingEntryKind.Sell, "sell", "Sale"),
+        (HoldingEntryKind.Dividend, "dividend", "Dividend"),
+        (HoldingEntryKind.Reinvested, "reinvested", "Reinvested"),
+        (HoldingEntryKind.TransferIn, "transfer-in", "Transfer in"),
+        (HoldingEntryKind.TransferOut, "transfer-out", "Transfer out"),
+        (HoldingEntryKind.Correction, "correction", "Correct units"),
     ];
+
+    /// <summary>The periods, in the order they are offered, with what each is called in an address.</summary>
+    public static readonly IReadOnlyList<(HoldingPeriod Period, string Slug, string Name)> Periods =
+    [
+        (HoldingPeriod.OneMonth, "1-month", "1 month"),
+        (HoldingPeriod.ThreeMonths, "3-months", "3 months"),
+        (HoldingPeriod.SixMonths, "6-months", "6 months"),
+        (HoldingPeriod.OneYear, "1-year", "1 year"),
+        (HoldingPeriod.FinancialYear, "financial-year", "This financial year"),
+        (HoldingPeriod.All, "all", "All"),
+    ];
+
+    /// <summary>All, when an address has none or one that isn't known.</summary>
+    public static HoldingPeriod PeriodOf(string? slug) => Periods.FirstOrDefault(p => p.Slug == slug).Period is not HoldingPeriod.Unspecified and var period ? period : HoldingPeriod.All;
+
+    /// <summary>A page's address with a period, and a person when one is chosen.</summary>
+    public static string WithPeriod(string page, HoldingPeriod period, string? personId = null)
+    {
+        var query = string.Join('&', new[] { period == HoldingPeriod.All ? null : $"period={Periods.First(p => p.Period == period).Slug}", personId is null ? null : $"person={personId}" }.OfType<string>());
+        return query.Length == 0 ? page : $"{page}?{query}";
+    }
+
+    /// <summary>"since 28 Nov 2026"; for all time, "since you began".</summary>
+    public static string Since(Google.Type.Date? from) => from is null ? "since you began" : $"since {DayText.Short(from)}";
+
+    /// <summary>"up 11.4%", to a tenth: a rate, never money.</summary>
+    public static string Percent(int basisPoints)
+    {
+        var tenths = Math.Abs(Holdings.Whole.Divide(basisPoints, 10));
+        return $"{(tenths == 0 ? "" : basisPoints > 0 ? "+" : "\u2212")}{tenths / 10}.{tenths % 10}%";
+    }
+
+    /// <summary>"on 24 Dec" or, when the price before it isn't the weekday's before, "from 18 Dec to 24 Dec".</summary>
+    public static string DayOf(DayChange change)
+    {
+        var (on, since) = (change.Date.ToDay(), change.Since.ToDay());
+        return IsLatest(since, on) ? $"on {DayText.Short(on)}" : $"from {DayText.Short(since)} to {DayText.Short(on)}";
+    }
 
     public static HoldingEntryKind KindOf(string? slug) => Kinds.FirstOrDefault(k => k.Slug == slug).Kind;
 

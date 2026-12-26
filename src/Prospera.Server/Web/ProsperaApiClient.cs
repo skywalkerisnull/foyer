@@ -96,8 +96,20 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task DeleteValueAsync(DeleteValueRequest request, CancellationToken ct = default) =>
         SendAsync<DeleteValueResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values{Query(Day("date", request.Date))}", null, ct);
 
-    public Task<ListHoldingsResponse> ListHoldingsAsync(CancellationToken ct = default) =>
-        SendAsync<ListHoldingsResponse>(HttpMethod.Get, "v1/holdings", null, ct);
+    public Task<ListHoldingsResponse> ListHoldingsAsync(HoldingPeriod period = HoldingPeriod.All, CancellationToken ct = default) =>
+        SendAsync<ListHoldingsResponse>(HttpMethod.Get, $"v1/holdings?period={(int)period}", null, ct);
+
+    public Task<GetHoldingResponse> GetHoldingAsync(string accountId, string securityId, HoldingPeriod period = HoldingPeriod.All, CancellationToken ct = default) =>
+        SendAsync<GetHoldingResponse>(HttpMethod.Get, $"v1/holdings/{Uri.EscapeDataString(accountId)}/{Uri.EscapeDataString(securityId)}?period={(int)period}", null, ct);
+
+    public Task<GetHoldingHistoryResponse> GetHoldingHistoryAsync(HoldingPeriod period, string accountId = "", string securityId = "", CancellationToken ct = default) =>
+        SendAsync<GetHoldingHistoryResponse>(HttpMethod.Get, $"v1/holdings/history{Query(("period", $"{(int)period}"), ("account_id", accountId), ("security_id", securityId))}", null, ct);
+
+    public Task<SecuritySplit> RecordSplitAsync(RecordSplitRequest request, CancellationToken ct = default) =>
+        SendAsync<SecuritySplit>(HttpMethod.Post, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/splits", request, ct);
+
+    public Task DeleteSplitAsync(DeleteSplitRequest request, CancellationToken ct = default) =>
+        SendAsync<DeleteSplitResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/splits{Query(Day("date", request.Date))}", null, ct);
 
     public async Task<IReadOnlyList<HoldingEntry>> ListEntriesAsync(string accountId = "", string securityId = "", CancellationToken ct = default) =>
         (await SendAsync<ListEntriesResponse>(HttpMethod.Get, $"v1/holdings/entries{Query(("account_id", accountId), ("security_id", securityId))}", null, ct)).Entries;
