@@ -1,3 +1,4 @@
+@using Prospera.Server.Web.Components.Loans
 @* A loan's terms, in a PostForm. *@
 <p>Most of this is on a statement or in the bank's app. The balance here is taken to be what you owe today, with the interest charged so far already in it.</p>
 @if (Found is not null) { <p class="small soft">The repayments are filled in from your transactions. Check them.</p> }
@@ -23,15 +24,7 @@
     <CashAccountField Name="paid_from_account_id" Label="Repaid from" Names="Names" Value="@Loan.PaidFromAccountId" />
     <Field Name="charge_day" Label="Day of the month interest is charged" Value="@(Loan.ChargeDay == 0 ? "" : $"{Loan.ChargeDay}")" Hint="The 1st when left empty." inputmode="numeric" autocomplete="off" />
 </div>
-@if (Offsets.Count > 0)
-{
-    <fieldset class="field">
-        <legend>Offset accounts</legend>
-        <p class="hint">What is in these reduces the interest. Tick only the ones linked to this loan.</p>
-        @foreach (var offset in Offsets) { <label class="check"><input type="checkbox" name="offset_account_ids" value="@offset.Id" checked="@IsTicked(offset.Id)" /> @offset.Name</label> }
-        @if (Form.Refused?.Errors.GetValueOrDefault("offset_account_ids") is { } error) { <p class="field-error" id="@Form.IdOf("offset_account_ids")"><Icon Name="alert" />@error</p> }
-    </fieldset>
-}
+<OffsetChoices Names="Names" Today="Today" Saved="@(Loan.OffsetPeriods?.Periods ?? [])" WithEnd="true" />
 
 @code {
     [CascadingParameter] private PostForm Form { get; set; } = null!;
@@ -44,9 +37,5 @@
     [Parameter] public LoanTerms? Found { get; set; }
 
     private LoanTerms Loan => Saved ?? Found ?? new();
-    private List<Account> Offsets => [.. Names.Accounts.Where(a => a.Kind == AccountKind.Offset && (a.ClosedOn is null || Loan.OffsetAccountIds.Contains(a.Id)))];
-
-    private bool IsTicked(string id) => Form.Refused is { } refused ? refused.Values["offset_account_ids"].Contains(id) : Loan.OffsetAccountIds.Contains(id);
-
     private static string DayOf(Google.Type.Date? date) => date is null ? "" : DayText.ForInput(date.ToDay());
 }

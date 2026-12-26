@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261226103518_AddHoldings : Migration
+public partial class _20261226133333_AddHoldings : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

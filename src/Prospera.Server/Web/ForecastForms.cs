@@ -186,6 +186,9 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
     /// <summary>The input names of each rate sent, in order.</summary>
     private readonly List<(string Rate, string From)> sent = [];
 
+    /// <summary>The offsets sent, the ticked ones first.</summary>
+    private OffsetPeriods? offsets;
+
     /// <summary>The input names of a rate that starts later; the first is 0.</summary>
     public static (string Rate, string From) Later(int index) => ($"later_rate_{index}", $"later_from_{index}");
 
@@ -194,7 +197,7 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
         var request = new SetAccountTermsRequest { AccountId = saved.AccountId, Version = version };
         switch (kind.Terms())
         {
-            case TermsKind.Loan: request.Loan = Loan(saved.Loan?.Rates ?? []); break;
+            case TermsKind.Loan: request.Loan = Loan(saved.Loan ?? new()); break;
             case TermsKind.Savings: request.Savings = Savings(saved.Savings?.Rates ?? []); break;
             case TermsKind.Card: request.Card = Card(); break;
             case TermsKind.Growth: request.Growth = Growth(kind); break;
@@ -205,16 +208,16 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
         return request;
     }
 
-    /// <summary>What the API says is wrong with a rate, by its place in the list, by the name of the input it was typed in.</summary>
+    /// <summary>What the API says is wrong with a rate or an offset, by its place in the list, by the name of the input it was typed in.</summary>
     public ApiValidationException BesideItsInput(ApiValidationException refused)
     {
         var names = sent.Index().SelectMany(s => new[] { ($"rates[{s.Index}].rate_bp", s.Item.Rate), ($"rates[{s.Index}].from", s.Item.From) }).ToDictionary(n => n.Item1, n => n.Item2);
-        return new(refused.Message, refused.Fields.GroupBy(f => names.GetValueOrDefault(f.Key, f.Key), f => f.Value).ToDictionary(f => f.Key, f => f.First()));
+        return new(refused.Message, refused.Fields.GroupBy(f => names.GetValueOrDefault(f.Key) ?? OffsetText.Input(f.Key, offsets?.Periods, form["offset_account_ids"].Distinct().Count()), f => f.Value).ToDictionary(f => f.Key, f => f.First()));
     }
 
-    private LoanTerms Loan(IReadOnlyList<RateStep> saved) => new()
+    private LoanTerms Loan(LoanTerms saved) => new()
     {
-        Rates = { Rates(saved) },
+        Rates = { Rates(saved.Rates) },
         RepaymentType = Choice<RepaymentType>("repayment_type"),
         InterestOnlyUntil = Choice<RepaymentType>("repayment_type") == RepaymentType.InterestOnly ? typed.OptionalDay("interest_only_until") : null,
         TermEnds = typed.OptionalDay("term_ends"),
@@ -222,7 +225,7 @@ internal sealed class TermsInput(IFormCollection form, DateOnly today)
         FirstRepayment = typed.OptionalDay("first_repayment"),
         SetRepaymentCents = typed.OptionalCents("set_repayment_cents"),
         PaidFromAccountId = typed.Text("paid_from_account_id"),
-        OffsetAccountIds = { form["offset_account_ids"].OfType<string>() },
+        OffsetPeriods = offsets = OffsetText.Read(typed, form["offset_account_ids"], saved.OffsetPeriods?.Periods ?? [], today),
         ChargeDay = typed.Number("charge_day"),
         FixedUntil = typed.OptionalDay("fixed_until"),
     };

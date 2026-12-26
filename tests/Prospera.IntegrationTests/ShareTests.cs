@@ -408,7 +408,7 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
             Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
             var html = await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains(tick, html, StringComparison.Ordinal);
-            Assert.Contains("Last: $100.00 on 1 Dec", Pages.Words(html), StringComparison.Ordinal);
+            Assert.Contains("Old: $100.00 on 1 Dec 2026, from your own trade", Pages.Words(html), StringComparison.Ordinal);
             Assert.Equal(0, await CountAsync());
         }
 

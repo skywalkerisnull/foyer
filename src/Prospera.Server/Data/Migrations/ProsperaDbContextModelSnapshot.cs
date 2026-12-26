@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226103518_AddHoldings";
+    public override string LastMigrationId => "20261226133333_AddHoldings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -103,6 +103,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Prospera.Server.Data.AccountOffsetEntity", b =>
             {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateOnly?>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
                 b.Property<Guid>("LoanId")
                     .HasColumnType("uuid")
                     .HasColumnName("loan_id");
@@ -111,12 +119,20 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("offset_id");
 
-                b.HasKey("LoanId", "OffsetId");
+                b.Property<DateOnly?>("To")
+                    .HasColumnType("date")
+                    .HasColumnName("to_date");
 
-                b.HasIndex("OffsetId")
-                    .IsUnique();
+                b.HasKey("Id");
 
-                b.ToTable("account_offsets");
+                b.HasIndex("LoanId");
+
+                b.HasIndex("OffsetId");
+
+                b.ToTable("account_offsets", t =>
+                    {
+                        t.HasCheckConstraint("ck_account_offsets_days", "to_date >= from_date");
+                    });
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountRateStepEntity", b =>

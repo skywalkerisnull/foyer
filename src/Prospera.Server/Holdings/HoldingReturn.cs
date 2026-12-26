@@ -106,7 +106,7 @@ internal sealed record ReturnRate(int? Bp, int? YearlyBp, int Days)
             var days = spans.Sum(s => s.To - s.From);
             var gain = parts.Aggregate((Int128)0, (sum, p) => sum + p.GainCents!.Value);
             // Cents times days. When no day has passed, each amount put in counts whole, and what came out again that day takes nothing off.
-            var worked = parts.Aggregate((Int128)0, (sum, p) => p.Moved.Aggregate(sum + (Int128)p.StartCents * Math.Max(days, 1), (total, m) => total + days == 0 ? Math.Max(m.Cents, 0) : (Int128)m.Cents * After(m.Date)));
+            var worked = parts.Aggregate((Int128)0, (sum, p) => p.Moved.Aggregate(sum + (Int128)p.StartCents * Math.Max(days, 1), (total, m) => total + (days == 0 ? Math.Max(m.Cents, 0) : (Int128)m.Cents * After(m.Date))));
             if (worked <= 0) return new(null, null, days);
             var bp = Whole.Divide(gain * 10_000 * Math.Max(days, 1), worked);
             return bp is < int.MinValue or > int.MaxValue ? new(null, null, days) : new((int)bp, days > Year + 1 ? Yearly(worked + gain * days, worked, days) : null, days);

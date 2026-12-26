@@ -21,7 +21,7 @@ internal static class LoanForms
             }
             catch (ApiValidationException e)
             {
-                throw LoanInput.BesideItsInput(e);
+                throw typed.BesideItsInput(e);
             }
         });
 
@@ -73,6 +73,7 @@ internal sealed class LoanInput(IFormCollection form)
 
     private readonly RateFields typed = new(form);
     private readonly AccountFormReader account = new(form);
+    private OffsetPeriods? asked;
 
     public string Purpose => typed.Text("purpose");
 
@@ -112,7 +113,7 @@ internal sealed class LoanInput(IFormCollection form)
                 FirstRepayment = typed.OptionalDay("first_repayment"),
                 SetRepaymentCents = typed.OptionalCents("set_repayment_cents"),
                 PaidFromAccountId = typed.Text("paid_from_account_id"),
-                OffsetAccountIds = { offsets },
+                OffsetPeriods = asked = OffsetText.Read(typed, offsets, [], default),
                 FixedUntil = isFixed ? typed.OptionalDay("fixed_until") : null,
             };
             if (isFixed && typed.Text("fixed_until").Length == 0) typed.Fields.Wrong("fixed_until", "Enter the date the fixed rate ends.");
@@ -123,11 +124,11 @@ internal sealed class LoanInput(IFormCollection form)
     }
 
     /// <summary>What the API says is wrong, by the name of the input it was typed in.</summary>
-    public static ApiValidationException BesideItsInput(ApiValidationException refused) => LoanForms.Renamed(refused, field => field switch
+    public ApiValidationException BesideItsInput(ApiValidationException refused) => LoanForms.Renamed(refused, field => field switch
     {
         "kind" => "purpose",
         "rates[0].rate_bp" => "rates",
         "rates[0].from" => "owed_on",
-        _ => field,
+        _ => OffsetText.Input(field, asked?.Periods, asked?.Periods.Count ?? 0),
     });
 }

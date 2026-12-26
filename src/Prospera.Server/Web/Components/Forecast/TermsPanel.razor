@@ -157,7 +157,7 @@
                     yield return ("Repaid from", Names.AccountName(loan.PaidFromAccountId));
                     yield return ("A repayment is on", DayText.Short(loan.FirstRepayment));
                     yield return ("Paid off by", DayText.Short(loan.TermEnds));
-                    if (loan.OffsetAccountIds.Count > 0) yield return ("Offset by", AccountText.List([.. loan.OffsetAccountIds.Select(Names.AccountName)]));
+                    if (loan.OffsetPeriods.Periods.Where(p => !p.IsOver(Today)).Select(p => OffsetText.Named(Names.AccountName(p.AccountId), p, Today)).ToList() is { Count: > 0 } offsets) yield return ("Offset by", AccountText.List(offsets));
                     yield return ("Interest is charged on", $"Day {loan.ChargeDay} of the month");
                     break;
                 case TermsKind.Savings when terms!.Savings is { } savings:
