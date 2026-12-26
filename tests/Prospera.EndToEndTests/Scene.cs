@@ -82,7 +82,7 @@ public sealed class Scene : IAsyncDisposable
         Joint = await AddAsync("Bills and food", AccountKind.Transaction, 900_000, new() { PersonId = Alex.Id, BasisPoints = 5000 }, new() { PersonId = sam.Id, BasisPoints = 5000 });
         var card = await AddAsync("Sam's card", AccountKind.CreditCard, 0, new AccountOwner { PersonId = sam.Id, BasisPoints = 10000 });
         var bought = new List<Transaction>();
-        foreach (var (day, cents, what) in new[] { (1, 8_620, "Hardware Barn"), (3, 6_490, "Chemist"), (4, 6_137, "Fuel stop"), (5, 1_850, "Lunch bar"), (7, 4_200, "Bookshop"), (8, 4_190, "Garden centre"), (9, 1_860, "Bakery") })
+        foreach (var (day, cents, what) in new[] { (1, 8_620, "Hardware Barn"), (3, 6_490, "Chemist"), (4, 6_137, "Fuel stop"), (5, 1_850, "Lunch bar"), (7, 4_200, "Bookshop"), (8, 4_195, "Garden centre"), (9, 1_855, "Bakery") })
         {
             bought.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = card.Id, Date = Day(new(2026, 12, day + daysLater)), AmountCents = -cents, Description = what }));
         }

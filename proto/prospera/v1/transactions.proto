@@ -628,7 +628,7 @@ message ListCardPaymentsRequest {
 
 // The answer.
 message ListCardPaymentsResponse {
-  // Those that wait for someone to say what they were for, newest first: 20 at most.
+  // Those of the last 90 days that wait for someone to say what they were for, newest first: 20 at most, and none when only counting.
   repeated CardPayment waiting = 1;
   // How many wait in all.
   int32 waiting_count = 2;
@@ -676,6 +676,33 @@ message CardPayment {
   int32 set_count = 11;
   // Whether every purchase was looked at. When it isn't, there may be more sets.
   bool all_searched = 12;
+  // Why Prospera asks about the one set that fits instead of settling it. Unspecified when more or fewer fit, or when it only hasn't looked at it since.
+  SettleDoubt doubt = 13;
+  // Nothing bought before this day is offered, though the days that are looked at go back further: shared spending started then, and what was bought before
+  // it stays whose card it was on. Absent when nothing was left out.
+  google.type.Date nothing_before = 14;
+}
+
+// Why the one set of purchases that comes to a payment is left for a person to confirm.
+enum SettleDoubt {
+  // Nothing speaks against it.
+  SETTLE_DOUBT_UNSPECIFIED = 0;
+  // One person paid the other's card.
+  SETTLE_DOUBT_BETWEEN_PEOPLE = 1;
+  // A person took back what it was for.
+  SETTLE_DOUBT_UNDONE = 2;
+  // There were too many purchases to try them all.
+  SETTLE_DOUBT_NOT_ALL_SEARCHED = 3;
+  // Money that came in is in the set, and nothing says it is a refund.
+  SETTLE_DOUBT_UNSURE_REFUND = 4;
+  // Something was bought in those days before shared spending started.
+  SETTLE_DOUBT_BEFORE_START = 5;
+  // The payment is a whole number of ten dollars.
+  SETTLE_DOUBT_ROUND_AMOUNT = 6;
+  // So many totals can be made near the payment that a set fits by chance.
+  SETTLE_DOUBT_CHANCE = 7;
+  // The payment was exactly all that was owed.
+  SETTLE_DOUBT_WAS_OWED = 8;
 }
 
 // A purchase or refund on the card, as far as the paying budget can have paid for it.
@@ -690,6 +717,8 @@ message SettledPurchase {
   int64 cents = 4;
   // Whether it counts for the budget that paid already, apart from the payment.
   bool already_theirs = 5;
+  // Whether it is money that came in and that nothing says is a refund, so it may be a payment that isn't linked yet.
+  bool may_be_payment = 6;
 }
 
 // Purchases that come to a payment together.

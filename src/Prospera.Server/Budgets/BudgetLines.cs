@@ -100,15 +100,22 @@ public sealed class BudgetLines(ProsperaDbContext db)
         var from = turns.Where(d => d >= start).Distinct().Order().ToArray();
         var scope = db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= start);
         var purchases = await CategoryLines.Query(db, scope.Where(t => t.TransferId == null && t.TransferAccountId == null)).Where(l => l.CategoryId == null || !income.Contains(l.CategoryId.Value))
-            .GroupBy(l => new { Stretch = WidthBucket(l.Date, from), l.AccountId, l.CategoryId, l.ForBudgetId })
-            .Select(g => new { g.Key.Stretch, g.Key.AccountId, g.Key.CategoryId, g.Key.ForBudgetId, Outside = (Guid?)null, Cents = g.Sum(l => l.AmountCents) }).ToListAsync(ct);
+            .GroupBy(l => new { Stretch = WidthBucket(l.Date, from), l.AccountId, l.CategoryId, l.ForBudgetId, l.SettledBy })
+            .Select(g => new { g.Key.Stretch, g.Key.AccountId, g.Key.CategoryId, g.Key.ForBudgetId, Outside = (Guid?)null, g.Key.SettledBy, Cents = g.Sum(l => l.AmountCents) }).ToListAsync(ct);
         var outside = await Sides(scope).Where(t => !accounts.Contains(t.OtherAccountId))
             .GroupBy(t => new { Stretch = WidthBucket(t.Date, from), t.AccountId, t.ForBudgetId, t.OtherAccountId })
-            .Select(g => new { g.Key.Stretch, g.Key.AccountId, CategoryId = (Guid?)null, g.Key.ForBudgetId, Outside = (Guid?)g.Key.OtherAccountId, Cents = g.Sum(t => t.AmountCents) }).ToListAsync(ct);
+            .Select(g => new { g.Key.Stretch, g.Key.AccountId, CategoryId = (Guid?)null, g.Key.ForBudgetId, Outside = (Guid?)g.Key.OtherAccountId, SettledBy = (Guid?)null, Cents = g.Sum(t => t.AmountCents) }).ToListAsync(ct);
+        // What a payment settled was owed by the time it left, however much later the card shows either.
+        var payments = crossings.SelectMany(c => c.In.Select(i => (i.Id, Crossing: c))).DistinctBy(p => p.Id).ToDictionary(p => p.Id, p => p.Crossing);
         var bought = purchases.Concat(outside).SelectMany(p =>
         {
             var (day, payer) = (from[p.Stretch - 1], sharing.BudgetByAccount[p.AccountId]);
-            if (p.Outside is not { } other) return [new Bought(day, sharing.Resolve(p.AccountId, p.CategoryId, p.ForBudgetId, day).Budget, payer, -p.Cents)];
+            if (p.Outside is not { } other)
+            {
+                var whom = sharing.Resolve(p.AccountId, p.CategoryId, p.ForBudgetId, day).Budget;
+                return [new Bought(p.SettledBy is { } by && payments.TryGetValue(by, out var paid) && paid.From == whom && paid.Date < day ? paid.Date : day, whom, payer, -p.Cents)];
+            }
+
             var (budget, funder) = sharing.ResolveOutside(p.AccountId, p.ForBudgetId, day, other);
             return funder is { } whose ? new[] { new Bought(day, budget, payer, -p.Cents), new Bought(day, budget, whose, p.Cents) } : [new Bought(day, budget, payer, -p.Cents)];
         }).Where(b => b.For != b.PaidBy && b.Cents != 0);

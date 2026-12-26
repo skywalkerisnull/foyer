@@ -22,6 +22,20 @@ internal static class SettlingText
     /// <summary>How many days before a payment its purchases are looked for.</summary>
     public const int Days = Transactions.PaymentSettler.Days;
 
+    /// <summary>Why Prospera asks about the one set that fits.</summary>
+    public static string WhyAsk(CardPayment payment) => payment.Doubt switch
+    {
+        SettleDoubt.BetweenPeople => "Prospera asks because the household didn't pay this.",
+        SettleDoubt.Undone => "Prospera asks because someone took this back before.",
+        SettleDoubt.NotAllSearched => "Prospera asks because there were too many purchases to try them all.",
+        SettleDoubt.UnsureRefund => "Prospera asks because money that came in may be another payment and not a refund.",
+        SettleDoubt.BeforeStart => "Prospera asks because there are older purchases too, from before shared spending started.",
+        SettleDoubt.RoundAmount => "Prospera asks because a round amount is often just something off the card.",
+        SettleDoubt.Chance => "Prospera asks because with these amounts one can fit by chance.",
+        SettleDoubt.WasOwed => "Prospera asks because this is also exactly what was owed already.",
+        _ => "Is this what it was for?",
+    };
+
     /// <summary>"Paid from Joint everyday on 11 Dec 2026", when a payment settled a transaction; null otherwise.</summary>
     public static string? PaidFrom(Transaction row, HouseholdNames names) =>
         row.SettledOn is null ? null : $"Paid from {names.AccountName(row.SettledFromAccountId)} on {DayText.Short(row.SettledOn.ToDay())}";
@@ -35,7 +49,7 @@ internal static class SettlingText
     {
         (0, true) => $"No purchases in the {Days} days before it come to exactly this. Tick what it paid for.",
         (0, false) => "There are too many purchases to try them all. Tick what it paid for.",
-        (1, true) => "Only one set of purchases comes to exactly this.",
+        (1, true) => $"Only one set of purchases comes to exactly this. {WhyAsk(payment)}",
         (1, false) => "One set of purchases was found that comes to exactly this. There may be more: there were too many to try them all.",
         ( >= 100, _) => "More than 100 sets of purchases come to exactly this, so tick what it paid for if you know. The likeliest are here.",
         _ => $"{payment.SetCount} sets of purchases come to exactly this{(payment.AllSearched ? "" : ", and there may be more")}. Only you know which it was. The likeliest is first.",

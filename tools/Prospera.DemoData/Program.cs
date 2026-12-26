@@ -290,7 +290,33 @@ internal static class DemoProgram
         }
 
         var held = await AddHoldingAsync(ready, output, ct);
-        return held != 0 ? held : await AddReconciliationsAsync(ready, output, ct);
+        if (held != 0) return held;
+        var settled = await AddCardPaymentsAsync(ready, output, ct);
+        return settled != 0 ? settled : await AddReconciliationsAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddCardPaymentsAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var settle = new SettleStage(ready, output);
+        try
+        {
+            if (await settle.WhyNotAsync(ct) is { } reason)
+            {
+                output.WriteLine($"Skipped the card payments to settle: {reason}");
+                return 0;
+            }
+
+            if (await RunStageAsync("set of card payments", ready, () => settle.AddAsync(ct), () => (settle.Current, settle.Done),
+                "To have them whole, delete the accounts \"Weekend card\" and \"Card money\" and run extend again.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but not the card payments to settle. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(settle.Done.Count > 0 ? "The card payments to settle are added." : "The card payments to settle were there already, so nothing was changed.");
+        return 0;
     }
 
     private static async Task<int> AddReconciliationsAsync(Ready ready, TextWriter output, CancellationToken ct)
