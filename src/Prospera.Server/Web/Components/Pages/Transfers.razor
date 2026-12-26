@@ -7,6 +7,30 @@
 {
     <Notice Icon="check"><p>@(linked switch { 0 => "There was nothing clear left to confirm.", 1 => "1 transfer confirmed.", _ => $"{linked} transfers confirmed." })</p></Notice>
 }
+@if (missing.Count > 0)
+{
+    <section class="panel" id="missing">
+        <h2>@TransferText.Missing(missing.Count)</h2>
+        <p class="small soft">These count as transfers, so not as spending. Import the other account's file, or undo one that wasn't a transfer.</p>
+        <ul class="list">
+            @foreach (var side in missing.Take(MostShown))
+            {
+                <li>
+                    <span class="list-main">@side.Description<small>@TransferText.Missing(side).</small></span>
+                    <Money Cents="side.AmountCents" Flow="true" />
+                    @if (names.IsOpen(side.AccountId))
+                    {
+                        <RevealForm Action="@($"/transfers/{side.TransactionId}/undo-missing")" Label="It wasn't a transfer" Submit="Undo the transfer" Danger="true" Swap="main">
+                            <p>@TransferText.Undoing(both: false)</p>
+                        </RevealForm>
+                    }
+                    else { <small class="soft">Closed account</small> }
+                </li>
+            }
+        </ul>
+        @Hidden(missing.Count)
+    </section>
+}
 @if (clear.Count + unclear.Count == 0)
 {
     <section class="panel">
@@ -27,7 +51,7 @@
                 </form>
             }
         </div>
-        <p class="small soft">Opposite amounts in two accounts, dated within 3 days of each other. Confirming removes their categories.</p>
+        <p class="small soft">Opposite amounts in two accounts, dated within 3 days of each other. Confirming takes their categories off. Undoing it later gives them back.</p>
         <ul>@foreach (var pair in clear.Take(MostShown)) { <TransferPair Pair="pair" Names="names" /> }</ul>
         @Hidden(clear.Count)
     </section>
@@ -89,6 +113,7 @@
     private HouseholdNames? names;
     private List<TransferSuggestion> clear = [];
     private List<TransferSuggestion> unclear = [];
+    private IReadOnlyList<MissingSide> missing = [];
     private ListTransfersResponse confirmed = new();
     private ListTransfersResponse automatic = new();
     /// <summary>Those marked as a transfer already that are also in a suggestion.</summary>
@@ -107,7 +132,9 @@
         var ct = Context.RequestAborted;
         var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct),
             ListAsync(TransferLinker.Person, PageToken), ListAsync(TransferLinker.Prospera, AutomaticToken));
-        await Task.WhenAll(loading, suggesting, listing, linking);
+        var lost = Api.ListMissingSidesAsync(ct);
+        await Task.WhenAll(loading, suggesting, listing, linking, lost);
+        missing = await lost;
         (clear, unclear) = ([.. (await suggesting).Where(s => s.Unambiguous)], [.. (await suggesting).Where(s => !s.Unambiguous)]);
         (confirmed, automatic) = (await listing, await linking);
         names = await loading;
@@ -141,7 +168,7 @@
             @if (open)
             {
                 <RevealForm Action="@($"/transfers/{row.Id}/unlink")" Label="@(byProspera ? "Undo" : "Unlink")" Submit="Unlink transfer" Danger="true" Swap="main">
-                    <p>@(row.TransferTransactionId.Length > 0 ? "Both transactions stay" : "The transaction stays"), without a category.</p>
+                    <p>@TransferText.Undoing(row.TransferTransactionId.Length > 0)</p>
                 </RevealForm>
             }
             else { <small class="soft">Closed account</small> }

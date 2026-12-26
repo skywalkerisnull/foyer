@@ -18,6 +18,13 @@ internal static class TransferForms
         app.MapForm("/transfers/link-clear", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, await api.LinkUnambiguousTransfersAsync(ct)));
 
+        // The same, from the list of those whose other side is missing: a page has one form for each address.
+        app.MapForm("/transfers/{id}/undo-missing", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.UnlinkTransferAsync(id, ct);
+            return Back(context);
+        });
+
         app.MapForm("/transfers/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.UnlinkTransferAsync(id, ct);

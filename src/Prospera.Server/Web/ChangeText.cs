@@ -127,6 +127,8 @@ internal static class ChangeText
             "marked" when Value(fields, "transfer_account") is { } other && Value(fields, "by") is not null =>
                 new($"had Prospera mark a transaction as a transfer to or from {other}", Value(fields, "reason") is { } why ? [new("Why", null, why)] : []),
             "marked" when Value(fields, "transfer_account") is { } other => new($"marked a transaction as a transfer to or from {other}", []),
+            "category_cleared" when fields.GetValueOrDefault("category")?.OldValue is { } was => new($"took the category {was} off a transaction, which became a transfer", []),
+            "category_restored" when Value(fields, "category") is { } back => new($"gave a transaction that is no longer a transfer its category {back} back", []),
             "unlinked" when Value(fields, "transfer_account") is { } other => new($"said a transaction isn't a transfer to or from {other} after all", []),
             _ => Changed(change, "a transaction"),
         };
