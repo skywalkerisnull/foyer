@@ -8,6 +8,7 @@ and together.
   to spend until the next pay.
 - **Where we are heading:** a forecast of net worth, debts, cash and tax, with the events behind each figure. **What if** compares
   changes such as other interest rates, a new job or buying a home with today's plan. These are estimates, not advice.
+- **Finding things:** one search over accounts, transactions, bills, envelopes, goals, what-ifs, people and pages.
 - **Your figures elsewhere:** each page of figures, or everything at once, as an Excel file.
 
 It runs today as a test deployment with invented data. [Before real data goes in](docs/going-live.md) says what must happen first.
@@ -51,7 +52,7 @@ Meridian verdict for Prospera yet:** [CLAUDE.md](CLAUDE.md#test-verdicts) says w
 
 - [Overall design](docs/superpowers/specs/2026-12-25-prospera-design.md), and the designs of [release 1](docs/superpowers/specs/2026-12-25-release-1-design.md),
   the [budget](docs/superpowers/specs/2026-12-26-budget-design.md), the [forecast](docs/superpowers/specs/2026-12-26-forecast-design.md)
-  and the [demo data](docs/superpowers/specs/2026-12-26-demo-data-design.md)
+  the [demo data](docs/superpowers/specs/2026-12-26-demo-data-design.md) and [search](docs/superpowers/specs/2026-12-26-search-design.md)
 - [Decisions](docs/adr/)
 - [Before real data goes in](docs/going-live.md), with back-up and restore
 - [How pages look and are built](docs/design/README.md)

@@ -96,12 +96,15 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task DeleteValueAsync(DeleteValueRequest request, CancellationToken ct = default) =>
         SendAsync<DeleteValueResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values{Query(Day("date", request.Date))}", null, ct);
 
+    public Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken ct = default) =>
+        SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", request, ct);
+
     public Task<ListTransactionsResponse> ListTransactionsAsync(ListTransactionsRequest request, CancellationToken ct = default) =>
         SendAsync<ListTransactionsResponse>(HttpMethod.Get, "v1/transactions" + Query(
         [
             ("person_id", request.PersonId), ("account_id", request.AccountId), ("category_id", request.CategoryId),
             ("uncategorised", request.Uncategorised ? "true" : ""), .. Day("from", request.From), .. Day("to", request.To),
-            ("text", request.Text), ("page_token", request.PageToken), ("rule_text", request.RuleText),
+            ("text", request.Text), ("search", request.Search), ("page_token", request.PageToken), ("rule_text", request.RuleText),
             ("page_size", request.PageSize == 0 ? "" : Number(request.PageSize)),
         ]), null, ct);
 
