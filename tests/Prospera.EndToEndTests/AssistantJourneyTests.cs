@@ -1,0 +1,33 @@
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>Letting an assistant read, seeing what it looked at, and stopping it.</summary>
+public sealed class AssistantJourneyTests(E2eFixture fixture)
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Someone_allows_an_assistant_sees_what_it_looked_at_and_stops_it(bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(javaScript, phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/profile");
+        var panel = page.Locator("#assistant");
+        await Expect(panel).ToContainTextAsync("No assistant can read anything.");
+        await Expect(panel).ToContainTextAsync("It goes to the company behind the assistant, and can't be taken back.");
+
+        await panel.GetByRole(AriaRole.Button, new() { Name = "Allow for 90 days" }).ClickAsync();
+        await Expect(panel).ToContainTextAsync("Allows it until");
+        await scene.Host.AskAsAssistantAsync("alex", "get_spending", """{"from":"2026-12-01","to":"2026-12-25"}""");
+        await page.ReloadAsync();
+        await Expect(panel.GetByRole(AriaRole.Row).Filter(new() { HasText = "Spending by category" })).ToContainTextAsync("1 Dec 2026 to 25 Dec 2026");
+
+        await panel.GetByRole(AriaRole.Button, new() { Name = "Stop now" }).ClickAsync();
+        await Expect(panel).ToContainTextAsync("Hasn't allowed it");
+        await scene.Host.AskAsAssistantAsync("alex", "get_net_worth");
+        await page.ReloadAsync();
+        await Expect(panel.GetByRole(AriaRole.Row).Filter(new() { HasText = "Net worth" })).ToContainTextAsync("Refused");
+    }
+}

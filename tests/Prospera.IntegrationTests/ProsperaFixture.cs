@@ -70,6 +70,9 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <summary>A client-credentials token whose claims the mock provider picks by <paramref name="scope"/>.</summary>
     public Task<string> AccessTokenAsync(string scope, string subject) => TokenAsync(scope, subject);
 
+    /// <summary>The token an assistant of this person's gets. They are linked by the same name as with <see cref="ApiClientAsync(string?, string)"/>.</summary>
+    public Task<string> AssistantTokenAsync(string subject) => TokenAsync("assistant_read", subject);
+
     /// <summary>A sign-in no other test uses.</summary>
     public static string NewSubject(string name = "alex") => $"{name}-{Guid.NewGuid():N}";
 
@@ -167,6 +170,9 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:MockSignIn", "true");
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        builder.UseSetting("Auth:AssistantAudience", "prospera-assistant-api");
+        builder.UseSetting("Auth:AssistantScope", "assistant_read");
+        builder.UseSetting("Auth:AssistantClientId", "prospera-assistant");
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
@@ -174,6 +180,8 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
             services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
+            // Tests ask more in a minute than an assistant may. One of them puts the limit back.
+            services.AddSingleton(new Server.Mcp.AssistantLimit(100_000));
             if (today is { } day)
             {
                 services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(new Noon(day), sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));

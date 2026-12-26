@@ -121,6 +121,10 @@ public sealed class Scene : IAsyncDisposable
         // Two on one envelope, which its bill empties faster than it fills.
         foreach (var (name, cents) in new[] { ("Winter power bills", 60_000L), ("A new heater", 120_000L) })
             await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, EnvelopeId = bills.Id, TargetCents = cents, TargetDate = Day(new(2027, 6, 30)) });
+        // An assistant that was refused, then allowed.
+        await Host.AskAsAssistantAsync(Username, "list_accounts");
+        await Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
+        await Host.AskAsAssistantAsync(Username, "get_spending", """{"from":"2026-12-01","to":"2026-12-25"}""");
         SetAside = $"/week/envelopes/{bills.Id}";
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 
