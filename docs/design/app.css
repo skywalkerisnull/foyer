@@ -91,7 +91,7 @@ a:hover { color: var(--c-accent-hover); }
 .btn--primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
 .btn--primary:hover { background: var(--c-accent-hover); border-color: var(--c-accent-hover); color: var(--c-on-accent); }
 .btn--danger { color: var(--c-fall); border-color: var(--c-fall); }
-.btn--quiet { border-color: transparent; background: transparent; color: var(--c-accent); padding-inline: var(--s-2); }
+.btn--quiet { border-color: transparent; background: transparent; color: var(--c-accent); padding-inline: var(--s-2); min-width: var(--tap); }
 .btn--icon { padding: 0; width: var(--tap); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
@@ -380,10 +380,11 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .form:not(:has(input[name="rate_type"][value="fixed"]:checked)) .for-fixed,
   .form:not(:has(select[name="flow_kind"] option[value="Transfer"]:checked)) .for-transfer,
   .form:not(:has(select[name="flow_kind"] option[value="Income"]:checked)) .for-income,
+  .form:has(select[name="security_id"] option:not([value="new"]):checked) .for-new-security,
   .form:not(:has(select[name="indexation"] option[value="Own"]:checked)) .for-own-rate { display: none; }
 }
 /* long names wrap instead of running under the balance or off a phone */
-:is(.account-meta, .check, .share-row, .list-main) .owner { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+:is(.account-meta, .check, .share-row, .list-main, .sums, .row) .owner { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 :is(.person-figure h2, .choice span, .legend .key) { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- transactions page: ticks, choosing a category, editing ---------- */
@@ -579,6 +580,14 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .table--stack td::before { text-align: left; }   /* a short label of a right-aligned cell */
   .table--stack .working > td { display: block; }
   .table--stack .working > td::before { content: none; }
+}
+
+/* What is held: a table when there is room, otherwise a list with one link a row. */
+.holdings-wide { display: none; }
+.holdings-wide .stale { white-space: nowrap; }
+@media (min-width: 48rem) {
+  .holdings-wide { display: block; }
+  .holdings-list { display: none; }
 }
 
 /* Search, and the bar over every page. */

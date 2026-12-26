@@ -1,0 +1,38 @@
+@* What an entry of one kind asks for, to add one or edit it. EntryInput reads it. *@
+<div class="form-grid">
+    <Field Name="date" Label="@DateLabel" Type="date" Value="@DayText.ForInput(Entry?.Date.ToDay() ?? Today)" Hint="@DateHint" />
+    <Field Name="units_e8" Label="Units" Value="@(Entry is null ? null : UnitText.UnitsForInput(Entry.UnitsE8))" Hint="Parts of a unit are fine, such as 120.5." inputmode="decimal" autocomplete="off" />
+    @if (Came)
+    {
+        <Field Name="amount_cents" Label="What they cost in all (optional)" Value="@(Entry is null || Entry.CostBasis == CostBasis.NotKnown ? null : MoneyText.ForInput(Entry.AmountCents))" Money="true" Hint="About right will do. Without it, the gain since you bought can't be told." autocomplete="off" />
+        @if (Entry is null) { <Field Name="price_micros" Label="Price of one unit on that date (optional)" Hint="Such as 98.765. Without it, what they cost is used until you enter a price." inputmode="decimal" autocomplete="off" /> }
+    }
+    else
+    {
+        <Field Name="amount_cents" Label="@(Kind == HoldingEntryKind.Sell ? "Received in all" : "Paid in all")" Value="@(Entry is null ? null : MoneyText.ForInput(Entry.AmountCents))" Money="true" Hint="@(Kind == HoldingEntryKind.Sell ? "After brokerage was taken off." : "With brokerage in it.")" autocomplete="off" />
+        <Field Name="brokerage_cents" Label="Brokerage (optional)" Value="@(Entry is null or { BrokerageCents: 0 } ? null : MoneyText.ForInput(Entry.BrokerageCents))" Money="true" Hint="@(Kind == HoldingEntryKind.Sell ? "What was taken off." : "The part of it that was brokerage.")" autocomplete="off" />
+        <Field Name="settles_on" Label="Settlement date (optional)" Type="date" Value="@(Entry?.SettlesOn is { } settles ? DayText.ForInput(settles.ToDay()) : null)" />
+        <Field Name="reference" Label="Broker's reference (optional)" Value="@Entry?.Reference" autocomplete="off" />
+    }
+</div>
+@if (Came)
+{
+    <label class="check"><input type="checkbox" name="cost_exact" value="true" checked="@Exact" />The cost is exact, not an estimate</label>
+}
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public HoldingEntryKind Kind { get; set; }
+    /// <summary>The entry to edit; null to add one.</summary>
+    [Parameter] public HoldingEntry? Entry { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private bool Came => Kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.TransferIn;
+
+    private bool Exact => Form.Refused is { } refused ? refused.Values.ContainsKey("cost_exact") : Entry?.CostBasis == CostBasis.Exact;
+
+    private string DateLabel => Kind switch { HoldingEntryKind.AlreadyOwn => "Count from", _ => "Date of the trade" };
+
+    private string? DateHint => Kind == HoldingEntryKind.AlreadyOwn ? "The account's balance comes from what it holds from this day on." : "Not the day the money moved.";
+}

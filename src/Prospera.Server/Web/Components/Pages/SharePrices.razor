@@ -1,0 +1,44 @@
+@page "/shares/prices"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Holdings
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@inject PageState State
+@if (securities is null) { return; } @* still loading *@
+<a class="back" href="/shares">Back to shares</a>
+<PageHead Title="Prices" Subtitle="What one unit of each holding is worth" />
+@if (Saved == true && State.Refused is null) { <Notice Icon="check"><p>Prices saved.</p></Notice> }
+@if (securities.Count == 0)
+{
+    <section class="panel"><p>Nothing is held yet, so there is nothing to price. <a class="tap tap--after" href="@ShareText.Add(HoldingEntryKind.AlreadyOwn)">Add what you own</a></p></section>
+    return;
+}
+<section class="panel" aria-labelledby="type">
+    <PostForm Action="/shares/prices/record" Submit="Save prices">
+        <h2 id="type">Enter prices</h2>
+        <p>Prices are entered by hand. Use each one's closing price on the date, from your broker or its fund's page. Leave out any you don't have.</p>
+        <Field Name="date" Label="Closing price on" Type="date" Value="@DayText.ForInput(today)" Hint="The same date again replaces what was entered for it." />
+        <div class="form-grid">
+            @foreach (var security in securities)
+            {
+                <Field Name="@ShareForms.PriceName(security.Id)" Label="@($"{security.Code}, {security.Name}")" Hint="@Last(security)" inputmode="decimal" autocomplete="off" />
+            }
+        </div>
+    </PostForm>
+</section>
+
+@code {
+    [SupplyParameterFromQuery] private bool? Saved { get; set; }
+
+    private IReadOnlyList<Security>? securities;
+    private DateOnly today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        securities = [.. (await Api.ListSecuritiesAsync()).Where(s => s.Held)];
+    }
+
+    private string Last(Security security) => security.LastPrice is not { } price ? "No price yet"
+        : $"{(security.NoLongerTradesFrom is null && ShareText.IsOld(price.Date.ToDay(), today) ? "Old" : "Last")}: {UnitText.Price(price.PriceMicros)} on {DayText.Short(price.Date)}{(price.Source == PriceSource.Trade ? ", from your own trade" : "")}";
+}

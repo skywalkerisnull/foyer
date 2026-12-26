@@ -1,0 +1,150 @@
+@page "/shares/{account:guid}/{security:guid}"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Holdings
+@inject ProsperaApiClient Api
+@if (names is null || holding is null) { return; } @* still loading *@
+<a class="back" href="/shares">Back to shares</a>
+<PageHead Title="@holding.Security.Code" Subtitle="@holding.Security.Name">
+    @if (IsOpen) { <a class="btn btn--primary" href="@ShareText.Add(HoldingEntryKind.Buy, holding.AccountId, holding.Security.Id)"><Icon Name="plus" />Add a buy</a> }
+</PageHead>
+<section class="panel">
+    <div class="row soft small">
+        <AccountOwners Account="inAccount" People="names.People" />
+        <a class="tap" href="/accounts/@holding.AccountId">@inAccount.Name</a>
+        <span>@ShareText.Name(holding.Security.Exchange)</span>
+        @if (holding.Security.PastCodes.Count > 0) { <span>Was @string.Join(", ", holding.Security.PastCodes)</span> }
+    </div>
+    <div>
+        <p class="soft small">Worth now</p>
+        <p class="balance-now"><Money Cents="holding.Figures.WorthCents" /></p>
+        @if (holding.UnitsE8 > 0 && holding.Price is { } price)
+        {
+            <p>@UnitText.Units(holding.UnitsE8) @(holding.UnitsE8 == 100_000_000 ? "unit" : "units") at @UnitText.Price(price.PriceMicros) <PriceDate Date="price.Date.ToDay()" Today="today" IsOld="holding.PriceIsOld" /></p>
+        }
+        else if (holding.Security.NoLongerTradesFrom is null) { <p>None are held now.</p> }
+        @if (holding.Security.NoLongerTradesFrom is { } gone) { <p>It hasn't traded since @DayText.Short(gone).</p> }
+    </div>
+    @if (holding.Parts.Count > 1 && holding.UnitsE8 > 0)
+    {
+        <div class="row small">@foreach (var part in holding.Parts) { <span><OwnerLabel Name="@names.PersonName(part.PersonId)" Order="names.OrderOf(part.PersonId)" /> <Money Cents="part.WorthCents" /></span> }</div>
+    }
+    <dl class="sums">
+        <dt>Gain since you began</dt><dd><GainText Cents="@(holding.Figures.HasGainCents ? holding.Figures.GainCents : null)" /></dd>
+        @if (holding.UnitsE8 > 0) { <dt>What it cost, by average@(holding.CostBasis == CostBasis.Estimate ? " (an estimate)" : "")</dt><dd>@if (holding.HasCostCents) { <Money Cents="holding.CostCents" /> } else { @("Not known") }</dd> }
+    </dl>
+    @if (!holding.Figures.HasGainCents && entries.FirstOrDefault(e => e.CostBasis == CostBasis.NotKnown) is { } unknown && IsOpen) { <p class="small">The gain can't be told without what the units cost. <a class="tap tap--after" href="@Edit(unknown)">Enter the cost</a></p> }
+    <NotAdvice />
+    @if (IsOpen)
+    {
+        <div class="actions">
+            <RevealForm Action="@($"{Address}/price")" Label="Enter a price" Submit="Save price" Title="Enter a price" Icon="plus">
+                <div class="form-grid">
+                    <Field Name="date" Label="Closing price on" Type="date" Value="@DayText.ForInput(today)" />
+                    <Field Name="price_micros" Label="Price of one unit" Hint="Such as 98.765." inputmode="decimal" autocomplete="off" />
+                </div>
+            </RevealForm>
+            @if (holding.UnitsE8 > 0) { <a class="btn" href="@ShareText.Add(HoldingEntryKind.Sell, holding.AccountId, holding.Security.Id)">Add a sale</a> }
+            <RevealForm Action="@($"{Address}/security")" Label="Edit details" Submit="Save details" Title="@($"Edit {holding.Security.Code}")">
+                <input type="hidden" name="version" value="@holding.Security.Version" />
+                <SecurityFields Security="holding.Security" />
+                <Field Name="no_longer_trades_from" Label="Stopped trading on (optional)" Type="date" Value="@(holding.Security.NoLongerTradesFrom is { } stopped ? DayText.ForInput(stopped.ToDay()) : null)" Hint="If it was delisted or taken over. Its last price then stands." />
+                <p class="small soft">This changes it in every account that holds it.</p>
+            </RevealForm>
+        </div>
+    }
+</section>
+<section class="panel" aria-labelledby="entries">
+    <h2 id="entries">What happened</h2>
+    <ul class="list">
+        @foreach (var entry in entries)
+        {
+            <li id="entry-@entry.Id">
+                <span class="list-main">
+                    <strong>@ShareText.Name(entry.Kind)</strong>
+                    <small>@DayText.Short(entry.Date), @Words(entry)</small>
+                    @if (Note(entry) is { Length: > 0 } note) { <small>@note</small> }
+                </span>
+                @if (entry.AmountCents > 0) { <Money Cents="entry.AmountCents" /> }
+                @if (IsOpen && EditId != entry.Id) { <a class="btn btn--quiet" href="@Edit(entry)" aria-label="@($"Edit {ShareText.Name(entry.Kind).ToLowerInvariant()}, {DayText.Short(entry.Date)}")">Edit</a> }
+            </li>
+            @if (IsOpen && EditId == entry.Id)
+            {
+                <li>
+                    <div class="stack">
+                        <PostForm Action="@($"{Address}/entries/{entry.Id}/edit")" Submit="Save changes" Title="@($"Edit: {ShareText.Name(entry.Kind).ToLowerInvariant()}")">
+                            <input type="hidden" name="version" value="@entry.Version" />
+                            <EntryFields Kind="entry.Kind" Entry="entry" Today="today" />
+                        </PostForm>
+                        <div class="actions">
+                            <a class="btn btn--quiet" href="@Address">Leave it as it is</a>
+                            <RevealForm Action="@($"{Address}/entries/{entry.Id}/delete")" Label="Delete" Submit="Delete this entry" Danger="true"><p>Every figure from @DayText.Short(entry.Date) on is worked out again without it.</p></RevealForm>
+                        </div>
+                    </div>
+                </li>
+            }
+        }
+    </ul>
+</section>
+@if (prices.Count > 0)
+{
+    <section class="panel" aria-labelledby="prices">
+        <h2 id="prices">Prices entered</h2>
+        <StackedTable Columns="@([new("Date"), new("Price", Right: true), .. IsOpen ? [new StackedTable.Column("Remove", Right: true)] : Array.Empty<StackedTable.Column>()])">
+            @foreach (var each in prices.Take(Recent))
+            {
+                <tr>
+                    <th scope="row">@DayText.Short(each.Date)</th>
+                    <Cell Label="Price" Right="true">@UnitText.Price(each.PriceMicros)</Cell>
+                    @if (IsOpen)
+                    {
+                        <Cell Label="Remove" Right="true"><RevealForm Action="@($"{Address}/prices/{DayText.ForInput(each.Date.ToDay())}/delete")" Label="Remove" Submit="Remove this price" Danger="true"><p>The price for @DayText.Short(each.Date) will be removed.</p></RevealForm></Cell>
+                    }
+                </tr>
+            }
+        </StackedTable>
+        @if (prices.Count > Recent) { <p class="small soft">The latest @Recent of @prices.Count.</p> }
+    </section>
+}
+
+@code {
+    private const int Recent = 12;
+
+    [Parameter] public Guid Account { get; set; }
+    [Parameter] public Guid Security { get; set; }
+    /// <summary>The entry whose form is open.</summary>
+    [SupplyParameterFromQuery(Name = "edit")] private string? EditId { get; set; }
+
+    private HouseholdNames? names;
+    private Holding? holding;
+    private Account inAccount = null!;
+    private IReadOnlyList<HoldingEntry> entries = [];
+    private IReadOnlyList<SecurityPrice> prices = [];
+    private DateOnly today;
+
+    private string Address => ShareText.Link($"{Account}", $"{Security}");
+    private bool IsOpen => inAccount.ClosedOn is null;
+
+    private string Edit(HoldingEntry entry) => $"{Address}?edit={entry.Id}#entry-{entry.Id}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (namesRead, all, entriesRead, pricesRead) = (HouseholdNames.LoadAsync(Api), Api.ListHoldingsAsync(), Api.ListEntriesAsync($"{Account}", $"{Security}"), Api.ListPricesAsync($"{Security}"));
+        await Task.WhenAll(namesRead, all, entriesRead, pricesRead);
+        var read = await namesRead;
+        today = (await all).Date.ToDay();
+        holding = (await all).Holdings.FirstOrDefault(h => h.AccountId == $"{Account}" && h.Security.Id == $"{Security}") ?? throw new ApiNotFoundException();
+        inAccount = read.Accounts.First(a => a.Id == holding.AccountId);
+        (entries, prices) = (await entriesRead, await pricesRead);
+        names = read;
+    }
+
+    private static string Words(HoldingEntry entry) => $"{UnitText.Units(entry.UnitsE8)} {(entry.UnitsE8 == 100_000_000 ? "unit" : "units")}";
+
+    private static string Note(HoldingEntry entry) => string.Join(". ", new[]
+    {
+        entry.CostBasis == CostBasis.Estimate ? "The cost is an estimate" : entry.CostBasis == CostBasis.NotKnown ? "The cost isn't known" : "",
+        entry.BrokerageCents > 0 ? $"Brokerage {MoneyText.Format(entry.BrokerageCents)}" : "",
+        entry.Reference.Length > 0 ? $"Reference {entry.Reference}" : "",
+    }.Where(n => n.Length > 0));
+}

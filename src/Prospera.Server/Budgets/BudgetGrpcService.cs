@@ -62,7 +62,7 @@ public sealed partial class BudgetGrpcService(
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = (await db.LockAccountAsync(id, ct)).RequireOpen();
-        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance comes from recorded values, so there is no spending to see.");
+        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance doesn't come from transactions, so there is no spending to see.");
         var chosen = await db.BudgetAccounts.SingleOrDefaultAsync(a => a.AccountId == id, ct);
         var before = BudgetLines.BudgetOf(account, chosen?.InBudget);
         if (before is not null != request.InBudget)

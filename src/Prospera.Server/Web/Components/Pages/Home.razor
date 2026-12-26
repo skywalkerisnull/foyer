@@ -138,7 +138,7 @@
     </div>
     @foreach (var account in worth.Accounts.Where(a => a.ValueIsOld))
     {
-        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a></p>
+        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. @if (accounts.FirstOrDefault(a => a.Id == account.AccountId)?.Source == BalanceSource.Holdings) { <a class="tap tap--after" href="/shares/prices">Enter new prices</a> } else { <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a> }</p>
     }
     @foreach (var account in accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents))
     {

@@ -45,6 +45,10 @@ public sealed class Scene : IAsyncDisposable
     /// <summary>The address of a set aside envelope with goals, once everything is set up.</summary>
     public string SetAside { get; private set; } = "";
 
+    /// <summary>A shares account with holdings, once everything is set up, and the address of one of them.</summary>
+    public Account Shares { get; private set; } = null!;
+    public string Holding { get; private set; } = "";
+
     public string Category(string name) => categories[name];
 
     public Task<IPage> SignInAsync(bool javaScript = true, bool phone = false, ColorScheme? colorScheme = null) =>
@@ -56,7 +60,7 @@ public sealed class Scene : IAsyncDisposable
         Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
         {
             Name = name, Kind = kind, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening,
-            Source = kind is AccountKind.Property or AccountKind.Super ? BalanceSource.Values : BalanceSource.Transactions, Owners = { new AccountOwner { PersonId = Alex.Id, BasisPoints = 10000 } },
+            Source = kind is AccountKind.Property or AccountKind.Super ? BalanceSource.Values : kind is AccountKind.Shares ? BalanceSource.Holdings : BalanceSource.Transactions, Owners = { new AccountOwner { PersonId = Alex.Id, BasisPoints = 10000 } },
         });
 
     public Task<Transaction> SpendAsync(DateOnly day, long cents, string description, string category) =>
@@ -121,6 +125,7 @@ public sealed class Scene : IAsyncDisposable
         // Two on one envelope, which its bill empties faster than it fills.
         foreach (var (name, cents) in new[] { ("Winter power bills", 60_000L), ("A new heater", 120_000L) })
             await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, EnvelopeId = bills.Id, TargetCents = cents, TargetDate = Day(new(2027, 6, 30)) });
+        await AddSharesAsync();
         SetAside = $"/week/envelopes/{bills.Id}";
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 
@@ -135,6 +140,29 @@ public sealed class Scene : IAsyncDisposable
             {
                 BudgetId = budget.Id, Name = name, Kind = kind, WeeklyCents = weekly, StartWeek = Day(new(2026, 12, 14)), CategoryIds = { Category(category) },
             });
+    }
+
+    /// <summary>Two holdings, one with an old price and a cost that isn't known, and one all sold.</summary>
+    private async Task AddSharesAsync()
+    {
+        Shares = await AddAccountAsync("Index funds", AccountKind.Shares, 0);
+        var first = await EnterAsync("TSAU1", "Tallow Street Australian Index", HoldingEntryKind.AlreadyOwn, new(2026, 1, 15), 120_50000000, 11_000_00, 95_120_000);
+        await EnterAsync("TSAU1", "", HoldingEntryKind.Buy, new(2026, 12, 23), 10_00000000, 995_50);
+        await EnterAsync("KSTR1", "Kestrel Infrastructure", HoldingEntryKind.AlreadyOwn, new(2026, 3, 2), 2_000_00000000, 0, 3_450_000);
+        await EnterAsync("TSWD1", "Tallow Street World Index", HoldingEntryKind.Buy, new(2026, 2, 2), 40_00000000, 2_000_00);
+        await EnterAsync("TSWD1", "", HoldingEntryKind.Sell, new(2026, 8, 3), 40_00000000, 2_310_00);
+        await Api.CallAsync<SecurityPrice>(HttpMethod.Put, $"/v1/securities/{first.SecurityId}/prices", new RecordPriceRequest { Date = Day(new(2026, 12, 24)), PriceMicros = 101_250_000 });
+        Holding = $"/shares/{Shares.Id}/{first.SecurityId}";
+
+        Task<HoldingEntry> EnterAsync(string code, string name, HoldingEntryKind kind, DateOnly on, long units, long cents, long? price = null)
+        {
+            var request = new CreateEntryRequest
+            {
+                AccountId = Shares.Id, NewSecurity = new() { Code = code, Name = name.Length > 0 ? name : code, Exchange = SecurityExchange.NotListed, Kind = SecurityKind.Fund }, Kind = kind, Date = Day(on), UnitsE8 = units, AmountCents = cents,
+            };
+            if (price is { } micros) request.PriceMicros = micros;
+            return Api.CallAsync<HoldingEntry>(HttpMethod.Post, "/v1/holdings/entries", request);
+        }
     }
 
     private IEnumerable<Task> History()

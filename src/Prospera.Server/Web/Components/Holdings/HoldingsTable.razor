@@ -1,0 +1,43 @@
+@* What is held: a table on a desktop, and on a phone a list with one link a row. Drawn twice; app.css picks one. *@
+<div class="holdings-wide">
+    <table class="table">
+        <thead><tr><th scope="col">Holding</th><th scope="col" class="r">Price</th><th scope="col" class="r">Units</th><th scope="col" class="r">Worth</th><th scope="col" class="r">Gain</th></tr></thead>
+        <tbody>
+            @foreach (var holding in Holdings)
+            {
+                var (worth, gain) = ShareText.For(holding, PersonId);
+                <tr>
+                    <th scope="row"><a href="@ShareText.Link(holding)">@holding.Security.Code</a><br /><span class="small soft">@holding.Security.Name</span></th>
+                    <td class="r">@if (holding.Price is { } price) { @UnitText.Price(price.PriceMicros)<br /><span class="small"><PriceDate Date="price.Date.ToDay()" Today="Today" IsOld="holding.PriceIsOld" /></span> }</td>
+                    <td class="r num">@UnitText.Units(holding.UnitsE8)</td>
+                    <td class="r"><Money Cents="worth" /></td>
+                    <td class="r"><GainText Cents="gain" /></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+<ul class="account-list holdings-list">
+    @foreach (var holding in Holdings)
+    {
+        var (worth, gain) = ShareText.For(holding, PersonId);
+        <li>
+            <a class="account" href="@ShareText.Link(holding)">
+                <span class="account-name">@holding.Security.Code</span>
+                <span class="account-balance"><Money Cents="worth" /></span>
+                <span class="account-meta">
+                    <span>@UnitText.Units(holding.UnitsE8)@(holding.Price is { } price ? $" at {UnitText.Price(price.PriceMicros)}" : "")</span>
+                    <GainText Cents="gain" />
+                    @if (holding.PriceIsOld) { <PriceDate Date="holding.Price.Date.ToDay()" Today="Today" IsOld="true" /> }
+                </span>
+            </a>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Holding> Holdings { get; set; } = [];
+    /// <summary>Whose part of the money to show; null for all of it. Units and prices are the whole holding's.</summary>
+    [Parameter] public string? PersonId { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+}
