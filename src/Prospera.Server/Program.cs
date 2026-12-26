@@ -121,6 +121,7 @@ app.MapGrpcService<ChangeGrpcService>();
 app.MapGrpcService<ForecastGrpcService>();
 app.MapGrpcService<ScenarioGrpcService>();
 app.MapGrpcService<GoalGrpcService>();
+app.MapGrpcService<Prospera.Server.Reconciliations.ReconciliationGrpcService>();
 app.MapGrpcService<LoanInterestGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();

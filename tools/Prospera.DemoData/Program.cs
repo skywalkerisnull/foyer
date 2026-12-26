@@ -260,7 +260,32 @@ internal static class DemoProgram
         }
 
         output.WriteLine(goals.Done.Count > 0 ? "The goals are added." : "The goals were there already, so nothing was changed.");
-        return await AddOldLoanAsync(ready, output, ct);
+        var loan = await AddOldLoanAsync(ready, output, ct);
+        return loan != 0 ? loan : await AddReconciliationsAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddReconciliationsAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var reconcile = new ReconcileStage(ready, output);
+        try
+        {
+            if (!await reconcile.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the reconciliations: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("reconciliations", ready, () => reconcile.AddAsync(ct), () => (reconcile.Current, reconcile.Done),
+                "Discard the one under way on the reconcile page if it isn't wanted.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but nothing is reconciled. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(reconcile.Done.Count > 0 ? "The reconciliations are added." : "Something was reconciled already, so nothing was changed.");
+        return 0;
     }
 
     private static async Task<int> AddOldLoanAsync(Ready ready, TextWriter output, CancellationToken ct)

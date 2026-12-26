@@ -9,6 +9,7 @@ using Prospera.Server.Categories;
 using Prospera.Server.Data;
 using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Reconciliations;
 using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Imports;
@@ -229,9 +230,10 @@ public sealed class ImportGrpcService(
                     DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version,
                 },
                 Categorised = db.Transactions.Count(t => t.ImportId == i.Id && (t.CategoryId != null || t.IsSplit)),
+                Reconciled = db.Transactions.Count(t => t.ImportId == i.Id && db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished))),
             })
             .ToListAsync(context.CancellationToken);
-        return new() { Imports = { imports.Select(i => ToMessage(i.Import, i.Categorised)) } };
+        return new() { Imports = { imports.Select(i => ToMessage(i.Import, i.Categorised, i.Reconciled)) } };
     }
 
     /// <summary>Locks and loads an import until the transaction ends. NOT_FOUND when it doesn't exist.</summary>
@@ -510,9 +512,10 @@ public sealed class ImportGrpcService(
     ];
 
     private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct) =>
-        ToMessage(import, await db.Transactions.CountAsync(t => t.ImportId == import.Id && (t.CategoryId != null || t.IsSplit), ct));
+        ToMessage(import, await db.Transactions.CountAsync(t => t.ImportId == import.Id && (t.CategoryId != null || t.IsSplit), ct),
+            (await db.ReconciledOnAsync(await db.Transactions.Where(t => t.ImportId == import.Id).Select(t => t.Id).ToListAsync(ct), ct)).Count);
 
-    private static Import ToMessage(ImportEntity import, int categorised) => new()
+    private static Import ToMessage(ImportEntity import, int categorised, int reconciled = 0) => new()
     {
         Id = import.Id.ToString(),
         AccountId = import.AccountId.ToString(),
@@ -537,6 +540,7 @@ public sealed class ImportGrpcService(
             }
             : null,
         CategorisedCount = categorised,
+        ReconciledCount = reconciled,
         MovedOpening = import.NewOpeningDate is not null,
         Version = import.Version,
     };

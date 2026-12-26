@@ -9,6 +9,7 @@ using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Reconciliations;
 using Prospera.Server.Transactions;
 using RateStep = Prospera.Forecasting.RateStep;
 
@@ -39,6 +40,17 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
 
         var stated = (await db.RecordedValues.AsNoTracking().Where(v => ids.Contains(v.AccountId) && v.Date <= today).OrderBy(v => v.Date).Select(v => new { v.AccountId, v.Date, v.AmountCents }).ToListAsync(ct))
             .ToLookup(v => v.AccountId, v => new Entry(v.Date, v.AmountCents));
+        // The check holds a statement against the end of its day. What a reconciliation left for the next statement, though
+        // dated by then, is added back, or the two would look apart when they aren't.
+        var carried = new Dictionary<(Guid, DateOnly), long>();
+        foreach (var statement in (await db.StatementsAsync(ids, ct)).SelectMany(s => s))
+        {
+            var from = DateOnly.FromDayNumber(Math.Max(0, statement.Date.DayNumber - DifferenceFinder.RepeatDays));
+            carried[(statement.AccountId, statement.Date)] = await db.Transactions
+                .Where(t => t.AccountId == statement.AccountId && t.Date >= from && t.Date <= statement.Date
+                    && !db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished && r.StatementDate <= statement.Date)))
+                .SumAsync(t => (long?)t.AmountCents, ct) ?? 0;
+        }
 
         var lines = await (from l in CategoryLines.Query(db, db.Transactions.AsNoTracking().Where(t => t.AccountId == id && t.Date <= today && t.TransferId == null && t.TransferAccountId == null))
                            join t in db.Transactions on l.TransactionId equals t.Id
@@ -58,7 +70,8 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
             var own = entries[account.Id].ToList();
             // Even a few days after an open account's last transaction, its next file may have something.
             return new(account.Id, account.OpeningDate, account.OpeningBalanceCents, own,
-                account.ClosedOn is null ? own.Select(e => e.On).Concat(stated[account.Id].Select(s => s.On)).Append(account.OpeningDate).Max() : null, [.. stated[account.Id]]);
+                account.ClosedOn is null ? own.Select(e => e.On).Concat(stated[account.Id].Select(s => s.On)).Append(account.OpeningDate).Max() : null,
+                [.. stated[account.Id].Select(s => s with { Cents = s.Cents + carried.GetValueOrDefault((account.Id, s.On)) })]);
         }
     }
 

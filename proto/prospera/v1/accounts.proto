@@ -182,6 +182,9 @@ message RecordedValue {
   // What the opening balance and transactions give for that date; only set when the balance comes from
   // transactions. The recorded amount never changes it.
   optional int64 calculated_cents = 3;
+  // Whether a finished reconciliation recorded it. It is then removed by undoing that, and calculated_cents is what
+  // the transactions on that statement and the ones before come to.
+  bool reconciled = 4;
 }
 
 // Asks for the accounts.

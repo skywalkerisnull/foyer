@@ -555,3 +555,26 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .table--stack .working > td { display: block; }
   .table--stack .working > td::before { content: none; }
 }
+
+/* Reconciling: the figures stay in view while the statement is ticked through. */
+.rec { display: flex; flex-direction: column; gap: var(--s-4); }
+.rec-bar { position: sticky; top: 0; z-index: 5; background: var(--c-surface); border: 1px solid var(--c-line-strong); border-radius: var(--r-1); padding: var(--s-2) var(--s-3); display: grid; gap: var(--s-2); }
+.rec-bar .form { gap: 0; }
+.rec-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); margin: 0; }
+.rec-figures dt { font-size: var(--fs-s); color: var(--c-ink-soft); }
+.rec-figures dd { margin: 0; font-weight: var(--fw-bold); overflow-wrap: anywhere; }
+.rec-hints > summary { display: flex; align-items: center; gap: var(--s-2); min-height: var(--tap); cursor: pointer; font-weight: var(--fw-bold); }
+.rec-hints .list-main { flex-basis: 14rem; }
+.rec-line { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; grid-template-areas: "tick desc amount" "tick meta meta"; gap: 0 var(--s-3); align-items: baseline; padding: var(--s-1) 0; border-bottom: 1px solid var(--c-line); scroll-margin-top: 11rem; }
+.rec-line > form { grid-area: tick; align-self: center; }
+.rec-desc { grid-area: desc; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.rec-amount { grid-area: amount; text-align: right; font-weight: var(--fw-medium); }
+.rec-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-3); font-size: var(--fs-s); color: var(--c-ink-soft); }
+.rec-meta a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.rec-tick { display: grid; justify-items: center; align-content: center; gap: 2px; width: 3.5rem; min-height: var(--tap); padding: var(--s-1) 0; border: 0; background: none; color: var(--c-ink-soft); font: inherit; font-size: var(--fs-s); cursor: pointer; }
+.rec-box { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 2px solid var(--c-line-strong); border-radius: var(--r-1); }
+.rec-tick[aria-pressed="true"] { color: var(--c-ink); font-weight: var(--fw-bold); }
+.rec-tick[aria-pressed="true"] .rec-box { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.rec-mark { display: inline-flex; align-items: center; gap: var(--s-1); }
+.rec-mark .icon { width: 1rem; height: 1rem; }
+@media (min-width: 48rem) { .rec-meta a { min-height: var(--control); } }

@@ -18,6 +18,7 @@ internal static class AllPages
         {
             ["/accounts/{id:guid}"] = account,
             ["/accounts/{id:guid}/interest"] = account + "/interest",
+            ["/accounts/{id:guid}/reconcile"] = account + "/reconcile",
             ["/import/{id:guid}"] = draft,
             ["/week/envelopes/{id:guid}"] = envelope,
             ["/whatif/{id:guid}"] = scenario,

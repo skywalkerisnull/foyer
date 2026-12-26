@@ -5,6 +5,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Reconciliations;
 
 namespace Prospera.Server.Accounts;
 
@@ -205,6 +206,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var value = await db.RecordedValues.SingleOrDefaultAsync(v => v.AccountId == id && v.Date == date, ct);
         if (value?.AmountCents != cents)
         {
+            await RequireNotReconciledAsync(id, date, ct);
             // The date is always kept, though it is what stays the same: without it nobody could tell which value this was.
             changes.Record(RecordTypes.Account, id, "value_recorded",
             [
@@ -234,10 +236,20 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var value = await db.RecordedValues.SingleOrDefaultAsync(v => v.AccountId == id && v.Date == date, ct) ?? throw RpcErrors.NotFound("Value");
         changes.Record(RecordTypes.Account, id, "value_deleted",
             FieldChange.Between([RecordedField.Date("date", value.Date), RecordedField.Cents("amount_cents", value.AmountCents)], []));
+        await RequireNotReconciledAsync(id, value.Date, ct);
         db.RecordedValues.Remove(value);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new();
+    }
+
+    /// <summary>A reconciled statement's balance stays as it was reconciled, until that is undone.</summary>
+    private async Task RequireNotReconciledAsync(Guid id, DateOnly date, CancellationToken ct)
+    {
+        if (await db.Reconciliations.AnyAsync(r => r.AccountId == id && r.IsFinished && r.StatementDate == date, ct))
+        {
+            throw RpcErrors.Precondition("This date's balance is from a reconciled statement. Undo that reconciliation to change it.");
+        }
     }
 
     private async Task<AccountEntity> LockAsync(Guid id, uint version, CancellationToken ct)
@@ -378,10 +390,15 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             }
         }
 
+        // A reconciled one is held against what was ticked for it: what fell on the next statement isn't a difference.
+        var reconciled = account.Source != BalanceSource.Transactions || values.Count == 0
+            ? [] : (await db.StatementsAsync([account.Id], ct))[account.Id].ToDictionary(s => s.Date, s => s.ReconciledCents);
+
         return [.. values.Select(v =>
         {
             var message = new RecordedValue { Date = v.Date.ToProto(), AmountCents = v.AmountCents };
             if (calculated.TryGetValue(v.Date, out var cents)) message.CalculatedCents = cents;
+            if (reconciled.TryGetValue(v.Date, out var ticked)) (message.Reconciled, message.CalculatedCents) = (true, ticked);
             return message;
         })];
     }

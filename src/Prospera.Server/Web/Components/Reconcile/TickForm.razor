@@ -1,0 +1,26 @@
+@inject IHttpContextAccessor Accessor
+@* A button that ticks or unticks one transaction. With htmx only its row, the figures and the hints are replaced, and ticks are
+   sent one after another, so none is lost when they are tapped quickly. *@
+<form class="@Css" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML" hx-select-oob="@Oob"
+      hx-sync="closest #rec:queue all" hx-disabled-elt="find button">
+    <AntiforgeryToken />
+    <input type="hidden" name="reconciliation" value="@Reconciliation" />
+    <input type="hidden" name="ticked" value="@(Tick ? "true" : "false")" />
+    @ChildContent
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Account { get; set; } = "";
+    [Parameter, EditorRequired] public string Reconciliation { get; set; } = "";
+    [Parameter, EditorRequired] public string Transaction { get; set; } = "";
+    /// <summary>What the tap does: tick it, or untick it.</summary>
+    [Parameter] public bool Tick { get; set; }
+    /// <summary>The row to replace; null to replace everything, as when the button isn't in the row.</summary>
+    [Parameter] public string? Row { get; set; }
+    [Parameter] public string Css { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Address => $"/accounts/{Account}/reconcile/tick/{Transaction}{Accessor.HttpContext!.Request.QueryString}";
+    private string Target => Row ?? "#rec";
+    private string? Oob => Row is null ? null : "#rec-bar,#rec-help,#rec-all";
+}

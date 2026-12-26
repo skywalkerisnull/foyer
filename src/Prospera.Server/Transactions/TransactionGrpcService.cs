@@ -6,6 +6,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Reconciliations;
 
 namespace Prospera.Server.Transactions;
 
@@ -297,6 +298,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var splitIds = rows.Where(r => r.IsSplit).Select(r => r.Id).ToList();
         var parts = (splitIds.Count == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => splitIds.Contains(s.TransactionId)).OrderBy(s => s.Part).ToListAsync(ct))
             .ToLookup(s => s.TransactionId, s => new SplitPart { AmountCents = s.AmountCents, CategoryId = s.CategoryId.ToString(), Note = s.Note });
+        var reconciled = await db.ReconciledOnAsync([.. rows.Select(r => r.Id)], ct);
         return [.. rows.Select(row =>
         {
             var other = row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id);
@@ -315,6 +317,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",
                 TransferTransactionId = other?.Id.ToString() ?? "",
                 Parts = { parts[row.Id] },
+                ReconciledOn = reconciled.TryGetValue(row.Id, out var statement) ? statement.ToProto() : null,
             };
         })];
     }

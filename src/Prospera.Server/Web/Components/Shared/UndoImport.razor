@@ -5,6 +5,10 @@
     {
         <p><strong>@ImportWords.Count(Import.CategorisedCount, "categorised transaction") will be lost</strong>, with the @(Import.CategorisedCount == 1 ? "category it has" : "categories they have").</p>
     }
+    @if (Import.ReconciledCount > 0)
+    {
+        <p><strong>@ImportWords.Count(Import.ReconciledCount, "of them is reconciled", "of them are reconciled"), so a reconciled statement will no longer agree.</strong></p>
+    }
     @if (Import.MovedOpening) { <p>The account goes back to the opening date and balance it had before.</p> }
 </RevealForm>
 

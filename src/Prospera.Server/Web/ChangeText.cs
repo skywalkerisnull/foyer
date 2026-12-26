@@ -67,6 +67,15 @@ internal static class ChangeText
                     : $"recorded a balance of {now} for {name} on {on}", []);
             case "value_deleted" when Value(fields, "amount_cents") is { } removed && Value(fields, "date") is { } date:
                 return new($"removed the balance of {Show("amount_cents", removed)} recorded for {name} on {Show("date", date)}", []);
+            case "reconcile_started" or "reconciled" or "reconcile_discarded" or "reconcile_undone" when Value(fields, "date") is { } statement:
+                var closing = Show("date", statement);
+                return new(change.Action switch
+                {
+                    "reconciled" => $"reconciled {name} to {closing}",
+                    "reconcile_started" => $"started reconciling {name} to {closing}",
+                    "reconcile_discarded" => $"discarded the reconciliation of {name} to {closing}",
+                    _ => $"undid the reconciliation of {name} to {closing}",
+                }, Lines(change, "date"));
             case "suggestion_dismissed":
                 // A transfer's key is about the other account's id, which says nothing to a person.
                 return new(Value(fields, "key") is { } key && !(key.Split(' ') is ["TRANSFER", var other, ..] && Guid.TryParse(other, out _))
