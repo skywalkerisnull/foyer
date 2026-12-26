@@ -215,9 +215,9 @@ message Import {
   int32 noted_count = 25;
   // How many are one side of a transfer.
   int32 transfer_count = 26;
-  // How many of its transactions Prospera linked to the other side of a transfer.
+  // How many of its transactions Prospera linked to the other side of a transfer. Not given in a list of imports.
   int32 linked_count = 40;
-  // How many are waiting for the other side of a transfer, from the other account's file.
+  // How many are waiting for the other side of a transfer, from the other account's file. Not given in a list of imports.
   int32 waiting_count = 41;
 }
 

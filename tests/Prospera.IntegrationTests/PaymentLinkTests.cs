@@ -104,6 +104,13 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var statement = await ImportAsync(home, card, (1, 16, cents, "Payment thank you"));
 
         Assert.Equal((1, 0), (statement.LinkedCount, statement.WaitingCount));
+        // Its page reads it again, and says the same: a transfer needs no category.
+        var read = (await home.GetAsync<GetImportResponse>($"/v1/imports/{statement.Id}")).Import;
+        Assert.Equal((1, 0, 1), (read.LinkedCount, read.WaitingCount, read.TransferCount));
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var page = await browser.ReadPageAsync($"/import/{statement.Id}");
+        Assert.Contains("1 transfer linked", page);
+        Assert.DoesNotContain("no category yet", page);
         var arrived = await OneAsync(home, card, cents);
         Assert.Equal(arrived.Id, (await home.ReadAsync(waiting)).TransferTransactionId);
 

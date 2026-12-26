@@ -22,7 +22,7 @@
     }
     else
     {
-        var uncategorised = Math.Max(0, import.TransactionCount - import.CategorisedCount);
+        var uncategorised = Math.Max(0, import.TransactionCount - import.CategorisedCount - import.TransferCount);
         <Notice Icon="check">
             <p><strong>@ImportWords.Count(result.Saved, "transaction") saved to @accountName.</strong> @(uncategorised == 0 ? "" : uncategorised == 1 ? "1 of them has no category yet." : uncategorised == import.TransactionCount ? "None of them has a category yet." : $"{ImportWords.Count(uncategorised, "of them has", "of them have")} no category yet.")</p>
             @if (uncategorised > 0)

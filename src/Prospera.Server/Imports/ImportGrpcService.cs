@@ -388,6 +388,7 @@ public sealed class ImportGrpcService(
         var holdings = await HoldingsAsync(import.AccountId is { } a ? [a] : [], ct);
         var message = ToMessage(import, 0, await ReconciledCountAsync(import, ct));
         Fill(message, holdings);
+        await CountTransfersAsync(message, id, ct);
         var response = new GetImportResponse { Import = message };
         if (import.AccountId is not { } accountId) return response;
 
@@ -1273,13 +1274,19 @@ public sealed class ImportGrpcService(
         new("saved_count", import.SavedCount.ToString(CultureInfo.InvariantCulture)),
     ];
 
+    /// <summary>What Prospera linked of an import's, and what waits for another account's file.</summary>
+    private async Task CountTransfersAsync(Import message, Guid id, CancellationToken ct)
+    {
+        var rows = db.Transactions.Where(t => t.ImportId == id);
+        message.LinkedCount = await rows.CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
+        message.WaitingCount = await rows.CountAsync(t => t.TransferAccountId != null && db.Accounts.Any(a => a.Id == t.TransferAccountId && a.Source == BalanceSource.Transactions), ct);
+    }
+
     private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct)
     {
         var message = ToMessage(import, 0, await ReconciledCountAsync(import, ct));
         Fill(message, await HoldingsAsync(import.AccountId is { } account ? [account] : [], ct));
-        var rows = db.Transactions.Where(t => t.ImportId == import.Id);
-        message.LinkedCount = await rows.CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
-        message.WaitingCount = await rows.CountAsync(t => t.TransferAccountId != null && db.Accounts.Any(a => a.Id == t.TransferAccountId && a.Source == BalanceSource.Transactions), ct);
+        await CountTransfersAsync(message, import.Id, ct);
         return message;
     }
 
