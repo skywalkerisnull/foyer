@@ -37,7 +37,8 @@ service AccountService {
 
   // Replaces an account's details and owners. New shares apply to all of its history. ABORTED when it
   // changed since the version given. FAILED_PRECONDITION when the balance source would change although the
-  // account has transactions or values, or the opening date would pass one of them.
+  // account has transactions or values, or the opening date would pass one of them. A shares account may change from
+  // values to holdings all the same, and back while it has no entries: its values are kept.
   rpc UpdateAccount(UpdateAccountRequest) returns (UpdateAccountResponse) {
     option (google.api.http) = {
       put: "/v1/accounts/{id}"
@@ -111,7 +112,7 @@ enum AccountKind {
   ACCOUNT_KIND_OTHER_LOAN = 7;
   // Superannuation. Its balance comes from values.
   ACCOUNT_KIND_SUPER = 8;
-  // Shares and funds. Their balance comes from values.
+  // Shares and funds. Their balance comes from values, or from what the account holds.
   ACCOUNT_KIND_SHARES = 9;
   // A house or land. Its balance comes from values.
   ACCOUNT_KIND_PROPERTY = 10;
@@ -131,6 +132,9 @@ enum BalanceSource {
   BALANCE_SOURCE_TRANSACTIONS = 1;
   // The latest recorded value. The account counts from its first one.
   BALANCE_SOURCE_VALUES = 2;
+  // What the account holds, for shares accounts: the units at a day's end at the last price up to that day. See
+  // ShareService. Values recorded before its first entry stay as its history up to the day before.
+  BALANCE_SOURCE_HOLDINGS = 3;
 }
 
 // One owner's part of an account.
@@ -167,7 +171,8 @@ message Account {
   bool is_debt = 11;
   // Today's balance; not set when there is none, because the account is closed or has no value yet.
   optional int64 balance_cents = 12;
-  // The date of the recorded value the balance is from; not set when it comes from transactions.
+  // The date of the recorded value the balance is from, or the oldest price's date among what it holds. Not set when it
+  // comes from transactions.
   google.type.Date value_date = 13;
   // Changes each time the account is saved. Send it back when changing it.
   uint32 version = 14;

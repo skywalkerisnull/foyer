@@ -1,0 +1,64 @@
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Charts
+@* The usual route: what recurring pays, transfers and bills say should move in the period, and whether each was seen. *@
+<section class="panel" aria-labelledby="planned-heading">
+    <h2 id="planned-heading">Planned for @Title</h2>
+    @if (Flow.Planned.Movements.Count == 0)
+    {
+        <p>Nothing that comes again was due. Add your pays, transfers and bills to see the usual way your money goes.</p>
+        <a class="btn" href="/recurring">Go to Bills and income</a>
+    }
+    else
+    {
+        <p>@PlannedView.Summary(Flow.Planned)</p>
+        @if (picture is not null)
+        {
+            <div class="chart"><FlowChart Picture="picture" /></div>
+            @foreach (var note in picture.Notes) { <p class="chart-notes flow-wide">@note</p> }
+        }
+        @foreach (var loop in Flow.Planned.Loops)
+        {
+            <p class="chart-notes">Goes round and comes back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(Names.AccountName)).<span class="flow-wide"> The picture leaves it out.</span></p>
+        }
+        <p class="chart-notes">Only bills, pays and transfers that Prospera knows come again are here. Everyday spending isn't. Amounts are the planned ones.</p>
+        <EstimateNote />
+    }
+</section>
+@if (Flow.Planned.Movements.Count > 0)
+{
+    <section class="panel" id="planned" aria-labelledby="planned-list">
+        <h2 id="planned-list">Each payment</h2>
+        <ul class="due-list">
+            @foreach (var (movement, due) in Dues)
+            {
+                var (css, icon, words) = PlannedView.State(due, Today);
+                var address = RecurringForms.Url(null, ("item", due.ItemId), ("due", DayText.ForInput(due.Due.ToDay())));
+                <li class="due">
+                    <span class="due-date">@BudgetText.Day(due.Due.ToDay())</span>
+                    <span class="list-main"><a href="@address">@due.Name</a><small>@PlannedView.About(movement, due)</small></span>
+                    <Money Cents="@Math.Abs(due.HasActualCents ? due.ActualCents : due.PlannedCents)" />
+                    <span class="due-state">
+                        <span class="state @css"><Icon Name="@icon" />@words</span>
+                        @if (PlannedView.LookOf(due) == BandLook.NotSeen) { <a class="btn" href="@address" aria-label="@($"Fix {due.Name}, {DayText.Short(due.Due)}")">Fix</a> }
+                    </span>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public GetFlowResponse Flow { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private FlowPicture? picture;
+
+    private string Title => Flow.Period == FlowPeriod.Month ? FlowText.Period(Flow) : $"{DayText.Short(Flow.From)} to {DayText.Short(Flow.Planned.To)}";
+
+    /// <summary>What wasn't seen comes first, since something may need doing; the rest by day.</summary>
+    private IEnumerable<(FlowMovement Movement, Occurrence Due)> Dues => Flow.Planned.Movements.SelectMany(m => m.Dues.Select(d => (m.Movement, Due: d)))
+        .OrderByDescending(d => PlannedView.LookOf(d.Due) == BandLook.NotSeen).ThenBy(d => d.Due.Due.ToDay()).ThenBy(d => d.Due.Name, StringComparer.OrdinalIgnoreCase);
+
+    protected override void OnParametersSet() => picture = FlowPicture.Of(PlannedView.AsFlow(Flow, Names), Flow.Planned.Movements);
+}

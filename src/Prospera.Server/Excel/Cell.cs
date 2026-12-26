@@ -10,6 +10,8 @@ internal enum CellKind
     Number,
     Rate,
     Exact,
+    Units,
+    Price,
 }
 
 /// <summary>One cell of a <see cref="Sheet"/>: a value, or a formula with the value it comes to.</summary>
@@ -56,6 +58,12 @@ internal readonly record struct Cell
     /// show as $0.3333.
     /// </summary>
     public static Cell Exact(long numerator, long denominator) => new(CellKind.Exact, numerator, divisor: Positive(denominator));
+
+    /// <summary>Units of a share or a fund, in hundred-millionths: 12,050,000,000 is 120.5.</summary>
+    public static Cell Units(long unitsE8) => new(CellKind.Units, unitsE8, divisor: 100_000_000);
+
+    /// <summary>The price of one unit, in millionths of a dollar; null is an empty cell.</summary>
+    public static Cell Price(long? micros) => micros is { } known ? new(CellKind.Price, known, divisor: 1_000_000) : Blank;
 
     /// <summary>
     /// A formula, with what it comes to. Apps that don't calculate, such as a phone's preview, show <paramref name="cached"/>, and

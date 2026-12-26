@@ -39,6 +39,9 @@ internal static class LoanFigures
     /// <summary>As far ahead as the forecast looks: a home loan's whole term.</summary>
     private const int Years = 30;
 
+    /// <summary>How far back a loan's repayments say which account pays it.</summary>
+    private const int RepaidOverWeeks = 13;
+
     public static bool IsLoan(this Account account) => account.Kind.Terms() == Server.Data.TermsKind.Loan;
 
     /// <summary>Home loans first, then car loans, then the rest; the most owed first among each.</summary>
@@ -95,6 +98,21 @@ internal static class LoanFigures
                     owed, PayoffOf(loan.Id, owed, entered[i] is not null, run), checkedAs[i]);
             }),
         ];
+    }
+
+    /// <summary>
+    /// The account that has paid most of a loan lately, by its own transactions, or that its recurring repayment comes from. Null
+    /// when the terms name it already, nothing says, or it isn't an open account that holds cash.
+    /// </summary>
+    /// <param name="transactions">The loan's, any number of the latest.</param>
+    public static Account? PaidFromInstead(LoanView loan, IReadOnlyList<Transaction> transactions, IReadOnlyList<Account> accounts, DateOnly today)
+    {
+        if (loan.Terms is not { } terms) return null;
+        var paid = transactions.Where(t => t.AmountCents > 0 && t.TransferAccountId.Length > 0 && t.Date.ToDay() > today.AddDays(-7 * RepaidOverWeeks))
+            .GroupBy(t => t.TransferAccountId, t => t.AmountCents).Select(g => (AccountId: g.Key, Cents: g.Sum())).ToList();
+        var most = paid.Find(p => 2 * p.Cents > paid.Sum(a => a.Cents)).AccountId
+            ?? (paid.Count == 0 && loan.Repayments.Select(r => r.AmountCents < 0 ? r.AccountId : r.OtherAccountId).Distinct().ToList() is [var only] ? only : null);
+        return most is null || most == terms.PaidFromAccountId ? null : accounts.FirstOrDefault(a => a.Id == most && a.ClosedOn is null && a.Kind.HoldsCash());
     }
 
     private static LoanPayoff PayoffOf(string id, long? owed, bool hasTerms, RunForecastResponse? run)

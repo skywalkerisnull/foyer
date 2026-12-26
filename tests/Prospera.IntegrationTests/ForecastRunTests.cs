@@ -263,7 +263,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
             new CreateEnvelopeRequest { Name = "Groceries", Kind = EnvelopeKind.Spending, WeeklyCents = 25_000, CategoryIds = { (await home.AddCategoryAsync()).Id } });
 
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         var (alex, sam) = (Guid.Parse(home.Alex.Id), Guid.Parse(home.Sam.Id));
         Owner[] both = [new(alex, 5000, 0), new(sam, 5000, 1)];
@@ -389,6 +389,37 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Equal("The forecast uses the pay details, so the new amount from 28 January 2027 isn't used. To see it now, add a pay change under What if. Once it starts, change the pay before tax and after tax in its pay details.", gap.Message);
     }
 
+    /// <summary>Pay lands in the everyday account, goes on to one that holds it for the loan, and from there to the loan.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]     // the holding account is counted in the budget, and the envelope names the loan instead of it
+    public async Task A_loan_paid_two_steps_from_the_pay_is_money_out_once(bool counted)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var api = new ProsperaApiClient(home.Client);
+        var everyday = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
+        var holding = await home.AddAsync(home.NewJointAccount(AccountKind.Savings, opening: 1_000_000));
+        var loan = await AddLoanAsync(home, 50_000_000);
+        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(holding) });
+        await AddItemAsync(home, everyday, RecurringKind.Transfer, -350_000, "To loan holding", Day(2027, 1, 1), other: holding);
+        await api.ListBudgetsAsync(Ct);
+        if (counted) await api.SetBudgetAccountAsync(new() { AccountId = holding.Id, InBudget = true }, Ct);
+        // Less than the repayment, so nothing is left over in it.
+        await api.CreateEnvelopeAsync(new() { BudgetId = $"{BudgetEntity.JointId}", Name = "Home loan", Kind = EnvelopeKind.SetAside, WeeklyCents = 50_000, AccountIds = { (counted ? loan : holding).Id } }, Ct);
+
+        var run = await RunAsync(home);
+
+        // The twelve month ends of 2027: nothing is due before then.
+        var months = run.Points.Skip(2).Take(12).ToList();
+        Assert.Equal((Day(2027, 1, 31), Day(2027, 12, 31)), (months[0].Date, months[^1].Date));
+        Assert.All(months, m => Assert.InRange(m.LoanRepaymentsCents, 300_000, 350_000));
+        Assert.Equal(months.Select(m => m.LoanRepaymentsCents), months.Select(m => m.MoneyOutCents));
+        // What left the everyday account each month is the transfer and nothing else.
+        var balances = BalancesOf(run, everyday);
+        Assert.All(balances.Skip(1).Zip(balances.Skip(2)), b => Assert.Equal(-350_000, b.Second - b.First));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -409,7 +440,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
             new CreateEnvelopeRequest { Name = "Home", Kind = EnvelopeKind.SetAside, WeeklyCents = 110_000, CategoryIds = { insurance }, AccountIds = { loan.Id } });
 
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         // The bill is taken off here, and the repayment as the forecast goes.
         var line = Assert.Single(built.Plan.Spending);
@@ -431,7 +462,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
     private static async Task<BuiltPlan> BuiltAsync(ProsperaFactory host)
     {
         await using var scope = host.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        return (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
     }
 
     [Fact]
@@ -673,7 +704,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         var events = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, From = Day(2027, 1, 1), To = Day(2027, 6, 30) }, Ct);
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         Assert.Equal([(Day(2027, 1, 12), -8_900), (Day(2027, 2, 12), -9_500), (Day(2027, 3, 12), -9_500), (Day(2027, 4, 12), -9_500), (Day(2027, 5, 12), -9_500)],
             events.Events.Where(e => e.Label == "Internet").Select(e => (e.Date, e.AmountCents)));
@@ -732,7 +763,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var other = await AddAsync("Repairs", 3_000, repairs);
 
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         Assert.Equal([(Guid.Parse(other.Id), 2_000L)], built.Plan.Spending.Where(s => s.WeeklyCents > 0).Select(s => (s.Id, s.WeeklyCents)));
         // The others are there for a scenario to set, with what their bills come to.

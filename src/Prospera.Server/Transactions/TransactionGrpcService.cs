@@ -96,7 +96,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
     internal async Task<TransactionEntity> AddAsync(
         AccountEntity account, Guid id, DateOnly date, long cents, string description, Guid? categoryId, string note, CancellationToken ct)
     {
-        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance comes from recorded values, so it has no transactions.");
+        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance doesn't come from transactions, so it has none.");
         RequireSinceOpening(account, date);
         await RequireActiveCategoryAsync(categoryId, ct);
 

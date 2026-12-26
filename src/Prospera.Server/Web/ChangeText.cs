@@ -34,9 +34,16 @@ internal static class ChangeText
             "recurring_item" => Recurring(change, fields, names),
             "scenario" => Scenario(change, fields),
             "goal" => Goal(change, fields),
+            "security" => Security(change, fields),
+            "holding_entry" => HoldingEntry(change, fields),
             "budget" => Budget(change, fields),
             "envelope" => Envelope(change, fields),
             "envelope_move" => Move(change, fields),
+            "assistant" => change.Action == "allowed"
+                ? new(Value(fields, "until_date") is { } until ? $"allowed AI assistants to read the household's figures until {Show("until_date", until)}" : "allowed AI assistants to read the household's figures", [])
+                : change.Action == "stopped_by_unlinking"
+                    ? new($"stopped AI assistants from reading the household's figures, by unlinking {Value(fields, "person") ?? "someone"}'s sign-in. Everyone has to allow it again", [])
+                : new("stopped AI assistants from reading the household's figures", []),
             "assumptions" => change.Action == "reset" ? new("put the forecast's assumptions back to their defaults", Lines(change)) : Changed(change, "the forecast"),
             _ => new("made a change", Lines(change)),
         };
@@ -50,7 +57,7 @@ internal static class ChangeText
             case "created" or "deleted":
                 // An account that goes by its values has no opening balance, though the record keeps a zero.
                 var kept = change.Fields.Where(f => f.Field != "name"
-                    && (Value(fields, "source") != nameof(BalanceSource.Values) || f.Field is not ("opening_date" or "opening_balance_cents")));
+                    && (Value(fields, "source") is not (nameof(BalanceSource.Values) or nameof(BalanceSource.Holdings)) || f.Field is not ("opening_date" or "opening_balance_cents")));
                 return new($"{(change.Action == "created" ? "added" : "deleted")} the account {name}", [.. kept.Select(Line)]);
             case "closed":
                 return new(Value(fields, "closed_on") is { } day ? $"closed {name} on {Show("closed_on", day)}" : $"closed {name}", []);
@@ -177,6 +184,33 @@ internal static class ChangeText
             "moved" => new($"moved {name}", figures),
             _ => new($"changed {name}", figures),
         };
+    }
+
+    private static ChangeSentence Security(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var name = Value(fields, "security") ?? Value(fields, "code") ?? "a holding";
+        var on = Value(fields, "date") is { } date ? $" on {Show("date", date)}" : "";
+        IReadOnlyList<ChangeLine> figures = [.. change.Fields.Where(f => f.Field != "security").Select(Line)];
+        return change.Action switch
+        {
+            "created" => new($"added {name} to what can be held", Lines(change, "code")),
+            "deleted" => new($"deleted {name}", Lines(change, "code")),
+            "price_recorded" when fields.TryGetValue("price", out var price) => new(price.HasOldValue
+                ? $"changed the price of {name}{on} from {price.OldValue} to {price.NewValue}" : $"entered a price of {price.NewValue} for {name}{on}", []),
+            "price_deleted" => new($"removed the price of {Value(fields, "price")} for {name}{on}", []),
+            "split_recorded" => new($"entered a split of {name}{on}: {Value(fields, "split")}", []),
+            "split_deleted" => new($"removed the split of {name}{on}: {Value(fields, "split")}", []),
+            _ => new($"changed {name}", figures),
+        };
+    }
+
+    private static ChangeSentence HoldingEntry(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var (security, account) = (Value(fields, "security") ?? "a holding", Value(fields, "account") ?? "an account");
+        var what = Enum.TryParse<HoldingEntryKind>(Value(fields, "entry_kind"), out var kind) ? ShareText.Noun(kind) : "an entry";
+        // Which one it is stays the same, and is in the words.
+        IReadOnlyList<ChangeLine> about = [.. change.Fields.Where(f => f.Field is not ("security" or "account" or "entry_kind")).Select(Line)];
+        return new($"{change.Action switch { "created" => "added", "deleted" => "deleted", _ => "changed" }} {what} of {security} in {account}", about);
     }
 
     private static ChangeSentence Scenario(Change change, Dictionary<string, ChangedField> fields)
@@ -312,6 +346,12 @@ internal static class ChangeText
         "start_week" => "First week",
         "accounts" => "Accounts outside the budgets",
         "position" => "Place in the list",
+        "security_kind" => "What it is",
+        "exchange" => "Where it trades",
+        "no_longer_trades_from" => "Stopped trading on",
+        "settles_on" => "Settlement date",
+        "cost_cents" => "What they cost",
+        "cost_basis" => "How well the cost is known",
         _ => InWords(field),
     };
 
@@ -326,9 +366,10 @@ internal static class ChangeText
     {
         if (field.EndsWith("_cents", StringComparison.Ordinal) && long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var cents)) return MoneyText.Format(cents);
         // Only these hold dates: a name may look like one.
-        if ((field is "date" or "due" or "first_due" or "last_due" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" or "start_week" or "from_week" or "archived_from" or "amount_from" || field.EndsWith("_date", StringComparison.Ordinal))
+        if ((field is "date" or "settles_on" or "no_longer_trades_from" or "due" or "first_due" or "last_due" or "closed_on" or "term_ends" or "first_repayment" or "interest_only_until" or "fixed_until" or "start_week" or "from_week" or "archived_from" or "amount_from" || field.EndsWith("_date", StringComparison.Ordinal))
             && DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return DayText.Short(day);
         if (field == "kind" && Enum.TryParse<AccountKind>(value, out var kind)) return AccountText.Name(kind);
+        if (field == "security_kind" && Enum.TryParse<SecurityKind>(value, out var what)) return ShareText.Name(what);
         if (field == "source" && Enum.TryParse<BalanceSource>(value, out var source)) return AccountText.Name(source);
         return value;
     }

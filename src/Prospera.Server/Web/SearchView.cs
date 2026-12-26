@@ -49,6 +49,7 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
         var (id, title, all) = group.Kind switch
         {
             SearchKind.Account => ("accounts", "Accounts and loans", "/accounts"),
+            SearchKind.Holding => ("shares", "Shares", "/shares"),
             SearchKind.Transaction => ("transactions", "Transactions", new TransactionFilter { Search = text }.Url()),
             SearchKind.Bill => ("bills", "Bills and income", "/recurring"),
             SearchKind.Envelope => ("envelopes", "Envelopes", "/week"),
@@ -73,6 +74,8 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
         {
             SearchKind.Account => new($"/accounts/{id}", "accounts", hit.Name, AccountText.Name(hit.AccountKind), cents,
                 Facts: Facts(hit.Context, hit.Inactive ? "Closed" : ""), PersonIds: hit.PersonIds, Joint: hit.Joint),
+            SearchKind.Holding => new(ShareText.Link(Uri.EscapeDataString(hit.AccountId), id), "shares", hit.Name, date.Length > 0 ? $"Entry, {date}" : hit.Context, cents,
+                Facts: Facts(date.Length > 0 ? hit.Context : "", hit.AccountName, hit.Inactive ? "Sold" : ""), PersonIds: hit.PersonIds, Joint: hit.Joint),
             // Opened to all that can be changed about it, and found even when it isn't on the first page.
             SearchKind.Transaction => new($"/transactions?edit={id}#tx-{id}", "list", hit.Name, "Transaction", cents, Flow: true,
                 Facts: Facts(date, hit.AccountName, hit.Context)),

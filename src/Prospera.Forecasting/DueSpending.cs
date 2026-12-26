@@ -1,5 +1,11 @@
 namespace Prospera.Forecasting;
 
+/// <summary>The day something first ran, once it has.</summary>
+internal sealed class FirstDay
+{
+    public DateOnly? On { get; set; }
+}
+
 /// <summary>A spending line during a run, with what its bills and repayments were when its amount was decided.</summary>
 internal sealed class DueSpending
 {
@@ -21,6 +27,9 @@ internal sealed class DueSpending
 
     public SpendingLine Line { get; }
 
+    /// <summary>The first day the thing it is spent on ran, by any of its lines; the lines of one thing share it.</summary>
+    public required FirstDay First { get; init; }
+
     /// <summary>The amount; once decided, only what repayments leave of it, and for one that a scenario set also its bills.</summary>
     public Indexed Weekly { get; private set; }
 
@@ -30,7 +39,7 @@ internal sealed class DueSpending
     /// Takes the repayments off on the day the amount is as at, even when the line starts later, because prices raise only the
     /// rest. It may be less than nothing, when the amount doesn't cover them.
     /// </summary>
-    public void Decide(DateOnly day, IReadOnlyDictionary<Guid, long> repaid)
+    public void Decide(DateOnly day, Dictionary<Guid, long> repaid)
     {
         if (_bills is null && Line.Repays is null) return;
         if (_bills is not null) Remember(repaid);
@@ -41,7 +50,7 @@ internal sealed class DueSpending
     }
 
     /// <summary>What is left of the amount today.</summary>
-    public long Left(DateOnly day, IReadOnlyDictionary<Guid, long> repaid)
+    public long Left(DateOnly day, Dictionary<Guid, long> repaid)
     {
         if (Line.Set is { } set) return IsDone(repaid) ? 0 : Rates.Portion(Math.Max(0, LeftOfSet(day)), set.ShareBp, 10_000);
         if (Line.Repays is null) return Weekly.Cents;
@@ -49,7 +58,7 @@ internal sealed class DueSpending
     }
 
     /// <summary>What an envelope's bills and repayments come to and the amount a scenario set for it, when they are more than that.</summary>
-    public (long Needed, long Amount)? PassedBy(DateOnly day, IReadOnlyDictionary<Guid, long> repaid)
+    public (long Needed, long Amount)? PassedBy(DateOnly day, Dictionary<Guid, long> repaid)
     {
         if (_bills is null || IsDone(repaid) || LeftOfSet(day) is not (< 0 and var left)) return null;
         var needed = _bills.Weekly(day) + Taken();
@@ -57,18 +66,18 @@ internal sealed class DueSpending
     }
 
     /// <summary>What a repayment that has just ended frees; with the last of them, also what they left, if nothing else is paid from it.</summary>
-    public long Freed(long was, IReadOnlyDictionary<Guid, long> repaid) =>
+    public long Freed(long was, Dictionary<Guid, long> repaid) =>
         Share(was) + (Line.Repays!.Only && Repaid(repaid) == 0 ? Math.Max(0, _spare) : 0);
 
     /// <summary>What is left as prices raise it, less what has changed since the amount was set.</summary>
     private long LeftOfSet(DateOnly day) => Weekly.Cents - _bills!.Since(day) - (Taken() - _repaidThen!.Value);
 
-    private bool IsDone(IReadOnlyDictionary<Guid, long> repaid) => Line.Repays is { Only: true } && Repaid(repaid) == 0;
+    private bool IsDone(Dictionary<Guid, long> repaid) => Line.Repays is { Only: true } && Repaid(repaid) == 0;
 
     /// <summary>What repayments take of a set amount. One that has ended still does: its money is freed, not spent.</summary>
     private long Taken() => _lastRepaid.Values.Sum();
 
-    private void Remember(IReadOnlyDictionary<Guid, long> repaid)
+    private void Remember(Dictionary<Guid, long> repaid)
     {
         foreach (var account in Line.Repays?.Accounts ?? [])
         {
@@ -76,7 +85,13 @@ internal sealed class DueSpending
         }
     }
 
-    private long Repaid(IReadOnlyDictionary<Guid, long> repaid) => Share(Line.Repays!.Accounts.Sum(a => repaid.GetValueOrDefault(a)));
+    private long Repaid(Dictionary<Guid, long> repaid)
+    {
+        // Asked for each envelope each day, so without anything to throw away.
+        var (accounts, sum) = (Line.Repays!.Accounts, 0L);
+        for (var i = 0; i < accounts.Count; i++) sum = checked(sum + repaid.GetValueOrDefault(accounts[i]));
+        return Share(sum);
+    }
 
     private long Share(long cents) => Rates.Portion(cents, Line.Repays!.ShareBp, 10_000);
 

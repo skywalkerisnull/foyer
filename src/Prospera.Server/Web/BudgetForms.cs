@@ -9,6 +9,7 @@ internal static class BudgetForms
     private const string WeekPage = BudgetAddress.Page;
     private const string EnvelopePage = "/week/envelopes/{id:guid}";
     private const string SettingsPage = "/week/settings";
+    private const string AccountPage = "/week/settings/accounts/{id:guid}";
 
     /// <summary>The choice, in a move, of money that isn't in an envelope. An empty choice is one not made yet.</summary>
     public const string NoJob = "none";
@@ -110,8 +111,14 @@ internal static class BudgetForms
             await api.UpdateBudgetAsync(request, ct);
         });
 
-        app.MapForm("/week/settings/accounts/{accountId:guid}", SettingsPage, (Guid accountId, [FromForm(Name = "in_budget")] bool inBudget, ProsperaApiClient api, CancellationToken ct) =>
-            (Task)api.SetBudgetAccountAsync(new() { AccountId = accountId.ToString(), InBudget = inBudget }, ct));
+        foreach (var (act, inBudget) in new[] { ("count", true), ("leave", false) })
+        {
+            app.MapForm($"/week/settings/accounts/{{id:guid}}/{act}", AccountPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
+            {
+                await api.SetBudgetAccountAsync(new() { AccountId = id.ToString(), InBudget = inBudget }, ct);
+                return Results.Redirect(SettingsPage);
+            });
+        }
     }
 
     private static async Task MoveAsync(IFormCollection form, ProsperaApiClient api, CancellationToken ct)
