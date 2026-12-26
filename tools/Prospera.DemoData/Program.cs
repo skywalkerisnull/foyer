@@ -271,7 +271,7 @@ internal static class DemoProgram
             if (!await loan.IsOfferedAsync(ct))
             {
                 output.WriteLine($"Skipped \"{OldLoan.Name}\": this Prospera doesn't check interest yet. Run extend once it does.");
-                return 0;
+                return await AddHoldingAsync(ready, output, ct);
             }
 
             if (await RunStageAsync($"\"{OldLoan.Name}\"", ready, () => loan.AddAsync(ct), () => (loan.Current, loan.Done),
@@ -284,6 +284,30 @@ internal static class DemoProgram
         }
 
         output.WriteLine(loan.Done.Count > 0 ? $"\"{OldLoan.Name}\" is added, for the interest check." : $"\"{OldLoan.Name}\" was there already, so nothing was changed.");
+        return await AddHoldingAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddHoldingAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var holding = new HoldingStage(ready, output);
+        try
+        {
+            if (!await holding.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the holding accounts: this Prospera doesn't show money flow yet. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("set of holding accounts", ready, () => holding.AddAsync(ct), () => (holding.Current, holding.Done),
+                "To have them whole, undo the imports of the files whose names begin with van-, delete those accounts, and run extend again.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but not the holding accounts. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(holding.Done.Count > 0 ? "The holding accounts are added, for the money flow." : "The holding accounts were there already, so nothing was changed.");
         return 0;
     }
 
