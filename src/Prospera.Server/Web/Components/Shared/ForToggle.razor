@@ -10,7 +10,6 @@
             @if (on) { <Icon Name="check" /> }<span class="visually-hidden">For </span>@SharingText.For(budget.Id, Names)
         </button>
     }
-    @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <small class="soft">@paid</small> }
 </form>
 
 @code {

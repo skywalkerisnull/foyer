@@ -161,7 +161,8 @@ public class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync("**/shares/*-*/*-*");
         var holding = page.Url;
 
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding).Append(imported).ToList();
+        // Shared spending is off here, so no card payment has a page. PageCheckTests looks at that one.
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle").Append(imported).ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));

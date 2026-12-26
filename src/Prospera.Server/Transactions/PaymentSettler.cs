@@ -27,20 +27,30 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
 
     /// <summary>
     /// Settles the household's payments on these cards between two dates that only one set of purchases comes to. Not when the search wasn't finished, or when a
-    /// person undid it or said what it was for. What one person pays off the other's card is only ever suggested: it can as well be for the household.
+    /// person undid it or said what it was for. Not either when it paid back exactly all that was owed and that isn't what the set is: then it was for that, and
+    /// what fits does so by chance. What one person pays off the other's card is only ever suggested: it can as well be for the household.
     /// </summary>
     public async Task SettleCertainAsync(IReadOnlyCollection<Guid> accountIds, DateOnly first, DateOnly last, CancellationToken ct)
     {
         var sharing = await lines.SharingAsync(ct);
         if (!sharing.IsOn) return;
         var payments = await PaymentsAsync(sharing, db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last && t.Settling == Settling.None), ct);
+        Owing? owing = null;
         foreach (var payment in payments.Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id))
         {
             var candidates = await CandidatesAsync(sharing, payment, older: false, ct);
             if (PaymentFits.Find(payment.Row.AmountCents, [.. candidates.Select(c => c.Fit)]).Only is not { } only) continue;
+            if (!only.All(f => f.AlreadyTheirs))
+            {
+                owing ??= await lines.OwingAsync(sharing, payments.Max(p => p.Row.Date), ct);
+                if (owing.PaidBack(payment.Row.Id) == payment.Row.AmountCents && owing.Owes(payment.Payer, sharing.BudgetByAccount[payment.Row.AccountId], payment.Row.Date) == 0) continue;
+            }
+
             var chosen = only.Select(f => f.Id).ToHashSet();
             Settle(payment, [.. candidates.Where(c => chosen.Contains(c.Row.Id)).Select(c => c.Row)], Settling.Prospera);
             await db.SaveChangesAsync(ct);
+            // Its purchases are owed for now, which the next payment may be for.
+            owing = null;
         }
     }
 

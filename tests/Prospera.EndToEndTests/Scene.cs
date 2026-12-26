@@ -71,6 +71,50 @@ public sealed class Scene : IAsyncDisposable
             AccountId = Everyday.Id, Date = Day(day), AmountCents = cents, Description = description, CategoryId = category.Length == 0 ? "" : Category(category),
         });
 
+    /// <summary>A joint account to pay cards from.</summary>
+    public Account? Joint { get; private set; }
+
+    /// <summary>Sam, with a card of Sam's own, on which $212.47 is only the first three purchases, and $60.50 is either of two pairs.</summary>
+    /// <param name="daysLater">How long after the first nine days of December.</param>
+    public async Task<(Account Card, IReadOnlyList<Transaction> Bought)> SamsCardAsync(int daysLater = 0)
+    {
+        var sam = await Api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        Joint = await AddAsync("Bills and food", AccountKind.Transaction, 900_000, new() { PersonId = Alex.Id, BasisPoints = 5000 }, new() { PersonId = sam.Id, BasisPoints = 5000 });
+        var card = await AddAsync("Sam's card", AccountKind.CreditCard, 0, new AccountOwner { PersonId = sam.Id, BasisPoints = 10000 });
+        var bought = new List<Transaction>();
+        foreach (var (day, cents, what) in new[] { (1, 8_620, "Hardware Barn"), (3, 6_490, "Chemist"), (4, 6_137, "Fuel stop"), (5, 1_850, "Lunch bar"), (7, 4_200, "Bookshop"), (8, 4_190, "Garden centre"), (9, 1_860, "Bakery") })
+        {
+            bought.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = card.Id, Date = Day(new(2026, 12, day + daysLater)), AmountCents = -cents, Description = what }));
+        }
+
+        return (card, bought);
+
+        Task<Account> AddAsync(string name, AccountKind kind, long opening, params AccountOwner[] owners) => Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+        {
+            Name = name, Kind = kind, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening, Source = BalanceSource.Transactions, Owners = { owners },
+        });
+    }
+
+    /// <summary>Pays a card from the joint account. Returns what arrives.</summary>
+    public async Task<Transaction> PayCardAsync(Account card, DateOnly day, long cents)
+    {
+        await TransferAsync(Joint!, card, day, cents);
+        return (await Api.CallAsync<ListTransactionsResponse>(HttpMethod.Get, $"/v1/transactions?account_id={card.Id}")).Transactions.Single(t => t.AmountCents == cents);
+    }
+
+    /// <summary>Turns shared spending on from 23 November, with nothing usually for anyone else.</summary>
+    public async Task ShareAsync()
+    {
+        var from = Day(new(2026, 11, 23));
+        foreach (var budget in (await Api.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/v1/budgets")).Budgets)
+        {
+            await Api.CallAsync<Budget>(HttpMethod.Put, $"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = from });
+        }
+
+        var sharing = await Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
+        await Api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest { Version = sharing.Version, Choice = new() { On = true, From = from } });
+    }
+
     /// <summary>A linked transfer, on one day.</summary>
     public async Task TransferAsync(Account from, Account to, DateOnly day, long cents)
     {

@@ -19,7 +19,7 @@
     return;
 }
 <section class="panel" aria-labelledby="sets">
-    <h2 id="sets">@(payment.Sets.Count == 0 ? "Nothing to suggest" : payment.Sets.Count == 1 ? "Suggestion" : "Suggestions")</h2>
+    <h2 id="sets">@(payment.Sets.Count == 0 ? "Nothing to suggest" : payment.Sets.Count == 1 ? "Suggestion" : "What fits")</h2>
     <p>@SettlingText.Found(payment)</p>
     @if (shared.Count > 0)
     {
@@ -29,9 +29,9 @@
     @foreach (var (i, set) in payment.Sets.Index())
     {
         var rest = set.TransactionIds.Select(id => byId[id]).Except(shared).ToList();
-        @if (payment.Sets.Count > 1) { <h3>@(shared.Count > 0 ? $"{i + 1}. With these" : $"{i + 1}. These")</h3> }
+        @if (payment.Sets.Count > 1) { <h3>Suggestion @(i + 1)@(shared.Count > 0 ? ", with these" : "")</h3> }
         <ul class="list">@foreach (var purchase in rest) { <li>@Line(purchase)<Money Cents="purchase.Cents" /></li> }</ul>
-        <PostButton Action="@(link + "/choose")" Label="It was these" Says="@($"It was {AccountText.List([.. set.TransactionIds.Select(id => byId[id].Description)])}")">
+        <PostButton Action="@(link + "/suggestion")" Label="It was these" Says="@($"It was {AccountText.List([.. set.TransactionIds.Select(id => byId[id].Description)])}")">
             <input type="hidden" name="version" value="@payment.Version" />
             @foreach (var id in set.TransactionIds) { <input type="hidden" name="ids" value="@id" /> }
         </PostButton>

@@ -45,7 +45,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
         await db.SaveChangesAsync(ct);
         // What came in may be the payment, or the purchases that an earlier one was for.
-        await settler.SettleCertainAsync([.. newRows.Select(r => r.AccountId)], first, last.AddDays(PaymentSettler.Days), ct);
+        // A payment can have waited on its card for the account it came from.
+        await settler.SettleCertainAsync([.. accounts.Keys], first.AddDays(-WaitingDays), last.AddDays(PaymentSettler.Days), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

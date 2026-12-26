@@ -38,6 +38,10 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await scene.SpendAsync(new(2026, 12, 18), -21_247, "Card 9020", "");
         await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
             { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 18)), AmountCents = 9_900, Description = "Payment thank you" });
+        // What a card payment was for: one is waiting, and once shared spending is on another has its purchases.
+        var (sams, bought) = await scene.SamsCardAsync(daysLater: 13);
+        await scene.PayCardAsync(sams, new(2026, 12, 23), 21_247);
+        var waiting = $"/settle/payments/{(await scene.PayCardAsync(sams, new(2026, 12, 24), 6_050)).Id}";
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
         // A file that has gone in, one waiting to be told its account, and one being checked.
         const string rows = "Date,Description,Amount\n24/12/2026,Invented Cafe,-9.00\n";
@@ -50,7 +54,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding)
+        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting)
             .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
                 imported, imported + "?remove=true", asking]).ToList();
 
@@ -64,6 +68,11 @@ public sealed class PageCheckTests(E2eFixture fixture)
             Version = sharing.Version,
             Choice = new() { On = true, From = sharing.Earliest, Categories = { new UsualFor { Id = scene.Category("Groceries"), ForBudgetId = joint } } },
         });
+
+        var payments = (await scene.Api.CallAsync<ListCardPaymentsResponse>(HttpMethod.Get, "/v1/cardPayments")).Waiting;
+        var paid = payments.Single(p => p.AmountCents == 21_247);
+        await scene.Api.CallAsync<SettlePurchasesResponse>(HttpMethod.Post, $"/v1/cardPayments/{paid.Id}:settle", new SettlePurchasesRequest { Version = paid.Version, TransactionIds = { bought.Take(3).Select(t => t.Id) } });
+        addresses.AddRange([$"/settle/payments/{paid.Id}", waiting + "?older=true"]);
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);

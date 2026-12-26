@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
-using Prospera.Server.Web.Forms;
 
 namespace Prospera.Server.Web;
 
@@ -9,13 +8,9 @@ internal static class SettlingForms
 {
     public static void MapSettlingForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm(SettlingText.Page + "/choose", SettlingText.Page, async (Guid id, [FromForm] uint version, [FromForm] string[]? ids, ProsperaApiClient api, CancellationToken ct) =>
-        {
-            // Nothing ticked isn't the same as saying it was for nothing in particular.
-            if (ids is not { Length: > 0 }) throw new ApiValidationException("Tick at least one purchase.", new Dictionary<string, string>());
-            await api.SettlePurchasesAsync(new() { Id = id.ToString(), Version = version, TransactionIds = { ids } }, ct);
-            return Results.Redirect(SharingText.Page);
-        });
+        // A suggestion, or what is ticked.
+        app.MapForm(SettlingText.Page + "/suggestion", SettlingText.Page, ChooseAsync);
+        app.MapForm(SettlingText.Page + "/choose", SettlingText.Page, ChooseAsync);
 
         // Adds up what is ticked, for a browser that doesn't run the script.
         app.MapForm(SettlingText.Page + "/count", SettlingText.Page, (Guid id) => FormEndpoints.ShowPage());
@@ -31,5 +26,13 @@ internal static class SettlingForms
             await api.UndoSettlingAsync(id.ToString(), ct);
             return Results.Redirect(SharingText.Page);
         });
+    }
+
+    private static async Task<IResult> ChooseAsync(Guid id, [FromForm] uint version, [FromForm] string[]? ids, ProsperaApiClient api, CancellationToken ct)
+    {
+        // Nothing ticked isn't the same as saying it was for nothing in particular.
+        if (ids is not { Length: > 0 }) throw new ApiPreconditionException("Tick at least one purchase.");
+        await api.SettlePurchasesAsync(new() { Id = id.ToString(), Version = version, TransactionIds = { ids } }, ct);
+        return Results.Redirect(SharingText.Page);
     }
 }

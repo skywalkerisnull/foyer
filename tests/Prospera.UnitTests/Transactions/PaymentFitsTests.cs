@@ -80,7 +80,8 @@ public class PaymentFitsTests
     public void Sixty_purchases_and_the_largest_payment_stay_within_bounds_and_never_count_as_the_only_set()
     {
         var random = new Random(7);
-        FitCandidate[] items = [.. Enumerable.Range(0, 60).Select(i => Bought(i, random.Next(5_00, 900_00)))];
+        // About $900.00 each, so that forty of them can come to $20,000.00 in very many ways.
+        FitCandidate[] items = [.. Enumerable.Range(0, 60).Select(i => Bought(i, random.Next(5_00, 1800_00)))];
         PaymentFits.Find(1_00, items);
         var (before, clock) = (GC.GetAllocatedBytesForCurrentThread(), Stopwatch.StartNew());
 
