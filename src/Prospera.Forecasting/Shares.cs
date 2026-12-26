@@ -18,8 +18,7 @@ public static class Shares
         var (left, first) = (cents, owners[0]);
         foreach (var owner in owners)
         {
-            // 128 bits: the product of a large balance and 10000 can pass 64.
-            var part = (long)((Int128)cents * owner.BasisPoints / 10_000);
+            var part = Part(cents, owner);
             parts[owner.PersonId] = parts.GetValueOrDefault(owner.PersonId) + part;
             left -= part;
             if (Before(owner, first)) first = owner;
@@ -35,7 +34,7 @@ public static class Shares
         var (own, left, first) = (0L, cents, 0);
         for (var i = 0; i < owners.Count; i++)
         {
-            var part = (long)((Int128)cents * owners[i].BasisPoints / 10_000);
+            var part = Part(cents, owners[i]);
             if (owners[i].PersonId == person) own = part;
             left -= part;
             if (Before(owners[i], owners[first])) first = i;
@@ -53,13 +52,18 @@ public static class Shares
         var (left, first) = (now - was, 0);
         for (var i = 0; i < owners.Count; i++)
         {
-            moved[i] = (long)((Int128)now * owners[i].BasisPoints / 10_000) - (long)((Int128)was * owners[i].BasisPoints / 10_000);
+            moved[i] = Part(now, owners[i]) - Part(was, owners[i]);
             left -= moved[i];
             if (Before(owners[i], owners[first])) first = i;
         }
 
         if (owners.Count > 0) moved[first] += left;
     }
+
+    /// <summary>An owner's part, rounded toward zero.</summary>
+    private static long Part(long cents, Owner owner) =>
+        // The product of a large balance and 10000 can pass 64 bits. Within them it is many times quicker to divide.
+        Math.BigMul(cents, (long)owner.BasisPoints, out var product) == product >> 63 ? product / 10_000 : (long)((Int128)cents * owner.BasisPoints / 10_000);
 
     private static bool Before(Owner one, Owner other) =>
         (-one.BasisPoints, one.CreatedOrder, one.PersonId).CompareTo((-other.BasisPoints, other.CreatedOrder, other.PersonId)) < 0;

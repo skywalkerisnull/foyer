@@ -44,12 +44,20 @@ public sealed record ForecastResult(Plan Plan, IReadOnlyList<Event> Events, IRea
     public IReadOnlyList<WeeklySpending> Spending { get; init; } = [];
 
     /// <summary>The balance at the close of a day: the opening balance plus the events to then.</summary>
-    public long BalanceOn(Guid accountId, DateOnly date)
+    public long BalanceOn(Guid accountId, DateOnly date) => Index.BalanceOn(accountId, date);
+
+    /// <summary>The events on one account, in order.</summary>
+    internal IReadOnlyList<Event> On(Guid accountId) => Index.On(accountId);
+
+    private BalanceIndex Index
     {
-        // A copy made with other events or accounts brings this index along, so check whose it is.
-        if (_index is not { } index || index.Events != Events || index.Accounts != Plan.Accounts)
-            _index = index = new(Plan.Accounts, Events);
-        return index.BalanceOn(accountId, date);
+        get
+        {
+            // A copy made with other events or accounts brings this index along, so check whose it is.
+            if (_index is not { } index || index.Events != Events || index.Accounts != Plan.Accounts)
+                _index = index = new(Plan.Accounts, Events);
+            return index;
+        }
     }
 
     public bool Equals(ForecastResult? other) =>
@@ -64,6 +72,8 @@ public sealed record ForecastResult(Plan Plan, IReadOnlyList<Event> Events, IRea
         public IReadOnlyList<PlanAccount> Accounts => accounts;
 
         public IReadOnlyList<Event> Events => events;
+
+        public IReadOnlyList<Event> On(Guid accountId) => _byAccount.GetValueOrDefault(accountId, []);
 
         public long BalanceOn(Guid accountId, DateOnly date)
         {
