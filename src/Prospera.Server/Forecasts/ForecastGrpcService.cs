@@ -32,6 +32,14 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var saved = await SaveTermsAsync(id, request, ct);
+        await transaction.CommitAsync(ct);
+        return new() { Terms = ToMessage(saved.Account, saved.Terms) };
+    }
+
+    /// <summary>Checks and saves an account's terms, in a transaction the caller has begun and commits.</summary>
+    internal async Task<(AccountEntity Account, AccountTermsEntity? Terms)> SaveTermsAsync(Guid id, SetAccountTermsRequest request, CancellationToken ct)
+    {
         var account = await LockWithNamedAsync(id, request, ct);
         var stored = await db.AccountTerms.Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().SingleOrDefaultAsync(t => t.AccountId == id, ct);
         if ((stored?.Version ?? 0) != request.Version) throw RpcErrors.Stale();
@@ -65,8 +73,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
             throw RpcErrors.Invalid("offset_account_ids", OffsetTaken);
         }
 
-        await transaction.CommitAsync(ct);
-        return new() { Terms = ToMessage(account, wanted is null ? null : stored) };
+        return (account, wanted is null ? null : stored);
     }
 
     /// <summary>

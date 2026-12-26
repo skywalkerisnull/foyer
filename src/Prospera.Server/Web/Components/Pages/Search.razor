@@ -1,0 +1,31 @@
+@page "/search"
+@using Prospera.Server.Web.Components.Search
+@inject ProsperaApiClient Api
+@if (view is null) { return; } @* still loading *@
+<PageHead Title="Search" />
+@* A post, so what is typed is in no address. It changes nothing, which data-changes-nothing tells js/pages.js. *@
+<form class="search-form" role="search" aria-label="Everything" method="post" action="/search/show" hx-post="/search/results"
+      hx-target="#search-results" hx-swap="innerHTML" hx-trigger="input changed delay:250ms from:#search-q, submit" hx-sync="this:replace" data-changes-nothing>
+    <AntiforgeryToken />
+    <label class="visually-hidden" for="search-q">Search for</label>
+    <input class="input search-input" id="search-q" name="q" type="search" value="@view.Text" maxlength="@Prospera.Server.Search.SearchTerms.TextMax"
+           autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Words or an amount" aria-keyshortcuts="/" autofocus="@(view.Text.Length == 0)" />
+    <button class="btn btn--primary" type="submit"><Icon Name="search" />Search</button>
+</form>
+<p class="search-status soft" id="search-status" role="status">@view.Status</p>
+<div id="search-results">
+    <SearchResults View="view" />
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private SearchView? view;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Posted from a form; or, without a script, asked for by its address.
+        var typed = Context.Request.HasFormContentType ? Context.Request.Form["q"].ToString() : Context.Request.Query["q"].ToString();
+        view = await SearchView.ForAsync(Api, typed, Context.RequestAborted);
+    }
+}

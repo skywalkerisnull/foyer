@@ -1,0 +1,18 @@
+@inject PageState State
+@* On a phone, over every page: the brand, search and your profile. It scrolls away with the page. A wide screen has these in
+   the side rail. *@
+<header class="topbar">
+    <a class="brand" href="/"><BrandMark />Prospera</a>
+    <a class="topbar-action" href="@SearchEndpoints.Page" aria-current="@(Context.Request.Path == SearchEndpoints.Page ? "page" : null)">
+        <Icon Name="search" /><span class="visually-hidden">Search</span>
+    </a>
+    <a class="topbar-action" href="/profile" aria-current="@(Context.Request.Path == "/profile" ? "page" : null)">
+        <Avatar Name="@Name" /><span class="visually-hidden">@Name, your profile</span>
+    </a>
+</header>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private string Name => State.Me?.Person?.DisplayName ?? "You";
+}

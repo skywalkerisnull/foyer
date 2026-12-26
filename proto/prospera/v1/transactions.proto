@@ -232,6 +232,9 @@ message ListTransactionsRequest {
   string rule_text = 9;
   // How many to a page, up to 1000; 50 when zero.
   int32 page_size = 10;
+  // Only those that match a search as SearchService reads it: every word in the description or note, or an amount
+  // of that size. At most 100 characters.
+  string search = 11;
 }
 
 // A page of transactions.

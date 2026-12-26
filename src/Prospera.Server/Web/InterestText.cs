@@ -12,6 +12,22 @@ internal static class InterestText
     public const string AtRateEntered = "The amounts are at the rate you entered, and aren't in a total.";
     public const string NoTotal = "No total until the rate is settled";
 
+    /// <summary>The check in a few words, and whether it wants looking at. What the check's page leads with.</summary>
+    public static (string Words, bool Attention) InShort(CheckLoanInterestResponse check)
+    {
+        if (check.Block != InterestCheckBlock.Unspecified) return (Blocked(check.Block), false);
+        if (check.Patterns.Count > 0) return (Heading(check.Patterns[0]), true);
+        var (off, extra) = (Count(InterestChargeState.Out), check.Charges.Count(c => c.State == InterestChargeState.Unknown && c.UnknownReason == InterestUnknownReason.ExtraCharge));
+        if (off > 0) return (off == 1 ? "1 charge is out by more than rounding" : $"{off} charges are out by more than rounding", true);
+        if (extra > 0) return (CameSoonAfter(extra), true);
+        var needYou = check.Charges.Count(NeedsYou);
+        if (needYou > 0) return (NeedYou(needYou), true);
+        var (right, timing) = (Count(InterestChargeState.Right), Count(InterestChargeState.Timing));
+        return (right > 0 ? AllRight(right, timing) : timing > 0 ? "Only the days differ" : "None of the charges can be checked", false);
+
+        int Count(InterestChargeState state) => check.Charges.Count(c => c.State == state);
+    }
+
     /// <summary>What a pattern asks for first.</summary>
     public static string Heading(InterestPattern pattern) => pattern.Kind == InterestPatternKind.Rate ? "Check the rate first" : "Check your records first";
 

@@ -7,6 +7,7 @@ using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Reconciliations;
+using Prospera.Server.Search;
 
 namespace Prospera.Server.Transactions;
 
@@ -28,6 +29,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var from = read.Day("from", request.From);
         var to = read.Day("to", request.To);
         var after = ReadPageToken(read, request.PageToken);
+        if (request.Search.Length > SearchTerms.TextMax) read.Wrong("search", $"Use at most {SearchTerms.TextMax} characters.");
         if (request.PageSize is < 0 or > LargestPage) read.Wrong("page_size", $"Ask for 1 to {LargestPage}, or 0 for {PageSize}.");
         read.ThrowIfInvalid();
 
@@ -37,6 +39,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         if (from is not null) query = query.Where(t => t.Date >= from);
         if (to is not null) query = query.Where(t => t.Date <= to);
         if (MatchText.From(request.Text) is { Length: > 0 } text) query = query.Where(t => t.MatchText.Contains(text) || t.Note.ToUpper().Contains(text));
+        query = query.Matching(SearchTerms.Parse(request.Search));
         if (MatchText.From(request.RuleText) is { Length: > 0 } ruleText)
         {
             query = query.Where(t => t.MatchText.Contains(ruleText) && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null));
