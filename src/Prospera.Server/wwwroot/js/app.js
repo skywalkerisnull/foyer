@@ -50,15 +50,15 @@
 })();
 
 // Search. What is typed is kept here in memory only, never in an address or the browser's storage. It fills /search again when
-// the field in the side rail takes it there, and when back leads there from a result.
+// the field at the top of a page takes it there, and when back leads there from a result.
 (function () {
   'use strict';
 
-  var typed = '', fromRail = false;
+  var typed = '', fromTop = false;
 
-  // The search page's own field, or else the side rail's where it shows.
+  // The search page's own field, or else the one at the top where it shows.
   function field() {
-    var input = document.getElementById('search-q') || document.getElementById('rail-q');
+    var input = document.getElementById('search-q') || document.getElementById('top-q');
     return input && input.offsetParent !== null ? input : null;
   }
 
@@ -71,15 +71,15 @@
     var form = event.target;
     if (form.hasAttribute && form.hasAttribute('data-finds')) {
       typed = form.elements.q.value;
-      fromRail = true;
+      fromTop = true;
     }
   });
 
   // pages.js has put a page in place.
   document.addEventListener('prospera:shown', function (event) {
     var input = document.getElementById('search-q');
-    var again = fromRail || event.detail.back;
-    fromRail = false;
+    var again = fromTop || event.detail.back;
+    fromTop = false;
     if (!input || input.value || !typed || !again) return;
     input.value = typed;
     window.htmx.trigger(input.form, 'submit');
