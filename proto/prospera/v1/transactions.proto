@@ -132,7 +132,13 @@ service TransactionService {
     option (google.api.http) = {get: "/v1/transfers:unlinked"};
   }
 
-  // Undoes a transfer of either form, given any transaction in it. Categories don't come back.
+  // Lists the transfers whose other side should be here by now and isn't, newest first: the other account has records from
+  // more than three days later, or is closed, or ten days have gone by. They count as transfers, whether or not they are.
+  rpc ListMissingSides(ListMissingSidesRequest) returns (ListMissingSidesResponse) {
+    option (google.api.http) = {get: "/v1/transfers:missing"};
+  }
+
+  // Undoes a transfer of either form, given any transaction in it. A category that linking or marking it took off comes back.
   // FAILED_PRECONDITION when it isn't a transfer.
   rpc UnlinkTransfer(UnlinkTransferRequest) returns (UnlinkTransferResponse) {
     option (google.api.http) = {
@@ -210,6 +216,37 @@ message GetUnlinkedPaymentsResponse {
   int64 money_in_cents = 4;
   // How much is only not yet sorted.
   int64 unsorted_cents = 5;
+  // The transfers on the budget's accounts whose other side should be here by now and isn't. They aren't in the figures above.
+  repeated MissingSide missing = 6;
+}
+
+// Asks for the transfers whose other side is missing.
+message ListMissingSidesRequest {}
+
+// The transfers whose other side is missing.
+message ListMissingSidesResponse {
+  // Newest first.
+  repeated MissingSide missing = 1;
+}
+
+// A transaction that counts as a transfer, though the account at the other end doesn't show it.
+message MissingSide {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The bank's date for it.
+  google.type.Date date = 2;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 3;
+  // What the bank or the person who added it says it is.
+  string description = 4;
+  // The id of the account it is on.
+  string account_id = 5;
+  // What that account is called.
+  string account_name = 6;
+  // The id of the account it is said to go to or come from.
+  string other_account_id = 7;
+  // What that account is called.
+  string other_account_name = 8;
 }
 
 // One part of a transaction that is split between categories.

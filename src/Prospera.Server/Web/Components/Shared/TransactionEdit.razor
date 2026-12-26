@@ -89,7 +89,7 @@
         @if (IsTransfer)
         {
             <RevealForm Action="@($"/transactions/{Row.Id}/unlink")" Label="@(Row.LinkedBy == TransferLinker.Prospera ? "Undo" : "Unlink transfer")" Submit="Unlink transfer" Danger="true" Swap="main">
-                <p>@(IsLinked ? "Both transactions stay, without a category." : "The transaction stays, without a category.")</p>
+                <p>@TransferText.Undoing(IsLinked)</p>
             </RevealForm>
         }
         else if (!IsSplit)
@@ -113,7 +113,7 @@
                         }
                     </select>
                 </Field>
-                <p class="small soft">It loses its category, and counts as a transfer at once.</p>
+                <p class="small soft">It loses its category until you undo this, and counts as a transfer at once.</p>
             </RevealForm>
         }
         @if (!Row.Imported)

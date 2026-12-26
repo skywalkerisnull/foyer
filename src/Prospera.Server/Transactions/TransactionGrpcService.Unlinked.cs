@@ -21,6 +21,7 @@ public sealed partial class TransactionGrpcService
         var ours = (await new BudgetLines(db).AccountsAsync(ct)).Where(a => a.Value == id).Select(a => a.Key).ToHashSet();
         if (ours.Count == 0) return response;
 
+        response.Missing.AddRange(await ToMissingAsync((await MissingSides.FindAsync(db, clock.Today(), ct)).Where(t => ours.Contains(t.AccountId) && t.Date >= start), ct));
         var open = (await TransferCandidates.SuggestAsync(db, ct)).Where(s => s.IsOpen).ToList();
         var kinds = await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && a.Source == BalanceSource.Transactions).Select(a => new { a.Id, a.Kind }).ToListAsync(ct);
         var owed = kinds.Where(a => a.Kind.IsDebt()).Select(a => a.Id).ToList();
@@ -51,5 +52,21 @@ public sealed partial class TransactionGrpcService
         }
 
         return response;
+    }
+
+    public override async Task<ListMissingSidesResponse> ListMissingSides(ListMissingSidesRequest request, ServerCallContext context) =>
+        new() { Missing = { await ToMissingAsync(await MissingSides.FindAsync(db, clock.Today(), context.CancellationToken), context.CancellationToken) } };
+
+    private async Task<IEnumerable<MissingSide>> ToMissingAsync(IEnumerable<TransactionEntity> rows, CancellationToken ct)
+    {
+        var found = rows.ToList();
+        if (found.Count == 0) return [];
+        var ids = found.Select(t => t.TransferAccountId!.Value).Concat(found.Select(t => t.AccountId)).Distinct().ToArray();
+        var names = await db.Accounts.Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+        return found.Select(t => new MissingSide
+        {
+            TransactionId = t.Id.ToString(), Date = t.Date.ToProto(), AmountCents = t.AmountCents, Description = t.Description,
+            AccountId = t.AccountId.ToString(), AccountName = names[t.AccountId], OtherAccountId = t.TransferAccountId.ToString(), OtherAccountName = names[t.TransferAccountId!.Value],
+        });
     }
 }

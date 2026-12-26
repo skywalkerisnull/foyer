@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Google.Protobuf;
+using Grpc.Core;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
 
@@ -359,6 +360,176 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var incoming = await OneAsync(home, card, cents);
         await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = incoming.Id });
         Assert.Equal(0, (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}")).Count);
+    }
+
+    [Theory]
+    [InlineData("Harvey Norman 4411", "Harvey Norman refund")] // its words are those of an earlier purchase
+    [InlineData("Bookshop", "Refund 8812 mail order")] // it says so
+    public async Task A_refund_is_not_taken_for_the_recurring_card_payment(string bought, string refunded)
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        await CardPaymentAsync(home, joint, card, cents);
+        await ImportAsync(home, card, (1, 5, -cents, bought));
+        // Its words aren't the recurring transfer's, so it isn't marked: only the amount and date say what it pays.
+        var first = await ImportAsync(home, joint, (1, 14, -cents, "Autopay 7"));
+        Assert.Equal((0, 0), (first.LinkedCount, first.WaitingCount));
+
+        Assert.Equal(0, (await ImportAsync(home, card, (1, 15, cents, refunded))).LinkedCount);
+
+        Assert.Empty((await OneAsync(home, card, cents)).TransferAccountId);
+        Assert.Empty((await OneAsync(home, joint, -cents)).TransferAccountId);
+    }
+
+    [Theory]
+    [InlineData("Harvey Norman refund", false)]
+    [InlineData("Payment thank you", true)]
+    public async Task A_waiting_side_takes_its_payment_and_not_a_refund(string arrives, bool links)
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        await ImportAsync(home, card, (1, 2, -cents, "Harvey Norman 4411"));
+        await CardPaymentAsync(home, joint, card, cents);
+        Assert.Equal(1, (await ImportAsync(home, joint, (1, 14, -cents, "Visa autopay"))).WaitingCount);
+
+        Assert.Equal(links ? 1 : 0, (await ImportAsync(home, card, (1, 15, cents, arrives))).LinkedCount);
+
+        Assert.Equal(links, (await OneAsync(home, card, cents)).TransferAccountId.Length > 0);
+        // A refund is still offered, for a person to say.
+        if (!links) Assert.Contains((await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions, s => s.Incoming.AmountCents == cents);
+    }
+
+    [Fact]
+    public async Task A_second_way_to_complete_a_waiting_side_anywhere_in_its_days_is_asked_about()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        var row = await home.SpendAsync(joint, Day(2026, 5, 5), -cents, "Card");
+        await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+
+        // One a day later and one five days later: the nearer isn't the payment for being nearer.
+        Assert.Equal(0, (await ImportAsync(home, card, (5, 6, cents, "Shop"), (5, 10, cents, "Payment"))).LinkedCount);
+
+        Assert.Empty((await home.ReadAsync(row)).TransferTransactionId);
+    }
+
+    [Fact]
+    public async Task What_a_rule_sorted_is_not_linked_by_itself()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        var category = await home.AddCategoryAsync();
+        await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = "Zebra crossing", AccountId = card.Id, CategoryId = category.Id });
+        await CardPaymentAsync(home, joint, card, cents);
+        await ImportAsync(home, joint, (1, 14, -cents, "Visa autopay"));
+
+        Assert.Equal(0, (await ImportAsync(home, card, (1, 15, cents, "Zebra crossing"))).LinkedCount);
+
+        Assert.Equal((category.Id, ""), ((await OneAsync(home, card, cents)).CategoryId, (await OneAsync(home, card, cents)).TransferAccountId));
+    }
+
+    [Fact]
+    public async Task Undo_gives_back_the_categories_a_confirmed_link_or_mark_took()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var (cents, marked) = (NewAmount(), NewAmount());
+        var category = await home.AddCategoryAsync();
+        await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = "Zebra crossing", AccountId = card.Id, CategoryId = category.Id });
+        var paid = await home.SpendAsync(joint, Day(2026, 3, 2), -cents, "Card", category.Id);
+        await ImportAsync(home, card, (3, 2, cents, "Zebra crossing"));
+        var received = await OneAsync(home, card, cents);
+        for (var again = 0; again < 2; again++)
+        {
+            var link = await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+            Assert.Equal(("", ""), (link.Outgoing.CategoryId, link.Incoming.CategoryId));
+            await UnlinkAsync(home, link.Incoming);
+            var (left, right) = (await home.ReadAsync(paid), await home.ReadAsync(received));
+            Assert.Equal((category.Id, false, category.Id, true), (left.CategoryId, left.CategorisedByRule, right.CategoryId, right.CategorisedByRule));
+        }
+
+        // Without one when it was linked last, it has none afterwards, whatever it had before.
+        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id } });
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await UnlinkAsync(home, paid);
+        Assert.Empty((await home.ReadAsync(paid)).CategoryId);
+
+        var row = await home.SpendAsync(joint, Day(2026, 3, 9), -marked, "Card", category.Id);
+        await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+        Assert.Equal(category.Id, (await UnlinkAsync(home, row)).CategoryId);
+    }
+
+    [Fact]
+    public async Task A_transfer_to_an_account_already_closed_then_is_refused()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var (on, after) = (await home.SpendAsync(joint, Day(2026, 3, 2), -NewAmount(), "Card"), await home.SpendAsync(joint, Day(2026, 3, 3), -NewAmount(), "Card"));
+        await home.PostAsync<Account>($"/v1/accounts/{card.Id}:close", new CloseAccountRequest { Version = card.Version, ClosedOn = Day(2026, 3, 2) });
+
+        await home.PostRawAsync($"/v1/transactions/{after.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
+
+        // Its last day still counts: what was left in it may have moved that day.
+        Assert.Equal(card.Id, (await home.PostAsync<Transaction>($"/v1/transactions/{on.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id })).TransferAccountId);
+    }
+
+    [Fact]
+    public async Task Undone_and_imported_again_a_pair_still_needs_evidence()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        var (bank, statement) = (await ImportAsync(home, joint, (4, 6, -cents, "To card")), await ImportAsync(home, card, (4, 6, cents, "Payment")));
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = (await OneAsync(home, joint, -cents)).Id, InId = (await OneAsync(home, card, cents)).Id });
+        await UnlinkAsync(home, await OneAsync(home, joint, -cents));
+        await home.RemoveImportAsync(bank);
+        await home.RemoveImportAsync(statement);
+
+        await ImportAsync(home, joint, (4, 6, -cents, "To card"));
+        Assert.Equal(0, (await ImportAsync(home, card, (4, 6, cents, "Payment"))).LinkedCount);
+    }
+
+    [Fact]
+    public async Task A_transfer_whose_other_side_never_comes_is_named()
+    {
+        using var home = await CreateAsync(fixture);
+        var card = await home.AddAsync(AccountKind.CreditCard);
+        var everyday = await home.AddAsync();
+        var mine = (await home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId == home.Alex.Id);
+        // A day either way changes nothing here.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        Google.Type.Date On(int days) => Day(today.AddDays(days).Year, today.AddDays(days).Month, today.AddDays(days).Day);
+        var monday = today.AddDays(-28 - today.DayNumber % 7);
+        await home.PutAsync<Budget>($"/v1/budgets/{mine.Id}", new UpdateBudgetRequest { Version = mine.Version, StartWeek = Day(monday.Year, monday.Month, monday.Day) });
+        async Task<Transaction> MarkAsync(int day)
+        {
+            var row = await home.SpendAsync(everyday, On(day), -NewAmount(), "Shoes");
+            return await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+        }
+
+        async Task<string[]> MissingAsync() =>
+            [.. (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}")).Missing.Select(m => m.TransactionId)];
+
+        // More than ten days old; and six days old, which is nothing to say until the card has records from more than three days after it.
+        var (old, recent) = (await MarkAsync(-20), await MarkAsync(-6));
+        Assert.Equal([old.Id], await MissingAsync());
+        await home.SpendAsync(card, On(-3), -NewAmount(), "Lunch");
+        Assert.Equal([old.Id], await MissingAsync());
+        await home.SpendAsync(card, On(-2), -NewAmount(), "Lunch");
+        Assert.Equal([recent.Id, old.Id], await MissingAsync());
+
+        var listed = (await home.GetAsync<ListMissingSidesResponse>("/v1/transfers:missing")).Missing.Single(m => m.TransactionId == old.Id);
+        Assert.Equal((old.AmountCents, everyday.Name, card.Name), (listed.AmountCents, listed.AccountName, listed.OtherAccountName));
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        Assert.Contains($"and {card.Name} doesn't show it", System.Net.WebUtility.HtmlDecode(await browser.ReadPageAsync($"/week?budget={mine.Id}")));
+        Assert.Contains($"/transfers/{old.Id}/undo-missing", await browser.ReadPageAsync("/transfers"));
+
+        foreach (var row in new[] { old, recent }) await UnlinkAsync(home, row);
+        Assert.Empty(await MissingAsync());
     }
 
     /// <summary>The budget's own start, which is this week's Monday for one just made.</summary>

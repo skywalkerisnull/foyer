@@ -16,6 +16,17 @@ internal static class TransferText
     /// <summary>Money sent to or from an account whose own records don't have it, as every page says it.</summary>
     public const string NotInRecords = "not in its records yet";
 
+    /// <summary>What undoing does to the transactions, before it is done.</summary>
+    /// <param name="both">Whether the other side is here too.</param>
+    public static string Undoing(bool both) => (both ? "Both transactions stay." : "The transaction stays.") + " If linking took a category off and Prospera kept it, it comes back.";
+
+    /// <summary>"$500.00 from Joint everyday on 5 January counts as a transfer to Sam's card, and Sam's card doesn't show it".</summary>
+    public static string Missing(MissingSide side) =>
+        $"{MoneyText.Format(Math.Abs(side.AmountCents))} {(side.AmountCents < 0 ? "from" : "into")} {side.AccountName} on {DayText.Short(side.Date.ToDay())} counts as a transfer {(side.AmountCents < 0 ? "to" : "from")} {side.OtherAccountName}, and {side.OtherAccountName} doesn't show it";
+
+    /// <summary>"3 transfers aren't in the other account's records", for one line.</summary>
+    public static string Missing(int count) => count == 1 ? "1 transfer isn't in the other account's records" : $"{count} transfers aren't in the other accounts' records";
+
     /// <summary>"3 movements look like transfers between your accounts and aren't linked", as every page that warns of it says it.</summary>
     public static string Unlinked(int count) => count == 1
         ? "1 movement looks like a transfer between your accounts and isn't linked"
