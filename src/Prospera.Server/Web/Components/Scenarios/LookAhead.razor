@@ -1,0 +1,7 @@
+@* A way to see what comes after the period shown. Nothing without any. *@
+@if (Years is { } years) { <p><a class="tap" href="@Address(years)">Look @years years ahead</a></p> }
+
+@code {
+    [Parameter, EditorRequired] public int? Years { get; set; }
+    [Parameter, EditorRequired] public Func<int, string> Address { get; set; } = null!;
+}

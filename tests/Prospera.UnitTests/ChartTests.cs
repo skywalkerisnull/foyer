@@ -132,6 +132,86 @@ public partial class ChartTests
     }
 
     [Fact]
+    public async Task A_marks_words_stay_where_they_were_when_no_line_is_there()
+    {
+        var parameters = Chart(Line("Loan", "s-1", 100_00, 50_00, 0));
+        parameters["Marks"] = new ChartMark[] { new(new(2027, 3, 31), "Paid off") };
+
+        Assert.Equal(2, Regex.Count(await RenderAsync<LineChart>(parameters), "y=\"37\" text-anchor=\"end\">Paid off<"));
+    }
+
+    [Theory]
+    [InlineData(400_00)] // flat along the top line of the chart
+    [InlineData(380_00)]
+    [InlineData(350_00)]
+    [InlineData(200_00)]
+    [InlineData(20_00)]
+    public async Task No_line_crosses_a_marks_words(long goal)
+    {
+        // Three years of saving from nothing towards a goal that is a flat line.
+        var months = Enumerable.Range(0, 37).Select(i => new DateOnly(2026, 1, 1).AddMonths(i + 1).AddDays(-1)).ToList();
+        var parameters = Chart(new("Your plan", "s-base", [.. months.Select((m, i) => (m, i * goal / 40))]), new("Goal", "s-3", [.. months.Select(m => (m, goal))]));
+        parameters["Marks"] = new ChartMark[] { new(new(2026, 12, 25), "Today"), new(new(2028, 6, 30), "Wanted by") };
+
+        var html = await RenderAsync<LineChart>(parameters);
+
+        var drawings = html.Split("<svg viewBox=\"0 0 ").Where(d => d.Contains("Wanted by", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, drawings.Count);
+        foreach (var drawing in drawings)
+        {
+            var words = MarkWords().Matches(drawing);
+            Assert.Equal(["Today", "Wanted by"], words.Select(w => w.Groups[4].Value));
+            foreach (Match path in StraightLine().Matches(drawing))
+            {
+                var points = Point().Matches(path.Value).Select(p => (X: Number(p.Groups[1]), Y: Number(p.Groups[2]))).ToList();
+                foreach (Match word in words)
+                {
+                    var (at, baseline, width) = (Number(word.Groups[1]), Number(word.Groups[2]), 6 * word.Groups[4].Length);
+                    var left = word.Groups[3].Value == "end" ? at - width : at;
+                    for (var x = left; x <= left + width; x++)
+                    {
+                        if (x < points[0].X || x > points[^1].X) continue;
+                        var next = points.FindIndex(1, p => p.X >= x);
+                        var (a, b) = (points[next - 1], points[next]);
+                        var y = a.Y + (b.Y - a.Y) * (x - a.X) / (b.X - a.X);
+                        Assert.False(y > baseline - 9 && y < baseline + 2, $"\"{word.Groups[4].Value}\" is crossed at {x:0}.");
+                    }
+                }
+            }
+        }
+
+        static double Number(Group text) => double.Parse(text.Value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    [Theory]
+    [InlineData(5, 12)]
+    [InlineData(5, 13)]
+    [InlineData(5, 18)]
+    [InlineData(5, 19)]
+    [InlineData(28, 12)]
+    [InlineData(28, 13)]
+    [InlineData(28, 24)]
+    [InlineData(28, 60)]
+    [InlineData(28, 61)]
+    public async Task Dates_under_the_chart_dont_touch_when_today_is_among_the_months(int day, int monthsAhead)
+    {
+        // Twelve month ends, today, then those ahead, as a goal's chart has them.
+        var today = new DateOnly(2026, 12, day);
+        var dates = Enumerable.Range(-12, 12).Select(MonthEnd).Append(today).Concat(Enumerable.Range(0, monthsAhead).Select(MonthEnd)).ToList();
+
+        DateOnly MonthEnd(int months) => new DateOnly(2027, 1, 1).AddMonths(months).AddDays(-1);
+
+        var html = await RenderAsync<LineChart>(Chart(new ChartSeries("Forecast", "s-base", [.. dates.Select(d => (d, 100_00L))])));
+
+        foreach (var drawing in html.Split("<svg viewBox=\"0 0 ").Skip(1))
+        {
+            var across = DateLabel().Matches(drawing).Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            Assert.True(across.Count >= 3);
+            Assert.All(across.Zip(across.Skip(1)), pair => Assert.True(pair.Second - pair.First >= 53, $"{pair.First} and {pair.Second} touch."));
+        }
+    }
+
+    [Fact]
     public async Task Money_in_and_out_are_paired_columns()
     {
         var html = await RenderAsync<ColumnChart>(Chart(Line("Money in", "col-in", 15_720_00, 0), Line("Money out", "col-out", 14_682_00, 10_00)));
@@ -172,6 +252,18 @@ public partial class ChartTests
 
     [GeneratedRegex("<path class=\"line s-base\" d=\"M([0-9.]+) ([0-9.]+)([^\"]*)\"")]
     private static partial Regex SteppedLine();
+
+    [GeneratedRegex("<text x=\"([0-9.]+)\" y=\"([0-9.]+)\" text-anchor=\"(start|end)\">(Today|Wanted by)<")]
+    private static partial Regex MarkWords();
+
+    [GeneratedRegex("<path class=\"line [^\"]*\" d=\"M[^\"]*\"")]
+    private static partial Regex StraightLine();
+
+    [GeneratedRegex("<text x=\"([0-9.]+)\" y=\"[0-9.]+\" text-anchor=\"middle\">[A-Z][a-z]{2} 20[0-9]{2}<")]
+    private static partial Regex DateLabel();
+
+    [GeneratedRegex("[ML]([0-9.]+) ([0-9.]+)")]
+    private static partial Regex Point();
 
     [GeneratedRegex("H([0-9.]+)V([0-9.]+)")]
     private static partial Regex Step();

@@ -29,6 +29,8 @@
     private const double LabelHeight = 27;
     /// <summary>How wide an amount at a line's end can be.</summary>
     private const double LabelWidth = 48;
+    /// <summary>About how wide a letter of a mark's words is, and how far apart two of them are down the chart.</summary>
+    private const double MarkLetter = 6.5, MarkHeight = 13;
 
     /// <summary>Unique on the page.</summary>
     [Parameter, EditorRequired] public string Id { get; set; } = "";
@@ -90,6 +92,42 @@
         return beside.Max() <= end + 5 && end + 18 < bottom ? end + 18 : Math.Max(beside.Min() - 10, Top - 8);
     }
 
+    /// <summary>
+    /// Where each mark's words are written, by their baselines: in the usual place, at the top or the bottom, or else in the first
+    /// place down the chart where no line or other mark's words cross them.
+    /// </summary>
+    private List<double> MarksAt(IReadOnlyList<(double Across, bool OnLeft, string Text)> marks, bool low, Func<DateOnly, double> x, Func<long, double> y, double bottom)
+    {
+        var placed = new List<(double From, double To, double At)>();
+        foreach (var (i, mark) in marks.Index())
+        {
+            var width = 5 + MarkLetter * mark.Text.Length;
+            var (from, to) = mark.OnLeft ? (mark.Across - width, mark.Across) : (mark.Across, mark.Across + width);
+            var usual = low ? bottom - 8 - MarkHeight * i : Top + MarkHeight * (i + 1);
+            var rows = Enumerable.Range(1, (int)((bottom - 8 - Top) / MarkHeight)).Select(row => Top + MarkHeight * row);
+            placed.Add((from, to, rows.Prepend(usual).Cast<double?>().FirstOrDefault(at => IsFree(at!.Value)) ?? usual));
+
+            bool IsFree(double at) => !placed.Exists(p => p.From < to && p.To > from && Math.Abs(p.At - at) < MarkHeight)
+                && !Series.Any(s => s.Points.Zip(s.Points.Skip(1)).Any(pair => Crosses(pair.First, pair.Second, at)));
+
+            // The words reach from about 10 above their baseline to 3 below it.
+            bool Crosses((DateOnly Date, long Cents) one, (DateOnly Date, long Cents) next, double at)
+            {
+                var (left, right, start, end) = (x(one.Date), x(next.Date), y(one.Cents), y(next.Cents));
+                if (right < from || left > to) return false;
+                if (!Stepped && right > left)
+                {
+                    var slope = (end - start) / (right - left);
+                    (start, end) = (start + slope * (Math.Max(from, left) - left), start + slope * (Math.Min(to, right) - left));
+                }
+
+                return Math.Max(start, end) > at - 11 && Math.Min(start, end) < at + 4;
+            }
+        }
+
+        return [.. placed.Select(p => p.At)];
+    }
+
     private Func<DateOnly, double> Across(double left, double right)
     {
         var (first, days) = (Dates[0].Date.DayNumber, Math.Max(1, Dates[^1].Date.DayNumber - Dates[0].Date.DayNumber));
@@ -109,8 +147,17 @@
         // The marks' words go at the top, or at the bottom when the lines are up there and nowhere near it.
         var marksLow = Y(amounts.Max()) < Top + 30 && Y(amounts.Min()) < bottom - 40;
 
+        var marks = Marks.Where(m => m.Date >= Dates[0].Date && m.Date <= Dates[^1].Date).Select(m => (Across: x(m.Date), OnLeft: x(m.Date) > (Left + right) / 2, m.Text)).ToList();
+        var marksAt = MarksAt(marks, marksLow, x, Y, bottom);
+
         var every = ChartScale.LabelEvery((right - Left) / (Dates.Count - 1), Daily ? 6 : 8, Daily);
-        var labelled = Enumerable.Range(0, Dates.Count).Where(i => (LastLabel is null ? i : Dates.Count - 1 - i) % every == 0);
+        // Dates aren't all as far apart: today comes soon after a month's end. One too near the label before it goes without.
+        var (labelled, least) = (new List<int>(), 6.6 * (Daily ? 6 : 8) + 4);
+        for (var step = 0; step < Dates.Count; step += every)
+        {
+            var i = LastLabel is null ? step : Dates.Count - 1 - step;
+            if (labelled.Count == 0 || Math.Abs(x(Dates[i].Date) - x(Dates[labelled[^1]].Date)) >= least) labelled.Add(i);
+        }
 
         // Labels at the ends, moved apart from the top down, then back up from the bottom of the drawing.
         var ends = Series.Select(s => (Series: s, At: Y(s.Points[^1].Cents), Label: Y(s.Points[^1].Cents) - 1)).OrderBy(e => e.At).ToArray();
@@ -121,11 +168,10 @@
             <title id="@id">@Title</title>
             <ChartGrid Scale="scale" Left="Left" Right="right" Top="Top" Bottom="bottom" />
             @foreach (var i in labelled) { <g><text x="@At(x(Dates[i].Date))" y="@At(height - 8)" text-anchor="middle">@DateText(i)</text></g> }
-            @foreach (var (i, mark) in Marks.Where(m => m.Date >= Dates[0].Date && m.Date <= Dates[^1].Date).Index())
+            @foreach (var ((across, onLeft, text), at) in marks.Zip(marksAt))
             {
-                var (across, onLeft) = (x(mark.Date), x(mark.Date) > (Left + right) / 2);
                 <line class="mark-line" x1="@At(across)" x2="@At(across)" y1="@At(Top)" y2="@At(bottom)" />
-                <g><text x="@At(across + (onLeft ? -5 : 5))" y="@At(marksLow ? bottom - 8 - 13 * i : Top + 13 + 13 * i)" text-anchor="@(onLeft ? "end" : "start")">@mark.Text</text></g>
+                <g><text x="@At(across + (onLeft ? -5 : 5))" y="@At(at)" text-anchor="@(onLeft ? "end" : "start")">@text</text></g>
             }
             @foreach (var series in Series.Reverse()) { <path class="line @series.Class" d="@Path(series, x, Y)" /> }
             @foreach (var date in Added.Where(d => Dates.Any(p => p.Date == d)))

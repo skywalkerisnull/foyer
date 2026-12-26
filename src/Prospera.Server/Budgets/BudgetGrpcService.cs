@@ -143,6 +143,7 @@ public sealed partial class BudgetGrpcService(
         var (envelope, budget) = await LockEnvelopeAsync(id!.Value, request.Version, ct);
         var before = Describe(envelope, budget);
         (envelope.Name, envelope.Kind, envelope.Position) = (name, request.Kind, request.Position);
+        if (request.Kind != EnvelopeKind.SetAside && await db.Goals.AnyAsync(g => g.EnvelopeId == envelope.Id, ct)) throw RpcErrors.Invalid("kind", "It has a goal, and only set aside envelopes can. Delete the goal first.");
         await CoverAsync(envelope, categoryIds, accountIds, ct);
         var fields = FieldChange.Between(before, Describe(envelope, budget));
         // The record says which envelope it was, also when its name stays the same.

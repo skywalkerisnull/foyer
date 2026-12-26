@@ -57,7 +57,8 @@
             <ul>
                 @foreach (var line in lines)
                 {
-                    <EnvelopeRow Line="line" At="at" Names="choices" Moved="@BudgetText.Moved(line, moves, called)" Pace="pace" Date="period.AsAt.ToDay()" />
+                    <EnvelopeRow Line="line" At="at" Names="choices" Moved="@BudgetText.Moved(line, moves, called)" Pace="pace" Date="period.AsAt.ToDay()"
+                                 Goals="@([.. goals.Where(g => g.EnvelopeId == line.EnvelopeId)])" />
                 }
             </ul>
         }
@@ -104,10 +105,10 @@
         <table class="table flow">
             <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="r">Planned</th><th scope="col" class="r">Actual</th></tr></thead>
             <tbody>
-                @foreach (var (kind, planned, cents) in Actual)
+                @foreach (var (kind, planned, cents) in BudgetText.Actual(period))
                 {
                     <tr>
-                        <th scope="row">@(kind == LineKind.Envelope ? "Envelopes" : BudgetText.Name(kind))</th>
+                        <th scope="row">@BudgetText.Row(kind)</th>
                         <td class="r">@if (planned is { } amount) { <Money Cents="amount" /> }</td>
                         <td class="r"><a href="@at.Lines(kind)"><Money Cents="cents" /></a></td>
                     </tr>
@@ -127,6 +128,7 @@
     </div>
 </div>
 <PlanPanel Plan="period.WeeklyPlan" Budget="at.Budget" Names="names" NoEnvelope="@([.. (Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
+<div><ExportLink Page="@at.Url" /></div>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -140,6 +142,8 @@
     /// <summary>Every envelope of the budget, stopped ones too.</summary>
     private IReadOnlyList<Envelope> envelopes = [];
     private IReadOnlyList<EnvelopeMove> moves = [];
+    /// <summary>For this week only: a goal is about what is there now.</summary>
+    private IReadOnlyList<Goal> goals = [];
     private IReadOnlyList<(string AccountId, int Count)> unsorted = [];
     private HashSet<string> budgetAccounts = [];
     private Dictionary<string, string> called = [];
@@ -163,17 +167,6 @@
     private DateOnly? NextPay => Now is { SafeToSpend.NextPayKnown: true } now
         && period.IncomePlannedCents == 0 && period.IncomeActualCents == 0 && period.ContributionsInPlannedCents == 0 && period.ContributionsInActualCents == 0 ? now.SafeToSpend.NextPay.ToDay() : null;
 
-    /// <summary>Spending has no plan outside an envelope.</summary>
-    private IEnumerable<(LineKind Kind, long? Planned, long Cents)> Actual =>
-        new (LineKind Kind, long? Planned, long Cents)[]
-        {
-            (LineKind.Income, period.IncomePlannedCents, period.IncomeActualCents),
-            (LineKind.ContributionIn, period.ContributionsInPlannedCents, period.ContributionsInActualCents),
-            (LineKind.ContributionOut, period.ContributionsOutPlannedCents, period.ContributionsOutActualCents),
-            (LineKind.Envelope, period.Envelopes.Sum(e => e.BudgetCents), period.Envelopes.Sum(e => e.SpentCents)),
-            (LineKind.NoEnvelope, null, period.NoEnvelopeCents), (LineKind.Unsorted, null, period.UnsortedCents),
-        }.Where(a => a.Cents != 0 || (a.Planned ?? 0) != 0 || a.Kind is LineKind.Income or LineKind.Envelope);
-
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
@@ -190,6 +183,7 @@
             await Task.WhenAll(periodRead, envelopesRead, movesRead);
             (period, envelopes, moves) = (await periodRead, await envelopesRead, await movesRead);
             if (address is { IsMonth: true, IsNow: true }) week = await Api.GetBudgetPeriodAsync(new() { BudgetId = id, View = BudgetView.Week }, ct);
+            if (address is { IsMonth: false, IsNow: true }) goals = await Api.ListGoalsAsync(ct);
             if (period.UnsortedCount > 0)
             {
                 var lines = await Api.ListBudgetLinesAsync(new() { BudgetId = id, View = address.View, Date = date, Kind = LineKind.Unsorted }, ct);

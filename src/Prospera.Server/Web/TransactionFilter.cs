@@ -56,6 +56,22 @@ public sealed record TransactionFilter
         return "/transactions" + query.ToQueryString();
     }
 
+    /// <summary>What it asks for, in words; empty when it isn't set.</summary>
+    public string Words(HouseholdNames names)
+    {
+        var parts = new List<string>();
+        if (Text.Length > 0) parts.Add($"“{Text}”");
+        if (names.People.FirstOrDefault(p => p.Id == PersonId) is { } person) parts.Add(person.DisplayName);
+        if (AccountId.Length > 0) parts.Add(names.AccountName(AccountId));
+        if (Uncategorised) parts.Add("no category");
+        if (names.Category(CategoryId) is { } category) parts.Add(category.Name);
+        if (From.Length > 0) parts.Add("from " + Day(From));
+        if (To.Length > 0) parts.Add("to " + Day(To));
+        return string.Join(", ", parts);
+
+        static string Day(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", out var day) ? DayText.Short(day) : text;
+    }
+
     /// <summary>Throws <see cref="ApiValidationException"/> when a date can't be read.</summary>
     public ListTransactionsRequest ToRequest()
     {

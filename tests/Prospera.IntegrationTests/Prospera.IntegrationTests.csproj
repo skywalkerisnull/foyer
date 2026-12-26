@@ -21,6 +21,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Prospera.UnitTests/Excel/ExcelFile.cs" Link="ExcelFile.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

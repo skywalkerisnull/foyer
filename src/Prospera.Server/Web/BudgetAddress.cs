@@ -90,6 +90,20 @@ internal static class BudgetText
         _ => "Everything counted",
     };
 
+    /// <summary>What a row of planned against actual is called.</summary>
+    public static string Row(LineKind kind) => kind == LineKind.Envelope ? "Envelopes" : Name(kind);
+
+    /// <summary>What was planned and what happened. Spending has no plan outside an envelope.</summary>
+    public static IEnumerable<(LineKind Kind, long? Planned, long Cents)> Actual(BudgetPeriod period) =>
+        new (LineKind Kind, long? Planned, long Cents)[]
+        {
+            (LineKind.Income, period.IncomePlannedCents, period.IncomeActualCents),
+            (LineKind.ContributionIn, period.ContributionsInPlannedCents, period.ContributionsInActualCents),
+            (LineKind.ContributionOut, period.ContributionsOutPlannedCents, period.ContributionsOutActualCents),
+            (LineKind.Envelope, period.Envelopes.Sum(e => e.BudgetCents), period.Envelopes.Sum(e => e.SpentCents)),
+            (LineKind.NoEnvelope, null, period.NoEnvelopeCents), (LineKind.Unsorted, null, period.UnsortedCents),
+        }.Where(a => a.Cents != 0 || (a.Planned ?? 0) != 0 || a.Kind is LineKind.Income or LineKind.Envelope);
+
     public static string Name(EnvelopeKind kind) => kind == EnvelopeKind.SetAside ? "Set aside" : "Spending";
 
     /// <summary>"the joint budget" or "Alex's budget", from the name the budget has.</summary>

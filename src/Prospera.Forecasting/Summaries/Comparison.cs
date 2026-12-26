@@ -37,9 +37,46 @@ public static class Comparison
             result.Events.Where(e => e.Kind == EventKind.Spending).GroupBy(e => e.SourceId).ToDictionary(e => e.Key, e => -e.Sum(each => each.AmountCents));
     }
 
+    /// <summary>What those envelopes spend less on each day from each account, as <see cref="Spared"/> adds it up.</summary>
+    public static IReadOnlyDictionary<(DateOnly On, Guid Account), long> SparedByDay(ForecastResult without, ForecastResult with)
+    {
+        var (repaying, days) = (with.Plan.Spending.Where(l => l.Repays is not null).Select(l => l.Id).ToHashSet(), new Dictionary<(DateOnly, Guid), long>());
+        if (repaying.Count == 0) return days;
+        foreach (var e in without.Events.Where(IsIt)) days[(e.Date, e.AccountId)] = days.GetValueOrDefault((e.Date, e.AccountId)) - e.AmountCents;
+        foreach (var e in with.Events.Where(IsIt)) days[(e.Date, e.AccountId)] = days.GetValueOrDefault((e.Date, e.AccountId)) + e.AmountCents;
+        return days;
+
+        bool IsIt(Event e) => e.Kind == EventKind.Spending && repaying.Contains(e.SourceId);
+    }
+
+    /// <summary>The everyday, offset and savings accounts that close a day below zero, in the plan's order.</summary>
+    public static IReadOnlyList<BelowZero> BelowZero(ForecastResult result)
+    {
+        var (start, end) = (result.Plan.Start, result.Plan.End);
+        var accounts = result.Plan.Accounts.Where(a => a.Type.HoldsCash()).ToDictionary(a => a.Id, a => (Since: start, Cents: a.OpeningCents, Below: (BelowZero?)null));
+        foreach (var e in result.Events)
+        {
+            if (!accounts.TryGetValue(e.AccountId, out var account)) continue;
+            if (e.Date > account.Since) account = (e.Date, account.Cents, Closed(e.AccountId, account, e.Date));
+            accounts[e.AccountId] = account with { Cents = e.BalanceAfterCents };
+        }
+
+        return [.. result.Plan.Accounts.Where(a => accounts.ContainsKey(a.Id)).Select(a => Closed(a.Id, accounts[a.Id], end.AddDays(1))).OfType<BelowZero>()];
+
+        // The balance held from one day until another.
+        BelowZero? Closed(Guid id, (DateOnly Since, long Cents, BelowZero? Below) account, DateOnly until)
+        {
+            var (since, cents, below) = account;
+            if (cents >= 0) return below;
+            below ??= new(id, result.Plan.Accounts.First(a => a.Id == id).Name, since, cents, since, 0);
+            if (cents < below.LowestCents) below = below with { LowestCents = cents, LowestOn = since };
+            return below with { Days = below.Days + until.DayNumber - since.DayNumber };
+        }
+    }
+
     private static long NetWorthAtEnd(ForecastResult result) => result.Plan.Accounts.Sum(a => a.OpeningCents) + result.Events.Sum(e => e.AmountCents);
 
-    private static Dictionary<Guid, DateOnly?> Cleared(ForecastResult result)
+    internal static Dictionary<Guid, DateOnly?> Cleared(ForecastResult result)
     {
         // Owing or not, and since when; only for debts that have owed something.
         var debts = result.Plan.Accounts
@@ -83,3 +120,9 @@ public static class Comparison
         }
     }
 }
+
+/// <summary>An account that closes some days below zero.</summary>
+/// <param name="From">The first of them.</param>
+/// <param name="LowestOn">The first day it closes that low.</param>
+/// <param name="Days">How many there are, in one run or several.</param>
+public sealed record BelowZero(Guid Account, string Name, DateOnly From, long LowestCents, DateOnly LowestOn, int Days);

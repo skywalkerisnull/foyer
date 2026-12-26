@@ -163,6 +163,8 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("better off", words);
         Assert.Matches(@"You'd be loan-free in \w+ 20[0-9]{2}, [0-9]+ years?( and [0-9]+ months?)? sooner than on today's plan\.", words);
         Assert.Contains("The least cash you'd have is", words);
+        // The budget comes first, then net worth in words, then its chart.
+        Assert.True(words.IndexOf("Money to spend or save, against today's plan", StringComparison.Ordinal) < words.IndexOf("better off", StringComparison.Ordinal));
         Assert.True(words.IndexOf("better off", StringComparison.Ordinal) < words.IndexOf("Net worth against today's plan", StringComparison.Ordinal));
     }
 
@@ -374,8 +376,8 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
 
         Assert.Contains("Runs short Your cash would run out, reaching \u2212$", words);
         Assert.Contains("Everyday goes below zero", words);
-        Assert.Matches(@"Watch out Everyday would go below zero from 1 Mar 2027, down to \u2212\$[0-9,]+\.", words);
-        Assert.Contains("Watch out Everyday", Words(await browser.ReadPageAsync($"/whatif?with={scenario.Id}")));
+        Assert.Matches(@"Runs short Everyday would go below zero from 1 Mar 2027, down to \u2212\$[0-9,]+ on ", words);
+        Assert.Contains("Runs short Everyday", Words(await browser.ReadPageAsync($"/whatif?with={scenario.Id}")));
         var events = $"/forecast/events?whatif={scenario.Id}&from=2027-03-01&to=2027-03-01";
         Assert.Contains("Boat", Words(await browser.ReadPageAsync(events + "&figure=MoneyOut")));
         Assert.Contains($"href=\"/whatif/{scenario.Id}\"", await browser.ReadPageAsync(events));

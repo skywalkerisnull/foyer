@@ -14,6 +14,11 @@
         {
             <span class="state state--maybe state--long"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span>
         }
+        @if (Goals.Count > 0)
+        {
+            var goal = GoalText.Filling(Goals, Line.LeftCents);
+            <span><a href="@($"{GoalForms.Page}#goal-{(goal ?? Goals[^1]).Id}")">@(goal is null ? "Goal reached" : $"Goal: {MoneyText.Format(goal.TargetCents)}{(goal.TargetDate is { } by ? $" by {DayText.Short(by)}" : "")}")</a></span>
+        }
         <RevealForm Action="@($"/week/move/{Line.EnvelopeId}")" Label="Move money">
             <MoveFields BudgetId="@At.Budget.Id" Envelope="Line" Names="Names" Date="Date" />
         </RevealForm>
@@ -31,6 +36,9 @@
     [Parameter] public double? Pace { get; set; }
     /// <summary>The day a move counts from, unless another is chosen.</summary>
     [Parameter, EditorRequired] public DateOnly Date { get; set; }
+
+    /// <summary>The goals on it, in the order it fills them.</summary>
+    [Parameter] public IReadOnlyList<Goal> Goals { get; set; } = [];
 
     /// <summary>How many of its next bills are named.</summary>
     private const int MostBills = 2;

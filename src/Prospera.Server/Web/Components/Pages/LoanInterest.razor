@@ -1,0 +1,197 @@
+@page "/accounts/{id:guid}/interest"
+@using Prospera.Server.Web.Components.Loans
+@inject ProsperaApiClient Api
+@if (names is null || check is null) { return; } @* still loading *@
+<a class="back" href="/accounts/@Id">Back to @names.AccountName($"{Id}")</a>
+<PageHead Title="Interest check" Subtitle="@($"What the bank charged on {names.AccountName($"{Id}")}, against what its balances and rate come to.")" />
+@if (check.Block != InterestCheckBlock.Unspecified)
+{
+    <EmptyState Title="@(check.Block == InterestCheckBlock.NoCharges ? "No interest charges found" : "This can't be checked yet")">
+        @switch (check.Block)
+        {
+            case InterestCheckBlock.FromValues:
+                <p>This loan's balance comes from values you record, so what was owed each day isn't known. The check needs a loan whose balance comes from its transactions.</p>
+                break;
+            case InterestCheckBlock.NoRate:
+                @if (closed)
+                {
+                    <p>The check needs the loan's rate, and this loan is closed. Reopen it, enter its rate and term, then close it again on the same day as before.</p>
+                    <a class="btn btn--primary" href="/accounts/@Id">Go to the loan</a>
+                }
+                else
+                {
+                    <p>Enter the loan's rate first, with the date of each change since your records begin.</p>
+                    <a class="btn btn--primary" href="/accounts/@Id#forecast">Enter its rate and term</a>
+                }
+                break;
+            default:
+                <p>A charge is money out of the loan with the word "interest" in its description, or in the name of its category.</p>
+                <p>Some banks take the interest from another account, such as the one that repays the loan. It can't be checked then, because that account doesn't say which loan it was for.</p>
+                <a class="btn btn--primary" href="/transactions?account_id=@Id">See its transactions</a>
+                break;
+        }
+    </EmptyState>
+    return;
+}
+<section class="panel" aria-labelledby="result-head">
+    <h2 id="result-head">Result</h2>
+    @foreach (var pattern in check.Patterns)
+    {
+        <p><span class="state state--maybe state--long"><Icon Name="alert" />@InterestText.Heading(pattern)</span></p>
+        <p>@InterestText.Pattern(pattern)</p>
+        <p>@InterestText.NextStep(pattern)</p>
+    }
+    @if (off.Count > 0)
+    {
+        <p><span class="state state--maybe state--long"><Icon Name="alert" />@Charges(off.Count) out by more than rounding</span></p>
+    }
+    @if (extra.Count > 0)
+    {
+        <p><span class="state state--maybe state--long"><Icon Name="alert" />@InterestText.CameSoonAfter(extra.Count)</span></p>
+    }
+    @if (needYou > 0)
+    {
+        <p><span class="state state--seen state--long"><Icon Name="question" />@InterestText.NeedYou(needYou)</span></p>
+    }
+    else if (off.Count > 0 || extra.Count > 0 || check.Patterns.Count > 0) { }
+    else if (right.Count > 0)
+    {
+        <p><span class="state state--new state--long"><Icon Name="check" />@InterestText.AllRight(right.Count, timing.Count)</span></p>
+    }
+    else if (timing.Count > 0) { <p><span class="state state--seen state--long"><Icon Name="question" />Only the days differ</span></p> }
+    else { <p><span class="state state--seen state--long"><Icon Name="question" />None of the charges can be checked</span></p> }
+    @if (InterestText.First(check) is { } first) { <p>@first</p> }
+    <dl class="sums">
+        <dt>Right</dt><dd>@right.Count</dd>
+        <dt>Out by more than rounding</dt><dd>@off.Count</dd>
+        @if (timing.Count > 0) { <dt>@InterestText.DaysDiffer</dt><dd>@timing.Count</dd> }
+        @if (extra.Count > 0) { <dt>@InterestText.SoonAfter</dt><dd>@extra.Count</dd> }
+        @if (doubtful.Count > 0) { <dt>@InterestText.WaitingOnRate</dt><dd>@doubtful.Count</dd> }
+        @if (quiet.Count > 0) { <dt>@InterestText.WaitingOnOffset</dt><dd>@quiet.Count</dd> }
+        <dt>@InterestText.Unknown</dt><dd>@unknown.Count</dd>
+        @foreach (var correction in check.Corrections)
+        {
+            <dt>@(correction.AmountCents > 0 ? "Given back" : "Taken") by the bank on @DayText.Short(correction.Date)</dt><dd><Money Cents="Math.Abs(correction.AmountCents)" /></dd>
+        }
+        @if (check.HasTotal)
+        {
+            <dt class="sums-total">@InterestText.TotalLabel</dt><dd class="sums-total">@(check.OverchargedCents == 0 ? MoneyText.Format(0) : InterestText.Out(check.OverchargedCents))</dd>
+        }
+    </dl>
+    @if (check.HasTotal) { <p>@InterestText.CheckBalances</p> }
+    else if (off.Count > 0) { <p>@InterestText.NoTotal, because it changes what every charge should be. @InterestText.AtRateEntered</p> }
+    @if (off.Count > 0) { <p>This is a strong hint, not proof. Your loan contract decides how interest is worked out, and the bank can show you how it got a charge.</p> }
+</section>
+@if (off.Count > 0 || extra.Count > 0)
+{
+    <section class="panel" aria-labelledby="out-head">
+        <h2 id="out-head">Worth asking about</h2>
+        @if (extra.Count > 0)
+        {
+            <ul class="list">
+                @foreach (var charge in extra.AsEnumerable().Reverse())
+                {
+                    <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom, names.AccountName) It isn't in the total.</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
+                }
+            </ul>
+        }
+        @if (off.Count > 0) { <InterestCharges Charges="off" AccountName="names.AccountName" /> }
+    </section>
+}
+@if (doubtful.Count > 0)
+{
+    <section class="panel" aria-labelledby="rate-head">
+        <h2 id="rate-head">@InterestText.WaitingOnRate</h2>
+        <p>These fit another rate, as it says at the top. @InterestText.AtRateEntered</p>
+        <InterestCharges Charges="doubtful" AccountName="names.AccountName" />
+    </section>
+}
+@if (quiet.Count > 0)
+{
+    <section class="panel" aria-labelledby="quiet-head">
+        <h2 id="quiet-head">@InterestText.WaitingOnOffset</h2>
+        <p>@InterestText.IfNothingMoved(check)</p>
+        <ul class="list">
+            @foreach (var charge in quiet.AsEnumerable().Reverse())
+            {
+                <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom, names.AccountName)</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
+            }
+        </ul>
+    </section>
+}
+@if (timing.Count > 0)
+{
+    <section class="panel" aria-labelledby="timing-head">
+        <h2 id="timing-head">@InterestText.DaysDiffer</h2>
+        <p>These come out right with a few days counted another way. Together they come to @(timing.Sum(c => c.DifferenceCents) is var net && net == 0 ? "nothing" : InterestText.Out(net)), which isn't in the total.</p>
+        <InterestCharges Charges="timing" AccountName="names.AccountName" />
+    </section>
+}
+@if (unknown.Count > 0 || check.Gaps.Count > 0)
+{
+    <section class="panel" aria-labelledby="unknown-head">
+        <h2 id="unknown-head">Can't be checked</h2>
+        <p>Something is missing or unsettled in your records here, so these don't mean the bank is wrong. They aren't in the total.</p>
+        <ul class="list">
+            @foreach (var gap in check.Gaps.Reverse())
+            {
+                <li><span class="list-main">@InterestText.Days(gap.From, gap.To)<small>No interest charge was found for this time. Its file may be missing, or the bank calls it something else.</small></span></li>
+            }
+            @foreach (var charge in unknown.AsEnumerable().Reverse())
+            {
+                <li><span class="list-main">@DayText.Short(charge.ChargedOn)<small>@InterestText.Reason(charge, check.FirstRateFrom, names.AccountName)</small></span><Money Cents="charge.ChargedCents - charge.CorrectedCents" /></li>
+            }
+        </ul>
+        @if (unknown.Any(c => c.UnknownReason == InterestUnknownReason.NoRate)) { <div class="actions"><a class="btn" href="/accounts/@Id#forecast">Go to the loan's rates</a></div> @if (closed) { <p>This loan is closed, so reopen it to add a rate, then close it again.</p> } }
+    </section>
+}
+@if (right.Count > 0)
+{
+    <section class="panel" aria-labelledby="right-head">
+        <h2 id="right-head">Right</h2>
+        @if (right.Any(c => c.RateAssumed)) { <p>No rate is entered for before @DayText.Short(check.FirstRateFrom), so that day's rate was assumed where it says so.</p> }
+        <InterestCharges Charges="right" AccountName="names.AccountName" />
+    </section>
+}
+<section class="panel" aria-labelledby="how-head">
+    <h2 id="how-head">How it is worked out</h2>
+    <p>Each night's interest is what was owed when the day closed@(check.OffsetAccountIds.Count > 0 ? $", less what was in {AccountText.List([.. check.OffsetAccountIds.Select(names.AccountName)])}," : "") times the yearly rate, over 365 days. The nights are added up and rounded once.</p>
+    @if (InterestText.LeapYears(check) is { } leap) { <p>@leap</p> }
+    <p>@(check.CountsOwnNight ? "This bank's charges fit when each one counts the night of its own day, and not the night of the charge before it."
+        : "A charge covers the nights from the day of the charge before it to the night before its own.")</p>
+    <p>Each charge is checked on the balance as it was, so interest on an earlier mistake isn't added to the total.</p>
+    @if (check.OffsetAccountIds.Count > 0) { <p>Offsets often don't count while a rate is fixed. Only the fixed period in the loan's terms is known here, not one that has ended and been taken out.</p> }
+</section>
+<div class="stack stack--tight">
+    <div><ExportLink Page="@($"/accounts/{Id}/interest")" /></div>
+    <p class="small soft">The file has every sum as a formula, so you or the bank can follow it, and change a rate to see what happens.</p>
+</div>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private HouseholdNames? names;
+    private CheckLoanInterestResponse? check;
+    private bool closed;
+    private List<InterestCharge> right = [], off = [], timing = [], extra = [], doubtful = [], quiet = [], unknown = [];
+    private int needYou;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // One that isn't a loan has no such page.
+        var answer = await Api.CheckLoanInterestAsync($"{Id}");
+        (right, off, timing, unknown) = (In(InterestChargeState.Right), In(InterestChargeState.Out), In(InterestChargeState.Timing), In(InterestChargeState.Unknown));
+        extra = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.ExtraCharge);
+        doubtful = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.RateDoubtful);
+        quiet = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.OffsetRecordsStop);
+        needYou = unknown.Count(InterestText.NeedsYou);
+        unknown.RemoveAll(c => extra.Contains(c) || doubtful.Contains(c) || quiet.Contains(c));
+        names = await HouseholdNames.LoadAsync(Api);
+        closed = names.Account($"{Id}")?.ClosedOn is not null;
+        check = answer;
+
+        List<InterestCharge> In(InterestChargeState state) => [.. answer.Charges.Where(c => c.State == state)];
+    }
+
+    private static string Charges(int count) => count == 1 ? "1 charge is" : $"{count} charges are";
+}

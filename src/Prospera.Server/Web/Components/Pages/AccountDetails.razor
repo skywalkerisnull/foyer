@@ -66,6 +66,7 @@
                 <AccountFields Account="account" People="names.People" Today="today" HasEntries="HasEntries" />
             </RevealForm>
         }
+        @if (account.Kind.Terms() == Prospera.Server.Data.TermsKind.Loan) { <a class="btn" href="@Address/interest"><Icon Name="check" />Check the interest</a> }
         <a class="btn btn--quiet" href="/changes?record_id=@account.Id">Changes to this account</a>
     </div>
 </section>

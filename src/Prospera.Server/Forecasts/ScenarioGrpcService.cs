@@ -6,6 +6,7 @@ using Prospera.Contracts.V1;
 using Prospera.Forecasting;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
+using Prospera.Server.Goals;
 using Prospera.Server.Infrastructure;
 using ScenarioSummary = Prospera.Contracts.V1.ScenarioSummary;
 
@@ -217,20 +218,25 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         read.ThrowIfInvalid();
 
         var runs = await runner.RunAsync(years, combinations, ct);
-        var results = runs.Select((run, i) => new ScenarioResult
+        var goals = await db.Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(ct);
+        var plan = new DailyMoney(runs[0].Result);
+        var results = runs.Select((run, i) =>
         {
-            ScenarioIds = { combinations[i].Select(id => id.ToString()) },
-            Summary = Summarise(runs[0], run),
-            Forecast = ForecastRunner.ToMessage(run),
+            var result = new ScenarioResult { ScenarioIds = { combinations[i].Select(id => id.ToString()) }, Summary = Summarise(runs[0], plan, run), Forecast = ForecastRunner.ToMessage(run) };
+            result.Summary.Goals.AddRange(GoalLines.Ahead(goals, result.Forecast, run.Result));
+            return result;
         }).ToList();
         return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
     }
 
-    private static ScenarioSummary Summarise(Ran baseline, Ran ran)
+    /// <param name="plan">The baseline's money, which every run is compared with.</param>
+    private static ScenarioSummary Summarise(Ran baseline, DailyMoney plan, Ran ran)
     {
         var run = ran.Result;
         var summary = Comparison.Summarise(baseline.Result, run);
-        var spared = ForecastRunner.WithoutLoanChanges(ran, baseline) is { } without ? Comparison.Spared(without.Result, run) : [];
+        var without = ForecastRunner.WithoutLoanChanges(ran, baseline)?.Result;
+        var spared = without is null ? [] : Comparison.Spared(without, run);
+        var money = MoneyChange.Between(plan, ReferenceEquals(ran, baseline) ? plan : new(run), without is null ? null : Comparison.SparedByDay(without, run));
         return new()
         {
             EndNetWorthCents = summary.EndNetWorthCents,
@@ -245,7 +251,40 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
             LowestCashOn = summary.LowestCashOn.ToProto(),
             TaxSettledCents = summary.TaxSettledCents,
             Spared = { spared.Select(s => new EnvelopeSpared { EnvelopeId = s.Id.ToString(), Name = s.Name, Cents = s.Cents }) },
+            WeekToWeek = new()
+            {
+                Stretches = { money.Stretches.Select(ToMessage) },
+                Once = { money.Once.Select(o => new MoneyOnce { Name = o.Name, On = o.On.ToProto(), Cents = o.Cents }) },
+                TaxDifferenceCents = money.TaxCents,
+            },
+            BelowZero =
+            {
+                Comparison.BelowZero(run).Select(b => new AccountBelowZero
+                {
+                    AccountId = b.Account.ToString(), Name = b.Name, From = b.From.ToProto(), LowestCents = b.LowestCents, LowestOn = b.LowestOn.ToProto(), Days = b.Days,
+                }),
+            },
         };
+    }
+
+    private static Contracts.V1.MoneyStretch ToMessage(Forecasting.MoneyStretch stretch)
+    {
+        var message = new Contracts.V1.MoneyStretch
+        {
+            From = stretch.From.ToProto(), To = stretch.To.ToProto(), DifferenceCents = stretch.DifferenceCents, WeeklyDifferenceCents = stretch.Weekly(stretch.DifferenceCents),
+            WeeklyLeftCents = stretch.Weekly(stretch.LeftCents), Short = stretch.IsShort, WeeklySparedCents = stretch.Weekly(stretch.SparedCents),
+            SparedCents = stretch.SparedCents, ToUseCents = stretch.ToUseCents, WeeklyToUseCents = stretch.Weekly(stretch.ToUseCents), WeeklyCutCents = stretch.Weekly(stretch.CutCents),
+            People =
+            {
+                stretch.ByPerson.Select(p => new PersonMoney
+                {
+                    PersonId = p.Person.ToString(), DifferenceCents = p.Cents, WeeklyDifferenceCents = stretch.Weekly(p.Cents), ToUseCents = p.Cents - p.Spared, WeeklyToUseCents = stretch.Weekly(p.Cents - p.Spared),
+                }),
+            },
+        };
+        if (stretch.FirstYear is { } first) (message.FirstYearWeeklyCents, message.FirstYearToUseCents) = (first.DifferenceCents, first.ToUseCents);
+        if (stretch.LastYear is { } last) (message.LastYearWeeklyCents, message.LastYearToUseCents) = (last.DifferenceCents, last.ToUseCents);
+        return message;
     }
 
     /// <summary>Reads a change against the plan as the scenario's earlier changes leave it.</summary>

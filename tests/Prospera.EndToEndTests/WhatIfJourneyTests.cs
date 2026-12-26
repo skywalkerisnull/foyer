@@ -75,6 +75,7 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
             var api = await scene.Api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare",
                 new CompareScenariosRequest { Combinations = { compared.Select(ids => new Combination { ScenarioIds = { ids } }) } });
             var rows = page.Locator("section[aria-labelledby=worth] > table > tbody > tr");
+            var cash = page.Locator("section[aria-labelledby=cash] > table > tbody > tr");
             await Assertions.Expect(rows.Nth(0)).ToContainTextAsync(Dollars(api.Baseline.Summary.EndNetWorthCents));
             foreach (var (at, result) in api.Combinations.Index())
             {
@@ -88,11 +89,15 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
                 foreach (var (column, text) in new[]
                          {
                              ("Net worth, ", Dollars(sum.EndNetWorthCents)), ("Against today's plan", $"{(difference > 0 ? "Up" : "Down")} {Dollars(Math.Abs(difference))}"),
-                             ("Interest charged", Dollars(sum.InterestChargedCents)), ("Least cash", Dollars(sum.LowestCashCents)),
+                             ("Interest charged", Dollars(sum.InterestChargedCents)),
                          })
                 {
                     await Assertions.Expect(row.Locator($"td[data-label^=\"{column}\"]")).ToContainTextAsync(text);
                 }
+
+                await Assertions.Expect(cash.Nth(at + 1).GetByRole(AriaRole.Rowheader)).ToHaveTextAsync(await words.Locator("h3").InnerTextAsync());
+                await Assertions.Expect(cash.Nth(at + 1).Locator("td[data-label=\"Least cash\"]")).ToContainTextAsync(Dollars(sum.LowestCashCents));
+                await Assertions.Expect(cash.Nth(at + 1).Locator("td[data-label=\"To spend or save\"]")).ToContainTextAsync((await words.Locator("strong").InnerTextAsync()).Replace(" to spend or save", "", StringComparison.Ordinal));
 
                 // The words have the month in full, the table in short.
                 var free = DateOnly.ParseExact(await row.Locator("td[data-label=Loan-free]").InnerTextAsync(), "MMM yyyy", CultureInfo.InvariantCulture);

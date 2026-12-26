@@ -7,7 +7,7 @@ namespace Prospera.EndToEndTests;
 internal static class AllPages
 {
     /// <summary>Each <c>@page</c> except /choose, which sends on anyone already linked, and an address that has none.</summary>
-    /// <param name="account">The address of an account's page.</param>
+    /// <param name="account">The address of a loan's page.</param>
     /// <param name="draft">The address of a file being checked.</param>
     /// <param name="envelope">The address of an envelope's page.</param>
     /// <param name="scenario">The address of a what-if's page.</param>
@@ -17,6 +17,7 @@ internal static class AllPages
         var addresses = new Dictionary<string, string>
         {
             ["/accounts/{id:guid}"] = account,
+            ["/accounts/{id:guid}/interest"] = account + "/interest",
             ["/import/{id:guid}"] = draft,
             ["/week/envelopes/{id:guid}"] = envelope,
             ["/whatif/{id:guid}"] = scenario,

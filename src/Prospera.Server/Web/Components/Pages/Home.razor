@@ -36,7 +36,7 @@
     else
     {
         <ul>@foreach (var goal in goals.OrderBy(g => g.Status == GoalStatus.Reached).Take(4)) { <GoalGlance Goal="goal" Today="today" /> }</ul>
-        <p class="small soft">Dates are estimates from your forecast.</p>
+        <p class="small soft">Dates are estimates from your forecast@(goals.Any(GoalText.IsEnvelope) ? ", or for an envelope from its weekly amounts" : "").</p>
     }
 </section>
 
@@ -120,6 +120,7 @@
                 </DataTable>
             </Table>
         </HistoryChart>
+        <div><ExportLink Page="@("/net-worth" + (range switch { HistoryRange.FiveYears => "?range=5-years", HistoryRange.All => "?range=all", _ => "" }))" /></div>
     }
 </section>
 

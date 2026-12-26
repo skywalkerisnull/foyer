@@ -64,6 +64,7 @@
                 <Field Name="note" Label="Note (optional)" autocomplete="off" />
             </div>
         </RevealForm>
+        @if (list.TotalCount > 0) { <ExportLink Page="@((filter with { PageToken = "" }).Url())" /> }
     }
 </PageHead>
 @if (State.Refused is null)
@@ -93,7 +94,7 @@
 @if (badDates is null) { <UncategorisedNotice Count="list.UncategorisedCount" Filter="filter" /> }
 @if (filter.IsSet)
 {
-    <p class="row"><span>Showing only: @FilterWords(names)</span><a class="btn btn--quiet" href="/transactions">Clear filters</a></p>
+    <p class="row"><span>Showing only: @filter.Words(names)</span><a class="btn btn--quiet" href="/transactions">Clear filters</a></p>
 }
 @if (list.Transactions.Count > 0)
 {
@@ -233,21 +234,6 @@ else
         1 => "Your rules gave 1 transaction a category.",
         _ => $"Your rules gave {count} transactions a category.",
     };
-
-    private string FilterWords(HouseholdNames names)
-    {
-        var parts = new List<string>();
-        if (filter.Text.Length > 0) parts.Add($"“{filter.Text}”");
-        if (names.People.FirstOrDefault(p => p.Id == filter.PersonId) is { } person) parts.Add(person.DisplayName);
-        if (filter.AccountId.Length > 0) parts.Add(names.AccountName(filter.AccountId));
-        if (filter.Uncategorised) parts.Add("no category");
-        if (names.Category(filter.CategoryId) is { } category) parts.Add(category.Name);
-        if (filter.From.Length > 0) parts.Add("from " + Words(filter.From));
-        if (filter.To.Length > 0) parts.Add("to " + Words(filter.To));
-        return string.Join(", ", parts);
-
-        static string Words(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", out var day) ? DayText.Short(day) : text;
-    }
 
     private static RenderFragment FilterDay(string name, string label, string value) =>
         @<div class="field"><label for="@("f-" + name)">@label</label><input class="input" id="@("f-" + name)" name="@name" type="date" value="@value" /></div>;

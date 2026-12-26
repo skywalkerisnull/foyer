@@ -91,6 +91,92 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         });
 
     [Fact]
+    public async Task Goals_on_envelopes_are_added_to_a_household_that_has_the_others()
+    {
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        var goals = (await GetAsync<ListGoalProgressResponse>("/v1/goals:progress")).Goals;
+        Assert.Equal(["Emergency fund", "Trip to Japan", "Clear the car loan", "New kitchen", "Two weeks away"], goals.Select(g => g.Goal.Name));
+        var saving = goals.Where(g => g.Goal.EnvelopeId.Length > 0).ToList();
+        Assert.Equal(2, saving.Count);
+        // One of each is worth looking at: some of the way there, and one that needs more a week.
+        Assert.All(saving, g => Assert.InRange(g.ProgressBp, 500, 9_500));
+        Assert.Equal([GoalStatus.Behind, GoalStatus.OnTrack], saving.Select(g => g.Status));
+
+        // As a household extended before envelopes could have goals.
+        foreach (var goal in saving) await api.CallRawAsync(HttpMethod.Delete, $"/v1/goals/{goal.Goal.Id}");
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(2, sent.Writes);
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+    }
+
+    [Fact]
+    public async Task An_old_loan_with_two_mistakes_is_added_and_changes_nothing_else()
+    {
+        // A household that has everything else, as one extended before there was an interest check.
+        Assert.True(await ExtendAsync(through: new WithoutInterestCheck()) == 0, output.ToString());
+        Assert.Contains("this Prospera doesn't check interest yet", output.ToString());
+        var (before, worth) = (await TodayAsync(), await WorthAsync());
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+
+        Assert.Contains("Old car loan, closed 2026-06-01: 12 interest charges, overcharged $11.50 in all", output.ToString());
+        foreach (var (was, now) in before.Zip(await TodayAsync())) Assert.Equal(was, now);
+
+        // What was owed on it at each month's end is all that net worth ever changed by. The figures are from the script named in LoanInterestTests.
+        long[] owed = [11_000_00, 10_084_73, 9_165_18, 8_238_61, 7_302_93, 6_355_55, 5_400_35, 4_440_06, 3_473_26, 2_501_96, 1_522_00, 535_06];
+        var after = await WorthAsync();
+        Assert.Equal(worth.Select(p => p.Key), after.Select(p => p.Key));
+        Assert.Equal(owed, worth.Where(p => p.Value != after[p.Key]).OrderBy(p => p.Key).Select(p => p.Value - after[p.Key]));
+        Assert.All(worth.Where(p => p.Key >= new DateOnly(2026, 6, 1)), p => Assert.Equal(p.Value, after[p.Key]));
+
+        // Closed, and checked all the same.
+        var loan = (await GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts.Single(a => a.Name == "Old car loan");
+        Assert.Equal((Household.Day(2026, 6, 1), 1), (loan.ClosedOn, loan.Owners.Count));
+        var check = await GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+        Assert.Equal([84_73, 80_45, 73_43, 64_32, 52_62, 44_80, 39_71, 33_20, 28_70, 20_04, 13_06, 6_70], check.Charges.Select(c => c.ChargedCents));
+        Assert.Equal([84_73, 80_45, 73_43, 57_17, 52_62, 44_80, 39_71, 33_20, 24_35, 20_04, 13_06, 6_70], check.Charges.Select(c => c.ExpectedCents));
+        Assert.Equal([3, 8], check.Charges.Index().Where(c => c.Item.State == InterestChargeState.Out).Select(c => c.Index));
+        Assert.Equal((InterestCauseKind.RateDate, 799, Household.Day(2025, 10, 1)), (check.Charges[3].Cause.Kind, check.Charges[3].Cause.RateBp, check.Charges[3].Cause.From));
+        Assert.Null(check.Charges[8].Cause);
+        Assert.Empty(check.Gaps);
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+        Assert.Contains("\"Old car loan\" was there already", output.ToString());
+    }
+
+    /// <summary>Everything the household looks at today, as the server gives it.</summary>
+    private async Task<IReadOnlyList<Google.Protobuf.IMessage>> TodayAsync()
+    {
+        var all = new List<Google.Protobuf.IMessage>
+        {
+            await GetAsync<ListAccountsResponse>("/v1/accounts"), await GetAsync<GetNetWorthResponse>("/v1/net-worth"), await GetAsync<ListGoalProgressResponse>("/v1/goals:progress"),
+            await GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest"), await GetAsync<ListRecurringSuggestionsResponse>("/v1/recurring/suggestions"), await GetAsync<ListRecurringItemsResponse>("/v1/recurring"),
+            await GetAsync<ListTransactionsResponse>("/v1/transactions?uncategorised=true"),
+            await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 10 }),
+        };
+        foreach (var budget in (await GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets)
+        {
+            all.AddRange([await GetAsync<Contracts.V1.SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend"), await GetAsync<BudgetPeriod>($"/v1/budgets/{budget.Id}/period"), await GetAsync<ListEnvelopesResponse>($"/v1/budgets/{budget.Id}/envelopes")]);
+        }
+
+        var scenarios = (await GetAsync<ListScenariosResponse>("/v1/scenarios")).Scenarios.Select(s => s.Id).ToList();
+        Assert.NotEmpty(scenarios);
+        foreach (var three in scenarios.Chunk(3)) all.Add(await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 5, ScenarioIds = { three } }));
+        return all;
+    }
+
+    private async Task<Dictionary<DateOnly, long>> WorthAsync() =>
+        (await GetAsync<GetNetWorthHistoryResponse>("/v1/net-worth/history?range=HISTORY_RANGE_ALL")).Points.ToDictionary(p => new DateOnly(p.Date.Year, p.Date.Month, p.Date.Day), p => p.HouseholdCents);
+
+    private sealed class WithoutInterestCheck : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            request.RequestUri!.AbsolutePath.EndsWith("/interestCheck", StringComparison.Ordinal) ? new(System.Net.HttpStatusCode.NotFound) { RequestMessage = request } : await base.SendAsync(request, cancellationToken);
+    }
+
+    [Fact]
     public async Task This_week_shows_an_overspent_envelope_a_move_and_a_bill_it_is_short_for()
     {
         Assert.True(await ExtendAsync() == 0, output.ToString());
@@ -190,7 +276,8 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         Assert.True(await ExtendAsync() == 0, output.ToString());
 
-        // No history was added, and what was theirs is as it was, down to its version.
+        // No history was added but the old loan's, and what was theirs is as it was, down to its version.
+        before.TotalCount += OldLoan.From(new(2025, 6, 1)).Rows.Count;
         Assert.Equal(before, await GetAsync<ListTransactionsResponse>("/v1/transactions"));
         var items = (await GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items;
         foreach (var theirs in new[] { broadband, piano, loan }) Assert.Equal(theirs.Version, items.Single(i => i.Id == theirs.Id).Version);
@@ -286,6 +373,13 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
             var last = (await GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={id}&text=INTEREST%20CHARGED")).Transactions.MaxBy(t => (t.Date.Year, t.Date.Month))!.AmountCents;
             var next = (await GetAsync<ListForecastEventsResponse>($"/v1/forecast/events?years=1&account_id={id}&kind=FORECAST_EVENT_KIND_INTEREST_CHARGED")).Events[0].AmountCents;
             Assert.InRange(next * 100 / last, 95, 105);
+
+            // And all it was ever charged is right to the cent.
+            var check = await GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{id}/interestCheck");
+            Assert.True(check.Charges.Count >= 12);
+            Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0L, false), (c.State, c.DifferenceCents, c.RateAssumed)));
+            Assert.Empty(check.Gaps);
+            Assert.Empty(check.Corrections);
         }
 
         // Refunds like the ones there have been.

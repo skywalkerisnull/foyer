@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225214504_AddGoals";
+    public override string LastMigrationId => "20261225220052_AddEnvelopeGoals";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -713,9 +713,13 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
-                b.Property<Guid>("AccountId")
+                b.Property<Guid?>("AccountId")
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
+
+                b.Property<Guid?>("EnvelopeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("envelope_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -745,9 +749,13 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("AccountId");
 
+                b.HasIndex("EnvelopeId");
+
                 b.ToTable("goals", t =>
                     {
                         t.HasCheckConstraint("ck_goals_amounts", "target_cents >= 0 AND position > 0");
+
+                        t.HasCheckConstraint("ck_goals_place", "num_nonnulls(account_id, envelope_id) = 1");
                     });
             });
 
@@ -1871,8 +1879,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
                     .WithMany()
                     .HasForeignKey("AccountId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.EnvelopeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("EnvelopeId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>

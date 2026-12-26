@@ -23,7 +23,7 @@
         <PeriodSwitch Years="shownYears" Address="y => ScenarioForms.Url(scenario.Id, y)" />
         <a class="btn btn--quiet" href="@(ScenarioForms.Page + ScenarioForms.Query(("with", scenario.Id), ("years", $"{shownYears}")))">Compare with other what-ifs</a>
     </div>
-    <ScenarioAnswer Ask="Ask" Outcome="outcome" />
+    <ScenarioAnswer Ask="Ask" Outcome="outcome" People="people" />
 }
 <section class="panel" id="changes" aria-labelledby="changes-head">
     <h2 id="changes-head">Changes</h2>
@@ -83,7 +83,7 @@
     <ScenarioCharts Outcome="outcome" />
     <WorthALook Ask="Ask" Run="outcome.Result.Forecast" CapConfirmed="capConfirmed">
         <Note>
-            <p>This is everything to know about the forecast with this what-if in it.@(outcome.Concerns().Count == 0 ? " Today's plan has the same." : "")</p>
+            <p>This is everything to know about the forecast with this what-if in it.@(outcome.Concerns().Count == 0 && new BudgetAnswer(outcome).BelowZero().All(l => l.Mark is AnswerMark.Same or AnswerMark.None) ? " Today's plan has the same." : "")</p>
             @if (outcome.Result.Forecast.Gaps.Count > 0) { <p>Your forecast also has <a href="/forecast#next">details missing</a>, which make both sides less exact.</p> }
         </Note>
     </WorthALook>
@@ -104,6 +104,7 @@
     private ScenarioHousehold? home;
     private ScenarioText? text;
     private ScenarioKind? adding;
+    private IReadOnlyList<Person> people = [];
     private bool capConfirmed;
     private string? refused;
     private int shownYears;
@@ -120,6 +121,7 @@
         adding = ScenarioKinds.Of(Add);
         var (names, tables, found) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTaxTablesAsync(ct), await Api.GetScenarioAsync(Id.ToString(), ct));
         await Task.WhenAll(names, tables);
+        people = (await names).People;
         capConfirmed = (await tables) is [{ ConcessionalCapSource.Standing: FigureStanding.Confirmed }, ..];
         try
         {

@@ -10,6 +10,7 @@ using Prospera.Server.Forecasts;
 using Prospera.Server.Goals;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Loans;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
 using Prospera.Server.Recurring;
@@ -35,6 +36,7 @@ builder.Services.AddScoped<ChangeRecorder>();
 builder.Services.AddScoped<AccountBalances>();
 builder.Services.AddScoped<RecurringOccurrences>();
 builder.Services.AddScoped<BudgetLines>();
+builder.Services.AddScoped<BudgetGrpcService>(); // goals read envelopes' figures from it
 builder.Services.AddScoped<PlanBuilder>();
 builder.Services.AddScoped<ForecastRunner>();
 builder.Services.AddScoped<RecurringSuggestions>();
@@ -54,6 +56,7 @@ builder.Services.AddRazorComponents();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAntiforgery(o => { o.Cookie.Name = "prospera.af"; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 builder.Services.AddScoped<PageState>();
+builder.Services.AddSingleton<ExportTurn>();
 builder.Services.AddExceptionHandler<PageFailureLog>();
 
 builder.Services.AddSingleton<DatabaseHealthCheck>();
@@ -116,6 +119,7 @@ app.MapGrpcService<ChangeGrpcService>();
 app.MapGrpcService<ForecastGrpcService>();
 app.MapGrpcService<ScenarioGrpcService>();
 app.MapGrpcService<GoalGrpcService>();
+app.MapGrpcService<LoanInterestGrpcService>();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
 

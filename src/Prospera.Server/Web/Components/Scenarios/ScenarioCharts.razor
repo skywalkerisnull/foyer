@@ -1,6 +1,16 @@
 @using Prospera.Server.Forecasts
 @using Prospera.Server.Web.Components.Charts
-@* A scenario beside today's plan, month by month: net worth, then loans and cash when they differ. *@
+@* A scenario beside today's plan, month by month: cash first, then net worth, then loans. Cash and loans only when they differ. *@
+@if (Differ(ForecastShown.Cash, Outcome.Plan.Forecast, Outcome.Result.Forecast))
+{
+    <section class="panel" aria-labelledby="cash">
+        <h2 id="cash">Your cash</h2>
+        <LineChart Id="cash-chart" Title="Everyday, offset and savings accounts together at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, ForecastShown.Cash), Line(plan, Outcome.Plan.Forecast, ForecastShown.Cash))" LastLabel="@last">
+            <Notes>Your everyday, offset and savings accounts together. All that comes in and goes out is in it, what moves once and tax included.</Notes>
+        </LineChart>
+        <EstimateNote />
+    </section>
+}
 <section class="panel" aria-labelledby="worth">
     <h2 id="worth">Net worth against today's plan</h2>
     <LineChart Id="worth-chart" Title="How far net worth is from today's plan at each month's end" Series="@Two(Difference, plan: _ => 0)" LastLabel="@last">
@@ -22,24 +32,14 @@
     </LineChart>
     <EstimateNote />
 </section>
-<div class="columns columns--2">
-    @if (Differ(Owed, Outcome.Plan.Forecast, Outcome.Result.Forecast))
-    {
-        <section class="panel" aria-labelledby="owed">
-            <h2 id="owed">What you owe on loans</h2>
-            <LineChart Id="owed-chart" Title="Amount owed on loans at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, Owed), Line(plan, Outcome.Plan.Forecast, Owed))" LastLabel="@last" />
-            <EstimateNote />
-        </section>
-    }
-    @if (Differ(Cash, Outcome.Plan.Forecast, Outcome.Result.Forecast))
-    {
-        <section class="panel" aria-labelledby="cash">
-            <h2 id="cash">Your cash</h2>
-            <LineChart Id="cash-chart" Title="Everyday, offset and savings accounts together at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, Cash), Line(plan, Outcome.Plan.Forecast, Cash))" LastLabel="@last" />
-            <EstimateNote />
-        </section>
-    }
-</div>
+@if (Differ(Owed, Outcome.Plan.Forecast, Outcome.Result.Forecast))
+{
+    <section class="panel" aria-labelledby="owed">
+        <h2 id="owed">What you owe on loans</h2>
+        <LineChart Id="owed-chart" Title="Amount owed on loans at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, Owed), Line(plan, Outcome.Plan.Forecast, Owed))" LastLabel="@last" />
+        <EstimateNote />
+    </section>
+}
 
 @code {
     [Parameter, EditorRequired] public ScenarioOutcome Outcome { get; set; } = null!;
@@ -64,9 +64,5 @@
     private static bool Differ(Func<RunForecastResponse, ForecastPoint, long> figure, RunForecastResponse plan, RunForecastResponse then) =>
         plan.Points.Zip(then.Points).Any(p => ScenarioOutcome.ToTheDollar(figure(plan, p.First) - figure(then, p.Second)) != 0);
 
-    private static long Owed(RunForecastResponse run, ForecastPoint point) => -Total(run, point, k => k is AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan);
-
-    private static long Cash(RunForecastResponse run, ForecastPoint point) => Total(run, point, k => k.HoldsCash());
-
-    private static long Total(RunForecastResponse run, ForecastPoint point, Func<AccountKind, bool> which) => run.Accounts.Zip(point.BalancesCents).Where(b => which(b.First.Kind)).Sum(b => b.Second);
+    private static long Owed(RunForecastResponse run, ForecastPoint point) => -ForecastShown.Total(run, point, k => k is AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan);
 }
