@@ -26,7 +26,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ClickAsync("button:text-is('Upload and check')");
         await phone.WaitForURLAsync("**/import/*-*");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([scene.SetAside, "/accounts?by=goals", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra"]).ToList();
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra"]).ToList();
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);

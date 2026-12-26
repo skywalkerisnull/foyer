@@ -14,7 +14,7 @@
             <Cell Label="Should be" Right="true"><Money Cents="charge.ExpectedCents" /></Cell>
             <Cell Label="Difference" Right="true">
                 @if (isOut) { <span class="state state--maybe"><Icon Name="alert" />@InterestText.Out(charge.DifferenceCents)</span> }
-                else if (charge.UnknownReason == InterestUnknownReason.RateDoubtful) { <span class="state state--seen"><Icon Name="question" />@(charge.DifferenceCents == 0 ? "None" : InterestText.Out(charge.DifferenceCents))</span> }
+                else if (charge.UnknownReason is InterestUnknownReason.RateDoubtful or InterestUnknownReason.OffsetStart) { <span class="state state--seen"><Icon Name="question" />@(charge.DifferenceCents == 0 ? "None" : InterestText.Out(charge.DifferenceCents))</span> }
                 else if (timing) { <span class="state state--seen"><Icon Name="question" />@InterestText.Out(charge.DifferenceCents), timing</span> }
                 else if (charge.DifferenceCents == 0) { <span class="state state--new"><Icon Name="check" />None</span> }
                 else { <span class="state state--new"><Icon Name="check" />@MoneyText.Format(Math.Abs(charge.DifferenceCents)), rounding</span> }
@@ -22,7 +22,14 @@
         </tr>
         <tr class="working">
             <td colspan="6">
-                @if (isOut) { <p>@InterestText.Cause(charge, AccountName)</p> }
+                @if (isOut)
+                {
+                    <p>@InterestText.Cause(charge, AccountName)</p>
+                    @if (LoanId is not null && charge.Cause?.Kind is InterestCauseKind.OffsetStart or InterestCauseKind.OffsetIgnored)
+                    {
+                        <p>@foreach (var id in charge.Cause.AccountIds) { <a class="tap tap--after" href="@OffsetText.Form(id, LoanId!, charge.Cause.Kind == InterestCauseKind.OffsetStart ? charge.Cause.From : null)">Set when @AccountName(id) became an offset</a> }</p>
+                    }
+                }
                 @if (timing) { <p>@InterestText.Timing(charge)</p> }
                 @if (charge.CorrectedOn is { } corrected) { <p>The bank first charged @MoneyText.Format(charge.ChargedCents), and corrected it on @DayText.Short(corrected).</p> }
                 @if (charge.TransactionCount > 1) { <p>It is @charge.TransactionCount transactions on that day, added up.@(isOut ? " One may be a second charge, or a repeated row in your records." : "")</p> }
@@ -56,4 +63,6 @@
     /// <summary>In date order, each with what it should have been.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<InterestCharge> Charges { get; set; } = [];
     [Parameter, EditorRequired] public Func<string, string> AccountName { get; set; } = null!;
+    /// <summary>For a link to when its offsets began. Null when that can't be changed.</summary>
+    [Parameter] public string? LoanId { get; set; }
 }

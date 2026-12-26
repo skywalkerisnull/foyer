@@ -4,6 +4,7 @@ package prospera.v1;
 
 import "google/api/annotations.proto";
 import "google/type/date.proto";
+import "prospera/v1/forecast.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
@@ -59,9 +60,9 @@ enum InterestUnknownReason {
   // It came soon after another, so its days can't be told. It may be a second charge for the same days, or a row that
   // the records repeat.
   INTEREST_UNKNOWN_REASON_EXTRA_CHARGE = 4;
-  // Some of its days are before an offset account's first records.
+  // Some of its days are before an offset account's first records, though it was this loan's offset then.
   INTEREST_UNKNOWN_REASON_OFFSET_BEFORE_RECORDS = 5;
-  // An offset account's records stop before its last day.
+  // An offset account's records stop before its last day, or before the last that it was this loan's offset.
   INTEREST_UNKNOWN_REASON_OFFSET_RECORDS_STOP = 6;
   // No rate was entered for some of its days, and the earliest one doesn't fit.
   INTEREST_UNKNOWN_REASON_NO_RATE = 7;
@@ -77,6 +78,9 @@ enum InterestUnknownReason {
   INTEREST_UNKNOWN_REASON_RECORDS_OUT = 12;
   // It is part of a pattern of the kind RATE.
   INTEREST_UNKNOWN_REASON_RATE_DOUBTFUL = 13;
+  // It fits if an offset account had become one on another day, and so does at least one more charge. Its cause says
+  // which account and day.
+  INTEREST_UNKNOWN_REASON_OFFSET_START = 14;
 }
 
 // What would explain a charge that is out.
@@ -97,6 +101,8 @@ enum InterestCauseKind {
   INTEREST_CAUSE_KIND_LEAP_YEAR = 6;
   // What moved in the offset accounts on a weekend, counted on the Monday.
   INTEREST_CAUSE_KIND_WEEKEND = 7;
+  // An offset account that became one on another day than the one entered.
+  INTEREST_CAUSE_KIND_OFFSET_START = 8;
 }
 
 // What charges in a row have in common.
@@ -120,7 +126,7 @@ message InterestStretch {
   int32 days = 3;
   // What was owed when each of those days closed, zero or more.
   int64 owed_cents = 4;
-  // What the linked offset accounts held then, zero or more.
+  // What the accounts that were its offsets then held, zero or more.
   int64 offset_cents = 5;
   // The yearly rate in basis points.
   int32 rate_bp = 6;
@@ -141,11 +147,11 @@ message InterestCause {
   int64 expected_cents = 2;
   // For the two about a rate, that rate in basis points.
   int32 rate_bp = 3;
-  // The day the rate would have started, or the first night of the other days.
+  // The day the rate would have started, the first night of the other days, or the first day of the offset.
   google.type.Date from = 4;
   // The last night of the other days.
   google.type.Date to = 5;
-  // The offset accounts that weren't counted, or the account the transaction is in.
+  // The offset accounts that weren't counted, the account the transaction is in, or the offset account that began.
   repeated string account_ids = 6;
   // The transaction's date.
   google.type.Date transaction_date = 7;
@@ -182,7 +188,8 @@ message InterestCharge {
   // Whether expected_cents, difference_cents and stretches are given. A charge that can't be checked has them only
   // when the reason is the rate, worked out at the rates entered, the earliest of them for days before it, or when an
   // offset account's records stop, as if nothing has moved there since, or when it is the first charge, for the days
-  // from the last charge day before it, or from when the loan was drawn.
+  // from the last charge day before it, or from when the loan was drawn, or when an offset account's first day is in doubt, as
+  // it is entered.
   bool has_expected = 11;
   // What it should have been.
   int64 expected_cents = 12;
@@ -196,7 +203,8 @@ message InterestCharge {
   int32 implied_rate_bp = 16;
   // How it is worked out, in date order.
   repeated InterestStretch stretches = 17;
-  // The likely reason it is out, or what makes it timing. Not set when none was found.
+  // The likely reason it is out, what makes it timing, or the first day of an offset account that it fits. Not set when
+  // none was found.
   InterestCause cause = 18;
   // When the reason is that offset accounts' records stop, those accounts.
   repeated InterestQuietOffset quiet_offsets = 19;
@@ -273,7 +281,7 @@ message CheckLoanInterestResponse {
   bool counts_own_night = 6;
   // The day the first rate entered starts. It is assumed for every day before.
   google.type.Date first_rate_from = 7;
-  // The offset accounts taken off what is owed.
+  // The accounts taken off what is owed, on the nights that each was an offset of this loan.
   repeated string offset_account_ids = 8;
   // Whether this bank divides a leap year by 366 and not 365. It takes six more charges that come out
   // right that way to say so.
@@ -282,4 +290,6 @@ message CheckLoanInterestResponse {
   repeated InterestPattern patterns = 10;
   // Whether there is a total to show: something is out, and no pattern puts the rate in doubt.
   bool has_total = 11;
+  // When each of offset_account_ids was an offset of this loan.
+  repeated OffsetPeriod offset_periods = 12;
 }

@@ -94,12 +94,14 @@
             <RevealForm Action="@($"{Address}/edit")" Label="Edit account" Submit="Save changes" Title="Edit account">
                 <input type="hidden" name="version" value="@account.Version" />
                 <AccountFields Account="account" People="names.People" Today="today" HasEntries="HasEntries" />
+                @if (account.Kind == AccountKind.Offset) { <p class="small soft">If you change its kind, its loan counts it as an offset up to last night. Nothing else changes.</p> }
             </RevealForm>
         }
         @if (account.Kind.Terms() == Prospera.Server.Data.TermsKind.Loan) { <a class="btn" href="@Address/interest"><Icon Name="check" />Check the interest</a> }
         <a class="btn btn--quiet" href="/changes?record_id=@account.Id">Changes to this account</a>
     </div>
 </section>
+@if (account.Kind.HoldsCash()) { <OffsetPanel Account="account" Names="names" Today="today" /> }
 @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" /> }
 @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" Today="today" /> }
 @if (fromValues && values.Count > 0)

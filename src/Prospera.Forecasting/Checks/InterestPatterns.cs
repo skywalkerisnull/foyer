@@ -198,7 +198,7 @@ public static partial class InterestChecker
             var balance = Math.Clamp(Rates.Portion(fits.Sum(f => f.Row.DifferenceCents), Parts, fits.Sum(f => f.Each)), low, high);
             // Statements that agree with every account since it began show that the balances are right.
             var second = fits[1].Row.From;
-            var agrees = records.Offsets.Prepend(records.Loan).All(l => l.Stated?.Any(s => s.On >= second && nights.Closed(l.Id, s.On) == s.Cents) == true);
+            var agrees = records.Offsets.Where(o => o.CountsIn(second, rows[last].End.AddDays(-1))).Prepend(records.Loan).All(l => l.Stated?.Any(s => s.On >= second && nights.Closed(l.Id, s.On) == s.Cents) == true);
             return new(PatternKind.RecordsOut, last, fits.Count, fits.Sum(f => Math.Abs(f.Row.DifferenceCents - Rates.Portion(balance, f.Each, Parts))), balance, 0, agrees);
         }
 
@@ -227,7 +227,7 @@ public static partial class InterestChecker
     /// Whether an account that usually has something every few days has nothing for far longer around a charge: its file for then is
     /// probably missing, and what was in it may have gone up and down.
     /// </summary>
-    private static bool IsSilent(InterestRecords records, Row row) => records.Offsets.Prepend(records.Loan).Any(ledger =>
+    private static bool IsSilent(InterestRecords records, Row row) => records.Offsets.Where(o => o.CountsIn(row.From, row.End.AddDays(-1))).Prepend(records.Loan).Any(ledger =>
     {
         var days = ledger.Entries.Select(e => e.On).Distinct().Order().ToList();
         var gaps = days.Zip(days.Skip(1), (a, b) => (From: a, To: b, Days: b.DayNumber - a.DayNumber)).ToList();
@@ -245,7 +245,7 @@ public static partial class InterestChecker
         for (var i = 0; i + 1 < rows.Count; i++)
         {
             var row = rows[i];
-            if (row.State != ChargeState.Out || row.Cause?.Kind is CauseKind.OffsetIgnored or CauseKind.RateDate or CauseKind.LeapYear) continue;
+            if (row.State != ChargeState.Out || row.Cause?.Kind is CauseKind.OffsetIgnored or CauseKind.OffsetStart or CauseKind.RateDate or CauseKind.LeapYear) continue;
             if (rows[i + 1] is not { State: ChargeState.Out, Cause: { Kind: CauseKind.OtherRate, RateBp: var rate } } || row.Cause?.RateBp == rate) continue;
             var best = Days(row.From.AddDays(1), row.End.AddDays(-1))
                 .Select(day => new Cause(CauseKind.RateDate, Cents(nights.Units(row.From, day, row.Charge) + nights.Units(day, row.End, row.Charge, rates: [new(day, rate)])), rate, day)).MinBy(c => Math.Abs(row.Net - c.ExpectedCents));
@@ -279,7 +279,7 @@ public static partial class InterestChecker
                 {
                     var next = ledger.Stated!.Where(s => s.On > stated.On && nights.Closed(ledger.Id, s.On) == s.Cents).Select(s => (DateOnly?)s.On).Min();
                     var right = rows.Where(r => r.State == ChargeState.Right && r.From >= stated.On).Select(r => (DateOnly?)r.From).FirstOrDefault();
-                    foreach (var row in Out(rows).Where(r => r.End.AddDays(-1) > agreed && !(r.From >= next) && !(r.From >= right)).ToList()) row.IsUnknown(UnknownReason.StatementDiffers);
+                    foreach (var row in Out(rows).Where(r => ledger.CountsIn(Later(r.From, agreed.AddDays(1)), r.End.AddDays(-1)) && !(r.From >= next) && !(r.From >= right)).ToList()) row.IsUnknown(UnknownReason.StatementDiffers);
                 }
             }
         }

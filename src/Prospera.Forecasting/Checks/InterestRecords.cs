@@ -7,11 +7,23 @@ public sealed record Entry(DateOnly On, long Cents);
 /// <param name="Opened">The first day there are records for.</param>
 /// <param name="QuietUntil">The last day that no entry means nothing happened, not that the records stop. Null when that is every day.</param>
 /// <param name="Stated">Balances from the bank's statements, each at a day's end.</param>
-public sealed record Ledger(Guid Id, DateOnly Opened, long OpeningCents, IReadOnlyList<Entry> Entries, DateOnly? QuietUntil = null, IReadOnlyList<Entry>? Stated = null);
+/// <param name="Linked">For an offset account, the nights it was this loan's, which never overlap. Null for every night.</param>
+/// <param name="Elsewhere">For an offset account, the nights it was another loan's.</param>
+public sealed record Ledger(Guid Id, DateOnly Opened, long OpeningCents, IReadOnlyList<Entry> Entries, DateOnly? QuietUntil = null, IReadOnlyList<Entry>? Stated = null,
+    IReadOnlyList<DaySpan>? Linked = null, IReadOnlyList<DaySpan>? Elsewhere = null)
+{
+    internal IReadOnlyList<DaySpan> Spans => Linked ?? [DaySpan.Always];
+
+    /// <summary>Whether what it held counts on a night.</summary>
+    internal bool CountsOn(DateOnly night) => Spans.Any(s => s.Has(night));
+
+    /// <summary>Whether it counts on any night from one to another, both included. Never when the first is after the last.</summary>
+    internal bool CountsIn(DateOnly first, DateOnly last) => first <= last && Spans.Any(s => s.Overlaps(new(first, last)));
+}
 
 /// <summary>Everything a loan's interest is checked against.</summary>
 /// <param name="Loan">What is owed is negative. Its entries include the interest.</param>
-/// <param name="Offsets">The accounts that reduce what the interest is on.</param>
+/// <param name="Offsets">The accounts that reduce what the interest is on, or did for a time.</param>
 /// <param name="Rates">One or more. The earliest is assumed before its date.</param>
 /// <param name="ChargeDay">The day of the month interest is due to be charged.</param>
 /// <param name="Charges">The interest the bank charged, positive.</param>
@@ -62,6 +74,8 @@ public enum UnknownReason
     RecordsOut,
     /// <summary>It is part of a <see cref="PatternKind.Rate"/>.</summary>
     RateDoubtful,
+    /// <summary>With others, it fits if an offset account had become one on another day: its <see cref="Cause"/>.</summary>
+    OffsetStart,
 }
 
 public enum PatternKind
@@ -110,14 +124,16 @@ public enum CauseKind
     OtherRate,
     /// <summary>What moved in the offset accounts on a weekend, counted on the Monday.</summary>
     Weekend,
+    /// <summary>An offset account that became one on another day than the one entered, or on a day when none is.</summary>
+    OffsetStart,
 }
 
 /// <summary>What would explain a charge: with it, the interest comes to within rounding of what was charged.</summary>
 /// <param name="ExpectedCents">What the interest comes to with it.</param>
 /// <param name="RateBp">The rate, for the two that are about one.</param>
-/// <param name="From">The day that rate started, or the first night of the other days.</param>
+/// <param name="From">The day that rate started, the first night of the other days, or the first night of the offset.</param>
 /// <param name="To">The last night of the other days.</param>
-/// <param name="Accounts">The offset accounts not counted, or the account the transaction is in.</param>
+/// <param name="Accounts">The offset accounts not counted, the account the transaction is in, or the offset that began.</param>
 /// <param name="Moved">The transaction.</param>
 /// <param name="Days">1 when it was counted a day later, -1 for a day earlier.</param>
 /// <param name="DaysInYear">What a leap year would have been divided by.</param>

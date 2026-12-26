@@ -184,14 +184,15 @@ internal static class ExportSheets
     public static void AddLoans(this Workbook book, IReadOnlyList<LoanView> loans, HouseholdNames names, DateOnly today)
     {
         var sheet = book.AddSheet("Loans", "Loans", [$"As at {DayText.Short(today)}. Amounts owed are positive.", EstimateNote.Words],
-            new("Loan"), new("Kind"), new("Owed"), new("Rate now"), new("Fixed until"), new("Repayment"), new("How often"), new("Next due"), new("From"), new("Interest charged on"), new("Paid off about"), new("Interest check"));
+            new("Loan"), new("Kind"), new("Owed"), new("Rate now"), new("Fixed until"), new("Repayment"), new("How often"), new("Next due"), new("From"), new("Offset by"), new("Interest charged on"), new("Paid off about"), new("Interest check"));
         var called = ToldApart.Names(loans.Select(l => (l.Account.Id, l.Account.Name, "")));
         foreach (var loan in loans)
         {
             var (rate, item) = (loan.Terms is { } terms ? RateText.On(terms.Rates, today) : null, loan.Repayments.Count > 0 ? loan.Repayments[0] : null);
             sheet.AddRow(Cell.Text(called[loan.Account.Id]), Cell.Text(AccountText.Name(loan.Account.Kind)), Cell.Money(loan.OwedCents), rate is null ? Cell.Blank : Cell.Rate(rate.RateBp), Day(loan.Terms?.FixedUntil),
                 Cell.Money(item is null ? null : Math.Abs(item.AmountCents)), Cell.Text(item?.Frequency.Words() ?? ""), Day(item?.NextDue),
-                Cell.Text(item is null ? "" : names.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId)), Cell.Money(loan.ChargedOnCents),
+                Cell.Text(item is null ? "" : names.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId)),
+                Cell.Text(string.Join(", ", (loan.Terms?.OffsetPeriods?.Periods ?? []).Where(p => !p.IsOver(today)).Select(p => OffsetText.Named(names.AccountName(p.AccountId), p, today)))), Cell.Money(loan.ChargedOnCents),
                 Cell.Date(loan.Payoff.Kind == LoanPayoffKind.On ? loan.Payoff.On : (DateOnly?)null), Cell.Text(InterestText.InShort(loan.Check).Words));
         }
     }
