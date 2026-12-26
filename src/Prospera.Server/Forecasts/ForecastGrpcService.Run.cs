@@ -17,8 +17,9 @@ public sealed partial class ForecastGrpcService
         var ct = context.CancellationToken;
         var read = new Fields();
         var asked = await ReadAskedAsync(read, request.Years, request.ScenarioIds, request.PersonId, ct);
+        if (request.ByPerson && asked.PersonId is not null) read.Wrong("by_person", "One person's share can't be divided between people.");
         read.ThrowIfInvalid();
-        return ForecastRunner.ToMessage(await runner.RunAsync(asked.Years, asked.Scenarios, ct), asked.PersonId);
+        return ForecastRunner.ToMessage(await runner.RunAsync(asked.Years, asked.Scenarios, ct), asked.PersonId, request.ByPerson);
     }
 
     public override async Task<ListForecastEventsResponse> ListForecastEvents(ListForecastEventsRequest request, ServerCallContext context)

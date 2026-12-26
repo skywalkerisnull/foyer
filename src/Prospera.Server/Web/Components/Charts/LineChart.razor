@@ -1,15 +1,16 @@
 @using System.Globalization
 @* Up to four lines over time, for projections: <LineChart Id="debts" Title="Amount owed on each loan at each month's end" Series="…" />.
+   Stacked, they are bands that add up to the top line, for the parts of one amount.
    Drawn twice; app.css picks one by the chart's own width. Its table goes under it. *@
 @if (Small)
 {
     <div class="chart">@DrawSmall()</div>
     return;
 }
-@if (Series.Count > 1 || Added.Count > 0)
+@if (Named || Added.Count > 0)
 {
     <div class="legend">
-        @if (Series.Count > 1)
+        @if (Named)
         {
             @foreach (var series in Series) { <span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><line class="line @series.Class" x1="1" x2="25" y1="4" y2="4" /></svg>@series.Name</span> }
         }
@@ -51,17 +52,50 @@
     [Parameter] public string? LastLabel { get; set; }
     /// <summary>One small drawing without words, on a scale of its own, for a set of them. The table for the set is the page's.</summary>
     [Parameter] public bool Small { get; set; }
+    /// <summary>
+    /// Bands on top of each other, from the first series up, for parts of one amount. At any one date no part may be above zero while
+    /// another is below it; all of them below zero hang from the axis.
+    /// </summary>
+    [Parameter] public bool Stacked { get; set; }
+    /// <summary>What the bands add up to, such as "Owed in all". It is given for each date.</summary>
+    [Parameter] public string? Total { get; set; }
     [Parameter] public RenderFragment? Notes { get; set; }
     /// <summary>A table with more than the lines have, instead of the usual one.</summary>
     [Parameter] public RenderFragment? Table { get; set; }
 
     private IReadOnlyList<(DateOnly Date, long Cents)> Dates => Series[0].Points;
 
+    /// <summary>One line is named by the chart's title, but one band is a part of something.</summary>
+    private bool Named => Series.Count > 1 || Stacked;
+
+    /// <summary>The lines as drawn: a band's is its top, which is everything up to it added up.</summary>
+    private IReadOnlyList<ChartSeries> Drawn
+    {
+        get
+        {
+            if (!Stacked) return Series;
+            var sums = new long[Dates.Count];
+            return [.. Series.Select(s => s with { Points = [.. s.Points.Select((p, i) => (p.Date, sums[i] += p.Cents))] })];
+        }
+    }
+
     private string DateText(int index) =>
         index == Dates.Count - 1 && LastLabel is not null ? LastLabel : Dates[index].Date.ToString(Daily ? "d MMM" : "MMM yyyy", CultureInfo.InvariantCulture);
 
     private string Describe(int index) =>
-        DateText(index) + ": " + string.Join("; ", Series.Select(s => $"{s.Name} {(Exact ? MoneyText.Format(s.Points[index].Cents) : MoneyText.Dollars(s.Points[index].Cents))}"));
+        DateText(index) + ": " + string.Join("; ", (Total is null ? [] : new[] { $"{Total} {Amount(Series.Sum(s => s.Points[index].Cents))}" }).Concat(Series.Select(s => $"{s.Name} {Amount(s.Points[index].Cents)}")));
+
+    private string Amount(long cents) => Exact ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
+
+    /// <summary>The bands' fills, then a gap in the panel's colour along each line, so that parts never touch.</summary>
+    private RenderFragment Bands(IReadOnlyList<ChartSeries> lines, Func<DateOnly, double> x, Func<long, double> y) => @<g>
+        @foreach (var (at, line) in lines.Index())
+        {
+            var under = at == 0 ? line.Points.Select(p => (p.Date, 0L)) : lines[at - 1].Points;
+            <path class="band @line.Class" d="@(Path(line, x, y) + string.Concat(under.Reverse().Select(p => $"L{ChartScale.At(x(p.Item1))} {ChartScale.At(y(p.Item2))}")) + "z")" />
+        }
+        @foreach (var line in lines) { <path class="band-gap" d="@Path(line, x, y)" /> }
+    </g>;
 
     private static string Shorten(string name, int most) => name.Length <= most ? name : name[..(most - 1)].TrimEnd() + "…";
 
@@ -96,7 +130,7 @@
     /// Where each mark's words are written, by their baselines: in the usual place, at the top or the bottom, or else in the first
     /// place down the chart where no line or other mark's words cross them.
     /// </summary>
-    private List<double> MarksAt(IReadOnlyList<(double Across, bool OnLeft, string Text)> marks, bool low, Func<DateOnly, double> x, Func<long, double> y, double bottom)
+    private List<double> MarksAt(IReadOnlyList<ChartSeries> lines, IReadOnlyList<(double Across, bool OnLeft, string Text)> marks, bool low, Func<DateOnly, double> x, Func<long, double> y, double bottom)
     {
         var placed = new List<(double From, double To, double At)>();
         foreach (var (i, mark) in marks.Index())
@@ -108,7 +142,7 @@
             placed.Add((from, to, rows.Prepend(usual).Cast<double?>().FirstOrDefault(at => IsFree(at!.Value)) ?? usual));
 
             bool IsFree(double at) => !placed.Exists(p => p.From < to && p.To > from && Math.Abs(p.At - at) < MarkHeight)
-                && !Series.Any(s => s.Points.Zip(s.Points.Skip(1)).Any(pair => Crosses(pair.First, pair.Second, at)));
+                && !lines.Any(s => s.Points.Zip(s.Points.Skip(1)).Any(pair => Crosses(pair.First, pair.Second, at)));
 
             // The words reach from about 10 above their baseline to 3 below it.
             bool Crosses((DateOnly Date, long Cents) one, (DateOnly Date, long Cents) next, double at)
@@ -137,9 +171,9 @@
     private RenderFragment Draw(string id, int width, int height, bool wide)
     {
         if (Dates.Count < 2) return _ => { };
-        var named = Series.Count > 1;
+        var (named, lines) = (Named, Drawn);
         var (right, bottom) = (width - (!named ? 26d : wide ? 112 : 74), height - 26d);
-        var amounts = Series.SelectMany(s => s.Points).Select(p => p.Cents).ToList();
+        var amounts = lines.SelectMany(s => s.Points).Select(p => p.Cents).ToList();
         var scale = ChartScale.Nice(Math.Min(0, amounts.Min()), Math.Max(0, amounts.Max()));
         var x = Across(Left, right);
         double Y(long cents) => scale.Y(cents, Top, bottom);
@@ -148,7 +182,7 @@
         var marksLow = Y(amounts.Max()) < Top + 30 && Y(amounts.Min()) < bottom - 40;
 
         var marks = Marks.Where(m => m.Date >= Dates[0].Date && m.Date <= Dates[^1].Date).Select(m => (Across: x(m.Date), OnLeft: x(m.Date) > (Left + right) / 2, m.Text)).ToList();
-        var marksAt = MarksAt(marks, marksLow, x, Y, bottom);
+        var marksAt = MarksAt(lines, marks, marksLow, x, Y, bottom);
 
         var every = ChartScale.LabelEvery((right - Left) / (Dates.Count - 1), Daily ? 6 : 8, Daily);
         // Dates aren't all as far apart: today comes soon after a month's end. One too near the label before it goes without.
@@ -159,24 +193,25 @@
             if (labelled.Count == 0 || Math.Abs(x(Dates[i].Date) - x(Dates[labelled[^1]].Date)) >= least) labelled.Add(i);
         }
 
-        // Labels at the ends, moved apart from the top down, then back up from the bottom of the drawing.
-        var ends = Series.Select(s => (Series: s, At: Y(s.Points[^1].Cents), Label: Y(s.Points[^1].Cents) - 1)).OrderBy(e => e.At).ToArray();
+        // Labels at the ends, moved apart from the top down, then back up from the bottom of the drawing. A band's is beside its middle.
+        var ends = Series.Zip(lines, (s, line) => (Series: s, At: Y(line.Points[^1].Cents), Label: Y(line.Points[^1].Cents - (Stacked ? s.Points[^1].Cents / 2 : 0)) - 1)).OrderBy(e => e.At).ToArray();
         for (var i = 1; i < ends.Length; i++) ends[i].Label = Math.Max(ends[i].Label, ends[i - 1].Label + LabelHeight);
         for (var i = ends.Length - 1; i >= 0; i--) ends[i].Label = Math.Min(ends[i].Label, i == ends.Length - 1 ? bottom - 11 : ends[i + 1].Label - LabelHeight);
 
         return @<svg viewBox="0 0 @width @height" role="img" aria-labelledby="@id">
             <title id="@id">@Title</title>
             <ChartGrid Scale="scale" Left="Left" Right="right" Top="Top" Bottom="bottom" />
+            @if (Stacked) { @Bands(lines, x, Y) }
             @foreach (var i in labelled) { <g><text x="@At(x(Dates[i].Date))" y="@At(height - 8)" text-anchor="middle">@DateText(i)</text></g> }
             @foreach (var ((across, onLeft, text), at) in marks.Zip(marksAt))
             {
                 <line class="mark-line" x1="@At(across)" x2="@At(across)" y1="@At(Top)" y2="@At(bottom)" />
                 <g><text x="@At(across + (onLeft ? -5 : 5))" y="@At(at)" text-anchor="@(onLeft ? "end" : "start")">@text</text></g>
             }
-            @foreach (var series in Series.Reverse()) { <path class="line @series.Class" d="@Path(series, x, Y)" /> }
+            @foreach (var series in lines.Reverse()) { <path class="line @series.Class" d="@Path(series, x, Y)" /> }
             @foreach (var date in Added.Where(d => Dates.Any(p => p.Date == d)))
             {
-                var highest = Series.Max(s => s.Points.First(p => p.Date == date).Cents);
+                var highest = lines.Max(s => s.Points.First(p => p.Date == date).Cents);
                 <path class="marker" d="@($"M{At(x(date))} {At(Y(highest) - 15)}l5 5-5 5-5-5z")" />
             }
             @foreach (var (series, end, label) in ends)
@@ -198,7 +233,8 @@
     private RenderFragment DrawSmall()
     {
         if (Dates.Count < 2) return _ => { };
-        var amounts = Series.SelectMany(s => s.Points).Select(p => p.Cents).ToList();
+        var lines = Drawn;
+        var amounts = lines.SelectMany(s => s.Points).Select(p => p.Cents).ToList();
         var (low, high) = (Math.Min(0, amounts.Min()), Math.Max(0, amounts.Max()));
         var scale = new ChartScale(low, high == low ? low + 1 : high, 1);
         var x = Across(4, 252);
@@ -206,8 +242,9 @@
 
         return @<svg viewBox="0 0 260 84" role="img" aria-labelledby="@Id">
             <title id="@Id">@Title</title>
+            @if (Stacked) { @Bands(lines, x, Y) }
             <line class="axis" x1="4" x2="252" y1="@ChartScale.At(Y(0))" y2="@ChartScale.At(Y(0))" />
-            @foreach (var series in Series)
+            @foreach (var series in lines)
             {
                 <path class="line @series.Class" d="@Path(series, x, Y)" />
                 <circle class="dot @series.Class" cx="252" cy="@ChartScale.At(Y(series.Points[^1].Cents))" r="4" />

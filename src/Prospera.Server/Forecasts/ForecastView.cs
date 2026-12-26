@@ -14,10 +14,11 @@ internal sealed class ForecastView
     private readonly Dictionary<Guid, PlanAccount> _accounts;
     private readonly CashFlow _counting;
 
-    public ForecastView(ForecastResult result, Guid? person)
+    /// <param name="everyAccount">For a person, the accounts that aren't theirs too, with nothing in them.</param>
+    public ForecastView(ForecastResult result, Guid? person, bool everyAccount = false)
     {
         (_result, _person, _counting) = (result, person, new(result.Plan));
-        Accounts = [.. result.Plan.Accounts.Where(a => person is null || a.Owners.Any(o => o.PersonId == person))];
+        Accounts = [.. result.Plan.Accounts.Where(a => person is null || everyAccount || a.Owners.Any(o => o.PersonId == person))];
         _accounts = Accounts.ToDictionary(a => a.Id);
         Loans = [.. result.Plan.Accounts.Where(a => a.Type == AccountType.Loan).Select(a => a.Id)];
     }
@@ -127,5 +128,5 @@ internal sealed class ForecastView
         return point;
     }
 
-    private long Share(PlanAccount account, long cents) => _person is { } person ? Shares.Split(cents, account.Owners).GetValueOrDefault(person) : cents;
+    private long Share(PlanAccount account, long cents) => _person is { } person ? Shares.PartOf(person, cents, account.Owners) : cents;
 }
