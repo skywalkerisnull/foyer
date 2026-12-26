@@ -29,6 +29,8 @@ internal static class WebEndpoints
         app.MapForecastForms();
         app.MapScenarioForms();
         app.MapGoalForms();
+        app.MapLoanForms();
+        app.MapSearch();
         app.MapAssistantForms();
         app.MapExports();
     }

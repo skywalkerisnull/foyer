@@ -118,12 +118,12 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
 
     private static IReadOnlyList<DebtFigures> Debts(ScenarioSummary summary) => [.. summary.Debts.Select(d => new DebtFigures(Said.Name(d.Name), Said.DayOrNone(d.ClearedOn)))];
 
-    /// <summary>Today, the same month end each year from then, and the last day.</summary>
+    /// <summary>Today, then the last day and the same day of each year before it. One less than a month away says no more than today.</summary>
     private static List<YearFigures> ByYear(RunForecastResponse forecast)
     {
         var cash = forecast.Accounts.Index().Where(a => a.Item.Kind is AccountKind.Transaction or AccountKind.Savings or AccountKind.Offset).Select(a => a.Index).ToList();
-        var end = forecast.End.ToDay();
-        return [.. forecast.Points.Where((p, i) => i == 0 || (p.Date.ToDay() is var day && (day == end || (day.Month == end.Month && day.AddDays(1).Day == 1))))
+        var (soon, end) = (forecast.Start.ToDay().AddMonths(1), forecast.End.ToDay());
+        return [.. forecast.Points.Where((p, i) => i == 0 || (p.Date.ToDay() is var day && (day == end || (day > soon && day.Month == end.Month && day.AddDays(1).Day == 1))))
             .Select(p => new YearFigures(Said.Day(p.Date), Said.Money(p.NetWorthCents), Said.Money(p.AssetsCents), Said.Money(cash.Sum(i => p.BalancesCents[i])), Said.Money(-p.DebtsCents)))];
     }
 

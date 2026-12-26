@@ -45,6 +45,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
             HttpRule.PatternOneofCase.Get => (HttpMethod.Get, http.Get),
             HttpRule.PatternOneofCase.Post => (HttpMethod.Post, http.Post),
             HttpRule.PatternOneofCase.Put => (HttpMethod.Put, http.Put),
+            HttpRule.PatternOneofCase.Patch => (HttpMethod.Patch, http.Patch),
             HttpRule.PatternOneofCase.Delete => (HttpMethod.Delete, http.Delete),
             _ => throw new InvalidOperationException($"{method.FullName} has no address this test knows."),
         };

@@ -53,6 +53,8 @@ internal static class McpSetup
     public static bool AddAssistants(this IServiceCollection services, IConfiguration configuration)
     {
         if (configuration.GetSection(ProsperaAuthOptions.Section).Get<ProsperaAuthOptions>() is not { HasAssistant: true }) return false;
+        // The SDK logs names and errors as the assistant wrote them. AssistantGate logs what goes wrong, without that.
+        services.AddLogging(l => l.AddFilter("ModelContextProtocol", LogLevel.None));
         services.AddScoped<AssistantNote>();
         services.AddScoped<AssistantGate>();
         services.AddMcpServer(o =>

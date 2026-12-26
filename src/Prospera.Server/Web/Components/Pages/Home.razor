@@ -125,7 +125,7 @@
 </section>
 
 <section class="panel" aria-labelledby="assets-debts">
-    <div class="panel-head"><h2 id="assets-debts">Assets and debts</h2><a href="/accounts">See every account</a></div>
+    <div class="panel-head"><h2 id="assets-debts">Assets and debts</h2>@if (accounts.Any(a => a.ClosedOn is null && a.IsLoan())) { <a href="/loans">See loans</a> }<a href="/accounts">See every account</a></div>
     <div class="columns columns--2">
         <div class="stack stack--tight">
             <div class="row"><span>Assets</span><strong><a href="/accounts?show=assets"><Money Cents="worth.Household.AssetsCents" /></a></strong></div>

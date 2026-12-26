@@ -16,6 +16,7 @@ using Prospera.Server.Mcp;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
 using Prospera.Server.Recurring;
+using Prospera.Server.Search;
 using Prospera.Server.Transactions;
 using Prospera.Server.Web;
 using Prospera.Server.Web.Components;
@@ -42,6 +43,10 @@ builder.Services.AddScoped<BudgetGrpcService>(); // goals read envelopes' figure
 builder.Services.AddScoped<PlanBuilder>();
 builder.Services.AddScoped<ForecastRunner>();
 builder.Services.AddScoped<RecurringSuggestions>();
+// Adding a loan calls on all three, in one transaction.
+builder.Services.AddScoped<AccountGrpcService>();
+builder.Services.AddScoped<ForecastGrpcService>();
+builder.Services.AddScoped<RecurringGrpcService>();
 
 // The API: proto-defined gRPC services, served as REST/JSON through google.api.http transcoding.
 builder.Services.AddGrpc(o => o.Interceptors.Add<RpcFailureInterceptor>()).AddJsonTranscoding(o =>
@@ -131,6 +136,8 @@ app.MapGrpcService<ForecastGrpcService>();
 app.MapGrpcService<ScenarioGrpcService>();
 app.MapGrpcService<GoalGrpcService>();
 app.MapGrpcService<LoanInterestGrpcService>();
+app.MapGrpcService<LoanGrpcService>();
+app.MapGrpcService<SearchGrpcService>();
 app.MapGrpcService<AssistantGrpcService>();
 if (assistants) app.MapAssistants();
 app.MapWebEndpoints();

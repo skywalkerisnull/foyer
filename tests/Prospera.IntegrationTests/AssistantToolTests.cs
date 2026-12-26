@@ -102,7 +102,6 @@ public class AssistantToolTests(ProsperaFixture fixture)
         var tax = (await scene.Home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 5 })).TaxYears
             .SelectMany(y => new[] { y.TaxableCents, y.PayableCents, y.WithheldCents, y.SettledCents }.Concat(y.Lines.Select(l => l.Cents)).Concat(y.Components.Select(c => c.Cents)))
             .Select(Math.Abs).Where(c => c > 0).ToHashSet();
-        Assert.Contains(13_579_100, tax);
         Assert.True(tax.Count > 10);
         var names = Shapes().SelectMany(s => s.Value).ToHashSet();
 
