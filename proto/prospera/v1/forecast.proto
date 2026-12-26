@@ -671,6 +671,8 @@ message RunForecastRequest {
   // A person's id for their share of everything, or empty for the household. Their share is by what they own of each
   // account.
   string person_id = 3;
+  // Whether to divide the household's figures between its people too. Not with a person_id.
+  bool by_person = 4;
 }
 
 // Where everything leads. All of it is an estimate.
@@ -704,6 +706,18 @@ message RunForecastResponse {
   google.type.Date lowest_cash_on = 13;
   // The week-to-week spending in it. For a person, only what leaves accounts of theirs.
   repeated ForecastSpending spending = 14;
+  // Each person's part, in the order they were added, when by_person asks for it.
+  repeated ForecastPart people = 15;
+}
+
+// One person's part of the household's forecast, by what they own of each account. Every figure of everyone's parts adds up to
+// the household's, to the cent.
+message ForecastPart {
+  // The person's id.
+  string person_id = 1;
+  // Their points, on the same dates as the household's. Balances are in the order of the household's accounts: zero for one that
+  // isn't theirs. Money moved between accounts that one figure counts together, whoever owns them, is left out as it is there.
+  repeated ForecastPoint points = 2;
 }
 
 // An assumption that a scenario can set.

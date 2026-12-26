@@ -1,4 +1,8 @@
+using Deque.AxeCore.Commons;
+using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
 
 namespace Prospera.EndToEndTests;
 
@@ -55,5 +59,41 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
         var total = await page.Locator(".panel-head strong").InnerTextAsync();
         Assert.Equal(decimal.Parse(figure.TrimStart('$'), System.Globalization.CultureInfo.InvariantCulture),
             Math.Round(decimal.Parse(total.TrimStart('\u2212', '$'), System.Globalization.CultureInfo.InvariantCulture), MidpointRounding.AwayFromZero));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Each_person_shows_in_the_graphs(bool phone, bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.SetUpAsync();
+        var sam = await scene.Api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        await scene.Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+        {
+            Name = "Joint savings", Kind = AccountKind.Savings, OpeningDate = Scene.Day(new(2026, 1, 1)), OpeningBalanceCents = 1_000_001, Source = BalanceSource.Transactions,
+            Owners = { new AccountOwner { PersonId = scene.Alex.Id, BasisPoints = 7000 }, new AccountOwner { PersonId = sam.Id, BasisPoints = 3000 } },
+        });
+        var page = await scene.SignInAsync(javaScript, phone, phone ? ColorScheme.Dark : ColorScheme.Light);
+        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?years=1");
+        var cash = page.Locator("section[aria-labelledby=cash-ahead]");
+        await Assertions.Expect(cash.Locator(".legend .owner")).ToHaveCountAsync(0);
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Show each person" }).ClickAsync();
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast?years=1&people=1");
+        await Assertions.Expect(cash.Locator(".legend .owner")).ToHaveTextAsync(["Alex", "Sam"]);
+        await page.GetByRole(AriaRole.Link, new() { Name = "5 years" }).ClickAsync();
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast?years=5&people=1");
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Show each person", Pressed = true })).ToBeVisibleAsync();
+        await Assertions.Expect(cash.Locator(".legend .owner")).ToHaveTextAsync(["Alex", "Sam"]);
+
+        if (javaScript)
+        {
+            await page.EvaluateAsync(Checks.OpenEverything);
+            Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooWide));
+            Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooSmall));
+            await page.EvaluateAsync(Checks.Shorten);
+            Assert.Empty((await page.RunAxe(new AxeRunOptions { ResultTypes = [ResultType.Violations] })).Violations.Select(v => $"{v.Id}: {v.Nodes[0].Html}"));
+        }
     }
 }

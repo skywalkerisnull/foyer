@@ -5,7 +5,7 @@ using static Microsoft.Playwright.Assertions;
 
 namespace Prospera.EndToEndTests;
 
-/// <summary>Searching from the bar on a phone and from the side rail on a desktop, with what is typed in no address.</summary>
+/// <summary>Searching from the bar on a phone and from the field at the top on a desktop, with what is typed in no address.</summary>
 public sealed class SearchJourneyTests(E2eFixture fixture)
 {
     [Fact]
@@ -53,7 +53,7 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
     }
 
     [Fact]
-    public async Task On_a_desktop_slash_goes_to_the_rail_and_arrows_to_the_results()
+    public async Task On_a_desktop_slash_goes_to_the_top_field_and_arrows_to_the_results()
     {
         await using var scene = await Scene.StartAsync(fixture);
         var page = await scene.SignInAsync();
@@ -62,7 +62,7 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/accounts");
 
         await page.Keyboard.PressAsync("/");
-        await Expect(page.Locator("#rail-q")).ToBeFocusedAsync();
+        await Expect(page.Locator("#top-q")).ToBeFocusedAsync();
         await page.Keyboard.TypeAsync("power company");
         await page.Keyboard.PressAsync("Enter");
 
@@ -74,6 +74,9 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("#search-results a").First).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("ArrowUp");
         await Expect(page.Locator("#search-q")).ToBeFocusedAsync();
+        // There is one field on the search page, and it isn't in the navigation on any other.
+        await Expect(page.Locator("#top-q")).ToBeHiddenAsync();
+        await Expect(page.Locator("nav input")).ToHaveCountAsync(0);
         // Typing a slash in a field is only that.
         await page.Keyboard.PressAsync("/");
         await Expect(page.Locator("#search-q")).ToHaveValueAsync(new Regex("/"));
@@ -95,8 +98,8 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
         }
         else
         {
-            await page.Locator("#rail-q").FillAsync("grocer");
-            await page.Locator("#rail-q").PressAsync("Enter");
+            await page.Locator("#top-q").FillAsync("grocer");
+            await page.Locator("#top-q").PressAsync("Enter");
         }
 
         await Expect(page.Locator("#found-transactions")).ToBeVisibleAsync();
