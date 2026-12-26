@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226184433_AddSharedSpending";
+    public override string LastMigrationId => "20261226210409_KeepOwedOpenings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1301,6 +1301,33 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("TransactionId");
 
                 b.ToTable("import_recognised");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.OwedOpeningEntity", b =>
+            {
+                b.Property<DateOnly>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<Guid>("DebtorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("debtor_budget_id");
+
+                b.Property<Guid>("CreditorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("creditor_budget_id");
+
+                b.Property<long>("Cents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("cents");
+
+                b.HasKey("From", "DebtorId", "CreditorId");
+
+                b.HasIndex("CreditorId");
+
+                b.HasIndex("DebtorId");
+
+                b.ToTable("owed_openings");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.PayDetailEntity", b =>
@@ -2704,6 +2731,21 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Prospera.Server.Data.TransactionEntity", null)
                     .WithMany()
                     .HasForeignKey("TransactionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.OwedOpeningEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.BudgetEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CreditorId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.BudgetEntity", null)
+                    .WithMany()
+                    .HasForeignKey("DebtorId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

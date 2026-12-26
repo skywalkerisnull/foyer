@@ -29,6 +29,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
     public DbSet<RecurringDismissalEntity> RecurringDismissals => Set<RecurringDismissalEntity>();
     public DbSet<BudgetEntity> Budgets => Set<BudgetEntity>();
+    public DbSet<OwedOpeningEntity> OwedOpenings => Set<OwedOpeningEntity>();
     public DbSet<BudgetAccountEntity> BudgetAccounts => Set<BudgetAccountEntity>();
     public DbSet<EnvelopeEntity> Envelopes => Set<EnvelopeEntity>();
     public DbSet<EnvelopeCategoryEntity> EnvelopeCategories => Set<EnvelopeCategoryEntity>();

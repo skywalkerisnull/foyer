@@ -26,7 +26,11 @@ internal static class TransferText
 
     /// <summary>"Joint everyday to Sam's card", and what was kept on the way.</summary>
     public static string Joined(JoinedPayment payment, HouseholdNames names) =>
-        $"{names.AccountName(payment.Left[0].AccountId)} to {names.AccountName(payment.Arrived[0].AccountId)}{(payment.FeeCents > 0 ? $", {MoneyText.Format(payment.FeeCents)} of it a fee" : "")}";
+        $"{names.AccountName(payment.Left[0].AccountId)} to {AccountText.List([.. payment.Arrived.Select(a => names.AccountName(a.AccountId)).Distinct()])}{(payment.FeeCents > 0 ? $", {MoneyText.Format(payment.FeeCents)} of it a fee" : "")}";
+
+    /// <summary>What of it hasn't arrived anywhere; null when nothing.</summary>
+    public static string? StillMissing(JoinedPayment payment) => payment.MissingCents == 0 ? null
+        : $"{MoneyText.Format(payment.MissingCents)} of it isn't marked as reaching any account yet. Mark it where it arrived.";
 
     /// <summary>"$1,500.00 reached Sam's card on 2 December".</summary>
     public static string Side(JoinedSide side, HouseholdNames names) =>

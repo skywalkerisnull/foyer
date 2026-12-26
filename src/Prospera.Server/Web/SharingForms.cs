@@ -20,13 +20,17 @@ internal static class SharingForms
 
         app.MapForm("/settle/on", SharingText.Page, async (IFormCollection form, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
-            await api.SetSharingAsync(new() { Version = version, Choice = ChoiceOf(form) }, ct);
+            var choice = ChoiceOf(form);
+            if (HasOther(form)) return FormEndpoints.ShowPage();
+            await api.SetSharingAsync(new() { Version = version, Choice = choice }, ct);
             return Results.Redirect(SharingText.Page);
         });
 
         app.MapForm("/settle/change", SharingText.Page, async (IFormCollection form, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
-            await api.SetSharingAsync(new() { Version = version, Choice = ChoiceOf(form) }, ct);
+            var choice = ChoiceOf(form);
+            if (HasOther(form)) return FormEndpoints.ShowPage();
+            await api.SetSharingAsync(new() { Version = version, Choice = choice }, ct);
             return Results.Redirect(SharingText.Page);
         });
 
@@ -49,7 +53,7 @@ internal static class SharingForms
     }
 
     /// <summary>What a form, or the address of a preview, says to turn on: <c>from</c>, <c>category</c>, <c>account-</c> and <c>owed-</c> an id.
-    /// <c>offered</c> has every category that could be ticked, so that one that isn't is taken off. <c>keep-</c> an id has an amount to use instead of <c>owed-</c>.</summary>
+    /// <c>offered</c> has every category that could be ticked, so that one that isn't is taken off.</summary>
     public static SharingChoice Read(IEnumerable<KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues>> values, TypedFields typed)
     {
         var all = values.ToDictionary(v => v.Key, v => v.Value);
@@ -62,9 +66,7 @@ internal static class SharingForms
             if (name.StartsWith("account-", StringComparison.Ordinal)) choice.Accounts.Add(new UsualFor { Id = name["account-".Length..], ForBudgetId = value.ToString() });
             if (name.StartsWith("owed-", StringComparison.Ordinal))
             {
-                var id = name["owed-".Length..];
-                var kept = all.GetValueOrDefault("keep-" + id).ToString();
-                choice.Opening.Add(new OwedAmount { BudgetId = id, Cents = Owed(name, kept.Length > 0 ? kept : value.ToString().Trim()) });
+                choice.Opening.Add(new OwedAmount { BudgetId = name["owed-".Length..], Cents = Owed(name, value.ToString().Trim()) });
             }
         }
 
@@ -78,6 +80,21 @@ internal static class SharingForms
             return 0;
         }
     }
+
+    /// <summary>
+    /// Whether an amount isn't the one that the figures beside it were worked out with, <c>shown-</c> its id. It is shown again with the new one before
+    /// anything is saved, so what a person agrees to is what happens.
+    /// </summary>
+    private static bool HasOther(IFormCollection form) => form.Any(f => f.Key.StartsWith(Shown, StringComparison.Ordinal)
+        && Cents(f.Value.ToString()) != Cents(form["owed-" + f.Key[Shown.Length..]].ToString()));
+
+    /// <summary>Whether a request is such a form.</summary>
+    public static bool IsAsking(HttpRequest request) => request.HasFormContentType && request.Form.Keys.Any(k => k.StartsWith(Shown, StringComparison.Ordinal));
+
+    /// <summary>Starts the name of an amount that was shown.</summary>
+    public const string Shown = "shown-";
+
+    private static long? Cents(string text) => text.Trim().Length == 0 ? 0 : MoneyText.TryParse(text.Trim(), out var cents) ? cents : null;
 
     private static SharingChoice ChoiceOf(IFormCollection form)
     {
