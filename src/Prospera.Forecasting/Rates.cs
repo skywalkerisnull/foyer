@@ -15,7 +15,13 @@ public static class Rates
     /// <summary>cents × numerator ÷ denominator, rounded half away from zero. The denominator is positive.</summary>
     public static long Portion(long cents, long numerator, long denominator)
     {
-        // 128 bits: the product can pass 64.
+        // Nearly always the product is within 64 bits, which are many times quicker to divide.
+        if (Math.BigMul(cents, numerator, out var product) == product >> 63)
+        {
+            var (whole, rest) = Math.DivRem(product, denominator);
+            return (ulong)Math.Abs(rest) * 2 >= (ulong)denominator ? whole + Math.Sign(rest) : whole;
+        }
+
         var (quotient, remainder) = Int128.DivRem((Int128)cents * numerator, denominator);
         if (Int128.Abs(remainder) * 2 >= denominator) quotient += Int128.Sign(remainder);
         return checked((long)quotient);

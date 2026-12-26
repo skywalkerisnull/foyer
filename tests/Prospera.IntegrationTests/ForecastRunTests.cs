@@ -263,7 +263,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
             new CreateEnvelopeRequest { Name = "Groceries", Kind = EnvelopeKind.Spending, WeeklyCents = 25_000, CategoryIds = { (await home.AddCategoryAsync()).Id } });
 
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         var (alex, sam) = (Guid.Parse(home.Alex.Id), Guid.Parse(home.Sam.Id));
         Owner[] both = [new(alex, 5000, 0), new(sam, 5000, 1)];
@@ -409,7 +409,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
             new CreateEnvelopeRequest { Name = "Home", Kind = EnvelopeKind.SetAside, WeeklyCents = 110_000, CategoryIds = { insurance }, AccountIds = { loan.Id } });
 
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         // The bill is taken off here, and the repayment as the forecast goes.
         var line = Assert.Single(built.Plan.Spending);
@@ -431,7 +431,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
     private static async Task<BuiltPlan> BuiltAsync(ProsperaFactory host)
     {
         await using var scope = host.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        return (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
     }
 
     [Fact]
@@ -673,7 +673,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         var events = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, From = Day(2027, 1, 1), To = Day(2027, 6, 30) }, Ct);
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         Assert.Equal([(Day(2027, 1, 12), -8_900), (Day(2027, 2, 12), -9_500), (Day(2027, 3, 12), -9_500), (Day(2027, 4, 12), -9_500), (Day(2027, 5, 12), -9_500)],
             events.Events.Where(e => e.Label == "Internet").Select(e => (e.Date, e.AmountCents)));
@@ -732,7 +732,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var other = await AddAsync("Repairs", 3_000, repairs);
 
         await using var scope = host.Services.CreateAsyncScope();
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, new(2027, 12, 31), Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Today, Ct)).Until(new(2027, 12, 31));
 
         Assert.Equal([(Guid.Parse(other.Id), 2_000L)], built.Plan.Spending.Where(s => s.WeeklyCents > 0).Select(s => (s.Id, s.WeeklyCents)));
         // The others are there for a scenario to set, with what their bills come to.

@@ -86,13 +86,14 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     {
         var (start, end) = (Shift(first, -OccurrenceMatcher.LoanDaysBefore), Shift(last, OccurrenceMatcher.DaysAfter));
         return (from t in db.Transactions
-                from pair in db.Transactions.Where(p => p.TransferId != null && p.TransferId == t.TransferId && p.Id != t.Id).DefaultIfEmpty()
+                // Never null on this side, so that PostgreSQL can look the pair up instead of trying every transaction with every transfer.
+                from pair in db.Transactions.Where(p => p.TransferId != null && p.TransferId == (t.TransferId ?? Guid.Empty) && p.Id != t.Id).DefaultIfEmpty()
                 where (t.Date >= start && t.Date <= end
                         && db.RecurringItems.Any(i => (i.AccountId == t.AccountId && i.Amounts.Any(a => a.AmountCents < 0 == t.AmountCents < 0)
                                 && (t.MatchText.Contains(i.MatchText) || (i.OtherAccountId != null && t.CategoryId == null && !t.IsSplit)))
                             || (i.OtherAccountId == t.AccountId && i.Amounts.Any(a => a.AmountCents < 0 != t.AmountCents < 0)
                                 && (t.MatchText.Contains(i.MatchText) || (t.CategoryId == null && !t.IsSplit)))))
-                    || db.RecurringExceptions.Any(x => x.TransactionId == t.Id || x.TransactionId == pair.Id)
+                    || db.RecurringExceptions.Any(x => x.TransactionId != null && (x.TransactionId == t.Id || x.TransactionId == pair.Id))
                 select new Candidate(
                     t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.TransferAccountId ?? (Guid?)pair.AccountId, (Guid?)pair.Id, t.CategoryId != null || t.IsSplit)).ToListAsync(ct);
     }

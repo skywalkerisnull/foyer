@@ -4,13 +4,15 @@ namespace Prospera.Forecasting.Behaviours;
 internal sealed class DayContext
 {
     private readonly Dictionary<Guid, Standing> _accounts = [];
-    private readonly List<Event> _events = [];
+    private readonly List<Event> _events;
     private readonly List<Warning> _warnings = [];
 
     public DayContext(Plan plan)
     {
         Plan = plan;
         Date = plan.Start;
+        // Room for a busy household, so that a long run doesn't copy its list again and again.
+        _events = new(Math.Clamp(plan.End.DayNumber - plan.Start.DayNumber, 0, 40 * 366) * 24);
         foreach (var account in plan.Accounts)
         {
             if (!_accounts.TryAdd(account.Id, new() { Balance = account.OpeningCents }))

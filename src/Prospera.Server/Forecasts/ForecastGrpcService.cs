@@ -11,7 +11,7 @@ namespace Prospera.Server.Forecasts;
 
 /// <summary>What the forecast needs to know beyond the accounts: here, each account's terms.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner) : ForecastService.ForecastServiceBase
+public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner, HouseholdMemory memory) : ForecastService.ForecastServiceBase
 {
     private const string OffsetTaken = "One of these is already the offset of another loan.";
     private const string CashAccountOnly = "Choose an open transaction, savings or offset account.";
