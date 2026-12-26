@@ -21,49 +21,65 @@ public sealed class BudgetAnswer
     private const int MostOnce = 3;
     private const long WorthSaying = 100_00;
 
-    /// <summary>A worse time leads unless it comes to less than a twentieth of what a better one brings.</summary>
+    /// <summary>A loss that is less than a twentieth of the gain beside it is told, but doesn't lead.</summary>
     private const int Trifle = 20;
+
+    /// <summary>What begins with fewer days than this to go is too late for the period to show what it does to the weeks.</summary>
+    private const int TooLate = 56;
 
     private enum Lead { Nothing, Later, Stretch, Once, InAll }
 
     private readonly ScenarioOutcome outcome;
     private readonly WeekToWeek money;
-    private readonly long once, inAll;
+    /// <summary>What moves once: the most that is out at one time, or what comes in when nothing to speak of goes out.</summary>
+    private readonly long once;
+    private readonly long inAll;
+    /// <summary>The first day of what is out, and the day all of it is back; null when it isn't.</summary>
+    private readonly DateOnly? outFrom, backOn;
     private readonly Lead lead;
     private readonly MoneyStretch? main;
     /// <summary>What the thirty years have after the period shown that it doesn't tell: something that starts then, or a worse time.</summary>
     private readonly MoneyStretch? later;
     private readonly IReadOnlyList<MoneyOnce> onceLater = [];
     private readonly DateOnly? startsOn;
+    /// <summary>What to say of tax that falls due after the period; empty without any.</summary>
+    private readonly string taxLater = "";
 
     public BudgetAnswer(ScenarioOutcome outcome)
     {
         this.outcome = outcome;
         money = outcome.Result.Summary.WeekToWeek;
-        once = money.Once.Sum(o => o.Cents);
-        inAll = money.Stretches.Sum(s => s.ToUseCents) + once + money.TaxDifferenceCents;
+        (once, outFrom, backOn) = MovedOnce(money.Once);
+        inAll = money.Stretches.Sum(s => s.ToUseCents) + money.Once.Sum(o => o.Cents) + money.TaxDifferenceCents;
         main = Pick(money.Stretches);
         lead = Leads();
         if (outcome.Far.Forecast.End.ToDay() <= outcome.End) return;
 
         var far = outcome.Far.Summary.WeekToWeek;
-        later = Pick([.. far.Stretches.Where(s => s.From.ToDay() > outcome.End)]);
+        var unchanged = !money.Stretches.Any(Differs);
+        List<MoneyStretch> after = [.. far.Stretches.Where(s => s.To.ToDay() > outcome.End && (unchanged || s.From.ToDay() > outcome.End.AddDays(-TooLate)))];
+        later = Pick(after);
         onceLater = [.. far.Once.Where(o => o.On.ToDay() > outcome.End)];
-        if (lead == Lead.Nothing && money.Once.Count == 0 && !far.Stretches.Any(s => s.From.ToDay() <= outcome.End && Differs(s)))
+        taxLater = TaxAfter(far);
+        // A gain in the last days gives way to a loss that begins with it.
+        var turns = lead == Lead.Stretch && !IsWorse(main!) && after.Any(s => s.From.Equals(main!.From) && IsWorse(s));
+        if ((lead == Lead.Nothing || turns) && money.Once.Count == 0)
         {
-            startsOn = far.Stretches.Where(Differs).Select(s => s.From.ToDay()).Concat(onceLater.Select(o => o.On.ToDay())).Select(d => (DateOnly?)d).Min();
+            startsOn = after.Where(Differs).Select(s => s.From.ToDay()).Concat(onceLater.Select(o => o.On.ToDay())).Select(d => (DateOnly?)d).Min();
             if (startsOn is not null) lead = Lead.Later;
         }
 
+        if (startsOn is not null) return;
         // Otherwise only what is worse than anything told so far.
-        if (startsOn is null && later is not null && !(IsWorse(later) && (later.Short || Cents(later) < Math.Min(0, money.Stretches.Where(s => !s.Short).Select(Cents).DefaultIfEmpty().Min()) - Little))) later = null;
-        if (startsOn is null) onceLater = [.. onceLater.Where(o => o.Cents < 0)];
+        var told = money.Stretches.Where(s => !s.Short).Select(Cents).Append(0).Min();
+        if (later is not null && !(IsWorse(later) && (later.Short || Cents(later) < told - Little))) later = null;
+        onceLater = [.. onceLater.Where(o => o.Cents < 0)];
     }
 
     /// <summary>"$143 less a week", "$4,500 less in all", "$12,000 out of your cash, once" or "No change".</summary>
     public string Headline => lead switch
     {
-        Lead.Once => Moved(once),
+        Lead.Once => Moved(),
         Lead.InAll => $"{Size(inAll)} less in all",
         Lead.Stretch => HowMuch(main!),
         Lead.Later => "No change yet",
@@ -71,14 +87,16 @@ public sealed class BudgetAnswer
     };
 
     /// <summary>The same where no heading says what it is of.</summary>
-    public string HeadlineInFull => lead is Lead.Stretch or Lead.InAll ? $"{Headline} to spend or save" : Headline;
+    public string HeadlineInFull => lead is Lead.Stretch or Lead.InAll ? $"{(lead == Lead.Stretch ? Amount(main!) : Headline)} to spend or save{(lead == Lead.Stretch ? InYear(main!) : "")}" : Headline;
 
     /// <summary>When that is, as a sentence.</summary>
     public string When => lead switch
     {
-        Lead.Once => money.Once.Count == 1 ? $"On {DayText.Short(money.Once[0].On)}: {money.Once[0].Name}." : $"In {money.Once.Count} parts, from {DayText.Short(money.Once[0].On)}.",
+        Lead.Once => money.Once.Where(o => o.Cents < 0 == once < 0).ToList() is [var only] ? $"{(backOn is null ? "On" : "From")} {DayText.Short(only.On)}: {only.Name}."
+            : $"In {money.Once.Count} parts, from {DayText.Short(outFrom ?? money.Once[0].On.ToDay())}.",
         Lead.InAll => $"By {ScenarioOutcome.Month(outcome.End)}, with what moves once and tax time counted.",
-        Lead.Stretch => IsWorstYear(main!) ? $"{Days(main!)}, in the {(main!.FirstYearToUseCents < main.LastYearToUseCents ? "first" : "last")} year." : $"{Days(main!)}.",
+        Lead.Stretch => $"{Days(main!)}.",
+        Lead.Later when startsOn <= outcome.End => $"This starts on {DayText.Short(startsOn!.Value)}, and changes the weeks after the period shown.",
         Lead.Later => $"This starts on {DayText.Short(startsOn!.Value)}, after the period shown.",
         _ => "As much to spend or save each week as on today's plan.",
     };
@@ -88,8 +106,9 @@ public sealed class BudgetAnswer
     {
         get
         {
-            var from = startsOn ?? later?.From.ToDay() ?? (onceLater.Count > 0 ? onceLater[0].On.ToDay() : (DateOnly?)null) ?? outcome.FirstConcernAfter();
-            return from is { } day ? ForecastAsk.Periods.Where(y => EndOf(y) >= day).Select(y => (int?)y).Min() : null;
+            var from = startsOn ?? later?.From.ToDay() ?? (onceLater.Count > 0 ? onceLater[0].On.ToDay() : (DateOnly?)null) ?? outcome.FirstConcernAfter() ?? (taxLater.Length > 0 ? outcome.End : null);
+            // Far enough past its first day to show what it does.
+            return from is { } day ? ForecastAsk.Periods.Where(y => EndOf(y) > outcome.End).OrderBy(y => EndOf(y) < day.AddDays(TooLate)).ThenBy(y => y).Select(y => (int?)y).FirstOrDefault() : null;
 
             DateOnly EndOf(int years)
             {
@@ -103,8 +122,8 @@ public sealed class BudgetAnswer
     public IReadOnlyList<string> Also()
     {
         var also = new List<string>();
-        if (money.Stretches.Where(s => (s != main || lead != Lead.Stretch) && IsWorse(s)).MinBy(s => s.ToUseCents) is { } other) also.Add($"{Days(other)}: {HowMuch(other)}.");
-        if (once < 0 && lead is not (Lead.Once or Lead.InAll)) also.Add($"{Moved(once)}.");
+        if (money.Stretches.Where(s => (s != main || lead != Lead.Stretch) && lead != Lead.Later && IsWorse(s)).MinBy(s => s.ToUseCents) is { } other) also.Add($"{Days(other)}: {HowMuch(other)}.");
+        if (once < 0 && lead != Lead.Once) also.Add($"{Moved()}.");
         if (money.TaxDifferenceCents <= -WorthSaying && lead != Lead.InAll) also.Add($"{Size(money.TaxDifferenceCents)} worse at tax time.");
         also.AddRange(After());
         return also;
@@ -117,25 +136,30 @@ public sealed class BudgetAnswer
         var parts = lead == Lead.Stretch && HasSpared(main!) ? main : money.Stretches.FirstOrDefault(HasSpared);
         if (lead == Lead.Stretch)
         {
-            if (parts == main && Parts(main!) is { } why) lines.Add(why);
-            if (!main!.Short) lines.Add(Left(main));
+            if (parts == main && Parts(main!) is { } why) lines.Add(OfAll(main!, why));
+            if (!main!.Short) lines.Add(OfAll(main, Left(main)));
             if (Drift(main) is { } drift) lines.Add(drift);
         }
 
         if (lead != Lead.Once || money.Once.Count > 1) lines.AddRange(money.Once.Take(MostOnce).Select(Told));
-        if (money.Once.Count > MostOnce) lines.Add($"{money.Once.Count - MostOnce} more like that. All of them together {(once < 0 ? "take" : "bring")} {Size(once)}.");
+        if (money.Once.Count > MostOnce) 
+        {
+            var net = money.Once.Sum(o => o.Cents);
+            lines.Add($"{money.Once.Count - MostOnce} more like that. All of them together {(ScenarioOutcome.ToTheDollar(net) == 0 ? "come to nothing" : $"{(net < 0 ? "take" : "bring")} {Size(net)}")}.");
+        }
+
         // Those that differ, and when it is over.
         var before = true;
         foreach (var stretch in money.Stretches)
         {
             if (Differs(stretch)) before = false;
-            if (before || lead == Lead.Stretch && stretch == main) continue;
+            if (before || lead == Lead.Later || lead == Lead.Stretch && stretch == main) continue;
             lines.Add($"{Days(stretch)}: {(Differs(stretch) ? HowMuch(stretch) : "the same as on today's plan")}.");
         }
 
-        if (parts is not null && (parts != main || lead != Lead.Stretch) && Parts(parts) is { } apart) lines.Add($"{Days(parts)}: {Lower(apart)}");
+        if (parts is not null && lead != Lead.Later && (parts != main || lead != Lead.Stretch) && Parts(parts) is { } apart) lines.Add($"{Days(parts)}: {Lower(apart)}");
         var cut = lead == Lead.Stretch ? main!.WeeklyCutCents : money.Stretches.Where(s => !s.Short).Select(s => s.WeeklyCutCents).DefaultIfEmpty().Max();
-        if (cut >= Little && main is { Short: false }) lines.Add($"This counts on spending {Size(cut)} a week less than on today's plan.");
+        if (cut >= Little && lead != Lead.Later && main is { Short: false }) lines.Add($"This counts on spending {Size(cut)} a week less{(lead == Lead.Stretch && UsesYear(main) ? ", on average," : "")} than on today's plan.");
         if (Math.Abs(money.TaxDifferenceCents) >= WorthSaying)
         {
             lines.Add($"At tax time {Size(money.TaxDifferenceCents)} {(money.TaxDifferenceCents > 0 ? "more comes back, or less is owed," : "less comes back, or more is owed,")} by {ScenarioOutcome.Month(outcome.End)}. The weekly figures leave that out.");
@@ -148,7 +172,7 @@ public sealed class BudgetAnswer
     /// <summary>"By each person's share of the accounts: Alex $72 less, Sam $71 less." Empty when there is only one person.</summary>
     public string SharesOf(IReadOnlyList<Person> people)
     {
-        if (lead != Lead.Stretch || IsWorstYear(main!)) return "";
+        if (lead != Lead.Stretch || UsesYear(main!)) return "";
         var parts = main!.People.Select(p => (Name: people.FirstOrDefault(each => each.Id == p.PersonId)?.DisplayName, Cents: main.Short ? p.ToUseCents : p.WeeklyToUseCents))
             .Where(p => p.Name is not null && ScenarioOutcome.ToTheDollar(p.Cents) != 0).ToList();
         return parts.Count == 0 || people.Count < 2 ? "" : parts.Count == 1 ? $"All of that is in {parts[0].Name}'s share of the accounts."
@@ -272,22 +296,42 @@ public sealed class BudgetAnswer
 
         if (inAll < 0 && (main is not null || money.TaxDifferenceCents <= -WorthSaying) && ScenarioOutcome.ToTheDollar(inAll) != 0) return Lead.InAll;
         if (main is null) return ScenarioOutcome.ToTheDollar(once) == 0 ? Lead.Nothing : Lead.Once;
-        return once > 0 && Outweighs(once, main) ? Lead.Once : Lead.Stretch;
+        return Outweighs(once, main) ? Lead.Once : Lead.Stretch;
     }
 
     /// <summary>Whether ten years of a weekly difference wouldn't add up to an amount. A short time's is the whole of it.</summary>
     private static bool Outweighs(long cents, MoneyStretch stretch) => Int128.Abs((Int128)cents) > Int128.Abs((Int128)Cents(stretch)) * (stretch.Short ? 1 : ManyWeeks);
 
     /// <summary>
+    /// Follows money that moves once day by day. What goes out is out until as much comes in after it, so that lending money and getting it
+    /// back isn't nothing.
+    /// </summary>
+    private static (long Cents, DateOnly? From, DateOnly? Back) MovedOnce(IReadOnlyList<MoneyOnce> moves)
+    {
+        var (isOut, most, cameIn, from, back) = (0L, 0L, 0L, (DateOnly?)null, (DateOnly?)null);
+        foreach (var day in moves.GroupBy(o => o.On.ToDay(), o => o.Cents).OrderBy(d => d.Key))
+        {
+            var (before, net) = (isOut, day.Sum());
+            isOut = Math.Max(0, before - net);
+            cameIn += Math.Max(0, net);
+            most = Math.Max(most, isOut);
+            if (isOut > 0) (from, back) = (from ?? day.Key, null);
+            else if (before > 0) back = day.Key;
+        }
+
+        return most > 0 && (Int128)most * Trifle >= cameIn ? (-most, from, back) : (moves.Sum(o => o.Cents), null, null);
+    }
+
+    /// <summary>
     /// The time to lead with. When any is worse than today's plan, it is the one in which least is left, of those at least half as bad as
-    /// the worst. Otherwise the longest with a difference.
+    /// the worst. Otherwise the one that brings most in all.
     /// </summary>
     private static MoneyStretch? Pick(IReadOnlyList<MoneyStretch> stretches)
     {
         var differing = stretches.Where(Differs).ToList();
         var most = differing.Select(s => s.ToUseCents).DefaultIfEmpty().Max();
-        var worse = differing.Where(s => IsWorse(s) && (IsWorstYear(s) || -(Int128)s.ToUseCents * Trifle >= most)).ToList();
-        if (worse.Count == 0) return differing.MaxBy(s => s.To.ToDay().DayNumber - s.From.ToDay().DayNumber);
+        var worse = differing.Where(s => IsWorse(s) && (Int128)Loss(s) * Trifle >= most).ToList();
+        if (worse.Count == 0) return differing.MaxBy(s => s.ToUseCents);
         var averages = worse.Where(s => !s.Short).ToList();
         var deepest = averages.Select(Cents).DefaultIfEmpty().Min();
         var tightest = averages.Where(s => 2 * Cents(s) <= deepest).MinBy(s => s.WeeklyLeftCents - s.WeeklySparedCents);
@@ -295,21 +339,37 @@ public sealed class BudgetAnswer
         return tightest is null || brief is not null && Outweighs(brief.ToUseCents, tightest) ? brief : tightest;
     }
 
+    /// <summary>What a worse time costs in all: over all of its days, or in its worst year when that is more.</summary>
+    private static long Loss(MoneyStretch stretch) => UsesYear(stretch) ? Math.Max(-stretch.ToUseCents, -WorstYear(stretch) * 365 / 7) : -stretch.ToUseCents;
+
     private static bool Differs(MoneyStretch stretch) => ScenarioOutcome.ToTheDollar(Cents(stretch)) != 0;
 
     private static bool IsWorse(MoneyStretch stretch) => Differs(stretch) && Cents(stretch) < 0;
 
-    /// <summary>Whether an average that is no worse hides a first or last year that is.</summary>
-    private static bool IsWorstYear(MoneyStretch stretch) =>
-        stretch.HasFirstYearToUseCents && stretch.WeeklyToUseCents > -100 && Math.Min(stretch.FirstYearToUseCents, stretch.LastYearToUseCents) <= -Little;
+    private static long WorstYear(MoneyStretch stretch) => Math.Min(stretch.FirstYearToUseCents, stretch.LastYearToUseCents);
+
+    /// <summary>
+    /// Whether a first or last year stands for the time in place of its average: when it costs at least twice as much a week, and not less
+    /// than a twentieth of what the time brings in all.
+    /// </summary>
+    private static bool UsesYear(MoneyStretch stretch) =>
+        stretch.HasFirstYearToUseCents && WorstYear(stretch) <= Math.Min(2 * stretch.WeeklyToUseCents, 0) - Little && -(Int128)WorstYear(stretch) * 365 / 7 * Trifle >= stretch.ToUseCents;
 
     /// <summary>How much more there is to spend or save, a week or in all. What an envelope gives up to a repayment isn't spare.</summary>
     private static long Cents(MoneyStretch stretch) =>
-        stretch.Short ? stretch.ToUseCents : IsWorstYear(stretch) ? Math.Min(stretch.FirstYearToUseCents, stretch.LastYearToUseCents) : stretch.WeeklyToUseCents;
+        stretch.Short ? stretch.ToUseCents : UsesYear(stretch) ? WorstYear(stretch) : stretch.WeeklyToUseCents;
 
-    private static string HowMuch(MoneyStretch stretch) => $"{Size(Cents(stretch))} {(Cents(stretch) < 0 ? "less" : "more")} {(stretch.Short ? "in all" : "a week")}";
+    /// <summary>"$143 less a week", "$4,500 less in all" or "$60 less a week in the last year".</summary>
+    private static string HowMuch(MoneyStretch stretch) => Amount(stretch) + InYear(stretch);
 
-    private static string Moved(long cents) => $"{Size(cents)} {(cents < 0 ? "out of" : "into")} your cash, once";
+    private static string Amount(MoneyStretch stretch) => $"{Size(Cents(stretch))} {(Cents(stretch) < 0 ? "less" : "more")} {(stretch.Short ? "in all" : "a week")}";
+
+    private static string InYear(MoneyStretch stretch) => !UsesYear(stretch) ? "" : stretch.FirstYearToUseCents < stretch.LastYearToUseCents ? " in the first year" : " in the last year";
+
+    /// <summary>A sentence about the average of a time whose headline is one year's figure says that it is.</summary>
+    private static string OfAll(MoneyStretch stretch, string words) => UsesYear(stretch) ? $"On average over all of these days, {Lower(words).Replace(" then.", ".", StringComparison.Ordinal)}" : words;
+
+    private string Moved() => $"{Size(once)} {(once < 0 ? "out of" : "into")} your cash, {(backOn is { } day ? $"until {DayText.Short(day)}" : "once")}";
 
     private static string Told(MoneyOnce each) => $"{Size(each.Cents)} {(each.Cents < 0 ? "goes out" : "comes in")} once, on {DayText.Short(each.On)}: {each.Name}.";
 
@@ -319,10 +379,25 @@ public sealed class BudgetAnswer
         if (later is not null)
         {
             var when = later.To.Equals(outcome.Far.Forecast.End) ? $"from {DayText.Short(later.From)} on" : $"from {DayText.Short(later.From)} to {DayText.Short(later.To)}";
-            yield return startsOn is null ? $"After the period shown it gets worse: {when}, {HowMuch(later)}." : $"F{when[1..]}: {HowMuch(later)}.";
+            yield return startsOn is null ? $"{(later.From.ToDay() > outcome.End ? "After the period shown it gets worse" : "Most of this comes after the period shown")}: {when}, {HowMuch(later)}." : $"F{when[1..]}: {HowMuch(later)}.";
         }
 
         foreach (var each in onceLater.Take(MostOnce)) yield return startsOn is null ? $"After the period shown, {Lower(Told(each))}" : Told(each);
+        if (taxLater.Length > 0) yield return taxLater;
+    }
+
+    /// <summary>
+    /// Tax is settled long after what it is on. The amount is given for something that has ended. What goes on brings tax each year, so then
+    /// it is only said that there is some, when it is $100 a year or more.
+    /// </summary>
+    private string TaxAfter(WeekToWeek far)
+    {
+        var tax = money.TaxDifferenceCents - far.TaxDifferenceCents;
+        // Interest on what was earned can go on, a few dollars a week.
+        var ended = !far.Stretches.Any(s => s.To.ToDay() > outcome.End && Math.Abs(Cents(s)) >= Little) && onceLater.Count == 0;
+        var years = Math.Max(1, (outcome.Far.Forecast.End.ToDay().DayNumber - outcome.End.DayNumber) / 365);
+        if (tax < (ended ? WorthSaying : years * WorthSaying)) return "";
+        return $"{(ended ? $"{Size(tax)} more tax on this falls due" : "Tax on this comes")} after the period shown. No figure here has it taken off.";
     }
 
     private string Days(MoneyStretch stretch)
@@ -357,7 +432,7 @@ public sealed class BudgetAnswer
     {
         if (!stretch.HasFirstYearToUseCents) return null;
         var (first, last) = (stretch.FirstYearToUseCents, stretch.LastYearToUseCents);
-        return Math.Abs(first - last) <= Math.Max(Little, Math.Abs(stretch.WeeklyToUseCents) / 10) ? null : $"{(IsWorstYear(stretch) ? "It changes over the years" : "That is an average")}: {Say(first)} in the first year, and {Say(last)} in the last.";
+        return Math.Abs(first - last) <= Math.Max(Little, Math.Abs(stretch.WeeklyToUseCents) / 10) ? null : $"{(UsesYear(stretch) ? "It changes over the years" : "That is an average")}: {Say(first)} in the first year, and {Say(last)} in the last.";
 
         static string Say(long cents) => ScenarioOutcome.ToTheDollar(cents) == 0 ? "nothing" : $"{Size(cents)} {(cents < 0 ? "less" : "more")} a week";
     }
