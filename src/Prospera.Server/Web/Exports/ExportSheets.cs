@@ -88,18 +88,31 @@ internal static class ExportSheets
         }
     }
 
+    private const string ByPerson = "A joint account, and money in or out of it, is divided by what each person owns of it. The parts add up to the household's.";
+
+    /// <summary>The figures of a month that each person has a part of.</summary>
+    private static readonly IReadOnlyList<(string Name, Func<ForecastPoint, long> Cents)> PartsOf =
+    [
+        ("Money in", p => p.MoneyInCents), ("Money out", p => p.MoneyOutCents), ("One-off transfers", p => p.OneOffCents), ("Loan repayments", p => p.LoanRepaymentsCents), ("Interest charged", p => p.InterestChargedCents),
+        ("Interest earned", p => p.InterestEarnedCents), ("Assets", p => p.AssetsCents), ("Debts", p => p.DebtsCents), ("Net worth", p => p.NetWorthCents),
+    ];
+
     public static void AddForecast(this Workbook book, RunForecastResponse run, HouseholdNames names, string personId, IReadOnlyList<TaxTable> tables)
     {
         // The forecast has the names as they were entered.
         string Name(string accountId, string otherwise) => names.Account(accountId) is { } account && run.Accounts.Any(a => a.Id == accountId && a.Name == otherwise) ? account.Name : otherwise;
         var whose = names.People.FirstOrDefault(p => p.Id == personId) is { } one ? $"{one.DisplayName}'s share" : "household";
         var (from, to) = (DayText.Short(run.Start), DayText.Short(run.End));
-        var months = book.AddSheet("Forecast by month", $"Forecast, {whose}, {from} to {to}", [EstimateNote.Words, "Money, repayments and interest are what happened since the row above. Assets, debts and net worth are on the date."],
-            new("Date"), new("Money in"), new("Money out"), new("One-off transfers"), new("Loan repayments"), new("Interest charged"), new("Interest earned"), new("Assets"), new("Debts"), new("Net worth"));
-        foreach (var p in run.Points)
+        // Each person's part, when the page shows them.
+        var people = PersonAhead.Of(run, names);
+        var months = book.AddSheet("Forecast by month", $"Forecast, {whose}, {from} to {to}", [EstimateNote.Words, "Money, repayments and interest are what happened since the row above. Assets, debts and net worth are on the date.", .. people.Count > 0 ? [ByPerson] : Array.Empty<string>()],
+            [new("Date"), new("Money in"), new("Money out"), new("One-off transfers"), new("Loan repayments"), new("Interest charged"), new("Interest earned"), new("Assets"), new("Debts"), new("Net worth"),
+                .. people.SelectMany(p => PartsOf.Select(f => new Column($"{f.Name}, {p.Name}")))]);
+        foreach (var (at, p) in run.Points.Index())
         {
-            months.AddRow(Day(p.Date), Cell.Money(p.MoneyInCents), Cell.Money(p.MoneyOutCents), Cell.Money(p.OneOffCents), Cell.Money(p.LoanRepaymentsCents),
-                Cell.Money(p.InterestChargedCents), Cell.Money(p.InterestEarnedCents), Cell.Money(p.AssetsCents), Cell.Money(p.DebtsCents), Cell.Money(p.NetWorthCents));
+            months.AddRow([Day(p.Date), Cell.Money(p.MoneyInCents), Cell.Money(p.MoneyOutCents), Cell.Money(p.OneOffCents), Cell.Money(p.LoanRepaymentsCents),
+                Cell.Money(p.InterestChargedCents), Cell.Money(p.InterestEarnedCents), Cell.Money(p.AssetsCents), Cell.Money(p.DebtsCents), Cell.Money(p.NetWorthCents),
+                .. people.SelectMany(each => PartsOf.Select(f => Cell.Money(f.Cents(each.Points[at]))))]);
         }
 
         var look = book.AddSheet("Worth a look", "What the forecast warns of", [EstimateNote.Words, .. run.Warnings.Count > 0 ? Array.Empty<string>() : ["The forecast itself warns of nothing."]],
@@ -116,8 +129,9 @@ internal static class ExportSheets
             look.AddRow(Day(account.ValuedOn), Cell.Text("Old value"), Cell.Text($"{Name(account.Id, account.Name)} was last valued on {DayText.Short(account.ValuedOn)}"), Cell.Text(WorthALook.OldMore));
         }
 
-        var balances = book.AddSheet("Forecast balances", $"Forecast balance of each account, {whose}", [EstimateNote.Words], [new("Date"), .. run.Accounts.Select(a => new Column(Name(a.Id, a.Name)))]);
-        foreach (var p in run.Points) balances.AddRow([Day(p.Date), .. p.BalancesCents.Select(c => Cell.Money(c))]);
+        var balances = book.AddSheet("Forecast balances", $"Forecast balance of each account, {whose}", [EstimateNote.Words, .. people.Count > 0 ? [ByPerson] : Array.Empty<string>()],
+            [new("Date"), .. run.Accounts.Select(a => new Column(Name(a.Id, a.Name))), .. people.SelectMany(p => run.Accounts.Select(a => new Column($"{Name(a.Id, a.Name)}, {p.Name}")))]);
+        foreach (var (at, p) in run.Points.Index()) balances.AddRow([Day(p.Date), .. p.BalancesCents.Concat(people.SelectMany(each => each.Points[at].BalancesCents)).Select(c => Cell.Money(c))]);
 
         var years = book.AddSheet("Tax years", "Tax for each financial year", [EstimateNote.Words, "Still to pay is below zero for a refund."],
             new("Person"), new("Tax year"), new("Taxable income"), new("Tax for the year"), new("Taken from pay"), new("Still to pay"), new("Paid or refunded on"), new("Assumed rates"), new("Partly estimated before today"));
