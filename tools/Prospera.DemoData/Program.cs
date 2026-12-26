@@ -214,10 +214,10 @@ internal static class DemoProgram
         }
 
         output.WriteLine(forecast.Done.Count > 0 ? "The forecast has its details." : "The forecast had all of its details already, so nothing was changed.");
-        return await AddScenariosAsync(ready, output, ct);
+        return await AddScenariosAsync(options, ready, output, ct);
     }
 
-    private static async Task<int> AddScenariosAsync(Ready ready, TextWriter output, CancellationToken ct)
+    private static async Task<int> AddScenariosAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
     {
         var scenarios = new ScenarioStage(ready, output);
         try
@@ -237,10 +237,10 @@ internal static class DemoProgram
         }
 
         output.WriteLine(scenarios.Done.Count > 0 ? "The what-ifs are added." : "The what-ifs were there already, so nothing was changed.");
-        return await AddGoalsAsync(ready, output, ct);
+        return await AddGoalsAsync(options, ready, output, ct);
     }
 
-    private static async Task<int> AddGoalsAsync(Ready ready, TextWriter output, CancellationToken ct)
+    private static async Task<int> AddGoalsAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
     {
         var goals = new GoalStage(ready, output);
         try
@@ -260,6 +260,30 @@ internal static class DemoProgram
         }
 
         output.WriteLine(goals.Done.Count > 0 ? "The goals are added." : "The goals were there already, so nothing was changed.");
+        return await AddSharesAsync(options, ready, output, ct);
+    }
+
+    private static async Task<int> AddSharesAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var shares = new ShareStage(ready, options.Seed, output);
+        try
+        {
+            if (!await shares.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the shares: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("list of holdings", ready, () => shares.AddAsync(ct), () => (shares.Current, shares.Done),
+                $"To have it whole, delete the entries of \"{AccountNames.Funds}\" on its page and run extend again.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but not what \"{AccountNames.Funds}\" holds. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(shares.Done.Count > 0 ? "The shares are added." : "The shares were there already, so nothing was changed.");
         return await AddOldLoanAsync(ready, output, ct);
     }
 

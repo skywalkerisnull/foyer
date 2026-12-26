@@ -6,6 +6,7 @@ using Prospera.Server.Accounts;
 using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
+using Prospera.Server.Holdings;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Search;
@@ -37,6 +38,7 @@ public sealed class SearchGrpcService(ProsperaDbContext db, AccountBalances bala
         var groups = new[]
         {
             await AccountsAsync(search, names, today, ct),
+            await HoldingsAsync(search, today, ct),
             await TransactionsAsync(search, ct),
             await BillsAsync(search, names, today, ct),
             await EnvelopesAsync(search, names, today, ct),
@@ -86,6 +88,53 @@ public sealed class SearchGrpcService(ProsperaDbContext db, AccountBalances bala
         }
 
         return group;
+    }
+
+    private async Task<SearchGroup?> HoldingsAsync(SearchTerms search, DateOnly today, CancellationToken ct)
+    {
+        var accounts = await db.Accounts.AsNoTracking().Include(a => a.Shares).Where(a => a.Source == BalanceSource.Holdings).ToDictionaryAsync(a => a.Id, ct);
+        if (accounts.Count == 0) return null;
+        var securities = await db.Securities.AsNoTracking().ToDictionaryAsync(s => s.Id, ct);
+        var past = (await db.SecurityPastCodes.AsNoTracking().ToListAsync(ct)).ToLookup(c => c.SecurityId, c => c.Code);
+        var books = await db.HoldingBooksAsync(accounts.Keys, onlyOn: today, ct);
+        var found = new List<Found>();
+        foreach (var account in accounts.Values)
+        {
+            foreach (var (id, book, line) in books.In(account.Id))
+            {
+                var security = securities[id];
+                string[] others = [security.Name, account.Name, account.Institution, .. past[id]];
+                if (search.Rank(security.Code, others, "share shares stock stocks ticker etf holding holdings") is not { } rank) continue;
+                var units = line.UnitsOn(today);
+                var hit = Hit(security, account, units == 0);
+                hit.AmountCents = book.WorthOn(line, today);
+                // As good by its name as by its code.
+                found.Add(new(Math.Min(rank, search.Rank(security.Name, [security.Code, .. others]) ?? rank), security.Code, hit));
+            }
+        }
+
+        // An entry is found by its money, when what else is typed fits it too. One whose holding is found already isn't told twice.
+        if (search.Terms.Any(t => t.Cents is not null))
+        {
+            var there = found.Select(f => (f.Hit.Id, f.Hit.AccountId)).ToHashSet();
+            foreach (var entry in await db.HoldingEntries.AsNoTracking().Where(e => accounts.Keys.Contains(e.AccountId)).ToListAsync(ct))
+            {
+                var (security, account) = (securities[entry.SecurityId], accounts[entry.AccountId]);
+                if (there.Contains((security.Id.ToString(), account.Id.ToString())) || search.Rank(security.Code, [security.Name, account.Name], entry.Kind is HoldingEntryKind.Dividend or HoldingEntryKind.Reinvested ? "dividend dividends" : "", entry.AmountCents) is not { } rank) continue;
+                var hit = Hit(security, account, false);
+                (hit.AmountCents, hit.Date) = (entry.AmountCents, entry.Date.ToProto());
+                found.Add(new(rank, $"{security.Code} {DateOnly.MaxValue.DayNumber - entry.Date.DayNumber:D8}", hit));
+            }
+        }
+
+        return Group(SearchKind.Holding, found);
+
+        static SearchHit Hit(SecurityEntity security, AccountEntity account, bool sold)
+        {
+            var hit = new SearchHit { Id = security.Id.ToString(), Name = security.Code, Context = security.Name, AccountName = account.Name, AccountId = account.Id.ToString(), Inactive = sold, Joint = account.Shares.Count > 1 };
+            hit.PersonIds.AddRange(account.Shares.Select(s => s.PersonId.ToString()));
+            return hit;
+        }
     }
 
     private static string Where(AccountEntity account) =>

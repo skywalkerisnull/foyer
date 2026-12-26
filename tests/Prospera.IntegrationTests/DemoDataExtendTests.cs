@@ -111,10 +111,41 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task Index_funds_change_over_to_holdings_that_were_worth_the_same()
+    {
+        var before = await WorthAsync();
+        var start = (await GetAsync<ListValuesResponse>($"/v1/accounts/{(await AccountsAsync())["Index funds"].Id}/values")).Values.MinBy(v => (v.Date.Year, v.Date.Month, v.Date.Day))!;
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+
+        var account = (await AccountsAsync())["Index funds"];
+        Assert.Equal(BalanceSource.Holdings, account.Source);
+        var all = await GetAsync<ListHoldingsResponse>("/v1/holdings");
+        Assert.Equal(["KSTR1", "TSAU1", "TSWD1"], all.Holdings.Select(h => h.Security.Code).Order());
+        Assert.Equal(account.BalanceCents, all.Total.WorthCents);
+        Assert.Equal(all.Total.WorthCents, all.Holdings.Sum(h => h.Parts.Sum(p => p.WorthCents)));
+        // On the day the values start, the holdings come to the same.
+        var first = (await GetAsync<GetHoldingHistoryResponse>("/v1/holdings/history?period=HOLDING_PERIOD_ALL")).Points[0];
+        Assert.Equal((start.Date, start.AmountCents), (first.Date, first.WorthCents));
+        var after = await WorthAsync();
+        Assert.All(before.Where(p => p.Key < new DateOnly(start.Date.Year, start.Date.Month, start.Date.Day)), p => Assert.Equal(p.Value, after[p.Key]));
+
+        // The buys are the ones on the bank statement, to the cent.
+        var entries = (await GetAsync<ListEntriesResponse>("/v1/holdings/entries")).Entries;
+        var bank = (await GetAsync<ListTransactionsResponse>("/v1/transactions?search=TALLOW%20STREET%20INVEST%20PURCHASE&page_size=200")).Transactions;
+        Assert.NotEmpty(bank);
+        Assert.All(entries.Where(e => e.Kind == HoldingEntryKind.Buy), e => Assert.Contains(bank, t => t.Date.Equals(e.Date) && t.AmountCents == -e.AmountCents));
+        Assert.Contains(entries, e => e.Kind == HoldingEntryKind.Dividend);
+        Assert.Contains(entries, e => e.Kind == HoldingEntryKind.Reinvested);
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+    }
+
+    [Fact]
     public async Task An_old_loan_with_two_mistakes_is_added_and_changes_nothing_else()
     {
         // A household that has everything else, as one extended before there was an interest check.
-        Assert.True(await ExtendAsync(through: new WithoutInterestCheck()) == 0, output.ToString());
+        Assert.True(await ExtendAsync(through: new Without("/interestCheck")) == 0, output.ToString());
         Assert.Contains("this Prospera doesn't check interest yet", output.ToString());
         var (before, worth) = (await TodayAsync(), await WorthAsync());
 
@@ -170,10 +201,11 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     private async Task<Dictionary<DateOnly, long>> WorthAsync() =>
         (await GetAsync<GetNetWorthHistoryResponse>("/v1/net-worth/history?range=HISTORY_RANGE_ALL")).Points.ToDictionary(p => new DateOnly(p.Date.Year, p.Date.Month, p.Date.Day), p => p.HouseholdCents);
 
-    private sealed class WithoutInterestCheck : DelegatingHandler
+    /// <summary>As a server without some part answers.</summary>
+    private sealed class Without(string ending) : DelegatingHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            request.RequestUri!.AbsolutePath.EndsWith("/interestCheck", StringComparison.Ordinal) ? new(System.Net.HttpStatusCode.NotFound) { RequestMessage = request } : await base.SendAsync(request, cancellationToken);
+            request.RequestUri!.AbsolutePath.EndsWith(ending, StringComparison.Ordinal) ? new(System.Net.HttpStatusCode.NotFound) { RequestMessage = request } : await base.SendAsync(request, cancellationToken);
     }
 
     [Fact]
@@ -392,7 +424,9 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         // The figures are from "JJ" of docs/superpowers/plans/2026-12-26-forecast-figures.py.
         await GoToAsync(new(2026, 12, 26));
-        Assert.True(await ExtendAsync() == 0, output.ToString());
+        // Those have Index funds at its last recorded value, not at what it holds.
+        Assert.True(await ExtendAsync(through: new Without("/v1/securities")) == 0, output.ToString());
+        Assert.Contains("Skipped the shares", output.ToString());
 
         await using var scope = later!.Services.CreateAsyncScope();
         var ran = await scope.ServiceProvider.GetRequiredService<ForecastRunner>().RunAsync(5, Array.Empty<Guid>(), TestContext.Current.CancellationToken);
