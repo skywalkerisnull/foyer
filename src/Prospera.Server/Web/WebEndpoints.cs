@@ -18,6 +18,7 @@ internal static class WebEndpoints
             return Results.Redirect(FormPage.Of(context));
         });
 
+        app.MapWhole();
         app.MapPeopleForms();
         app.MapImportForms();
         app.MapAccountForms();

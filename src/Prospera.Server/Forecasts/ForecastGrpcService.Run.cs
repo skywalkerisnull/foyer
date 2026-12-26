@@ -20,7 +20,7 @@ public sealed partial class ForecastGrpcService
         var asked = await ReadAskedAsync(read, request.Years, request.ScenarioIds, request.PersonId, ct);
         if (request.ByPerson && asked.PersonId is not null) read.Wrong("by_person", "One person's share can't be divided between people.");
         read.ThrowIfInvalid();
-        return await RememberAsync(("run", asked.Years, string.Join(',', asked.Scenarios), asked.PersonId, request.ByPerson), asked, run => ForecastRunner.ToMessage(run, asked.PersonId, request.ByPerson), ct);
+        return await RememberAsync(("run", asked.Years, string.Join(',', asked.Scenarios), asked.PersonId, request.ByPerson), asked, run => ForecastRunner.ToMessage(run, asked.PersonId, request.ByPerson), context);
     }
 
     public override async Task<ListForecastEventsResponse> ListForecastEvents(ListForecastEventsRequest request, ServerCallContext context)
@@ -42,7 +42,7 @@ public sealed partial class ForecastGrpcService
         }
 
         read.ThrowIfInvalid();
-        return await RememberAsync(request.Clone(), asked, EventsOf, ct);
+        return await RememberAsync(request.Clone(), asked, EventsOf, context);
 
         ListForecastEventsResponse EventsOf(Ran run)
         {
@@ -67,11 +67,11 @@ public sealed partial class ForecastGrpcService
     }
 
     /// <summary>What is shown of a run, from the server's memory when nothing has changed since. It is shared, so it must not be changed.</summary>
-    private Task<T> RememberAsync<T>(object question, Asked asked, Func<Ran, T> show, CancellationToken ct) where T : class, IMessage => memory.AskAsync<T>(db, question, async (services, stopping) =>
+    private Task<T> RememberAsync<T>(object question, Asked asked, Func<Ran, T> show, ServerCallContext call) where T : class, IMessage => memory.AskAsync<T>(db, question, async (services, stopping) =>
     {
         var ready = await services.GetRequiredService<ForecastRunner>().ReadAsync(asked.Years, [asked.Scenarios], stopping);
         return () => SideBySide.RunAsync(() => show(ForecastRunner.Run(ready, 0)));
-    }, shown => shown.CalculateSize() * HouseholdMemory.BytesEach, ct);
+    }, shown => shown.CalculateSize() * HouseholdMemory.BytesEach, call);
 
     /// <summary>Which forecast is asked for.</summary>
     private sealed record Asked(int Years, IReadOnlyList<Guid> Scenarios, Guid? PersonId);

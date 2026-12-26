@@ -433,6 +433,46 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         }
     }
 
+    /// <summary>Asking without waiting is for pages: it lets no assistant begin work and go on, nor says anything of an assistant's answers.</summary>
+    [Fact]
+    public async Task An_assistant_always_waits_and_a_page_isnt_told_of_its_answer()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var http = new HttpContextAccessor();
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http);
+        var go = new TaskCompletionSource();
+
+        var assistants = AskAsync("goals", true);
+        await Task.Delay(300, Ct);
+        Assert.False(assistants.IsCompleted);
+        Assert.Equal(Grpc.Core.StatusCode.FailedPrecondition, (await Assert.ThrowsAsync<Grpc.Core.RpcException>(() => AskAsync("other", true))).StatusCode);
+        Assert.Equal(1, memory.WorkedOut);
+        go.SetResult();
+        Assert.Equal("goals for True", await assistants);
+
+        // The assistant's is remembered, but a page's has yet to be worked out.
+        Assert.Equal(Grpc.Core.StatusCode.Unavailable, (await Assert.ThrowsAsync<Grpc.Core.RpcException>(() => AskAsync("goals", false))).StatusCode);
+        Assert.Equal("goals for False", await AskAsync("goals", false, waits: true));
+        Assert.Equal("goals for False", await AskAsync("goals", false));
+        Assert.Equal("goals for True", await AskAsync("goals", true));
+        Assert.Equal(2, memory.WorkedOut);
+
+        Task<string> AskAsync(string name, bool assistant, bool waits = false)
+        {
+            http.HttpContext = By(assistant);
+            return WithAsync(host, db => memory.AskAsync<string>(db, name, async (_, _) =>
+            {
+                await Task.Delay(100, Ct);
+                return async () =>
+                {
+                    await go.Task;
+                    return $"{name} for {assistant}";
+                };
+            }, _ => 1, Ct, waits));
+        }
+    }
+
     private static DefaultHttpContext By(bool assistant) =>
         new() { User = new(new ClaimsIdentity([new(ProsperaRoles.ClaimType, assistant ? ProsperaRoles.Assistant : ProsperaRoles.Member)], "test")) };
 

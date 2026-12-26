@@ -6,16 +6,20 @@
 // - Anything but a good page of MainLayout's from this same version of Prospera loads the ordinary way. So a session that has ended
 //   signs in again, an error shows its page, and a new version brings its own styles and scripts.
 // - A form with data-changes-nothing posts without any of that: it only asks.
-// - X-Prospera-Page tells the server that the page may never be looked at (FormPage.IsFetchedPage).
+// - X-Prospera-Page tells the server that the page may never be looked at (FormPage.IsFetchedPage). "whole" asks for one with
+//   every figure in it. Otherwise figures that take a moment have grey shapes in their place (Later), and are fetched here.
 (function () {
   'use strict';
 
   if (!window.htmx || !window.fetch) return;
 
-  var FRESH = 30000, AHEAD_AFTER = 2000, SLOW = 500, STUCK = 3000;
-  var NOT_PAGES = /^\/(export\/|v1\/|signin|signout|health\/)|\.[a-z0-9]+$/i;
+  var FRESH = 30000, AHEAD_AFTER = 2000, SLOW = 500, STUCK = 3000, LATE = 30000;
+  var NOT_PAGES = /^\/(whole$|export\/|v1\/|signin|signout|health\/)|\.[a-z0-9]+$/i;
   var kept = {}, asked = 0, timer = null, scrolled = null, going = '', leaving = false;
   var shown = location.pathname + location.search;
+
+  // The server may leave slow figures for later only for a browser that runs this (Later.CookieName).
+  document.cookie = 'prospera.script=1; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : '');
 
   function isPage(url) { return url.origin === location.origin && !NOT_PAGES.test(url.pathname); }
 
@@ -35,9 +39,10 @@
     var page = kept[keyOf(href)];
     return page && Date.now() - page.at < FRESH ? page : null;
   }
-  function ask(href) {
-    var key = keyOf(href), page = { at: Date.now() };
-    page.html = fetch(key, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Prospera-Page': '1' } }).then(function (r) {
+  // Whole when nobody waits for it, and when it is to open at a place in it, which has to be there.
+  function ask(href, whole) {
+    var key = keyOf(href), page = { at: Date.now(), ahead: whole === 'ahead' };
+    page.html = fetch(key, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Prospera-Page': whole || href !== key ? 'whole' : '1' } }).then(function (r) {
       if (!r.ok || r.redirected || !/^text\/html/.test(r.headers.get('Content-Type') || '')) throw new Error('not a page');
       return r.text();
     }).then(function (html) { page.done = true; return html; });
@@ -55,7 +60,7 @@
       (function next() {
         var a = left.shift();
         if (!a || mine !== asked || document.hidden) return;
-        if (fresh(a.href)) next(); else ask(a.href).html.then(next, function () { /* no session, or no connection */ });
+        if (fresh(a.href)) next(); else ask(a.href, 'ahead').html.then(next, function () { /* no session, or no connection */ });
       })();
     }, AHEAD_AFTER);
   }
@@ -100,7 +105,8 @@
       if (saved === 'redirected') throw new Error('the answer opens another page');
       lost = saved === 'refused';
       var page = how === 'push' && fresh(href);
-      return (page && (page.done || Date.now() - page.at < STUCK) ? page : ask(href)).html;
+      // One that is still on its way because it was looked ahead for is whole, so it may take longer than one with shapes.
+      return (page && (page.done || (!page.ahead && Date.now() - page.at < STUCK)) ? page : ask(href, how === 'back' && 'back')).html;
     }).then(function (html) {
       clearTimeout(slow);
       if (html === null || mine !== asked) return; // something else was pressed meanwhile
@@ -124,6 +130,7 @@
       going = '';
       if (lost) document.dispatchEvent(new CustomEvent('htmx:sendError')); // app.js says so
       document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: how === 'back' } }));
+      fill();
       lookAhead();
     }).catch(function () {
       clearTimeout(slow);
@@ -181,6 +188,61 @@
     go(url.href, 'push');
   });
 
+  // ---- Figures that come after the page ----
+  // Parts with [data-later] have grey shapes in them. The same page is fetched whole, and only those parts are put in: what has been
+  // opened or typed elsewhere stays.
+  var filling = null;
+  function waiting() { return Array.prototype.slice.call(document.querySelectorAll('#app [data-later]')); }
+  function place() { return location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null; }
+  function fill() {
+    if (filling) filling.abort();
+    filling = null;
+    var parts = waiting();
+    if (!parts.length) return;
+    var mine = filling = new AbortController(), here = location.pathname + location.search, from = window.scrollY, had = place();
+    var stuck = setTimeout(function () { failed(); mine.abort(); }, LATE);
+    parts.forEach(function (part) {
+      part.classList.remove('is-failed');
+      part.setAttribute('aria-busy', 'true');
+      var notice = part.querySelector(':scope > .notice');
+      if (notice) notice.remove();
+    });
+    // Words put into a region that is there already are read out, once.
+    var words = document.getElementById('later-status');
+    var say = setTimeout(function () { if (words && filling === mine) words.textContent = words.dataset.says; }, 200);
+    function done() { clearTimeout(stuck); clearTimeout(say); if (words) words.textContent = ''; if (filling === mine) filling = null; }
+    function failed() {
+      if (filling !== mine || leaving) return; // leaving a page ends what it was fetching
+      done();
+      var template = document.getElementById('later-failed');
+      waiting().forEach(function (part, at) {
+        part.classList.add('is-failed');
+        part.removeAttribute('aria-busy');
+        if (at === 0 && template) part.prepend(template.content.cloneNode(true));
+      });
+    }
+    fetch(here, { credentials: 'same-origin', cache: 'no-store', signal: mine.signal, headers: { 'X-Prospera-Page': 'whole' } }).then(function (r) {
+      if (r.status === 401 || r.redirected) { if (filling === mine) location.replace(here); return null; } // signs in again
+      if (!r.ok) throw new Error('no page');
+      return r.text();
+    }).then(function (html) {
+      if (html === null || filling !== mine) return;
+      var page = new DOMParser().parseFromString(html, 'text/html');
+      var known = parts.every(function (part) { var its = page.getElementById(part.id); return its && !its.hasAttribute('data-later'); });
+      if (!page.getElementById('app')) throw new Error('no page');
+      done();
+      if (known) parts.forEach(function (part) { window.htmx.swap(part, html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#' + part.id }); });
+      else window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' }); // it has become another page
+      var at = place();
+      if (at && !had && Math.abs(window.scrollY - from) < 2) { at.scrollIntoView({ behavior: 'instant' }); focusOn(at); }
+    }).catch(failed);
+  }
+  document.addEventListener('click', function (event) {
+    if (!(event.target instanceof Element) || !event.target.closest('[data-later-again]')) return;
+    fill();
+    document.getElementById('main').focus({ preventScroll: true });
+  });
+
   // ---- Changes on their way ----
   // An htmx form stops its own submit event, so its request is what says that something changes. A page asked for meanwhile waits for
   // the answer: it may have figures from before the change, and the answer may be that nothing was saved. The request itself is
@@ -197,6 +259,7 @@
       xhr.addEventListener('loadend', function () {
         forget();
         writes.splice(writes.indexOf(write), 1);
+        if (filling) fill(); // the figures may be from before it
         done(xhr.getResponseHeader('HX-Redirect') ? 'redirected' : xhr.status >= 200 && xhr.status < 400 ? 'saved' : 'refused');
       });
     });
@@ -215,7 +278,11 @@
     go(location.href, 'back', event.state && event.state.top || 0);
   });
 
-  window.addEventListener('pageshow', function () { leaving = false; });
+  window.addEventListener('pageshow', function (event) {
+    leaving = false;
+    if (event.persisted) fill(); // leaving ended what was still being fetched
+  });
 
+  fill();
   lookAhead();
 })();

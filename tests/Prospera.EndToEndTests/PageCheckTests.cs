@@ -58,6 +58,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
             {
                 url = each;
                 await page.GotoAsync(scene.Host.BaseUrl + url);
+                await page.FiguresAsync(); // LaterFiguresTests looks at the shapes
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}: {p}"));
                 await page.EvaluateAsync(Checks.OpenEverything);
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}, open: {p}"));
