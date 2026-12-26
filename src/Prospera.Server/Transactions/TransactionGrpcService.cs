@@ -150,6 +150,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
             if (cents != row.AmountCents && row.IsSplit) throw RpcErrors.Precondition("This is split between categories. Remove the split before changing its amount.");
             RequireSinceOpening(account, date);
             var matchText = MatchText.From(description);
+            // It isn't the sum it was any more, or not of those days.
+            if ((date, cents) != (row.Date, row.AmountCents)) await PaymentSettler.DissolveAsync(db, changes, rows, ct);
             var moved = (date, cents, matchText) != (row.Date, row.AmountCents, row.MatchText);
             (row.Date, row.AmountCents, row.Description, row.MatchText) = (date, cents, description, matchText);
             if (moved) row.Occurrence = await NextOccurrenceAsync(row, ct);

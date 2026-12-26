@@ -132,9 +132,16 @@ internal static class ChangeText
             "category_cleared" when fields.GetValueOrDefault("category")?.OldValue is { } was => new($"took the category {was} off a transaction, which became a transfer", []),
             "category_restored" when Value(fields, "category") is { } back => new($"gave a transaction that is no longer a transfer its category {back} back", []),
             "unlinked" when Value(fields, "transfer_account") is { } other => new($"said a transaction isn't a transfer to or from {other} after all", []),
+            "settled" => new((Value(fields, "by") is null ? "said which " : "had Prospera find which ") + $"{Purchases(fields)} a card payment{Of(fields)} was for",
+                Value(fields, "reason") is { } because ? [new("Why", null, because)] : []),
+            "settled_none" => new($"said a card payment{Of(fields)} wasn't for particular purchases", []),
+            "settling_undone" => new($"took back what a card payment{Of(fields)} was for", []),
             "for" => new(Value(fields, "for") is { } budget ? $"said a purchase was for {Whom(budget)}" : "let a purchase go by its category and account again", []),
             _ => Changed(change, "a transaction"),
         };
+
+        static string Purchases(Dictionary<string, ChangedField> f) => Value(f, "count") is { } count ? count == "1" ? "purchase" : $"{count} purchases" : "purchases";
+        static string Of(Dictionary<string, ChangedField> f) => f.TryGetValue("amount_cents", out var cents) ? $" of {Show("amount_cents", cents.NewValue)}" : "";
     }
 
     private static ChangeSentence UsualFor(string what, Dictionary<string, ChangedField> fields) =>

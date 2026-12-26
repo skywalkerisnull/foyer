@@ -24,30 +24,30 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     public const int Days = 14;
     /// <summary>The same when a person asks for older ones, and how many days after it.</summary>
     public const int OlderDays = 60, LaterDays = 3;
-    /// <summary>A payment of a whole number of these is more often something off the card than a sum.</summary>
-    private const long RoundCents = 10_00;
 
     /// <summary>
-    /// Settles the payments on these cards between two dates that only one set of purchases comes to. Not when the search wasn't finished, when a person undid it
-    /// or said what it was for, or when a round amount only happens to be a sum of several.
+    /// Settles the household's payments on these cards between two dates that only one set of purchases comes to. Not when the search wasn't finished, or when a
+    /// person undid it or said what it was for. What one person pays off the other's card is only ever suggested: it can as well be for the household.
     /// </summary>
     public async Task SettleCertainAsync(IReadOnlyCollection<Guid> accountIds, DateOnly first, DateOnly last, CancellationToken ct)
     {
         var sharing = await lines.SharingAsync(ct);
         if (!sharing.IsOn) return;
         var payments = await PaymentsAsync(sharing, db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last && t.Settling == Settling.None), ct);
-        foreach (var payment in payments.OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id))
+        foreach (var payment in payments.Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id))
         {
             var candidates = await CandidatesAsync(sharing, payment, older: false, ct);
             if (PaymentFits.Find(payment.Row.AmountCents, [.. candidates.Select(c => c.Fit)]).Only is not { } only) continue;
-            if (only.Count > 1 && payment.Row.AmountCents % RoundCents == 0) continue;
             var chosen = only.Select(f => f.Id).ToHashSet();
             Settle(payment, [.. candidates.Where(c => chosen.Contains(c.Row.Id)).Select(c => c.Row)], Settling.Prospera);
             await db.SaveChangesAsync(ct);
         }
     }
 
-    /// <summary>Which of these transactions are payments to one budget's card from another budget's account, since shared spending started.</summary>
+    /// <summary>
+    /// Which of these transactions are payments to one person's card from another budget's account, since shared spending started. What a person pays off a
+    /// joint card is a contribution, and says nothing about whom its purchases were for.
+    /// </summary>
     public async Task<IReadOnlyList<CardPaymentRow>> PaymentsAsync(Sharing sharing, IQueryable<TransactionEntity> among, CancellationToken ct)
     {
         if (sharing.From is not { } start) return [];
@@ -55,7 +55,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         var cards = await db.Accounts.Where(a => a.Kind == AccountKind.CreditCard && a.ClosedOn == null && inBudgets.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
         var rows = await among.Where(t => cards.Contains(t.AccountId) && t.AmountCents > 0 && t.Date >= start && (t.TransferId != null || t.TransferAccountId != null)).ToListAsync(ct);
         var froms = await FromAsync(db, rows, ct);
-        return [.. rows.Where(r => froms.TryGetValue(r.Id, out var from) && sharing.BudgetByAccount.TryGetValue(from, out var payer) && payer != sharing.BudgetByAccount[r.AccountId])
+        return [.. rows.Where(r => froms.TryGetValue(r.Id, out var from) && sharing.BudgetByAccount.TryGetValue(from, out var payer) && payer != sharing.BudgetByAccount[r.AccountId] && sharing.BudgetByAccount[r.AccountId] != BudgetEntity.JointId)
             .Select(r => new CardPaymentRow(r, froms[r.Id], sharing.BudgetByAccount[froms[r.Id]]))];
     }
 

@@ -21,18 +21,21 @@ public sealed partial class TransactionGrpcService
         var sharing = await budgets.SharingAsync(ct);
         var response = new ListCardPaymentsResponse();
         if (!sharing.IsOn) return response;
-        var all = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking().Where(t => t.Settling != Settling.Left), ct)).OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
-        var settled = all.Where(p => p.Row.Settling is Settling.Prospera or Settling.Person).ToList();
-        var purchases = await settler.SettledAsync(sharing, [.. settled.Take(SettledMost)], ct);
+        var all = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking(), ct)).OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
+        var settled = all.Where(p => p.Row.Settling is Settling.Prospera or Settling.Person or Settling.Left).ToList();
         response.SettledCount = settled.Count;
-        response.Settled.AddRange(settled.Take(SettledMost).Select(p => ToMessage(p, purchases[p.Row.Id], null)));
+        if (!request.CountOnly)
+        {
+            var purchases = await settler.SettledAsync(sharing, [.. settled.Take(SettledMost)], ct);
+            response.Settled.AddRange(settled.Take(SettledMost).Select(p => ToMessage(p, purchases[p.Row.Id], null)));
+        }
 
         var owing = await budgets.OwingAsync(sharing, clock.Today(), ct);
         foreach (var payment in all.Where(p => p.Row.Settling is Settling.None or Settling.Undone))
         {
             // All of it paid back what was owed already, so whether anything is still to be said depends on what fits. Only the newest are worth the search.
             var explained = owing.PaidBack(payment.Row.Id) >= payment.Row.AmountCents;
-            if (response.Waiting.Count >= WaitingMost)
+            if (response.Waiting.Count >= WaitingMost || (request.CountOnly && !explained))
             {
                 if (!explained) response.WaitingCount++;
                 continue;
