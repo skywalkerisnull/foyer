@@ -160,6 +160,7 @@ public partial class JourneyTests(E2eFixture fixture)
             {
                 var address = url.StartsWith('/') ? fixture.BaseUrl + url : url;
                 await tab.GotoAsync(address);
+                await tab.FiguresAsync();
                 Assert.StartsWith(fixture.BaseUrl, tab.Url, StringComparison.Ordinal);
                 problems.AddRange((await tab.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{browser} {url}: {p}"));
                 await tab.EvaluateAsync(Checks.OpenEverything);

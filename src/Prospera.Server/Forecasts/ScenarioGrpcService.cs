@@ -222,7 +222,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
             var ready = await services.GetRequiredService<ForecastRunner>().ReadAsync(years, combinations, stopping);
             var goals = await services.GetRequiredService<ProsperaDbContext>().Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(stopping);
             return () => CompareAsync(ready, combinations, goals);
-        }, compared => compared.CalculateSize() * HouseholdMemory.BytesEach, ct);
+        }, compared => compared.CalculateSize() * HouseholdMemory.BytesEach, context);
     }
 
     /// <summary>Runs today's plan, which is the first, and each other combination side by side, and says how they differ.</summary>

@@ -679,3 +679,52 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 @media (max-width: 47.99rem) { .flow-sums tr:not(.flow-sum) > * { padding-block: 0 var(--s-2); } .flow-sums tr:not(.flow-sum) td { line-height: var(--tap); } .flow-sums tr:not(.flow-sum) small { margin-top: calc(-1 * var(--s-2)); } }
 @media (min-width: 48rem) { .flow-wide { display: block; } span.flow-wide { display: inline; } }
 @container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } }
+
+/* ---------- figures that come after the page (js/pages.js) ---------- */
+/* Grey shapes stand where they will be, as large as what replaces them, so that nothing moves. */
+.later > * + * { margin-top: var(--s-5); }
+.panel > .later > * + * { margin-top: var(--s-3); }
+.shape { display: block; border-radius: var(--r-1); background: var(--c-sunken); }
+.shape--line { height: 1rem; max-width: 40rem; margin-block: .25rem; }
+.shape--line + .shape--line { width: 92%; }
+.shape--line:last-child:not(:first-child) { width: 60%; }
+.chart-notes .shape--line { height: .75rem; }
+.shape--key { height: .75rem; width: 12rem; max-width: 70%; margin-block: .25rem; }
+.shape--link { height: .75rem; width: 11rem; max-width: 70%; margin-block: calc(var(--s-3) + 1rem) 1.25rem; }
+.shape--headline { height: 1.75rem; max-width: 32rem; }
+.shape--lines { aspect-ratio: 340 / 230; }
+.shape--columns { aspect-ratio: 340 / 220; }
+@container (min-width: 36rem) { .shape--lines { aspect-ratio: 900 / 300; } .shape--columns { aspect-ratio: 900 / 260; } }
+.shape-rows { display: grid; gap: var(--s-2); }
+.shape--row { height: calc(var(--tap) - var(--s-2)); }
+.shape--goal { height: 4.625rem; }
+@media (max-width: 39.99rem) { .shape--link { margin-bottom: 1.75rem; } .shape--headline { height: 3.125rem; } .shape--goal { height: 6.25rem; } }
+@media (min-width: 40rem) { .shape--phone { display: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .shape { animation: shape 1.6s ease-in-out infinite alternate; }
+  @keyframes shape { to { opacity: .55; } }
+}
+.later.is-failed > :not(.notice) { display: none; }
+/* Only when no script has done anything for a while. */
+.later[data-later] { position: relative; }
+.later > .later-slow { position: absolute; inset: 7rem 0 auto; margin: 0; text-align: center; visibility: hidden; animation: later-slow 0s 10s forwards; }
+.later ~ .later > .later-slow { display: none; }
+@keyframes later-slow { to { visibility: visible; } }
+
+/* What if: what is compared is one line on a phone, so that the graphs lead. With room it stays open, and has no line. */
+.picker-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--tap); cursor: pointer; list-style: none; }
+.picker-fold > summary::-webkit-details-marker { display: none; }
+.picker-fold[open] > summary { margin-bottom: var(--s-3); }
+.picker-fold > summary > span { min-width: 0; font-size: var(--fs-s); }
+.picker-fold > summary > .btn { flex: none; padding-inline: var(--s-3); }
+@media (max-width: 39.99rem) {
+  .picker { padding-block: var(--s-2); }
+  .picker > .picker-fold { margin-top: 0; }
+  .picker > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@supports selector(::details-content) {
+  @media (min-width: 40rem) {
+    .picker-fold > summary { display: none; }
+    .picker-fold::details-content { content-visibility: visible; display: block; block-size: auto; }
+  }
+}

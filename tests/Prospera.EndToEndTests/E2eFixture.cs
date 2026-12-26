@@ -15,7 +15,8 @@ namespace Prospera.EndToEndTests;
 /// </summary>
 public sealed class E2eFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    // Each scene has a server with connections of its own, and test classes run side by side: more than the usual 100 between them.
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=400").Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)

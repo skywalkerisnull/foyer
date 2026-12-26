@@ -38,7 +38,7 @@ public sealed partial class GoalGrpcService
         {
             var progress = await services.GetRequiredService<GoalGrpcService>().ProgressAsync(only, stopping);
             return () => Task.FromResult(progress);
-        }, progress => progress.CalculateSize() * HouseholdMemory.BytesEach, context.CancellationToken);
+        }, progress => progress.CalculateSize() * HouseholdMemory.BytesEach, context);
     }
 
     /// <summary>The caller's transaction makes everything of one moment.</summary>

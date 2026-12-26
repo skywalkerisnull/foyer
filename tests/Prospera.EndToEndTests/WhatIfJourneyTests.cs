@@ -35,10 +35,12 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
 
         // Apart, then together too, in the order they are listed.
         await page.GetByRole(AriaRole.Link, new() { Name = "Compare with other what-ifs" }).ClickAsync();
+        await ChoicesAsync();
         await main.GetByRole(AriaRole.Checkbox, new() { Name = "Rates rise 0.5" }).CheckAsync();
         await Assertions.Expect(main.GetByRole(AriaRole.Checkbox, new() { Name = "Pay $500 more a month" })).ToBeCheckedAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await AgreesAsync([faster], [rates]);
+        await ChoicesAsync();
         await main.GetByRole(AriaRole.Checkbox, new() { Name = "Together" }).CheckAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await AgreesAsync([faster], [rates], [faster, rates]);
@@ -52,12 +54,19 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
         Assert.Equal(answer, await page.Locator("details.fold > div").TextContentAsync());
         await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
         await Assertions.Expect(page.Locator(".pick a")).ToHaveCountAsync(3);
+        await ChoicesAsync();
 
         // Unticking everything compares nothing, unlike opening the page.
         foreach (var box in await page.Locator(".pick input").AllAsync()) await box.UncheckAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await Assertions.Expect(main.GetByText("Tick a what-if and press Compare")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("details.fold")).ToHaveCountAsync(0);
+
+        // On a phone they are folded away until they are wanted.
+        async Task ChoicesAsync()
+        {
+            if (phone && !await page.Locator(".pick").First.IsVisibleAsync()) await page.Locator(".picker-fold > summary").ClickAsync();
+        }
 
         async Task StartAsync(string question, string name)
         {

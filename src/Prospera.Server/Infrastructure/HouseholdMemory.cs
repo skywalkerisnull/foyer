@@ -1,4 +1,5 @@
 using System.Data;
+using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Server.Data;
 
@@ -17,6 +18,12 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
 
     /// <summary>About how many bytes of memory a message takes for each one it is sent as: small numbers are sent in less.</summary>
     public const long BytesEach = 4;
+
+    /// <summary>
+    /// A header for a caller who would rather show something else than wait: what isn't remembered is begun and refused with
+    /// <see cref="RpcErrors.NotReady"/>, so that whoever asks next gets it the sooner.
+    /// </summary>
+    public const string OnlyRemembered = "prospera-only-remembered";
 
     private readonly Lock gate = new();
 
@@ -48,7 +55,9 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// returns does the rest, without the database, when it is its turn: one answer at a time.
     /// </param>
     /// <param name="bytes">About how much memory an answer takes.</param>
-    internal async Task<T> AskAsync<T>(ProsperaDbContext db, object question, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes, CancellationToken ct) where T : class
+    /// <param name="waits">Whether to wait for one that isn't remembered.</param>
+    /// <param name="ct">Gives up waiting.</param>
+    internal async Task<T> AskAsync<T>(ProsperaDbContext db, object question, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes, CancellationToken ct, bool waits = true) where T : class
     {
         if (db.Database.CurrentTransaction is not null) throw new InvalidOperationException("Ask before a transaction, not in one.");
         var now = new Moment(await HouseholdVersion.ReadAsync(db, ct), clock.Today());
@@ -73,8 +82,13 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
             answer.LastAsked = ++turn;
         }
 
+        if (!waits && !answer.Task.IsCompletedSuccessfully) throw RpcErrors.NotReady();
         return await ((Task<T>)answer.Task).WaitAsync(ct);
     }
+
+    /// <summary>The same for a call, which says whether it waits.</summary>
+    internal Task<T> AskAsync<T>(ProsperaDbContext db, object question, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes, ServerCallContext call) where T : class =>
+        AskAsync(db, question, read, bytes, call.CancellationToken, call.RequestHeaders.Get(OnlyRemembered) is null);
 
     /// <summary>Everyone may have given up by the time it fails.</summary>
     private static void Observe(Task task) => _ = task.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);

@@ -17,6 +17,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.FiguresAsync();
         var chart = Drawing(page);
         // What the server wrote for each date, before the script takes it away.
         var written = await chart.Locator(".hit title").AllTextContentsAsync();
@@ -45,6 +46,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
 
         // Columns are shaded instead.
         await page.GotoAsync(scene.Host.BaseUrl + "/forecast");
+        await page.FiguresAsync();
         var columns = page.Locator("svg:visible:has(.col-in)");
         var months = await columns.Locator(".hit title").AllTextContentsAsync();
         await MoveToAsync(page, columns, 2, .1);
@@ -60,6 +62,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await ShareAsync(scene);
         var page = await scene.SignInAsync(colorScheme: ColorScheme.Dark);
         await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1");
+        await page.FiguresAsync();
         var cash = page.Locator("svg:visible:has(.col-in)");
         var written = (await cash.Locator(".hit title").AllTextContentsAsync())[3];
         await MoveToAsync(page, cash, 3, .5);
@@ -88,6 +91,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(javaScript: false);
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.FiguresAsync();
 
         Assert.Matches(@"^\w+ \d{4}: Forecast \$[\d,]+; Goal \$[\d,]+$", await Drawing(page).Locator(".hit title").First.TextContentAsync() ?? "");
         await Expect(page.Locator("[data-plot], .chart-tip")).ToHaveCountAsync(0);
@@ -99,6 +103,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(phone: true, touch: true);
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.FiguresAsync();
         var chart = Drawing(page);
         await chart.EvaluateAsync("e => scrollTo({ top: e.getBoundingClientRect().top + scrollY - 300, behavior: 'instant' })");
         var box = (await chart.BoundingBoxAsync())!;
@@ -139,6 +144,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.FiguresAsync();
         var chart = Drawing(page);
         var written = await chart.Locator(".hit title").AllTextContentsAsync();
         // From the link before the chart, with Tab, as someone would.
@@ -175,6 +181,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         foreach (var url in new[] { "/goals", "/forecast", $"/accounts/{shed}" })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
+            await page.FiguresAsync();
             foreach (var chart in await page.Locator(".chart svg[role=img]:visible").AllAsync())
             {
                 await chart.EvaluateAsync("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })");
@@ -207,6 +214,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.FiguresAsync();
         await page.EvaluateAsync("window.kept = 1");
         await MoveToAsync(page, Drawing(page), 3, .5);
         await Expect(Tip(page)).ToBeVisibleAsync();
@@ -214,6 +222,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await page.EvaluateAsync("document.querySelector('.nav a[href=\"/forecast\"]').click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Forecast");
         await Expect(Tip(page)).ToBeHiddenAsync();
+        await page.FiguresAsync();
 
         var chart = Drawing(page);
         var written = await chart.Locator(".hit title").AllTextContentsAsync();
