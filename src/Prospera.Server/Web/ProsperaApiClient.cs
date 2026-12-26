@@ -288,14 +288,20 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public Task<ImportPreview> SetCsvMappingAsync(SetCsvMappingRequest request, CancellationToken ct = default) =>
         SendAsync<ImportPreview>(HttpMethod.Put, $"v1/imports/{Uri.EscapeDataString(request.Id)}/mapping", request, ct);
 
+    public Task<ImportPreview> SetImportAccountAsync(SetImportAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<ImportPreview>(HttpMethod.Put, $"v1/imports/{Uri.EscapeDataString(request.Id)}/account", request, ct);
+
     public Task<Import> ConfirmImportAsync(ConfirmImportRequest request, CancellationToken ct = default) =>
         SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(request.Id)}:confirm", request, ct);
 
     public Task DiscardImportAsync(string id, CancellationToken ct = default) =>
         SendAsync<DiscardImportResponse>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:discard", new DiscardImportRequest(), ct);
 
-    public Task<Import> UndoImportAsync(string id, CancellationToken ct = default) =>
-        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:undo", new UndoImportRequest(), ct);
+    public Task<Import> UndoImportAsync(string id, bool removeShared = false, bool reopenAccount = false, string planToken = "", CancellationToken ct = default) =>
+        SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(id)}:undo", new UndoImportRequest { RemoveShared = removeShared, ReopenAccount = reopenAccount, PlanToken = planToken }, ct);
+
+    public Task<GetImportResponse> GetImportAsync(string id, CancellationToken ct = default) =>
+        SendAsync<GetImportResponse>(HttpMethod.Get, $"v1/imports/{Uri.EscapeDataString(id)}", null, ct);
 
     /// <summary>Drafts, confirmed imports and undone ones, newest first; for one account when it is given.</summary>
     public async Task<IReadOnlyList<Import>> ListImportsAsync(string accountId = "", CancellationToken ct = default) =>

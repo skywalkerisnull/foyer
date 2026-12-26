@@ -3,7 +3,11 @@ namespace Prospera.Server.Imports.Parsing;
 /// <summary>What a bank file holds, in the file's order.</summary>
 /// <param name="ClosingBalanceCents">The balance after the file's last transaction, when the file says so consistently; null when it is for another date.</param>
 /// <param name="ImpliedOpeningCents">The balance before its first transaction, worked out from the closing balance.</param>
-public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<ProblemRow> Problems, long? ClosingBalanceCents, long? ImpliedOpeningCents);
+public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<ProblemRow> Problems, long? ClosingBalanceCents, long? ImpliedOpeningCents)
+{
+    /// <summary>What the file says about the account these rows are from.</summary>
+    public FileAccount Account { get; init; } = FileAccount.Unknown;
+}
 
 /// <summary>One transaction. Money in is positive.</summary>
 /// <param name="Line">

@@ -1,11 +1,9 @@
-using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Prospera.EndToEndTests;
 
 /// <summary>What the two people came to do, from start to finish in a browser. Every name and amount is invented.</summary>
-public partial class JourneyTests(E2eFixture fixture)
+public class JourneyTests(E2eFixture fixture)
 {
     // Letters only: an import masks long runs of digits, which could be an account number.
     private readonly string tag = new(Random.Shared.GetItems("abcdefghijklmnopqrstuvwxyz".AsSpan(), 10));
@@ -43,7 +41,7 @@ public partial class JourneyTests(E2eFixture fixture)
             Date,Description,Merchant,Amount
             03/02/2026,CARD PURCHASE 001,Corner Store {tag},-20.00
             04/02/2026,CARD PURCHASE 002,Bus Fares {tag},-5.50
-            """);
+            """, javaScript);
         Assert.Equal("Check before importing", await page.Locator("h1").InnerTextAsync());
         await Assertions.Expect(page.Locator(".imp-desc").First).ToContainTextAsync("CARD PURCHASE");
 
@@ -202,15 +200,9 @@ public partial class JourneyTests(E2eFixture fixture)
         await Assertions.Expect(page.Locator("h1", new() { HasText = name }).Or(page.Locator(".account", new() { HasText = name })).First).ToBeVisibleAsync();
     }
 
-    private async Task UploadAsync(IPage page, string account, string csv)
+    private async Task UploadAsync(IPage page, string account, string csv, bool javaScript = true)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/import");
-        await page.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = account });
-        await page.GetByLabel("File", new() { Exact = true }).SetInputFilesAsync(new FilePayload { Name = "bank.csv", MimeType = "text/csv", Buffer = Encoding.UTF8.GetBytes(csv) });
-        await page.ClickAsync("button:text-is('Upload and check')");
-        await page.WaitForURLAsync(Draft());
+        await page.ChooseFileAsync(fixture.BaseUrl, Uploads.Csv(csv), javaScript);
+        await page.ChooseAccountAsync(account);
     }
-
-    [GeneratedRegex("/import/[0-9a-f-]{36}")]
-    private static partial Regex Draft();
 }

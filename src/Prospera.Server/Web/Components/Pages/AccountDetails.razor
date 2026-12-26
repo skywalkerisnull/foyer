@@ -161,6 +161,14 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
 }
 <CoverPanel Shortfalls="shortfalls" Names="names" />
 @if (account.Kind.HoldsCash()) { <OffsetPanel Account="account" Names="names" Today="today" /> }
+@if (lastImport is not null)
+{
+    <section class="panel">
+        <h2>Last import</h2>
+        <p><a href="@($"/import/{lastImport.Id}")">@lastImport.FileName</a>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction")</p>
+        <div class="actions"><UndoImport Import="lastImport" /></div>
+    </section>
+}
 @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" /> }
 @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" Today="today" /> }
 @if (!HasTransactions && values.Count > 0)
@@ -299,6 +307,7 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
     private IReadOnlyList<AccountShortfall> shortfalls = [];
 
     private Account? account;
+    private Import? lastImport;
     private HouseholdNames? names;
     private IReadOnlyList<RecordedValue> values = [];
     private IReadOnlyList<Transaction> transactions = [];
@@ -345,6 +354,7 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
 
         if (!HasTransactions) return;
 
+        lastImport = (await Api.ListImportsAsync(account.Id)).FirstOrDefault(i => i.State == ImportState.Confirmed);
         transactions = (await Api.ListTransactionsAsync(new() { AccountId = account.Id })).Transactions;
         if (loan is not null) paidFrom = LoanFigures.PaidFromInstead(loan, transactions, names.Accounts, today);
         if (account.ClosedOn is null) budgets = await Api.ListBudgetsAsync();

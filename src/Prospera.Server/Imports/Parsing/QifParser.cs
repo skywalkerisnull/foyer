@@ -1,4 +1,5 @@
 using System.Globalization;
+using Prospera.Contracts.V1;
 
 namespace Prospera.Server.Imports.Parsing;
 
@@ -15,15 +16,19 @@ public static class QifParser
         Other,
     }
 
-    public static ParsedFile Parse(byte[] content)
+    /// <summary>The first account's rows.</summary>
+    public static ParsedFile Parse(byte[] content) => ParseAll(content)[0];
+
+    /// <summary>One file for each account with rows, in the order their first rows come.</summary>
+    public static IReadOnlyList<ParsedFile> ParseAll(byte[] content)
     {
-        var rows = new List<ParsedRow>();
-        var problems = new List<ProblemRow>();
-        var accountsWithRows = new HashSet<string>(StringComparer.Ordinal);
+        var accounts = new List<(string Name, List<ParsedRow> Rows, List<ProblemRow> Problems, bool IsCard)>();
+        var count = 0;
         var fields = new Dictionary<char, string>();
         var section = Section.None;
         var account = "";
         int line = 0, recordLine = 0;
+        var isCard = false;
 
         using var reader = new StringReader(ImportText.Decode(content));
         while (reader.ReadLine() is { } text)
@@ -35,6 +40,7 @@ public static class QifParser
             {
                 EndRecord();
                 section = SectionOf(text) ?? section;
+                if (section == Section.Transactions) isCard = text.Contains("CCard", StringComparison.OrdinalIgnoreCase);
             }
             else if (text[0] == '^')
             {
@@ -53,17 +59,28 @@ public static class QifParser
 
         EndRecord();
         if (section == Section.None) throw ImportText.Unrecognised();
-        if (rows.Count + problems.Count == 0) throw ImportText.NoRows();
-        if (accountsWithRows.Count > 1) throw new ImportFileException("The file has more than one account. Export each account to its own file.");
-        return new ParsedFile(rows, problems, null, null);
+        if (count == 0) throw ImportText.NoRows();
+        return [.. accounts.Select(a => new ParsedFile(a.Rows, a.Problems, null, null)
+        {
+            // Quicken keeps an account by name, which is where its number is, if anywhere.
+            Account = FileAccount.Of(null, name: a.Name.Length == 0 ? null : a.Name, kind: a.IsCard ? AccountKind.CreditCard : null),
+        })];
 
         void EndRecord()
         {
             if (fields.Count == 0) return;
-            if (rows.Count + problems.Count >= ImportText.MaxRows) throw ImportText.TooManyRows();
-            accountsWithRows.Add(account);
-            if (ReadRow(fields, recordLine, out var row) is { } problem) problems.Add(new ProblemRow(recordLine, problem));
-            else rows.Add(row!);
+            if (count >= ImportText.MaxRows) throw ImportText.TooManyRows();
+            count++;
+            var at = accounts.FindIndex(a => a.Name == account);
+            if (at < 0)
+            {
+                if (accounts.Count >= ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+                accounts.Add((account, [], [], isCard));
+                at = accounts.Count - 1;
+            }
+
+            if (ReadRow(fields, recordLine, out var row) is { } problem) accounts[at].Problems.Add(new ProblemRow(recordLine, problem));
+            else accounts[at].Rows.Add(row!);
             fields.Clear();
         }
     }

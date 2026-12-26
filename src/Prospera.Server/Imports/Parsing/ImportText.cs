@@ -8,6 +8,8 @@ internal static class ImportText
 {
     public const int MaxBytes = 5 * 1024 * 1024;
     public const int MaxRows = 20_000;
+    /// <summary>More accounts than a household has. Each becomes a draft of its own.</summary>
+    public const int MaxAccounts = 20;
     private const int MaxDescription = 1_000;
 
     public const string DateProblem = "The date can't be read.";
@@ -17,6 +19,8 @@ internal static class ImportText
     private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
 
     public static ImportFileException TooManyRows() => new("The file has more than 20,000 rows. Export a shorter period.");
+
+    public static ImportFileException TooManyAccounts() => new("The file has more than 20 accounts. Export fewer at a time.");
 
     public static ImportFileException Unrecognised() => new("The file isn't a bank file Prospera can read. Use CSV, OFX or QIF.");
 

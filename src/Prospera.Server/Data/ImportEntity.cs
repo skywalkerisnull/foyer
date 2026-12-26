@@ -28,7 +28,8 @@ public sealed class ImportEntity
     public const int FileNameMax = 200;
 
     public Guid Id { get; set; }
-    public Guid AccountId { get; set; }
+    /// <summary>Null only on a draft that hasn't been told yet, or one dropped before it was.</summary>
+    public Guid? AccountId { get; set; }
     /// <summary>The file's name without its folder or account numbers.</summary>
     public required string FileName { get; set; }
     public ImportFormat Format { get; set; }
@@ -36,7 +37,7 @@ public sealed class ImportEntity
     /// <summary>The person who uploaded it, who may be gone since.</summary>
     public Guid CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
-    /// <summary>The file, only while this is a draft. It is large: a list must not load it.</summary>
+    /// <summary>The file, only while this is a draft, protected (<see cref="ImportSecrets"/>). It is large: a list must not load it.</summary>
     public byte[]? Content { get; set; }
     /// <summary>How a CSV file is read; null for other formats, or when it couldn't be guessed.</summary>
     public CsvMappingColumns? Mapping { get; set; }
@@ -53,6 +54,33 @@ public sealed class ImportEntity
     public int ProblemCount { get; set; }
     /// <summary>New rows left out by choice.</summary>
     public int LeftOutCount { get; set; }
+    /// <summary>How the account was settled.</summary>
+    public ImportAccountMatch Match { get; set; }
+    /// <summary>Which of the file's accounts this is, from 0.</summary>
+    public int Section { get; set; }
+    /// <summary>Shared by the drafts of one file with several accounts.</summary>
+    public Guid? GroupId { get; set; }
+    /// <summary>The keyed fingerprints of the number and BSB the file gives: never the numbers.</summary>
+    public string? FileNumberPrint { get; set; }
+    public string? FileBsbPrint { get; set; }
+    public string? FileLastFour { get; set; }
+    public AccountKind? FileKind { get; set; }
+    public string? FileBank { get; set; }
+    public string? FileAccountName { get; set; }
+    public bool FileEndingFromName { get; set; }
+    /// <summary>A person chose the columns, so the account's remembered ones don't replace them.</summary>
+    public bool MappingChosen { get; set; }
+    /// <summary>Someone said the account is right although the file disagrees with it.</summary>
+    public bool MismatchAccepted { get; set; }
+    /// <summary>Confirming gave the account its last four digits, which undoing takes back.</summary>
+    public bool FilledLastFour { get; set; }
+    /// <summary>When and by whom it was removed, and what that took out and left; null and zero unless it was.</summary>
+    public DateTimeOffset? RemovedAt { get; set; }
+    public Guid? RemovedBy { get; set; }
+    public int RemovedCount { get; set; }
+    public int KeptCount { get; set; }
+    /// <summary>Whether it was confirmed by a version that records which rows it found already there.</summary>
+    public bool RecordsShared { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -70,7 +98,9 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
     {
         e.ToTable("imports", t =>
         {
-            t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NOT NULL) = (state = 'Draft')");
+            // A draft of a file with several accounts reads the group's one copy, in import_files.
+            t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NULL OR state = 'Draft') AND (state <> 'Draft' OR content IS NOT NULL OR group_id IS NOT NULL)");
+            t.HasCheckConstraint("ck_imports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
             t.HasCheckConstraint("ck_imports_opening_whole", "num_nulls(previous_opening_date, previous_opening_balance_cents, new_opening_date, new_opening_balance_cents) IN (0, 4)");
         });
         e.HasKey(i => i.Id);
@@ -92,6 +122,24 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
         e.Property(i => i.DuplicatesLeftOutCount).HasColumnName("duplicates_left_out_count");
         e.Property(i => i.ProblemCount).HasColumnName("problem_count");
         e.Property(i => i.LeftOutCount).HasColumnName("left_out_count");
+        e.Property(i => i.Match).HasColumnName("account_match").HasConversion<string>().HasMaxLength(20);
+        e.Property(i => i.Section).HasColumnName("section");
+        e.Property(i => i.GroupId).HasColumnName("group_id");
+        e.Property(i => i.FileNumberPrint).HasColumnName("file_number_print").HasMaxLength(AccountNumberEntity.PrintLength);
+        e.Property(i => i.FileBsbPrint).HasColumnName("file_bsb_print").HasMaxLength(AccountNumberEntity.PrintLength);
+        e.Property(i => i.FileLastFour).HasColumnName("file_last_four").HasMaxLength(4);
+        e.Property(i => i.FileKind).HasColumnName("file_kind").HasConversion<string>().HasMaxLength(20);
+        e.Property(i => i.FileBank).HasColumnName("file_bank").HasMaxLength(AccountEntity.InstitutionMax);
+        e.Property(i => i.FileAccountName).HasColumnName("file_account_name").HasMaxLength(AccountEntity.NameMax);
+        e.Property(i => i.FileEndingFromName).HasColumnName("file_ending_from_name");
+        e.Property(i => i.MappingChosen).HasColumnName("mapping_chosen");
+        e.Property(i => i.MismatchAccepted).HasColumnName("mismatch_accepted");
+        e.Property(i => i.FilledLastFour).HasColumnName("filled_last_four");
+        e.Property(i => i.RemovedAt).HasColumnName("removed_at");
+        e.Property(i => i.RemovedBy).HasColumnName("removed_by");
+        e.Property(i => i.RemovedCount).HasColumnName("removed_count");
+        e.Property(i => i.KeptCount).HasColumnName("kept_count");
+        e.Property(i => i.RecordsShared).HasColumnName("records_shared");
         e.Property(i => i.Version).IsRowVersion();
         // Transactions keep their import, so only an account without any can go, and its old imports with it.
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);

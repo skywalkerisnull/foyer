@@ -12,73 +12,121 @@ public enum RowState
     PossibleDuplicate,
 }
 
-/// <summary>A transaction in the account already.</summary>
-public sealed record ExistingRow(Guid Id, DateOnly Date, long AmountCents, string MatchText, string? BankId, int Occurrence);
+/// <summary>
+/// A transaction in the account already. With <paramref name="IsAnswer"/>, it is how a file once wrote that transaction, which
+/// someone said was the same one: the id is the transaction's, the rest is the file's.
+/// </summary>
+public sealed record ExistingRow(Guid Id, DateOnly Date, long AmountCents, string MatchText, string? BankId, int Occurrence, bool IsAnswer = false);
 
 /// <summary>
 /// A row, what importing would do with it, and the occurrence it has or would be saved with. <paramref name="SimilarTo"/> is
 /// the transaction a possible duplicate may repeat. <paramref name="RepeatsInFile"/> says that a row already imported is one
-/// the file itself has twice. The row has no bank id when its id can't be relied on.
+/// the file itself has twice. The row has no bank id when its id can't be relied on. <paramref name="Recognised"/> is the
+/// transaction a row already imported is, and <paramref name="GivesId"/> says that it has no bank id yet and can take the row's.
+/// <paramref name="Answered"/> says that it is only that transaction because someone left the row out as a repeat of it.
 /// </summary>
-public sealed record PlannedRow(ParsedRow Row, RowState State, int Occurrence, Guid? SimilarTo, bool RepeatsInFile = false);
+public sealed record PlannedRow(
+    ParsedRow Row, RowState State, int Occurrence, Guid? SimilarTo, bool RepeatsInFile = false, Guid? Recognised = null, bool GivesId = false, bool Answered = false);
 
 /// <summary>Tells a file's new rows from those already in the account.</summary>
 public static class ImportPlanner
 {
     public const int SimilarDays = 3;
 
+    /// <summary>How far a bank may move the date of a transaction it keeps the id of. Further, and the id was used again.</summary>
+    public const int SameIdDays = 7;
+
     /// <summary>
-    /// Plans the rows, in their order. A bank id decides by itself, and a row that repeats one exactly is passed over. Without
-    /// one, identical rows are counted: when the file has three and the account two, one is new. Some banks give one id to
-    /// different transactions: those rows are planned, and saved, as if they had none, so that none is lost.
+    /// Plans the rows, in their order. A bank id decides by itself, and a row that repeats one exactly is passed over. Otherwise
+    /// identical rows are counted: when the file has three and the account two, one is new. A row with an id is only counted
+    /// against transactions saved without one, since another id means another transaction; a row without one is counted against
+    /// those too whose id the file doesn't have. Some banks give one id to different transactions, at once or later: those rows are
+    /// planned, and saved, as if they had none, so that none is lost. What someone once answered comes last, for transactions no
+    /// row has taken, and not for the lines insisted on. Each transaction accounts for one row at most.
     /// </summary>
-    public static IReadOnlyList<PlannedRow> Plan(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing)
+    public static IReadOnlyList<PlannedRow> Plan(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, IReadOnlySet<int>? insisted = null)
     {
-        var byBankId = existing.Where(e => e.BankId is not null).ToDictionary(e => e.BankId!, StringComparer.Ordinal);
-        var identical = existing.Where(e => e.BankId is null).GroupBy(e => (e.Date, e.AmountCents, e.MatchText))
-            .ToDictionary(g => g.Key, g => new Identical([.. g.OrderBy(e => e.Occurrence)]));
+        var byBankId = new Dictionary<string, ExistingRow>(StringComparer.Ordinal);
+        foreach (var e in existing.Where(e => !e.IsAnswer && e.BankId is not null)) byBankId.TryAdd(e.BankId!, e);
         var unreliable = rows.Where(r => r.BankId is not null).GroupBy(r => r.BankId!, StringComparer.Ordinal)
             .Where(g => g.Select(Key).Distinct().Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var seen = new HashSet<(string BankId, (DateOnly, long, string) Content)>();
         var matched = new HashSet<Guid>();
 
-        var plan = new PlannedRow[rows.Count];
+        var plan = new PlannedRow?[rows.Count];
+        var rest = new List<(int Index, ParsedRow Row, string? Id)>(rows.Count);
+        // Every id first, so that nothing found by its id is also counted as some other row.
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
-            if (row.BankId is not null)
+            var id = row.BankId;
+            if (id is not null)
             {
-                var here = byBankId.GetValueOrDefault(row.BankId);
-                var isUnreliable = unreliable.Contains(row.BankId);
+                var here = byBankId.GetValueOrDefault(id);
+                var isUnreliable = unreliable.Contains(id);
                 // One that was saved under such an id, from a file that had it once, is still found by it.
-                if (isUnreliable && here is not null && (here.Date, here.AmountCents, here.MatchText) != Key(row)) here = null;
-                if (here is not null) matched.Add(here.Id);
-                var repeats = !seen.Add((row.BankId, Key(row)));
-                if (repeats || here is not null || !isUnreliable)
+                if (here is not null && (isUnreliable ? (here.Date, here.AmountCents, here.MatchText) != Key(row) : !SameTransaction(here, row)))
                 {
-                    plan[i] = new(row, repeats || here is not null ? RowState.AlreadyImported : RowState.New, 1, null, repeats);
+                    // The id is taken by something else, so this one can't be saved under it.
+                    (here, isUnreliable) = (null, true);
+                }
+
+                var repeats = !seen.Add((id, Key(row)));
+                if (repeats || here is not null)
+                {
+                    if (here is not null) matched.Add(here.Id);
+                    plan[i] = new(row, RowState.AlreadyImported, 1, null, repeats, Recognised: here?.Id);
                     continue;
                 }
 
-                row = row with { BankId = null };
+                if (isUnreliable) row = row with { BankId = null };
             }
 
-            var key = Key(row);
-            if (!identical.TryGetValue(key, out var same)) identical[key] = same = new([]);
-            if (same.TakeExisting() is { } match)
+            rest.Add((i, row, id));
+        }
+
+        // Then by what they say: saved without an id first, then with one the file lacks.
+        var fileIds = rows.Select(r => r.BankId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var identical = existing.Where(e => !e.IsAnswer).GroupBy(e => (e.Date, e.AmountCents, e.MatchText))
+            .ToDictionary(g => g.Key, g => new Identical(g));
+        foreach (var (i, row, _) in rest)
+        {
+            if (identical.GetValueOrDefault(Key(row))?.TakeExisting(row.BankId is not null, fileIds, matched) is { } match)
             {
                 matched.Add(match.Id);
-                plan[i] = new(row, RowState.AlreadyImported, match.Occurrence, null);
-            }
-            else
-            {
-                plan[i] = new(row, RowState.New, same.NextFree(), null);
+                plan[i] = new(row, RowState.AlreadyImported, match.Occurrence, null, Recognised: match.Id, GivesId: row.BankId is not null && match.BankId is null);
             }
         }
 
-        MarkSimilar(plan, existing.Where(e => !matched.Contains(e.Id)));
-        return plan;
+        // Then as someone once said, for what no row is itself.
+        var answersById = existing.Where(e => e.IsAnswer && e.BankId is not null).ToLookup(e => e.BankId!, StringComparer.Ordinal);
+        var answersBySaying = existing.Where(e => e.IsAnswer).ToLookup(e => (e.Date, e.AmountCents, e.MatchText));
+        foreach (var (i, row, id) in rest)
+        {
+            if (plan[i] is not null || insisted?.Contains(row.Line) == true) continue;
+            var answer = (id is null ? null : answersById[id].FirstOrDefault(e => !matched.Contains(e.Id) && SameTransaction(e, row)))
+                // With an id of its own, an answer is for that id only.
+                ?? answersBySaying[Key(row)].FirstOrDefault(e => !matched.Contains(e.Id) && (row.BankId is null || e.BankId is null));
+            if (answer is null) continue;
+            matched.Add(answer.Id);
+            plan[i] = new(row, RowState.AlreadyImported, 1, null, Recognised: answer.Id, Answered: true);
+        }
+
+        foreach (var (i, row, _) in rest)
+        {
+            if (plan[i] is not null) continue;
+            var key = Key(row);
+            if (!identical.TryGetValue(key, out var same)) identical[key] = same = new([]);
+            plan[i] = new(row, RowState.New, row.BankId is null ? same.NextFree() : 1, null);
+        }
+
+        var planned = plan.Select(p => p!).ToArray();
+        MarkSimilar(planned, existing.Where(e => !e.IsAnswer && !matched.Contains(e.Id)));
+        return planned;
     }
+
+    private static bool SameTransaction(ExistingRow here, ParsedRow row) =>
+        here.AmountCents == row.AmountCents && Math.Abs(here.Date.DayNumber - row.Date.DayNumber) <= SameIdDays;
 
     /// <summary>
     /// The chosen rows of a plan, none of them already imported. Identical rows are numbered again without the gaps that the
@@ -111,13 +159,28 @@ public static class ImportPlanner
         }
     }
 
-    /// <summary>The transactions in the account identical to some rows, in order, and the occurrence numbers in use.</summary>
-    private sealed class Identical(IReadOnlyList<ExistingRow> existing)
+    /// <summary>The transactions identical to some rows, and the occurrence numbers in use among those without a bank id.</summary>
+    private sealed class Identical(IEnumerable<ExistingRow> existing)
     {
-        private int taken;
-        private int last = existing.Count == 0 ? 0 : existing[^1].Occurrence;
+        private readonly Queue<ExistingRow> plain = new(existing.Where(e => e.BankId is null).OrderBy(e => e.Occurrence));
+        private readonly Queue<ExistingRow> withId = new(existing.Where(e => e.BankId is not null));
+        private int last = existing.Where(e => e.BankId is null).Select(e => e.Occurrence).DefaultIfEmpty().Max();
 
-        public ExistingRow? TakeExisting() => taken < existing.Count ? existing[taken++] : null;
+        /// <summary>The next one no row has taken. A row with a bank id takes none that has one of its own.</summary>
+        public ExistingRow? TakeExisting(bool rowHasId, HashSet<string> fileIds, HashSet<Guid> matched)
+        {
+            while (plain.TryDequeue(out var e))
+            {
+                if (!matched.Contains(e.Id)) return e;
+            }
+
+            while (!rowHasId && withId.TryDequeue(out var e))
+            {
+                if (!matched.Contains(e.Id) && !fileIds.Contains(e.BankId!)) return e;
+            }
+
+            return null;
+        }
 
         public int NextFree() => ++last;
     }

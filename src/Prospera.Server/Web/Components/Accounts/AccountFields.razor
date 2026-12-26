@@ -2,9 +2,9 @@
 @* An account's fields, to add one or edit it. Which questions show follows the kind chosen, by "account kinds" in app.css;
    a browser that can't do that shows them all, and AccountFormReader ignores the answers that don't apply. *@
 <div class="form-grid">
-    <Field Name="name" Label="Name" Value="@Account?.Name" Hint="What you call it, such as Everyday." autocomplete="off" />
-    <Field Name="institution" Label="Bank or fund (optional)" Value="@Account?.Institution" autocomplete="off" />
-    <Field Name="kind" Label="Kind" Value="@((Account?.Kind ?? AccountKind.Transaction).ToString())" Context="f">
+    <Field Name="name" Label="Name" Value="@Values?.Name" Hint="What you call it, such as Everyday." autocomplete="off" />
+    <Field Name="institution" Label="Bank or fund (optional)" Value="@Values?.Institution" autocomplete="off" />
+    <Field Name="kind" Label="Kind" Value="@((Values?.Kind ?? AccountKind.Transaction).ToString())" Context="f">
         <select class="select" @attributes="f.Attributes">
             @foreach (var kind in Kinds)
             {
@@ -12,7 +12,7 @@
             }
         </select>
     </Field>
-    <Field Name="last_four" Label="Last four digits (optional)" Value="@Account?.LastFour" Hint="Never the full account number." inputmode="numeric" autocomplete="off" />
+    <Field Name="last_four" Label="Last four digits (optional)" Value="@Values?.LastFour" Hint="Never the full account number." inputmode="numeric" autocomplete="off" />
 </div>
 @if (SourceIsOpen)
 {
@@ -31,9 +31,9 @@
 @if (Account is null || SourceIsOpen || Account.Source == BalanceSource.Transactions)
 {
     <div class="@($"form-grid {(Account is not null && SourceIsOpen ? "for-transactions" : "")}".TrimEnd())">
-        <Field Name="opening_date" Label="On this date" Type="date" Value="@DayText.ForInput(Account?.OpeningDate?.ToDay() ?? Today)" Hint="If you import or add transactions, they start from this day." />
+        <Field Name="opening_date" Label="On this date" Type="date" Value="@DayText.ForInput(Values?.OpeningDate?.ToDay() ?? Today)" Hint="If you import or add transactions, they start from this day." />
         <div class="stack stack--tight">
-            <BalanceField Name="opening_balance_cents" Cents="@Opening" SavedAsDebt="@(Account?.IsDebt ?? false)" Hint="With transactions, this is the balance at the start of that day." />
+            <BalanceField Name="opening_balance_cents" Cents="@Opening" SavedAsDebt="@(Values?.IsDebt ?? false)" Hint="With transactions, this is the balance at the start of that day." />
         </div>
     </div>
 }
@@ -48,12 +48,19 @@
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>It has transactions or values, so where its balance comes from can't change.</summary>
     [Parameter] public bool HasEntries { get; set; }
+    /// <summary>What to fill in a new one with, as far as a bank file says. Only kinds that take a file are then offered.</summary>
+    [Parameter] public Account? Start { get; set; }
+    /// <summary>The opening balance the file implies; empty when it gives none.</summary>
+    [Parameter] public long? StartBalance { get; set; }
+
+    private Account? Values => Account ?? Start;
 
     private bool SourceIsOpen => !HasEntries;
 
-    private long? Opening => Account is { Source: BalanceSource.Transactions } ? Account.OpeningBalanceCents : null;
+    private long? Opening => Account is { Source: BalanceSource.Transactions } ? Account.OpeningBalanceCents : StartBalance;
 
-    private IEnumerable<AccountKind> Kinds => SourceIsOpen ? AccountText.Kinds : AccountText.Kinds.Where(k => Account!.Source == BalanceSource.Holdings ? k.CanHaveHoldings() : k.Sources().Contains(Account.Source));
+    private IEnumerable<AccountKind> Kinds => Start is not null ? AccountText.Kinds.Where(k => k.Sources().Contains(BalanceSource.Transactions))
+        : SourceIsOpen ? AccountText.Kinds : AccountText.Kinds.Where(k => Account!.Source == BalanceSource.Holdings ? k.CanHaveHoldings() : k.Sources().Contains(Account.Source));
 
     private string? SourceError => Form.Refused?.Errors.GetValueOrDefault("source");
 

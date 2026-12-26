@@ -63,6 +63,8 @@ public class SearchTests
     [InlineData("theme", "/profile#theme")]
     [InlineData("dark", "/profile#theme")]
     [InlineData("upload", "/import")]
+    [InlineData("undo import", "/import")]
+    [InlineData("remove import", "/import")]
     [InlineData("new what if", "/whatif/new")]
     [InlineData("excel", "/export")]
     public void Things_to_do_are_found_by_other_words_for_them(string typed, string href) =>

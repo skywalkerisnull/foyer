@@ -50,6 +50,7 @@ internal static class SearchPlaces
         new("Share prices", "/shares/prices", "/shares/prices", "shares", "price prices paste update stocks etf ticker"),
         new("Reconcile", "/reconcile", "/reconcile", "check", "reconciliation check balance statement"),
         new("Import a file", "/import", "/import", "import", "upload csv ofx qif bank statement"),
+        new("Remove an import", "/import", "/import", "import", "undo import delete bank file take out again"),
         new("New what if", "/whatif/new", "/whatif/new", "branch", "scenario add create compare"),
         new("Forecast events", "/forecast/events", "/forecast/events", "ahead", "when paid off payoff ends warnings timeline"),
         new("Forecast assumptions", "/forecast/assumptions", "/forecast/assumptions", "ahead", "inflation interest rate tax growth"),

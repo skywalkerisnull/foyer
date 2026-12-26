@@ -22,14 +22,14 @@ public partial class ImportPageTests(ProsperaFixture fixture)
     private Task<HttpClient> BrowserAsync() => fixture.PageClientAsync(ProsperaFixture.NewSubject());
 
     /// <summary>Sends the upload form, with its file.</summary>
-    private static async Task<HttpResponseMessage> UploadAsync(HttpClient browser, Account account, byte[] file, string name = "bank.csv")
+    private static async Task<HttpResponseMessage> UploadAsync(HttpClient browser, Account? account, byte[] file, string name = "bank.csv")
     {
         using var token = Pages.FormRequest(await browser.ReadPageAsync("/import"), "/import/upload");
         var hidden = Uri.UnescapeDataString((await token.Content!.ReadAsStringAsync(Ct)).Split('=', 2)[1]);
         using var form = new MultipartFormDataContent
         {
             { new StringContent(hidden), "__RequestVerificationToken" },
-            { new StringContent(account.Id), "account_id" },
+            { new StringContent(account?.Id ?? ""), "account_id" },
             { new ByteArrayContent(file), "content", name },
         };
         return await browser.PostAsync("/import/upload", form, Ct);
@@ -74,7 +74,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var page = await DraftAsync(browser, account, February + "nonsense,1.00,secret text,\n");
         var html = await browser.ReadPageAsync(page);
 
-        foreach (var count in (string[])["1 new", "1 possible duplicate", "1 problem", "1 already imported"]) Assert.Contains($"</svg>{count}</span>", html);
+        Assert.Contains("1 new. 1 already here, left out. 1 may be a repeat, left out unless you tick it. 1 can't be read.", html);
         Assert.Contains("Looks like “Typed in” on 5 Feb 2026", html);
         Assert.Contains("Line 5 of the file", html);
         Assert.Contains("Already in the account.", html);
@@ -283,12 +283,37 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var saved = await home.TransactionsAsync(account);
         await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category.Id, Ids = { saved.Take(2).Select(t => t.Id) } });
 
-        Assert.Contains("2 categorised transactions will be lost", await browser.ReadPageAsync("/import"));
-        Assert.Contains("2 categorised transactions will be lost", await browser.ReadPageAsync(page));
-        Assert.Equal("/import", AddressOf(await browser.SendFormAsync("/import", page + "/undo")));
+        Assert.Contains($"href=\"{page}?remove=true#remove\"", await browser.ReadPageAsync("/import"));
+        var html = await browser.ReadPageAsync(page);
+        Assert.Contains("3 transactions will be removed", html);
+        Assert.Contains("Of those, 2 have been sorted into categories", html);
+        Assert.Equal(page, AddressOf(await browser.SendFormAsync(page, page + "/undo")));
 
         Assert.Empty(await home.TransactionsAsync(account));
-        Assert.Contains("Import undone", await browser.ReadPageAsync(page));
+        Assert.Contains("3 transactions removed", await browser.ReadPageAsync(page));
+    }
+
+    [Fact]
+    public async Task A_file_alone_asks_which_account_and_can_make_one()
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await BrowserAsync();
+        var account = await home.AddAsync();
+        var sent = await UploadAsync(browser, null, Encoding.UTF8.GetBytes("Account Number,062-000 55667788\n" + February));
+        var page = AddressOf(sent);
+
+        var html = await browser.ReadPageAsync(page);
+        Assert.Contains("Which account is this file from?", html);
+        Assert.Contains($"value=\"{account.Id}\"", html);
+        Assert.Contains("7788", html);
+        Assert.DoesNotContain("55667788", html);
+        Assert.DoesNotContain("667788", html);
+
+        Assert.Equal(page, AddressOf(await browser.SendFormAsync(page, page + "/account", ("account_id", account.Id))));
+        html = await browser.ReadPageAsync(page);
+        Assert.Contains("Check before importing", html);
+        Assert.Contains("You chose it.", html);
+        Assert.Contains("Change account", html);
     }
 
     [Fact]
@@ -301,7 +326,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         AddressOf(await SendRowsAsync(browser, await browser.ReadPageAsync(page)));
         await home.CloseAsync(await home.AccountAsync(account.Id));
 
-        using var refused = await browser.SendFormAsync("/import", page + "/undo");
+        using var refused = await browser.SendFormAsync(page, page + "/undo");
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Contains("role=\"alert\"", await refused.ReadHtmlAsync());
@@ -348,7 +373,6 @@ public partial class ImportPageTests(ProsperaFixture fixture)
             var html = await refused.ReadHtmlAsync();
             Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
             Assert.Contains(message, html);
-            Assert.Contains($"<option value=\"{account.Id}\" selected", html);
         }
     }
 

@@ -1,0 +1,79 @@
+@* What removing an import would do, said before it is done, and the button that does it. *@
+@{ var keeping = Detail.Keeping; var all = Detail.RemovingAll; }
+<div id="remove">
+    <RevealForm Action="@($"/import/{Detail.Import.Id}/undo")" Label="Remove this import" Submit="Remove it" Danger="true" Open="Open">
+        <input type="hidden" name="plan" value="@Detail.PlanToken" />
+        <p><strong>@ImportWords.Count(keeping.Removed, "transaction") will be removed from @AccountName.</strong></p>
+        @if (Lost(keeping) is { Length: > 0 } lost) { <p>@lost</p> }
+        <p>@(Balance(keeping))</p>
+        @if (keeping.Reconciled > 0 || keeping.DisagreeingStatements.Count > 0 || all?.DisagreeingStatements.Count > 0)
+        {
+            @if (keeping.Reconciled > 0) { <p>@ImportWords.Count(keeping.Reconciled, "of the rows removed is reconciled", "of the rows removed are reconciled").</p> }
+            @if (keeping.TicksMoved > 0) { <p>@ImportWords.Count(keeping.TicksMoved, "tick moves", "ticks move") to the same transaction from another file.</p> }
+            <p><strong>@Statements(keeping)</strong></p>
+            <p>
+                Rows imported again come back unticked. A statement can be undone and reconciled again, after any later ones.
+                @if (keeping.AccountClosed) { <text>This account is closed, so it must be reopened first.</text> }
+            </p>
+        }
+        @if (keeping.OpeningRestored) { <p>The account goes back to the opening date and balance it had before.</p> }
+        @if (keeping.OpeningPassedTo.Length > 0)
+        {
+            <p>This import moved the account’s opening date and balance. They stay for now, as @keeping.OpeningPassedTo rests on them, and go back when that import is removed too.</p>
+        }
+        else if (keeping.OpeningStays)
+        {
+            <p>This import moved the account’s opening date and balance. They stay as they are now, <Money Cents="keeping.OpeningNow.BalanceCents" /> on @ImportWords.Day(keeping.OpeningNow.Date), because they changed since or something is dated before the old ones. Check them on the account’s page.</p>
+        }
+        @if (keeping.SharedWith.Sum(s => s.SimilarCount) is > 0 and var otherwise)
+        {
+            <p>@ImportWords.Count(otherwise, "row is", "rows are") in another file with another date or wording, and @(otherwise == 1 ? "was" : "were") left out there as @(otherwise == 1 ? "a repeat" : "repeats"). Kept, @(otherwise == 1 ? "it takes" : "they take") that file’s date and wording.</p>
+        }
+        @if (keeping.Unrecorded) { <p>Files imported before this version recorded nothing about rows they share with this one, so none of theirs are counted here.</p> }
+        @if (all is not null)
+        {
+            <fieldset class="field">
+                <legend>@ImportWords.Count(keeping.Kept, "transaction is", "transactions are") also in @string.Join(" and ", keeping.SharedWith.Select(s => s.FileName).Distinct())</legend>
+                <label class="check"><input type="radio" name="shared" value="keep" checked />Keep @(keeping.Kept == 1 ? "it" : "those"). @(keeping.Kept == 1 ? "It then belongs" : "They then belong") to that import.</label>
+                <label class="check"><input type="radio" name="shared" value="remove" />Remove @(keeping.Kept == 1 ? "it" : "them") too: @ImportWords.Count(all.Removed, "transaction") removed. @Balance(all) @Lost(all) @(all.DisagreeingStatements.Count > 0 ? Statements(all) : "")</label>
+            </fieldset>
+        }
+        @if (keeping.NeedsReopen || all?.NeedsReopen == true)
+        {
+            <p><strong>The account is closed, and this would leave it with a balance.</strong></p>
+            <label class="check"><input type="checkbox" name="reopen_account" value="true" />Reopen the account and remove it</label>
+        }
+        else if (keeping.AccountClosed) { <p>The account is closed. Its balance stays zero, so it stays closed.</p> }
+    </RevealForm>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public GetImportResponse Detail { get; set; } = null!;
+    [Parameter, EditorRequired] public string AccountName { get; set; } = "";
+    [Parameter] public bool Open { get; set; }
+
+    private static string Balance(ImportRemoval removal) => removal.BalanceBeforeCents == removal.BalanceAfterCents
+        ? $"The balance stays {MoneyText.Format(removal.BalanceAfterCents)}."
+        : $"The balance goes from {MoneyText.Format(removal.BalanceBeforeCents)} to {MoneyText.Format(removal.BalanceAfterCents)}.";
+
+    private static string Statements(ImportRemoval r)
+    {
+        var days = r.DisagreeingStatements.Select(ImportWords.Day).ToList();
+        if (days.Count == 0) return "The reconciled statements will still agree.";
+        var list = days.Count == 1 ? days[0] : string.Join(", ", days[..^1]) + " and " + days[^1];
+        return $"The {(days.Count == 1 ? "statement" : "statements")} of {list} will no longer agree.";
+    }
+
+    /// <summary>What was done to those going, which goes with them.</summary>
+    private static string Lost(ImportRemoval r)
+    {
+        var parts = new List<string>();
+        if (r.Categorised > 0) parts.Add(ImportWords.Count(r.Categorised, "has been sorted into a category", "have been sorted into categories"));
+        if (r.Split > 0) parts.Add(ImportWords.Count(r.Split, "is split", "are split"));
+        if (r.Noted > 0) parts.Add(ImportWords.Count(r.Noted, "has a note", "have notes"));
+        if (r.Linked > 0) parts.Add(ImportWords.Count(r.Linked, "is linked as a transfer", "are linked as transfers"));
+        if (parts.Count == 0) return "";
+        var list = parts.Count == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1];
+        return $"Of those, {list}. That is lost with them.{(r.Linked > 0 ? " The other half of each transfer stays." : "")}";
+    }
+}
