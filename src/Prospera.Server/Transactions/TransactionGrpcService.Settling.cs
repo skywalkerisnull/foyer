@@ -11,7 +11,7 @@ namespace Prospera.Server.Transactions;
 /// <summary>Which purchases the payments to cards were for.</summary>
 public sealed partial class TransactionGrpcService
 {
-    private const int WaitingMost = 20, SettledMost = 50;
+    private const int SearchesMost = 20, SettledMost = 50, WaitingDays = 90;
 
     public override async Task<ListCardPaymentsResponse> ListCardPayments(ListCardPaymentsRequest request, ServerCallContext context)
     {
@@ -21,31 +21,36 @@ public sealed partial class TransactionGrpcService
         var sharing = await budgets.SharingAsync(ct);
         var response = new ListCardPaymentsResponse();
         if (!sharing.IsOn) return response;
-        var all = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking(), ct)).OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
-        var settled = all.Where(p => p.Row.Settling is Settling.Prospera or Settling.Person or Settling.Left).ToList();
-        response.SettledCount = settled.Count;
         if (!request.CountOnly)
         {
+            var settled = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking().Where(t => t.Settling == Settling.Prospera || t.Settling == Settling.Person || t.Settling == Settling.Left), ct))
+                .OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
             var purchases = await settler.SettledAsync(sharing, [.. settled.Take(SettledMost)], ct);
-            response.Settled.AddRange(settled.Take(SettledMost).Select(p => ToMessage(p, purchases[p.Row.Id], null)));
+            response.SettledCount = settled.Count;
+            response.Settled.AddRange(settled.Take(SettledMost).Select(p => ToMessage(p, purchases[p.Row.Id], null, SettleDoubt.None, null)));
         }
 
-        var owing = await budgets.OwingAsync(sharing, clock.Today(), ct);
-        foreach (var payment in all.Where(p => p.Row.Settling is Settling.None or Settling.Undone))
+        // Nobody remembers what an older one was for, and a household that shares for years has hundreds of them.
+        var since = clock.Today().AddDays(-WaitingDays);
+        var open = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking().Where(t => t.Date >= since && (t.Settling == Settling.None || t.Settling == Settling.Undone)), ct))
+            .OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
+        var owing = open.Count == 0 ? Owing.Nothing : await budgets.OwingAsync(sharing, clock.Today(), ct);
+        var search = await settler.SearchAsync(sharing, [.. open.Take(SearchesMost)], older: false, ct);
+        foreach (var (i, payment) in open.Index())
         {
-            // All of it paid back what was owed already, so whether anything is still to be said depends on what fits. Only the newest are worth the search.
+            // All of it paid back what was owed already, so whether anything is still to be said depends on what fits.
             var explained = owing.PaidBack(payment.Row.Id) >= payment.Row.AmountCents;
-            if (response.Waiting.Count >= WaitingMost || (request.CountOnly && !explained))
+            if (i >= SearchesMost || (request.CountOnly && !explained))
             {
                 if (!explained) response.WaitingCount++;
                 continue;
             }
 
-            var candidates = await settler.CandidatesAsync(sharing, payment, older: false, ct);
-            var fits = Fits(payment, candidates);
+            var found = search(payment);
+            var fits = found.FitsOf(payment);
             if (explained && (fits.Count == 0 || fits.Sets.Any(s => s.All(c => c.AlreadyTheirs)))) continue;
             response.WaitingCount++;
-            response.Waiting.Add(ToMessage(payment, candidates, fits));
+            if (!request.CountOnly) response.Waiting.Add(ToMessage(sharing, payment, found, fits, owing));
         }
 
         await moment.CommitAsync(ct);
@@ -58,10 +63,16 @@ public sealed partial class TransactionGrpcService
         var id = RpcErrors.ParseId("id", request.Id);
         var sharing = await new BudgetLines(db).SharingAsync(ct);
         var payment = await PaymentAsync(sharing, id, ct);
-        if (payment.Row.Settling is Settling.Prospera or Settling.Person) return new() { Payment = ToMessage(payment, (await settler.SettledAsync(sharing, [payment], ct))[id], null) };
+        if (payment.Row.Settling is Settling.Prospera or Settling.Person) return new() { Payment = ToMessage(payment, (await settler.SettledAsync(sharing, [payment], ct))[id], null, SettleDoubt.None, null) };
         // What fits is looked for in the days before it only: with more to choose from there is nearly always something that fits by chance.
-        var fits = Fits(payment, await settler.CandidatesAsync(sharing, payment, older: false, ct));
-        return new() { Payment = ToMessage(payment, await settler.CandidatesAsync(sharing, payment, request.Older, ct), fits) };
+        var near = (await settler.SearchAsync(sharing, [payment], older: false, ct))(payment);
+        var message = ToMessage(sharing, payment, near, near.FitsOf(payment), await new BudgetLines(db).OwingAsync(sharing, payment.Row.Date, ct));
+        if (!request.Older) return new() { Payment = message };
+        var older = (await settler.SearchAsync(sharing, [payment], older: true, ct))(payment);
+        message.Purchases.Clear();
+        message.Purchases.AddRange(older.Candidates.Select(ToPurchase));
+        if (older.Cut) message.NothingBefore = PaymentSettler.StartFor(sharing, payment).ToProto();
+        return new() { Payment = message };
     }
 
     public override async Task<SettlePurchasesResponse> SettlePurchases(SettlePurchasesRequest request, ServerCallContext context)
@@ -80,7 +91,7 @@ public sealed partial class TransactionGrpcService
         var payment = await PaymentAsync(sharing, id.Value, ct);
         if (payment.Row.Version != request.Version) throw RpcErrors.Stale();
         if (payment.Row.Settling is Settling.Prospera or Settling.Person) throw RpcErrors.Precondition("What this payment was for is said already. Undo that first.");
-        var purchases = (await settler.CandidatesAsync(sharing, payment, older: true, ct)).Where(c => chosen.Contains(c.Row.Id)).ToList();
+        var purchases = (await settler.SearchAsync(sharing, [payment], older: true, ct))(payment).Candidates.Where(c => chosen.Contains(c.Row.Id)).ToList();
         if (purchases.Count != chosen.Count) throw RpcErrors.Precondition("One of these can't be settled by this payment any more. It may be settled by another one. Look again.");
         if (purchases.Sum(p => p.Fit.Cents) > payment.Row.AmountCents) throw RpcErrors.Invalid("transaction_ids", "These come to more than the payment. Leave some out.");
         if (purchases.Count > 0 && purchases.Sum(p => p.Fit.Cents) <= 0) throw RpcErrors.Invalid("transaction_ids", "Refunds alone can't be what it paid for.");
@@ -107,9 +118,19 @@ public sealed partial class TransactionGrpcService
     private async Task<CardPaymentRow> PaymentAsync(Sharing sharing, Guid id, CancellationToken ct) =>
         (await settler.PaymentsAsync(sharing, db.Transactions.Where(t => t.Id == id), ct)).SingleOrDefault() ?? throw RpcErrors.NotFound("Card payment");
 
-    private static FoundFits Fits(CardPaymentRow payment, IReadOnlyList<SettleCandidate> candidates) => PaymentFits.Find(payment.Row.AmountCents, [.. candidates.Select(c => c.Fit)]);
+    private static CardPayment ToMessage(Sharing sharing, CardPaymentRow payment, SettleSearch found, FoundFits fits, Owing owing)
+    {
+        var doubt = fits.Count == 1 ? PaymentSettler.DoubtOf(payment, found, fits) : SettleDoubt.None;
+        if (fits.Count == 1 && doubt == SettleDoubt.None && !fits.Sets[0].All(f => f.AlreadyTheirs) && PaymentSettler.PaidWhatWasOwed(sharing, payment, owing)) doubt = SettleDoubt.WasOwed;
+        return ToMessage(payment, found.Candidates, fits, doubt, found.Cut ? PaymentSettler.StartFor(sharing, payment) : null);
+    }
 
-    private static CardPayment ToMessage(CardPaymentRow payment, IEnumerable<SettleCandidate> purchases, FoundFits? fits) => new()
+    private static SettledPurchase ToPurchase(SettleCandidate p) => new()
+    {
+        TransactionId = p.Row.Id.ToString(), Date = p.Row.Date.ToProto(), Description = p.Row.Description, Cents = p.Fit.Cents, AlreadyTheirs = p.Fit.AlreadyTheirs, MayBePayment = p.Unsure,
+    };
+
+    private static CardPayment ToMessage(CardPaymentRow payment, IEnumerable<SettleCandidate> purchases, FoundFits? fits, SettleDoubt doubt, DateOnly? nothingBefore) => new()
     {
         Id = payment.Row.Id.ToString(),
         Version = payment.Row.Version,
@@ -122,15 +143,16 @@ public sealed partial class TransactionGrpcService
         {
             Settling.Prospera => SettledHow.Prospera, Settling.Person => SettledHow.Person, Settling.Left => SettledHow.None, _ => SettledHow.Unspecified,
         },
-        Purchases =
-        {
-            purchases.Select(p => new SettledPurchase
-            {
-                TransactionId = p.Row.Id.ToString(), Date = p.Row.Date.ToProto(), Description = p.Row.Description, Cents = p.Fit.Cents, AlreadyTheirs = p.Fit.AlreadyTheirs,
-            }),
-        },
+        Purchases = { purchases.Select(ToPurchase) },
         Sets = { fits?.Sets.Select(s => new PurchaseSet { TransactionIds = { s.Select(c => c.Id.ToString()) } }) ?? [] },
         SetCount = fits?.Count ?? 0,
         AllSearched = fits?.Finished ?? false,
+        NothingBefore = nothingBefore.ToProto(),
+        Doubt = doubt switch
+        {
+            SettleDoubt.BetweenPeople => Contracts.V1.SettleDoubt.BetweenPeople, SettleDoubt.Undone => Contracts.V1.SettleDoubt.Undone, SettleDoubt.NotAllSearched => Contracts.V1.SettleDoubt.NotAllSearched,
+            SettleDoubt.UnsureRefund => Contracts.V1.SettleDoubt.UnsureRefund, SettleDoubt.BeforeStart => Contracts.V1.SettleDoubt.BeforeStart, SettleDoubt.RoundAmount => Contracts.V1.SettleDoubt.RoundAmount,
+            SettleDoubt.Chance => Contracts.V1.SettleDoubt.Chance, SettleDoubt.WasOwed => Contracts.V1.SettleDoubt.WasOwed, _ => Contracts.V1.SettleDoubt.Unspecified,
+        },
     };
 }

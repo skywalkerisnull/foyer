@@ -119,9 +119,11 @@ public sealed partial class TransactionGrpcService
         if (outgoing.AccountId == incoming.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
         if (outgoing.AmountCents >= 0 || outgoing.AmountCents != -incoming.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
         await ClearedCategories.ClearAsync(db, changes, rows, ct);
+        // What was said of a payment while it waited still holds when it came from where it was said to.
+        Guid[] waited = incoming.TransferAccountId == outgoing.AccountId ? [incoming.Id] : [];
         Link(outgoing, incoming, accounts);
         // A purchase that is a transfer after all wasn't what a payment was for.
-        await PaymentSettler.DissolveAsync(db, changes, rows, ct);
+        await PaymentSettler.DissolveAsync(db, changes, rows, ct, waited);
         await db.SaveChangesAsync(ct);
         await settler.SettleCertainAsync([incoming.AccountId], incoming.Date, incoming.Date, ct);
         await db.SaveChangesAsync(ct);

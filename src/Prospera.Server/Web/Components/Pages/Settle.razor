@@ -39,14 +39,29 @@
     {
         <section class="panel" aria-labelledby="waiting">
             <h2 id="waiting">@(payments.WaitingCount == 1 ? "1 card payment waits" : $"{payments.WaitingCount} card payments wait") for you to say what @(payments.WaitingCount == 1 ? "it" : "they") paid for</h2>
-            <p>The purchases then count for whoever paid. Prospera settles a payment by itself when only one set of purchases comes to it.</p>
+            <p>The purchases then count for whoever paid. Prospera only settles a payment by itself when one set of purchases comes to it and that is hardly by chance. It asks about the last 90 days.</p>
             <ul class="list">
                 @foreach (var payment in payments.Waiting)
                 {
+                    var one = payment.SetCount == 1 ? payment.Sets[0].TransactionIds : null;
                     <li>
-                        <span class="list-main">@SettlingText.Route(payment, names)<small>@(payment.SetCount switch { 0 => "Nothing comes to exactly this", 1 => "1 suggestion", >= 100 => "Many sets of purchases fit", var n => $"{n} sets of purchases fit" })</small></span>
+                        <span class="@(one is null ? "list-main" : "list-main list-main--rule")">
+                            @SettlingText.Route(payment, names)
+                            @if (one is not null)
+                            {
+                                foreach (var purchase in payment.Purchases.Where(p => one.Contains(p.TransactionId))) { <small>@MoneyText.Format(purchase.Cents) @purchase.Description, @DayText.Short(purchase.Date.ToDay())</small> }
+                            }
+                            <small>@(payment.SetCount switch { 0 => "Nothing comes to exactly this", 1 => SettlingText.WhyAsk(payment), >= 100 => "Many sets of purchases fit", var n => $"{n} sets of purchases fit" })</small>
+                        </span>
                         <Money Cents="payment.AmountCents" />
-                        <a class="btn" href="@SettlingText.Link(payment)" aria-label="@($"Choose what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names)} paid for")">Choose</a>
+                        @if (one is not null)
+                        {
+                            <PostButton Action="@(SettlingText.Link(payment) + "/suggestion")" Label="@(one.Count == 1 ? "It was this" : "It was these")" Says="@($"{(one.Count == 1 ? "It was this" : "It was these")}: what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names)} paid for")">
+                                <input type="hidden" name="version" value="@payment.Version" />
+                                @foreach (var id in one) { <input type="hidden" name="ids" value="@id" /> }
+                            </PostButton>
+                        }
+                        <a class="btn" href="@SettlingText.Link(payment)" aria-label="@($"Choose what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names)} paid for")">@(one is null ? "Choose" : "Other")</a>
                     </li>
                 }
             </ul>

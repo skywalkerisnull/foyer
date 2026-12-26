@@ -21,6 +21,7 @@
 <section class="panel" aria-labelledby="sets">
     <h2 id="sets">@(payment.Sets.Count == 0 ? "Nothing to suggest" : payment.Sets.Count == 1 ? "Suggestion" : "What fits")</h2>
     <p>@SettlingText.Found(payment)</p>
+    @if (payment.NothingBefore is { } start) { <p><Icon Name="alert" /> What was bought before @DayText.Short(start.ToDay()), when shared spending started, isn't here. It stays whose card it was on.</p> }
     @if (shared.Count > 0)
     {
         <h3>In each of them</h3>
@@ -31,7 +32,7 @@
         var rest = set.TransactionIds.Select(id => byId[id]).Except(shared).ToList();
         @if (payment.Sets.Count > 1) { <h3>Suggestion @(i + 1)@(shared.Count > 0 ? ", with these" : "")</h3> }
         <ul class="list">@foreach (var purchase in rest) { <li>@Line(purchase)<Money Cents="purchase.Cents" /></li> }</ul>
-        <PostButton Action="@(link + "/suggestion")" Label="It was these" Says="@($"It was {AccountText.List([.. set.TransactionIds.Select(id => byId[id].Description)])}")">
+        <PostButton Action="@(link + "/suggestion")" Label="@(set.TransactionIds.Count == 1 ? "It was this" : "It was these")" Says="@($"It was {AccountText.List([.. set.TransactionIds.Select(id => byId[id].Description)])}")">
             <input type="hidden" name="version" value="@payment.Version" />
             @foreach (var id in set.TransactionIds) { <input type="hidden" name="ids" value="@id" /> }
         </PostButton>
@@ -93,5 +94,5 @@
     }
 
     private RenderFragment Line(SettledPurchase purchase) =>
-        @<span class="list-main">@purchase.Description<small>@DayText.Short(purchase.Date.ToDay())@(purchase.AlreadyTheirs ? ", " + (SharingText.IsJoint(payment!.ForBudgetId) ? "for the household already" : $"for {names!.BudgetName(payment.ForBudgetId)} already") : "")@(purchase.Cents < 0 ? ", a refund" : "")</small></span>;
+        @<span class="list-main">@purchase.Description<small>@DayText.Short(purchase.Date.ToDay())@(purchase.AlreadyTheirs ? ", " + (SharingText.IsJoint(payment!.ForBudgetId) ? "for the household already" : $"for {names!.BudgetName(payment.ForBudgetId)} already") : "")@(purchase.MayBePayment ? ", money in: a refund, or a payment that isn't linked" : purchase.Cents < 0 ? ", a refund" : "")</small></span>;
 }

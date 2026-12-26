@@ -12,7 +12,19 @@ namespace Prospera.Server.Transactions;
 public sealed record CardPaymentRow(TransactionEntity Row, Guid From, Guid Payer);
 
 /// <summary>A purchase or refund a payment could be for.</summary>
-public sealed record SettleCandidate(TransactionEntity Row, FitCandidate Fit);
+/// <param name="Unsure">Money that came in and that nothing says is a refund: it may be another payment that nobody linked yet.</param>
+public sealed record SettleCandidate(TransactionEntity Row, FitCandidate Fit, bool Unsure = false);
+
+/// <summary>What a payment could be for.</summary>
+/// <param name="Cut">Whether the days it is looked for in reach back to before shared spending started, and something was bought then.</param>
+public sealed record SettleSearch(IReadOnlyList<SettleCandidate> Candidates, bool Cut)
+{
+    /// <summary>The sets of them that come to it.</summary>
+    public FoundFits FitsOf(CardPaymentRow payment) => PaymentFits.Find(payment.Row.AmountCents, [.. Candidates.Select(c => c.Fit)]);
+}
+
+/// <summary>Why Prospera asks about the one set it found instead of settling it.</summary>
+public enum SettleDoubt { None, BetweenPeople, Undone, NotAllSearched, UnsureRefund, BeforeStart, RoundAmount, Chance, WasOwed }
 
 /// <summary>
 /// Finds which purchases a payment to a card was for, and says so on them. It is only a label: they then count for the budget that paid. It moves no money
@@ -25,34 +37,54 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     /// <summary>The same when a person asks for older ones, and how many days after it.</summary>
     public const int OlderDays = 60, LaterDays = 3;
 
+    /// <summary>A payment of a whole number of these is more often something off the card than a sum.</summary>
+    private const long RoundCents = 10_00;
+
     /// <summary>
-    /// Settles the household's payments on these cards between two dates that only one set of purchases comes to. Not when the search wasn't finished, or when a
-    /// person undid it or said what it was for. Not either when it paid back exactly all that was owed and that isn't what the set is: then it was for that, and
-    /// what fits does so by chance. What one person pays off the other's card is only ever suggested: it can as well be for the household.
+    /// Settles the household's payments on these cards between two dates that one set of purchases comes to, when nothing speaks against it
+    /// (<see cref="DoubtOf"/>). Not when a person undid it or said what it was for.
     /// </summary>
     public async Task SettleCertainAsync(IReadOnlyCollection<Guid> accountIds, DateOnly first, DateOnly last, CancellationToken ct)
     {
         var sharing = await lines.SharingAsync(ct);
         if (!sharing.IsOn) return;
-        var payments = await PaymentsAsync(sharing, db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last && t.Settling == Settling.None), ct);
+        var payments = (await PaymentsAsync(sharing, db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last && t.Settling == Settling.None), ct))
+            .Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id).ToList();
+        if (payments.Count == 0) return;
+        var search = await SearchAsync(sharing, payments, older: false, ct);
         Owing? owing = null;
-        foreach (var payment in payments.Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id))
+        foreach (var payment in payments)
         {
-            var candidates = await CandidatesAsync(sharing, payment, older: false, ct);
-            if (PaymentFits.Find(payment.Row.AmountCents, [.. candidates.Select(c => c.Fit)]).Only is not { } only) continue;
-            if (!only.All(f => f.AlreadyTheirs))
-            {
-                owing ??= await lines.OwingAsync(sharing, payments.Max(p => p.Row.Date), ct);
-                if (owing.PaidBack(payment.Row.Id) == payment.Row.AmountCents && owing.Owes(payment.Payer, sharing.BudgetByAccount[payment.Row.AccountId], payment.Row.Date) == 0) continue;
-            }
-
+            var found = search(payment);
+            var fits = found.FitsOf(payment);
+            if (fits.Only is not { } only || DoubtOf(payment, found, fits) != SettleDoubt.None) continue;
+            if (!only.All(f => f.AlreadyTheirs) && PaidWhatWasOwed(sharing, payment, owing ??= await lines.OwingAsync(sharing, payments[^1].Row.Date, ct))) continue;
             var chosen = only.Select(f => f.Id).ToHashSet();
-            Settle(payment, [.. candidates.Where(c => chosen.Contains(c.Row.Id)).Select(c => c.Row)], Settling.Prospera);
+            Settle(payment, [.. found.Candidates.Where(c => chosen.Contains(c.Row.Id)).Select(c => c.Row)], Settling.Prospera);
             await db.SaveChangesAsync(ct);
             // Its purchases are owed for now, which the next payment may be for.
             owing = null;
         }
     }
+
+    /// <summary>
+    /// What speaks against the one set that was found, before looking at what was owed: a wrong one settled by itself is worse than one to confirm.
+    /// </summary>
+    public static SettleDoubt DoubtOf(CardPaymentRow payment, SettleSearch search, FoundFits fits)
+    {
+        if (payment.Payer != BudgetEntity.JointId) return SettleDoubt.BetweenPeople;
+        if (payment.Row.Settling == Settling.Undone) return SettleDoubt.Undone;
+        if (!fits.Finished) return SettleDoubt.NotAllSearched;
+        var ids = fits.Sets.SelectMany(s => s).Select(f => f.Id).ToHashSet();
+        if (search.Candidates.Any(c => c.Unsure && ids.Contains(c.Row.Id))) return SettleDoubt.UnsureRefund;
+        if (search.Cut) return SettleDoubt.BeforeStart;
+        if (payment.Row.AmountCents % RoundCents == 0) return SettleDoubt.RoundAmount;
+        return fits.Unlikely ? SettleDoubt.None : SettleDoubt.Chance;
+    }
+
+    /// <summary>Whether a payment paid back exactly all that was owed. Then it was for that, and a set that is something else fits by chance.</summary>
+    public static bool PaidWhatWasOwed(Sharing sharing, CardPaymentRow payment, Owing owing) =>
+        owing.PaidBack(payment.Row.Id) == payment.Row.AmountCents && owing.Owes(payment.Payer, sharing.BudgetByAccount[payment.Row.AccountId], payment.Row.Date) == 0;
 
     /// <summary>
     /// Which of these transactions are payments to one person's card from another budget's account, since shared spending started. What a person pays off a
@@ -69,35 +101,49 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
             .Select(r => new CardPaymentRow(r, froms[r.Id], sharing.BudgetByAccount[froms[r.Id]]))];
     }
 
-    /// <summary>What a payment could be for: what was bought or refunded on its card shortly before it, isn't settled, and nobody said was for someone else.</summary>
-    public async Task<IReadOnlyList<SettleCandidate>> CandidatesAsync(Sharing sharing, CardPaymentRow payment, bool older, CancellationToken ct)
+    /// <summary>
+    /// What each of some payments could be for: what was bought or refunded on its card shortly before it, isn't settled, and nobody said was for someone else.
+    /// Nothing from before shared spending started, which stays whose card it was on whatever pays it. Read at once for all of them, however many.
+    /// </summary>
+    public async Task<Func<CardPaymentRow, SettleSearch>> SearchAsync(Sharing sharing, IReadOnlyCollection<CardPaymentRow> payments, bool older, CancellationToken ct)
     {
-        var (card, from, to) = (payment.Row.AccountId, payment.Row.Date.AddDays(older ? -OlderDays : -Days), payment.Row.Date.AddDays(older ? LaterDays : 0));
-        var rows = await db.Transactions.Where(t => t.AccountId == card && t.Date >= from && t.Date <= to && t.SettledBy == null && t.TransferId == null && t.TransferAccountId == null)
+        if (payments.Count == 0) return _ => new([], false);
+        var (before, after) = older ? (OlderDays, LaterDays) : (Days, 0);
+        var cards = payments.Select(p => p.Row.AccountId).Distinct().ToArray();
+        var (from, to) = (payments.Min(p => p.Row.Date).AddDays(-before), payments.Max(p => p.Row.Date).AddDays(after));
+        var rows = await db.Transactions.Where(t => cards.Contains(t.AccountId) && t.Date >= from && t.Date <= to && t.SettledBy == null && t.TransferId == null && t.TransferAccountId == null)
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
-        return [.. (await FitsOfAsync(sharing, rows, payment.Payer, ct)).Where(c => c.Fit.Cents != 0)];
+        var fitsOf = await FitsOfAsync(sharing, rows, ct);
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, rows, ct);
+        var byCard = rows.ToLookup(r => r.AccountId);
+        return payment =>
+        {
+            var on = payment.Row.Date;
+            // An earlier one in this very search may have settled some.
+            var near = byCard[payment.Row.AccountId].Where(r => r.SettledBy is null && r.Date >= on.AddDays(-before) && r.Date <= on.AddDays(after)).ToLookup(r => r.Date >= StartFor(sharing, payment));
+            return new([.. near[true].Select(r => fitsOf(r, payment.Payer) with { Unsure = r.AmountCents > 0 && !refunds.Contains(r.Id) }).Where(c => c.Fit.Cents != 0)], near[false].Any());
+        };
     }
+
+    /// <summary>The first day a purchase can be for the budget that paid.</summary>
+    public static DateOnly StartFor(Sharing sharing, CardPaymentRow payment) => sharing.Starts.TryGetValue(payment.Payer, out var start) && start > sharing.From ? start : sharing.From!.Value;
 
     /// <summary>The purchases that payments settled.</summary>
     public async Task<ILookup<Guid, SettleCandidate>> SettledAsync(Sharing sharing, IReadOnlyCollection<CardPaymentRow> payments, CancellationToken ct)
     {
         var ids = payments.Select(p => p.Row.Id).ToArray();
         var rows = await db.Transactions.AsNoTracking().Where(t => t.SettledBy != null && ids.Contains(t.SettledBy.Value)).OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
-        var found = new List<(Guid Payment, SettleCandidate Purchase)>();
-        foreach (var payment in payments)
-        {
-            found.AddRange((await FitsOfAsync(sharing, [.. rows.Where(r => r.SettledBy == payment.Row.Id)], payment.Payer, ct)).Select(c => (payment.Row.Id, c)));
-        }
-
-        return found.ToLookup(f => f.Payment, f => f.Purchase);
+        var (fitsOf, payers) = (await FitsOfAsync(sharing, rows, ct), payments.ToDictionary(p => p.Row.Id, p => p.Payer));
+        return rows.ToLookup(r => r.SettledBy!.Value, r => fitsOf(r, payers[r.SettledBy!.Value]));
     }
 
-    private async Task<IReadOnlyList<SettleCandidate>> FitsOfAsync(Sharing sharing, List<TransactionEntity> rows, Guid payer, CancellationToken ct)
+    /// <summary>How much of each of these a budget can have paid for.</summary>
+    private async Task<Func<TransactionEntity, Guid, SettleCandidate>> FitsOfAsync(Sharing sharing, List<TransactionEntity> rows, CancellationToken ct)
     {
         var income = (await db.Categories.Where(c => c.Kind == CategoryKind.Income).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
         var ids = rows.Where(r => r.IsSplit).Select(r => r.Id).ToArray();
         var parts = (ids.Length == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => ids.Contains(s.TransactionId)).ToListAsync(ct)).ToLookup(s => s.TransactionId);
-        return [.. rows.Select(row =>
+        return (row, payer) =>
         {
             var said = row.ForChosenBy == ForSource.Person ? row.ForBudgetId : null;
             var whole = row.IsSplit ? [.. parts[row.Id].Select(p => (p.AmountCents, Category: (Guid?)p.CategoryId, Said: p.ForBudgetId ?? said))] : new[] { (row.AmountCents, Category: row.CategoryId, Said: said) };
@@ -105,7 +151,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
             // Whom it would be for without a payment's word.
             var theirs = could.Count > 0 && could.TrueForAll(p => sharing.Resolve(row.AccountId, p.Category, p.Said ?? row.ForBudgetId, row.Date).Budget == payer);
             return new SettleCandidate(row, new(row.Id, row.Date, -could.Sum(p => p.AmountCents), theirs));
-        })];
+        };
     }
 
     /// <summary>Says which purchases a payment was for: none when it wasn't for particular ones.</summary>
@@ -130,9 +176,10 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     /// Takes back what no longer holds because these transactions changed: what they settled when they are payments, and everything their payment settled when they
     /// are purchases of it. For those that are deleted, unlinked, or are transfers after all.
     /// </summary>
-    public static async Task DissolveAsync(ProsperaDbContext db, ChangeRecorder changes, IReadOnlyCollection<TransactionEntity> rows, CancellationToken ct)
+    /// <param name="waited">Payments whose other side was found on the account they were said to come from: what was said of them still holds.</param>
+    public static async Task DissolveAsync(ProsperaDbContext db, ChangeRecorder changes, IReadOnlyCollection<TransactionEntity> rows, CancellationToken ct, IReadOnlyCollection<Guid>? waited = null)
     {
-        var ids = rows.Where(r => r.Settling != Settling.None).Select(r => r.Id).Concat(rows.Select(r => r.SettledBy).OfType<Guid>()).Distinct().ToArray();
+        var ids = rows.Where(r => r.Settling != Settling.None && waited?.Contains(r.Id) != true).Select(r => r.Id).Concat(rows.Select(r => r.SettledBy).OfType<Guid>()).Distinct().ToArray();
         if (ids.Length == 0) return;
         foreach (var payment in await db.Transactions.Where(t => ids.Contains(t.Id)).ToListAsync(ct)) await ReleaseAsync(db, changes, payment, undone: false, ct);
     }
