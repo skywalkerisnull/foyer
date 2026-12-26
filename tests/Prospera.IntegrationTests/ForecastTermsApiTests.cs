@@ -74,6 +74,8 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
 
             Assert.Equal(saved, await home.GetAsync<AccountTerms>(url));
             Assert.NotEqual(0u, saved.Version);
+            // It says when each offset is one, too.
+            if (request.Loan is { } asked) asked.OffsetPeriods = new() { Periods = { new OffsetPeriod { AccountId = offset.Id } } };
             Assert.Equal((request.Loan, request.Savings, request.Card, request.Growth), (saved.Loan, saved.Savings, saved.Card, saved.Growth));
             var removed = await SetAsync(home, account, new() { Version = saved.Version });
             Assert.Equal(new AccountTerms { AccountId = account.Id }, removed);

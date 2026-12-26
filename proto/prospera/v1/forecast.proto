@@ -180,13 +180,36 @@ message LoanTerms {
   int64 set_repayment_cents = 7;
   // The transaction, savings or offset account it is repaid from.
   string paid_from_account_id = 8;
-  // The offset accounts whose balances reduce its interest. An offset account belongs to one loan.
+  // The offset accounts whose balances reduce its interest today. On any night an offset account is one loan's.
   // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
+  // When setting terms, this counts only if offset_periods is left out. One that is named already keeps its days. One
+  // that isn't becomes an offset from the day after it last was one, or for as long as the records go. One left out is no
+  // longer linked today, and its times that are over or still to come are kept.
   repeated string offset_account_ids = 9;
   // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
   int32 charge_day = 10;
   // The day a fixed rate ends. General rate rises and cuts are ignored before it. Not set for a variable loan.
   google.type.Date fixed_until = 11;
+  // Every time that an account has been, is or will be an offset of this loan, by account and then by date. When setting
+  // terms, these replace all there were.
+  OffsetPeriods offset_periods = 12;
+}
+
+// The times that accounts are offsets of a loan. For one account they never overlap, on this loan or another.
+message OffsetPeriods {
+  // One for each time. An account that stopped and started again has two.
+  repeated OffsetPeriod periods = 1;
+}
+
+// A time that an account is an offset of a loan. Its balance at the close of each day counts for that night's interest.
+message OffsetPeriod {
+  // The account: an open offset account, or for a time that is over any transaction, savings or offset account.
+  string account_id = 1;
+  // The first day whose night counts. Not set when it is as long as the records go. When it is left out and the account
+  // was an offset earlier, it is set to the day after that ended.
+  google.type.Date from = 2;
+  // The last day whose night counts. Not set when it has no end.
+  google.type.Date to = 3;
 }
 
 // When a savings account's bonus rate is paid.
