@@ -26,7 +26,7 @@ internal static class InterestTransactions
         foreach (var transaction in lines.GroupBy(l => l.TransactionId))
         {
             var first = transaction.First();
-            var sorted = transaction.Where(l => l.Category?.Contains(Interest, StringComparison.OrdinalIgnoreCase) == true).ToList();
+            var sorted = transaction.Where(IsSortedAsInterest).ToList();
             var says = first.MatchText.Contains(Interest, StringComparison.Ordinal);
             var words = first.MatchText.Split(' ');
             if (sorted.Count == 0 && !says) continue;
@@ -39,4 +39,7 @@ internal static class InterestTransactions
 
         return (charges, corrections);
     }
+
+    /// <summary>Whether its category is one for interest.</summary>
+    public static bool IsSortedAsInterest(LoanLine line) => line.Category?.Contains(Interest, StringComparison.OrdinalIgnoreCase) == true;
 }

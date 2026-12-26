@@ -2,6 +2,8 @@ using System.Text;
 using Deque.AxeCore.Commons;
 using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
 
 namespace Prospera.EndToEndTests;
 
@@ -18,6 +20,12 @@ public sealed class PageCheckTests(E2eFixture fixture)
     {
         await using var scene = await Scene.StartAsync(fixture);
         var (envelope, scenario) = await scene.SetUpAsync();
+        // For the money flow: on through a holding account, some of it and back.
+        var holding = await scene.AddAccountAsync("Loan holding", AccountKind.Savings, 5_000);
+        await scene.TransferAsync(scene.Everyday, holding, new(2026, 12, 19), 210_000);
+        await scene.TransferAsync(holding, scene.Loan, new(2026, 12, 21), 200_000);
+        await scene.TransferAsync(holding, scene.Everyday, new(2026, 12, 22), 1_000);
+        var pay = (await scene.Api.CallAsync<ListRecurringItemsResponse>(HttpMethod.Get, "/v1/recurring")).Items.First(i => i.Kind == RecurringKind.Income);
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
         await phone.GotoAsync(scene.Host.BaseUrl + "/import");
         await phone.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
@@ -26,7 +34,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ClickAsync("button:text-is('Upload and check')");
         await phone.WaitForURLAsync("**/import/*-*");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([scene.SetAside, "/accounts?by=goals", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra"]).ToList();
+            .Concat([scene.SetAside, "/accounts?by=goals", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}"]).ToList();
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);
