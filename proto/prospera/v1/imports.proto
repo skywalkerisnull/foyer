@@ -608,6 +608,12 @@ message ImportRemoval {
   // The file of the import the earlier opening passes to, to be restored when that one is removed; empty
   // when none.
   string opening_passed_to = 16;
+  // How many of the transactions that would go are on a reconciled bank statement.
+  int32 reconciled = 17;
+  // The statement dates of the reconciled statements that agree now and would not afterwards.
+  repeated google.type.Date disagreeing_statements = 18;
+  // How many ticks would pass to the same transaction that stays from another import.
+  int32 ticks_moved = 19;
 }
 
 // An import that also found some of another's rows.

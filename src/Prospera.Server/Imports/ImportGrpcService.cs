@@ -364,6 +364,7 @@ public sealed class ImportGrpcService(
         changes.Record(RecordTypes.Import, id, "undone", FieldChange.Between(about, []));
         await db.SaveChangesAsync(ct);
         await db.ImportRecognised.Where(r => r.ImportId == id).ExecuteDeleteAsync(ct);
+        await MoveTicksAsync(plan.Moves, ct);
         await db.Transactions.Where(t => goingIds.Contains(t.Id)).ExecuteDeleteAsync(ct);
         foreach (var (rowId, wrote) in plan.Rewritten) await RewriteAsync(rowId, wrote, account, ct);
         await ForgetAsync(import, account, ct);
@@ -377,7 +378,7 @@ public sealed class ImportGrpcService(
         var id = RpcErrors.ParseId("id", request.Id);
         var import = await db.Imports.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw RpcErrors.NotFound("Import");
         var holdings = await HoldingsAsync(import.AccountId is { } a ? [a] : [], ct);
-        var message = ToMessage(import, 0);
+        var message = ToMessage(import, 0, await ReconciledCountAsync(import, ct));
         Fill(message, holdings);
         var response = new GetImportResponse { Import = message };
         if (import.AccountId is not { } accountId) return response;
@@ -430,7 +431,52 @@ public sealed class ImportGrpcService(
     /// the earlier opening passes to; the token changes with anything the removal was worked out from.
     /// </summary>
     private sealed record Removal(
-        ImportRemoval Message, List<Guid> Going, List<(Guid Owner, List<Guid> Rows)> Kept, Dictionary<Guid, Wrote> Rewritten, Guid? Heir, string Token);
+        ImportRemoval Message, List<Guid> Going, List<(Guid Owner, List<Guid> Rows)> Kept, Dictionary<Guid, Wrote> Rewritten, Guid? Heir, List<TickMove> Moves, string Token);
+
+    /// <summary>A tick that would go with its transaction.</summary>
+    private sealed record LostTick(Guid TransactionId, Guid Statement, DateOnly StatementDate, DateOnly Date, long AmountCents);
+
+    /// <summary>A tick passing from a copy that goes to the same transaction that stays.</summary>
+    private sealed record TickMove(Guid From, Guid To, Guid Statement, long AmountCents);
+
+    /// <summary>
+    /// The same transaction from another import, for each ticked one that goes: the same amount, a few days away at most, dated
+    /// within the statement, and on none itself. Each takes one tick.
+    /// </summary>
+    private async Task<List<TickMove>> TickMovesAsync(Guid importId, Guid accountId, HashSet<Guid> going, HashSet<Guid> ticked, List<LostTick> lost, CancellationToken ct)
+    {
+        if (lost.Count == 0) return [];
+        var amounts = lost.Select(t => t.AmountCents).Distinct().ToList();
+        // One kept for another import is still under this one's id here, and is another import's once this one is removed.
+        var staying = (await db.Transactions.Where(t => t.AccountId == accountId && t.ImportId != null && amounts.Contains(t.AmountCents))
+                .OrderBy(t => t.Date).ThenBy(t => t.Id).Select(t => new { t.Id, t.Date, t.AmountCents }).ToListAsync(ct))
+            .Where(t => !going.Contains(t.Id) && !ticked.Contains(t.Id)).ToList();
+        var moves = new List<TickMove>();
+        foreach (var tick in lost)
+        {
+            var same = staying.Where(t => t.AmountCents == tick.AmountCents && t.Date <= tick.StatementDate
+                    && Math.Abs(t.Date.DayNumber - tick.Date.DayNumber) <= ImportPlanner.SimilarDays)
+                .MinBy(t => Math.Abs(t.Date.DayNumber - tick.Date.DayNumber));
+            if (same is null) continue;
+            staying.Remove(same);
+            moves.Add(new(tick.TransactionId, same.Id, tick.Statement, tick.AmountCents));
+        }
+
+        return moves;
+    }
+
+    private async Task MoveTicksAsync(List<TickMove> moves, CancellationToken ct)
+    {
+        if (moves.Count == 0) return;
+        var ids = moves.SelectMany(m => new[] { m.From, m.To }).ToList();
+        // One left on a statement by a date since moved past it gives way.
+        await db.ReconciliationTicks.Where(k => ids.Contains(k.TransactionId)).ExecuteDeleteAsync(ct);
+        db.ReconciliationTicks.AddRange(moves.Select(m => new ReconciliationTickEntity { TransactionId = m.To, ReconciliationId = m.Statement }));
+        var statements = moves.Select(m => m.Statement).Distinct().ToList();
+        // So that a page showing one of these as it was is refused.
+        foreach (var statement in await db.Reconciliations.Where(r => statements.Contains(r.Id)).ToListAsync(ct)) statement.Revision++;
+        await db.SaveChangesAsync(ct);
+    }
 
     private async Task<Removal> PlanRemovalAsync(ImportEntity import, AccountEntity account, bool removeShared, CancellationToken ct)
     {
@@ -464,6 +510,28 @@ public sealed class ImportGrpcService(
             if (!restore) heir = await HeirAsync(import, account, kept.ToDictionary(k => k.Key, k => k.Value.Id), goingIds, ct);
         }
 
+        // Reconciliation: which of those going are on a statement, where their ticks can go, and what stops agreeing.
+        var ticks = await (from k in db.ReconciliationTicks
+                           join t in db.Transactions on k.TransactionId equals t.Id
+                           join r in db.Reconciliations on k.ReconciliationId equals r.Id
+                           where t.AccountId == account.Id
+                           orderby t.Date, t.Id
+                           select new { k.TransactionId, k.ReconciliationId, r.StatementDate, r.IsFinished, t.Date, t.AmountCents }).ToListAsync(ct);
+        var gone = goingIds.ToHashSet();
+        var lostTicks = ticks.Where(k => gone.Contains(k.TransactionId) && k.Date <= k.StatementDate).ToList();
+        var moves = await TickMovesAsync(
+            id, account.Id, gone, ticks.Where(k => k.Date <= k.StatementDate).Select(k => k.TransactionId).ToHashSet(),
+            [.. lostTicks.Select(k => new LostTick(k.TransactionId, k.ReconciliationId, k.StatementDate, k.Date, k.AmountCents))], ct);
+        var statements = (await db.StatementsAsync([account.Id], ct))[account.Id].ToList();
+        var disagreeing = new List<DateOnly>();
+        var balance = restore ? import.PreviousOpeningBalanceCents!.Value : account.OpeningBalanceCents;
+        foreach (var statement in statements)
+        {
+            balance += ticks.Where(k => k.ReconciliationId == statement.Id && k.Date <= k.StatementDate && !gone.Contains(k.TransactionId)).Sum(k => k.AmountCents)
+                + moves.Where(m => m.Statement == statement.Id).Sum(m => m.AmountCents);
+            if (statement.DifferenceCents == 0 && statement.ClosingCents != balance) disagreeing.Add(statement.Date);
+        }
+
         var total = await db.Transactions.Where(t => t.AccountId == account.Id).SumAsync(t => t.AmountCents, ct);
         var before = account.OpeningBalanceCents + total;
         var after = (restore ? import.PreviousOpeningBalanceCents!.Value : account.OpeningBalanceCents) + total - going.Sum(r => r.AmountCents);
@@ -483,20 +551,24 @@ public sealed class ImportGrpcService(
             BalanceAfterCents = after,
             AccountClosed = account.ClosedOn is not null,
             NeedsReopen = account.ClosedOn is not null && after != 0 && after != before,
+            Reconciled = lostTicks.Count(k => k.IsFinished),
+            TicksMoved = moves.Count,
             Unrecorded = await db.Imports.AnyAsync(i => i.AccountId == account.Id && i.Id != id && i.State == ImportState.Confirmed && !i.RecordsShared, ct),
         };
+        message.DisagreeingStatements.AddRange(disagreeing.Select(d => d.ToProto()));
         message.SharedWith.AddRange(shared.GroupBy(s => (s.Id, s.FileName)).Select(g => new SharedImport
         {
             ImportId = g.Key.Id.ToString(), FileName = g.Key.FileName, Count = g.Count(), SimilarCount = g.Count(s => s.AsDate != null),
         }));
 
         var seen = string.Create(CultureInfo.InvariantCulture,
-            $"{string.Join(';', rows.Select(r => $"{r.Id}:{r.Version}"))}|{string.Join(';', shared.Select(s => $"{s.TransactionId}:{s.Id}"))}|{account.OpeningDate:O}:{account.OpeningBalanceCents}:{account.ClosedOn:O}:{total}:{restore}:{heir?.Id}");
+            $"{string.Join(';', rows.Select(r => $"{r.Id}:{r.Version}"))}|{string.Join(';', shared.Select(s => $"{s.TransactionId}:{s.Id}"))}|{account.OpeningDate:O}:{account.OpeningBalanceCents}:{account.ClosedOn:O}:{total}:{restore}:{heir?.Id}|{string.Join(';', statements.Select(s => $"{s.Id}:{s.Version}:{s.DifferenceCents}"))}|{string.Join(';', ticks.Select(k => $"{k.TransactionId}:{k.ReconciliationId}"))}");
         return new(
             message, goingIds,
             [.. kept.GroupBy(k => k.Value.Id).Select(g => (g.Key, g.Select(k => k.Key).ToList()))],
             kept.Where(k => k.Value.AsDate is not null).ToDictionary(k => k.Key, k => new Wrote(k.Value.AsDate!.Value, k.Value.AsDescription!, k.Value.AsBankId)),
             heir?.Id,
+            moves,
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(seen))));
     }
 
@@ -528,7 +600,12 @@ public sealed class ImportGrpcService(
     private async Task RewriteAsync(Guid id, Wrote wrote, AccountEntity account, CancellationToken ct)
     {
         var row = await db.Transactions.SingleAsync(t => t.Id == id, ct);
-        if (wrote.Date >= account.OpeningDate && (account.ClosedOn is null || wrote.Date <= account.ClosedOn)) row.Date = wrote.Date;
+        // Nor past the statement it is on, which would take it off.
+        var statement = (await (from k in db.ReconciliationTicks
+                              join r in db.Reconciliations on k.ReconciliationId equals r.Id
+                              where k.TransactionId == row.Id
+                              select (DateOnly?)r.StatementDate).SingleOrDefaultAsync(ct)) is { } on && row.Date <= on ? on : (DateOnly?)null;
+        if (wrote.Date >= account.OpeningDate && (account.ClosedOn is null || wrote.Date <= account.ClosedOn) && (statement is null || wrote.Date <= statement)) row.Date = wrote.Date;
         row.Description = wrote.Description;
         row.MatchText = MatchText.From(wrote.Description);
         row.BankId = wrote.BankId is not null && !await db.Transactions.AnyAsync(t => t.AccountId == row.AccountId && t.BankId == wrote.BankId && t.Id != id, ct)
@@ -1175,13 +1252,18 @@ public sealed class ImportGrpcService(
 
     private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct)
     {
-        // Those from before an opening it moved back leave the statements agreeing when they go with it.
+        var message = ToMessage(import, 0, await ReconciledCountAsync(import, ct));
+        Fill(message, await HoldingsAsync(import.AccountId is { } account ? [account] : [], ct));
+        return message;
+    }
+
+    /// <summary>Those from before an opening it moved back leave the statements agreeing when they go with it.</summary>
+    private async Task<int> ReconciledCountAsync(ImportEntity import, CancellationToken ct)
+    {
         var movedBackFrom = import.NewOpeningDate < import.PreviousOpeningDate ? import.PreviousOpeningDate : null;
         var ids = await db.Transactions.Where(t => t.ImportId == import.Id && (movedBackFrom == null || t.Date >= movedBackFrom))
             .Select(t => t.Id).ToListAsync(ct);
-        var message = ToMessage(import, 0, (await db.ReconciledOnAsync(ids, ct)).Count);
-        Fill(message, await HoldingsAsync(import.AccountId is { } account ? [account] : [], ct));
-        return message;
+        return (await db.ReconciledOnAsync(ids, ct)).Count;
     }
 
     private static Import ToMessage(ImportEntity import, int categorised, int reconciled = 0) => new()
