@@ -1,6 +1,8 @@
 @page "/accounts/{id:guid}/interest"
 @using Prospera.Server.Web.Components.Loans
+@using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
+@inject HouseholdClock Clock
 @if (names is null || check is null) { return; } @* still loading *@
 <a class="back" href="/accounts/@Id">Back to @names.AccountName($"{Id}")</a>
 <PageHead Title="Interest check" Subtitle="@($"What the bank charged on {names.AccountName($"{Id}")}, against what its balances and rate come to.")" />
@@ -67,6 +69,7 @@
         @if (timing.Count > 0) { <dt>@InterestText.DaysDiffer</dt><dd>@timing.Count</dd> }
         @if (extra.Count > 0) { <dt>@InterestText.SoonAfter</dt><dd>@extra.Count</dd> }
         @if (doubtful.Count > 0) { <dt>@InterestText.WaitingOnRate</dt><dd>@doubtful.Count</dd> }
+        @if (undated.Count > 0) { <dt>@InterestText.WaitingOnStart</dt><dd>@undated.Count</dd> }
         @if (quiet.Count > 0) { <dt>@InterestText.WaitingOnOffset</dt><dd>@quiet.Count</dd> }
         <dt>@InterestText.Unknown</dt><dd>@unknown.Count</dd>
         @foreach (var correction in check.Corrections)
@@ -95,7 +98,7 @@
                 }
             </ul>
         }
-        @if (off.Count > 0) { <InterestCharges Charges="off" AccountName="names.AccountName" /> }
+        @if (off.Count > 0) { <InterestCharges Charges="off" AccountName="names.AccountName" LoanId="@(closed ? null : $"{Id}")" /> }
     </section>
 }
 @if (doubtful.Count > 0)
@@ -104,6 +107,19 @@
         <h2 id="rate-head">@InterestText.WaitingOnRate</h2>
         <p>These fit another rate, as it says at the top. @InterestText.AtRateEntered</p>
         <InterestCharges Charges="doubtful" AccountName="names.AccountName" />
+    </section>
+}
+@if (undated.Count > 0)
+{
+    <section class="panel" aria-labelledby="start-head">
+        <h2 id="start-head">@InterestText.WaitingOnStart</h2>
+        @foreach (var (account, from, words) in InterestText.Starts(check, names.AccountName))
+        {
+            <p>@words</p>
+            @if (!closed) { <div class="actions"><a class="btn btn--primary" href="@OffsetText.Form(account, $"{Id}", from)">Set the day for @names.AccountName(account)</a></div> }
+        }
+        @if (closed) { <p>This loan is closed, so reopen it to set the day, then close it again.</p> }
+        <InterestCharges Charges="undated" AccountName="names.AccountName" />
     </section>
 }
 @if (quiet.Count > 0)
@@ -156,6 +172,7 @@
 <section class="panel" aria-labelledby="how-head">
     <h2 id="how-head">How it is worked out</h2>
     <p>Each night's interest is what was owed when the day closed@(check.OffsetAccountIds.Count > 0 ? $", less what was in {AccountText.List([.. check.OffsetAccountIds.Select(names.AccountName)])}," : "") times the yearly rate, over 365 days. The nights are added up and rounded once.</p>
+    @if (InterestText.OffsetDays(check, names.AccountName, today) is { } days) { <p>@days</p> }
     @if (InterestText.LeapYears(check) is { } leap) { <p>@leap</p> }
     <p>@(check.CountsOwnNight ? "This bank's charges fit when each one counts the night of its own day, and not the night of the charge before it."
         : "A charge covers the nights from the day of the charge before it to the night before its own.")</p>
@@ -173,19 +190,22 @@
     private HouseholdNames? names;
     private CheckLoanInterestResponse? check;
     private bool closed;
-    private List<InterestCharge> right = [], off = [], timing = [], extra = [], doubtful = [], quiet = [], unknown = [];
+    private DateOnly today;
+    private List<InterestCharge> right = [], off = [], timing = [], extra = [], doubtful = [], undated = [], quiet = [], unknown = [];
     private int needYou;
 
     protected override async Task OnInitializedAsync()
     {
+        today = Clock.Today();
         // One that isn't a loan has no such page.
         var answer = await Api.CheckLoanInterestAsync($"{Id}");
         (right, off, timing, unknown) = (In(InterestChargeState.Right), In(InterestChargeState.Out), In(InterestChargeState.Timing), In(InterestChargeState.Unknown));
         extra = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.ExtraCharge);
         doubtful = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.RateDoubtful);
+        undated = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.OffsetStart);
         quiet = unknown.FindAll(c => c.UnknownReason == InterestUnknownReason.OffsetRecordsStop);
         needYou = unknown.Count(InterestText.NeedsYou);
-        unknown.RemoveAll(c => extra.Contains(c) || doubtful.Contains(c) || quiet.Contains(c));
+        unknown.RemoveAll(c => extra.Contains(c) || doubtful.Contains(c) || undated.Contains(c) || quiet.Contains(c));
         names = await HouseholdNames.LoadAsync(Api);
         closed = names.Account($"{Id}")?.ClosedOn is not null;
         check = answer;

@@ -52,6 +52,26 @@ public class InterestSheetsTests
     }
 
     [Fact]
+    public void Charges_that_wait_on_an_offsets_date_have_a_sum_of_their_own()
+    {
+        var check = Sample();
+        // $20,000 at 7.3% with $5,000 in offset is $3 a night, and the bank charged $4.
+        var waiting = Charge(On(8, 1), InterestChargeState.Unknown, 124_00, 93_00, 17, Stretch(On(7, 2), On(8, 1), 31, 2_000_000, 500_000, 730));
+        (waiting.UnknownReason, waiting.Cause) = (InterestUnknownReason.OffsetStart, new() { Kind = InterestCauseKind.OffsetStart, ExpectedCents = 124_00, From = On(9, 14), AccountIds = { "offset" } });
+        check.Charges.Add(waiting);
+        check.OffsetPeriods.Add(new OffsetPeriod { AccountId = "offset", From = On(7, 2) });
+
+        var file = File(check);
+
+        var row = file["Charges"].Rows[^1];
+        Assert.Equal(("Waiting on an offset's date", "No", 31_00L, 0L), (row["Result"].Text, row["Count it?"].Text, row["Difference"].Cents, row["In the total"].Cents));
+        Assert.StartsWith("It fits if Rainy offset became an offset on 14 September 2026.", row["Note"].Text);
+        var words = string.Join("\n", Enumerable.Range(1, 40).Select(i => file["Summary"][$"A{i}"].Text));
+        Assert.Contains("Waiting on an offset's date, added up and not in the total", words);
+        Assert.Contains("Only the nights it was an offset count: Rainy offset since 2 July 2026.", words);
+    }
+
+    [Fact]
     public void Each_figure_is_a_formula_that_holds_what_the_check_found()
     {
         var file = File(Sample());
