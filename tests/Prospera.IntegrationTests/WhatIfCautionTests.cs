@@ -18,6 +18,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     private HttpClient browser = null!;
     private ProsperaApiClient api = null!;
     private Account everyday = null!, savings = null!, loan = null!;
+    private RecurringItem pay = null!;
     private Envelope housing = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -46,7 +47,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
             },
         }, Ct);
         var earned = await home.AddCategoryAsync(CategoryKind.Income);
-        await ItemAsync("Alex's pay", 6_000_00, earned, home.Alex);
+        pay = await ItemAsync("Alex's pay", 6_000_00, earned, home.Alex);
         await ItemAsync("Sam's pay", 5_000_00, earned, home.Sam);
         await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
         housing = await EnvelopeAsync(new() { Name = "Housing", Kind = EnvelopeKind.Spending, WeeklyCents = 1_000_00, AccountIds = { loan.Id } });
@@ -265,5 +266,153 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
         Assert.Contains("$7,200 less in all", row);
         // Over five years it is a gain, but the cost stays beside it.
         Assert.Contains("$12,000 out of your cash, once", (await ReadAsync(scenario, 5)).Row);
+    }
+
+    /// <summary>What the page says first, after its heading.</summary>
+    private static string Lead(string one) => one[(one.IndexOf("today's plan ", StringComparison.Ordinal) + "today's plan ".Length)..];
+
+    private ScenarioChange Income(string name, long cents, Google.Type.Date first, Google.Type.Date? last = null, int rise = 0, bool taxable = false) => new()
+    {
+        AddFlow = new()
+        {
+            Name = name, Kind = RecurringKind.Income, AccountId = everyday.Id, AmountCents = cents, Frequency = Frequency.Weekly, First = first, Last = last,
+            Indexation = rise > 0 ? Indexation.Own : Indexation.None, OwnRateBp = rise, Taxable = taxable,
+        },
+    };
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_starts_in_the_last_days_of_the_period_is_told(bool leave)
+    {
+        // Pay comes on the 15th and rates are charged on the 1st, so neither changes the weeks up to 31 December.
+        if (leave) await api.SetPayDetailAsync(new() { ItemId = pay.Id, GrossYearlyCents = 96_000_00, NetPerPayCents = 6_000_00 }, Ct);
+        var from = Day(2027, 12, leave ? 20 : 15);
+        var scenario = await ScenarioAsync("Late", leave ? new ScenarioChange { ChangePay = new() { PayId = pay.Id, From = from, To = Day(2028, 6, 30), PercentBp = 0 } }
+            : new() { ShiftRates = new() { Scope = RateScope.VariableLoans, From = from, DeltaBp = 100 } });
+
+        var html = await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1");
+        var (one, all, row) = await ReadAsync(scenario, 1);
+
+        var starts = $"No change yet This starts on {(leave ? 20 : 15)} Dec 2027, and changes the weeks after the period shown.";
+        Assert.StartsWith(starts, Lead(one));
+        foreach (var words in new[] { one, all, row })
+        {
+            Assert.Contains(starts, words);
+            // Six pays of $6,000 in 194 days are $1,299 a week. The rate rise is $71 a week at first.
+            Assert.Matches(leave ? @"From 20 Dec 2027 to 30 Jun 2028: \$1,[0-9]{3} less a week\." : @"From 15 Dec 2027 (on|to [0-9A-Za-z ]+): \$[4-8][0-9] less a week", words);
+        }
+
+        Assert.Contains("?years=5\">Look 5 years ahead</a>", html.Replace(" class=\"tap\"", "", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_few_good_days_do_not_lead_what_is_worse_after_the_period()
+    {
+        // Savings earn more on 31 December, and the dearer repayment is first paid on 1 January.
+        var (one, all, row) = await ReadAsync(await ScenarioAsync("All rates", new ScenarioChange { ShiftRates = new() { Scope = RateScope.Both, From = Day(2027, 12, 15), DeltaBp = 100 } }), 1);
+
+        Assert.StartsWith("No change yet This starts on 15 Dec 2027, and changes the weeks after the period shown.", Lead(one));
+        foreach (var words in new[] { one, all, row })
+        {
+            Assert.Matches(@"From 15 Dec 2027 (on|to [0-9A-Za-z ]+): \$[0-9]+ less a week\.", words);
+            Assert.DoesNotContain("more in all", words);
+        }
+    }
+
+    [Fact]
+    public async Task Tax_that_falls_due_after_the_period_is_told()
+    {
+        await api.SetPayDetailAsync(new() { ItemId = pay.Id, GrossYearlyCents = 96_000_00, NetPerPayCents = 6_000_00 }, Ct);
+        var scenario = await ScenarioAsync("Contract", Income("Contract", 1_000_00, Day(2027, 7, 1), Day(2027, 12, 31), taxable: true));
+        var (near, far) = ((await CompareAsync(scenario, 1)).Summary.WeekToWeek, (await CompareAsync(scenario, 30)).Summary.WeekToWeek);
+
+        Assert.Equal(0, near.TaxDifferenceCents);
+        Assert.InRange(far.TaxDifferenceCents, -10_000_00, -4_000_00);
+        var (one, all, row) = await ReadAsync(scenario, 1);
+        foreach (var words in new[] { one, all, row }) Assert.Contains($"{MoneyText.Dollars(-far.TaxDifferenceCents)} more tax on this falls due after the period shown. No figure here has it taken off.", words);
+        Assert.Contains("Look 5 years ahead", one);
+
+        // Work that goes on has no last tax bill to give an amount for.
+        var on = await ReadAsync(await ScenarioAsync("Goes on", Income("Contract", 1_000_00, Day(2027, 7, 1), taxable: true)), 1);
+        foreach (var words in new[] { on.One, on.All, on.Row }) Assert.Contains("Tax on this comes after the period shown. No figure here has it taken off.", words);
+        // Without tax there is nothing to say.
+        Assert.DoesNotContain("falls due after", (await ReadAsync(await ScenarioAsync("Gift", Income("Gift", 1_000_00, Day(2027, 7, 1), Day(2027, 12, 31))), 1)).One);
+    }
+
+    [Theory]
+    [InlineData(50_000_00)]
+    [InlineData(60_000_00)]
+    public async Task Money_out_and_back_leads_with_what_goes_out(long back)
+    {
+        var scenario = await ScenarioAsync("Lent", new ScenarioChange { OneOff = new() { On = Day(2027, 3, 1), FromAccountId = everyday.Id, AmountCents = 50_000_00, Name = "Lent" } },
+            new ScenarioChange { OneOff = new() { On = Day(2029, 3, 1), ToAccountId = everyday.Id, AmountCents = back, Name = "Back" } });
+
+        var (one, all, row) = await ReadAsync(scenario, 5);
+
+        Assert.StartsWith("$50,000 out of your cash, until 1 Mar 2029 From 1 Mar 2027: Lent.", Lead(one));
+        foreach (var words in new[] { all, row }) Assert.Contains("$50,000 out of your cash, until 1 Mar 2029", words);
+        Assert.Contains($"{MoneyText.Dollars(back)} comes in once, on 1 Mar 2029: Back.", one);
+    }
+
+    [Fact]
+    public async Task Money_that_is_not_all_back_says_what_is_out()
+    {
+        // $10,000 in first, then $50,000 out and $20,000 back: the most that is out at one time is $50,000.
+        ScenarioChange Moves(int month, long cents) => new() { OneOff = new() { On = Day(2027, month, 1), FromAccountId = cents < 0 ? everyday.Id : "", ToAccountId = cents < 0 ? "" : everyday.Id, AmountCents = Math.Abs(cents), Name = $"M{month}" } };
+        var scenario = await ScenarioAsync("Partly", Moves(2, 10_000_00), Moves(3, -50_000_00), Moves(6, 20_000_00));
+
+        var (one, _, row) = await ReadAsync(scenario, 1);
+
+        Assert.StartsWith("$50,000 out of your cash, once On 1 Mar 2027: M3.", Lead(one));
+        Assert.Contains("$50,000 out of your cash, once", row);
+    }
+
+    [Fact]
+    public async Task A_small_loss_in_one_year_does_not_lead_a_good_choice()
+    {
+        // The fee is fixed. The income passes it at the first rise, and doubles by the eighth year.
+        var scenario = await ScenarioAsync("Course", Bill("Fee", 112_00, Day(2027, 1, 4)), Income("Work", 100_00, Day(2027, 1, 4), rise: 1_000));
+
+        var stretch = Assert.Single((await CompareAsync(scenario, 10)).Summary.WeekToWeek.Stretches, s => s.DifferenceCents != 0);
+        var (one, _, row) = await ReadAsync(scenario, 10);
+
+        Assert.InRange(stretch.FirstYearToUseCents, -10_00, -5_00);
+        var headline = $"{MoneyText.Dollars(stretch.WeeklyToUseCents)} more a week From 4 Jan 2027 on.";
+        Assert.StartsWith(headline, Lead(one));
+        Assert.Contains(headline, row);
+        Assert.Contains($"That is an average: {MoneyText.Dollars(-stretch.FirstYearToUseCents)} less a week in the first year, and ", one);
+    }
+
+    [Theory]
+    [InlineData(170_00)]
+    [InlineData(163_00)]
+    public async Task A_year_that_is_much_worse_than_the_average_leads_and_says_so(long income)
+    {
+        // The bill grows by 10% a year from $100, and the income is fixed: just over the average or just under it, and far less than the last year.
+        var scenario = await ScenarioAsync("Grows", new ScenarioChange { AddFlow = new() { Name = "Club", Kind = RecurringKind.Bill, AccountId = everyday.Id, AmountCents = 100_00, Frequency = Frequency.Weekly, First = Day(2027, 1, 4), Indexation = Indexation.Own, OwnRateBp = 1_000 } },
+            Income("Work", income, Day(2027, 1, 4)));
+
+        var stretch = Assert.Single((await CompareAsync(scenario, 10)).Summary.WeekToWeek.Stretches, s => s.DifferenceCents != 0);
+        var (one, all, row) = await ReadAsync(scenario, 10);
+
+        Assert.True(stretch.LastYearToUseCents < -50_00 && stretch.WeeklyToUseCents > stretch.LastYearToUseCents / 2);
+        Assert.StartsWith($"{MoneyText.Dollars(-stretch.LastYearToUseCents)} less a week in the last year From 4 Jan 2027 on.", Lead(one));
+        foreach (var words in new[] { all, row }) Assert.Contains($"{MoneyText.Dollars(-stretch.LastYearToUseCents)} less a week in the last year", words);
+        Assert.Contains("On average over all of these days, about $", one);
+        Assert.DoesNotContain("is left over then", one);
+    }
+
+    [Fact]
+    public async Task When_nothing_is_worse_the_gain_that_brings_most_leads()
+    {
+        var scenario = await ScenarioAsync("Lump", new ScenarioChange { OneOff = new() { On = Day(2027, 2, 1), FromAccountId = everyday.Id, ToAccountId = loan.Id, AmountCents = 40_000_00, Name = "Onto the loan" } });
+
+        var most = (await CompareAsync(scenario, 30)).Summary.WeekToWeek.Stretches.MaxBy(s => s.ToUseCents)!;
+        var (one, _, row) = await ReadAsync(scenario, 30);
+
+        Assert.True(most.WeeklyToUseCents > 500_00);
+        Assert.StartsWith($"{MoneyText.Dollars(most.WeeklyToUseCents)} more a week From ", Lead(one));
+        Assert.Contains("$40,000 out of your cash, once", row);
     }
 }
