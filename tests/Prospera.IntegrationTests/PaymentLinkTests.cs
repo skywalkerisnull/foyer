@@ -231,11 +231,8 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var halves = await home.GetAsync<ListOtherHalvesResponse>($"/v1/transactions/{received.Id}/otherHalves");
         Assert.Contains(halves.Transactions, t => t.Id == paid.Id);
 
-        for (var twice = 0; twice < 2; twice++)
-        {
-            var linked = await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
-            Assert.Equal((savings.Id, TransferLinker.Person), (linked.Outgoing.TransferAccountId, linked.Outgoing.LinkedBy));
-        }
+        var linked = await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        Assert.Equal((savings.Id, TransferLinker.Person), (linked.Outgoing.TransferAccountId, linked.Outgoing.LinkedBy));
     }
 
     [Fact]

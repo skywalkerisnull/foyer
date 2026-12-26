@@ -100,8 +100,8 @@ public sealed partial class TransactionGrpcService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (rows, accounts) = await LockAsync([outId!.Value, inId!.Value], ct);
         var (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
-        // Linked to each other already, perhaps by Prospera since the page was opened: what was asked for is so.
-        if (outgoing.TransferId is not null && outgoing.TransferId == incoming.TransferId)
+        // Prospera linked them to each other since the page was opened: what was asked for is so.
+        if (outgoing.TransferId is not null && outgoing.TransferId == incoming.TransferId && rows.Any(r => r.LinkedBy == LinkSource.Prospera))
         {
             var linked = await ToMessagesAsync([outgoing, incoming], ct);
             return new() { Outgoing = linked[0], Incoming = linked[1] };

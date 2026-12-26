@@ -19,7 +19,7 @@ internal sealed class NewRow(Account account, DateOnly date, long cents, string 
     public NewRow? OtherHalf { get; set; }
     /// <summary>The account at the other end, when its balance comes from values.</summary>
     public Account? TransferTo { get; init; }
-    /// <summary>Left for the owner to categorise or link.</summary>
+    /// <summary>Left for the owner to categorise.</summary>
     public bool LeaveAlone { get; init; }
 }
 
@@ -86,12 +86,11 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
         var dues = (await api.GetAsync<ListOccurrencesResponse>($"/v1/recurring/occurrences?{Day("from", from)}&{Day("to", today)}", ct)).Occurrences
             .Where(o => o.State is not (OccurrenceState.Paid or OccurrenceState.Skipped) && o.PlannedCents != 0).ToLookup(o => HistoryStage.FromDate(o.Due));
         var byId = items.ToDictionary(i => i.Id);
-        var suggested = ToSuggest(items);
         for (var day = from; day <= today; day = day.AddDays(1))
         {
             Interest(day);
             CardPayment(day, items);
-            foreach (var due in dues[day]) Pay(due, byId[due.ItemId], day, due.ItemId == suggested);
+            foreach (var due in dues[day]) Pay(due, byId[due.ItemId], day);
             Subscriptions(day, items);
             CardSpending(day);
             PersonalSpending(day);
@@ -188,11 +187,11 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
         var owed = -BalanceOn(card, day.AddDays(-1));
         var cents = agreed is { PaidInFull: false, SetPaymentCents: > 0 } ? Math.Min(agreed.SetPaymentCents, owed) : owed;
         var from = accounts.Values.FirstOrDefault(a => a.Id == agreed?.PaidFromAccountId) ?? accounts[Joint];
-        Transfer(from, card, day, cents, "the card payment", "REWARDS CARD PAYMENT 9002", "PAYMENT RECEIVED THANK YOU", leaveAlone: false);
+        Transfer(from, card, day, cents, "the card payment", "REWARDS CARD PAYMENT 9002", "PAYMENT RECEIVED THANK YOU");
     }
 
     /// <summary>What is due that day, as the item is now.</summary>
-    private void Pay(Occurrence due, RecurringItem item, DateOnly day, bool leaveAlone)
+    private void Pay(Occurrence due, RecurringItem item, DateOnly day)
     {
         var account = accounts.Values.FirstOrDefault(a => a.Id == due.AccountId);
         if (item.Kind != RecurringKind.Transfer)
@@ -226,11 +225,11 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
 
         var own = Wording(account, item, due.PlannedCents);
         var theirs = OtherWording(account, other, own, due.PlannedCents);
-        Transfer(from, to, day, cents, item.Name, from == account ? own : theirs, from == account ? theirs : own, leaveAlone);
+        Transfer(from, to, day, cents, item.Name, from == account ? own : theirs, from == account ? theirs : own);
     }
 
     /// <summary>Both sides on one day: the day it is due, or the first after it that the other account has nothing on or after.</summary>
-    private void Transfer(Account from, Account to, DateOnly due, long cents, string name, string outText, string inText, bool leaveAlone)
+    private void Transfer(Account from, Account to, DateOnly due, long cents, string name, string outText, string inText)
     {
         if (cents <= 0 || !IsOpen(from, due)) return;
         var day = IsOpen(to, due) ? due : covered[to.Id].AddDays(1);
@@ -240,7 +239,7 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
             return;
         }
 
-        var (paid, received) = (new NewRow(from, day, -cents, outText) { LeaveAlone = leaveAlone }, new NewRow(to, day, cents, inText) { LeaveAlone = leaveAlone });
+        var (paid, received) = (new NewRow(from, day, -cents, outText), new NewRow(to, day, cents, inText));
         (paid.OtherHalf, received.OtherHalf) = (received, paid);
         rows.AddRange([paid, received]);
     }
@@ -264,14 +263,6 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
     {
         var halves = history.Where(t => t.AccountId == account.Id && t.Description == own && t.TransferAccountId == other.Id).Select(t => t.TransferTransactionId).ToHashSet();
         return history.Where(t => halves.Contains(t.Id)).MaxBy(t => HistoryStage.FromDate(t.Date))?.Description ?? $"TRANSFER {(cents < 0 ? "FROM" : "TO")} {BudgetStage.Text(account.Name)}";
-    }
-
-    /// <summary>The one transfer that is left for the owner to confirm: a fortnightly one between ordinary accounts, if there is one.</summary>
-    private string ToSuggest(IEnumerable<RecurringItem> items)
-    {
-        bool Ordinary(string id) => accounts.Values.Any(a => a.Id == id && !a.IsDebt);
-        return items.Where(i => i.Kind == RecurringKind.Transfer && (i.LastDue is null || HistoryStage.FromDate(i.LastDue) >= today) && Ordinary(i.AccountId) && Ordinary(i.OtherAccountId))
-            .OrderBy(i => i.Frequency == Frequency.Fortnightly ? 0 : 1).ThenBy(i => i.Id, StringComparer.Ordinal).FirstOrDefault()?.Id ?? "";
     }
 
     /// <summary>What recurs without an item, for as long as it does and nobody made one of it.</summary>
@@ -445,8 +436,8 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
         }
 
         foreach (var note in notes) output.WriteLine($"  {note}");
-        var (unsorted, unlinked) = (rows.Count(r => r is { LeaveAlone: true, OtherHalf: null }), rows.Count(r => r is { LeaveAlone: true, OtherHalf: not null, Cents: < 0 }));
-        if (unsorted + unlinked > 0) output.WriteLine($"  Left for you: {unsorted} to categorise and {unlinked} transfers to confirm");
+        var unsorted = rows.Count(r => r.LeaveAlone);
+        if (unsorted > 0) output.WriteLine($"  Left for you: {unsorted} to categorise");
     }
 
     private static string Day(string name, DateOnly day) => $"{name}.year={day.Year}&{name}.month={day.Month}&{name}.day={day.Day}";
