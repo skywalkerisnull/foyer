@@ -23,6 +23,9 @@ public sealed class BudgetScheme(
 
     public BudgetEntity Budget => budget;
 
+    /// <summary>The same budget if other accounts were in the budgets.</summary>
+    public BudgetScheme With(IReadOnlyDictionary<Guid, Guid> accounts) => new(budget, accounts, Envelopes, categories);
+
     /// <summary>By position, then name.</summary>
     public IReadOnlyList<EnvelopeEntity> Envelopes { get; } =
         [.. envelopes.OrderBy(e => e.Position).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Id)];
