@@ -43,15 +43,13 @@ public sealed record Sharing(
     }
 
     /// <summary>
-    /// The same for a transfer to or from an account in no budget, and whose money that was when it was someone else's than the payer's or the
-    /// household's: paying one person's household card from another's savings pays the first back, and is owed to the second from then on. Not when
-    /// someone said whom the transfer was for.
+    /// The same for a transfer to or from an account in no budget, and whose money that was when it was someone else's than the payer's or the budget's it
+    /// is for: paying one person's card for the household from another's savings pays the first back, and is owed to the second from then on.
     /// </summary>
     public (Guid Budget, Guid? Funder) ResolveOutside(Guid accountId, Guid? own, DateOnly date, Guid outside)
     {
-        var (budget, why) = Resolve(accountId, null, own, date, outside);
-        return (budget, why == ForReason.Account && budget != BudgetByAccount[accountId] && Owners.TryGetValue(outside, out var owner) && owner != budget
-            && Starts.TryGetValue(owner, out var start) && start <= date ? owner : null);
+        var (budget, payer) = (Resolve(accountId, null, own, date, outside).Budget, BudgetByAccount[accountId]);
+        return (budget, budget != payer && Owners.TryGetValue(outside, out var owner) && owner != budget && owner != payer && Starts.TryGetValue(owner, out var start) && start <= date ? owner : null);
     }
 
     /// <summary>Two budgets, always the same way round: the household as the one that owes.</summary>

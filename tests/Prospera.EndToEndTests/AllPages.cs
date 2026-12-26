@@ -12,7 +12,8 @@ internal static class AllPages
     /// <param name="envelope">The address of an envelope's page.</param>
     /// <param name="scenario">The address of a what-if's page.</param>
     /// <param name="holding">The address of a holding's page.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding)
+    /// <param name="payment">The address of the page of a payment to a card.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment)
     {
         // One with a parameter needs an address here.
         var addresses = new Dictionary<string, string>
@@ -25,6 +26,7 @@ internal static class AllPages
             ["/week/envelopes/{id:guid}"] = envelope,
             ["/whatif/{id:guid}"] = scenario,
             ["/shares/{account:guid}/{security:guid}"] = holding,
+            ["/settle/payments/{id:guid}"] = payment,
             ["/error/{Status:int}"] = "/error/404",
         };
         var all = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)

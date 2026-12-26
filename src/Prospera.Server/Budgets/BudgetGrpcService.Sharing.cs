@@ -36,6 +36,7 @@ public sealed partial class BudgetGrpcService
             var (opening, since) = await OpeningAsync(then, now, from, ct);
             response.OpeningFrom = since.ToProto();
             response.Opening.AddRange(opening.Where(o => o.Key.Debtor == BudgetEntity.JointId).OrderBy(o => o.Key.Creditor).Select(o => new OwedAmount { BudgetId = o.Key.Creditor.ToString(), Cents = o.Value }));
+            if (since == from) response.OpeningByCards.AddRange((await UnpaidAsync(then, from, ct)).Where(o => o.Cents != opening.GetValueOrDefault((BudgetEntity.JointId, Guid.Parse(o.BudgetId)))));
             then = WithOpening(then, now, request.Choice, opening);
             response.OpeningBetween.AddRange(then.Opening.Where(o => o.Key.Debtor != BudgetEntity.JointId && o.Value != 0).OrderBy(o => o.Key).Select(o =>
             {

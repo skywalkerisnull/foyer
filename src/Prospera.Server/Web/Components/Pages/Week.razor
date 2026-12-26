@@ -24,6 +24,13 @@
 }
 <UnlinkedNotice Unlinked="unlinked" Budget="@at.Budget.Name" />
 @if (Now is { SafeToSpend.Owed.Count: > 0 } owing) { <div><OwedLines Safe="owing.SafeToSpend" BudgetId="@at.Budget.Id" Budgets="budgets" /></div> }
+@if (waiting > 0)
+{
+    <Notice Icon="question">
+        <p>@(waiting == 1 ? "1 card payment waits for you to say what it paid for." : $"{waiting} card payments wait for you to say what they paid for.")</p>
+        <a class="btn" href="@SharingText.Page">Settle @(waiting == 1 ? "it" : "them")</a>
+    </Notice>
+}
 @if (period.UnsortedCount > 0)
 {
     <Notice Icon="question">
@@ -136,6 +143,8 @@
 
 @code {
     private GetUnlinkedPaymentsResponse? unlinked;
+    /// <summary>How many card payments wait for a person to say what they were for.</summary>
+    private int waiting;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private BudgetAddress? at;
@@ -192,6 +201,7 @@
             var unlinkedRead = Api.GetUnlinkedPaymentsAsync(id, ct);
             await Task.WhenAll(periodRead, envelopesRead, movesRead, unlinkedRead);
             unlinked = await unlinkedRead;
+            if (address.IsNow) waiting = (await Api.ListCardPaymentsAsync(countOnly: true, ct)).WaitingCount;
             (period, envelopes, moves) = (await periodRead, await envelopesRead, await movesRead);
             if (address is { IsMonth: true, IsNow: true }) week = await Api.GetBudgetPeriodAsync(new() { BudgetId = id, View = BudgetView.Week }, ct);
             if (address is { IsMonth: false, IsNow: true }) goals = await Api.ListGoalsAsync(ct);

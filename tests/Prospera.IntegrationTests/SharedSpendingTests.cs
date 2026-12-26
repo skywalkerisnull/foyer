@@ -1,7 +1,9 @@
 using System.Net;
 using Grpc.Core;
+using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
+using Prospera.Server.Infrastructure;
 using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 using Date = Google.Type.Date;
@@ -353,5 +355,73 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
 
         Assert.Equal((month.Alex, ForReason.Purchase), ((await month.Home.ReadAsync(month.Own)).CountsForBudgetId, (await month.Home.ReadAsync(month.Own)).ForReason));
         Assert.Equal((BudgetScene.Joint, ForReason.Rule), ((await month.Home.ReadAsync(other)).CountsForBudgetId, (await month.Home.ReadAsync(other)).ForReason));
+    }
+
+    /// <summary>
+    /// The forecast takes the thirteen full weeks from 21 September to 20 December. In them Alex's card takes $130.00 for the household and $26.00 of Alex's own,
+    /// Sam's $65.00 and $39.00, and the joint account pays back the $130.00 and the $65.00. A week that is $15.00 for the household, $2.00 for Alex and $3.00 for Sam:
+    /// $20.00 in all, of which Alex's part is $2.00 and half of $15.00.
+    /// </summary>
+    [Fact]
+    public async Task The_forecast_counts_each_purchase_once_for_whom_it_was_for()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var samCard = scene.Home.NewAccount(AccountKind.CreditCard);
+        samCard.Owners[0].PersonId = scene.Home.Sam.Id;
+        var (alex, sam, samEveryday) = (await scene.Home.AddAsync(AccountKind.CreditCard), await scene.Home.AddAsync(samCard), await scene.SamsAccountAsync());
+        foreach (var budget in await scene.Api.ListBudgetsAsync(Ct)) await scene.Api.UpdateBudgetAsync(new() { Id = budget.Id, StartWeek = Day(2026, 9, 21), Version = budget.Version }, Ct);
+        await scene.Home.SpendAsync(alex, Day(2026, 10, 6), -26_00, "Hobby shop");
+        await scene.Home.SpendAsync(sam, Day(2026, 10, 7), -39_00, "Lunches");
+        var shared = new[] { await scene.Home.SpendAsync(alex, Day(2026, 10, 8), -130_00, "Grocer"), await scene.Home.SpendAsync(sam, Day(2026, 10, 9), -65_00, "Fuel") };
+        await scene.TransferAsync(scene.Everyday, alex, Day(2026, 11, 3), 130_00);
+        await scene.TransferAsync(scene.Everyday, sam, Day(2026, 11, 4), 65_00);
+        // In the week that isn't over, so it counts in none of the thirteen and only says that they are all here.
+        foreach (var account in new[] { scene.Everyday, scene.AlexEveryday, samEveryday }) await scene.Home.SpendAsync(account, Day(2026, 12, 21), -1_00, "Bank fee");
+        await scene.Api.SetForAsync(new() { Ids = { shared.Select(t => t.Id) }, ForBudgetId = BudgetScene.Joint }, Ct);
+
+        // Off, the joint account's payments to the cards are transfers that go on, and the cards' purchases are each person's.
+        Assert.Equal((0, 12_00, 8_00, 15_00), await WeeklyAsync());
+        // January's 31 days of $20.00, $12.00 and $8.00 a week, to within the cents that days are rounded by.
+        await JanuaryIsAsync(88_57, 53_14, 35_43);
+
+        await scene.Api.SetSharingAsync(new() { Version = (await scene.Api.GetSharingAsync(Ct)).Version, Choice = new() { On = true, From = Day(2026, 9, 21) } }, Ct);
+
+        Assert.Equal((15_00, 2_00, 3_00, 0), await WeeklyAsync());
+        // $20.00 again, now $9.50 of it Alex's and $10.50 Sam's.
+        await JanuaryIsAsync(88_57, 42_07, 46_50);
+
+        async Task<(long Joint, long Alex, long Sam, long Transfers)> WeeklyAsync()
+        {
+            var gaps = (await scene.Api.RunForecastAsync(new() { Years = 1 }, Ct)).Gaps;
+            long Spending(string name) => gaps.Where(g => g.Kind == ForecastGapKind.SpendingFromHistory && g.Name == name).Sum(g => g.WeeklyCents);
+            return (Spending("Joint"), Spending(scene.Home.Alex.DisplayName), Spending(scene.Home.Sam.DisplayName), gaps.Where(g => g.Kind == ForecastGapKind.TransfersFromHistory).Sum(g => g.WeeklyCents));
+        }
+
+        async Task JanuaryIsAsync(params long[] expected)
+        {
+            foreach (var (person, cents) in new[] { "", scene.Home.Alex.Id, scene.Home.Sam.Id }.Zip(expected))
+            {
+                var run = await scene.Api.RunForecastAsync(new() { Years = 1, PersonId = person }, Ct);
+                Assert.InRange(Math.Abs(run.Points.Single(p => p.Date.Equals(Day(2027, 1, 31))).MoneyOutCents), cents - 3, cents + 3);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Saying_whom_a_purchase_was_for_ends_what_is_remembered()
+    {
+        await using var month = await MonthAsync();
+        await month.TurnOnAsync();
+        var memory = month.Scene.Host.Services.GetRequiredService<HouseholdMemory>();
+        using var browser = await BrowserAsync(month);
+        Task<RunForecastResponse> AskAsync() => month.Api.RunForecastAsync(new() { Years = 1 }, Ct);
+        await AskAsync();
+        var worked = memory.WorkedOut;
+        await AskAsync();
+        Assert.Equal(worked, memory.WorkedOut);
+
+        using var tapped = await browser.SendFormAsync("/transactions", $"/transactions/{month.Own.Id}/for", ("for_budget_id", BudgetScene.Joint));
+        await AskAsync();
+        Assert.Equal(worked + 1, memory.WorkedOut);
     }
 }

@@ -12,7 +12,7 @@ namespace Prospera.Server.Transactions;
 /// pair there is other evidence for, and a recurring transfer whose other side isn't here yet. Each is written down with why,
 /// shown, and undone in one tap. It moves no money and changes no amount.
 /// </summary>
-public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences)
+public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences, PaymentSettler settler)
 {
     /// <summary>How long after, or before, a side that is waiting the other side's date may be.</summary>
     public const int WaitingDays = 10;
@@ -43,6 +43,10 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         await LinkCertainAsync(suggestions, fresh, fits, paid, accounts, ct);
         await db.SaveChangesAsync(ct);
         await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
+        await db.SaveChangesAsync(ct);
+        // What came in may be the payment, or the purchases that an earlier one was for.
+        // A payment can have waited on its card for the account it came from.
+        await settler.SettleCertainAsync([.. accounts.Keys], first.AddDays(-WaitingDays), last.AddDays(PaymentSettler.Days), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

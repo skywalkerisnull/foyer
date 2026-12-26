@@ -17,6 +17,7 @@
         }
         @if (Row.ReconciledOn is not null) { <ReconciledMark On="Row.ReconciledOn" /> }
         @if (Row.Note.Length > 0) { <span class="tx-note">@Row.Note</span> }
+        @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <span>@paid</span> }
     </span>
     @if (View is { Kind: RowView.Edit or RowView.Find } && IsOpen)
     {

@@ -189,7 +189,7 @@ public sealed partial class BudgetGrpcService
         if (scheme.Sharing.From is not { } start || !scheduled.Exists(d => d.OtherBudget is not null && d.CountedCents != 0)) return scheduled;
         var week = BudgetCalendar.WeekStart(today);
         var weeks = Enumerable.Range(1, ExpectedWeeks).Select(back => week.AddDays(-7 * back)).Where(monday => monday >= start && monday >= scheme.Budget.StartWeek).Order().ToArray();
-        var onTheirs = await lines.BoughtByOthersAsync(scheme, spends, weeks, ct);
+        var onTheirs = await lines.BoughtInAsync(scheme, spends, weeks, ct);
         var onOurs = await lines.BoughtForOthersAsync(scheme, weeks, ct);
         // What they still owe this one is paid back by those purchases first.
         var used = unpaid.Where(o => o.Value > 0).ToDictionary(o => (o.Key, true), o => o.Value);

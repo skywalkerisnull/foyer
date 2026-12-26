@@ -99,6 +99,26 @@ public class BothSidesTests
     public void An_arrival_elsewhere_isnt_taken_when_nothing_reached_the_account_it_was_marked_for() =>
         Assert.Equal([500_00, 500_00], Join(Out(1, 500_00), In(2, 500_00, Second)));
 
+    /// <summary>Less than half of the $1,270.00 has left, so it is another payment.</summary>
+    [Fact]
+    public void An_arrival_much_larger_than_what_left_isnt_its_other_side()
+    {
+        Assert.Equal([200_00, 1270_00], Join(Out(1, 200_00), In(10, 1270_00)));
+        // What left then belongs to the one that is like it.
+        Assert.Equal([200_00, 1270_00], Join(Out(1, 200_00), In(3, 1270_00), In(5, 120_00), In(6, 80_00)));
+    }
+
+    /// <summary>Ten years of weekly payments, each a week late, to two cards.</summary>
+    [Fact]
+    public void Years_of_them_take_a_moment()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var sides = Enumerable.Range(0, 520).SelectMany(w => new[] { Out(7 * w, 250_00), In((7 * w) + 7, 250_00), Out((7 * w) + 1, 90_00 + w, Second), In((7 * w) + 9, 90_00 + w, Second) }).ToList();
+
+        Assert.Equal(sides.Where(s => !s.Arrived).Sum(s => s.Cents), BothSides.Join(sides).Sum(m => m.Cents));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"It took {clock.Elapsed}.");
+    }
+
     [Fact]
     public void One_side_alone_counts_as_it_did()
     {

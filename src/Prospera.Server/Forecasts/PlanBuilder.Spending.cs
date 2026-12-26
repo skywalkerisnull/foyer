@@ -412,13 +412,27 @@ public sealed partial class PlanBuilder
                          join o in db.Transactions on t.TransferId equals o.TransferId
                          where o.Id != t.Id
                          select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
-            // What was marked on both accounts moved once.
-            var marked = (await BudgetLines.MarkedMovesAsync(recent, ct)).Where(m => !matched.Overlaps(IdsOf(m))).ToList();
-            var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), m.From, m.To))
-                .Concat(marked.Select(m => (Date: m.On, m.Cents, m.From, m.To))).Where(m => open.ContainsKey(m.From) && open.ContainsKey(m.To)).ToList();
+            // What was marked on both accounts moved once. The two are put together before the weeks are cut, or a side at the edge would count alone.
+            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, ct)).Where(m => m.On >= first && m.On <= last && !matched.Overlaps(IdsOf(m))).ToList();
+            var said = await db.Transactions.Where(t => t.Date >= first && (t.TransferId != null || t.TransferAccountId != null) && (t.ForBudgetId != null || t.SettledFor != null))
+                .Select(t => new { t.Id, For = t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId }).ToDictionaryAsync(t => t.Id, t => t.For, ct);
+            var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId])))
+                .Concat(marked.Select(m => (Date: m.On, m.Cents, Ends: Whose(m.From, m.To, m.On, IdsOf(m))))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To)).Where(m => open.ContainsKey(m.From) && open.ContainsKey(m.To)).ToList();
             // What those paid back is taken off apart, since one can have reached accounts of several budgets.
             var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => IdsOf(m).Contains(c.Crossing.Id) && sharing.BudgetByAccount.GetValueOrDefault(m.To) == c.Crossing.To).Take(1)
                 .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.From), To: At(m.To)))).ToList();
+            // Money from outside the budgets for a card goes to the budget it is for, which pays its own purchases here, or to whoever's money paid it for that one.
+            (Guid From, Guid To) Whose(Guid from, Guid to, DateOnly on, IEnumerable<Guid> ids)
+            {
+                var (goes, comes) = (sharing.BudgetByAccount.ContainsKey(from), sharing.BudgetByAccount.ContainsKey(to));
+                if (goes == comes) return (from, to);
+                var (own, outside) = goes ? (from, to) : (to, from);
+                var (budget, funder) = sharing.ResolveOutside(own, ids.Select(id => said.GetValueOrDefault(id)).FirstOrDefault(f => f is not null), on, outside);
+                if (budget == sharing.BudgetByAccount[own]) return (from, to);
+                var main = budgets.FirstOrDefault(b => b.Scheme.Budget.Id == (funder ?? budget))?.Main ?? own;
+                return goes ? (main, to) : (from, main);
+            }
+
             static IEnumerable<Guid> IdsOf(MarkedMove m) => m.Arrived.Select(a => a.Side.Id).Concat(m.Left is null ? [] : [m.Left.Id]);
             // Everything a budget earns and spends is on its main account, so its transfers are too.
             Guid At(Guid account) => MainOf(account, budgets) ?? account;

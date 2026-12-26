@@ -35,6 +35,45 @@
             @if (owed.OpeningCents != 0) { <p class="small soft">@SharingText.Owes(owed.OtherBudgetId, owed.BudgetId, owed.OpeningCents, names) when this started, on @DayText.Short(sharing.From).</p> }
         </section>
     }
+    @if (payments.WaitingCount > 0)
+    {
+        <section class="panel" aria-labelledby="waiting">
+            <h2 id="waiting">@(payments.WaitingCount == 1 ? "1 card payment waits" : $"{payments.WaitingCount} card payments wait") for you to say what @(payments.WaitingCount == 1 ? "it" : "they") paid for</h2>
+            <p>The purchases then count for whoever paid. Prospera settles a payment by itself when only one set of purchases comes to it.</p>
+            <ul class="list">
+                @foreach (var payment in payments.Waiting)
+                {
+                    <li>
+                        <span class="list-main">@SettlingText.Route(payment, names)<small>@(payment.SetCount switch { 0 => "Nothing comes to exactly this", 1 => "1 suggestion", >= 100 => "Many sets of purchases fit", var n => $"{n} sets of purchases fit" })</small></span>
+                        <Money Cents="payment.AmountCents" />
+                        <a class="btn" href="@SettlingText.Link(payment)" aria-label="@($"Choose what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names)} paid for")">Choose</a>
+                    </li>
+                }
+            </ul>
+            @if (payments.WaitingCount > payments.Waiting.Count) { <p class="small soft">And @(payments.WaitingCount - payments.Waiting.Count) older.</p> }
+        </section>
+    }
+    @if (payments.SettledCount > 0)
+    {
+        <section class="panel" aria-labelledby="settled">
+            <h2 id="settled">What card payments paid for</h2>
+            <ul class="list">
+                @foreach (var payment in payments.Settled)
+                {
+                    <li>
+                        <span class="list-main">
+                            @SettlingText.Route(payment, names)
+                            @foreach (var purchase in payment.Purchases) { <small>@MoneyText.Format(purchase.Cents) @purchase.Description, @DayText.Short(purchase.Date.ToDay())</small> }
+                            <small>@SettlingText.Why(payment)@(payment.AmountCents - payment.Purchases.Sum(p => p.Cents) is > 0 and var over && payment.How != SettledHow.None ? $" {MoneyText.Format(over)} of it isn't for a purchase here." : "")</small>
+                        </span>
+                        <Money Cents="payment.AmountCents" />
+                        <PostButton Action="@(SettlingText.Link(payment) + "/undo")" Label="Undo" Says="@($"Undo what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names)} paid for")" />
+                    </li>
+                }
+            </ul>
+            @if (payments.SettledCount > payments.Settled.Count) { <p class="small soft">And @(payments.SettledCount - payments.Settled.Count) older.</p> }
+        </section>
+    }
     <section class="panel" aria-labelledby="usual">
         <h2 id="usual">What is usually for whom</h2>
         <p>A purchase goes by what you tapped on it, then its category, then its account. Tap a purchase under <a href="/transactions">Transactions</a> when it is different.</p>
@@ -145,6 +184,7 @@ else
     private static readonly string Joint = Data.BudgetEntity.JointId.ToString();
     private HouseholdNames? names;
     private SharedSpending sharing = new();
+    private ListCardPaymentsResponse payments = new();
     private SharingChoice? choice;
     private PreviewSharingResponse? preview;
     private IReadOnlyList<(string Id, long Cents, bool Ticked)> offers = [];
@@ -164,6 +204,7 @@ else
         var counted = called.Budgets.SelectMany(b => b.AccountIds).ToHashSet();
         budgetAccounts = [.. called.Accounts.Where(a => a.ClosedOn is null && counted.Contains(a.Id))];
         asked = SharingForms.IsAsking(Context.Request) || Context.Request.Query.ContainsKey("from") || State.Refused is { Action: "/settle/on" or "/settle/change" };
+        if (sharing.On) payments = await Api.ListCardPaymentsAsync(ct: ct);
         if (!sharing.On || asked) await PreviewAsync(called, ct);
         names = called;
     }
@@ -209,12 +250,27 @@ else
         var saved = sharing.On ? sharing.Owed.FirstOrDefault(o => o.BudgetId == budgetId && SharingText.IsJoint(o.OtherBudgetId))?.OpeningCents ?? 0 : 0;
         var stays = sharing.On && choice!.From.ToDay() == sharing.From.ToDay();
         var used = choice!.Opening.FirstOrDefault(o => o.BudgetId == budgetId)?.Cents ?? (stays ? saved : worked);
+        var byCards = stays ? worked : preview!.OpeningByCards.FirstOrDefault(o => o.BudgetId == budgetId)?.Cents;
         var hint = "Put a minus in front if it was the other way round." + (used != worked ? $" Prospera works out {MoneyText.Format(worked)}." : "")
             + (!stays && saved != 0 && saved != used ? $" {MoneyText.Format(saved)} is saved for the start on {DayText.Short(sharing.From)}." : "");
         return @<text>
             <input type="hidden" name="@(SharingForms.Shown + budgetId)" value="@MoneyText.ForInput(used)" />
             <Field Name="@("owed-" + budgetId)" Label="@($"The household owed {names!.BudgetName(budgetId)}")" Money="true" Value="@MoneyText.ForInput(used)" Hint="@hint" autocomplete="off" />
+            @if (byCards is { } cards && cards != used)
+            {
+                <p><Icon Name="alert" /> The newest purchases still unpaid on the cards then come to @MoneyText.Format(cards). Older ones may have come in since it was saved. <a class="tap" href="@With(budgetId, cards)">Use @MoneyText.Format(cards)</a></p>
+            }
         </text>;
+    }
+
+    /// <summary>The address of this preview with another amount for one person.</summary>
+    private string With(string budgetId, long cents)
+    {
+        var query = new List<KeyValuePair<string, string?>> { new("from", fromText) };
+        query.AddRange(choice!.Categories.Select(c => KeyValuePair.Create(c.ForBudgetId.Length > 0 ? "category" : "offered", (string?)c.Id)));
+        query.AddRange(choice.Accounts.Select(a => KeyValuePair.Create("account-" + a.Id, (string?)a.ForBudgetId)));
+        query.AddRange(choice.Opening.Where(o => o.BudgetId != budgetId).Append(new OwedAmount { BudgetId = budgetId, Cents = cents }).Select(o => KeyValuePair.Create("owed-" + o.BudgetId, (string?)MoneyText.ForInput(o.Cents))));
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(SharingText.Page, query);
     }
 
     /// <summary>Where the amounts come from.</summary>

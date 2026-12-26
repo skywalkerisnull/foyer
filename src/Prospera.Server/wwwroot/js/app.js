@@ -49,6 +49,24 @@
   });
 })();
 
+// What a payment to a card was for: adds up the ticked purchases. SettlingText.Sum says the same without this.
+(function () {
+  'use strict';
+
+  function money(cents) {
+    return (cents < 0 ? '\u2212$' : '$') + (Math.abs(cents) / 100).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  document.addEventListener('change', function (event) {
+    var form = event.target.closest ? event.target.closest('form[data-pick-total]') : null;
+    if (!form) return;
+    var total = Number(form.dataset.pickTotal), ticked = 0;
+    form.querySelectorAll('input[data-cents]:checked').forEach(function (input) { ticked += Number(input.dataset.cents); });
+    form.querySelector('[data-pick-left]').textContent = money(ticked) + ' of ' + money(total) + ', '
+      + (ticked === total ? 'all of it' : ticked < total ? money(total - ticked) + ' to go' : money(ticked - total) + ' too much');
+  });
+})();
+
 // Search. What is typed is kept here in memory only, never in an address or the browser's storage. It fills /search again when
 // the field at the top of a page takes it there, and when back leads there from a result.
 (function () {

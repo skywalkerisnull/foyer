@@ -396,6 +396,20 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     /// <summary>Whether spending is shared, what is usually for whom, and what is owed.</summary>
     public Task<SharedSpending> GetSharingAsync(CancellationToken ct = default) => SendAsync<SharedSpending>(HttpMethod.Get, "v1/sharing", null, ct);
 
+    /// <summary>Payments that reached one person's card from another budget, and what they were for.</summary>
+    public Task<ListCardPaymentsResponse> ListCardPaymentsAsync(bool countOnly = false, CancellationToken ct = default) =>
+        SendAsync<ListCardPaymentsResponse>(HttpMethod.Get, countOnly ? "v1/cardPayments?count_only=true" : "v1/cardPayments", null, ct);
+
+    /// <summary>One of them, with what it could be for.</summary>
+    public Task<CardPayment> GetCardPaymentAsync(string id, bool older, CancellationToken ct = default) =>
+        SendAsync<CardPayment>(HttpMethod.Get, $"v1/cardPayments/{Uri.EscapeDataString(id)}?older={(older ? "true" : "false")}", null, ct);
+
+    public Task<SettlePurchasesResponse> SettlePurchasesAsync(SettlePurchasesRequest request, CancellationToken ct = default) =>
+        SendAsync<SettlePurchasesResponse>(HttpMethod.Post, $"v1/cardPayments/{Uri.EscapeDataString(request.Id)}:settle", request, ct);
+
+    public Task<UndoSettlingResponse> UndoSettlingAsync(string id, CancellationToken ct = default) =>
+        SendAsync<UndoSettlingResponse>(HttpMethod.Post, $"v1/cardPayments/{Uri.EscapeDataString(id)}:undo", new UndoSettlingRequest { Id = id }, ct);
+
     /// <summary>What was marked as a transfer on two accounts and is taken for one payment.</summary>
     public async Task<IReadOnlyList<JoinedPayment>> ListJoinedPaymentsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListJoinedPaymentsResponse>(HttpMethod.Get, "v1/sharing/joinedPayments", null, ct)).Payments;

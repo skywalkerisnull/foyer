@@ -138,6 +138,37 @@ service TransactionService {
     option (google.api.http) = {get: "/v1/transfers:missing"};
   }
 
+  // Lists payments that reached one person's card from another budget's account since shared spending started: those nobody has said the
+  // purchases of yet, and those that settled purchases. Empty while shared spending is off.
+  rpc ListCardPayments(ListCardPaymentsRequest) returns (ListCardPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/cardPayments"};
+  }
+
+  // Gives one of them with the purchases it could be for.
+  rpc GetCardPayment(GetCardPaymentRequest) returns (GetCardPaymentResponse) {
+    option (google.api.http) = {
+      get: "/v1/cardPayments/{id}"
+      response_body: "payment"
+    };
+  }
+
+  // Says which purchases a payment was for, or that it was for none in particular. They then count for the budget that paid. It moves no
+  // money and changes no amount.
+  rpc SettlePurchases(SettlePurchasesRequest) returns (SettlePurchasesResponse) {
+    option (google.api.http) = {
+      post: "/v1/cardPayments/{id}:settle"
+      body: "*"
+    };
+  }
+
+  // Takes that back, whoever said it. The purchases are for whom they were before, and Prospera doesn't choose for this payment again.
+  rpc UndoSettling(UndoSettlingRequest) returns (UndoSettlingResponse) {
+    option (google.api.http) = {
+      post: "/v1/cardPayments/{id}:undo"
+      body: "*"
+    };
+  }
+
   // Says which budget purchases are for, wherever they were paid: several at once, or one part of a split one. It counts while shared
   // spending is on. Leaves out what can't be for another budget: income, transfers between budget accounts, and what is on no budget's account.
   rpc SetFor(SetForRequest) returns (SetForResponse) {
@@ -202,6 +233,12 @@ message Transaction {
   string counts_for_budget_id = 23;
   // What decided that.
   ForReason for_reason = 24;
+  // The id of the payment to its card that settled it; empty when none did.
+  string settled_by_id = 25;
+  // The bank's date for that payment, on the card.
+  google.type.Date settled_on = 26;
+  // The id of the account that payment came from.
+  string settled_from_account_id = 27;
 }
 
 // What decided which budget a purchase is for.
@@ -582,3 +619,120 @@ message UnlinkTransferResponse {
   // The transaction asked about, no longer a transfer.
   Transaction transaction = 1;
 }
+
+// Asks for the payments to cards.
+message ListCardPaymentsRequest {
+  // Whether to give only how many there are.
+  bool count_only = 1;
+}
+
+// The answer.
+message ListCardPaymentsResponse {
+  // Those that wait for someone to say what they were for, newest first: 20 at most.
+  repeated CardPayment waiting = 1;
+  // How many wait in all.
+  int32 waiting_count = 2;
+  // Those that settled purchases or were said to be for none in particular, newest first: 50 at most.
+  repeated CardPayment settled = 3;
+  // How many of those there are in all.
+  int32 settled_count = 4;
+}
+
+// How the purchases of a payment were chosen.
+enum SettledHow {
+  // They weren't.
+  SETTLED_HOW_UNSPECIFIED = 0;
+  // Prospera did, because only one set of purchases came to it.
+  SETTLED_HOW_PROSPERA = 1;
+  // A person did.
+  SETTLED_HOW_PERSON = 2;
+  // A person said it wasn't for particular purchases.
+  SETTLED_HOW_NONE = 3;
+}
+
+// A payment to a card from an account of another budget.
+message CardPayment {
+  // The id of its transaction on the card.
+  string id = 1;
+  // Send it back when saying what it was for.
+  uint32 version = 2;
+  // The bank's date for it, on the card.
+  google.type.Date date = 3;
+  // How much; positive.
+  int64 amount_cents = 4;
+  // The id of the card's account.
+  string account_id = 5;
+  // The id of the account it came from.
+  string from_account_id = 6;
+  // The id of the budget that paid, which its purchases count for.
+  string for_budget_id = 7;
+  // How its purchases were chosen.
+  SettledHow how = 8;
+  // The purchases it settled, or those it could be for while it waits, oldest first. A refund takes some off.
+  repeated SettledPurchase purchases = 9;
+  // Sets of them that come to it exactly, likeliest first: 5 at most.
+  repeated PurchaseSet sets = 10;
+  // How many sets do; 100 stands for that many or more.
+  int32 set_count = 11;
+  // Whether every purchase was looked at. When it isn't, there may be more sets.
+  bool all_searched = 12;
+}
+
+// A purchase or refund on the card, as far as the paying budget can have paid for it.
+message SettledPurchase {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The bank's date for it.
+  google.type.Date date = 2;
+  // What the bank or the person who added it says it is.
+  string description = 3;
+  // What it takes of the payment: negative for a refund. Parts that someone said were for others aren't in it.
+  int64 cents = 4;
+  // Whether it counts for the budget that paid already, apart from the payment.
+  bool already_theirs = 5;
+}
+
+// Purchases that come to a payment together.
+message PurchaseSet {
+  // Their transactions' ids.
+  repeated string transaction_ids = 1;
+}
+
+// Asks for one payment.
+message GetCardPaymentRequest {
+  // Its id.
+  string id = 1;
+  // Whether to give purchases from 60 days before it to 3 days after, not only the 14 days up to it.
+  bool older = 2;
+}
+
+// The answer.
+message GetCardPaymentResponse {
+  // The payment.
+  CardPayment payment = 1;
+}
+
+// Says which purchases a payment was for.
+message SettlePurchasesRequest {
+  // The payment's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+  // The purchases' ids. They can come to less than the payment, not to more. Empty when it wasn't for particular ones.
+  repeated string transaction_ids = 3;
+}
+
+// The answer.
+message SettlePurchasesResponse {
+  // How many purchases it settled.
+  int32 count = 1;
+}
+
+// Takes back what a payment was for.
+message UndoSettlingRequest {
+  // The payment's id.
+  string id = 1;
+}
+
+// The answer.
+message UndoSettlingResponse {}
