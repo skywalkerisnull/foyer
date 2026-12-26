@@ -20,6 +20,7 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
 {
     private const int OldValueDays = 90;
 
+    [AssistantMayRead]
     public override async Task<GetNetWorthResponse> GetNetWorth(GetNetWorthRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -68,6 +69,7 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
         }
     }
 
+    [AssistantMayRead]
     public override async Task<GetNetWorthHistoryResponse> GetNetWorthHistory(GetNetWorthHistoryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -105,22 +107,35 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
         DateOnly LastMonthEnds(int count) => new DateOnly(today.Year, today.Month, 1).AddMonths(-count);
     }
 
+    [AssistantMayRead]
     public override async Task<GetMoneyInOutResponse> GetMoneyInOut(GetMoneyInOutRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         var read = new Fields();
-        if (request.Year is < 1900 or > 9998) read.Wrong("year", "Choose a year.");
-        if (request.Month is < 1 or > 12) read.Wrong("month", "Choose a month.");
+        var days = request.From is not null || request.To is not null;
+        DateOnly? first = null, last = null;
+        if (days)
+        {
+            (first, last) = (read.Day("from", request.From, "Enter a date."), read.Day("to", request.To, "Enter a date."));
+            if (last < first) read.Wrong("to", "This is before the first date.");
+            if (request.Year != 0 || request.Month != 0) read.Wrong("year", "Choose a month or two dates, not both.");
+        }
+        else
+        {
+            if (request.Year is < 1900 or > 9998) read.Wrong("year", "Choose a year.");
+            if (request.Month is < 1 or > 12) read.Wrong("month", "Choose a month.");
+        }
+
         var personId = read.OptionalId("person_id", request.PersonId);
         read.ThrowIfInvalid();
-        var from = new DateOnly(request.Year, request.Month, 1);
-        var to = from.AddMonths(1);
+        var from = first ?? new DateOnly(request.Year, request.Month, 1);
+        var to = last ?? from.AddMonths(1).AddDays(-1);
 
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         if (personId is not null && !await db.People.AnyAsync(p => p.Id == personId, ct)) throw RpcErrors.NotFound("Person");
 
         // By account, because each has shares of its own. Without a category, money in and money out stay apart.
-        var counted = db.Transactions.Where(t => t.Date >= from && t.Date < to && t.TransferId == null && t.TransferAccountId == null
+        var counted = db.Transactions.Where(t => t.Date >= from && t.Date <= to && t.TransferId == null && t.TransferAccountId == null
                 && (personId == null || db.Set<AccountShareEntity>().Any(s => s.AccountId == t.AccountId && s.PersonId == personId)));
         var sums = await CategoryLines.Query(db, counted)
             .GroupBy(t => new { t.AccountId, t.CategoryId, Out = t.CategoryId == null && t.AmountCents < 0 })

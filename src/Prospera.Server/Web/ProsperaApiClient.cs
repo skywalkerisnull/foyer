@@ -6,6 +6,7 @@ using Google.Protobuf;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 
 namespace Prospera.Server.Web;
 
@@ -303,6 +304,10 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<GetMoneyInOutResponse> GetMoneyInOutAsync(int year, int month, string personId = "", CancellationToken ct = default) =>
         SendAsync<GetMoneyInOutResponse>(HttpMethod.Get, "v1/money-in-out" + Query(("year", Number(year)), ("month", Number(month)), ("person_id", personId)), null, ct);
 
+    /// <summary>The same between two days.</summary>
+    public Task<GetMoneyInOutResponse> GetMoneyInOutAsync(Google.Type.Date from, Google.Type.Date to, CancellationToken ct = default) =>
+        SendAsync<GetMoneyInOutResponse>(HttpMethod.Get, "v1/money-in-out" + Query([.. Day("from", from), .. Day("to", to)]), null, ct);
+
     /// <summary>Recurring income, bills and transfers, by kind and name.</summary>
     public async Task<IReadOnlyList<RecurringItem>> ListRecurringItemsAsync(bool includeEnded = false, CancellationToken ct = default) =>
         (await SendAsync<ListRecurringItemsResponse>(HttpMethod.Get, $"v1/recurring{Query(("include_ended", includeEnded ? "true" : ""))}", null, ct)).Items;
@@ -534,6 +539,24 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<Scenario> MoveChangeAsync(MoveChangeRequest request, CancellationToken ct = default) =>
         SendAsync<Scenario>(HttpMethod.Post, $"v1/scenarios/{Uri.EscapeDataString(request.ScenarioId)}/changes/{Uri.EscapeDataString(request.Id)}:move", request, ct);
 
+    /// <summary>The forecast with some changes made, which aren't saved.</summary>
+    public Task<TryChangesResponse> TryChangesAsync(TryChangesRequest request, CancellationToken ct = default) =>
+        SendAsync<TryChangesResponse>(HttpMethod.Post, "v1/scenarios:try", request, ct);
+
+    /// <summary>Whether AI assistants can read, and who has agreed.</summary>
+    public Task<AssistantAccess> GetAssistantAccessAsync(CancellationToken ct = default) =>
+        SendAsync<AssistantAccess>(HttpMethod.Get, "v1/assistant", null, ct);
+
+    public Task<AssistantAccess> AllowAssistantAsync(CancellationToken ct = default) =>
+        SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:allow", new AllowAssistantRequest(), ct);
+
+    public Task<AssistantAccess> StopAssistantAsync(CancellationToken ct = default) =>
+        SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:stop", new StopAssistantRequest(), ct);
+
+    /// <summary>What assistants asked for lately, newest first.</summary>
+    public Task<ListAssistantCallsResponse> ListAssistantCallsAsync(string pageToken = "", CancellationToken ct = default) =>
+        SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, $"v1/assistant/calls{Query(("page_token", pageToken))}", null, ct);
+
     public Task<CompareScenariosResponse> CompareScenariosAsync(CompareScenariosRequest request, CancellationToken ct = default) =>
         SendAsync<CompareScenariosResponse>(HttpMethod.Post, "v1/scenarios:compare", request, ct);
 
@@ -609,15 +632,28 @@ public sealed class ProsperaApiClient(HttpClient http)
     }
 }
 
-/// <summary>Forwards the signed-in browser session's access token to the API as a bearer token.</summary>
-public sealed class AccessTokenHandler(IHttpContextAccessor accessor) : DelegatingHandler
+/// <summary>
+/// Forwards the signed-in browser session's access token to the API as a bearer token. For an assistant's tool it is the request's
+/// own token instead, with the secret that says so; never the cookie.
+/// </summary>
+internal sealed class AccessTokenHandler(IHttpContextAccessor accessor, AssistantLoopback loopback) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (accessor.HttpContext is { } context
-            && await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token)
+        if (accessor.HttpContext is { } context)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (context.Request.Path.StartsWithSegments(AssistantAuth.Path))
+            {
+                if (context.User.IsAssistant() && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization, out var own))
+                {
+                    request.Headers.Authorization = own;
+                    loopback.Sign(request);
+                }
+            }
+            else if (await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
         }
 
         return await base.SendAsync(request, ct);

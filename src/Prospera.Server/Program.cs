@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Server.Accounts;
+using Prospera.Server.Assistant;
 using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Categories;
@@ -13,6 +14,7 @@ using Prospera.Server.Holdings;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Loans;
+using Prospera.Server.Mcp;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
 using Prospera.Server.Recurring;
@@ -57,14 +59,19 @@ builder.Services.AddGrpc(o => o.Interceptors.Add<RpcFailureInterceptor>()).AddJs
     o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor))
     .AddServiceOptions<ImportGrpcService>(o => o.MaxReceiveMessageSize = ImportGrpcService.MaxRequestBytes);
 builder.Services.AddHostedService<ImportDraftCleaner>();
+builder.Services.AddHostedService<AssistantCallCleaner>();
 
 // The web front end: static SSR + htmx, reaching data only through the API's REST routes.
 builder.Services.AddTransient<AccessTokenHandler>();
-builder.Services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:8080/"))
+builder.Services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? AuthSetup.DefaultApiBaseUrl))
+    // Straight to this same process: a token never goes by way of a proxy, or on to another address.
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
     .AddHttpMessageHandler<AccessTokenHandler>();
 builder.Services.AddRazorComponents();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAntiforgery(o => { o.Cookie.Name = "prospera.af"; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
+// Only where it is set up for (Auth:AssistantAudience): an MCP server through which AI assistants read, and nothing else.
+var assistants = builder.Services.AddAssistants(builder.Configuration);
 builder.Services.AddScoped<PageState>();
 builder.Services.AddPageCompression();
 builder.Services.AddSingleton<ExportTurn>();
@@ -79,6 +86,7 @@ var app = builder.Build();
 _ = app.Services.GetRequiredService<HouseholdClock>().Today();
 await app.MigrateDatabaseAsync();
 await app.AddStarterCategoriesAsync();
+await app.AddMissingBudgetsAsync();
 
 app.UseForwardedHeaders();
 app.UseProsperaSecurityHeaders();
@@ -111,6 +119,7 @@ app.UseNoStore();
 app.UseAuthentication();
 app.UseMiddleware<EndedSessionMiddleware>();
 app.UseAuthorization();
+if (assistants) app.UseRateLimiter(); // after authorization: strangers can't use the limit up
 app.UseMiddleware<UploadLimitMiddleware>();
 app.UseAntiforgery();
 app.UseMiddleware<ApiFailureMiddleware>();
@@ -136,6 +145,8 @@ app.MapGrpcService<FlowGrpcService>();
 app.MapGrpcService<LoanInterestGrpcService>();
 app.MapGrpcService<LoanGrpcService>();
 app.MapGrpcService<SearchGrpcService>();
+app.MapGrpcService<AssistantGrpcService>();
+if (assistants) app.MapAssistants();
 app.MapWebEndpoints();
 app.MapRazorComponents<App>();
 

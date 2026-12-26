@@ -7,6 +7,31 @@
       "tokenExpiry": 3600,
       "requestMappings": [
         {
+          "requestParam": "client_id",
+          "match": "prospera-assistant",
+          "claims": { "aud": ["prospera-assistant-api"], "azp": "prospera-assistant", "roles": ["member"], "scp": "assistant_read", "name": "${subject}", "preferred_username": "${subject}" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\bassistant_read\\b.*",
+          "claims": { "aud": ["prospera-assistant-api"], "azp": "prospera-assistant", "roles": ["member"], "scp": "other assistant_read", "sub": "${clientId}", "name": "${clientId}" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\bassistant_no_scope\\b.*",
+          "claims": { "aud": ["prospera-assistant-api"], "azp": "prospera-assistant", "roles": ["member"], "sub": "${clientId}", "name": "${clientId}" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\bassistant_other_client\\b.*",
+          "claims": { "aud": ["prospera-assistant-api"], "azp": "another-client", "roles": ["member"], "scp": "assistant_read", "sub": "${clientId}", "name": "${clientId}" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\bassistant_no_role\\b.*",
+          "claims": { "aud": ["prospera-assistant-api"], "azp": "prospera-assistant", "scp": "assistant_read", "sub": "${clientId}", "name": "${clientId}" }
+        },
+        {
           "requestParam": "subject",
           "match": "(?i)^scoped-.+",
           "claims": { "aud": ["prospera-web", "prospera-api"], "roles": ["member"], "scp": "other access_as_user", "name": "${subject}", "preferred_username": "${subject}" }
