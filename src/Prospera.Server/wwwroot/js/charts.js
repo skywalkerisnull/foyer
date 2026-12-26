@@ -7,7 +7,7 @@
 (function () {
   'use strict';
 
-  var SVG = 'http://www.w3.org/2000/svg', EDGE = 8, APART = 14, SAY_AFTER = 150;
+  var SVG = 'http://www.w3.org/2000/svg', EDGE = 8, APART = 14, SAY_AFTER = 150, SLOP = 8;
   var CHARTS = '.chart[data-series]';
   var read = new WeakMap(); // what each drawing holds, by its svg
   var current = null;       // { plot, svg, at, by }: by is 'mouse', 'touch' or 'keys'
@@ -34,14 +34,15 @@
 
   // ---- What a drawing holds ----
 
-  // "Jan 2027: Forecast $15,820; Goal $18,000", by the names it can have. They are taken in turn, so a name may hold any character.
+  // "Jan 2027: Forecast $15,820; Goal $18,000", or with parts, "Money in $100 (Alex $60, Sam $40); Money out $50 (Alex $30, Sam $20)",
+  // by the names it can have. They are taken in turn, so a name may hold any character.
   function parse(text, names) {
     var colon = text.indexOf(': '), rest = text.slice(colon + 2), values = [];
     names.forEach(function (name, i) {
-      var amount = rest.indexOf(name + ' ') === 0 ? /^[^\s;]*\$[^\s;]+/.exec(rest.slice(name.length + 1)) : null;
+      var amount = rest.indexOf(name + ' ') === 0 ? /^[^\s\d$]?\$\d[\d,]*(\.\d+)?(?=$|; |, | \(|\))/.exec(rest.slice(name.length + 1)) : null;
       if (!amount) return; // nothing for it at this date
       values[i] = amount[0];
-      rest = rest.slice(name.length + 1 + amount[0].length + 2);
+      rest = rest.slice(name.length + 1 + amount[0].length).replace(/^(\); |; |, | \(|\))/, '');
     });
     return { date: text.slice(0, colon), values: values };
   }
@@ -64,7 +65,7 @@
     var chart = svg.closest(CHARTS), hits = Array.from(svg.querySelectorAll('.hit'));
     var series = JSON.parse(chart.dataset.series).map(function (one) {
       var path = one[1] === null ? null : svg.querySelector('path.line' + one[1].split(' ').filter(Boolean).map(function (c) { return '.' + CSS.escape(c); }).join(''));
-      return { name: one[0], look: one[1], places: path && places(path) };
+      return { name: one[0], look: one[1], part: !!one[2], places: path && places(path) };
     });
     var names = series.map(function (s) { return s.name; });
     var line = series.find(function (s) { return s.places; });
@@ -83,7 +84,7 @@
       var dates = chart.dataset.dates.split('|');
       points = chart.dataset.values.split('|').map(function (value, i) {
         var x = line.places[i].x;
-        return { date: dates[i], values: [value], x: x, from: i ? (line.places[i - 1].x + x) / 2 : x, half: 0 };
+        return { date: dates[i], values: value.split(';'), x: x, from: i ? (line.places[i - 1].x + x) / 2 : x, half: 0 };
       });
     }
 
@@ -118,8 +119,9 @@
     var key = legend && legend.matches('.legend') && Array.from(legend.children).find(function (one) { return one.textContent.trim() === series.name.trim(); });
     if (key) return key.cloneNode(true);
     var words = make('span', 'key');
-    var drawn = series.look !== null && Array.from(svg.querySelectorAll('path, rect')).find(function (el) { return el.matches(series.look ? '.' + series.look.split(' ').map(CSS.escape).join('.') : '.line'); });
-    if (drawn) {
+    var drawn = series.look !== null && Array.from(svg.querySelectorAll(series.places ? '.line' : 'path, rect')).find(function (el) { return el.matches(series.look ? '.' + series.look.split(' ').map(CSS.escape).join('.') : '.line'); });
+    if (drawn && /^col-/.test(series.look)) make('span', 'key-box ' + series.look.replace('col-in', '').replace('col-out', 'hatch'), words);
+    else if (drawn) {
       var look = getComputedStyle(drawn), sample = draw('svg', { viewBox: '0 0 26 8' }, words);
       var mark = series.places ? draw('path', { d: 'M1 4H25' }, sample) : draw('rect', { x: 9, width: 8, height: 8, rx: 1 }, sample);
       ['fill', 'stroke', 'strokeWidth', 'strokeDasharray'].forEach(function (part) { mark.style[part] = look[part]; });
@@ -144,6 +146,7 @@
     model.series.forEach(function (series, i) {
       if (point.values[i] === undefined) return;
       tip.append(label(svg, series));
+      if (series.part) tip.lastChild.classList.add('chart-tip-part');
       make('span', 'chart-tip-value', tip).textContent = point.values[i];
       if (series.places) ys.push([series, series.places[at].y]);
     });
@@ -219,18 +222,23 @@
   document.addEventListener('pointerover', hover, { passive: true });
   document.addEventListener('pointermove', function (event) {
     if (event.pointerType !== 'touch') hover(event);
-    // CSS leaves up and down to the browser, which then cancels the pointer: what comes here is a finger going along the chart.
-    else if (pressed === event.pointerId) point(event, 'touch');
+    else if (pressed && pressed.id === event.pointerId) {
+      // CSS leaves up and down to the browser, which cancels the pointer, but only after the first few moves.
+      var across = Math.abs(event.clientX - pressed.x), down = Math.abs(event.clientY - pressed.y);
+      if (across > SLOP && across > down) pressed.along = true;
+      if (across > SLOP || down > SLOP) pressed.moved = true;
+      if (pressed.along) point(event, 'touch');
+    }
   }, { passive: true });
   document.documentElement.addEventListener('pointerleave', function () { if (current && current.by === 'mouse') hide(); });
 
   document.addEventListener('pointerdown', function (event) {
     var plot = plotOf(event.target);
     if (current && current.plot !== plot) hide();
-    pressed = plot && event.pointerType === 'touch' && event.isPrimary ? event.pointerId : null;
+    pressed = plot && event.pointerType === 'touch' && event.isPrimary ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
   }, { passive: true });
   document.addEventListener('pointerup', function (event) {
-    if (pressed === event.pointerId) point(event, 'touch');
+    if (pressed && pressed.id === event.pointerId && (pressed.along || !pressed.moved)) point(event, 'touch');
     pressed = null;
   }, { passive: true });
   document.addEventListener('pointercancel', function () { pressed = null; }, { passive: true });

@@ -54,6 +54,35 @@ public sealed class ChartTipTests(E2eFixture fixture)
     }
 
     [Fact]
+    public async Task Each_persons_part_follows_what_they_add_up_to()
+    {
+        await using var scene = await SetUpAsync();
+        await ShareAsync(scene);
+        var page = await scene.SignInAsync(colorScheme: ColorScheme.Dark);
+        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1");
+        var cash = page.Locator("svg:visible:has(.col-in)");
+        var written = (await cash.Locator(".hit title").AllTextContentsAsync())[3];
+        await MoveToAsync(page, cash, 3, .5);
+
+        Assert.Matches(@"^\w+ \d{4}: Money in \$[\d,]+ \(Alex \$[\d,]+, Sam \$[\d,]+\); Money out \$[\d,]+ \(Alex \$[\d,]+, Sam \$[\d,]+\)$", written);
+        Assert.Equal(Regex.Replace(written, @" \(|, (?=\D)", "; ").Replace(")", "", StringComparison.Ordinal), await ReadAsync(page));
+        await Expect(Tip(page).Locator(".chart-tip-part")).ToHaveTextAsync(["Alex", "Sam", "Alex", "Sam"]);
+
+        // Bands: the total, and a dot on the top of each part.
+        var owed = page.Locator("figure:has(#debts-wide) svg:visible, figure:has([aria-label*='owed at each']) svg:visible").First;
+        written = (await owed.Locator(".hit title").AllTextContentsAsync())[9];
+        await MoveToAsync(page, owed, 9, .5);
+        Assert.Contains("Owed in all $", written, StringComparison.Ordinal);
+        Assert.Equal(written, await ReadAsync(page));
+        await Expect(owed.Locator(".chart-at .dot")).ToHaveCountAsync(2);
+
+        // A small chart has the same.
+        await page.Locator(".multiples svg[role=img]:has(.band)").First.HoverAsync();
+        await Expect(Tip(page).Locator(".chart-tip-value")).ToHaveCountAsync(3);
+        await Expect(Tip(page).Locator(".key").Nth(1).Locator("svg")).ToHaveCountAsync(1);
+    }
+
+    [Fact]
     public async Task Without_a_script_the_browser_shows_it()
     {
         await using var scene = await SetUpAsync();
@@ -94,12 +123,14 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await page.Touchscreen.TapAsync(middle, 80);
 
         var before = await page.EvaluateAsync<double>("scrollY");
-        await finger.SendAsync("Input.synthesizeScrollGesture", new() { ["x"] = middle, ["y"] = down, ["yDistance"] = -120, ["gestureSourceType"] = "touch" });
+        await TouchAsync("touchStart", middle);
+        for (var y = 10; y <= 120; y += 10) await TouchAsync("touchMove", middle, -y);
+        await finger.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
         var after = await page.EvaluateAsync<double>("scrollY");
         Assert.True(after > before + 60, $"It went from {before} to {after}, of {await page.EvaluateAsync<double>("document.documentElement.scrollHeight - innerHeight")}.");
         await Expect(Tip(page)).ToBeHiddenAsync();
 
-        Task TouchAsync(string type, float x) => finger.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = new object[] { new Dictionary<string, object> { ["x"] = x, ["y"] = down } } });
+        Task TouchAsync(string type, float x, float up = 0) => finger.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = new object[] { new Dictionary<string, object> { ["x"] = x, ["y"] = down + up } } });
     }
 
     [Fact]
@@ -184,7 +215,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await Expect(page.Locator("h1")).ToHaveTextAsync("Forecast");
         await Expect(Tip(page)).ToBeHiddenAsync();
 
-        var chart = page.Locator("svg:visible:has(> .line)").First;
+        var chart = Drawing(page);
         var written = await chart.Locator(".hit title").AllTextContentsAsync();
         await MoveToAsync(page, chart, 5, .5);
         Assert.Equal(written[5], await ReadAsync(page));
@@ -215,6 +246,21 @@ public sealed class ChartTipTests(E2eFixture fixture)
         foreach (var (month, cents) in new[] { (3, 2_000_000), (9, 2_500_050) })
             await scene.Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/v1/accounts/{shed}/values", new RecordValueRequest { Date = Scene.Day(new(2026, month, 30)), AmountCents = cents });
         return scene;
+    }
+
+    /// <summary>The everyday account and the loan become half Sam's.</summary>
+    internal static async Task ShareAsync(Scene scene)
+    {
+        var sam = await scene.Api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        foreach (var id in new[] { scene.Everyday.Id, scene.Loan.Id })
+        {
+            var now = await scene.Api.CallAsync<Account>(HttpMethod.Get, $"/v1/accounts/{id}");
+            await scene.Api.CallAsync<Account>(HttpMethod.Put, $"/v1/accounts/{id}", new UpdateAccountRequest
+            {
+                Version = now.Version, Name = now.Name, Kind = now.Kind, Source = now.Source, OpeningDate = now.OpeningDate, OpeningBalanceCents = now.OpeningBalanceCents,
+                Owners = { new AccountOwner { PersonId = scene.Alex.Id, BasisPoints = 5000 }, new AccountOwner { PersonId = sam.Id, BasisPoints = 5000 } },
+            });
+        }
     }
 
     private static ILocator Drawing(IPage page) => page.Locator(".chart svg[role=img]:visible").First;

@@ -173,6 +173,20 @@ public class PageSwapTests(E2eFixture fixture)
     }
 
     [Fact]
+    public async Task A_slow_page_shows_what_was_pressed_at_once_and_fades_the_old_one()
+    {
+        var page = await PhoneAsync("/people");
+        await page.RouteAsync("**/accounts", async route => { await Task.Delay(1500); await route.ContinueAsync(); });
+
+        await Tab(page, "/accounts").ClickAsync();
+
+        await Expect(Tab(page, "/accounts")).ToHaveAttributeAsync("aria-current", "page", new() { Timeout = 400 });
+        await Expect(page.Locator("html")).ToHaveClassAsync("is-loading");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
+        await Expect(page.Locator("html")).Not.ToHaveClassAsync("is-loading");
+    }
+
+    [Fact]
     public async Task A_link_to_part_of_a_page_starts_there()
     {
         var page = await PhoneAsync("/people");

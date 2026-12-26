@@ -6,13 +6,16 @@ namespace Prospera.Server.Web.Components.Charts;
 internal static class ChartTip
 {
     /// <summary>
-    /// Each series' name and look, in the order <see cref="Text"/> has them, as <c>[["Alex","s-p1"]]</c>. The <paramref name="total"/>
-    /// comes first and has no look.
+    /// Each series' name and look, in the order the text has them, as <c>[["Alex","s-p1"]]</c>. What series add up to comes before them
+    /// and has no look: the <paramref name="total"/>, or each group, whose parts are marked as such.
     /// </summary>
-    public static string Names(IEnumerable<ChartSeries> series, string? total = null)
+    public static string Names(IReadOnlyCollection<ChartSeries> series, string? total = null)
     {
-        var names = series.Select(s => new[] { s.Name, s.Class });
-        return JsonSerializer.Serialize(total is null ? names : names.Prepend([total, null!]));
+        var groups = series.GroupBy(s => s.Group).ToList();
+        var names = groups.Count > 1
+            ? groups.SelectMany(g => g.Select(s => new string?[] { s.Name, s.Class, "part" }).Prepend([g.Key, null]))
+            : series.Select(s => new string?[] { s.Name, s.Class });
+        return JsonSerializer.Serialize(total is null ? names : names.Prepend([total, null]));
     }
 
     /// <summary><c>Jan 2027: Forecast $15,820; Goal $18,000</c>. The script takes it apart by the names, so its form is fixed.</summary>
