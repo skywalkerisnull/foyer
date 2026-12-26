@@ -1,0 +1,62 @@
+@* What /search found: in the page, and alone for htmx as it is typed, when it also says how much was found. *@
+@if (Alone)
+{
+    <p id="search-status" hx-swap-oob="innerHTML">@View.Status</p>
+}
+@if (View.Text.Length == 0)
+{
+    <p class="soft">@Hint</p>
+}
+else if (View.Sections.Count == 0)
+{
+    <EmptyState Title="Nothing found">
+        <p>@Hint</p>
+    </EmptyState>
+}
+else
+{
+    foreach (var section in View.Sections)
+    {
+        <section class="panel search-group" aria-labelledby="@("found-" + section.Id)">
+            <h2 id="@("found-" + section.Id)">@section.Title <span class="soft">(@section.Total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture))</span></h2>
+            <ul>
+                @foreach (var row in section.Rows)
+                {
+                    <li>
+                        <a class="search-hit" href="@row.Href">
+                            <Icon Name="@row.Icon" />
+                            <span class="search-main">
+                                <span class="search-name">@row.Title</span>
+                                @if (row.What.Length > 0)
+                                {
+                                    <span class="search-meta">
+                                        <span>@row.What</span>
+                                        @foreach (var fact in row.Facts ?? []) { <span>@fact</span> }
+                                        @if (row.Joint) { <OwnerLabel Name="Joint" Joint="true" /> }
+                                        else if (row.PersonIds is { Count: > 0 } ids) { <OwnerLabel Name="@NameOf(ids[0])" Order="OrderOf(ids[0])" /> }
+                                    </span>
+                                }
+                            </span>
+                            @if (row.Cents is { } cents)
+                            {
+                                <span class="search-amount"><Money Cents="cents" Flow="row.Flow" />@if (row.Per.Length > 0) { <small>@row.Per</small> }</span>
+                            }
+                        </a>
+                    </li>
+                }
+            </ul>
+            @if (section.MoreHref is { } more) { <p><a class="tap" href="@more">@section.MoreLabel</a></p> }
+        </section>
+    }
+}
+
+@code {
+    private const string Hint = "You can search transactions, accounts and loans, bills and income, envelopes, categories, goals, what-ifs, people, and pages. Try a name, a few words, or an amount such as 42.50.";
+
+    [Parameter, EditorRequired] public SearchView View { get; set; } = null!;
+    [Parameter] public bool Alone { get; set; }
+
+    private string NameOf(string id) => View.People.FirstOrDefault(p => p.Id == id)?.DisplayName ?? "Someone";
+
+    private int OrderOf(string id) => View.People.Select((p, i) => (p, i)).FirstOrDefault(x => x.p.Id == id) is { p: not null } x ? x.i + 1 : 0;
+}
