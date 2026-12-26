@@ -198,6 +198,10 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(5_000_00, run.Points[0].BalancesCents[run.Accounts.IndexOf(its)]);
         var events = (await home.GetAsync<ListForecastEventsResponse>($"/v1/forecast/events?years=1&account_id={account.Id}")).Events;
         Assert.DoesNotContain(events, e => e.Label.StartsWith("Transfer with", StringComparison.Ordinal));
+
+        // On the money flow it goes to an account without transactions, and no other side is missing.
+        var flow = await home.GetAsync<GetFlowResponse>("/v1/flow?date.year=2026&date.month=12&date.day=12");
+        Assert.Equal((FlowEndKind.ValuedAccount, 5_000_00), flow.Movements.Where(m => m.To.AccountId == account.Id).Select(m => (m.To.Kind, m.AmountCents)).Single());
     }
 
     [Fact]
