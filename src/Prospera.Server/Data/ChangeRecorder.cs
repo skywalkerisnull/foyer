@@ -29,6 +29,8 @@ internal static class RecordTypes
     /// <summary>Money moved between envelopes.</summary>
     public const string Move = "envelope_move";
     public const string Goal = "goal";
+    /// <summary>A person's agreement that AI assistants may read, by the person's id.</summary>
+    public const string Assistant = "assistant";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

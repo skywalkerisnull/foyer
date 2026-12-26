@@ -57,6 +57,10 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         return [.. combinations.Select(c => Run(built, [.. c.SelectMany(id => changes![id].OrderBy(x => x.Position))], names))];
     }
 
+    /// <summary>The baseline, then the same plan with changes that no scenario has.</summary>
+    internal async Task<IReadOnlyList<Ran>> TryAsync(BuiltPlan built, IReadOnlyList<ScenarioChangeEntity> changes, CancellationToken ct) =>
+        [Run(built, [], PlanNames.None), Run(built, changes, await NamesAsync(changes, ct))];
+
     internal Task<BuiltPlan> BuildAsync(int years, CancellationToken ct)
     {
         var start = clock.Today();

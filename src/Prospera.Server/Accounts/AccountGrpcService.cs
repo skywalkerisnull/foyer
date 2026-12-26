@@ -13,6 +13,7 @@ namespace Prospera.Server.Accounts;
 public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, HouseholdClock clock)
     : AccountService.AccountServiceBase
 {
+    [AssistantMayRead]
     public override async Task<ListAccountsResponse> ListAccounts(ListAccountsRequest request, ServerCallContext context)
     {
         var accounts = await db.Accounts.AsNoTracking().Include(a => a.Shares).ThenInclude(s => s.Person)

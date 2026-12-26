@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
+using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -10,7 +11,7 @@ namespace Prospera.Server.People;
 
 /// <summary>The people in the household and which sign-in each one uses.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock) : PeopleService.PeopleServiceBase
+public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household) : PeopleService.PeopleServiceBase
 {
     public override async Task<GetMeResponse> GetMe(GetMeRequest request, ServerCallContext context) => new()
     {
@@ -79,6 +80,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         static RpcException Taken() => RpcErrors.Precondition("Someone else's sign-in is already linked to this person.");
     }
 
+    [AssistantMayRead]
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
         var people = await db.People.AsNoTracking().OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(context.CancellationToken);
@@ -135,6 +137,8 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         await current.GetAsync(context.CancellationToken);
         var before = Describe(person);
         (person.Issuer, person.Subject) = (null, null);
+        // It was given by whoever signed in: the next one hasn't agreed to anything.
+        if (await db.AssistantAgreements.FindAsync([person.Id], context.CancellationToken) is { } agreement) db.AssistantAgreements.Remove(agreement);
         changes.Record(RecordTypes.Person, person.Id, "unlinked", FieldChange.Between(before, Describe(person)));
         await db.SaveChangesAsync(context.CancellationToken);
         return new() { Person = ToMessage(person) };
@@ -144,6 +148,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
     {
         var person = new PersonEntity { Id = Guid.CreateVersion7(), DisplayName = name, CreatedAt = clock.GetUtcNow() };
         db.People.Add(person);
+        db.Budgets.Add(BudgetSetup.For(person, household.Today()));
         return person;
     }
 

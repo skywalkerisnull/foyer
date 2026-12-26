@@ -1,0 +1,86 @@
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@* Whether AI assistants may read the household's figures, who agreed, and what they looked at. Nothing where Prospera isn't set up for them. *@
+@if (access.Available)
+{
+    <section class="panel" id="assistant" aria-labelledby="assistant-title">
+        <h2 id="assistant-title">AI assistant</h2>
+        <p>
+            <span class="state @(access.On ? "state--new" : "state--seen")"><Icon Name="@(access.On ? "check" : "info")" />@(access.On ? "On" : "Off")</span>
+            @(access.On ? "An assistant you connect can read the household's figures." : "No assistant can read anything.")
+        </p>
+        <p>You can connect an AI assistant, such as Claude, and ask it "can we afford this?". Everyone who signs in has to allow it, because the figures belong to all of you.</p>
+        <h3>What is sent</h3>
+        <ul class="bullets">
+            <li>Budgets, bills, goals, balances, net worth, spending by category, the forecast and what-ifs.</li>
+            <li>Your names and your take-home pay.</li>
+            <li>The names of accounts, envelopes, bills, goals, categories and what-ifs, whatever was typed in them.</li>
+        </ul>
+        <p>Not sent: single transactions, notes, account numbers, banks, and pay before tax or tax.</p>
+        <p><strong>It goes to the company behind the assistant, and can't be taken back.</strong> Turning this off stops more from being sent.</p>
+        <p>The assistant can only read. It can't change, save or delete anything in Prospera.</p>
+        <h3>Who allows it</h3>
+        <ul class="list">
+            @foreach (var (person, i) in access.People.Select((p, i) => (p, i)))
+            {
+                <li>
+                    <Avatar Name="@person.DisplayName" Order="@(i + 1)" />
+                    <span class="list-main"><strong>@person.DisplayName</strong><small>@Says(person)</small></span>
+                </li>
+            }
+        </ul>
+        @if (Mine is { Agreed: true })
+        {
+            <p class="small soft">Stopping works at once, for everyone.</p>
+            <PostForm Action="@AssistantForms.Stop" Submit="Stop now" Danger="true" />
+            <PostForm Action="@AssistantForms.Allow" Submit="Allow for 90 days from today" />
+        }
+        else
+        {
+            <PostForm Action="@AssistantForms.Allow" Submit="Allow for 90 days" />
+        }
+        <h3>What assistants looked at lately</h3>
+        @if (calls.Count == 0)
+        {
+            <p class="soft">Nothing in the last 90 days.</p>
+        }
+        else
+        {
+            <StackedTable Columns="@([new("What"), new("Whose assistant"), new("Dates asked about"), new("Rows", Right: true), new("When")])">
+                @foreach (var call in calls)
+                {
+                    <tr>
+                        <th scope="row">@AssistantForms.Looked(call) @if (call.Refused) { <span class="state state--problem"><Icon Name="alert" />Refused</span> }</th>
+                        <Cell Label="Whose assistant">@(call.PersonName.Length == 0 ? "Nobody here" : call.PersonName)</Cell>
+                        <Cell Label="Dates">@(AssistantForms.Dates(call) is { Length: > 0 } dates ? dates : "None")</Cell>
+                        <Cell Label="Rows" Right="true">@call.Rows</Cell>
+                        <Cell Label="When">@DayText.Time(Clock.Local(call.At.ToDateTimeOffset()))</Cell>
+                    </tr>
+                }
+            </StackedTable>
+            <p class="small soft">The latest 50, kept for 90 days. The figures themselves aren't kept here.</p>
+        }
+    </section>
+}
+
+@code {
+    private AssistantAccess access = new();
+    private IReadOnlyList<AssistantCall> calls = [];
+
+    private AssistantAgreement? Mine => access.People.FirstOrDefault(p => p.PersonId == State.Me?.Person?.Id);
+
+    protected override async Task OnInitializedAsync()
+    {
+        access = await Api.GetAssistantAccessAsync();
+        if (access.Available) calls = await Api.ListAssistantCallsAsync();
+    }
+
+    private static string Says(AssistantAgreement person) => (person.Agreed, person.Until) switch
+    {
+        (true, { } until) => $"Allows it until {DayText.Long(until)}",
+        (false, { } ended) => $"Allowed it until {DayText.Long(ended)}. That has ended.",
+        _ => "Hasn't allowed it",
+    };
+}

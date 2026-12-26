@@ -268,6 +268,13 @@ internal static class ChangeMapper
     /// <summary>What kind of change was asked for; null for none.</summary>
     public static ChangeKind? KindOf(ScenarioChange? asked) => Enum.TryParse<ChangeKind>(asked?.ChangeCase.ToString(), out var kind) ? kind : null;
 
+    /// <summary>
+    /// Whether what the forecast makes of a change gives away what someone earns before tax, or the rate they are taxed at: a pay
+    /// that rises by 1% rises by a hundredth of itself. An assistant isn't shown that.
+    /// </summary>
+    public static bool TellsPay(ScenarioChangeEntity change) =>
+        change.Kind is ChangeKind.ChangePay or ChangeKind.AddPay || change.Assumption == AssumptionKey.WageGrowth || change.Taxable == true;
+
     // What the contract shows.
 
     public static ScenarioChange ToMessage(ScenarioChangeEntity c, PlanNames names)

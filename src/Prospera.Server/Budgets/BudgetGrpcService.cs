@@ -23,10 +23,10 @@ public sealed partial class BudgetGrpcService(
     private const int PositionMax = 10_000;
     private const string Taken = "One of these is already in another envelope of this budget. Each can be in one envelope at a time.";
 
+    [AssistantMayRead]
     public override async Task<ListBudgetsResponse> ListBudgets(ListBudgetsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        if (!await db.Budgets.AnyAsync(b => b.PersonId == null, ct) || await db.People.AnyAsync(p => !db.Budgets.Any(b => b.PersonId == p.Id), ct)) await AddMissingAsync(ct);
         var budgets = await db.Budgets.AsNoTracking().Include(b => b.Person).ToListAsync(ct);
         var accounts = await lines.AccountsAsync(ct);
         return new() { Budgets = { budgets.OrderBy(b => b.PersonId is not null).ThenBy(b => b.Person?.CreatedAt).ThenBy(b => b.Id).Select(b => ToMessage(b, accounts)) } };
@@ -295,30 +295,13 @@ public sealed partial class BudgetGrpcService(
         return await ToMessageAsync(id, budget.Id, ct);
     }
 
-    /// <summary>
-    /// Makes the joint budget and each person's when it isn't there, starting this week. Safe when two requests do it at once.
-    /// </summary>
-    private async Task AddMissingAsync(CancellationToken ct)
-    {
-        var (joint, week) = (BudgetEntity.JointId, BudgetCalendar.WeekStart(clock.Today()));
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO budgets (id, person_id, start_week) SELECT id, id, {week} FROM people UNION ALL SELECT {joint}, NULL, {week} ON CONFLICT DO NOTHING", ct);
-    }
-
-    /// <summary>A budget, made first when it is one there should be. NOT_FOUND otherwise.</summary>
-    private async Task<BudgetEntity> FindBudgetAsync(Guid id, CancellationToken ct)
-    {
-        var budget = await db.Budgets.Include(b => b.Person).SingleOrDefaultAsync(b => b.Id == id, ct);
-        if (budget is not null) return budget;
-        await AddMissingAsync(ct);
-        return await db.Budgets.Include(b => b.Person).SingleOrDefaultAsync(b => b.Id == id, ct) ?? throw RpcErrors.NotFound("Budget");
-    }
+    private async Task<BudgetEntity> FindBudgetAsync(Guid id, CancellationToken ct) =>
+        await db.Budgets.Include(b => b.Person).SingleOrDefaultAsync(b => b.Id == id, ct) ?? throw RpcErrors.NotFound("Budget");
 
     private async Task<BudgetScheme> SchemeAsync(Guid budgetId, CancellationToken ct) => await lines.SchemeAsync(await FindBudgetAsync(budgetId, ct), ct);
 
     private async Task<BudgetEntity> LockBudgetAsync(Guid id, CancellationToken ct)
     {
-        if (!await db.Budgets.AnyAsync(b => b.Id == id, ct)) await AddMissingAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM budgets WHERE id = {id} FOR UPDATE", ct);
         // Read after the lock is held, so this is what the last writer left.
         return await db.Budgets.Include(b => b.Person).SingleOrDefaultAsync(b => b.Id == id, ct) ?? throw RpcErrors.NotFound("Budget");

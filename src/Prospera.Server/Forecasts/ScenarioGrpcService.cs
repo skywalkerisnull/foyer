@@ -17,7 +17,10 @@ namespace Prospera.Server.Forecasts;
 public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner) : ScenarioService.ScenarioServiceBase
 {
     private const int CombinationsMax = 3;
+    private const int TriedMax = 20;
+    private const string NoPay = "An assistant can't look at what changes someone's pay, how wages rise or taxed income: the result would give the pay away. Look at it in Prospera.";
 
+    [AssistantMayRead]
     public override async Task<ListScenariosResponse> ListScenarios(ListScenariosRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -207,6 +210,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Scenario = await ReadAsync(id, ct) };
     }
 
+    [AssistantMayRead]
     public override async Task<CompareScenariosResponse> CompareScenarios(CompareScenariosRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -218,15 +222,52 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         read.ThrowIfInvalid();
 
         var runs = await runner.RunAsync(years, combinations, ct);
+        if (IsAssistant(context) && runs.Any(r => r.Changes.Any(ChangeMapper.TellsPay))) throw RpcErrors.Precondition(NoPay);
+        var results = await ResultsAsync(runs, ct);
+        foreach (var (result, combination) in results.Zip(combinations)) result.ScenarioIds.AddRange(combination.Select(id => id.ToString()));
+        return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
+    }
+
+    [AssistantMayRead]
+    public override async Task<TryChangesResponse> TryChanges(TryChangesRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var read = new Fields();
+        var years = await runner.ReadYearsAsync(read, request.Years, ct);
+        if (request.Changes.Count is < 1 or > TriedMax) read.Wrong("changes", $"Give 1 to {TriedMax} changes.");
+        read.ThrowIfInvalid();
+
+        var built = await runner.BuildAsync(years, ct);
+        var changes = new List<ScenarioChangeEntity>();
+        foreach (var (i, asked) in request.Changes.Index())
+        {
+            var one = new Fields($"changes[{i}].");
+            if (ChangeMapper.KindOf(asked) is not { } kind) throw RpcErrors.Invalid($"changes[{i}].change", "Choose what to change.");
+            // Never given to the database: it lives as long as this call.
+            var change = new ScenarioChangeEntity { Id = Guid.CreateVersion7(), Kind = kind, Position = i + 1 };
+            ChangeMapper.Read(one, asked, change, ForecastRunner.Apply(built.Plan, changes).Plan);
+            one.ThrowIfInvalid();
+            changes.Add(change);
+        }
+
+        if (IsAssistant(context) && changes.Exists(ChangeMapper.TellsPay)) throw RpcErrors.Precondition(NoPay);
+        var results = await ResultsAsync(await runner.TryAsync(built, changes, ct), ct);
+        return new() { Baseline = results[0], Changed = results[1] };
+    }
+
+    private static bool IsAssistant(ServerCallContext context) => context.GetHttpContext().User.IsAssistant();
+
+    /// <summary>Each run beside the first, which is the baseline.</summary>
+    private async Task<IReadOnlyList<ScenarioResult>> ResultsAsync(IReadOnlyList<Ran> runs, CancellationToken ct)
+    {
         var goals = await db.Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(ct);
         var plan = new DailyMoney(runs[0].Result);
-        var results = runs.Select((run, i) =>
+        return [.. runs.Select(run =>
         {
-            var result = new ScenarioResult { ScenarioIds = { combinations[i].Select(id => id.ToString()) }, Summary = Summarise(runs[0], plan, run), Forecast = ForecastRunner.ToMessage(run) };
+            var result = new ScenarioResult { Summary = Summarise(runs[0], plan, run), Forecast = ForecastRunner.ToMessage(run) };
             result.Summary.Goals.AddRange(GoalLines.Ahead(goals, result.Forecast, run.Result));
             return result;
-        }).ToList();
-        return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
+        })];
     }
 
     /// <param name="plan">The baseline's money, which every run is compared with.</param>

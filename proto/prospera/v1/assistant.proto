@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Whether AI assistants may read the household's figures, and what they looked at.
+//
+// Every method needs the "member" role, which an assistant never has. Assistants connect at /mcp, not here, and can
+// only read. They can as long as everyone who signs in has agreed to it. One person's agreement lasts 90 days.
+service AssistantService {
+  // Tells whether assistants can read, and who has agreed.
+  rpc GetAssistantAccess(GetAssistantAccessRequest) returns (GetAssistantAccessResponse) {
+    option (google.api.http) = {
+      get: "/v1/assistant"
+      response_body: "access"
+    };
+  }
+
+  // Agrees for the caller, for 90 days from now. FAILED_PRECONDITION when this server isn't set up for assistants, or the
+  // caller's sign-in is linked to nobody.
+  rpc AllowAssistant(AllowAssistantRequest) returns (AllowAssistantResponse) {
+    option (google.api.http) = {
+      post: "/v1/assistant:allow"
+      body: "*"
+      response_body: "access"
+    };
+  }
+
+  // Takes the caller's agreement back, which stops assistants for the whole household at once.
+  rpc StopAssistant(StopAssistantRequest) returns (StopAssistantResponse) {
+    option (google.api.http) = {
+      post: "/v1/assistant:stop"
+      body: "*"
+      response_body: "access"
+    };
+  }
+
+  // Lists what assistants asked for in the last 90 days, newest first, at most 50.
+  rpc ListAssistantCalls(ListAssistantCallsRequest) returns (ListAssistantCallsResponse) {
+    option (google.api.http) = {get: "/v1/assistant/calls"};
+  }
+}
+
+// Whether assistants can read the household's figures.
+message AssistantAccess {
+  // Whether this server is set up for assistants at all. Nothing else means anything when it isn't.
+  bool available = 1;
+  // Whether they can read now: everyone who signs in has agreed, and nobody's agreement has ended.
+  bool on = 2;
+  // Everyone who signs in, in the order they were added.
+  repeated AssistantAgreement people = 3;
+}
+
+// One person's agreement.
+message AssistantAgreement {
+  // The person's id.
+  string person_id = 1;
+  // What they are called.
+  string display_name = 2;
+  // Whether they agree now.
+  bool agreed = 3;
+  // The day it ends, or ended. Not set when they never agreed or took it back.
+  google.type.Date until = 4;
+}
+
+// One thing an assistant asked for. The figures it was given are not kept.
+message AssistantCall {
+  // When.
+  google.protobuf.Timestamp at = 1;
+  // What the person whose assistant it was is called, or was. Empty when their sign-in was linked to nobody.
+  string person_name = 2;
+  // The tool, such as "get_budget". Empty for one that doesn't exist.
+  string tool = 3;
+  // The first date it asked about, when it gave one.
+  google.type.Date from = 4;
+  // The last date it asked about, when it gave one.
+  google.type.Date to = 5;
+  // How many rows it was given.
+  int32 rows = 6;
+  // Whether it was given nothing, because it may not or because what it asked couldn't be answered.
+  bool refused = 7;
+}
+
+// Asks whether assistants can read.
+message GetAssistantAccessRequest {}
+
+// Whether assistants can read.
+message GetAssistantAccessResponse {
+  // As it is now.
+  AssistantAccess access = 1;
+}
+
+// Agrees for the caller.
+message AllowAssistantRequest {}
+
+// The result.
+message AllowAssistantResponse {
+  // As it is now.
+  AssistantAccess access = 1;
+}
+
+// Takes the caller's agreement back.
+message StopAssistantRequest {}
+
+// The result.
+message StopAssistantResponse {
+  // As it is now.
+  AssistantAccess access = 1;
+}
+
+// Asks what assistants asked for.
+message ListAssistantCallsRequest {}
+
+// What assistants asked for.
+message ListAssistantCallsResponse {
+  // Newest first.
+  repeated AssistantCall calls = 1;
+}

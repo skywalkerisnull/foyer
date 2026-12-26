@@ -3,6 +3,7 @@ using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
+using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
@@ -32,6 +33,7 @@ public sealed partial class GoalGrpcService
         public (Guid BudgetId, long Cents)? SetAside { get; init; }
     }
 
+    [AssistantMayRead]
     public override async Task<ListGoalProgressResponse> ListGoalProgress(ListGoalProgressRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

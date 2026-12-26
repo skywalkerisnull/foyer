@@ -154,6 +154,7 @@ public sealed class RecurringGrpcService(
         return new();
     }
 
+    [AssistantMayRead]
     public override async Task<ListOccurrencesResponse> ListOccurrences(ListOccurrencesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
