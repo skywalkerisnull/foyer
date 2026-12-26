@@ -2,6 +2,7 @@
 @using Prospera.Server.Forecasts
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Budgets
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Holdings
 @using Prospera.Server.Web.Components.Loans
@@ -156,6 +157,7 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
         <div class="actions"><PostButton Action="@($"{Address}/holdings")" Label="Track what this holds"><input type="hidden" name="version" value="@account.Version" /></PostButton></div>
     </section>
 }
+<CoverPanel Shortfalls="shortfalls" Names="names" />
 @if (account.Kind.HoldsCash()) { <OffsetPanel Account="account" Names="names" Today="today" /> }
 @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" /> }
 @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" Today="today" /> }
@@ -288,6 +290,8 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
     private Account? paidFrom;
     /// <summary>To say which one counts it. Null for a closed account and one without transactions.</summary>
     private IReadOnlyList<Budget>? budgets;
+    /// <summary>Whether it won't cover what is due from it: one or none.</summary>
+    private IReadOnlyList<AccountShortfall> shortfalls = [];
 
     private Account? account;
     private HouseholdNames? names;
@@ -339,6 +343,7 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
         transactions = (await Api.ListTransactionsAsync(new() { AccountId = account.Id })).Transactions;
         if (loan is not null) paidFrom = LoanFigures.PaidFromInstead(loan, transactions, names.Accounts, today);
         if (account.ClosedOn is null) budgets = await Api.ListBudgetsAsync();
+        if (account.ClosedOn is null && account.Kind.HoldsCash()) shortfalls = [.. (await Api.ListAccountShortfallsAsync()).Where(s => s.AccountId == account.Id)];
         // Newest first, so each balance is the one before it without that transaction. A closed account ended at zero.
         var balance = account.BalanceCents;
         foreach (var transaction in transactions.Take(Recent))

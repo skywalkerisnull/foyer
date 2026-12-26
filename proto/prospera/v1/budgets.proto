@@ -54,6 +54,13 @@ service BudgetService {
     option (google.api.http) = {get: "/v1/budgets/accounts:suggest"};
   }
 
+  // Lists the everyday, savings and offset accounts that won't hold enough for the recurring money due out of them
+  // before their next top-up, or in the 35 days from today when none is planned. Whether a budget counts them makes no
+  // difference. It is an estimate: only recurring items are in it.
+  rpc ListAccountShortfalls(ListAccountShortfallsRequest) returns (ListAccountShortfallsResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts:shortfalls"};
+  }
+
   // Reads a budget for the week or month a date is in.
   rpc GetBudgetPeriod(GetBudgetPeriodRequest) returns (GetBudgetPeriodResponse) {
     option (google.api.http) = {
@@ -628,6 +635,59 @@ message BudgetAccountSuggestion {
   int64 from_budgets_cents = 4;
   // What went out again, but not back to such an account.
   int64 passed_on_cents = 5;
+}
+
+// Asks which accounts won't cover what is due from them.
+message ListAccountShortfallsRequest {}
+
+// The accounts, by name.
+message ListAccountShortfallsResponse {
+  // One for each account.
+  repeated AccountShortfall shortfalls = 1;
+}
+
+// An account that won't cover what is due from it.
+message AccountShortfall {
+  // The account's id.
+  string account_id = 1;
+  // The id of its owners' budget, whether or not that counts the account.
+  string budget_id = 2;
+  // What it holds today.
+  int64 balance_cents = 3;
+  // How much is missing at the lowest, above zero.
+  int64 short_cents = 4;
+  // The first day it would hold less than nothing.
+  google.type.Date short_from = 5;
+  // The day it would hold the least.
+  google.type.Date lowest_on = 6;
+  // Everything counted up to that day, in order. With what it holds today it comes to minus short_cents.
+  repeated AccountDueLine counted = 7;
+  // The next money in; not set when none is planned in the 35 days.
+  AccountDueLine next_top_up = 8;
+  // Money in that was due, or was sent, and isn't here. It isn't counted.
+  repeated AccountDueLine awaited = 9;
+  // The date of its latest transaction; not set when it has none.
+  google.type.Date latest_transaction = 10;
+  // Whether that is older than usual for it, so the balance may be wrong.
+  bool records_old = 11;
+}
+
+// One date of a recurring item, from one account's side.
+message AccountDueLine {
+  // The item's id.
+  string item_id = 1;
+  // What the item is called.
+  string name = 2;
+  // The date it is due.
+  google.type.Date due = 3;
+  // The day it is counted from: today when it is late, and tomorrow for money due in today.
+  google.type.Date counted_on = 4;
+  // How much: positive for money in.
+  int64 amount_cents = 5;
+  // Whether it is past its day and not seen.
+  bool late = 6;
+  // Whether the account at the other end has shown it already.
+  bool other_account_has_it = 7;
 }
 
 // Asks for a week or a month of a budget.
