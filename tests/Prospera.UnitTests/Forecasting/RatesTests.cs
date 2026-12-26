@@ -59,6 +59,29 @@ public class RatesTests
     public void Portion_rounds_half_away_from_zero(long cents, long numerator, long denominator, long expected) =>
         Assert.Equal(expected, Rates.Portion(cents, numerator, denominator));
 
+    /// <summary>Small products are divided in 64 bits and large ones in 128. Both must come to what whole numbers of any size do.</summary>
+    [Fact]
+    public void Portion_and_shares_are_exact_on_both_sides_of_64_bits()
+    {
+        var random = new Random(20261226);
+        long[] edges = [0, 1, -1, 5_000, -5_000, 922_337_203_685_477, -922_337_203_685_477, 922_337_203_685_478, -922_337_203_685_478, long.MaxValue / 10_000, long.MaxValue, long.MinValue + 1];
+        IEnumerable<long> cents = [.. edges, .. Enumerable.Range(0, 5_000).Select(i => random.NextInt64(long.MinValue + 1, long.MaxValue) >> (i % 63))];
+        foreach (var amount in cents)
+        {
+            foreach (var (numerator, denominator) in new[] { (1L, 2L), (3_333L, 10_000L), (9_999L, 10_000L), (1L, Rates.UnitsPerCent), (-250L, 10_000L), (7L, 365L), (10_000L, 10_001L) })
+            {
+                var product = (System.Numerics.BigInteger)amount * numerator;
+                var expected = (System.Numerics.BigInteger.Abs(product) * 2 + denominator) / (2 * denominator) * product.Sign;
+                Assert.Equal((long)expected, Rates.Portion(amount, numerator, denominator));
+            }
+
+            // 33.34% for Ann, who also gets the cents left over, and 33.33% each for two others.
+            var other = (long)((System.Numerics.BigInteger)amount * 3_333 / 10_000);
+            var parts = Shares.Split(amount, [new(Sample.Ann, 3_334, 1), new(Sample.Ben, 3_333, 2), new(Sample.Other, 3_333, 3)]);
+            Assert.Equal((amount - other - other, other, other), (parts[Sample.Ann], parts[Sample.Ben], parts[Sample.Other]));
+        }
+    }
+
     [Fact]
     public void Engine_references_nothing_outside_System() =>
         Assert.All(typeof(Rates).Assembly.GetReferencedAssemblies(), name => Assert.StartsWith("System.", name.Name));

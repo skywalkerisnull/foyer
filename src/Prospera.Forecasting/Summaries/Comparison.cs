@@ -53,15 +53,19 @@ public static class Comparison
     public static IReadOnlyList<BelowZero> BelowZero(ForecastResult result)
     {
         var (start, end) = (result.Plan.Start, result.Plan.End);
-        var accounts = result.Plan.Accounts.Where(a => a.Type.HoldsCash()).ToDictionary(a => a.Id, a => (Since: start, Cents: a.OpeningCents, Below: (BelowZero?)null));
-        foreach (var e in result.Events)
-        {
-            if (!accounts.TryGetValue(e.AccountId, out var account)) continue;
-            if (e.Date > account.Since) account = (e.Date, account.Cents, Closed(e.AccountId, account, e.Date));
-            accounts[e.AccountId] = account with { Cents = e.BalanceAfterCents };
-        }
+        return [.. result.Plan.Accounts.Where(a => a.Type.HoldsCash()).Select(Of).OfType<BelowZero>()];
 
-        return [.. result.Plan.Accounts.Where(a => accounts.ContainsKey(a.Id)).Select(a => Closed(a.Id, accounts[a.Id], end.AddDays(1))).OfType<BelowZero>()];
+        BelowZero? Of(PlanAccount held)
+        {
+            var account = (Since: start, Cents: held.OpeningCents, Below: (BelowZero?)null);
+            foreach (var e in result.On(held.Id))
+            {
+                if (e.Date > account.Since) account = (e.Date, account.Cents, Closed(held.Id, account, e.Date));
+                account.Cents = e.BalanceAfterCents;
+            }
+
+            return Closed(held.Id, account, end.AddDays(1));
+        }
 
         // The balance held from one day until another.
         BelowZero? Closed(Guid id, (DateOnly Since, long Cents, BelowZero? Below) account, DateOnly until)
@@ -74,23 +78,25 @@ public static class Comparison
         }
     }
 
-    private static long NetWorthAtEnd(ForecastResult result) => result.Plan.Accounts.Sum(a => a.OpeningCents) + result.Events.Sum(e => e.AmountCents);
+    private static long NetWorthAtEnd(ForecastResult result) => result.Plan.Accounts.Sum(a => result.On(a.Id) is { Count: > 0 } events ? events[^1].BalanceAfterCents : a.OpeningCents);
 
     internal static Dictionary<Guid, DateOnly?> Cleared(ForecastResult result)
     {
-        // Owing or not, and since when; only for debts that have owed something.
-        var debts = result.Plan.Accounts
-            .Where(a => a.Type is AccountType.Loan or AccountType.OtherDebt || a is { Type: AccountType.Card, Terms: CardTerms { PaidInFull: false } })
-            .ToDictionary(a => a.Id, a => (Owing: a.OpeningCents < 0, Cleared: (DateOnly?)null));
-        foreach (var e in result.Events)
+        var cleared = new Dictionary<Guid, DateOnly?>();
+        foreach (var account in result.Plan.Accounts.Where(a => a.Type is AccountType.Loan or AccountType.OtherDebt || a is { Type: AccountType.Card, Terms: CardTerms { PaidInFull: false } }))
         {
-            if (!debts.TryGetValue(e.AccountId, out var debt)) continue;
-            if (e.BalanceAfterCents < 0) debts[e.AccountId] = (true, null);
-            else if (debt.Owing) debts[e.AccountId] = (false, e.Date);
+            // Owing or not, and since when; only for debts that have owed something.
+            var (owing, on) = (account.OpeningCents < 0, (DateOnly?)null);
+            foreach (var e in result.On(account.Id))
+            {
+                if (e.BalanceAfterCents < 0) (owing, on) = (true, null);
+                else if (owing) (owing, on) = (false, e.Date);
+            }
+
+            if (owing || on is not null) cleared.Add(account.Id, on);
         }
 
-        return result.Plan.Accounts.Where(a => debts.TryGetValue(a.Id, out var debt) && (debt.Owing || debt.Cleared is not null))
-            .ToDictionary(a => a.Id, a => debts[a.Id].Cleared);
+        return cleared;
     }
 
     private static (long Cents, DateOnly On) LowestCash(ForecastResult result)

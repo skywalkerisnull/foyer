@@ -1,0 +1,371 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Prospera.Contracts.V1;
+using Prospera.DemoData;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
+using Prospera.Server.Infrastructure;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>What is remembered is never shown once anything has changed, whoever changed it and however.</summary>
+[Collection(DemoDataCollection.Name)]
+public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
+{
+    private static readonly DateOnly Today = new(2026, 12, 26);
+
+    /// <summary>
+    /// A row in each table the demo household has nothing in, so that every table can be written to. A table added later that the
+    /// household leaves empty needs a line here.
+    /// </summary>
+    private static readonly string[] Rows =
+    [
+        "INSERT INTO budget_accounts (account_id, in_budget) SELECT id, true FROM accounts WHERE kind = 'Savings' LIMIT 1",
+        "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
+        "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
+        "INSERT INTO transaction_splits (transaction_id, part, amount_cents, category_id, note) SELECT id, 1, amount_cents, category_id, '' FROM transactions WHERE category_id IS NOT NULL LIMIT 1",
+    ];
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static HouseholdMemory MemoryOf(ProsperaFactory host) => host.Services.GetRequiredService<HouseholdMemory>();
+
+    private Task<T> WithAsync<T>(ProsperaFactory host, Func<ProsperaDbContext, Task<T>> work) => fixture.WithDatabaseAsync(work, host);
+
+    private Task<int> SqlAsync(ProsperaFactory host, string sql) => WithAsync(host, db => db.Database.ExecuteSqlRawAsync(sql, Ct));
+
+    private Task<List<string>> ListAsync(ProsperaFactory host, string sql) => WithAsync(host, db => db.Database.SqlQueryRaw<string>(sql).ToListAsync(Ct));
+
+    private Task<int> WatchAsync(ProsperaFactory host) => WithAsync(host, async db =>
+    {
+        await HouseholdVersion.WatchEveryTableAsync(db, Ct);
+        return 0;
+    });
+
+    private async Task<HttpClient> LoadDemoAsync(ProsperaFactory host, string? subject = null)
+    {
+        var alex = subject ?? ProsperaFixture.NewSubject();
+        var api = await fixture.ApiClientAsync(host, ProsperaRoles.Member, alex);
+        await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
+        var folder = Directory.CreateTempSubdirectory("prospera-demo-");
+        using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        using var direct = host.CreateClient();
+        var output = new StringWriter();
+        var options = Options.Parse(["load", "--as", alex, "--server", "http://localhost", "--authority", fixture.Issuer, "--out", folder.FullName, "--today", "2026-12-26"], TimeProvider.System);
+        Assert.True(await DemoProgram.RunAsync(options, provider, direct, output, Ct) == 0, output.ToString());
+        folder.Delete(true);
+        return api;
+    }
+
+    /// <summary>
+    /// Goes through every table there is, so one that is added later is checked too. One with nothing in it can't be, and fails.
+    /// </summary>
+    [Fact]
+    public async Task A_write_to_any_table_ends_what_is_remembered()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var api = await LoadDemoAsync(host);
+        var memory = MemoryOf(host);
+        var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
+        Func<Task>[] questions =
+        [
+            () => api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 1 }),
+            () => api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario } } } }),
+            () => api.CallAsync<ListGoalProgressResponse>(HttpMethod.Get, "/v1/goals:progress"),
+        ];
+        async Task<int> WorkedOutAsync()
+        {
+            var before = memory.WorkedOut;
+            foreach (var ask in questions) await ask();
+            return memory.WorkedOut - before;
+        }
+
+        foreach (var row in Rows) Assert.Equal(1, await SqlAsync(host, row));
+        await WorkedOutAsync();
+        Assert.Equal(0, await WorkedOutAsync());
+
+        var tables = await ListAsync(host, """SELECT relname::text AS "Value" FROM pg_class WHERE relkind = 'r' AND relnamespace = current_schema()::regnamespace ORDER BY 1""");
+        tables.RemoveAll(t => t is "household_version" or "__EFMigrationsHistory" || HouseholdVersion.LeftOut.Contains(t));
+        Assert.Contains("transactions", tables);
+        foreach (var table in tables)
+        {
+            var column = Assert.Single(await ListAsync(host, $"""SELECT attname::text AS "Value" FROM pg_attribute WHERE attrelid = '{table}'::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attidentity = '' ORDER BY attnum LIMIT 1"""));
+            // Straight in the database, past everything that the server does when it writes.
+            var written = await SqlAsync(host, $"UPDATE {table} SET {column} = {column} WHERE ctid = (SELECT min(ctid) FROM {table})");
+            Assert.True(written == 1, $"Nothing is in {table}, so it can't be checked: add a row to Rows.");
+            Assert.True(await WorkedOutAsync() == questions.Length, $"A write to {table} left an old answer showing.");
+            Assert.Equal(["household_moved", "household_moved_all"], await ListAsync(host, $"""SELECT tgname::text AS "Value" FROM pg_trigger WHERE tgrelid = '{table}'::regclass AND NOT tgisinternal AND tgenabled = 'O' ORDER BY 1"""));
+        }
+
+        Assert.Equal(0, await WorkedOutAsync());
+        // Without its trigger a write goes unnoticed, which is what the loop above would find. The next start puts it back.
+        await SqlAsync(host, "DROP TRIGGER household_moved ON goals");
+        await SqlAsync(host, "UPDATE goals SET name = name");
+        Assert.Equal(0, await WorkedOutAsync());
+        await WithAsync(host, async db =>
+        {
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER household_moved_all ON goals", Ct);
+            await HouseholdVersion.WatchEveryTableAsync(db, Ct);
+            return 0;
+        });
+        await SqlAsync(host, "UPDATE goals SET name = name");
+        Assert.Equal(questions.Length, await WorkedOutAsync());
+        // Nothing written: neither a look, nor a write that finds nothing, such as the clean-up of old drafts.
+        await SqlAsync(host, "UPDATE imports SET state = state WHERE false");
+        await SqlAsync(host, "SELECT 1 FROM accounts FOR UPDATE");
+        Assert.Equal(0, await WorkedOutAsync());
+    }
+
+    /// <summary>A table may be left out only when nothing remembered reads it, so everything must still be answered without it.</summary>
+    [Fact]
+    public async Task A_table_that_is_left_out_is_read_by_nothing_remembered()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var api = await LoadDemoAsync(host);
+        var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
+        Assert.Equal(["assistant_calls"], HouseholdVersion.LeftOut);
+        foreach (var table in HouseholdVersion.LeftOut)
+        {
+            // It may be one that only a newer version has. It loses a trigger it was given before it was left out.
+            await SqlAsync(host, $"CREATE TABLE IF NOT EXISTS {table} (id integer)");
+            await SqlAsync(host, $"CREATE TRIGGER household_moved AFTER INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION household_moved()");
+            await WatchAsync(host);
+            Assert.Empty(await ListAsync(host, $"""SELECT tgname::text AS "Value" FROM pg_trigger WHERE tgrelid = '{table}'::regclass AND NOT tgisinternal"""));
+            await SqlAsync(host, $"ALTER TABLE {table} RENAME TO not_there");
+        }
+
+        var memory = MemoryOf(host);
+        var before = memory.WorkedOut;
+        await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true });
+        await api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario } } } });
+        await api.CallAsync<ListGoalProgressResponse>(HttpMethod.Get, "/v1/goals:progress");
+        Assert.Equal(3, memory.WorkedOut - before);
+    }
+
+    /// <summary>A table that is written whenever a page is opened would leave nothing remembered. Goes through every address there is.</summary>
+    [Fact]
+    public async Task Looking_moves_nothing_on()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        var alex = ProsperaFixture.NewSubject();
+        using var api = await LoadDemoAsync(host, alex);
+        Task<string> VersionAsync() => WithAsync(host, db => HouseholdVersion.ReadAsync(db, Ct));
+        var before = await VersionAsync();
+
+        // Signing in too.
+        using var page = await ProsperaFixture.PageClientAsync(host, alex);
+        var addresses = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.Parameters.Count == 0 && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") != false)
+            .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Where(a => !a.StartsWith("/_test", StringComparison.Ordinal)).Distinct().Order().ToList();
+        Assert.Contains("/whatif", addresses);
+        Assert.Contains("/v1/transactions", addresses);
+        foreach (var address in addresses)
+        {
+            using var response = await (address.StartsWith("/v1/", StringComparison.Ordinal) ? api : page).GetAsync(address, Ct);
+            Assert.True(before == await VersionAsync(), $"Opening {address} moved the version on, so nothing would stay remembered.");
+        }
+    }
+
+    /// <summary>Going back to an older image, and forward again: the triggers are the database's, so they stay whoever writes.</summary>
+    [Fact]
+    public async Task A_database_that_a_newer_version_has_been_at_still_counts_every_write()
+    {
+        var connection = fixture.NewDatabase();
+        await using (var newer = new ProsperaFactory(connection, fixture.Issuer, Today))
+        {
+            _ = newer.Server;
+            await SqlAsync(newer, """INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ('29990101000000_FromANewerVersion', '99.0.0')""");
+            await SqlAsync(newer, "CREATE TABLE from_a_newer_version (id integer)");
+        }
+
+        await using var older = new ProsperaFactory(connection, fixture.Issuer, Today);
+        using var home = await Household.CreateAsync(fixture, older);
+        var version = await WithAsync(older, db => HouseholdVersion.ReadAsync(db, Ct));
+        foreach (var write in new[] { "INSERT INTO from_a_newer_version VALUES (1)", "UPDATE people SET display_name = display_name" })
+        {
+            await SqlAsync(older, write);
+            var now = await WithAsync(older, db => HouseholdVersion.ReadAsync(db, Ct));
+            Assert.NotEqual(version, now);
+            version = now;
+        }
+    }
+
+    [Fact]
+    public async Task What_is_shown_is_what_is_recorded_however_it_was_written()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var account = await home.AddAsync(home.NewAccount(AccountKind.Savings, 100_00));
+        async Task<long> ShownAsync() => (await home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1 })).Points[0].NetWorthCents;
+        Assert.Equal(100_00, await ShownAsync());
+
+        await SqlAsync(host, "UPDATE accounts SET opening_balance_cents = 20000");
+        Assert.Equal(200_00, await ShownAsync());
+
+        await WithAsync(host, db => db.Accounts.ExecuteUpdateAsync(a => a.SetProperty(x => x.OpeningBalanceCents, 300_00), Ct));
+        Assert.Equal(300_00, await ShownAsync());
+
+        var spent = await home.SpendAsync(account, Household.Day(2026, 12, 1), -50_00);
+        Assert.Equal((250_00, -50_00), (await ShownAsync(), spent.AmountCents));
+
+        // Not there for anyone else until it is committed, and never if it isn't.
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+            await using (var never = await db.Database.BeginTransactionAsync(Ct))
+            {
+                await db.Transactions.ExecuteDeleteAsync(Ct);
+                Assert.Equal(250_00, await ShownAsync());
+                await never.RollbackAsync(Ct);
+            }
+
+            Assert.Equal(250_00, await ShownAsync());
+            await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            // What a savepoint takes back must not make the next write in the same transaction go unnoticed.
+            await transaction.CreateSavepointAsync("before", Ct);
+            await db.Transactions.ExecuteDeleteAsync(Ct);
+            await transaction.RollbackToSavepointAsync("before", Ct);
+            await db.Transactions.ExecuteUpdateAsync(t => t.SetProperty(x => x.AmountCents, -60_00), Ct);
+            Assert.Equal(250_00, await ShownAsync());
+            await transaction.CommitAsync(Ct);
+        }
+
+        Assert.Equal(240_00, await ShownAsync());
+        await SqlAsync(host, "TRUNCATE transactions CASCADE");
+        Assert.Equal(300_00, await ShownAsync());
+    }
+
+    [Fact]
+    public async Task Two_writes_at_once_dont_wait_for_each_other_and_both_count()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        await using var one = host.Services.CreateAsyncScope();
+        await using var two = host.Services.CreateAsyncScope();
+        var (first, second) = (one.ServiceProvider.GetRequiredService<ProsperaDbContext>(), two.ServiceProvider.GetRequiredService<ProsperaDbContext>());
+        Task<string> VersionAsync() => WithAsync(host, db => HouseholdVersion.ReadAsync(db, Ct));
+        var versions = new List<string> { await VersionAsync() };
+
+        await using var begun = await first.Database.BeginTransactionAsync(Ct);
+        await using var later = await second.Database.BeginTransactionAsync(Ct);
+        await first.People.Where(p => p.Id == Guid.Parse(home.Alex.Id)).ExecuteUpdateAsync(p => p.SetProperty(x => x.DisplayName, "One"), Ct);
+        await second.People.Where(p => p.Id == Guid.Parse(home.Sam.Id)).ExecuteUpdateAsync(p => p.SetProperty(x => x.DisplayName, "Two"), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        versions.Add(await VersionAsync());
+        await later.CommitAsync(Ct);
+        versions.Add(await VersionAsync());
+        await begun.CommitAsync(Ct);
+        versions.Add(await VersionAsync());
+
+        Assert.Equal(versions[0], versions[1]);
+        Assert.Equal(3, versions.Distinct().Count());
+    }
+
+    /// <summary>A question whose answer is everyone's name, which can be held up between reading it and giving it.</summary>
+    private sealed class Names
+    {
+        public TaskCompletionSource Read { get; } = new();
+        public TaskCompletionSource Give { get; } = new();
+
+        public Task<string> AskAsync(HouseholdMemory memory, ProsperaDbContext db, CancellationToken ct) => memory.AskAsync<string>(db, "names", async (services, stopping) =>
+        {
+            var names = string.Join(' ', await services.GetRequiredService<ProsperaDbContext>().People.Select(p => p.DisplayName).OrderBy(n => n).ToListAsync(stopping));
+            Read.TrySetResult();
+            return async () =>
+            {
+                await Give.Task;
+                return names;
+            };
+        }, _ => 100, ct);
+    }
+
+    [Fact]
+    public async Task A_write_while_it_is_worked_out_is_never_missed()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var memory = MemoryOf(host);
+        await SqlAsync(host, "UPDATE people SET display_name = 'Before'");
+        var names = new Names();
+        Task<string> AskAsync() => WithAsync(host, db => names.AskAsync(memory, db, Ct));
+
+        var early = AskAsync();
+        await names.Read.Task.WaitAsync(Ct);
+        await SqlAsync(host, "UPDATE people SET display_name = 'After'");
+        var late = AskAsync();
+        names.Give.SetResult();
+
+        Assert.Equal("Before Before", await early);
+        Assert.Equal("After After", await late);
+        Assert.Equal("After After", await AskAsync());
+    }
+
+    [Fact]
+    public async Task Everyone_who_asks_at_once_gets_one_answer_and_one_who_gives_up_ends_nothing()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var memory = MemoryOf(host);
+        var before = memory.WorkedOut;
+        var names = new Names();
+        using var impatient = new CancellationTokenSource();
+
+        var givesUp = WithAsync(host, db => names.AskAsync(memory, db, impatient.Token));
+        await names.Read.Task.WaitAsync(Ct);
+        var others = Enumerable.Range(0, 5).Select(_ => WithAsync(host, db => names.AskAsync(memory, db, Ct))).ToList();
+        await impatient.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givesUp);
+        names.Give.SetResult();
+
+        Assert.Single((await Task.WhenAll(others)).Distinct());
+        Assert.Equal(1, memory.WorkedOut - before);
+    }
+
+    [Fact]
+    public async Task A_new_day_a_refusal_and_too_much_are_not_remembered()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
+        var clock = new HouseholdClock(time, host.Services.GetRequiredService<IConfiguration>());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>());
+        Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
+
+        Assert.Equal("2026-12-26", await DayAsync("day"));
+        time.Now = time.Now.AddDays(1);
+        Assert.Equal("2026-12-27", await DayAsync("day"));
+
+        var refusals = 0;
+        Task<string> RefuseAsync() => WithAsync(host, db => memory.AskAsync<string>(db, "refused", (_, _) =>
+        {
+            refusals++;
+            throw RpcErrors.Precondition("No.");
+        }, _ => 1, Ct));
+        await Assert.ThrowsAsync<Grpc.Core.RpcException>(RefuseAsync);
+        await Assert.ThrowsAsync<Grpc.Core.RpcException>(RefuseAsync);
+        Assert.Equal(2, refusals);
+
+        // By number, then by size, and what was asked longest ago goes first.
+        for (var i = 0; i < HouseholdMemory.Most + 10; i++) await DayAsync(i);
+        Assert.Equal(HouseholdMemory.Most, memory.Kept.Count);
+        var worked = memory.WorkedOut;
+        await DayAsync(HouseholdMemory.Most + 9);
+        Assert.Equal(0, memory.WorkedOut - worked);
+        await DayAsync(0);
+        Assert.Equal(1, memory.WorkedOut - worked);
+        for (var i = 0; i < 4; i++) await DayAsync($"large {i}", HouseholdMemory.MostBytes / 3);
+        Assert.InRange(memory.Kept.Bytes, 1, HouseholdMemory.MostBytes);
+        await DayAsync("too large", HouseholdMemory.MostBytes + 1);
+        Assert.InRange(memory.Kept.Bytes, 1, HouseholdMemory.MostBytes);
+    }
+
+    private sealed class SetTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}
