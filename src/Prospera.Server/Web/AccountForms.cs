@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
 using Prospera.Server.Infrastructure;
@@ -12,6 +13,14 @@ internal static class AccountForms
 
     public static void MapAccountForms(this WebApplication app)
     {
+        // The one place that remembers a grouping. The address says it too, so back and links keep it.
+        app.MapForm("/accounts/group", ListPage, (HttpContext context, [FromForm] string? by) =>
+        {
+            var chosen = AccountsAddress.Parse(by) ?? AccountGrouping.Kind;
+            AccountsAddress.Save(context, chosen);
+            return Results.Redirect(LocalUrl.Safe((AccountsAddress.Of(context.Request) with { By = chosen, SaysBy = true }).Link(closed: context.Request.Query["closed"] == "true")));
+        });
+
         app.MapForm("/accounts/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
@@ -25,9 +34,11 @@ internal static class AccountForms
         app.MapForm("/accounts/{id:guid}/edit", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
-            var request = typed.Edit(await api.GetAccountAsync(id.ToString(), ct), version);
+            var before = await api.GetAccountAsync(id.ToString(), ct);
+            var request = typed.Edit(before, version);
             typed.ThrowIfInvalid();
             await api.UpdateAccountAsync(request, ct);
+            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/accounts/{id}?became=offset#offset" : $"/accounts/{id}");
         });
 
         app.MapForm("/accounts/{id:guid}/value", AccountPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>

@@ -42,7 +42,7 @@ a:hover { color: var(--c-accent-hover); }
 /* ---------- shell and navigation ---------- */
 .shell { min-height: 100vh; }
 .main { padding: var(--s-4) var(--s-4) calc(var(--tap) + var(--s-7) + env(safe-area-inset-bottom)); max-width: var(--page-max); margin-inline: auto; min-width: 0; }
-.main > * + * { margin-top: var(--s-5); }
+.main > * + *, .whose > * + * { margin-top: var(--s-5); }
 .brand { display: flex; align-items: center; gap: var(--s-2); font-weight: 800; font-size: var(--fs-l); letter-spacing: -.01em; color: var(--c-ink); text-decoration: none; }
 .brand-mark { width: 1.5rem; height: 1.5rem; flex: none; }
 .brand-mark .half-1 { fill: var(--c-p1); }
@@ -186,7 +186,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 /* ---------- charts ---------- */
 .chart { margin: 0; container-type: inline-size; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-.chart text { fill: var(--c-ink-soft); font: var(--fs-xs) var(--font); font-variant-numeric: tabular-nums; }
+.chart text { pointer-events: none; fill: var(--c-ink-soft); font: var(--fs-xs) var(--font); font-variant-numeric: tabular-nums; }
 .chart .value-label { fill: var(--c-ink); font-weight: var(--fw-bold); }
 .chart .grid { stroke: var(--c-line); stroke-width: 1; }
 .chart .axis { stroke: var(--c-line-strong); stroke-width: 1; }
@@ -243,6 +243,16 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .account-meta { grid-column: 1; font-size: var(--fs-s); color: var(--c-ink-soft); display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
 .account-balance { grid-column: 2; grid-row: 1; text-align: right; font-size: var(--fs-l); font-weight: var(--fw-medium); }
 .account-asat { grid-column: 2; grid-row: 2; text-align: right; font-size: var(--fs-xs); color: var(--c-ink-soft); }
+.account-goals { grid-column: 1 / -1; display: grid; gap: var(--s-2); margin-top: var(--s-2); font-size: var(--fs-s); }
+.account-goals > span { display: grid; justify-items: start; gap: var(--s-1); }
+.account-goals > span > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.group-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.group-choices { display: grid; }
+.group-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--tap); padding: var(--s-2) 0; border: 0; border-bottom: 1px solid var(--c-line); background: transparent; color: var(--c-ink); font: inherit; text-align: left; cursor: pointer; }
+.group-choice:last-child { border-bottom: 0; }
+.group-choice:hover { background: var(--c-sunken); }
+.group-choice > span { display: grid; }
+.group-choice[aria-pressed="true"] { color: var(--c-accent); }
 .stale { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-warn); font-weight: var(--fw-medium); }
 .stale .icon { width: 1rem; height: 1rem; }
 .balance-now { font-size: var(--fs-2xl); font-weight: 800; line-height: var(--lh-tight); }
@@ -349,11 +359,11 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .data-table > summary { min-height: var(--control); }
 }
 
-/* The next page is on its way (js/pages.js): an installed app shows nothing of its own. */
-.is-loading::before { content: ""; position: fixed; inset: env(safe-area-inset-top) 0 auto; height: 3px; z-index: 40; background: var(--c-accent); transform-origin: left; animation: loading 8s cubic-bezier(.1, .7, .2, 1) forwards; }
-@keyframes loading { from { transform: scaleX(.1); } to { transform: scaleX(.95); } }
+/* The next page is slow to come (js/pages.js): this one steps back until it does. */
+.main { transition: opacity .2s; }
+.is-loading .main { opacity: .55; }
 .main:focus { outline: none; }
-@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; }  .is-loading::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; }  }
 @media print { .nav, .btn, .reveal { display: none; } .shell { display: block; } }
 
 /* ---------- account kinds: a form asks only what the kind chosen needs. Without :has(), it asks everything ---------- */
@@ -367,6 +377,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .form:not(:has(input[name="investment"]:checked)) .for-let,
   .form:not(:has(select[name="repayment_type"] option[value="InterestOnly"]:checked)) .for-interest-only,
   .form:not(:has(option[data-kind~="offsets"]:checked)) .for-offsets,
+  .check:not(:has(input:checked)) + .when-ticked,
   .form:not(:has(input[name="rate_type"][value="fixed"]:checked)) .for-fixed,
   .form:not(:has(select[name="flow_kind"] option[value="Transfer"]:checked)) .for-transfer,
   .form:not(:has(select[name="flow_kind"] option[value="Income"]:checked)) .for-income,
@@ -430,6 +441,7 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .estimate { display: flex; gap: var(--s-2); align-items: flex-start; font-size: var(--fs-s); color: var(--c-ink-soft); }
 .estimate .icon { width: 1rem; height: 1rem; margin-top: .2em; }
 .switches { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; justify-content: space-between; }
+.switches > * { min-width: 0; max-width: 100%; } /* a long name wraps in its switch, rather than widening the page */
 .period-nav { display: flex; align-items: center; gap: var(--s-1); font-size: var(--fs-s); }
 .period-nav a { display: inline-flex; align-items: center; min-height: var(--tap); padding-inline: var(--s-2); }
 
@@ -478,27 +490,39 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .list-main:has(~ .evidence) { flex-basis: 12rem; }
 
 /* chart series. People keep their colours; the baseline is ink; scenarios and debts take s1 to s3 */
-.chart .line.s-base, .key .line.s-base, .pick .line.s-base { stroke: var(--c-ink); stroke-width: 2.5; }
+.chart .line.s-base, .key .line.s-base, .pick .line.s-base { stroke: var(--c-who, var(--c-ink)); stroke-width: 2.5; }
 .chart .line.s-p1, .key .line.s-p1 { stroke: var(--c-p1); }
 .chart .line.s-p2, .key .line.s-p2 { stroke: var(--c-p2); stroke-dasharray: 7 3; }
-.chart .line.s-1, .key .line.s-1, .pick .line.s-1 { stroke: var(--c-s1); }
-.chart .line.s-2, .key .line.s-2, .pick .line.s-2 { stroke: var(--c-s2); stroke-dasharray: 7 3; }
-.chart .line.s-3, .key .line.s-3, .pick .line.s-3 { stroke: var(--c-s3); stroke-dasharray: 2 3; }
-.chart .dot.s-base { fill: var(--c-ink); }
+.chart .line.s-1, .key .line.s-1, .pick .line.s-1 { stroke: var(--c-who, var(--c-s1)); }
+.chart .line.s-2, .key .line.s-2, .pick .line.s-2 { stroke: var(--c-who, var(--c-s2)); stroke-dasharray: 7 3; }
+.chart .line.s-3, .key .line.s-3, .pick .line.s-3 { stroke: var(--c-who, var(--c-s3)); stroke-dasharray: 2 3; }
+.chart .dot.s-base { fill: var(--c-who, var(--c-ink)); }
 .chart .dot.s-p1 { fill: var(--c-p1); }
 .chart .dot.s-p2 { fill: var(--c-p2); }
-.chart .dot.s-1 { fill: var(--c-s1); }
-.chart .dot.s-2 { fill: var(--c-s2); }
-.chart .dot.s-3 { fill: var(--c-s3); }
+.chart .dot.s-1 { fill: var(--c-who, var(--c-s1)); }
+.chart .dot.s-2 { fill: var(--c-who, var(--c-s2)); }
+.chart .dot.s-3 { fill: var(--c-who, var(--c-s3)); }
 .chart .mark-line { stroke: var(--c-line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
-.chart .col-in { fill: var(--c-ink); }
-.chart .col-out { fill: var(--c-fall-wash); stroke: var(--c-fall); stroke-width: 1; }
-.chart .col-out-hatch { stroke: var(--c-fall); stroke-width: 1.5; }
+/* one person's colour for everything within, and for columns, their hatching and their keys */
+.of-p1 { --c-who: var(--c-p1); }
+.of-p2 { --c-who: var(--c-p2); }
+.of-p3 { --c-who: var(--c-p3); }
+.of-other { --c-who: var(--c-ink-soft); }
+:is(.of-p1, .of-p2, .of-p3, .of-other) { --c-who-wash: color-mix(in srgb, var(--c-who) 14%, var(--c-surface)); }
+.chart .band { fill-opacity: .3; }
+.chart .band.s-p1 { fill: var(--c-p1); }
+.chart .band.s-p2 { fill: var(--c-p2); }
+.chart .band.s-p3 { fill: var(--c-p3); }
+.chart .band-gap { fill: none; stroke: var(--c-surface); stroke-width: 6; stroke-linejoin: round; }
+.parts { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
+.chart .col-in { fill: var(--c-who, var(--c-ink)); }
+.chart .col-out { fill: var(--c-who-wash, var(--c-fall-wash)); stroke: var(--c-who, var(--c-fall)); stroke-width: 1; }
+.chart .col-out-hatch { stroke: var(--c-who, var(--c-fall)); stroke-width: 1.5; }
 .key { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
 .key svg { width: 1.625rem; height: .5rem; flex: none; }
 .key .line { fill: none; stroke-width: 2; }
-.key-box { width: .8rem; height: .8rem; flex: none; border-radius: 2px; background: var(--c-ink); }
-.key-box.hatch { background-color: var(--c-fall-wash); }
+.key-box { width: .8rem; height: .8rem; flex: none; border-radius: 2px; background: var(--c-who, var(--c-ink)); }
+.key-box.hatch { --c-hatch: var(--c-who, var(--c-fall)); background: repeating-linear-gradient(135deg, var(--c-hatch) 0 2px, transparent 2px 5px) var(--c-who-wash, var(--c-fall-wash)); box-shadow: inset 0 0 0 1px var(--c-hatch); }
 
 /* small multiples: one small chart per kind of account, each on its own scale */
 .multiples { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(min(13.5rem, 100%), 1fr)); }
@@ -569,13 +593,13 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .table--stack .working > td::before { content: none; }
 }
 
-/* Search, and the bar over every page on a phone. */
+/* Search, and the bar over every page. */
 .topbar { display: flex; align-items: center; gap: var(--s-2); padding: calc(env(safe-area-inset-top) + var(--s-2)) max(var(--s-4), env(safe-area-inset-right)) 0 max(var(--s-4), env(safe-area-inset-left)); }
 .topbar .brand { margin-right: auto; min-height: var(--tap); }
 .topbar-action { display: inline-grid; place-items: center; min-width: var(--tap); min-height: var(--tap); border-radius: 50%; color: var(--c-ink); text-decoration: none; }
 .topbar-action .icon { width: 1.5rem; height: 1.5rem; }
 .topbar-action[aria-current="page"] { background: var(--c-accent-wash); color: var(--c-accent); }
-.nav .nav-search { display: none; }
+.topbar-search { display: none; }
 .search-form { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .search-input { flex: 1 1 12rem; min-width: 0; font-size: var(--fs-l); }
 .main > .search-status { margin-top: var(--s-2); min-height: 1.5em; }
@@ -591,10 +615,14 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .search-amount { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 .search-amount small { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); }
 @media (min-width: 48rem) {
-  .topbar { display: none; }
-  .nav .nav-search { display: flex; align-items: center; gap: var(--s-2); padding-left: var(--s-3); margin-block: calc(-1 * var(--s-2)); }
-  .nav .nav-search--here { visibility: hidden; }
-  .nav-search .icon { flex: none; color: var(--c-ink-soft); }
-  .nav-search .input { min-width: 0; width: 100%; }
+  .nav { grid-row: 1 / span 2; }
+  .shell { grid-template-rows: auto 1fr; }
+  .topbar, .main { grid-column: 2; }
+  .topbar { padding: var(--s-4) var(--s-6) 0; }
+  .topbar:not(.topbar--search) + .main { padding-top: var(--s-5); }
+  .topbar > :not(.topbar-search), .topbar--search { display: none; }
+  .topbar .topbar-search { display: block; position: relative; flex: 0 1 36rem; }
+  .topbar-search .icon { position: absolute; left: var(--s-3); top: 50%; transform: translateY(-50%); color: var(--c-ink-soft); pointer-events: none; }
+  .topbar-search .input { width: 100%; padding-left: calc(var(--s-3) + 1.75rem); }
 }
 @media print { .topbar { display: none; } }

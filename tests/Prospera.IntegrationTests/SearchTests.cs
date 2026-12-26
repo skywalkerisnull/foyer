@@ -169,7 +169,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
 
     private async Task<string> ResultsAsync(string text)
     {
-        // Any page's rail field has the token.
+        // The field at the top of any page has the token.
         var request = Pages.FormRequest(await browser.ReadPageAsync("/accounts"), "/search/show", ("q", text));
         request.RequestUri = new Uri("/search/results", UriKind.Relative);
         using var results = await browser.SendAsync(request, TestContext.Current.CancellationToken);

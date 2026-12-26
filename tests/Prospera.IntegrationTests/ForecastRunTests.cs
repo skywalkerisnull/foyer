@@ -274,7 +274,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
             new(Guid.Parse(card.Id), card.Name, AccountType.Card, -120_000, both, new Forecasting.CardTerms(2099, 20, 14, true, 0, Guid.Parse(everyday.Id))),
             new(Guid.Parse(loan.Id), loan.Name, AccountType.Loan, -50_000_000, [new(alex, 10_000, 0)],
                 new Forecasting.LoanTerms([new(new(2026, 1, 1), 600)], Forecasting.RepaymentType.PrincipalAndInterest, null, new(2051, 1, 1), new(Forecasting.Frequency.Monthly, new(2026, 2, 1)), 0,
-                    Guid.Parse(everyday.Id), [Guid.Parse(offset.Id)], 1, null)),
+                    Guid.Parse(everyday.Id), [Guid.Parse(offset.Id)], 1, null, OffsetDays: [new(Guid.Parse(offset.Id), Forecasting.DaySpan.Always)])),
         ];
         Assert.Equal((Today, new DateOnly(2027, 12, 31)), (built.Plan.Start, built.Plan.End));
         Assert.Equal(new[] { (alex, 0), (sam, 1) }, built.Plan.People.Select(p => (p.Id, p.CreatedOrder)));
@@ -810,6 +810,35 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         Assert.InRange(watch.Elapsed.TotalSeconds, 0, 2);
         Assert.Equal(Day(2056, 12, 31), run.End);
+    }
+
+    [Fact]
+    public async Task One_run_gives_each_persons_part_too()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, alexs) = (await home.AddAsync(home.NewJointAccount(opening: 900_001)), await home.AddAsync(opening: 5_000));
+        await AddItemAsync(home, everyday, RecurringKind.Bill, -4_001, "Bill", Day(2027, 1, 1));
+        await AddItemAsync(home, alexs, RecurringKind.Transfer, -101, "Share", Day(2027, 1, 2), other: everyday);
+
+        var run = await home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true });
+
+        Assert.Equal([home.Alex.Id, home.Sam.Id], run.People.Select(p => p.PersonId));
+        foreach (var (at, point) in run.Points.Index())
+        {
+            Assert.Equal(point.BalancesCents, point.BalancesCents.Select((_, i) => run.People.Sum(p => p.Points[at].BalancesCents[i])));
+            Assert.Equal((point.MoneyInCents, point.MoneyOutCents, point.NetWorthCents), (run.People.Sum(p => p.Points[at].MoneyInCents), run.People.Sum(p => p.Points[at].MoneyOutCents), run.People.Sum(p => p.Points[at].NetWorthCents)));
+        }
+
+        // The same as each person's own forecast.
+        foreach (var part in run.People)
+        {
+            var own = await RunAsync(home, 1, part.PersonId);
+            Assert.Equal(own.Points.Select(p => (p.Date, p.MoneyInCents, p.MoneyOutCents, p.NetWorthCents)), part.Points.Select(p => (p.Date, p.MoneyInCents, p.MoneyOutCents, p.NetWorthCents)));
+        }
+
+        Assert.Empty((await RunAsync(home)).People);
+        await home.PostRawAsync("/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true, PersonId = home.Sam.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 
     [Fact]

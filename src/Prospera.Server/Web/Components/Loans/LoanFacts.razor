@@ -33,7 +33,7 @@
             <dt>Offset</dt>
             @foreach (var offset in Loan.Offsets)
             {
-                <dd><a class="tap" href="/accounts/@offset.Id">@offset.Name</a>: @if (offset.HasBalanceCents) { <Money Cents="offset.BalanceCents" /> } else { @("no balance yet") }</dd>
+                <dd><a class="tap" href="/accounts/@offset.Id">@offset.Name</a>: @if (offset.HasBalanceCents) { <Money Cents="offset.BalanceCents" /> } else { @("no balance yet") }@if (OffsetText.Current(Loan.Terms?.OffsetPeriods?.Periods ?? [], offset.Id, Today) is { } period && OffsetText.When(period, Today) is { Length: > 0 } when) { <text>, @when</text> }</dd>
             }
             @if (Loan.Offsets.Count == 0)
             {

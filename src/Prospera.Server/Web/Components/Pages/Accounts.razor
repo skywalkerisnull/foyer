@@ -1,6 +1,7 @@
 @page "/accounts"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Goals
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (all.Count == 0)
@@ -23,25 +24,46 @@ else
     @if (people.Count > 1)
     {
         <nav class="segmented" aria-label="Whose accounts">
-            <a href="@Link(null, sign)" aria-current="@(who is null ? "true" : null)">Everyone</a>
-            @foreach (var person in people) { <a href="@Link(person.Id, sign)" aria-current="@(who?.Id == person.Id ? "true" : null)">@person.DisplayName</a> }
+            <a href="@((at with { Person = null }).Link())" aria-current="@(who is null ? "true" : null)">Everyone</a>
+            @foreach (var person in people) { <a href="@((at with { Person = person.Id }).Link())" aria-current="@(who?.Id == person.Id ? "true" : null)">@person.DisplayName</a> }
         </nav>
     }
+    <details class="reveal">
+        <summary class="btn"><Icon Name="down" />Group by: @AccountsAddress.Choices.Single(c => c.By == at.By).Label</summary>
+        <div class="reveal-body">
+            <form class="group-choices" method="post" action="@("/accounts/group" + Context.Request.QueryString)">
+                <AntiforgeryToken />
+                @foreach (var (by, label, hint) in AccountsAddress.Choices)
+                {
+                    <button class="group-choice" type="submit" name="by" value="@AccountsAddress.Key(by)" aria-pressed="@(by == at.By ? "true" : "false")">
+                        <span><strong>@label</strong><span class="small soft">@hint</span></span>@if (by == at.By) { <Icon Name="check" /> }
+                    </button>
+                }
+            </form>
+        </div>
+    </details>
     <section class="panel">
         <div class="panel-head">
             <h2>@Heading</h2>
-            <strong><Money Cents="open.Sum(r => r.Cents ?? 0)" Debt="@(sign == "debts")" /></strong>
+            <strong><Money Cents="open.Sum(r => r.Cents ?? 0)" Debt="@(Sign == "debts")" /></strong>
         </div>
         @if (who is not null) { <p class="small soft">Joint accounts count @(who.DisplayName)'s share only.</p> }
-        @if (sign is not null) { <p><a class="tap" href="@Link(who?.Id, null)">Show assets and debts together</a></p> }
+        @if (Sign is not null) { <p><a class="tap" href="@((at with { Show = null }).Link())">Show assets and debts together</a></p> }
         @if (open.Count == 0) { <p>There are none.</p> }
+        @if (loansAt is null && open.Any(r => r.Account.IsLoan())) { <p><a class="tap" href="/loans">Loans</a></p> }
+        @if (at.By == AccountGrouping.Owe && open.Any(r => r.Surprise.Length > 0)) { <p class="small soft">Each account goes by its balance now, so a card in credit is something you own, and an overdrawn account is something you owe.</p> }
+        @if (at.By == AccountGrouping.Goals && open.Count > 0)
+        {
+            <p class="small soft">Behind or on track is where your forecast has a goal on its date, as on <a href="/goals">Goals</a>. The amounts are how things are now@(who is null ? "" : ", for the whole account").@(onEnvelopes ? " Goals on envelopes aren't here." : "")</p>
+        }
     </section>
-    @foreach (var group in open.GroupBy(r => AccountText.Group(r.Account.Kind)).OrderBy(g => Array.IndexOf(GroupOrder, g.Key)))
+    @if (refused.Length > 0) { <Notice Tone="Notice.NoticeTone.Warn"><p>There is no forecast for the goals. @refused</p></Notice> }
+    @foreach (var group in groups)
     {
         <section class="panel">
-            <div class="group-head"><h2>@group.Key</h2>@if (group.Key == "Debts" && group.Any(r => r.Account.IsLoan())) { <a class="tap" href="/loans">Loans</a> }<strong><Money Cents="group.Sum(r => r.Cents ?? 0)" Debt="@(group.Sum(r => r.Cents ?? 0) < 0)" /></strong></div>
+            <div class="group-head"><h2>@group.Name</h2>@if (group == loansAt) { <a class="tap" href="/loans">Loans</a> }<strong><Money Cents="group.TotalCents" Debt="@(group.TotalCents < 0)" /></strong></div>
             <ul class="account-list">
-                @foreach (var row in group)
+                @foreach (var row in group.Rows)
                 {
                     <li>
                         <a class="account" href="/accounts/@row.Account.Id">
@@ -50,13 +72,19 @@ else
                             @Meta(row.Account)
                             <span class="account-asat">
                                 @if (row.Cents is not null && row.Cents != row.Account.BalanceCents) { <span>Share of <Money Cents="row.Account.BalanceCents" /></span> }
-                                @if (row.Account.IsDebt && row.Cents > 0) { <span>In credit</span> }
+                                @if (row.Surprise.Length > 0) { <span>@row.Surprise</span> }
                                 @if (row.Account.ValueDate?.ToDay() is { } valued)
                                 {
                                     if (AccountText.IsOld(valued, today)) { <span class="stale"><Icon Name="history" />Value from @DayText.Short(valued)</span> }
                                     else { <span>Value at @DayText.Short(valued)</span> }
                                 }
                             </span>
+                            @if (row.Goals.Count > 0)
+                            {
+                                <span class="account-goals">
+                                    @foreach (var goal in row.Goals) { <span><GoalStatusBadge Goal="goal" Today="today" /> <span>@goal.Goal.Name@(AccountGroups.Position(row, goal) is { Length: > 0 } position ? $": {position}" : "")</span></span> }
+                                </span>
+                            }
                         </a>
                     </li>
                 }
@@ -65,12 +93,12 @@ else
     }
     @if (closed.Count > 0 && Closed != "true")
     {
-        <p><a class="tap" href="@Link(who?.Id, sign, closed: true)">Show closed accounts (@closed.Count)</a></p>
+        <p><a class="tap" href="@at.Link(closed: true)">Show closed accounts (@closed.Count)</a></p>
     }
     else if (closed.Count > 0)
     {
         <section class="panel" id="closed">
-            <div class="group-head"><h2>Closed</h2><a href="@Link(who?.Id, sign)">Hide</a></div>
+            <div class="group-head"><h2>Closed</h2><a href="@at.Link()">Hide</a></div>
             <ul class="account-list">
                 @foreach (var account in closed)
                 {
@@ -85,42 +113,52 @@ else
             </ul>
         </section>
     }
-    <div><ExportLink Page="@Link(who?.Id, sign)" /></div>
+    <div><ExportLink Page="@at.Link()" /></div>
 }
 
 @code {
-    private static readonly string[] GroupOrder = ["Everyday and savings", "Super and shares", "Property and vehicles", "Other assets", "Debts"];
-
-    /// <summary>Only this person's accounts, counting their share.</summary>
-    [SupplyParameterFromQuery] private string? Person { get; set; }
-    /// <summary>"assets" or "debts": only accounts with a balance above zero, or below it.</summary>
-    [SupplyParameterFromQuery] private string? Show { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Closed { get; set; }
-
-    /// <param name="Cents">The balance, or the chosen person's part of it. Null when it has no value yet.</param>
-    private sealed record Row(Account Account, long? Cents);
 
     private IReadOnlyList<Account> all = [];
     private IReadOnlyList<Person> people = [];
-    private List<Row> open = [];
+    private List<AccountRow> open = [];
     private List<Account> closed = [];
+    private IReadOnlyList<AccountGroup> groups = [];
+    /// <summary>The group that has the link to the loans page. Null when they may be in several, and then it is at the top.</summary>
+    private AccountGroup? loansAt;
+    private bool onEnvelopes;
+    private string refused = "";
+    private AccountsAddress at = null!;
     private Person? who;
-    private string? sign;
+    private string? Sign => at.Show;
     private DateOnly today;
 
-    private string Heading => (who is null ? "Household" : who.DisplayName) + sign switch { "assets" => " assets", "debts" => " debts", _ => " net worth" };
+    private string Heading => (who is null ? "Household" : who.DisplayName) + Sign switch { "assets" => " assets", "debts" => " debts", _ => " net worth" };
 
     protected override async Task OnInitializedAsync()
     {
         today = Clock.Today();
+        at = AccountsAddress.Of(Context.Request);
+        // It runs the forecast, so only when it is asked for.
+        var progress = at.By == AccountGrouping.Goals ? Api.ListGoalProgressAsync() : null;
         people = await Api.ListPeopleAsync();
         all = await Api.ListAccountsAsync(includeClosed: true);
-        who = people.FirstOrDefault(p => p.Id == Person);
-        sign = Show is "assets" or "debts" ? Show : null;
+        who = people.FirstOrDefault(p => p.Id == at.Person);
+        at = at with { Person = who?.Id };
         var theirs = all.Where(a => who is null || a.Owners.Any(o => o.PersonId == who.Id)).ToList();
         closed = [.. theirs.Where(a => a.ClosedOn is not null)];
-        open = [.. theirs.Where(a => a.ClosedOn is null).Select(a => new Row(a, PartOf(a)))
-            .Where(r => sign is null || (sign == "debts" ? r.Account.BalanceCents < 0 : r.Account.BalanceCents > 0))];
+        open = [.. theirs.Where(a => a.ClosedOn is null).Select(a => new AccountRow(a, PartOf(a)))
+            .Where(r => Sign is null || (Sign == "debts" ? r.Account.BalanceCents < 0 : r.Account.BalanceCents > 0))];
+        if (progress is not null)
+        {
+            var goals = await progress;
+            open = [.. open.WithGoals(goals.Goals)];
+            (refused, onEnvelopes) = (goals.ForecastRefused, goals.Goals.Any(GoalText.IsEnvelope));
+        }
+
+        groups = AccountGroups.Of(open, at.By);
+        loansAt = at.By is AccountGrouping.Bank or AccountGrouping.Goals ? null : groups.FirstOrDefault(g => g.Rows.Any(r => r.Account.IsLoan()));
     }
 
     private long? PartOf(Account account) =>
@@ -130,10 +168,4 @@ else
         @<span class="account-meta">
             <AccountOwners Account="account" People="people" /><span>@AccountText.Name(account.Kind)</span>@if (AccountText.Where(account) is { Length: > 0 } where) { <span>@where</span> }
         </span>;
-
-    private static string Link(string? person, string? show, bool closed = false)
-    {
-        var query = string.Join('&', new[] { person is null ? null : $"person={person}", show is null ? null : $"show={show}", closed ? "closed=true" : null }.OfType<string>());
-        return query.Length == 0 ? "/accounts" : "/accounts?" + query;
-    }
 }

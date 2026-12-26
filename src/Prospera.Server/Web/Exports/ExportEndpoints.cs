@@ -41,8 +41,8 @@ internal static class ExportEndpoints
         app.MapExport("/export/forecast", "/forecast", "forecast", async (context, api, today, ct) =>
         {
             var names = await ToldApart.LoadAsync(api, ct);
-            var ask = ForecastAsk.Of(context.Request.Query["years"], context.Request.Query["who"], names);
-            var run = await api.RunForecastAsync(new() { Years = ask.Years, PersonId = ask.PersonId }, ct);
+            var ask = ForecastAsk.Of(context.Request, names);
+            var run = await api.RunForecastAsync(ask.ToRequest(names), ct);
             var book = new Workbook();
             book.AddForecast(run, names, ask.PersonId, await api.ListTaxTablesAsync(ct));
             return book;
@@ -81,7 +81,10 @@ internal static class ExportEndpoints
         app.MapExport("/export/accounts", "/accounts", "accounts", async (context, api, today, ct) =>
         {
             var book = new Workbook();
-            book.AddAccounts(await ToldApart.LoadAsync(api, ct), today, context.Request.Query["person"], context.Request.Query["show"]);
+            var at = AccountsAddress.Of(context.Request);
+            var (names, progress) = (ToldApart.LoadAsync(api, ct), at.By == AccountGrouping.Goals ? api.ListGoalProgressAsync(ct: ct) : Task.FromResult(new ListGoalProgressResponse()));
+            await Task.WhenAll(names, progress);
+            book.AddAccounts(await names, today, at, (await progress).Goals);
             return book;
         });
 
@@ -182,7 +185,7 @@ internal static class ExportEndpoints
         }
 
         book.AddRecurring(await itemsRead, names);
-        if (loans.Count > 0) book.AddInterestSummary(loans);
+        if (loans.Count > 0) book.AddInterestSummary(loans, names.AccountName);
         if (run is not null) book.AddForecast(run, names, "", await api.ListTaxTablesAsync(ct));
         book.AddGoals((await goalsRead).Goals, names, envelopes, today);
         book.AddNetWorth(await pointsRead, names, today);

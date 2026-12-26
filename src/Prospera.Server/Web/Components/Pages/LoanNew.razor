@@ -61,7 +61,7 @@
             <div class="for-interest-only"><Field Name="interest_only_until" Label="Interest only until (optional)" Type="date" Hint="Leave empty for the whole term." /></div>
             <Field Name="match_text" Label="Text on the statement (optional)" Hint="A few words that are on each repayment. The loan's name when empty." autocomplete="off" />
         </div>
-        <LoanOffsets Names="names" />
+        <OffsetChoices Names="names" Today="today" Class="for-offsets" />
         <p class="small soft">Don't have the rate and repayment details? Leave the rate, amount, dates and account empty, and add them later on the loan's page.</p>
     </PostForm>
 </section>

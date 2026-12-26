@@ -6,17 +6,19 @@
     {
         <p><strong>Lowest cash, total across @(cash == 1 ? "one account" : $"{cash} accounts"):</strong> <span class="money">@MoneyText.Dollars(Run.LowestCashCents)</span> @(Run.LowestCashOn.Equals(Run.Start) ? "today" : $"on {DayText.Short(Run.LowestCashOn)}"), of every day to @ForecastShown.MonthName(Shown.Dates[^1]). One account can be lower than the total suggests.</p>
     }
-    <ColumnChart Id="cash-flow" Title="Money in and money out each month" DateFormat="MMM" Series="@([new("Money in", "col-in", [.. months.Select(m => (m.Date.ToDay(), m.MoneyInCents))]), new("Money out", "col-out", [.. months.Select(m => (m.Date.ToDay(), m.MoneyOutCents))])])">
-        <Notes>Money out includes loan repayments.@(months.Any(m => m.OneOffCents != 0) ? " One-off transfers are only in the table." : "")</Notes>
+    <ColumnChart Id="cash-flow" Title="@($"Money in and money out each month{(People.Count > 0 ? $", divided between {AccountText.List([.. People.Select(p => p.Name)])}" : "")}")" DateFormat="MMM" Series="Columns" Stacked="People.Count > 0" Legend="@(People.Count > 0 ? Legend : null)">
+        <Notes>@if (People.Count > 0) { <text>Money in or out of a joint account is divided by what each person owns of it, whoever earned or spent it. </text> }Money out includes loan repayments.@(months.Any(m => m.OneOffCents != 0) ? " One-off transfers are only in the table." : "")</Notes>
         <Table>
-            <DataTable Columns="@([new("Month"), new("Money in", true), new("Money out", true), new("Of that, loan repayments", true), .. OneOff, new("Left over", true)])">
-                @foreach (var month in months)
+            <DataTable Columns="@([new("Month"), new("Money in", true), .. People.Select(p => new StackedTable.Column($"{p.Name}, in", true)), new("Money out", true), .. People.Select(p => new StackedTable.Column($"{p.Name}, out", true)), new("Of that, loan repayments", true), .. OneOff, new("Left over", true)])">
+                @foreach (var (at, month) in months.Index())
                 {
                     var (from, to) = (Month(month.Date), month.Date.ToDay());
                     <tr>
                         <th scope="row"><a href="@Ask.Events(from: from, to: to)">@ForecastShown.MonthName(to)</a></th>
                         <Cell Label="Money in" Right="true"><a class="money" href="@Ask.Events(figure: ForecastFigure.MoneyIn, from: from, to: to)">@MoneyText.Dollars(month.MoneyInCents)</a></Cell>
+                        @foreach (var person in People) { <Cell Label="@($"{person.Name}, in")" Right="true"><a class="money" href="@Of(person).Events(figure: ForecastFigure.MoneyIn, from: from, to: to)">@MoneyText.Dollars(parts[person][at].MoneyInCents)</a></Cell> }
                         <Cell Label="Money out" Right="true"><a class="money" href="@Ask.Events(figure: ForecastFigure.MoneyOut, from: from, to: to)">@MoneyText.Dollars(month.MoneyOutCents)</a></Cell>
+                        @foreach (var person in People) { <Cell Label="@($"{person.Name}, out")" Right="true"><a class="money" href="@Of(person).Events(figure: ForecastFigure.MoneyOut, from: from, to: to)">@MoneyText.Dollars(parts[person][at].MoneyOutCents)</a></Cell> }
                         <Cell Label="Of that, loan repayments" Right="true"><span class="money">@MoneyText.Dollars(month.LoanRepaymentsCents)</span></Cell>
                         @if (OneOff.Count > 0) { <Cell Label="One-off transfers" Right="true"><a class="money" href="@Ask.Events(figure: ForecastFigure.OneOff, from: from, to: to)">@MoneyText.Dollars(month.OneOffCents)</a></Cell> }
                         <Cell Label="Left over" Right="true"><span class="money">@MoneyText.Dollars(month.MoneyInCents - month.MoneyOutCents + month.OneOffCents)</span></Cell>
@@ -32,16 +34,36 @@
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
     [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
     [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;
+    /// <summary>Each person's part, when the graphs show them.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<PersonAhead> People { get; set; } = [];
 
     private List<ForecastPoint> months = [];
+    private Dictionary<PersonAhead, List<ForecastPoint>> parts = [];
     private int cash;
 
     protected override void OnParametersSet()
     {
         // The rest of this month isn't a whole one, unless it begins today.
-        months = [.. Run.Points.Skip(Run.Start.Day == 1 ? 1 : 2).Take(12)];
+        months = Whole(Run.Points);
+        parts = People.ToDictionary(p => p, p => Whole(p.Points));
         cash = Run.Accounts.Count(a => a.Kind.HoldsCash());
     }
+
+    private List<ForecastPoint> Whole(IEnumerable<ForecastPoint> points) => [.. points.Skip(Run.Start.Day == 1 ? 1 : 2).Take(12)];
+
+    private IReadOnlyList<ChartSeries> Columns => People.Count == 0
+        ? [Column(months, "Money in", "col-in", m => m.MoneyInCents), Column(months, "Money out", "col-out", m => m.MoneyOutCents)]
+        : [.. People.Select(p => Column(parts[p], p.Name, $"col-in {p.Look}", m => m.MoneyInCents, "Money in")), .. People.Select(p => Column(parts[p], p.Name, $"col-out {p.Look}", m => m.MoneyOutCents, "Money out"))];
+
+    private static ChartSeries Column(List<ForecastPoint> points, string name, string look, Func<ForecastPoint, long> figure, string group = "") => new(name, look, [.. points.Select(m => (m.Date.ToDay(), figure(m)))], group);
+
+    // Colour and shape say who, and the hatching says which way.
+    private RenderFragment Legend => @<text>
+        @foreach (var person in People) { <OwnerLabel Name="@person.Name" Order="person.Order" /> }
+        <span class="key of-other"><span class="key-box"></span>Money in</span><span class="key of-other"><span class="key-box hatch"></span>Money out</span>
+    </text>;
+
+    private ForecastAsk Of(PersonAhead person) => Ask with { PersonId = person.Person.Id };
 
     private List<StackedTable.Column> OneOff => months.Any(m => m.OneOffCents != 0) ? [new("One-off transfers", true)] : [];
 
