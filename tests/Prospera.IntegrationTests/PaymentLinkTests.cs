@@ -108,7 +108,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         Assert.Equal(arrived.Id, (await home.ReadAsync(waiting)).TransferTransactionId);
 
         // Removing the card's file leaves the other side waiting, so it counts the same; importing it again links it.
-        await home.PostAsync<Import>($"/v1/imports/{statement.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(statement);
         var left = await home.ReadAsync(waiting);
         Assert.Equal((card.Id, ""), (left.TransferAccountId, left.TransferTransactionId));
         Assert.Equal(1, (await ImportAsync(home, card, (1, 16, cents, "Payment thank you"))).LinkedCount);
@@ -162,16 +162,36 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         }
 
         var one = await WaitAsync(4, twoArrive);
-        var (early, late) = (await WaitAsync(4, twoWait), await WaitAsync(11, twoWait));
+        var (early, late) = (await WaitAsync(7, twoWait), await WaitAsync(11, twoWait));
 
-        // One arrives nearer than the other, and one fits an earlier side less well than a later: neither makes it certain.
-        var done = await ImportAsync(home, card, (5, 5, twoArrive, "Payment"), (5, 12, twoArrive, "Payment"), (5, 11, twoWait, "Payment"));
+        // Two arrive five and eight days on, and one arrives between two that wait: neither is certain.
+        var done = await ImportAsync(home, card, (5, 9, twoArrive, "Payment"), (5, 12, twoArrive, "Payment"), (5, 15, twoWait, "Payment"));
 
         Assert.Equal(0, done.LinkedCount);
         foreach (var row in new[] { one, early, late }) Assert.Empty((await home.ReadAsync(row)).TransferTransactionId);
         var suggested = (await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions.Where(s => new[] { one.Id, early.Id, late.Id }.Contains(s.Outgoing.Id)).ToList();
         Assert.Equal(4, suggested.Count);
         Assert.All(suggested, s => Assert.False(s.Unambiguous));
+    }
+
+    [Fact]
+    public async Task The_same_payment_each_week_links_to_its_own_week()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = joint.Id, OtherAccountId = card.Id, AmountCents = -cents,
+            Frequency = Frequency.Weekly, FirstDue = Day(2026, 9, 3), MatchText = "Visa",
+        });
+        var bank = await ImportAsync(home, joint, (9, 3, -cents, "Visa autopay"), (9, 10, -cents, "Visa autopay"), (9, 17, -cents, "Visa autopay"));
+        Assert.Equal(3, bank.WaitingCount);
+
+        Assert.Equal(3, (await ImportAsync(home, card, (9, 4, cents, "Payment"), (9, 11, cents, "Payment"), (9, 18, cents, "Payment"))).LinkedCount);
+
+        var received = (await home.TransactionsAsync(card)).ToDictionary(t => t.Id, t => t.Date.Day);
+        Assert.All((await home.TransactionsAsync(joint)).Where(t => t.AmountCents == -cents), t => Assert.Equal(t.Date.Day + 1, received[t.TransferTransactionId]));
     }
 
     [Fact]
@@ -267,7 +287,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var (paid, received) = (await OneAsync(home, joint, -cents), await OneAsync(home, card, cents));
         await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
 
-        await home.PostAsync<Import>($"/v1/imports/{bank.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(bank);
 
         var left = await home.ReadAsync(received);
         Assert.Equal((joint.Id, "", TransferLinker.Person), (left.TransferAccountId, left.TransferTransactionId, left.LinkedBy));

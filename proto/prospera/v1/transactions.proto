@@ -116,7 +116,7 @@ service TransactionService {
 
   // Marks one transaction as a transfer to or from another account, and takes its category off. That account's
   // balance doesn't change. For an account with transactions of its own, the other side is waited for: it is
-  // linked when it is there, or arrives within ten days of this one's date. FAILED_PRECONDITION when this is a
+  // linked when it is there, or arrives within ten days of this one's date, unless two could be it. FAILED_PRECONDITION when this is a
   // transfer already.
   rpc MarkTransferToAccount(MarkTransferToAccountRequest) returns (MarkTransferToAccountResponse) {
     option (google.api.http) = {

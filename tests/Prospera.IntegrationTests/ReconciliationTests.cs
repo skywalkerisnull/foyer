@@ -170,7 +170,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
 
         var listed = (await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports.Single();
         Assert.Equal(1, listed.ReconciledCount);
-        await home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(import);
         // Without it the ticks come to 1,395.00, 30.00 more than the statement.
         Assert.Equal(-30_00, (await ReadAsync()).Finished[0].DifferenceCents);
     }
@@ -194,7 +194,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
         await StartAsync(2, 28, 1_395_00);
         Assert.Equal(["Late that day"], (await ReadAsync()).Lines.Select(l => l.Description));
 
-        await home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(import);
 
         statement = Assert.Single((await ReadAsync()).Finished);
         Assert.Equal((0, 3), (statement.DifferenceCents, statement.TransactionCount));

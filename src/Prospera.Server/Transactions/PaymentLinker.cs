@@ -48,7 +48,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
     }
 
     /// <summary>
-    /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other. Returns
+    /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other within three days, or
+    /// failing that within ten. Returns
     /// everything that fits a side that was waiting, linked or not.
     /// </summary>
     private async Task<HashSet<Guid>> CompleteAsync(
@@ -73,11 +74,22 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
                 // Where Prospera marked it, the money may have gone to another account after all.
                 && (t.AccountId == w.TransferAccountId ? days <= WaitingDays : w.LinkedBy == LinkSource.Prospera && days <= TransferMatcher.MaxDaysApart))
             .Select(t => (Waiting: w, Arrived: t))).ToList();
-        var uses = pairs.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id }).CountBy(id => id).ToDictionary();
-
-        foreach (var (side, arrived) in pairs)
+        // A pair as near as any transfer's sides are comes first: a payment the same as last week's isn't in doubt because of it.
+        foreach (var reach in new[] { TransferMatcher.MaxDaysApart, WaitingDays })
         {
-            if (arrived.AccountId != side.TransferAccountId || uses[side.Id] > 1 || uses[arrived.Id] > 1 || suggested.Contains(arrived.Id) || !(fresh.Contains(side.Id) || fresh.Contains(arrived.Id))) continue;
+            var near = pairs.Where(p => p.Waiting.TransferId is null && p.Arrived.TransferId is null && Math.Abs(p.Arrived.Date.DayNumber - p.Waiting.Date.DayNumber) <= reach).ToList();
+            var uses = near.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id }).CountBy(id => id).ToDictionary();
+            foreach (var (side, arrived) in near)
+            {
+                if (arrived.AccountId != side.TransferAccountId || uses[side.Id] > 1 || uses[arrived.Id] > 1 || suggested.Contains(arrived.Id) || !(fresh.Contains(side.Id) || fresh.Contains(arrived.Id))) continue;
+                Complete(side, arrived);
+            }
+        }
+
+        return [.. pairs.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id })];
+
+        void Complete(TransactionEntity side, TransactionEntity arrived)
+        {
             var reason = $"it was waited for since {Day(side.Date)}";
             var id = Guid.CreateVersion7();
             // The side that was waiting keeps who said it was a transfer, and why.
@@ -86,8 +98,6 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             var (outgoing, incoming) = side.AmountCents < 0 ? (side, arrived) : (arrived, side);
             Record(id, outgoing, incoming, accounts, reason);
         }
-
-        return [.. uses.Keys];
     }
 
     private async Task LinkCertainAsync(IReadOnlyList<Suggestion> suggestions, HashSet<Guid> fresh, HashSet<Guid> fits, IReadOnlyDictionary<Guid, Paid> paid,

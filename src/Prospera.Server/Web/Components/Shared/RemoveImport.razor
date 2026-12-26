@@ -3,6 +3,7 @@
 <div id="remove">
     <RevealForm Action="@($"/import/{Detail.Import.Id}/undo")" Label="Remove this import" Submit="Remove it" Danger="true" Open="Open">
         <input type="hidden" name="plan" value="@Detail.PlanToken" />
+        <input type="hidden" name="plan_all" value="@Detail.RemovingAllPlanToken" />
         <p><strong>@ImportWords.Count(keeping.Removed, "transaction") will be removed from @AccountName.</strong></p>
         @if (Lost(keeping) is { Length: > 0 } lost) { <p>@lost</p> }
         <p>@(Balance(keeping))</p>
@@ -27,8 +28,10 @@
         }
         @if (keeping.SharedWith.Sum(s => s.SimilarCount) is > 0 and var otherwise)
         {
-            <p>@ImportWords.Count(otherwise, "row is", "rows are") in another file with another date or wording, and @(otherwise == 1 ? "was" : "were") left out there as @(otherwise == 1 ? "a repeat" : "repeats"). Kept, @(otherwise == 1 ? "it takes" : "they take") that file’s date and wording.</p>
+            <p>@ImportWords.Count(otherwise, "row is", "rows are") in another file with another date, amount or wording, and @(otherwise == 1 ? "was" : "were") left out there as @(otherwise == 1 ? "a repeat" : "repeats"). Kept, @(otherwise == 1 ? "it takes" : "they take") that file’s date and wording.</p>
         }
+        @if (keeping.AmountsChanged > 0) { <p>@ImportWords.Count(keeping.AmountsChanged, "row kept takes", "rows kept take") that file’s amount.</p> }
+        @if (keeping.AmountsHeld > 0) { <p>@ImportWords.Count(keeping.AmountsHeld, "row kept has", "rows kept have") another amount in that file, and @(keeping.AmountsHeld == 1 ? "keeps its own, as it is" : "keep their own, as they are") split, a transfer or reconciled.</p> }
         @if (keeping.Unrecorded) { <p>Files imported before this version recorded nothing about rows they share with this one, so none of theirs are counted here.</p> }
         @if (all is not null)
         {

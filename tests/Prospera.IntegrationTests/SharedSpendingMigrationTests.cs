@@ -15,7 +15,7 @@ public class SharedSpendingMigrationTests(ProsperaFixture fixture)
         var ct = TestContext.Current.CancellationToken;
         await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(fixture.NewDatabase()).Options);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261226164822_ImportFileFirst", ct);
+        await migrator.MigrateAsync("20261226173137_ImportAmounts", ct);
         var (account, row) = (Guid.NewGuid(), Guid.NewGuid());
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO accounts (id, name, institution, kind, last_four, source, opening_date, opening_balance_cents)

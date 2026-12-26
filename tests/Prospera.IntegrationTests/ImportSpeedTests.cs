@@ -84,7 +84,7 @@ public class ImportSpeedTests(ProsperaFixture fixture)
         Task<Import> ConfirmAsync(Import import, bool timed = true) =>
             TimeAsync("confirm", () => home.PostAsync<Import>($"/v1/imports/{import.Id}:confirm", new ConfirmImportRequest { Version = import.Version }), timed);
         Task<Import> UndoAsync(Import import, bool timed = true) =>
-            TimeAsync("undo", () => home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { RemoveShared = true }), timed);
+            TimeAsync("undo", () => home.RemoveImportAsync(import, shared: true), timed);
     }
 
     /// <summary>Rows over about two years, each of its own amount.</summary>

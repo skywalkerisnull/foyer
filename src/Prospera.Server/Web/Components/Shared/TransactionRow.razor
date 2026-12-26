@@ -65,10 +65,9 @@
     }
     else if (IsTransfer)
     {
-        <span class="tx-cat-fixed"><Icon Name="transfer" /><span>Transfer @(Row.AmountCents < 0 ? "to" : "from") @Names.AccountName(Row.TransferAccountId)@(TransferText.IsWaiting(Row, Names) ? ", " + TransferText.NotInRecords : "")</span>
+        <span class="tx-cat-fixed"><Icon Name="transfer" /><span>Transfer @(Row.AmountCents < 0 ? "to" : "from") @Names.AccountName(Row.TransferAccountId)@(TransferText.IsWaiting(Row, Names) ? ", " + TransferText.NotInRecords : "")@if (TransferText.ByProspera(Row) is { } why) { <br /><span class="small">@why</span> }</span>
             @if (IsOpen) { <RowLink Row="Row" Filter="Filter" View="@RowView.Edit">Change</RowLink> }
         </span>
-        @if (TransferText.ByProspera(Row) is { } why) { <span class="small soft">@why</span> }
     }
     else
     {

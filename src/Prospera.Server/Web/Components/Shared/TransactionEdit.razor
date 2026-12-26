@@ -46,7 +46,7 @@
             <p>Transfer @(Row.AmountCents < 0 ? "to" : "from") <strong>@Names.AccountName(Row.TransferAccountId)</strong>, so it has no category and isn't counted as money in or out.</p>
             @if (TransferText.IsWaiting(Row, Names))
             {
-                <p class="small soft">It is @TransferText.NotInRecords. Prospera links the two when that account's file brings the same amount, dated within 10 days.</p>
+                <p class="small soft">@Names.AccountName(Row.TransferAccountId), @TransferText.NotInRecords. Prospera links the two when its file brings the same amount, dated within 10 days.</p>
                 <div><RowLink Row="Row" Filter="Filter" View="@RowView.Find" Css="btn"><Icon Name="transfer" />Find its other side</RowLink></div>
             }
             @if (TransferText.ByProspera(Row) is { } why) { <p class="small soft">@why</p> }

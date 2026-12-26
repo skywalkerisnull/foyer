@@ -56,7 +56,7 @@
                             <span class="list-main">
                                 @(row.Description.Length > 0 ? row.Description : "No description")
                                 <small>@ImportWords.Day(row.Date)</small>
-                                <small>Taken for “@row.Similar.Description” on @ImportWords.Day(row.Similar.Date).</small>
+                                <small>Taken for “@row.Similar.Description” on @ImportWords.Day(row.Similar.Date)@(row.Similar.AmountCents != row.AmountCents ? $", {MoneyText.Format(row.Similar.AmountCents, plus: true)}" : "").</small>
                             </span>
                             <Money Cents="row.AmountCents" Flow="true" />
                         </li>

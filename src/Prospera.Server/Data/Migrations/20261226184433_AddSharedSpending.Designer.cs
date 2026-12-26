@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261226180718_AddSharedSpending")]
-partial class _20261226180718_AddSharedSpending
+[Migration("20261226184433_AddSharedSpending")]
+partial class _20261226184433_AddSharedSpending
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1276,6 +1276,9 @@ partial class _20261226180718_AddSharedSpending
                 b.Property<Guid>("TransactionId")
                     .HasColumnType("uuid")
                     .HasColumnName("transaction_id");
+
+                b.Property<long?>("AsAmountCents")
+                    .HasColumnType("bigint");
 
                 b.Property<string>("AsBankId")
                     .HasMaxLength(255)

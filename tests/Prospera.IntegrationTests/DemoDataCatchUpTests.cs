@@ -156,7 +156,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         var daily = (await TransactionsAsync()).Values.Where(t => !before.ContainsKey(t.Id)).ToList();
         foreach (var import in (await GetAsync<ListImportsResponse>("/v1/imports")).Imports.Where(i => i.State == ImportState.Confirmed && i.FileName.Contains("-to-", StringComparison.Ordinal)))
         {
-            await api.CallAsync<Import>(HttpMethod.Post, $"/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id });
+            await api.CallAsync<Import>(HttpMethod.Post, $"/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id, PlanToken = (await GetAsync<GetImportResponse>($"/v1/imports/{import.Id}")).PlanToken });
         }
 
         Assert.Equal(before.Count, (await TransactionsAsync()).Count);
@@ -231,7 +231,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         Assert.Contains("undo the files whose names end in -to-8-jan-2027.csv, and discard any still waiting", output.ToString());
         foreach (var import in (await GetAsync<ListImportsResponse>("/v1/imports")).Imports.Where(i => i.FileName.EndsWith("-to-8-jan-2027.csv", StringComparison.Ordinal)))
         {
-            if (import.State == ImportState.Confirmed) await api.CallAsync<Import>(HttpMethod.Post, $"/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id });
+            if (import.State == ImportState.Confirmed) await api.CallAsync<Import>(HttpMethod.Post, $"/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id, PlanToken = (await GetAsync<GetImportResponse>($"/v1/imports/{import.Id}")).PlanToken });
             else await api.CallAsync<DiscardImportResponse>(HttpMethod.Post, $"/v1/imports/{import.Id}:discard", new DiscardImportRequest { Id = import.Id });
         }
 

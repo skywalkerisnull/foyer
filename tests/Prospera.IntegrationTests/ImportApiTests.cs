@@ -33,9 +33,10 @@ public class ImportApiTests(ProsperaFixture fixture)
     private static async Task<Import> ImportAsync(Household home, Account account, string text, string name = "bank.csv") =>
         await ConfirmAsync(home, await StartAsync(home, account, text, name));
 
-    private static Task<HttpResponseMessage> UndoRawAsync(Household home, Import import) => home.PostRawAsync($"/v1/imports/{import.Id}:undo", new UndoImportRequest());
+    private static async Task<HttpResponseMessage> UndoRawAsync(Household home, Import import) =>
+        await home.PostRawAsync($"/v1/imports/{import.Id}:undo", await home.RemovalAsync(import));
 
-    private static Task<Import> UndoAsync(Household home, Import import) => home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest());
+    private static Task<Import> UndoAsync(Household home, Import import) => home.RemoveImportAsync(import);
 
     private Task<ImportEntity> RowAsync(Import import) =>
         fixture.WithDatabaseAsync(db => db.Imports.AsNoTracking().SingleAsync(i => i.Id == Guid.Parse(import.Id)));
@@ -567,7 +568,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         Assert.Contains("account", (await PreviewAsync(home, again)).Rows[0].SkippedReason, StringComparison.Ordinal);
         Assert.Equal(0, (await ConfirmAsync(home, again)).Result.Saved);
         // The second file found both, so they would stay unless told otherwise.
-        await home.PostAsync<Import>($"/v1/imports/{first.Id}:undo", new UndoImportRequest { RemoveShared = true });
+        await home.RemoveImportAsync(first, shared: true);
         Assert.Equal(2, (await ImportAsync(home, account, file, "a.ofx")).Result.Saved);
         Assert.Equal(-3_00, (await home.AccountAsync(account.Id)).BalanceCents);
     }
