@@ -53,7 +53,6 @@ public class PageSwapTests(E2eFixture fixture)
     {
         var page = await PhoneAsync("/week", height: 300);
         await page.EvaluateAsync("window.scrollTo(0, 120)");
-        await page.WaitForTimeoutAsync(400);
         await Tab(page, "/accounts").ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
         Assert.Equal(0, await page.EvaluateAsync<int>("Math.round(scrollY)"));
@@ -116,6 +115,98 @@ public class PageSwapTests(E2eFixture fixture)
         await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
         await UntilAsync(page, "window.kept === undefined");
         Assert.EndsWith("/accounts", page.Url, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(500)]
+    public async Task A_page_asked_for_during_a_save_waits_for_it_and_a_failed_save_is_said(int status)
+    {
+        var page = await PhoneAsync("/people");
+        var answered = false;
+        var early = false;
+        await page.RouteAsync("**/slow-save", async route =>
+        {
+            await Task.Delay(700);
+            answered = true;
+            await route.FulfillAsync(new() { Status = status, ContentType = "text/html", Body = "" });
+        });
+        page.Request += (_, r) => { if (!answered && r.Url.EndsWith("/accounts", StringComparison.Ordinal)) early = true; };
+        await page.EvaluateAsync("htmx.ajax('POST', '/slow-save', { source: document.querySelector('main h1'), swap: 'none' }).catch(() => {}), undefined");
+
+        // Pressed by script: a finger landing would fetch it at once, to be thrown away by the save.
+        await page.EvaluateAsync("document.querySelector(\".nav-list a[href='/accounts']\").click()");
+
+        if (status == 200)
+        {
+            await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
+        }
+        else
+        {
+            await Expect(page.Locator("#request-failed")).ToBeVisibleAsync();
+            await Expect(page.Locator("h1")).ToHaveTextAsync("People");
+            await Expect(Tab(page, "/accounts")).Not.ToHaveAttributeAsync("aria-current", "page");
+        }
+
+        Assert.False(early);
+        Assert.True(await IsSameDocumentAsync(page));
+    }
+
+    [Fact]
+    public async Task A_page_pressed_during_an_ordinary_post_takes_its_place()
+    {
+        var page = await PhoneAsync("/people");
+        await page.RouteAsync("**/slow-post", async route => { await Task.Delay(1500); try { await route.FulfillAsync(new() { ContentType = "text/html", Body = "<h1>Too late</h1>" }); } catch (PlaywrightException) { /* no longer wanted */ } });
+        await page.EvaluateAsync("""
+            const form = document.createElement('form');
+            form.method = 'post';
+            form.action = '/slow-post';
+            document.querySelector('main').append(form);
+            form.requestSubmit();
+            """);
+
+        // Later, so that the page load it starts doesn't cut this call off.
+        await page.EvaluateAsync("setTimeout(() => document.querySelector(\".nav-list a[href='/accounts']\").click(), 100), undefined");
+
+        await page.WaitForURLAsync("**/accounts");
+        await page.WaitForTimeoutAsync(1700);
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
+    }
+
+    [Fact]
+    public async Task A_link_to_part_of_a_page_starts_there()
+    {
+        var page = await PhoneAsync("/people");
+        await page.EvaluateAsync("""
+            const a = document.createElement('a'); a.href = '/profile#theme'; a.textContent = 'Theme';
+            document.querySelector('main').append(a);
+            a.click();
+            """);
+
+        await Expect(page.Locator("#theme")).ToBeFocusedAsync();
+        Assert.True(await IsSameDocumentAsync(page));
+    }
+
+    [Fact]
+    public async Task Going_back_to_a_refused_form_opens_its_page_without_sending_it_again()
+    {
+        var page = await PhoneAsync("/people");
+        var posts = 0;
+        page.Request += (_, r) => { if (r.Method == "POST") posts++; };
+        // Without htmx, so that the browser itself shows the answer, at the form's address.
+        await page.EvaluateAsync("""
+            const form = document.querySelector('form[action*="/rename"]');
+            form.querySelector('[name=display_name]').value = '';
+            HTMLFormElement.prototype.submit.call(form);
+            """);
+        await page.WaitForURLAsync("**/rename*");
+        await Tab(page, "/accounts").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
+
+        await page.GoBackAsync();
+
+        await Expect(page.Locator("h1")).ToHaveTextAsync("People");
+        Assert.Equal(1, posts);
     }
 
     private async Task<IPage> PhoneAsync(string path, int height = 844, bool go = true)
