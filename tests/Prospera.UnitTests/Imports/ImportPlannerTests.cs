@@ -246,11 +246,92 @@ public class ImportPlannerTests
     [Theory]
     [InlineData(1, -900)]
     [InlineData(20, -500)]
-    public void A_bank_id_used_again_for_something_else_loses_nothing(int day, long cents)
+    public void A_bank_id_used_again_for_something_else_is_asked_about_and_not_saved_under_it(int day, long cents)
     {
-        var plan = ImportPlanner.Plan([Row(day, cents, "Other", "a")], [Here(1, -500, bankId: "a")]);
+        var here = Here(1, -500, bankId: "a");
 
-        var row = Assert.Single(plan);
-        Assert.Equal((RowState.New, null), (row.State, row.Row.BankId));
+        var row = Assert.Single(ImportPlanner.Plan([Row(day, cents, "Other", "a")], [here]));
+
+        Assert.Equal((RowState.PossibleDuplicate, here.Id, null), (row.State, row.SimilarTo, row.Row.BankId));
+    }
+
+    [Fact]
+    public void A_pending_row_posted_later_with_another_amount_is_asked_about()
+    {
+        var pending = Here(1, -50_00, "PENDING Grocer", bankId: "b");
+
+        var row = Assert.Single(ImportPlanner.Plan([Row(10, -52_00, "Grocer", "b")], [pending]));
+
+        Assert.Equal((RowState.PossibleDuplicate, pending.Id), (row.State, row.SimilarTo));
+    }
+
+    [Fact]
+    public void A_few_changed_ids_among_many_are_each_asked_about()
+    {
+        ExistingRow[] here = [Here(1, -100, bankId: "1"), Here(2, -200, bankId: "2"), Here(3, -300, bankId: "3")];
+
+        var plan = ImportPlanner.Plan(
+            [Row(10, -101, bankId: "1"), Row(11, -201, bankId: "2"), Row(12, -301, bankId: "3"),
+                Row(13, -400, bankId: "4"), Row(14, -500, bankId: "5"), Row(15, -600, bankId: "6"), Row(16, -700, bankId: "7")], here);
+
+        Assert.Equal(here.Select(h => (Guid?)h.Id), plan.Take(3).Select(p => p.SimilarTo));
+        Assert.All(plan.Skip(3), p => Assert.Equal((RowState.New, null), (p.State, p.SimilarTo)));
+    }
+
+    [Fact]
+    public void Ids_a_bank_starts_again_in_each_file_are_not_gone_by()
+    {
+        ExistingRow[] here = [Here(1, -100, bankId: "1"), Here(1, -200, bankId: "2"), Here(1, -300, bankId: "3"), Here(2, -900, "Cafe", bankId: "4")];
+
+        // The last has the id, the amount and, nearly, the date of the cafe, and is something else.
+        var plan = ImportPlanner.Plan(
+            [Row(10, -111, "Fuel", "1"), Row(11, -222, "Books", "2"), Row(12, -333, "Parking", "3"), Row(7, -900, "Bakery", "4")], here);
+
+        Assert.All(plan, p => Assert.Equal((RowState.New, null, null), (p.State, p.SimilarTo, p.Row.BankId)));
+    }
+
+    [Fact]
+    public void Pending_rows_that_all_posted_at_other_amounts_are_each_asked_about()
+    {
+        ExistingRow[] here =
+        [
+            Here(1, -50_00, "PENDING Grocer", "a"), Here(2, -80_00, "PENDING Fuel Stop 0412", "b"),
+            Here(2, -20_00, "Cafe", "c"), Here(3, -30_00, "Chemist Online", "d"),
+        ];
+
+        var plan = ImportPlanner.Plan(
+            [Row(4, -52_00, "Grocer", "a"), Row(5, -81_50, "Fuel Stop", "b"), Row(16, -22_00, "Cafe Invented St", "c"), Row(4, -31_00, "chemist  online", "d")], here);
+
+        Assert.All(plan, p => Assert.Equal((RowState.PossibleDuplicate, true, null), (p.State, p.SameBankId, p.Row.BankId)));
+        Assert.Equal(here.Select(h => (Guid?)h.Id), plan.Select(p => p.SimilarTo));
+    }
+
+    [Fact]
+    public void Restarted_ids_are_asked_about_only_where_they_land_on_the_same_purchase()
+    {
+        ExistingRow[] here =
+        [
+            Here(1, -100, "Cafe", "1"), Here(1, -200, "Grocer", "2"), Here(1, -300, "Fuel", "3"), Here(1, -400, "Books", "4"),
+            Here(1, -500, "Parking", "5"), Here(1, -600, "Bakery", "6"),
+        ];
+
+        // The first two look like what their ids point to. Then: more than 14 days on, money the other way, another shop.
+        var plan = ImportPlanner.Plan(
+            [Row(8, -110, "Cafe", "1"), Row(15, -220, "Grocer Invented St", "2"), Row(16, -330, "Fuel", "3"), Row(8, 440, "Books", "4"),
+                Row(8, -550, "Chemist", "5"), Row(8, -660, "Florist", "6")], here);
+
+        Assert.Equal([here[0].Id, here[1].Id, null, null, null, null], plan.Select(p => p.SimilarTo));
+        Assert.All(plan.Skip(2), p => Assert.Equal((RowState.New, null), (p.State, p.Row.BankId)));
+    }
+
+    [Fact]
+    public void A_restarted_file_still_finds_what_it_has_by_what_it_says()
+    {
+        ExistingRow[] here = [Here(1, -100, bankId: "1"), Here(1, -200, bankId: "2"), Here(1, -300, bankId: "3"), Here(9, -900, "Cafe", bankId: "9")];
+
+        var plan = ImportPlanner.Plan(
+            [Row(10, -111, "Fuel", "1"), Row(11, -222, "Books", "2"), Row(12, -333, "Parking", "3"), Row(9, -900, "Cafe", "5")], here);
+
+        Assert.Equal((RowState.AlreadyImported, here[3].Id), (plan[3].State, plan[3].Recognised!.Value));
     }
 }

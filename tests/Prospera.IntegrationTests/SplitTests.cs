@@ -180,7 +180,7 @@ public class SplitTests(ProsperaFixture fixture)
 
         Assert.Equal(1, Assert.Single((await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports).CategorisedCount);
 
-        await home.PostAsync<Import>($"/v1/imports/{draft.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(draft);
 
         Assert.Empty(await home.TransactionsAsync(account));
         var id = Guid.Parse(row.Id);

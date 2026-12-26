@@ -92,7 +92,7 @@ public class ApiClientTests(ProsperaFixture fixture)
         preview = await api.SetCsvMappingAsync(new SetCsvMappingRequest { Id = draft.Id, Version = preview.Import.Version, Mapping = preview.Mapping }, ct);
         var done = await api.ConfirmImportAsync(new ConfirmImportRequest { Id = draft.Id, Version = preview.Import.Version }, ct);
         Assert.Equal(done, Assert.Single(await api.ListImportsAsync(account.Id, ct)));
-        Assert.Equal(ImportState.Undone, (await api.UndoImportAsync(done.Id, ct: ct)).State);
+        Assert.Equal(ImportState.Undone, (await api.UndoImportAsync(done.Id, (await api.GetImportAsync(done.Id, ct)).PlanToken, ct: ct)).State);
     }
 
     [Fact]

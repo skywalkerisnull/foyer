@@ -143,13 +143,13 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         var number = NewNumber();
         var done = await ConfirmAsync(home, (await ChooseAsync(home, await UploadAsync(home, Numbered(number)), account)).Import);
 
-        await home.PostAsync<Import>($"/v1/imports/{done.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(done);
 
         Assert.Equal("", (await home.AccountAsync(account.Id)).LastFour);
         Assert.Equal("", (await UploadAsync(home, Numbered(number))).AccountId);
 
         var again = await ConfirmAsync(home, (await ChooseAsync(home, await UploadAsync(home, Numbered(number)), account)).Import);
-        await home.PostAsync<Import>($"/v1/imports/{again.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(again);
         using var deleted = await home.DeleteRawAsync($"/v1/accounts/{account.Id}");
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         var id = Guid.Parse(account.Id);
@@ -174,7 +174,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         // And a spreadsheet again after that.
         Assert.Equal((0, 2, 0), await CountsAsync(home, await UploadAsync(home, Rows, account: account)));
 
-        await home.PostAsync<Import>($"/v1/imports/{recognised.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(recognised);
         Assert.Equal([null, null], await BankIdsAsync());
     }
 
@@ -190,7 +190,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
 
         Assert.Equal((0, 2, 0), await CountsAsync(home, await UploadAsync(home, Rows, account: account)));
 
-        await home.PostAsync<Import>($"/v1/imports/{done.Id}:undo", new UndoImportRequest());
+        await home.RemoveImportAsync(done);
         Assert.Equal((1, 0, 1), await CountsAsync(home, await UploadAsync(home, Rows, account: account)));
 
         await ConfirmAsync(home, await UploadAsync(home, Rows, account: account));

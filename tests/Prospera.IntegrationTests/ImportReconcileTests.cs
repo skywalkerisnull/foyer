@@ -43,7 +43,7 @@ public class ImportReconcileTests(ProsperaFixture fixture)
     private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/v1/imports/{import.Id}");
 
     private static Task<Import> RemoveAsync(Household home, Import import, string token = "") =>
-        home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { PlanToken = token });
+        token.Length == 0 ? home.RemoveImportAsync(import) : home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { PlanToken = token });
 
     private static async Task<Date[]> DisagreeingAsync(Household home, Account account) =>
         [.. (await StatementsAsync(home, account)).Finished.Where(s => s.DifferenceCents != 0).Select(s => s.StatementDate)];

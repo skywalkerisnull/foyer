@@ -340,6 +340,10 @@ message SimilarTransaction {
   google.type.Date date = 2;
   // Its description.
   string description = 3;
+  // How much it is.
+  int64 amount_cents = 4;
+  // Whether it is asked about because the bank gave the row the same id, though the two differ in amount or date.
+  bool same_bank_id = 5;
 }
 
 // How many rows are in each state.
@@ -529,8 +533,8 @@ message UndoImportRequest {
   bool remove_shared = 2;
   // Reopen the account when it is closed and would be left with a balance.
   bool reopen_account = 3;
-  // The plan_token of the removal that was seen. When it no longer holds, the call is refused with ABORTED.
-  // Empty removes without that check.
+  // Required: the token of the removal that was seen, plan_token or, with remove_shared, removing_all_plan_token. When
+  // it no longer holds, the call is refused with ABORTED.
   string plan_token = 4;
 }
 
@@ -550,11 +554,13 @@ message GetImportResponse {
   ImportRemoval keeping = 3;
   // The same, removing those too; only when some are shared.
   ImportRemoval removing_all = 4;
-  // What the removals were worked out from, to send back when removing.
+  // What keeping was worked out from, to send back when removing without remove_shared.
   string plan_token = 5;
   // Rows of its file that were left out as repeats of transactions in the account; id is empty, and similar is
   // the transaction each was taken for.
   repeated ImportedTransaction left_out = 6;
+  // What removing_all was worked out from, to send back with remove_shared.
+  string removing_all_plan_token = 7;
 }
 
 // A transaction an import holds.
@@ -614,6 +620,10 @@ message ImportRemoval {
   repeated google.type.Date disagreeing_statements = 18;
   // How many ticks would pass to the same transaction that stays from another import.
   int32 ticks_moved = 19;
+  // How many of those kept would take the other file's amount.
+  int32 amounts_changed = 20;
+  // How many of those kept have another amount in that file and keep their own, being split, a transfer or on a statement.
+  int32 amounts_held = 21;
 }
 
 // An import that also found some of another's rows.
