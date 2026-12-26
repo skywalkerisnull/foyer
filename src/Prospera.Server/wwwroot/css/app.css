@@ -64,10 +64,8 @@ a:hover { color: var(--c-accent-hover); }
 .nav-more[open] > summary { color: var(--c-ink); background: var(--c-sunken); }
 .nav-menu { position: absolute; right: var(--s-2); bottom: calc(100% + var(--s-2)); width: 14rem; background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--r-2); box-shadow: var(--shadow-pop); padding: var(--s-2); }
 .nav-menu .nav-link { flex-direction: row; justify-content: flex-start; gap: var(--s-3); min-height: var(--tap); padding: 0 var(--s-3); font-size: var(--fs-m); }
-.nav-menu form > .btn { width: 100%; justify-content: flex-start; padding-inline: var(--s-3); }
-.nav-menu form > p { padding: var(--s-2) var(--s-3) var(--s-1); }
-.nav-menu .segmented { display: flex; flex-wrap: nowrap; margin: 0 var(--s-3) var(--s-2); }
-.nav-menu .segmented .btn { flex: 1 1 auto; justify-content: center; padding-inline: var(--s-2); border-radius: 0; }
+.nav-link .avatar { width: 1.5rem; height: 1.5rem; font-size: var(--fs-xs); }
+.nav-link .avatar + span { min-width: 0; overflow-wrap: anywhere; }
 
 /* ---------- page head and reveal (create/edit in place) ---------- */
 .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
@@ -333,7 +331,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .nav .nav-extra { display: block; }
   .nav .nav-only-phone { display: none; }
   .nav .nav-group-label { display: block; font-size: var(--fs-s); color: var(--c-ink-soft); padding: var(--s-4) var(--s-3) var(--s-1); }
-  .nav .nav-foot { display: block; margin-top: auto; padding-inline: var(--s-3); }
+  .nav .nav-foot { display: block; margin-top: auto; }
 
   .btn, .input, .select, .textarea, .segmented a { min-height: var(--control); }
   .sums a, .flow th a, .flow td a, .notice--error li a { min-height: 0; }
@@ -351,7 +349,11 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .data-table > summary { min-height: var(--control); }
 }
 
-@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
+/* The next page is on its way (js/pages.js): an installed app shows nothing of its own. */
+.is-loading::before { content: ""; position: fixed; inset: env(safe-area-inset-top) 0 auto; height: 3px; z-index: 40; background: var(--c-accent); transform-origin: left; animation: loading 8s cubic-bezier(.1, .7, .2, 1) forwards; }
+@keyframes loading { from { transform: scaleX(.1); } to { transform: scaleX(.95); } }
+.main:focus { outline: none; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; }  .is-loading::before { animation: none; } }
 @media print { .nav, .btn, .reveal { display: none; } .shell { display: block; } }
 
 /* ---------- account kinds: a form asks only what the kind chosen needs. Without :has(), it asks everything ---------- */

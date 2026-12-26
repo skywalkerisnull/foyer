@@ -1,0 +1,31 @@
+@page "/profile"
+@inject ProsperaApiClient Api
+@inject PageState State
+<PageHead Title="Your profile" />
+@if (State.Me?.Person is { } me)
+{
+    <section class="panel">
+        <ul class="list">
+            <li>
+                <Avatar Name="@me.DisplayName" Order="order" />
+                <span class="list-main"><strong>@me.DisplayName</strong><small>Change your name or your sign-in under <a href="/people">People</a>.</small></span>
+            </li>
+        </ul>
+    </section>
+}
+<section class="panel" aria-labelledby="theme">
+    <h2 id="theme">Theme</h2>
+    <ThemeSwitch />
+    <p class="small soft">Auto follows your device. The choice is for this browser only.</p>
+</section>
+<SignOutForm />
+
+@code {
+    private int order;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var people = await Api.ListPeopleAsync();
+        order = people.Select(p => p.Id).ToList().IndexOf(State.Me?.Person?.Id ?? "") + 1;
+    }
+}

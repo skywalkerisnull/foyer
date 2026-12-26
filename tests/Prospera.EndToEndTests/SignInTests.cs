@@ -19,7 +19,7 @@ public class SignInTests(E2eFixture fixture)
         await page.WaitForURLAsync(fixture.BaseUrl + "/");
 
         Assert.Equal("Overview", await page.Locator("h1").InnerTextAsync());
-        Assert.Equal($"Signed in as Alex {username}", await page.Locator(".nav-foot p").First.InnerTextAsync());
+        Assert.StartsWith($"Alex {username}", await page.Locator(".nav-foot a > span:not(.avatar)").InnerTextAsync(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -78,7 +78,8 @@ public class SignInTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync($"alex-{Guid.NewGuid():N}");
 
-        await page.Locator(".nav-foot button:text-is('Sign out')").ClickAsync();
+        await page.Locator(".nav-foot a").ClickAsync();
+        await page.ClickAsync("button:text-is('Sign out')");
         await page.WaitForURLAsync(url => !url.StartsWith(fixture.BaseUrl, StringComparison.Ordinal));
 
         await page.GotoAsync(fixture.BaseUrl + "/people");

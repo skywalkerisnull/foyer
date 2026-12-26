@@ -40,5 +40,6 @@ internal static class ErrorPages
     private static bool KeepsItsOwnErrors(HttpRequest request) =>
         AuthSetup.IsApiRequest(request)
         || request.Path.StartsWithSegments("/health")
-        || request.Headers.ContainsKey("HX-Request");
+        || request.Headers.ContainsKey("HX-Request")
+        || request.IsFetchedPage();
 }

@@ -20,7 +20,7 @@ public class PeoplePageTests(ProsperaFixture fixture)
 
         using var chosen = await client.SendFormAsync(sent.Headers.Location.OriginalString, "/choose/link", ("person_id", "new"), ("new_display_name", subject));
         Assert.Equal("/people?a=1&b=2", chosen.Headers.Location!.OriginalString);
-        Assert.Contains($"Signed in as {subject}<", await client.ReadPageAsync("/people?a=1&b=2"));
+        Assert.Contains($"<span>{subject}<", await client.ReadPageAsync("/people?a=1&b=2"));
 
         // It is settled: the question isn't asked again.
         using var again = await client.GetAsync("/choose?return=%2Fpeople", TestContext.Current.CancellationToken);
@@ -61,7 +61,7 @@ public class PeoplePageTests(ProsperaFixture fixture)
 
         using var chosen = await client.SendFormAsync("/choose?return=%2Fpeople", "/choose/link", ("person_id", sam.Id), ("new_display_name", ""));
         Assert.Equal("/people", chosen.Headers.Location!.OriginalString);
-        Assert.Contains($"Signed in as {sam.DisplayName}<", await client.ReadPageAsync("/people"));
+        Assert.Contains($"<span>{sam.DisplayName}<", await client.ReadPageAsync("/people"));
     }
 
     [Fact]

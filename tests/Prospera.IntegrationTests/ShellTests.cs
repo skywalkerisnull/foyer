@@ -56,7 +56,6 @@ public partial class ShellTests(ProsperaFixture fixture)
     public async Task The_theme_is_kept_in_a_cookie_and_goes_back_to_the_page()
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        // The switch is in the page twice, for phones and for wide screens.
         var token = Token().Match(await client.ReadPageAsync("/people")).Groups[1].Value;
 
         async Task<string?> ChooseAsync(string theme, string from)

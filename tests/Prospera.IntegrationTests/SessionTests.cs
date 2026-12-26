@@ -118,7 +118,7 @@ public class SessionTests(ProsperaFixture fixture)
         Assert.InRange(session.ExpiresUtc!.Value, DateTimeOffset.UtcNow.AddMinutes(55), DateTimeOffset.UtcNow.AddMinutes(60));
     }
 
-    private sealed class ShiftedClock : TimeProvider
+    internal sealed class ShiftedClock : TimeProvider
     {
         public TimeSpan Ahead { get; set; }
         public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Ahead;
