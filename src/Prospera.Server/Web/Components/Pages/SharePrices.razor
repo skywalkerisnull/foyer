@@ -21,7 +21,7 @@
         <h2 id="read-head">Check before saving</h2>
         <p>@(good == 0 ? "No line could be read as a price." : $"{(good == 1 ? "1 price" : $"{good} prices")} will be saved.")@(good > 0 && good < read.Count ? $" {(read.Count - good == 1 ? "1 line" : $"{read.Count - good} lines")} will be left out." : "")</p>
         <StackedTable Columns="@([new("Line"), new("Date"), new("Price", Right: true)])">
-            @foreach (var line in read)
+            @foreach (var (at, line) in read.Index())
             {
                 <tr>
                     @if (line.Problem is { } problem)
@@ -34,12 +34,16 @@
                     {
                         <th scope="row">@line.Security!.Code</th>
                         <Cell Label="Date">@DayText.Short(line.Date)</Cell>
-                        <Cell Label="Price" Right="true">@UnitText.Price(line.Micros)</Cell>
+                        <Cell Label="Price" Right="true">
+                            @UnitText.Price(line.Micros)
+                            @if (checks[at].IsFar) { <br /><span class="state state--maybe"><Icon Name="alert" />Far from the last price</span> }
+                            <br /><span class="small soft">@(checks[at].Last is { } last ? $"Last: {UnitText.Price(last.PriceMicros)} on {DayText.Short(last.Date)}" : "No price before this")</span>
+                        </Cell>
                     }
                 </tr>
             }
         </StackedTable>
-        @if (good > 0) { <PostForm Action="/shares/prices/paste" Submit="@(good == 1 ? "Save 1 price" : $"Save {good} prices")"><input type="hidden" name="lines" value="@pasted" /></PostForm> }
+        @if (good > 0) { <PostForm Action="/shares/prices/paste" Submit="@(good == 1 ? "Save 1 price" : $"Save {good} prices")"><input type="hidden" name="lines" value="@pasted" /><FarPriceCheck Many="true" Always="checks.Values.Any(c => c.IsFar)" /></PostForm> }
     </section>
 }
 <section class="panel" aria-labelledby="type">
@@ -50,9 +54,10 @@
         <div class="form-grid">
             @foreach (var security in securities)
             {
-                <Field Name="@ShareForms.PriceName(security.Id)" Label="@($"{security.Code}, {security.Name}")" Hint="@Last(security)" inputmode="decimal" autocomplete="off" />
+                <Field Name="@ShareForms.PriceName(security.Id)" Label="@($"{security.Code}, {security.Name}")" Hint="@ShareText.LastPrice(security, today)" inputmode="decimal" autocomplete="off" />
             }
         </div>
+        <FarPriceCheck Many="true" />
     </PostForm>
 </section>
 <section class="panel" aria-labelledby="paste">
@@ -67,6 +72,8 @@
 
 @code {
     private IReadOnlyList<PriceLine>? read;
+    /// <summary>How each line that can be saved compares with the last price, by its place.</summary>
+    private Dictionary<int, PriceCheck> checks = [];
     private string? pasted;
 
     [SupplyParameterFromQuery] private bool? Saved { get; set; }
@@ -83,11 +90,11 @@
         {
             pasted = (await request.ReadFormAsync())["lines"].ToString();
             read = PriceLines.Read(pasted, all, today);
+            var good = read.Index().Where(l => l.Item.Problem is null).ToList();
+            var asked = new CheckPricesRequest { Prices = { good.Select(l => new RecordPriceRequest { SecurityId = l.Item.Security!.Id, Date = l.Item.Date.ToProto(), PriceMicros = l.Item.Micros }) } };
+            if (good.Count > 0) checks = good.Select(l => l.Index).Zip(await Api.CheckPricesAsync(asked)).ToDictionary(c => c.First, c => c.Second);
         }
 
         securities = [.. all.Where(s => s.Held)];
     }
-
-    private string Last(Security security) => security.LastPrice is not { } price ? "No price yet"
-        : $"{(security.NoLongerTradesFrom is null && ShareText.IsOld(price.Date.ToDay(), today) ? "Old" : "Last")}: {UnitText.Price(price.PriceMicros)} on {DayText.Short(price.Date)}{(price.Source == PriceSource.Trade ? ", from your own trade" : "")}";
 }

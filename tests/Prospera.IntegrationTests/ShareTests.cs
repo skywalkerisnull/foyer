@@ -58,6 +58,8 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
 
     private Task<ListHoldingsResponse> HoldingsAsync() => home.GetAsync<ListHoldingsResponse>("/v1/holdings");
 
+    private async Task<IReadOnlyList<HoldingEntry>> EntriesAsync() => (await home.GetAsync<ListEntriesResponse>("/v1/holdings/entries")).Entries;
+
     private Task<GetNetWorthResponse> NetWorthAsync() => home.GetAsync<GetNetWorthResponse>("/v1/net-worth");
 
     private Task<GetNetWorthHistoryResponse> HistoryAsync() => home.GetAsync<GetNetWorthHistoryResponse>("/v1/net-worth/history?range=HISTORY_RANGE_ALL");
@@ -180,6 +182,89 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Money_put_into_shares_is_in_the_forecast_once()
+    {
+        // $5,000 of units on Thursday 10 December, paid for from the bank on Saturday 12, and no price since.
+        var bank = await home.AddAsync(AccountKind.Transaction, 20_000_00);
+        var account = await AddAccountAsync();
+        await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Buy, Day(2026, 12, 10), 50 * Unit, 5_000_00));
+        var paid = await home.SpendAsync(bank, Day(2026, 12, 12), -5_000_00);
+        await home.PostAsync<Transaction>($"/v1/transactions/{paid.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = account.Id });
+
+        var run = await home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1 });
+        var its = run.Accounts.Single(a => a.Id == account.Id);
+        // The day of its price is still told.
+        Assert.Equal(Day(2026, 12, 10), its.ValuedOn);
+        Assert.Equal(5_000_00, run.Points[0].BalancesCents[run.Accounts.IndexOf(its)]);
+        var events = (await home.GetAsync<ListForecastEventsResponse>($"/v1/forecast/events?years=1&account_id={account.Id}")).Events;
+        Assert.DoesNotContain(events, e => e.Label.StartsWith("Transfer with", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_old_dividend_leaves_the_recorded_values_before_the_first_units()
+    {
+        var account = await AddAccountAsync(BalanceSource.Values);
+        await home.RecordAsync(account, Day(2026, 9, 1), 9_000_00);
+        await home.RecordAsync(account, Day(2026, 11, 1), 10_000_00);
+        account = await SwitchAsync(account, BalanceSource.Holdings);
+        var security = (await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.AlreadyOwn, Day(2026, 12, 20), 80 * Unit, 8_000_00, 125 * Dollar))).SecurityId;
+        var history = await HistoryAsync();
+        Assert.Contains(history.Points, p => p.HouseholdCents == 9_000_00);
+
+        // Paid when nothing here says any units were held.
+        var dividend = await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Dividend, Day(2026, 9, 15), 0, 50_00));
+        Assert.Equal(history, await HistoryAsync());
+        Assert.Equal(50_00, Assert.Single((await HoldingsAsync()).Holdings).Figures.DividendsYearCents);
+
+        // With only the dividend left, its last value stands.
+        using (await home.DeleteRawAsync($"/v1/holdings/entries/{(await EntriesAsync()).Single(e => e.Id != dividend.Id).Id}")) { }
+        Assert.Equal(10_000_00, (await home.AccountAsync(account.Id)).BalanceCents);
+        Assert.Contains("TSAU1", await browser.GetStringAsync($"/shares/{account.Id}/{security}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task What_a_statement_said_stands_when_something_forgotten_is_added_before_it()
+    {
+        var account = await AddAccountAsync();
+        await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Buy, Day(2026, 11, 2), 98 * Unit, 980_00));
+        await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Correction, Day(2026, 12, 20), 100 * Unit, 0));
+        await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Reinvested, Day(2026, 12, 1), 2 * Unit, 20_00));
+        Assert.Equal(100 * Unit, Assert.Single((await HoldingsAsync()).Holdings).UnitsE8);
+    }
+
+    [Fact]
+    public async Task A_gain_that_isnt_known_is_said_to_be_so_in_a_persons_view()
+    {
+        // Alex's has made $100. Nobody knows what Sam's cost.
+        var alexs = home.NewAccount(AccountKind.Shares);
+        (alexs.Name, alexs.Source, alexs.OpeningDate) = ("Alex's shares", BalanceSource.Holdings, null);
+        await AddAsync(Entry(await home.AddAsync(alexs), "TSAU1", HoldingEntryKind.AlreadyOwn, Day(2026, 12, 28), 10 * Unit, 900_00, 100 * Dollar));
+        var sams = alexs.Clone();
+        sams.Name = "Sam's shares";
+        sams.Owners[0].PersonId = home.Sam.Id;
+        await AddAsync(Entry(await home.AddAsync(sams), "TSWD1", HoldingEntryKind.AlreadyOwn, Day(2026, 12, 28), 5 * Unit, 0, 100 * Dollar));
+
+        var people = (await HoldingsAsync()).People;
+        Assert.Equal((true, 100_00), (people.Single(p => p.PersonId == home.Alex.Id).HasGainCents, people.Single(p => p.PersonId == home.Alex.Id).GainCents));
+        Assert.False(people.Single(p => p.PersonId == home.Sam.Id).HasGainCents);
+        var words = Pages.Words(await browser.GetStringAsync($"/shares?person={home.Sam.Id}", TestContext.Current.CancellationToken));
+        var gain = words[words.IndexOf("Gain ", StringComparison.Ordinal)..words.IndexOf("Dividends, last", StringComparison.Ordinal)];
+        Assert.Contains("Cost not known", gain, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_account_with_units_that_are_worth_nothing_doesnt_close()
+    {
+        var account = await AddAccountAsync();
+        var security = (await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Buy, Day(2026, 11, 1), 10 * Unit, 1_000_00))).SecurityId;
+        await home.PutAsync<SecurityPrice>($"/v1/securities/{security}/prices", new RecordPriceRequest { Date = Day(2026, 12, 20), PriceMicros = 0, FarIsRight = true });
+        async Task<CloseAccountRequest> CloseAsync() => new() { Version = (await home.AccountAsync(account.Id)).Version };
+        await home.PostRawAsync($"/v1/accounts/{account.Id}:close", await CloseAsync()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Correction, Day(2026, 12, 21), 0, 0));
+        await home.CloseAsync(await home.AccountAsync(account.Id));
+    }
+
+    [Fact]
     public async Task A_security_can_change_its_code_and_keeps_the_old_one()
     {
         var account = await AddAccountAsync();
@@ -257,15 +342,16 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(5 * Unit, Assert.Single((await home.GetAsync<ListEntriesResponse>($"/v1/holdings/entries?account_id={to.Id}")).Entries).HeldE8);
 
         var correction = await AddAsync(Entry(from, "TSAU1", HoldingEntryKind.Correction, Day(2026, 12, 20), 15 * Unit + 1000, 0));
-        Assert.Equal((1000, 15 * Unit + 1000), (correction.UnitsE8, correction.HeldE8));
-        await home.PostRawAsync("/v1/holdings/entries", Entry(from, "TSAU1", HoldingEntryKind.Correction, Day(2026, 12, 21), 15 * Unit + 1000, 0)).AssertRefusedAsync(StatusCode.InvalidArgument);
+        Assert.Equal((15 * Unit + 1000, 1000, 15 * Unit + 1000), (correction.UnitsE8, correction.CorrectedByE8, correction.HeldE8));
+        // There were none before the buy, so there is nothing to correct then.
+        await home.PostRawAsync("/v1/holdings/entries", Entry(from, "TSAU1", HoldingEntryKind.Correction, Day(2026, 11, 30), Unit, 0)).AssertRefusedAsync(StatusCode.InvalidArgument);
 
         await PriceAsync(security, Day(2026, 12, 28), 60 * Dollar);
         Assert.Contains("2 for 1", await browser.GetStringAsync($"/shares/{from.Id}/{security}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
         using var removed = await browser.SendFormAsync($"/shares/{from.Id}/{security}", $"/shares/{from.Id}/{security}/splits/2026-12-10/delete");
         Assert.Equal(HttpStatusCode.Found, removed.StatusCode);
-        // Without it there are 5 and 5, and the correction still adds its sliver, which at $60 is under half a cent.
-        Assert.Equal([5 * Unit + 1000, 5 * Unit], (await HoldingsAsync()).Holdings.Select(h => h.UnitsE8));
+        // Without it there would be 5 and 5, but the statement said what there were in the first.
+        Assert.Equal([15 * Unit + 1000, 5 * Unit], (await HoldingsAsync()).Holdings.Select(h => h.UnitsE8));
     }
 
     [Fact]
@@ -290,13 +376,56 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         var entries = (await home.GetAsync<ListEntriesResponse>("/v1/holdings/entries")).Entries;
         Assert.Equal(6, entries.Count);
         var correction = entries.Single(e => e.Kind == HoldingEntryKind.Correction);
-        Assert.Equal((25_000_000, 10 * Unit + 25_000_000), (correction.UnitsE8, correction.HeldE8));
+        Assert.Equal((25_000_000, 10 * Unit + 25_000_000), (correction.CorrectedByE8, correction.UnitsE8));
         Assert.Contains("value=\"10.25\"", await browser.GetStringAsync($"{page}?edit={correction.Id}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
         var dividend = entries.Single(e => e.Kind == HoldingEntryKind.Dividend);
         Assert.Contains("value=\"4.50\"", await browser.GetStringAsync($"{page}?edit={dividend.Id}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
         using var edited = await browser.SendFormAsync($"{page}?edit={dividend.Id}", $"{page}/entries/{dividend.Id}/edit", ("date", "2026-12-28"), ("amount_cents", "11"));
         Assert.Equal(HttpStatusCode.Found, edited.StatusCode);
         Assert.Contains("a dividend of TSAU1 in Index funds", Pages.Words(await browser.GetStringAsync("/changes", TestContext.Current.CancellationToken)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_price_far_from_the_last_one_is_saved_only_when_it_is_said_to_be_right()
+    {
+        var account = await AddAccountAsync();
+        var security = (await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Buy, Day(2026, 12, 1), 10 * Unit, 1_000_00))).SecurityId;
+        async Task<int> CountAsync() => (await home.GetAsync<ListPricesResponse>($"/v1/securities/{security}/prices")).Prices.Count;
+        var slip = new RecordPriceRequest { SecurityId = security, Date = Day(2026, 12, 24), PriceMicros = 10_100_000 };
+        await home.PutRawAsync($"/v1/securities/{security}/prices", slip).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync("/v1/securities/prices:record", new RecordPricesRequest { Prices = { slip } }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync("/v1/holdings/entries", Entry(account, "TSAU1", HoldingEntryKind.TransferIn, Day(2026, 12, 24), Unit, 0, 10_100_000)).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var check = Assert.Single((await home.PostAsync<CheckPricesResponse>("/v1/securities/prices:check", new CheckPricesRequest { Prices = { slip } })).Checks);
+        Assert.Equal((true, Day(2026, 12, 1), 100 * Dollar), (check.IsFar, check.Last.Date, check.Last.PriceMicros));
+
+        // Each page says so beside it, with the last price, and saves it once ticked.
+        var page = $"/shares/{account.Id}/{security}";
+        const string tick = "name=\"far_is_right\"";
+        foreach (var (address, action, price) in new[] { (page, page + "/price", "price_micros"), ("/shares/prices", "/shares/prices/record", ShareForms.PriceName(security)) })
+        {
+            Assert.DoesNotContain(tick, await browser.GetStringAsync(address, TestContext.Current.CancellationToken), StringComparison.Ordinal);
+            using var refused = await browser.SendFormAsync(address, action, ("date", "2026-12-24"), (price, "10.10"));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            var html = await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            Assert.Contains(tick, html, StringComparison.Ordinal);
+            Assert.Contains("Last: $100.00 on 1 Dec", Pages.Words(html), StringComparison.Ordinal);
+            Assert.Equal(0, await CountAsync());
+        }
+
+        using var pasted = await browser.SendFormAsync("/shares/prices", "/shares/prices/preview", ("lines", "TSAU1,24/12/2026,10.10"));
+        var shown = await pasted.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("Far from the last price Last: $100.00 on 1 Dec", Pages.Words(shown), StringComparison.Ordinal);
+        using var unticked = await browser.SendAsync(Pages.FormRequest(shown, "/shares/prices/paste"), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unticked.StatusCode);
+        Assert.Equal(0, await CountAsync());
+
+        // With a 10 for 1 split between them it isn't far, and nothing need be said.
+        await home.PostAsync<SecuritySplit>($"/v1/securities/{security}/splits", new RecordSplitRequest { Date = Day(2026, 12, 20), NewUnits = 10, OldUnits = 1 });
+        using var fine = await browser.SendFormAsync("/shares/prices", "/shares/prices/record", ("date", "2026-12-24"), (ShareForms.PriceName(security), "10.10"));
+        Assert.Equal(HttpStatusCode.Found, fine.StatusCode);
+        using var ticked = await browser.SendFormAsync(page, page + "/price", ("date", "2026-12-28"), ("price_micros", "30"), ("far_is_right", "true"));
+        Assert.Equal(HttpStatusCode.Found, ticked.StatusCode);
+        Assert.Equal(2, await CountAsync());
     }
 
     [Fact]

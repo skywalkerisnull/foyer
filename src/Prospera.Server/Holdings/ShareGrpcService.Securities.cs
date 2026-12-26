@@ -13,6 +13,8 @@ public sealed partial class ShareGrpcService
     /// <summary>A price older than this may be far off. It outlasts Easter and Christmas.</summary>
     internal const int FreshDays = 5;
     private const int MostPrices = 1000;
+    /// <summary>What is wrong with a price that is far from the last one. The pages know it by this, to ask whether it is right.</summary>
+    internal const string FarPrice = "This is more than double the last price, or less than half of it. Check it, and say so if it is right.";
 
     public override async Task<ListSecuritiesResponse> ListSecurities(ListSecuritiesRequest request, ServerCallContext context)
     {
@@ -94,7 +96,9 @@ public sealed partial class ShareGrpcService
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var security = await LockSecurityAsync(id!.Value, ct);
-        await RecordAsync(security, date!.Value, request.PriceMicros, ct);
+        await CompareAsync(read, security.Id, [new(date!.Value, request.PriceMicros, request.FarIsRight, "price_micros")], ct);
+        read.ThrowIfInvalid();
+        await RecordAsync(security, date.Value, request.PriceMicros, ct);
         await db.SaveChangesAsync(ct);
         await CheckedAsync(security.Id, null, ct);
         await transaction.CommitAsync(ct);
@@ -104,29 +108,47 @@ public sealed partial class ShareGrpcService
     public override async Task<RecordPricesResponse> RecordPrices(RecordPricesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var (read, today, prices) = (new Fields(), clock.Today(), new Dictionary<(Guid, DateOnly), long>());
-        if (request.Prices.Count is 0 or > MostPrices) read.Wrong("prices", request.Prices.Count == 0 ? "Enter at least one price." : $"Enter at most {MostPrices} prices at once.");
-        foreach (var (i, price) in request.Prices.Take(MostPrices).Index())
+        var read = new Fields();
+        var prices = ReadPrices(read, request.Prices).GroupBy(p => p.SecurityId, p => p.Price).OrderBy(g => g.Key).ToList();
+        await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (changed, securities) = (0, new Dictionary<Guid, SecurityEntity>());
+        foreach (var each in prices)
         {
-            var (id, date) = (read.Id($"prices[{i}].security_id", price.SecurityId), read.PastDay($"prices[{i}].date", price.Date, today, "Enter a date."));
-            ReadPrice(read, price.PriceMicros, $"prices[{i}].price_micros");
-            if (id is { } security && date is { } day && !prices.TryAdd((security, day), price.PriceMicros)) read.Wrong($"prices[{i}].date", "There is another price for that day.");
+            securities[each.Key] = await LockSecurityAsync(each.Key, ct);
+            await CompareAsync(read, each.Key, [.. each], ct);
         }
 
         read.ThrowIfInvalid();
-        await current.RequireAsync(ct);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var changed = 0;
-        foreach (var each in prices.GroupBy(p => p.Key.Item1).OrderBy(g => g.Key))
+        foreach (var each in prices)
         {
-            var security = await LockSecurityAsync(each.Key, ct);
-            foreach (var ((_, date), micros) in each) changed += await RecordAsync(security, date, micros, ct) ? 1 : 0;
+            var security = securities[each.Key];
+            foreach (var price in each) changed += await RecordAsync(security, price.Date, price.Micros, ct) ? 1 : 0;
             await db.SaveChangesAsync(ct);
             await CheckedAsync(security.Id, null, ct);
         }
 
         await transaction.CommitAsync(ct);
         return new() { Changed = changed };
+    }
+
+    public override async Task<CheckPricesResponse> CheckPrices(CheckPricesRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var prices = ReadPrices(new(), request.Prices);
+        var books = await db.SecurityBooksAsync([.. prices.Select(p => p.SecurityId).Distinct()], onlyOn: null, ct);
+        var compared = prices.GroupBy(p => p.SecurityId, p => (p.Price.Date, p.Price.Micros, p.Price.IsRight)).ToDictionary(g => g.Key, g => books[g.Key].Compare([.. g]));
+        return new()
+        {
+            Checks =
+            {
+                prices.Select(p =>
+                {
+                    var (last, isFar) = compared[p.SecurityId][p.Price.Date];
+                    return new PriceCheck { Last = last is null ? null : new() { Date = last.Date.ToProto(), PriceMicros = last.Micros, Source = last.Source }, IsFar = isFar };
+                }),
+            },
+        };
     }
 
     public override async Task<DeletePriceResponse> DeletePrice(DeletePriceRequest request, ServerCallContext context)
@@ -211,6 +233,36 @@ public sealed partial class ShareGrpcService
         if (price is null) db.SecurityPrices.Add(price = new() { SecurityId = security.Id, Date = date, Source = PriceSource.Typed });
         price.PriceMicros = micros;
         return true;
+    }
+
+    /// <summary>A price as it was asked for.</summary>
+    /// <param name="IsRight">The person says so, however far it is from the last.</param>
+    /// <param name="Field">Where it is in the request.</param>
+    private sealed record AskedPrice(DateOnly Date, long Micros, bool IsRight, string Field);
+
+    /// <summary>In the order asked. Refuses the request when anything can't be read.</summary>
+    private List<(Guid SecurityId, AskedPrice Price)> ReadPrices(Fields read, IReadOnlyCollection<RecordPriceRequest> asked)
+    {
+        var (today, seen, prices) = (clock.Today(), new HashSet<(Guid, DateOnly)>(), new List<(Guid, AskedPrice)>());
+        if (asked.Count is 0 or > MostPrices) read.Wrong("prices", asked.Count == 0 ? "Enter at least one price." : $"Enter at most {MostPrices} prices at once.");
+        foreach (var (i, price) in asked.Take(MostPrices).Index())
+        {
+            var (id, date) = (read.Id($"prices[{i}].security_id", price.SecurityId), read.PastDay($"prices[{i}].date", price.Date, today, "Enter a date."));
+            ReadPrice(read, price.PriceMicros, $"prices[{i}].price_micros");
+            if (id is not { } security || date is not { } day) continue;
+            if (!seen.Add((security, day))) read.Wrong($"prices[{i}].date", "There is another price for that day.");
+            prices.Add((security, new(day, price.PriceMicros, price.FarIsRight, $"prices[{i}].price_micros")));
+        }
+
+        read.ThrowIfInvalid();
+        return prices;
+    }
+
+    /// <summary>Notes each price that is far from the last one, unless the person says it is right. The caller has the security locked.</summary>
+    private async Task CompareAsync(Fields read, Guid securityId, IReadOnlyCollection<AskedPrice> asked, CancellationToken ct)
+    {
+        var compared = (await db.SecurityBooksAsync([securityId], onlyOn: null, ct))[securityId].Compare([.. asked.Select(p => (p.Date, p.Micros, p.IsRight))]);
+        foreach (var price in asked.Where(p => !p.IsRight && compared[p.Date].IsFar)) read.Wrong(price.Field, FarPrice);
     }
 
     private static void ReadPrice(Fields read, long micros, string field = "price_micros")

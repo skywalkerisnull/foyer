@@ -138,6 +138,9 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<RecordPricesResponse> RecordPricesAsync(RecordPricesRequest request, CancellationToken ct = default) =>
         SendAsync<RecordPricesResponse>(HttpMethod.Post, "v1/securities/prices:record", request, ct);
 
+    public async Task<IReadOnlyList<PriceCheck>> CheckPricesAsync(CheckPricesRequest request, CancellationToken ct = default) =>
+        (await SendAsync<CheckPricesResponse>(HttpMethod.Post, "v1/securities/prices:check", request, ct)).Checks;
+
     public Task DeletePriceAsync(DeletePriceRequest request, CancellationToken ct = default) =>
         SendAsync<DeletePriceResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/prices{Query(Day("date", request.Date))}", null, ct);
 

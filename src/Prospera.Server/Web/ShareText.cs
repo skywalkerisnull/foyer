@@ -117,6 +117,18 @@ internal static class ShareText
         return price >= last;
     }
 
+    /// <summary>What the API says of a price that is far from the last one.</summary>
+    public const string FarPrice = Holdings.ShareGrpcService.FarPrice;
+    /// <summary>The same of a list, whose table says which.</summary>
+    public const string FarPrices = "Some of these are more than double the last price, or less than half of it. Check them, and tick that they are right if they are.";
+
+    /// <summary>"Last: $98.765 on 24 Dec", to type a new one beside.</summary>
+    public static string LastPrice(Security security, DateOnly today) => security.LastPrice is not { } price ? "No price yet."
+        : $"{(security.NoLongerTradesFrom is null && IsOld(price.Date.ToDay(), today) ? "Old" : "Last")}: {UnitText.Price(price.PriceMicros)} on {DayText.Short(price.Date)}{From(price.Source)}.";
+
+    /// <summary>Where a price that nobody entered is from.</summary>
+    public static string From(PriceSource source) => source switch { PriceSource.Trade => ", from your own trade", PriceSource.Cost => ", worked out from what they cost", _ => "" };
+
     public static bool IsOld(DateOnly price, DateOnly today) => price < today.AddDays(-FreshDays);
 
     /// <summary>A holding's figures for everyone, or one person's part of them.</summary>

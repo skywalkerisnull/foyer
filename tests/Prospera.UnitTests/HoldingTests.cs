@@ -153,7 +153,7 @@ public sealed class HoldingTests
         // 105 units become 10.5, and the registry keeps 11.
         Add(0, HoldingEntryKind.Buy, 105 * U, 1_050_00);
         splits.Add(new() { Date = Day(10), NewUnits = 1, OldUnits = 10 });
-        Add(10, HoldingEntryKind.Correction, U / 2, 0);
+        Add(10, HoldingEntryKind.Correction, 11 * U, 0);
         var book = Book();
         Assert.Equal((11 * U, 1_050_00), (book.Lines[Account].UnitsOn(Day(10)), book.Lines[Account].On(Day(10))!.CostCents));
         // At $10 before, so $100 now: 11 x 100 = $1,100.
@@ -239,6 +239,68 @@ public sealed class HoldingTests
         var all = All(Book(), 0);
         Assert.Equal(-10_00, all.GainCents);
         Assert.Equal(new ReturnRate(-1_00, null, 0), ReturnRate.Of([all]));
+    }
+
+    [Fact]
+    public void Bought_and_sold_on_one_day_the_loss_is_a_part_of_what_was_put_in()
+    {
+        // $1,000 in and $990 out: -10 of 1,000 is -1%.
+        Add(0, HoldingEntryKind.Buy, 100 * U, 1_000_00);
+        Add(0, HoldingEntryKind.Sell, 100 * U, 990_00);
+        var all = All(Book(), 0);
+        Assert.Equal(-10_00, all.GainCents);
+        Assert.Equal(new ReturnRate(-1_00, null, 0), ReturnRate.Of([all]));
+    }
+
+    [Fact]
+    public void What_units_cost_long_ago_is_no_price_once_there_is_one()
+    {
+        // 120.5 at $98.765. Then 100 more come that cost $5,000 years ago.
+        Add(0, HoldingEntryKind.AlreadyOwn, 12_050_000_000, 10_000_00);
+        Price(0, 98_765_000);
+        Add(10, HoldingEntryKind.TransferIn, 100 * U, 5_000_00, account: Other);
+        Assert.Equal(98_765_000, Book().PriceOn(Day(10))!.Micros);
+        Assert.Equal(11_901_18, Book().WorthOn(Book().Lines[Account], Day(10)));
+        // 100 x 98.765 = $9,876.50.
+        Assert.Equal(9_876_50, Book().WorthOn(Book().Lines[Other], Day(10)));
+
+        // Nor once there has been a trade.
+        prices.Clear();
+        entries.Clear();
+        Add(0, HoldingEntryKind.Buy, 10 * U, 987_65);
+        Add(10, HoldingEntryKind.AlreadyOwn, 100 * U, 5_000_00, account: Other);
+        Assert.Equal(98_765_000, Book().PriceOn(Day(10))!.Micros);
+        // It is all there is until a price: 5,000 / 100 = $50, and a later price doesn't change the days before it.
+        entries.RemoveAt(0);
+        Price(20, 98_765_000);
+        Assert.Equal((50_000_000, 98_765_000), (Book().PriceOn(Day(19))!.Micros, Book().PriceOn(Day(20))!.Micros));
+    }
+
+    [Fact]
+    public void A_price_is_far_when_more_than_double_or_less_than_half_of_the_last()
+    {
+        Add(0, HoldingEntryKind.Buy, 10 * U, 1_000_00);
+        Add(20, HoldingEntryKind.AlreadyOwn, U, 1_00, account: Other);
+        (PricePoint? Last, bool IsFar) Of(int day, long micros) => Book().Compare([(Day(day), micros, false)])[Day(day)];
+
+        // $100 before: exactly double and exactly half are not far.
+        Assert.Equal([false, true, false, true], new long[] { 200_000_000, 200_000_001, 50_000_000, 49_999_999 }.Select(p => Of(10, p).IsFar));
+        Assert.Equal((Day(0), 100_000_000), (Of(30, 1).Last!.Date, Of(30, 1).Last!.Micros));
+        // There is none before the buy to compare with, and what units cost is nothing to go by.
+        Assert.Null(Of(-1, 1).Last);
+        entries.RemoveAt(0);
+        Assert.Null(Of(30, 98_000_000).Last);
+
+        // One it takes the place of doesn't count, and a 2 for 1 split makes $100 into $50.
+        Price(0, 100_000_000);
+        Price(10, 9_000_000);
+        splits.Add(new() { Date = Day(10), NewUnits = 2, OldUnits = 1 });
+        Assert.Equal((50_000_000, false), (Of(10, 26_000_000).Last!.Micros, Of(10, 26_000_000).IsFar));
+
+        // A slip in a list isn't what the next is held against, unless it is said to be right.
+        prices.RemoveAt(1);
+        Assert.Equal([true, false], Book().Compare([(Day(11), 500_000_000, false), (Day(12), 51_000_000, false)]).OrderBy(c => c.Key).Select(c => c.Value.IsFar));
+        Assert.Equal([true, true], Book().Compare([(Day(11), 500_000_000, true), (Day(12), 51_000_000, false)]).OrderBy(c => c.Key).Select(c => c.Value.IsFar));
     }
 
     [Fact]

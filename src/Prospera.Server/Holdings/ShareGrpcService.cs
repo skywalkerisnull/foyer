@@ -58,9 +58,16 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         var other = otherId is { } to ? RequireHoldings(accounts.GetValueOrDefault(to) ?? throw RpcErrors.NotFound("Account")) : null;
         var security = securityId is { } id ? await LockSecurityAsync(id, ct) : await FindOrAddAsync(wanted!, ct);
 
-        if (request.HasPriceMicros) await RecordAsync(security, details.Date, request.PriceMicros, ct);
+        if (request.HasPriceMicros)
+        {
+            var far = new Fields();
+            await CompareAsync(far, security.Id, [new(details.Date, request.PriceMicros, request.FarIsRight, "price_micros")], ct);
+            far.ThrowIfInvalid();
+            await RecordAsync(security, details.Date, request.PriceMicros, ct);
+        }
+
         var entry = new HoldingEntryEntity { Id = Guid.CreateVersion7(), AccountId = account.Id, SecurityId = security.Id, Kind = request.Kind, OtherAccountId = other?.Id };
-        await ApplyAsync(details, entry, ct);
+        details.Apply(entry);
         db.HoldingEntries.Add(entry);
         changes.Record(RecordTypes.HoldingEntry, entry.Id, "created", FieldChange.Between([], [.. Which(security, account), .. Describe(entry), new("other_account", other?.Name)]));
         await db.SaveChangesAsync(ct);
@@ -81,7 +88,7 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         var details = EntryDetails.Read(read, entry.Kind, request, clock.Today());
         read.ThrowIfInvalid();
         var before = Describe(entry);
-        await ApplyAsync(details, entry, ct);
+        details.Apply(entry);
         var fields = FieldChange.Between(before, Describe(entry));
         if (fields.Count > 0) changes.Record(RecordTypes.HoldingEntry, id, "changed", [.. Which(security, account).Append(before[0]).Select(f => new FieldChange(f.Field, f.Value, f.Value)), .. fields]);
         await db.SaveChangesAsync(ct);
@@ -119,19 +126,6 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         return (await db.HoldingEntries.SingleOrDefaultAsync(e => e.Id == id, ct) ?? throw RpcErrors.NotFound("Entry"), accounts[its.AccountId], security);
     }
 
-    /// <summary>A correction says what there should be, and what is kept is how far off that was.</summary>
-    private async Task ApplyAsync(EntryDetails details, HoldingEntryEntity entry, CancellationToken ct)
-    {
-        details.Apply(entry);
-        if (entry.Kind != HoldingEntryKind.Correction) return;
-        var others = await db.HoldingEntries.AsNoTracking().Where(e => e.SecurityId == entry.SecurityId && e.Id != entry.Id).ToListAsync(ct);
-        var splits = await db.SecuritySplits.AsNoTracking().Where(s => s.SecurityId == entry.SecurityId).ToListAsync(ct);
-        var held = new SecurityBook(others, splits, []).Lines.GetValueOrDefault(entry.AccountId)?.UnitsOn(details.Date) ?? 0;
-        if (held == 0) throw RpcErrors.Invalid("units_e8", "Nothing is held on that day. Enter what you already own, or a buy, instead.");
-        if (held == details.UnitsE8) throw RpcErrors.Invalid("units_e8", "That is what is here already.");
-        entry.UnitsE8 = details.UnitsE8 - held;
-    }
-
     /// <summary>The security's book after a write, or a refusal that says what is wrong with it.</summary>
     /// <param name="securityId">The security.</param>
     /// <param name="entry">The entry that was added or changed; null when something else was.</param>
@@ -155,6 +149,9 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         {
             (BookProblem.TooFewUnits, var on) when takes && on == entry!.Date => RpcErrors.Invalid("units_e8", "There aren't that many units on that day."),
             (BookProblem.TooFewUnits, _) => RpcErrors.Precondition("Then a sale or a transfer would take more units than there are. Check the dates and units of the others first."),
+            (BookProblem.NothingToCorrect, var on) when entry?.Kind == HoldingEntryKind.Correction && on == entry.Date =>
+                RpcErrors.Invalid("units_e8", "Nothing is held on that day. Enter what you already own, or a buy, instead."),
+            (BookProblem.NothingToCorrect, _) => RpcErrors.Precondition("Then a correction would have nothing to correct. Delete the correction first."),
             (BookProblem.NoPrice, var on) when entry is { Kind: HoldingEntryKind.AlreadyOwn or HoldingEntryKind.TransferIn } && on == entry.Date =>
                 RpcErrors.Invalid("price_micros", "Enter the price on that day, or what the units cost."),
             (BookProblem.NoPrice, _) => RpcErrors.Precondition("Then there would be no price for a day that units are held. Enter one for that day first."),
@@ -188,7 +185,7 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         {
             Id = entry.Id.ToString(), AccountId = entry.AccountId.ToString(), SecurityId = entry.SecurityId.ToString(), Kind = entry.Kind, Date = entry.Date.ToProto(), SettlesOn = entry.SettlesOn.ToProto(),
             UnitsE8 = entry.UnitsE8, AmountCents = entry.AmountCents, BrokerageCents = entry.BrokerageCents, CostBasis = entry.CostBasis, OtherAccountId = entry.OtherAccountId?.ToString() ?? "",
-            Reference = entry.Reference ?? "", HeldE8 = book.Lines[inAccount].UnitsOn(entry.Date), Version = entry.Version,
+            Reference = entry.Reference ?? "", HeldE8 = book.Lines[inAccount].UnitsOn(entry.Date), CorrectedByE8 = book.CorrectedBy(entry.Id), Version = entry.Version,
         };
         if (entry.FrankingCreditCents is { } credit) message.FrankingCreditCents = credit;
         if (entry.FrankedCents is { } franked) message.FrankedCents = franked;

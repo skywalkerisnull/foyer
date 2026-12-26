@@ -54,7 +54,7 @@ internal static class ShareForms
         app.MapForm(HoldingPage + "/price", HoldingPage, async (Guid account, Guid security, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
-            var price = new RecordPriceRequest { SecurityId = $"{security}", Date = typed.Day("date", form["date"]), PriceMicros = Price(typed, "price_micros", form["price_micros"]) };
+            var price = new RecordPriceRequest { SecurityId = $"{security}", Date = typed.Day("date", form["date"]), PriceMicros = Price(typed, "price_micros", form["price_micros"]), FarIsRight = IsRight(form) };
             typed.ThrowIfWrong();
             try
             {
@@ -107,9 +107,18 @@ internal static class ShareForms
         {
             // Read again, as the lines were, so what is saved is what the page said it would be.
             var lines = PriceLines.Read(form["lines"], await api.ListSecuritiesAsync(ct), clock.Today());
-            var prices = lines.Where(l => l.Problem is null).Select(l => new RecordPriceRequest { SecurityId = l.Security!.Id, Date = l.Date.ToProto(), PriceMicros = l.Micros }).ToList();
+            var prices = lines.Where(l => l.Problem is null).Select(l => new RecordPriceRequest { SecurityId = l.Security!.Id, Date = l.Date.ToProto(), PriceMicros = l.Micros, FarIsRight = IsRight(form) }).ToList();
             if (prices.Count == 0) throw new ApiPreconditionException("None of those lines could be read as a price.");
-            await api.RecordPricesAsync(new() { Prices = { prices } }, ct);
+            try
+            {
+                await api.RecordPricesAsync(new() { Prices = { prices } }, ct);
+            }
+            catch (ApiValidationException ex) when (ex.Fields.Values.All(f => f == ShareText.FarPrice))
+            {
+                // The table says which. Once is enough here.
+                throw new ApiValidationException(ex.Message, new Dictionary<string, string> { [FarIsRight] = ShareText.FarPrices });
+            }
+
             return Results.LocalRedirect(PricesPage + "?saved=true");
         });
 
@@ -119,7 +128,7 @@ internal static class ShareForms
             var date = typed.Day("date", form["date"]);
             var request = new RecordPricesRequest();
             foreach (var (name, text) in form.Where(f => f.Key.StartsWith("price_", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(f.Value)))
-                request.Prices.Add(new RecordPriceRequest { SecurityId = name["price_".Length..], Date = date, PriceMicros = Price(typed, name, text) });
+                request.Prices.Add(new RecordPriceRequest { SecurityId = name["price_".Length..], Date = date, PriceMicros = Price(typed, name, text), FarIsRight = IsRight(form) });
             if (request.Prices.Count == 0) typed.Wrong("date", "Enter at least one price.");
             typed.ThrowIfWrong();
             try
@@ -145,6 +154,11 @@ internal static class ShareForms
             }
         });
     }
+
+    /// <summary>The tick that a price far from the last one is right. FarPriceCheck draws it.</summary>
+    internal const string FarIsRight = "far_is_right";
+
+    internal static bool IsRight(IFormCollection form) => form.ContainsKey(FarIsRight);
 
     internal static long Price(TypedFields typed, string field, string? text)
     {
@@ -176,7 +190,7 @@ internal sealed class EntryInput(IFormCollection form, HoldingEntryKind kind)
         };
         if (form["security_id"] == ShareForms.New) request.NewSecurity = Security(form);
         else request.SecurityId = form["security_id"].ToString();
-        if (Came && !string.IsNullOrWhiteSpace(form["price_micros"])) request.PriceMicros = ShareForms.Price(typed, "price_micros", form["price_micros"]);
+        if (Came && !string.IsNullOrWhiteSpace(form["price_micros"])) (request.PriceMicros, request.FarIsRight) = (ShareForms.Price(typed, "price_micros", form["price_micros"]), ShareForms.IsRight(form));
         if (kind == HoldingEntryKind.TransferOut) request.OtherAccountId = form["other_account_id"].ToString();
         if (update.HasFrankingCreditCents) request.FrankingCreditCents = update.FrankingCreditCents;
         if (update.HasFrankedCents) request.FrankedCents = update.FrankedCents;

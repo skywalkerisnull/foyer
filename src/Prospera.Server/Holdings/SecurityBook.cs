@@ -45,6 +45,8 @@ internal sealed class HoldingLine(Guid accountId)
     public IReadOnlyList<HoldingFlow> Flows => flows;
     /// <summary>The first day with an entry.</summary>
     public DateOnly First { get; internal set; }
+    /// <summary>The first day that ended with units held; null when none has.</summary>
+    public DateOnly? FirstHeld => levels.FirstOrDefault(l => l.UnitsE8 > 0)?.Date;
 
     public HoldingLevel? On(DateOnly day)
     {
@@ -67,6 +69,8 @@ internal enum BookProblem
 {
     /// <summary>More units went than there were.</summary>
     TooFewUnits,
+    /// <summary>A correction says units are held when none were.</summary>
+    NothingToCorrect,
     /// <summary>Units are held on a day with no price on or before it.</summary>
     NoPrice,
     /// <summary>There are more units than can be kept, or they are worth more.</summary>
@@ -86,13 +90,17 @@ internal sealed class SecurityBook
     private readonly Dictionary<Guid, HoldingLine> lines = [];
     private readonly Dictionary<Guid, Held> now = [];
     private readonly List<SecuritySplitEntity> splits;
+    private readonly List<HoldingEntryEntity> inOrder;
+    private readonly List<SecurityPriceEntity> entered;
     private readonly List<PricePoint> prices;
+    private readonly Dictionary<Guid, long> corrected = [];
 
     public SecurityBook(IEnumerable<HoldingEntryEntity> entries, IEnumerable<SecuritySplitEntity> splits, IEnumerable<SecurityPriceEntity> prices)
     {
-        var inOrder = entries.OrderBy(e => e.Date).ThenBy(e => Place(e)).ThenBy(e => e.Id).ToList();
+        inOrder = [.. entries.OrderBy(e => e.Date).ThenBy(e => Place(e)).ThenBy(e => e.Id)];
+        entered = [.. prices];
         this.splits = [.. splits.OrderBy(s => s.Date)];
-        this.prices = Prices(inOrder, prices);
+        this.prices = Prices(inOrder, entered);
         var next = 0;
         foreach (var entry in inOrder)
         {
@@ -112,6 +120,9 @@ internal sealed class SecurityBook
     public IReadOnlyList<PricePoint> Points => prices;
     public IReadOnlyList<SecuritySplitEntity> Splits => splits;
 
+    /// <summary>How many units a correction added, below zero when it took some; zero for any other entry.</summary>
+    public long CorrectedBy(Guid entryId) => corrected.GetValueOrDefault(entryId);
+
     /// <summary>The last price on or before a day, as it was then.</summary>
     public PricePoint? PriceOn(DateOnly day) => PlaceOn(day) is var at and >= 0 ? prices[at] : null;
 
@@ -130,6 +141,29 @@ internal sealed class SecurityBook
 
     /// <summary>What an account's holding was worth at the end of a day; zero when there was none.</summary>
     public long WorthOn(HoldingLine line, DateOnly day) => line.UnitsOn(day) is var units && units == 0 || PriceOn(day) is not { } price ? 0 : Worth(units, price, day);
+
+    /// <summary>
+    /// Holds prices up against the last one before each, as one for a unit on its day: a split between them is worked in. Far is more than double or less than
+    /// half. What units cost, perhaps years ago, isn't something to compare with. Neither is one of these that is far itself, unless it is known to be right, so one
+    /// slip in a list doesn't make the next line look wrong.
+    /// </summary>
+    /// <param name="asked">At most one for a day. They take the place of what was entered for those days.</param>
+    public IReadOnlyDictionary<DateOnly, (PricePoint? Last, bool IsFar)> Compare(IReadOnlyCollection<(DateOnly Date, long Micros, bool IsRight)> asked)
+    {
+        var replaced = asked.Select(a => a.Date).ToHashSet();
+        var known = Prices(inOrder, [.. entered.Where(p => !replaced.Contains(p.Date))]).Where(p => p.Source != PriceSource.Cost).ToList();
+        var (next, last, compared) = (0, (PricePoint?)null, new Dictionary<DateOnly, (PricePoint?, bool)>());
+        foreach (var (date, micros, isRight) in asked.OrderBy(a => a.Date))
+        {
+            for (; next < known.Count && known[next].Date <= date; next++) last = known[next];
+            var was = last is null ? null : last with { Micros = PriceFor(last, date) };
+            var isFar = was is not null && (micros > was.Micros * 2 || micros * 2 < was.Micros);
+            compared[date] = (was, isFar);
+            if (!isFar || isRight) last = new(date, micros, PriceSource.Typed);
+        }
+
+        return compared;
+    }
 
     private int PlaceOn(DateOnly day)
     {
@@ -156,20 +190,27 @@ internal sealed class SecurityBook
         return ratio;
     }
 
-    /// <summary>A person's price for a day, else what was paid or got in that day's trades, else what units cost that came that day.</summary>
-    private static List<PricePoint> Prices(IReadOnlyList<HoldingEntryEntity> entries, IEnumerable<SecurityPriceEntity> entered)
+    /// <summary>
+    /// A person's price for a day, else what was paid or got in that day's trades. What units cost that came that day is used only while there is neither, that day or
+    /// before: it may be from years ago, and would change what everyone's are worth.
+    /// </summary>
+    private static List<PricePoint> Prices(IReadOnlyList<HoldingEntryEntity> entries, IReadOnlyCollection<SecurityPriceEntity> entered)
     {
         var points = new SortedDictionary<DateOnly, PricePoint>();
+        var known = entered.Count == 0 ? DateOnly.MaxValue : entered.Min(p => p.Date);
         foreach (var day in entries.GroupBy(e => e.Date))
         {
             var trades = day.Where(e => e.Kind is HoldingEntryKind.Buy or HoldingEntryKind.Sell).ToList();
-            if (trades.Count == 0) trades = [.. day.Where(e => e.Kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.TransferIn && e.CostBasis != CostBasis.NotKnown)];
+            var source = trades.Count > 0 ? PriceSource.Trade : PriceSource.Cost;
+            if (source == PriceSource.Cost && known <= day.Key) continue;
+            if (source == PriceSource.Cost) trades = [.. day.Where(e => e.Kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.TransferIn && e.CostBasis != CostBasis.NotKnown)];
             var units = trades.Aggregate((Int128)0, (sum, e) => sum + e.UnitsE8);
             var cents = trades.Sum(e => checked(e.Kind == HoldingEntryKind.Sell ? e.AmountCents + e.BrokerageCents : e.AmountCents - e.BrokerageCents));
             if (units <= 0 || cents <= 0) continue;
             // Too small a part of a unit for its price to mean anything.
             if ((Int128)cents * Whole.Dollar * Whole.Unit / 100 / units > Whole.MostPrice) continue;
-            points[day.Key] = new(day.Key, Whole.Divide((Int128)cents * Whole.Dollar * Whole.Unit / 100, units), PriceSource.Trade);
+            points[day.Key] = new(day.Key, Whole.Divide((Int128)cents * Whole.Dollar * Whole.Unit / 100, units), source);
+            if (source == PriceSource.Trade && day.Key < known) known = day.Key;
         }
 
         foreach (var price in entered) points[price.Date] = new(price.Date, price.PriceMicros, price.Source);
@@ -247,8 +288,10 @@ internal sealed class SecurityBook
 
                 break;
             case HoldingEntryKind.Correction:
-                if (held.Units + entry.UnitsE8 < 0) Note(BookProblem.TooFewUnits, entry.Date);
-                held.Units = Math.Max(0, held.Units + entry.UnitsE8);
+                // What the statement said stands, whatever is found out later about the days before it.
+                if (held.Units == 0 && entry.UnitsE8 > 0) Note(BookProblem.NothingToCorrect, entry.Date);
+                corrected[entry.Id] = entry.UnitsE8 - held.Units;
+                held.Units = entry.UnitsE8;
                 // With nothing left there is nothing for its cost to be of: it is what was lost.
                 if (held.Units == 0) (held.SoldGain, held.Cost, held.SoldKnown) = (held.SoldGain - held.Cost, 0, held.SoldKnown && held.CostKnown);
                 break;

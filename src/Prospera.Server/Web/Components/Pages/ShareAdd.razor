@@ -3,6 +3,7 @@
 @using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PageState State
 @if (names is null) { return; } @* still loading *@
 <a class="back" href="/shares">Back to shares</a>
 <PageHead Title="@Title" />
@@ -57,7 +58,7 @@
             </Field>
         }
         @if (CanBeNew) { <div class="for-new-security"><SecurityFields /></div> }
-        <EntryFields Kind="kind" Today="Clock.Today()" />
+        <EntryFields Kind="kind" Today="Clock.Today()" PriceHint="@LastPrice" />
     </PostForm>
 </section>
 
@@ -75,6 +76,9 @@
     // Into links again, so only what is an id.
     private string AccountId => Guid.TryParse(Account, out var id) ? $"{id}" : "";
     private string SecurityId => Guid.TryParse(Security, out var id) ? $"{id}" : "";
+
+    // Of what was chosen, by the link here or in the form when it was refused.
+    private string? LastPrice => choices.FirstOrDefault(s => s.Id == (State.Refused?.Values["security_id"].ToString() ?? SecurityId)) is { } chosen ? ShareText.LastPrice(chosen, Clock.Today()) : null;
 
     /// <summary>Whether it can be something never held before.</summary>
     private bool CanBeNew => kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.Buy or HoldingEntryKind.TransferIn;

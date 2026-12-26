@@ -70,7 +70,7 @@ public sealed class HoldingEntryEntity
     /// <summary>The day of the trade, not the day the money moved.</summary>
     public DateOnly Date { get; set; }
     public DateOnly? SettlesOn { get; set; }
-    /// <summary>Hundred-millionths of a unit. Below zero only for a correction that takes units away; the kind says which way the rest go.</summary>
+    /// <summary>Hundred-millionths of a unit; the kind says which way they go. For a correction, how many the statement says there were.</summary>
     public long UnitsE8 { get; set; }
     /// <summary>What was paid in all, received in all, or paid out; for units that came another way, what they cost.</summary>
     public long AmountCents { get; set; }
@@ -156,7 +156,7 @@ internal sealed class HoldingEntryConfiguration : IEntityTypeConfiguration<Holdi
     {
         e.ToTable("holding_entries", t =>
         {
-            t.HasCheckConstraint("ck_holding_entries_amounts", "amount_cents >= 0 AND brokerage_cents >= 0 AND (units_e8 >= 0 OR kind = 'Correction')");
+            t.HasCheckConstraint("ck_holding_entries_amounts", "amount_cents >= 0 AND brokerage_cents >= 0 AND units_e8 >= 0");
             t.HasCheckConstraint("ck_holding_entries_other_account", "other_account_id IS NULL OR (kind = 'TransferOut' AND other_account_id <> account_id)");
         });
         e.HasKey(h => h.Id);

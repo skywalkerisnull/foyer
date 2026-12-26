@@ -26,10 +26,9 @@ public sealed partial class ShareGrpcService
         response.People.AddRange(people.Select(id =>
         {
             var parts = response.Holdings.SelectMany(h => h.Parts).Where(p => p.PersonId == id.ToString()).ToList();
-            return new HoldingPart
-            {
-                PersonId = id.ToString(), WorthCents = parts.Sum(p => p.WorthCents), GainCents = parts.Sum(p => p.HasGainCents ? p.GainCents : 0), DividendsYearCents = parts.Sum(p => p.DividendsYearCents),
-            };
+            var whole = new HoldingPart { PersonId = id.ToString(), WorthCents = parts.Sum(p => p.WorthCents), DividendsYearCents = parts.Sum(p => p.DividendsYearCents) };
+            if (parts.Count == 0 || parts.Any(p => p.HasGainCents)) whole.GainCents = parts.Sum(p => p.HasGainCents ? p.GainCents : 0);
+            return whole;
         }));
         return response;
     }

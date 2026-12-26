@@ -54,7 +54,7 @@ public partial class _20261226103518_AddHoldings : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_holding_entries", x => x.id);
-                table.CheckConstraint("ck_holding_entries_amounts", "amount_cents >= 0 AND brokerage_cents >= 0 AND (units_e8 >= 0 OR kind = 'Correction')");
+                table.CheckConstraint("ck_holding_entries_amounts", "amount_cents >= 0 AND brokerage_cents >= 0 AND units_e8 >= 0");
                 table.CheckConstraint("ck_holding_entries_other_account", "other_account_id IS NULL OR (kind = 'TransferOut' AND other_account_id <> account_id)");
                 table.ForeignKey(
                     name: "FK_holding_entries_accounts_account_id",

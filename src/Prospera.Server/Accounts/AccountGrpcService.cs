@@ -123,6 +123,11 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         if (await HasEntriesAfterAsync(id, closedOn, ct)) throw RpcErrors.Precondition("This account has transactions or values after that date.");
         var balance = (await balances.DetailAsync(db.Accounts.Where(a => a.Id == id), closedOn, ct)).GetValueOrDefault(id);
         if (balance is { Cents: not 0 }) throw RpcErrors.Precondition("The account's balance must be zero on the day it closes.");
+        // Units worth nothing are still held.
+        if (account.Source == BalanceSource.Holdings && (await db.HoldingBooksAsync([id], onlyOn: closedOn, ct)).In(id).Any(h => h.Line.UnitsOn(closedOn) > 0))
+        {
+            throw RpcErrors.Precondition("The account still holds units on that day, though they are worth nothing. Enter where they went first, or correct them to none.");
+        }
 
         account.ClosedOn = closedOn;
         // Its opening date says nothing while its balance comes from holdings, and it may not be after the last day.

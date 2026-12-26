@@ -58,7 +58,7 @@ internal static class ShareSheets
 
     private static void AddEntries(Workbook book, ShareRecords records, HouseholdNames names, Dictionary<string, Security> securities)
     {
-        var sheet = book.AddSheet("Share entries", "Everything entered about shares", ["Money is what changed hands in all. A correction's units are how far off they were."],
+        var sheet = book.AddSheet("Share entries", "Everything entered about shares", ["Money is what changed hands in all. A correction's units are what the statement said there were."],
             new("Date"), new("Account"), new("Code"), new("What"), new("Units"), new("Amount"), new("Brokerage"), new("Cost is"), new("Other account"), new("Franking credit"), new("Franked"), new("Unfranked"), new("Tax withheld"),
             new("Carried forward"), new("Settled"), new("Reference"));
         foreach (var entry in records.Entries)

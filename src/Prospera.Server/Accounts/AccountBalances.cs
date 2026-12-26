@@ -6,7 +6,7 @@ using Prospera.Server.Holdings;
 namespace Prospera.Server.Accounts;
 
 /// <summary>An account's balance on a date, and the date of the recorded value it is from, or of the oldest price among what it holds.</summary>
-internal sealed record AccountBalance(long Cents, DateOnly? ValueDate);
+internal sealed record AccountBalance(long Cents, DateOnly? ValueDate, bool FromHoldings = false);
 
 /// <summary>
 /// Works out balances from opening balances, transactions, recorded values and holdings, in a few queries however many accounts. An account
@@ -50,7 +50,7 @@ public sealed class AccountBalances(ProsperaDbContext db)
         foreach (var id in holding.Except(before))
         {
             var (cents, oldest) = books.On(id, date);
-            found[id] = new(cents, oldest);
+            found[id] = new(cents, oldest, FromHoldings: true);
         }
 
         return found;

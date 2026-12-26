@@ -848,7 +848,7 @@ partial class _20261226103518_AddHoldings
 
                 b.ToTable("holding_entries", t =>
                     {
-                        t.HasCheckConstraint("ck_holding_entries_amounts", "amount_cents >= 0 AND brokerage_cents >= 0 AND (units_e8 >= 0 OR kind = 'Correction')");
+                        t.HasCheckConstraint("ck_holding_entries_amounts", "amount_cents >= 0 AND brokerage_cents >= 0 AND units_e8 >= 0");
 
                         t.HasCheckConstraint("ck_holding_entries_other_account", "other_account_id IS NULL OR (kind = 'TransferOut' AND other_account_id <> account_id)");
                     });

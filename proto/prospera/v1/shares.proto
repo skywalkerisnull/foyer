@@ -104,6 +104,14 @@ service ShareService {
     };
   }
 
+  // Holds prices up against the last ones, and records nothing.
+  rpc CheckPrices(CheckPricesRequest) returns (CheckPricesResponse) {
+    option (google.api.http) = {
+      post: "/v1/securities/prices:check"
+      body: "*"
+    };
+  }
+
   // Removes a price that a person entered. FAILED_PRECONDITION when a holding would have no price on a day it is held.
   rpc DeletePrice(DeletePriceRequest) returns (DeletePriceResponse) {
     option (google.api.http) = {delete: "/v1/securities/{security_id}/prices"};
@@ -160,6 +168,9 @@ enum PriceSource {
   PRICE_SOURCE_TYPED = 1;
   // What the household itself paid or got that day, before brokerage. Worked out, not stored.
   PRICE_SOURCE_TRADE = 3;
+  // What units cost that came without being bought, used while there is no price of any other kind. It may be from years before.
+  // Worked out, not stored.
+  PRICE_SOURCE_COST = 4;
 }
 
 // What happened to a holding.
@@ -465,7 +476,7 @@ message HoldingEntry {
   google.type.Date date = 5;
   // The day the money moved; not set when it isn't recorded.
   google.type.Date settles_on = 6;
-  // The units. Below zero only for a correction that takes units away.
+  // The units. For a correction, how many the statement says there were at the end of the day.
   int64 units_e8 = 7;
   // What was paid in all, received in all, or paid out; for units that came another way, what they cost.
   int64 amount_cents = 8;
@@ -491,6 +502,9 @@ message HoldingEntry {
   int64 held_e8 = 18;
   // Changes each time it is saved. Send it back when changing it.
   uint32 version = 19;
+  // How many units a correction added to what the entries before it come to; below zero when it took some. Worked out each time, so it
+  // changes when one of those is added or changed. Zero for any other kind.
+  int64 corrected_by_e8 = 20;
 }
 
 // Asks for entries.
@@ -559,6 +573,8 @@ message CreateEntryRequest {
   // The price of one unit on that date, for units that came without being bought. Recorded as RecordPrice does. Needed
   // when their cost isn't known and no price up to that date is here.
   optional int64 price_micros = 18;
+  // That the price is right, as RecordPriceRequest has it.
+  bool far_is_right = 19;
 }
 
 // What was added.
@@ -676,6 +692,9 @@ message RecordPriceRequest {
   google.type.Date date = 2;
   // Millionths of a dollar for one unit, from 0 to a million dollars.
   int64 price_micros = 3;
+  // That the price is right though it is more than double the last one before it, or less than half. Without this such a price is refused, as
+  // most are slips. A split entered between the two is worked in.
+  bool far_is_right = 4;
 }
 
 // The price recorded.
@@ -688,6 +707,27 @@ message RecordPriceResponse {
 message RecordPricesRequest {
   // At most 1000, each for its own security and date.
   repeated RecordPriceRequest prices = 1;
+}
+
+// Prices to check, each as it would be recorded.
+message CheckPricesRequest {
+  // At most 1000, each for its own security and date.
+  repeated RecordPriceRequest prices = 1;
+}
+
+// What the prices are like beside the last ones.
+message CheckPricesResponse {
+  // One for each price, in the order asked.
+  repeated PriceCheck checks = 1;
+}
+
+// A price held up against the last one before it.
+message PriceCheck {
+  // The last price up to the day, for a unit as units are on that day. It may be another of those asked about. Not set when there is none, or only what
+  // units cost.
+  SecurityPrice last = 1;
+  // Whether the price is more than double that, or less than half.
+  bool is_far = 2;
 }
 
 // The prices are recorded.

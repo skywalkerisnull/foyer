@@ -22,7 +22,7 @@
         <p class="balance-now"><Money Cents="holding.Figures.WorthCents" /></p>
         @if (holding.UnitsE8 > 0 && holding.Price is { } price)
         {
-            <p>@UnitText.Units(holding.UnitsE8) @(holding.UnitsE8 == 100_000_000 ? "unit" : "units") at @UnitText.Price(price.PriceMicros) <PriceDate Date="price.Date.ToDay()" Today="today" IsOld="holding.PriceIsOld" /></p>
+            <p>@UnitText.Units(holding.UnitsE8) @(holding.UnitsE8 == 100_000_000 ? "unit" : "units") at @UnitText.Price(price.PriceMicros) <PriceDate Date="price.Date.ToDay()" Today="today" IsOld="holding.PriceIsOld" />@ShareText.From(price.Source)</p>
         }
         else if (holding.Security.NoLongerTradesFrom is null) { <p>None are held now.</p> }
         @if (holding.Security.NoLongerTradesFrom is { } gone) { <p>It hasn't traded since @DayText.Short(gone).</p> }
@@ -46,8 +46,9 @@
             <RevealForm Action="@($"{Address}/price")" Label="Enter a price" Submit="Save price" Title="Enter a price" Icon="plus">
                 <div class="form-grid">
                     <Field Name="date" Label="Closing price on" Type="date" Value="@DayText.ForInput(today)" />
-                    <Field Name="price_micros" Label="Price of one unit" Hint="Such as 98.765." inputmode="decimal" autocomplete="off" />
+                    <Field Name="price_micros" Label="Price of one unit" Hint="@ShareText.LastPrice(holding.Security, today)" inputmode="decimal" autocomplete="off" />
                 </div>
+                <FarPriceCheck />
             </RevealForm>
             <a class="btn" href="@ShareText.Add(HoldingEntryKind.Dividend, holding.AccountId, holding.Security.Id)">Record a dividend</a>
             @if (holding.UnitsE8 > 0) { <a class="btn" href="@ShareText.Add(HoldingEntryKind.Sell, holding.AccountId, holding.Security.Id)">Add a sale</a> }
@@ -218,7 +219,7 @@
     private string Words(HoldingEntry entry) => (entry.Kind, entry.OtherAccountId) switch
     {
         (HoldingEntryKind.Dividend, _) => "paid to you",
-        (HoldingEntryKind.Correction, _) => $"{UnitText.Units(entry.UnitsE8)}, to {UnitText.Units(entry.HeldE8)}",
+        (HoldingEntryKind.Correction, _) => entry.CorrectedByE8 == 0 ? $"{UnitText.Units(entry.UnitsE8)}, as it was" : $"{UnitText.Units(Math.Abs(entry.CorrectedByE8))} {(entry.CorrectedByE8 > 0 ? "more" : "fewer")}, to {UnitText.Units(entry.UnitsE8)}",
         (HoldingEntryKind.TransferOut, { Length: > 0 } other) => $"{Units(entry)} {(other == $"{Account}" ? $"from {names!.AccountName(entry.AccountId)}" : $"to {names!.AccountName(other)}")}",
         _ => Units(entry),
     };

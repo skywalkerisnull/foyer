@@ -17,8 +17,8 @@ internal sealed class HoldingBooks(IReadOnlyDictionary<Guid, SecurityBook> books
     /// <summary>What an account holds or has held.</summary>
     public IEnumerable<(Guid SecurityId, SecurityBook Book, HoldingLine Line)> In(Guid accountId) => byAccount[accountId];
 
-    /// <summary>The day of the account's first entry, from which its holdings give its balance; null when it has none.</summary>
-    public DateOnly? First(Guid accountId) => byAccount[accountId].Select(x => (DateOnly?)x.Line.First).Min();
+    /// <summary>The first day that ended with units in the account, from which its holdings give its balance; null when none has. A dividend from before then changes no balance.</summary>
+    public DateOnly? First(Guid accountId) => byAccount[accountId].Select(x => x.Line.FirstHeld).Min();
 
     /// <summary>What the account's holdings are worth at the end of a day, and the oldest price that is from, leaving out what no longer trades. Nothing held is worth nothing, at no date.</summary>
     public (long Cents, DateOnly? OldestPrice) On(Guid accountId, DateOnly day)
@@ -47,8 +47,7 @@ internal sealed class HoldingBooks(IReadOnlyDictionary<Guid, SecurityBook> books
             days.UnionWith(book.Points.Select(p => p.Date).Where(d => line.UnitsOn(d) > 0));
         }
 
-        days.Add(first);
-        return [.. days.Where(d => d <= to).Select(d => (d, On(accountId, d).Cents))];
+        return [.. days.Where(d => d >= first && d <= to).Select(d => (d, On(accountId, d).Cents))];
     }
 }
 
