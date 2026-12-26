@@ -255,6 +255,56 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     }
 
     [Fact]
+    public async Task The_grouping_is_in_the_address_and_the_last_one_chosen_is_remembered()
+    {
+        foreach (var bank in new[] { "Harbour Bank", " harbour  bank " })
+        {
+            var at = home.NewAccount(opening: 1_000);
+            at.Institution = bank;
+            await home.AddAsync(at);
+        }
+
+        Assert.Contains("<h2>Everyday and savings</h2>", await browser.ReadPageAsync("/accounts"));
+        // Opening an address with one remembers nothing.
+        var banks = await browser.ReadPageAsync($"/accounts?person={home.Alex.Id}&by=bank");
+        Assert.Equal((1, 0), (Regex.Count(banks, "<h2>harbour bank</h2>", RegexOptions.IgnoreCase), Regex.Count(banks, "No bank given")));
+        Assert.Contains("$20.00", banks);
+        Assert.Contains($"/export/accounts?person={home.Alex.Id}&by=bank", banks);
+        Assert.Contains("<h2>Everyday and savings</h2>", await browser.ReadPageAsync("/accounts"));
+
+        using var chosen = await browser.SendFormAsync($"/accounts?person={home.Alex.Id}&show=assets&closed=true", "/accounts/group", ("by", "type"));
+        Assert.Equal(HttpStatusCode.Redirect, chosen.StatusCode);
+        Assert.Equal($"/accounts?person={home.Alex.Id}&show=assets&closed=true&by=type", chosen.Headers.Location!.ToString());
+        var cookie = Assert.Single(chosen.Headers.GetValues("Set-Cookie"), c => c.StartsWith("prospera.accounts-by=", StringComparison.Ordinal)).Split(';')[0];
+        using var again = new HttpRequestMessage(HttpMethod.Get, "/accounts");
+        again.Headers.Add("Cookie", cookie);
+        using var remembered = await browser.SendAsync(again, Ct);
+        var html = await remembered.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Group by: Type", html);
+        Assert.Contains("<h2>Transaction</h2>", html);
+
+        using var usual = await browser.SendFormAsync("/accounts?by=type", "/accounts/group", ("by", "kind"));
+        Assert.Equal("/accounts?by=kind", usual.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task Grouping_by_goals_says_what_the_goals_page_says()
+    {
+        var saved = await home.AddAsync(home.NewAccount(opening: 1_380_000));
+        await home.AddAsync();
+        await home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Emergency fund", AccountId = saved.Id, TargetCents = 1_500_000, TargetDate = Household.Day(2027, 6, 30) });
+
+        var html = await browser.ReadPageAsync("/accounts?by=goals");
+
+        Assert.Contains("<h2>Behind</h2>", html);
+        Assert.Contains("<h2>No goal</h2>", html);
+        Assert.Contains("Emergency fund: $1,200 short of $15,000", html);
+        Assert.Contains("</svg>Behind</span>", html);
+        Assert.Contains("</svg>Behind</span>", await browser.ReadPageAsync("/goals"));
+        Assert.DoesNotContain("short of", await browser.ReadPageAsync("/accounts?by=bank"));
+    }
+
+    [Fact]
     public async Task People_who_own_accounts_cannot_be_deleted_and_the_page_says_so()
     {
         await home.AddAsync(home.NewJointAccount());

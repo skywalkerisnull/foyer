@@ -81,7 +81,10 @@ internal static class ExportEndpoints
         app.MapExport("/export/accounts", "/accounts", "accounts", async (context, api, today, ct) =>
         {
             var book = new Workbook();
-            book.AddAccounts(await ToldApart.LoadAsync(api, ct), today, context.Request.Query["person"], context.Request.Query["show"]);
+            var at = AccountsAddress.Of(context.Request);
+            var (names, progress) = (ToldApart.LoadAsync(api, ct), at.By == AccountGrouping.Goals ? api.ListGoalProgressAsync(ct: ct) : Task.FromResult(new ListGoalProgressResponse()));
+            await Task.WhenAll(names, progress);
+            book.AddAccounts(await names, today, at, (await progress).Goals);
             return book;
         });
 
