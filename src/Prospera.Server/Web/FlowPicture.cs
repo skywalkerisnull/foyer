@@ -18,7 +18,8 @@ public sealed record FlowNode(FlowSide Side, BandKind Kind, double X, double Y, 
 /// <summary>Money from one node to another, or a stub for a balance that was drawn on or added to.</summary>
 /// <param name="Path">As an SVG path: its edge when it is filled, otherwise its middle line.</param>
 /// <param name="Label">Its amount; empty for a stub, whose box says it.</param>
-public sealed record FlowBand(BandKind Kind, string Path, bool IsFilled, double Thickness, double LabelX, double LabelY, string Label, string Title, string? Href);
+/// <param name="Look">Whether it was seen, when it is a planned one.</param>
+public sealed record FlowBand(BandKind Kind, string Path, bool IsFilled, double Thickness, double LabelX, double LabelY, string Label, string Title, string? Href, BandLook Look = BandLook.Seen);
 
 /// <summary>
 /// The flow picture (a Sankey): where every node and band goes. Money runs left to right, from income through the accounts, in the
@@ -32,7 +33,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
     /// <summary>More places than these for money to end are drawn as one.</summary>
     public const int MostSpending = 7, MostKept = 9, MostSources = 7;
 
-    private const double NameWidth = 124, BarWidth = 8, BoxWidth = 126, EndWidth = 156, GapLeast = 82, GapMost = 190, Wide = 950;
+    private const double NameWidth = 124, BarWidth = 8, BoxWidth = 126, EndWidth = 156, GapLeast = 82, GapPlanned = 118, GapMost = 190, Wide = 950;
     private const double Tall = 330, LineHeight = 15, SlotLeast = 17, Between = 14, Thinnest = 2, Filled = 8, StubLength = 16;
 
     private sealed class Node(End end, FlowSide side, int column)
@@ -61,7 +62,9 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
     private sealed record Flow(long Cents, IReadOnlyList<FlowMovement> Movements);
 
     /// <summary>Null when nothing moved, so there is nothing to draw.</summary>
-    public static FlowPicture? Of(GetFlowResponse flow)
+    /// <param name="flow">What to draw.</param>
+    /// <param name="planned">When it is what was planned, the same movements with what became of each.</param>
+    public static FlowPicture? Of(GetFlowResponse flow, IReadOnlyList<PlannedMovement>? planned = null)
     {
         var notes = new List<string>();
         var flows = Gather(flow, notes);
@@ -105,7 +108,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         foreach (var node in columns.SelectMany(c => c)) Ports(node);
 
         var boxes = last - 1;
-        var gap = Math.Clamp((Wide - NameWidth - (2 * BarWidth) - EndWidth - (boxes * BoxWidth)) / (boxes + 1), GapLeast, GapMost);
+        var gap = Math.Clamp((Wide - NameWidth - (2 * BarWidth) - EndWidth - (boxes * BoxWidth)) / (boxes + 1), planned is null ? GapLeast : GapPlanned, GapMost);
         double LeftOf(int column) => column == 0 ? NameWidth : NameWidth + BarWidth + gap + ((column - 1) * (BoxWidth + gap));
         double WidthOf(int column) => column == 0 || column == last ? BarWidth : BoxWidth;
 
@@ -121,9 +124,12 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
 
             var kind = !paysOn.Contains(from) ? BandKind.In : IsOutside(to) ? BandKind.Out : BandKind.Between;
             // Beside a source that has only this one, the amount is there already.
-            var labelled = paysOn.Contains(from) || nodes[(from, FlowSide.Source)].Out.Count > 1;
-            bands.Add(new(kind, path, filled, thickness, LeftOf(pieces[0].From.Column) + WidthOf(pieces[0].From.Column) + 4, pieces[0].FromY, labelled ? MoneyText.Format(each.Cents) : "",
-                $"{Name(from, true)} to {Name(to, false)}: {Told(from, to, each)}", Link(from, to, each)));
+            var dues = DuesOf(each);
+            var look = PlannedView.Look(dues);
+            var labelled = paysOn.Contains(from) || look == BandLook.NotSeen || nodes[(from, FlowSide.Source)].Out.Count > 1;
+            var unseen = look != BandLook.NotSeen ? "" : dues.Count == 1 ? " not seen" : $", {PlannedView.Words(dues).ToLowerInvariant()}";
+            bands.Add(new(kind, path, filled, thickness, LeftOf(pieces[0].From.Column) + WidthOf(pieces[0].From.Column) + 4, pieces[0].FromY, labelled ? MoneyText.Format(each.Cents) + unseen : "",
+                $"{Name(from, true)} to {Name(to, false)}: {Told(from, to, each)}", Link(from, to, each), look));
 
             // From one end to the other, this far above or below its middle.
             string Line(double off, bool back)
@@ -147,7 +153,13 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             var change = Change(box.End);
             var thickness = Scale(Math.Abs(change));
             var (x, y) = change > 0 ? (LeftOf(box.Column) + BoxWidth, box.Y + box.Height - Pad(box, OutSlots(box)) - (Math.Max(SlotLeast, thickness) / 2)) : (LeftOf(box.Column) - StubLength, box.Y + Pad(box, box.In.Sum(p => p.Thickness + 1) + DrawnOn(box)) + (thickness / 2));
-            bands.Add(new(BandKind.Balance, Invariant($"M{x:0.#} {y:0.#}h{StubLength}"), false, thickness, x, y, "", change > 0 ? $"Left in {box.End.Name}: {MoneyText.Format(change)}, added to its balance" : $"From {box.End.Name}'s balance: {MoneyText.Format(-change)}, more went out than came in", null));
+            bands.Add(new(BandKind.Balance, Invariant($"M{x:0.#} {y:0.#}h{StubLength}"), false, thickness, x, y, "", (change > 0, planned is null) switch
+            {
+                (true, true) => $"Left in {box.End.Name}: {MoneyText.Format(change)}, added to its balance",
+                (false, true) => $"From {box.End.Name}'s balance: {MoneyText.Format(-change)}, more went out than came in",
+                (true, false) => $"Planned to stay in {box.End.Name}: {MoneyText.Format(change)}",
+                _ => $"Planned to come from {box.End.Name}'s balance: {MoneyText.Format(-change)}",
+            }, null));
         }
 
         return new(LeftOf(last) + BarWidth + EndWidth, height, [.. nodes.Values.Select(Draw)], bands, notes);
@@ -191,6 +203,8 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             }
         }
 
+        List<Occurrence> DuesOf(Flow each) => planned is null ? [] : [.. planned.Where(p => each.Movements.Contains(p.Movement)).SelectMany(p => p.Dues)];
+
         string NameOf(Node node) => Name(node.End, node.Side == FlowSide.Source);
 
         FlowNode Draw(Node node)
@@ -200,16 +214,17 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             var account = flow.Accounts.FirstOrDefault(a => a.AccountId == node.End.AccountId?.ToString());
             string[] amounts = node.Side switch
             {
-                FlowSide.Box => [$"In {MoneyText.Format(into)}", $"Out {MoneyText.Format(outOf)}", into == outOf ? "All of it went on" : account?.Kind.IsDebt() == true ? $"Owing {MoneyText.Format(outOf - into, plus: true)}" : into > outOf ? $"Left {MoneyText.Format(into - outOf)}" : $"Drew {MoneyText.Format(outOf - into)}"],
+                FlowSide.Box => [$"In {MoneyText.Format(into)}", $"Out {MoneyText.Format(outOf)}", into == outOf ? planned is null ? "All of it went on" : "All of it goes on" : account?.Kind.IsDebt() == true ? $"Owing {MoneyText.Format(outOf - into, plus: true)}" : into > outOf ? $"{(planned is null ? "Left" : "Leaves")} {MoneyText.Format(into - outOf)}" : $"{(planned is null ? "Drew" : "Draws")} {MoneyText.Format(outOf - into)}"],
                 FlowSide.Source => [MoneyText.Format(outOf)],
+                _ when planned is not null => [MoneyText.Format(into)],
                 _ => [MoneyText.Format(into) + (node.End.Kind switch { FlowEndKind.Spending => " spent", FlowEndKind.ValuedAccount => " put in", FlowEndKind.Account when account?.Kind.IsLoan() == true => " repaid", FlowEndKind.Account => " left there", _ => "" })],
             };
             return new(node.Side, node.Side switch { FlowSide.Source => BandKind.In, FlowSide.Ending when node.End.Kind == FlowEndKind.Account && account?.Kind.IsDebt() == false => BandKind.Balance, _ => IsOutside(node.End) ? BandKind.Out : BandKind.Between },
                 LeftOf(node.Column), node.Y, WidthOf(node.Column), node.Height, Wrap(name, node.Side == FlowSide.Ending ? 22 : 17), amounts, $"{name}: {string.Join(", ", amounts)}",
-                account is null ? null : "#" + CardId(account.AccountId));
+                account is null ? null : planned is null ? "#" + CardId(account.AccountId) : PlannedList);
         }
 
-        string? Link(End from, End to, Flow each) => each.Movements is [var only]
+        string? Link(End from, End to, Flow each) => planned is not null ? PlannedList : each.Movements is [var only]
             ? FlowText.Transactions(flow, only.From.Kind == FlowEndKind.Account ? only.From.AccountId : only.To.AccountId, only)
             : from.Kind == FlowEndKind.Account && from.AccountId != Guid.Empty ? FlowText.Transactions(flow, $"{from.AccountId}")
             : to.Kind == FlowEndKind.Account && to.AccountId != Guid.Empty ? FlowText.Transactions(flow, $"{to.AccountId}") : null;
@@ -220,9 +235,12 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             var there = each.Movements.Sum(m => m.AmountCents);
             var back = flow.Movements.Where(m => each.Movements.Any(e => e.From.Equals(m.To) && e.To.Equals(m.From))).Sum(m => m.AmountCents);
             var why = there == each.Cents ? "" : there - back == each.Cents ? $", {MoneyText.Format(there)} there and {MoneyText.Format(back)} back" : $", {MoneyText.Format(there)} less what came back";
-            return $"{MoneyText.Format(each.Cents)}{why}, {FlowText.Count(flow, count)}, {FlowText.Days(first, until)}";
+            return $"{(planned is null ? "" : "Planned ")}{MoneyText.Format(each.Cents)}{why}, {FlowText.Count(flow, count)}, {FlowText.Days(first, until)}{(planned is null ? "" : $". {PlannedView.Words(DuesOf(each))}")}";
         }
     }
+
+    /// <summary>Where the planned payments are told one by one.</summary>
+    private const string PlannedList = "#planned";
 
     /// <summary>The id of an account's own figures on the page.</summary>
     public static string CardId(string accountId) => "flow-" + accountId;

@@ -84,11 +84,13 @@ internal sealed record MoneyFlow(IReadOnlyList<AccountFlow> Accounts, IReadOnlyL
             return line.Category switch
             {
                 null => new(FlowEndKind.NotSorted),
-                { Kind: CategoryKind.Income } income => new(FlowEndKind.Income, Name: income.Name),
-                var spending => new(FlowEndKind.Spending, Name: spending.Group),
+                var category => OutsideEnd(category),
             };
         }
     }
+
+    /// <summary>Where money of a category comes from or goes to, outside the household.</summary>
+    internal static End OutsideEnd(CategoryEntity category) => category.Kind == CategoryKind.Income ? new(FlowEndKind.Income, Name: category.Name) : new(FlowEndKind.Spending, Name: category.Group);
 
     /// <summary>
     /// Takes what came back off each movement, until money runs one way only: first between the same two ends, then round three
