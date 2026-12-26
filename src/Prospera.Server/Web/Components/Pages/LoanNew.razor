@@ -1,0 +1,82 @@
+@page "/loans/new"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Loans
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<a class="back" href="/loans">Back to loans</a>
+<PageHead Title="Add a loan" Subtitle="The loan, its rate and its repayment, in one go. Most of this is on a statement or in the bank's app." />
+<section class="panel">
+    <PostForm Action="/loans/add" Submit="Add loan">
+        <div class="form-grid">
+            <Field Name="purpose" Label="What is it for?" Value="home" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    @foreach (var (value, label) in LoanInput.Purposes)
+                    {
+                        <option value="@value" data-kind="@(LoanInput.KindOf(value) == AccountKind.Mortgage ? "offsets" : null)" selected="@(f.Value == value)">@label</option>
+                    }
+                </select>
+            </Field>
+            <Field Name="name" Label="Name" Hint="What you call it, such as Home loan." autocomplete="off" />
+            <Field Name="institution" Label="Lender (optional)" autocomplete="off" />
+            <Field Name="owed_cents" Label="How much is owed?" Money="true" autocomplete="off" />
+            <Field Name="owed_on" Label="On this date" Type="date" Value="@DayText.ForInput(today)" Hint="If you import or add its transactions, they start from this day." />
+        </div>
+        <OwnersField People="names.People" />
+
+        <h2>Interest rate</h2>
+        <div class="form-grid">
+            <Field Name="rates" Label="Interest rate, % a year" Hint="Such as 5.84." inputmode="decimal" autocomplete="off" />
+            <fieldset class="field">
+                <legend>Variable or fixed?</legend>
+                <label class="check"><input type="radio" name="rate_type" value="variable" checked="@(RateType != "fixed")" /> Variable</label>
+                <label class="check"><input type="radio" name="rate_type" value="fixed" checked="@(RateType == "fixed")" /> Fixed for now</label>
+            </fieldset>
+            <div class="for-fixed"><Field Name="fixed_until" Label="Fixed until" Type="date" /></div>
+        </div>
+
+        <h2>Repayments</h2>
+        @if (!names.Accounts.Any(a => a.ClosedOn is null && a.Kind.HoldsCash()))
+        {
+            <p>You have no everyday, savings or offset account to repay it from. <a class="tap tap--after" href="/accounts">Add one first</a>, or add the loan now without its rate and repayment.</p>
+        }
+        <div class="form-grid">
+            <Field Name="set_repayment_cents" Label="What you repay each time (optional)" Money="true" Hint="Leave empty to add it later. It is then left out of Bills and income." autocomplete="off" />
+            <Field Name="repayment_frequency" Label="How often" Value="@Frequency.Monthly.ToString()" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    @foreach (var often in Enum.GetValues<Frequency>().Where(o => o > Frequency.Once)) { <option value="@often" selected="@(often.ToString() == f.Value)">@often.Words()</option> }
+                </select>
+            </Field>
+            <Field Name="first_repayment" Label="Next repayment" Type="date" />
+            <CashAccountField Name="paid_from_account_id" Label="Repaid from" Names="names" />
+            <Field Name="term_ends" Label="Must be paid off by" Type="date" Hint="The end of the loan's term. Near enough will do." />
+            <Field Name="repayment_type" Label="Each repayment covers" Value="PrincipalAndInterest" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="PrincipalAndInterest" selected="@(f.Value != "InterestOnly")">Interest and part of the loan</option>
+                    <option value="InterestOnly" selected="@(f.Value == "InterestOnly")">Only the interest</option>
+                </select>
+            </Field>
+            <div class="for-interest-only"><Field Name="interest_only_until" Label="Interest only until (optional)" Type="date" Hint="Leave empty for the whole term." /></div>
+            <Field Name="match_text" Label="Text on the statement (optional)" Hint="A few words that are on each repayment. The loan's name when empty." autocomplete="off" />
+        </div>
+        <LoanOffsets Names="names" />
+        <p class="small soft">Don't have the rate and repayment details? Leave the rate, amount, dates and account empty, and add them later on the loan's page.</p>
+    </PostForm>
+</section>
+
+@code {
+    [Inject] private PageState State { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private DateOnly today;
+
+    private string? RateType => State.Refused?.Values["rate_type"].ToString();
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        names = await HouseholdNames.LoadAsync(Api);
+    }
+}

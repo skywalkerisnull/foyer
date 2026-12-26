@@ -68,6 +68,12 @@ public sealed class RecurringGrpcService(
     {
         var ct = context.CancellationToken;
         await current.RequireAsync(ct);
+        return new() { Item = await ToMessageAsync(await AddAsync(request, ct), ct) };
+    }
+
+    /// <summary>Checks, adds and saves a recurring item. The caller has required a linked person.</summary>
+    internal async Task<RecurringItemEntity> AddAsync(CreateRecurringItemRequest request, CancellationToken ct)
+    {
         var item = new RecurringItemEntity { Id = Guid.CreateVersion7(), Name = "", MatchText = "" };
         await ApplyAsync(item, new(
             request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
@@ -76,7 +82,7 @@ public sealed class RecurringGrpcService(
         db.RecurringItems.Add(item);
         changes.Record(RecordTypes.Recurring, item.Id, "created", FieldChange.Between([], Describe(item, item.Amounts[0])));
         await db.SaveChangesAsync(ct);
-        return new() { Item = await ToMessageAsync(item, ct) };
+        return item;
     }
 
     public override async Task<UpdateRecurringItemResponse> UpdateRecurringItem(UpdateRecurringItemRequest request, ServerCallContext context)

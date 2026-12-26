@@ -366,6 +366,8 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .form:not(:has(input[name="owners"][value="shares"]:checked)) .for-shares,
   .form:not(:has(input[name="investment"]:checked)) .for-let,
   .form:not(:has(select[name="repayment_type"] option[value="InterestOnly"]:checked)) .for-interest-only,
+  .form:not(:has(option[data-kind~="offsets"]:checked)) .for-offsets,
+  .form:not(:has(input[name="rate_type"][value="fixed"]:checked)) .for-fixed,
   .form:not(:has(select[name="flow_kind"] option[value="Transfer"]:checked)) .for-transfer,
   .form:not(:has(select[name="flow_kind"] option[value="Income"]:checked)) .for-income,
   .form:not(:has(select[name="indexation"] option[value="Own"]:checked)) .for-own-rate { display: none; }

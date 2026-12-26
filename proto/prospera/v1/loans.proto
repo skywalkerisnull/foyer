@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+import "prospera/v1/forecast.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Setting up a loan in one step. A loan is an account with terms, repaid by a recurring transfer.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole cents.
+service LoanService {
+  // Adds a loan: its account, its terms and the recurring repayment, all of them or none. A wrong field is named as
+  // in the request, or as in its terms.
+  rpc CreateLoan(CreateLoanRequest) returns (CreateLoanResponse) {
+    option (google.api.http) = {
+      post: "/v1/loans"
+      body: "*"
+      response_body: "account"
+    };
+  }
+}
+
+// A loan to add.
+message CreateLoanRequest {
+  // What it is called, up to 100 characters.
+  string name = 1;
+  // The lender, or empty.
+  string institution = 2;
+  // A mortgage, car loan or other loan.
+  AccountKind kind = 3;
+  // Who owns it. Their shares total 10000 basis points.
+  repeated AccountOwner owners = 4;
+  // The day the amount owed is from. Transactions added or imported start from this day.
+  google.type.Date owed_on = 5;
+  // What is owed on that day, as a positive amount.
+  int64 owed_cents = 6;
+  // Its rate and how it is repaid. Left out, only the account is added. When terms.set_repayment_cents is more than
+  // zero, that repayment is also added as a recurring transfer to the loan.
+  LoanTerms terms = 7;
+  // Text that the repayment's transactions contain, which recognises it when it is paid. The loan's name when empty.
+  string match_text = 8;
+}
+
+// The loan that was added.
+message CreateLoanResponse {
+  // Its account.
+  Account account = 1;
+}
