@@ -19,7 +19,7 @@ public class PageTests(ProsperaFixture fixture)
         await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = name });
         using var pages = await fixture.PageClientAsync(subject);
 
-        Assert.Contains($"Signed in as {name}<", await pages.GetStringAsync("/", Ct));
+        Assert.Contains($"<span>{name}<", await pages.GetStringAsync("/", Ct));
         Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(name, StringComparison.Ordinal));
     }
 

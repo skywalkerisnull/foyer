@@ -1,9 +1,13 @@
 @inherits LayoutComponentBase
 @inject PageState State
 <a class="skip" href="#main">Skip to content</a>
-<div class="shell">
+@* js/pages.js swaps #app for the next page's. *@
+<div class="shell" id="app">
+    @* Not for a form here: it sets the antiforgery cookie with the first page after signing in. Pages fetched ahead at the same
+       moment would otherwise each set their own, and a form on one of them would be refused. *@
+    <AntiforgeryToken />
     <NavMenu />
-    <main class="main" id="main">
+    <main class="main" id="main" tabindex="-1">
         @if (State.ChangeWasLost)
         {
             <Notice Tone="Notice.NoticeTone.Warn"><p>You were signed out, so that change wasn't saved.</p></Notice>

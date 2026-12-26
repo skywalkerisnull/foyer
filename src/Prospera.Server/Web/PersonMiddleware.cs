@@ -38,7 +38,7 @@ internal sealed class PersonMiddleware(RequestDelegate next)
             context.Response.GoTo("/choose?return=" + Uri.EscapeDataString(FormPage.Of(context)));
             return;
         }
-        else if (isPage && !context.Request.IsHtmx())
+        else if (isPage && !context.Request.IsHtmx() && !context.Request.IsFetchedPage())
         {
             state.ChangeWasLost = SignInAgain.TakeLostChange(context);
         }

@@ -8,9 +8,7 @@
             <details class="nav-more">
                 <summary><Icon Name="more" /><span>More</span></summary>
                 <div class="nav-menu">
-                    <ul>@foreach (var link in AppPages.Links.Where(l => l.Place != NavPlace.Main)) { <li>@Link(link)</li> }</ul>
-                    <ThemeSwitch />
-                    <SignOutForm />
+                    <ul>@foreach (var link in AppPages.Links.Where(l => l.Place != NavPlace.Main)) { <li>@Link(link)</li> }<li>@Profile</li></ul>
                 </div>
             </details>
         </li>
@@ -18,9 +16,7 @@
     @Group("ahead-links", "Looking ahead", NavPlace.LookingAhead)
     @Group("setup", "Set up", NavPlace.SetUp)
     <div class="nav-foot">
-        @if (State.Me?.Person is { } me) { <p class="small soft">Signed in as @me.DisplayName</p> }
-        <ThemeSwitch />
-        <SignOutForm />
+        @Profile
     </div>
 </nav>
 
@@ -35,6 +31,12 @@
             </ul>
         </div>;
 
+    // The theme and signing out are on this page.
+    private RenderFragment Profile =>
+        @<a class="nav-link" href="/profile" aria-current="@(Context.Request.Path == "/profile" ? "page" : null)"><Avatar Name="@Name" /><span>@Name<span class="visually-hidden">, your profile</span></span></a>;
+
+    private string Name => State.Me?.Person?.DisplayName ?? "You";
+
     private RenderFragment Link(MenuLink link) =>
-        @<a class="nav-link" href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Context.Request.Path) ? "page" : null)"><Icon Name="@link.Icon" /><span>@link.Label</span></a>;
+        @<a class="nav-link" href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Context.Request.Path) ? "page" : null)" data-ahead="@(link.Place == NavPlace.Main)"><Icon Name="@link.Icon" /><span>@link.Label</span></a>;
 }

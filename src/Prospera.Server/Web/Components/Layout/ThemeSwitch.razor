@@ -1,7 +1,6 @@
 @* Works without a script: the server renders the theme from a cookie. *@
 <form method="post" action="/theme">
     <AntiforgeryToken />
-    <p class="small soft">Theme</p>
     <div class="segmented" role="group" aria-label="Theme">
         @foreach (var choice in Theme.Choices)
         {

@@ -60,7 +60,7 @@ internal static class SignInAgain
 }
 
 /// <summary>
-/// Takes form posts and htmx requests whose session has ended, between authentication and authorization. Pages that are opened
+/// Takes form posts, htmx requests and pages fetched by a script whose session has ended, between authentication and authorization. Pages that are opened
 /// go on to authorization, which signs in again by itself.
 /// </summary>
 internal sealed class EndedSessionMiddleware(RequestDelegate next)
@@ -70,9 +70,16 @@ internal sealed class EndedSessionMiddleware(RequestDelegate next)
         if (context.User.Identity is { IsAuthenticated: true }
             || AuthSetup.IsApiRequest(context.Request)
             || context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null
-            || (HttpMethods.IsGet(context.Request.Method) && !context.Request.IsHtmx()))
+            || (HttpMethods.IsGet(context.Request.Method) && !context.Request.IsHtmx() && !context.Request.IsFetchedPage()))
         {
             return next(context);
+        }
+
+        if (context.Request.IsFetchedPage())
+        {
+            // No change is lost. If the page is wanted, the browser opens it, which signs in.
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
         }
 
         // Signing out needs no session: end what is left of it, at the provider too.

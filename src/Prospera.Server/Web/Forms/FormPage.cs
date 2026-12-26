@@ -47,6 +47,12 @@ internal static partial class FormPage
 
     public static bool IsHtmx(this HttpRequest request) => request.Headers.ContainsKey("HX-Request");
 
+    /// <summary>
+    /// A page that js/pages.js fetches to swap in, or only in case it is wanted next. It may never be looked at, so nothing that is
+    /// said once may be said in it.
+    /// </summary>
+    public static bool IsFetchedPage(this HttpRequest request) => request.Headers.ContainsKey("X-Prospera-Page");
+
     /// <summary>Sends the browser to another page, whether it or htmx made the request.</summary>
     public static void GoTo(this HttpResponse response, string url)
     {
