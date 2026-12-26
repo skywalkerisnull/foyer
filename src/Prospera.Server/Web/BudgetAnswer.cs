@@ -92,7 +92,7 @@ public sealed class BudgetAnswer
     /// <summary>When that is, as a sentence.</summary>
     public string When => lead switch
     {
-        Lead.Once => money.Once.Where(o => o.Cents < 0 == once < 0).ToList() is [var only] ? $"{(backOn is null ? "On" : "From")} {DayText.Short(only.On)}: {only.Name}."
+        Lead.Once => money.Once.Where(o => o.Cents < 0 == once < 0).ToList() is [var only] && only.Cents == once ? $"{(backOn is null ? "On" : "From")} {DayText.Short(only.On)}: {only.Name}."
             : $"In {money.Once.Count} parts, from {DayText.Short(outFrom ?? money.Once[0].On.ToDay())}.",
         Lead.InAll => $"By {ScenarioOutcome.Month(outcome.End)}, with what moves once and tax time counted.",
         Lead.Stretch => $"{Days(main!)}.",
@@ -303,23 +303,23 @@ public sealed class BudgetAnswer
     private static bool Outweighs(long cents, MoneyStretch stretch) => Int128.Abs((Int128)cents) > Int128.Abs((Int128)Cents(stretch)) * (stretch.Short ? 1 : ManyWeeks);
 
     /// <summary>
-    /// Follows money that moves once day by day. What goes out is out until as much comes in after it, so that lending money and getting it
-    /// back isn't nothing.
+    /// Follows money that moves once day by day. What is out is how far below today's plan it has all left them: lending money and getting it
+    /// back isn't nothing, and buying with what a sale brought in isn't a loss.
     /// </summary>
     private static (long Cents, DateOnly? From, DateOnly? Back) MovedOnce(IReadOnlyList<MoneyOnce> moves)
     {
-        var (isOut, most, cameIn, from, back) = (0L, 0L, 0L, (DateOnly?)null, (DateOnly?)null);
+        var (all, most, cameIn, from, back) = (0L, 0L, 0L, (DateOnly?)null, (DateOnly?)null);
         foreach (var day in moves.GroupBy(o => o.On.ToDay(), o => o.Cents).OrderBy(d => d.Key))
         {
-            var (before, net) = (isOut, day.Sum());
-            isOut = Math.Max(0, before - net);
+            var (before, net) = (all, day.Sum());
+            all += net;
             cameIn += Math.Max(0, net);
-            most = Math.Max(most, isOut);
-            if (isOut > 0) (from, back) = (from ?? day.Key, null);
-            else if (before > 0) back = day.Key;
+            most = Math.Max(most, -all);
+            if (all < 0) (from, back) = (from ?? day.Key, null);
+            else if (before < 0) back = day.Key;
         }
 
-        return most > 0 && (Int128)most * Trifle >= cameIn ? (-most, from, back) : (moves.Sum(o => o.Cents), null, null);
+        return most > 0 && (all < 0 || (Int128)most * Trifle >= cameIn) ? (-most, from, back) : (all, null, null);
     }
 
     /// <summary>
@@ -397,6 +397,8 @@ public sealed class BudgetAnswer
         var ended = !far.Stretches.Any(s => s.To.ToDay() > outcome.End && Math.Abs(Cents(s)) >= Little) && onceLater.Count == 0;
         var years = Math.Max(1, (outcome.Far.Forecast.End.ToDay().DayNumber - outcome.End.DayNumber) / 365);
         if (tax < (ended ? WorthSaying : years * WorthSaying)) return "";
+        // Some of it may be in the period's figures already.
+        if (!ended && Math.Abs(money.TaxDifferenceCents) >= WorthSaying) return "More tax on this comes after the period shown, and no figure here has that taken off.";
         return $"{(ended ? $"{Size(tax)} more tax on this falls due" : "Tax on this comes")} after the period shown. No figure here has it taken off.";
     }
 

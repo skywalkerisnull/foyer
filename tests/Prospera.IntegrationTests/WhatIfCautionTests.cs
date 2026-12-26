@@ -336,6 +336,14 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
         // Work that goes on has no last tax bill to give an amount for.
         var on = await ReadAsync(await ScenarioAsync("Goes on", Income("Contract", 1_000_00, Day(2027, 7, 1), taxable: true)), 1);
         foreach (var words in new[] { on.One, on.All, on.Row }) Assert.Contains("Tax on this comes after the period shown. No figure here has it taken off.", words);
+        // Over five years most of it is in the figures already.
+        var longer = await ReadAsync(await ScenarioAsync("Goes on longer", Income("Contract", 1_000_00, Day(2027, 7, 1), taxable: true)), 5);
+        foreach (var words in new[] { longer.One, longer.All, longer.Row })
+        {
+            Assert.Contains("More tax on this comes after the period shown, and no figure here has that taken off.", words);
+            Assert.DoesNotContain("No figure here has it taken off.", words);
+        }
+
         // Without tax there is nothing to say.
         Assert.DoesNotContain("falls due after", (await ReadAsync(await ScenarioAsync("Gift", Income("Gift", 1_000_00, Day(2027, 7, 1), Day(2027, 12, 31))), 1)).One);
     }
@@ -358,15 +366,34 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     [Fact]
     public async Task Money_that_is_not_all_back_says_what_is_out()
     {
-        // $10,000 in first, then $50,000 out and $20,000 back: the most that is out at one time is $50,000.
-        ScenarioChange Moves(int month, long cents) => new() { OneOff = new() { On = Day(2027, month, 1), FromAccountId = cents < 0 ? everyday.Id : "", ToAccountId = cents < 0 ? "" : everyday.Id, AmountCents = Math.Abs(cents), Name = $"M{month}" } };
+        // $10,000 in first, then $50,000 out and $20,000 back: the most that they are down at one time is $40,000.
         var scenario = await ScenarioAsync("Partly", Moves(2, 10_000_00), Moves(3, -50_000_00), Moves(6, 20_000_00));
 
         var (one, _, row) = await ReadAsync(scenario, 1);
 
-        Assert.StartsWith("$50,000 out of your cash, once On 1 Mar 2027: M3.", Lead(one));
-        Assert.Contains("$50,000 out of your cash, once", row);
+        Assert.StartsWith("$40,000 out of your cash, once In 3 parts, from 1 Mar 2027.", Lead(one));
+        Assert.Contains("$40,000 out of your cash, once", row);
     }
+
+    [Theory]
+    [InlineData(60_000_00, 50_000_00, "$10,000 into your cash, once In 2 parts, from 1 Feb 2027.")]
+    [InlineData(50_000_00, 60_000_00, "$10,000 out of your cash, once In 2 parts, from 1 Mar 2027.")]
+    [InlineData(50_000_00, 50_000_00, "No change")]
+    public async Task Buying_with_what_a_sale_brought_in_is_not_a_loss(long sold, long bought, string leads)
+    {
+        var scenario = await ScenarioAsync("Swap", Moves(2, sold), Moves(3, -bought));
+
+        var (one, _, row) = await ReadAsync(scenario, 1);
+
+        Assert.StartsWith(leads, Lead(one));
+        if (bought <= sold) Assert.DoesNotContain("out of your cash", one + row);
+        Assert.Contains($"{MoneyText.Dollars(bought)} goes out once, on 1 Mar 2027: M3.", one);
+    }
+
+    private ScenarioChange Moves(int month, long cents) => new()
+    {
+        OneOff = new() { On = Day(2027, month, 1), FromAccountId = cents < 0 ? everyday.Id : "", ToAccountId = cents < 0 ? "" : everyday.Id, AmountCents = Math.Abs(cents), Name = $"M{month}" },
+    };
 
     [Fact]
     public async Task A_small_loss_in_one_year_does_not_lead_a_good_choice()
