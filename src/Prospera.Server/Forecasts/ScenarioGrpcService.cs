@@ -14,7 +14,7 @@ namespace Prospera.Server.Forecasts;
 
 /// <summary>What-if scenarios, and how they compare.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner) : ScenarioService.ScenarioServiceBase
+public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner, HouseholdMemory memory) : ScenarioService.ScenarioServiceBase
 {
     private const int CombinationsMax = 3;
     private const int TriedMax = 20;
@@ -224,75 +224,98 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         if (IsAssistant(context))
         {
             var chosen = combinations.SelectMany(c => c).ToList();
-            await RefusePayAsync(await db.ScenarioChanges.AsNoTracking().Where(c => chosen.Contains(c.ScenarioId)).ToListAsync(ct), ct);
+            await RefusePayAsync(db, await db.ScenarioChanges.AsNoTracking().Where(c => chosen.Contains(c.ScenarioId)).ToListAsync(ct), ct);
         }
 
-        var runs = await runner.RunAsync(years, combinations, ct);
-        var results = await ResultsAsync(runs, ct);
-        foreach (var (result, combination) in results.Zip(combinations)) result.ScenarioIds.AddRange(combination.Select(id => id.ToString()));
-        return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
+        return await memory.AskAsync<CompareScenariosResponse>(db, ("compare", years, string.Join(';', combinations.Select(c => string.Join(',', c)))), async (services, stopping) =>
+        {
+            var ready = await services.GetRequiredService<ForecastRunner>().ReadAsync(years, combinations, stopping);
+            var goals = await services.GetRequiredService<ProsperaDbContext>().Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(stopping);
+            return () => CompareAsync(ready, combinations, goals);
+        }, compared => compared.CalculateSize() * HouseholdMemory.BytesEach, ct);
     }
 
     [AssistantMayRead]
     public override async Task<TryChangesResponse> TryChanges(TryChangesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var read = new Fields();
-        var years = await runner.ReadYearsAsync(read, request.Years, ct);
-        if (request.Changes.Count is < 1 or > TriedMax) read.Wrong("changes", $"Give 1 to {TriedMax} changes.");
-        read.ThrowIfInvalid();
+        var asRead = new Fields();
+        var years = await runner.ReadYearsAsync(asRead, request.Years, ct);
+        if (request.Changes.Count is < 1 or > TriedMax) asRead.Wrong("changes", $"Give 1 to {TriedMax} changes.");
+        asRead.ThrowIfInvalid();
+        var forAssistant = IsAssistant(context);
 
-        var built = await runner.BuildAsync(years, ct);
-        var changes = new List<ScenarioChangeEntity>();
-        foreach (var (i, asked) in request.Changes.Index())
+        // It takes its turn with the other forecasts. Nobody asks quite the same again, so it isn't kept: it would push out what is asked often.
+        var compared = await memory.AskAsync<CompareScenariosResponse>(db, new object(), async (services, stopping) =>
         {
-            var one = new Fields($"changes[{i}].");
-            if (ChangeMapper.KindOf(asked) is not { } kind) throw RpcErrors.Invalid($"changes[{i}].change", "Choose what to change.");
-            // Never given to the database: it lives as long as this call.
-            var change = new ScenarioChangeEntity { Id = Guid.CreateVersion7(), Kind = kind, Position = i + 1 };
-            // Before it is read: an assistant's plan has no pay to find.
-            if (IsAssistant(context)) await RefusePayAsync([change], ct);
-            ChangeMapper.Read(one, asked, change, ForecastRunner.Apply(built.Plan, changes).Plan);
-            one.ThrowIfInvalid();
-            changes.Add(change);
-        }
+            var (forecasts, records) = (services.GetRequiredService<ForecastRunner>(), services.GetRequiredService<ProsperaDbContext>());
+            var built = await forecasts.BuildAsync(years, stopping);
+            var tried = new List<ScenarioChangeEntity>();
+            foreach (var (i, asked) in request.Changes.Index())
+            {
+                var one = new Fields($"changes[{i}].");
+                if (ChangeMapper.KindOf(asked) is not { } kind) throw RpcErrors.Invalid($"changes[{i}].change", "Choose what to change.");
+                // Never given to the database: it lives as long as this call.
+                var change = new ScenarioChangeEntity { Id = Guid.CreateVersion7(), Kind = kind, Position = i + 1 };
+                // Before it is read: an assistant's plan has no pay to find.
+                if (forAssistant) await RefusePayAsync(records, [change], stopping);
+                ChangeMapper.Read(one, asked, change, ForecastRunner.Apply(built.Plan, tried).Plan);
+                one.ThrowIfInvalid();
+                tried.Add(change);
+            }
 
-        if (IsAssistant(context)) await RefusePayAsync(changes, ct);
-        var results = await ResultsAsync(await runner.TryAsync(built, changes, ct), ct);
-        return new() { Baseline = results[0], Changed = results[1] };
+            if (forAssistant) await RefusePayAsync(records, tried, stopping);
+            var ready = new ReadyToRun(built, [[], tried], await forecasts.NamesAsync(tried, stopping));
+            var goals = await records.Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(stopping);
+            return () => CompareAsync(ready, [[], []], goals);
+        }, _ => long.MaxValue, ct);
+        return new() { Baseline = compared.Baseline, Changed = compared.Combinations[0] };
     }
 
     /// <summary>An assistant can't change a pay, by its details or as the income that its forecast has instead.</summary>
-    private async Task RefusePayAsync(IEnumerable<ScenarioChangeEntity> asked, CancellationToken ct)
+    private static async Task RefusePayAsync(ProsperaDbContext db, IReadOnlyList<ScenarioChangeEntity> asked, CancellationToken ct)
     {
-        var all = asked.ToList();
-        var subjects = all.Select(c => c.SubjectId).OfType<Guid>().ToList();
-        if (all.Exists(ChangeMapper.TellsPay) || await db.PayDetails.AnyAsync(p => subjects.Contains(p.RecurringItemId), ct)) throw RpcErrors.Precondition(NoPay);
+        var subjects = asked.Select(c => c.SubjectId).OfType<Guid>().ToList();
+        if (asked.Any(ChangeMapper.TellsPay) || await db.PayDetails.AnyAsync(p => subjects.Contains(p.RecurringItemId), ct)) throw RpcErrors.Precondition(NoPay);
     }
 
     private static bool IsAssistant(ServerCallContext context) => context.GetHttpContext().User.IsAssistant();
 
-    /// <summary>Each run beside the first, which is the baseline.</summary>
-    private async Task<IReadOnlyList<ScenarioResult>> ResultsAsync(IReadOnlyList<Ran> runs, CancellationToken ct)
+    /// <summary>Runs today's plan, which is the first, and each other combination side by side, and says how they differ.</summary>
+    private static async Task<CompareScenariosResponse> CompareAsync(ReadyToRun ready, List<IReadOnlyList<Guid>> combinations, IReadOnlyList<GoalEntity> goals)
     {
-        var goals = await db.Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(ct);
-        var plan = new DailyMoney(runs[0].Result);
-        return [.. runs.Select(run =>
+        var baseline = SideBySide.RunAsync(() => ForecastRunner.Run(ready, 0));
+        var plan = After(baseline, ran => new DailyMoney(ran.Result));
+        var results = await Task.WhenAll(combinations.Select(async (ids, at) =>
         {
-            var result = new ScenarioResult { Summary = Summarise(runs[0], plan, run), Forecast = ForecastRunner.ToMessage(run) };
-            result.Summary.Goals.AddRange(GoalLines.Ahead(goals, result.Forecast, run.Result));
-            return result;
-        })];
+            var run = at == 0 ? baseline : SideBySide.RunAsync(() => ForecastRunner.Run(ready, at));
+            var forecast = After(run, ran => ForecastRunner.ToMessage(ran));
+            var money = at == 0 ? plan : After(run, ran => new DailyMoney(ran.Result));
+            var without = ForecastRunner.WithoutLoanChangesAsync(ready, at, baseline);
+            await Task.WhenAll(baseline, run, forecast, plan, money, without);
+            return await SideBySide.RunAsync(() =>
+            {
+                var result = new ScenarioResult { ScenarioIds = { ids.Select(id => id.ToString()) }, Summary = Summarise(baseline.Result.Result, plan.Result, run.Result.Result, money.Result, without.Result?.Result), Forecast = forecast.Result };
+                result.Summary.Goals.AddRange(GoalLines.Ahead(goals, result.Forecast, run.Result.Result));
+                return result;
+            });
+        }));
+        return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
+
+        static async Task<T> After<T>(Task<Ran> first, Func<Ran, T> then)
+        {
+            var ran = await first;
+            return await SideBySide.RunAsync(() => then(ran));
+        }
     }
 
     /// <param name="plan">The baseline's money, which every run is compared with.</param>
-    private static ScenarioSummary Summarise(Ran baseline, DailyMoney plan, Ran ran)
+    /// <param name="without">The run without what changes loans; null when nothing does.</param>
+    private static ScenarioSummary Summarise(ForecastResult baseline, DailyMoney plan, ForecastResult run, DailyMoney moneyOf, ForecastResult? without)
     {
-        var run = ran.Result;
-        var summary = Comparison.Summarise(baseline.Result, run);
-        var without = ForecastRunner.WithoutLoanChanges(ran, baseline)?.Result;
+        var summary = Comparison.Summarise(baseline, run);
         var spared = without is null ? [] : Comparison.Spared(without, run);
-        var money = MoneyChange.Between(plan, ReferenceEquals(ran, baseline) ? plan : new(run), without is null ? null : Comparison.SparedByDay(without, run));
+        var money = MoneyChange.Between(plan, moneyOf, without is null ? null : Comparison.SparedByDay(without, run));
         return new()
         {
             EndNetWorthCents = summary.EndNetWorthCents,

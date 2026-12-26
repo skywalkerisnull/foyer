@@ -25,8 +25,11 @@ internal sealed record PlanNames(IReadOnlyDictionary<Guid, string> Things, IRead
         : Things.GetValueOrDefault(id) ?? (People.GetValueOrDefault(id) is { } person ? $"{person}'s everyday spending" : change.SubjectName);
 }
 
+/// <summary>A plan, and the combinations of changes to run it with: all that is needed from the database.</summary>
+internal sealed record ReadyToRun(BuiltPlan Built, IReadOnlyList<IReadOnlyList<ScenarioChangeEntity>> Combinations, PlanNames Names);
+
 /// <summary>Runs forecasts, with and without scenarios. It only reads.</summary>
-public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, PlanBuilder plans)
+public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, PlanBuilder plans, HouseholdReading reading)
 {
     /// <summary>Notes what is wrong with a number of years, and gives the assumptions' own for zero.</summary>
     internal async Task<int> ReadYearsAsync(Fields read, int years, CancellationToken ct)
@@ -45,27 +48,34 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         return ids;
     }
 
-    internal async Task<Ran> RunAsync(int years, IReadOnlyList<Guid> scenarios, CancellationToken ct) => (await RunAsync(years, [scenarios], ct))[0];
+    internal async Task<Ran> RunAsync(int years, IReadOnlyList<Guid> scenarios, CancellationToken ct)
+    {
+        var ready = await ReadAsync(years, [scenarios], ct);
+        return await SideBySide.RunAsync(() => Run(ready, 0));
+    }
 
-    /// <summary>Runs each combination of scenarios from the same plan.</summary>
-    internal async Task<IReadOnlyList<Ran>> RunAsync(int years, IReadOnlyList<IReadOnlyList<Guid>> combinations, CancellationToken ct)
+    /// <summary>Reads what it takes to run each combination of scenarios from the same plan.</summary>
+    internal async Task<ReadyToRun> ReadAsync(int years, IReadOnlyList<IReadOnlyList<Guid>> combinations, CancellationToken ct)
     {
         var built = await BuildAsync(years, ct);
         var wanted = combinations.SelectMany(c => c).Distinct().ToList();
-        var changes = wanted.Count == 0 ? null : (await db.ScenarioChanges.AsNoTracking().Include(c => c.Owners).Where(c => wanted.Contains(c.ScenarioId)).ToListAsync(ct)).ToLookup(c => c.ScenarioId);
-        var names = changes is null ? PlanNames.None : await NamesAsync(changes.SelectMany(c => c), ct);
-        return [.. combinations.Select(c => Run(built, [.. c.SelectMany(id => changes![id].OrderBy(x => x.Position))], names))];
+        if (wanted.Count == 0) return new(built, [.. combinations.Select(_ => Array.Empty<ScenarioChangeEntity>())], PlanNames.None);
+        var changes = (await db.ScenarioChanges.AsNoTracking().Include(c => c.Owners).Where(c => wanted.Contains(c.ScenarioId)).ToListAsync(ct)).ToLookup(c => c.ScenarioId);
+        return new(built, [.. combinations.Select(c => c.SelectMany(id => changes[id].OrderBy(x => x.Position)).ToList())], await NamesAsync(changes.SelectMany(c => c), ct));
     }
 
-    /// <summary>The baseline, then the same plan with changes that no scenario has.</summary>
-    internal async Task<IReadOnlyList<Ran>> TryAsync(BuiltPlan built, IReadOnlyList<ScenarioChangeEntity> changes, CancellationToken ct) =>
-        [Run(built, [], PlanNames.None), Run(built, changes, await NamesAsync(changes, ct))];
+    /// <summary>Runs one of the combinations. Several can run at once: a run changes nothing it is given.</summary>
+    internal static Ran Run(ReadyToRun ready, int at) => Run(ready.Built, ready.Combinations[at], ready.Names);
 
-    internal Task<BuiltPlan> BuildAsync(int years, CancellationToken ct)
+    /// <summary>About what a plan takes in memory, which is little.</summary>
+    private const long PlanBytes = 1_000_000;
+
+    internal async Task<BuiltPlan> BuildAsync(int years, CancellationToken ct)
     {
         var start = clock.Today();
         var last = start.AddYears(years);
-        return plans.BuildAsync(start, new(last.Year, last.Month, DateTime.DaysInMonth(last.Year, last.Month)), ct);
+        var built = await reading.ShareAsync(("plan", start), () => plans.BuildAsync(start, ct), PlanBytes);
+        return built.Until(new(last.Year, last.Month, DateTime.DaysInMonth(last.Year, last.Month)));
     }
 
     /// <summary>A plan with changes made to it. One whose owners have gone is left out too, which the engine can't know.</summary>
@@ -86,10 +96,12 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
     /// <summary>
     /// The same run as if no change had touched a loan's rate or repayments, to see what those alone do. Null when none does.
     /// </summary>
-    internal static Ran? WithoutLoanChanges(Ran ran, Ran baseline)
+    internal static async Task<Ran?> WithoutLoanChangesAsync(ReadyToRun ready, int at, Task<Ran> baseline)
     {
-        var others = ran.Changes.Where(c => c.Kind is not (ChangeKind.SetRate or ChangeKind.ShiftRates or ChangeKind.SetRepayment or ChangeKind.SetRepaymentType or ChangeKind.Refinance)).ToList();
-        return others.Count == ran.Changes.Count ? null : others.Count == 0 ? baseline : Run(ran.Built, others, ran.Names);
+        var changes = ready.Combinations[at];
+        var others = changes.Where(c => c.Kind is not (ChangeKind.SetRate or ChangeKind.ShiftRates or ChangeKind.SetRepayment or ChangeKind.SetRepaymentType or ChangeKind.Refinance)).ToList();
+        if (others.Count == changes.Count) return null;
+        return others.Count == 0 ? await baseline : await SideBySide.RunAsync(() => Run(ready.Built, others, ready.Names));
     }
 
     private static Ran Run(BuiltPlan built, IReadOnlyList<ScenarioChangeEntity> changes, PlanNames names)
@@ -152,12 +164,12 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             TaxYears = { view.TaxYears.Select(y => ToMessage(y, settled.TryGetValue((y.PersonId, y.SettledOn), out var through) ? through : null)) },
             Warnings =
             {
-                view.Warnings.Where(w => w.Kind != WarningKind.EnvelopeFreed).Select(w => new ForecastWarning
+                view.Warnings.Where(w => w.Kind != WarningKind.EnvelopeFreed).Select(w => (Of: w, Days: view.DaysOf(w))).Select(w => new ForecastWarning
                 {
                     // One the contract has no kind for yet is still shown, by its label.
-                    Kind = Enum.TryParse<ForecastWarningKind>(w.Kind.ToString(), out var kind) ? kind : ForecastWarningKind.Unspecified,
-                    Date = w.Date.ToProto(), AccountId = $"{w.AccountId}", Cents = w.Cents, Label = w.Label, OfCents = w.OfCents,
-                    EventsFrom = view.DaysOf(w)?.From.ToProto(), EventsTo = view.DaysOf(w)?.To.ToProto(),
+                    Kind = Enum.TryParse<ForecastWarningKind>(w.Of.Kind.ToString(), out var kind) ? kind : ForecastWarningKind.Unspecified,
+                    Date = w.Of.Date.ToProto(), AccountId = $"{w.Of.AccountId}", Cents = w.Of.Cents, Label = w.Of.Label, OfCents = w.Of.OfCents,
+                    EventsFrom = w.Days?.From.ToProto(), EventsTo = w.Days?.To.ToProto(),
                 }),
             },
             Gaps =

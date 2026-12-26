@@ -1,4 +1,5 @@
 using System.Globalization;
+using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
@@ -7,7 +8,7 @@ using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Forecasts;
 
-/// <summary>Runs forecasts. Nothing here is stored.</summary>
+/// <summary>Runs forecasts. Nothing here is stored: a run is only held in memory until something changes.</summary>
 public sealed partial class ForecastGrpcService
 {
     private const int EventsPerPage = 200;
@@ -19,7 +20,7 @@ public sealed partial class ForecastGrpcService
         var asked = await ReadAskedAsync(read, request.Years, request.ScenarioIds, request.PersonId, ct);
         if (request.ByPerson && asked.PersonId is not null) read.Wrong("by_person", "One person's share can't be divided between people.");
         read.ThrowIfInvalid();
-        return ForecastRunner.ToMessage(await runner.RunAsync(asked.Years, asked.Scenarios, ct), asked.PersonId, request.ByPerson);
+        return await RememberAsync(("run", asked.Years, string.Join(',', asked.Scenarios), asked.PersonId, request.ByPerson), asked, run => ForecastRunner.ToMessage(run, asked.PersonId, request.ByPerson), ct);
     }
 
     public override async Task<ListForecastEventsResponse> ListForecastEvents(ListForecastEventsRequest request, ServerCallContext context)
@@ -41,24 +42,36 @@ public sealed partial class ForecastGrpcService
         }
 
         read.ThrowIfInvalid();
-        var view = new ForecastView((await runner.RunAsync(asked.Years, asked.Scenarios, ct)).Result, asked.PersonId);
-        var events = view.Events.Where(e => (account is null || e.Event.AccountId == account) && (only is null || e.Event.Kind == only) && (taxOf is null || (e.Event.Source == SourceKind.TaxYear && e.Event.SourceId == taxOf))
-            && view.Counts(e.Event, request.Figure) && !(e.Event.Date < from) && !(e.Event.Date > to)).ToList();
-        var page = events.Where(e => e.Event.Sequence > after).Take(EventsPerPage + 1).ToList();
-        return new()
+        return await RememberAsync(request.Clone(), asked, EventsOf, ct);
+
+        ListForecastEventsResponse EventsOf(Ran run)
         {
-            Events =
+            var view = new ForecastView(run.Result, asked.PersonId);
+            var events = view.Events.Where(e => (account is null || e.Event.AccountId == account) && (only is null || e.Event.Kind == only) && (taxOf is null || (e.Event.Source == SourceKind.TaxYear && e.Event.SourceId == taxOf))
+                && view.Counts(e.Event, request.Figure) && !(e.Event.Date < from) && !(e.Event.Date > to)).ToList();
+            var page = events.Where(e => e.Event.Sequence > after).Take(EventsPerPage + 1).ToList();
+            return new()
             {
-                page.Take(EventsPerPage).Select(e => new ForecastEvent
+                Events =
                 {
-                    Sequence = e.Event.Sequence, Date = e.Event.Date.ToProto(), Kind = Enum.Parse<ForecastEventKind>(e.Event.Kind.ToString()), AccountId = e.Event.AccountId.ToString(),
-                    AmountCents = e.Cents, BalanceAfterCents = e.Event.BalanceAfterCents, Label = e.Event.Label, ChangeId = $"{e.Event.ChangeId}",
-                }),
-            },
-            NextPageToken = page.Count > EventsPerPage ? page[EventsPerPage - 1].Event.Sequence.ToString(CultureInfo.InvariantCulture) : "",
-            TotalCents = events.Sum(e => e.Cents),
-        };
+                    page.Take(EventsPerPage).Select(e => new ForecastEvent
+                    {
+                        Sequence = e.Event.Sequence, Date = e.Event.Date.ToProto(), Kind = Enum.Parse<ForecastEventKind>(e.Event.Kind.ToString()), AccountId = e.Event.AccountId.ToString(),
+                        AmountCents = e.Cents, BalanceAfterCents = e.Event.BalanceAfterCents, Label = e.Event.Label, ChangeId = $"{e.Event.ChangeId}",
+                    }),
+                },
+                NextPageToken = page.Count > EventsPerPage ? page[EventsPerPage - 1].Event.Sequence.ToString(CultureInfo.InvariantCulture) : "",
+                TotalCents = events.Sum(e => e.Cents),
+            };
+        }
     }
+
+    /// <summary>What is shown of a run, from the server's memory when nothing has changed since. It is shared, so it must not be changed.</summary>
+    private Task<T> RememberAsync<T>(object question, Asked asked, Func<Ran, T> show, CancellationToken ct) where T : class, IMessage => memory.AskAsync<T>(db, question, async (services, stopping) =>
+    {
+        var ready = await services.GetRequiredService<ForecastRunner>().ReadAsync(asked.Years, [asked.Scenarios], stopping);
+        return () => SideBySide.RunAsync(() => show(ForecastRunner.Run(ready, 0)));
+    }, shown => shown.CalculateSize() * HouseholdMemory.BytesEach, ct);
 
     /// <summary>Which forecast is asked for.</summary>
     private sealed record Asked(int Years, IReadOnlyList<Guid> Scenarios, Guid? PersonId);

@@ -63,6 +63,7 @@ internal static class Hosting
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
         await db.Database.MigrateAsync();
+        await HouseholdVersion.WatchEveryTableAsync(db);
     }
 
     public static NpgsqlDataSource BuildDataSource(IConfiguration configuration)

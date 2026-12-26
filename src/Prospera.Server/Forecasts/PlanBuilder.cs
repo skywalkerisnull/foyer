@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Forecasting;
 using Prospera.Server.Accounts;
-using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
@@ -22,20 +21,25 @@ namespace Prospera.Server.Forecasts;
 /// <param name="Message">What was done about it, and what to enter instead.</param>
 /// <param name="WeeklyCents">For an average, what it comes to a week.</param>
 /// <param name="Over">For an average, the days it is of.</param>
+/// <param name="Ends">For what an item's end frees, its last date. It is only worth saying of a run that goes on after it.</param>
 /// <param name="TransferSuggestions">How many repayments in an average look like transfers that nobody has linked.</param>
-internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0);
+internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0, DateOnly? Ends = null);
 
 /// <param name="ValuedOn">The date of the recorded value an account's opening balance is from, for those that go by values.</param>
 /// <param name="EnteredGrowth">The growth rates that were entered for an account itself, not taken from the assumptions.</param>
 /// <param name="Kinds">What each of the household's accounts is.</param>
 internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, IReadOnlyDictionary<Guid, AccountKind> Kinds,
-    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth);
+    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth)
+{
+    /// <summary>The same plan, run to a day. What was read for it is the same however far it goes.</summary>
+    public BuiltPlan Until(DateOnly end) => this with { Plan = Plan with { End = end }, Gaps = [.. Gaps.Where(g => !(g.Ends >= end))] };
+}
 
 /// <summary>
 /// Builds the plan a forecast runs from: accounts as they stood when the first day began, recurring items, and the terms and
 /// details entered for forecasting. Where nothing was entered it goes by recent transactions, and says so. It only reads.
 /// </summary>
-public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines, IHttpContextAccessor http)
+public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines, HouseholdReading reading)
 {
     /// <summary>What is only about pay before tax, tax or super, so it says nothing about a plan without them.</summary>
     private static readonly HashSet<ForecastGapKind> AboutTax =
@@ -44,11 +48,12 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         ForecastGapKind.RentalInterestLeftOut, ForecastGapKind.RentalInterestFromHistory, ForecastGapKind.EarnedBeforeLeftOut,
     ];
 
-    internal async Task<BuiltPlan> BuildAsync(DateOnly start, DateOnly end, CancellationToken ct)
+    /// <summary>The plan from a day on. <see cref="BuiltPlan.Until"/> says how far.</summary>
+    internal async Task<BuiltPlan> BuildAsync(DateOnly start, CancellationToken ct)
     {
         // Who asks decides, never what they ask, and every forecast begins here. What an assistant sees must be the same whatever
         // someone earns before tax (ADR-0004).
-        var withoutTax = http.HttpContext?.User.IsAssistant() == true;
+        var withoutTax = reading.ForAssistant;
         // Everything is read as at one moment, so a change saved meanwhile is all in or all out. A caller's own transaction will do.
         await using var moment = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
         var gaps = new List<Gap>();
@@ -148,7 +153,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         flows.AddRange(catchUp.Flows);
 
         var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
-        var plan = new Plan(start, end, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, history.Spends, start, end, gaps), .. history.Spending],
+        var plan = new Plan(start, start, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, history.Spends, start, gaps), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.GetValueOrDefault(loan)?.Kind.Terms() == TermsKind.Loan ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
