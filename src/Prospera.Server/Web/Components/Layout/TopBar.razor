@@ -1,0 +1,26 @@
+@inject PageState State
+@* Over every page, scrolling away with it. On a phone: the brand, search and your profile. On a wide screen: a search field, as
+   the side rail has the others. /search has a field of its own. *@
+<header class="@("topbar" + (Context.Request.Path == SearchEndpoints.Page ? " topbar--search" : ""))">
+    <a class="brand" href="/"><BrandMark />Prospera</a>
+    <a class="topbar-action" href="@SearchEndpoints.Page" aria-current="@(Context.Request.Path == SearchEndpoints.Page ? "page" : null)">
+        <Icon Name="search" /><span class="visually-hidden">Search</span>
+    </a>
+    <a class="topbar-action" href="/profile" aria-current="@(Context.Request.Path == "/profile" ? "page" : null)">
+        <Avatar Name="@Name" /><span class="visually-hidden">@Name, your profile</span>
+    </a>
+    @* js/app.js takes this field's text to /search without it being in an address. *@
+    <form class="topbar-search" role="search" aria-label="Prospera" method="post" action="/search/show" data-finds>
+        <AntiforgeryToken />
+        <label class="visually-hidden" for="top-q">Search Prospera</label>
+        <Icon Name="search" />
+        <input class="input" id="top-q" name="q" type="search" maxlength="@Prospera.Server.Search.SearchTerms.TextMax" autocomplete="off" autocapitalize="off"
+               spellcheck="false" enterkeyhint="search" placeholder="Search accounts, transactions, bills and more" aria-keyshortcuts="/" required />
+    </form>
+</header>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private string Name => State.Me?.Person?.DisplayName ?? "You";
+}

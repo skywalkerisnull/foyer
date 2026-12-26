@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+import "prospera/v1/recurring.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// One search over everything the household has entered.
+service SearchService {
+  // Finds what matches every word of the text, in groups, the best group first. A post, though it changes nothing,
+  // so that what was typed is not part of an address and reaches no log.
+  rpc Search(SearchRequest) returns (SearchResponse) {
+    option (google.api.http) = {
+      post: "/v1/search"
+      body: "*"
+    };
+  }
+}
+
+// What a group of results holds.
+enum SearchKind {
+  // Not given.
+  SEARCH_KIND_UNSPECIFIED = 0;
+  // Accounts and loans.
+  SEARCH_KIND_ACCOUNT = 1;
+  // Transactions, newest first.
+  SEARCH_KIND_TRANSACTION = 2;
+  // Bills, income and regular transfers.
+  SEARCH_KIND_BILL = 3;
+  // Envelopes.
+  SEARCH_KIND_ENVELOPE = 4;
+  // Categories.
+  SEARCH_KIND_CATEGORY = 5;
+  // Goals.
+  SEARCH_KIND_GOAL = 6;
+  // What-ifs.
+  SEARCH_KIND_WHAT_IF = 7;
+  // People of the household.
+  SEARCH_KIND_PERSON = 8;
+}
+
+// Asks for a search.
+message SearchRequest {
+  // Words and amounts, at most 100 characters. Every one must match, in any order, ignoring case. An amount such as
+  // "42.50" or "$1,200" also matches transactions and bills of that size, in or out. Nothing typed gives nothing.
+  string text = 1;
+}
+
+// What was found.
+message SearchResponse {
+  // Only the kinds that found something, the best first.
+  repeated SearchGroup groups = 1;
+}
+
+// What one kind found.
+message SearchGroup {
+  // The kind.
+  SearchKind kind = 1;
+  // The best few, or for transactions the newest.
+  repeated SearchHit hits = 2;
+  // How many matched in all.
+  int32 total = 3;
+  // How well the best one matched: 0 exactly its name, 1 the start of its name or its kind named, 2 the starts of words in it, 3 anywhere.
+  int32 rank = 4;
+}
+
+// One thing found.
+message SearchHit {
+  // Its id.
+  string id = 1;
+  // Its name, or a transaction's description.
+  string name = 2;
+  // An account's balance today, a transaction's amount, what a bill comes to next, an envelope's amount each week or a
+  // goal's target. Not set where there is none.
+  optional int64 amount_cents = 3;
+  // A transaction's date or a bill's next due date. Not set where there is none.
+  google.type.Date date = 4;
+  // Whose it is: an account's owners, an envelope's budget or a bill's person. Empty for nobody in particular.
+  repeated string person_ids = 5;
+  // The account a transaction or a bill is on.
+  string account_name = 6;
+  // What an account is.
+  AccountKind account_kind = 7;
+  // What a bill is.
+  RecurringKind recurring_kind = 8;
+  // A closed account or a bill that has ended.
+  bool inactive = 9;
+  // A little more: an account's bank and last four digits, a transaction's category, a category's group.
+  string context = 10;
+  // Whether it belongs to the household's joint budget, or to more than one owner.
+  bool joint = 11;
+}

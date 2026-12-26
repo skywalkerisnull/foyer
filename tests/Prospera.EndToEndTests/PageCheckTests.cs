@@ -30,7 +30,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([scene.SetAside, $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}",
+            .Concat([scene.SetAside, "/accounts?by=goals", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra",
                 imported, imported + "?remove=true", asking]).ToList();
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.

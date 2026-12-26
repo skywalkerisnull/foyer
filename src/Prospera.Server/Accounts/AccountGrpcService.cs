@@ -33,6 +33,12 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     {
         var ct = context.CancellationToken;
         await current.RequireAsync(ct);
+        return new() { Account = await ToMessageAsync(await AddAsync(request, ct), ct) };
+    }
+
+    /// <summary>Checks, adds and saves an account. The caller has required a linked person.</summary>
+    internal async Task<AccountEntity> AddAsync(CreateAccountRequest request, CancellationToken ct)
+    {
         var details = await ReadAsync(request.Name, request.Institution, request.Kind, request.LastFour, request.Source,
             request.OpeningDate, request.OpeningBalanceCents, request.Owners, ct);
 
@@ -41,7 +47,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         db.Accounts.Add(account);
         changes.Record(RecordTypes.Account, account.Id, "created", FieldChange.Between([], Describe(account)));
         await db.SaveChangesAsync(ct);
-        return new() { Account = await ToMessageAsync(account, ct) };
+        return account;
     }
 
     public override async Task<UpdateAccountResponse> UpdateAccount(UpdateAccountRequest request, ServerCallContext context)
@@ -386,7 +392,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         })];
     }
 
-    private async Task<Account> ToMessageAsync(AccountEntity account, CancellationToken ct)
+    internal async Task<Account> ToMessageAsync(AccountEntity account, CancellationToken ct)
     {
         var today = await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), clock.Today(), ct);
         return ToMessage(account, today.GetValueOrDefault(account.Id));

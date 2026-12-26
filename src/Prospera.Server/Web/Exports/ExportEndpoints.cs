@@ -59,6 +59,15 @@ internal static class ExportEndpoints
         });
 
         // The history is on Overview, whose own address is no name for it.
+        app.MapExport("/export/loans", "/loans", "loans", async (context, api, today, ct) =>
+        {
+            var names = await HouseholdNames.LoadAsync(api, ct);
+            var loans = await LoanFigures.LoadAsync(api, [.. LoanFigures.InOrder(names.Accounts).Where(a => a.ClosedOn is null)], names.Accounts, ct);
+            var book = new Workbook();
+            book.AddLoans(loans, names, today);
+            return book;
+        });
+
         app.MapExport("/export/net-worth", "/", "net-worth", async (context, api, today, ct) =>
         {
             var range = context.Request.Query["range"].FirstOrDefault() switch { "5-years" => HistoryRange.FiveYears, "all" => HistoryRange.All, _ => HistoryRange.OneYear };
@@ -72,7 +81,10 @@ internal static class ExportEndpoints
         app.MapExport("/export/accounts", "/accounts", "accounts", async (context, api, today, ct) =>
         {
             var book = new Workbook();
-            book.AddAccounts(await ToldApart.LoadAsync(api, ct), today, context.Request.Query["person"], context.Request.Query["show"]);
+            var at = AccountsAddress.Of(context.Request);
+            var (names, progress) = (ToldApart.LoadAsync(api, ct), at.By == AccountGrouping.Goals ? api.ListGoalProgressAsync(ct: ct) : Task.FromResult(new ListGoalProgressResponse()));
+            await Task.WhenAll(names, progress);
+            book.AddAccounts(await names, today, at, (await progress).Goals);
             return book;
         });
 

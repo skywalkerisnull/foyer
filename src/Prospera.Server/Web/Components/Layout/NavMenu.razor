@@ -8,7 +8,7 @@
             <details class="nav-more">
                 <summary><Icon Name="more" /><span>More</span></summary>
                 <div class="nav-menu">
-                    <ul>@foreach (var link in AppPages.Links.Where(l => l.Place != NavPlace.Main)) { <li>@Link(link)</li> }<li>@Profile</li></ul>
+                    <ul>@foreach (var link in AppPages.Links.Where(l => l.Place != NavPlace.Main)) { <li>@Link(link)</li> }</ul>
                 </div>
             </details>
         </li>
