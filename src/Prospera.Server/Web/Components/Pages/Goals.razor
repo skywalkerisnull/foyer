@@ -81,7 +81,7 @@
     protected override async Task OnInitializedAsync()
     {
         today = Clock.Today();
-        var (known, progress) = (HouseholdNames.LoadAsync(Api), Api.ListGoalProgressAsync());
+        var (known, progress) = (HouseholdNames.LoadAsync(Api), Api.ListGoalProgressAsync(wholeHistory: true));
         envelopes = await GoalEnvelopes.LoadAsync(Api, today);
         (goals, refused) = ((await progress).Goals, (await progress).ForecastRefused);
         names = await known;

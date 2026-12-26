@@ -415,8 +415,9 @@ public sealed class ProsperaApiClient(HttpClient http)
 
     /// <param name="envelopeId">For only the goals on an envelope, which needs no forecast.</param>
     /// <param name="ct">Stops it.</param>
-    public Task<ListGoalProgressResponse> ListGoalProgressAsync(string envelopeId = "", CancellationToken ct = default) =>
-        SendAsync<ListGoalProgressResponse>(HttpMethod.Get, $"v1/goals:progress{Query(("envelope_id", envelopeId))}", null, ct);
+    /// <param name="wholeHistory">Everything recorded instead of the last year.</param>
+    public Task<ListGoalProgressResponse> ListGoalProgressAsync(string envelopeId = "", CancellationToken ct = default, bool wholeHistory = false) =>
+        SendAsync<ListGoalProgressResponse>(HttpMethod.Get, $"v1/goals:progress{Query(("envelope_id", envelopeId), ("whole_history", wholeHistory ? "true" : ""))}", null, ct);
 
     public async Task<IReadOnlyList<Goal>> ListGoalsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListGoalsResponse>(HttpMethod.Get, "v1/goals", null, ct)).Goals;

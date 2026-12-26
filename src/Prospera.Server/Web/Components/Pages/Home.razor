@@ -105,7 +105,7 @@
     }
     else
     {
-        <HistoryChart Points="points" People="names">
+        <HistoryChart Points="points" Earlier="earlier" People="names">
             <Notes>@if (points.Any(p => p.AddedAccountIds.Count > 0)) { <text>Accounts added: @string.Join("; ", points.Where(p => p.AddedAccountIds.Count > 0).Select(Added)).</text> }</Notes>
             <Table>
                 <DataTable Columns="@([new("Date"), .. worth.People.Select(p => new StackedTable.Column(p.DisplayName, Right: true)), new("Household", Right: true)])">
@@ -152,7 +152,7 @@
 
     private GetNetWorthResponse? worth;
     private IReadOnlyList<Account> accounts = [];
-    private IReadOnlyList<NetWorthHistoryPoint> points = [];
+    private IReadOnlyList<NetWorthHistoryPoint> points = [], earlier = [];
     /// <summary>The month end before today.</summary>
     private NetWorthHistoryPoint? before;
     private HistoryRange range;
@@ -171,9 +171,12 @@
     protected override async Task OnInitializedAsync()
     {
         range = Range switch { "5-years" => HistoryRange.FiveYears, "all" => HistoryRange.All, _ => HistoryRange.OneYear };
-        var (worthRead, accountsRead, pointsRead) = (Api.GetNetWorthAsync(), Api.ListAccountsAsync(includeClosed: true), Api.GetNetWorthHistoryAsync(range));
+        var (worthRead, accountsRead, pointsRead) = (Api.GetNetWorthAsync(), Api.ListAccountsAsync(includeClosed: true), Api.GetNetWorthHistoryAsync(HistoryRange.All));
         await Task.WhenAll(worthRead, accountsRead, pointsRead);
-        (accounts, points) = (await accountsRead, await pointsRead);
+        // The chart opens on the period chosen, and the window under it reaches the rest.
+        var all = await pointsRead;
+        points = [.. all.TakeLast(range switch { HistoryRange.OneYear => 13, HistoryRange.FiveYears => 61, _ => all.Count })];
+        (accounts, earlier) = (await accountsRead, [.. all.SkipLast(points.Count)]);
         before = points.Count > 1 ? points[^2] : null;
 
         var read = await worthRead;

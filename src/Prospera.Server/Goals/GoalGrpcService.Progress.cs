@@ -55,8 +55,8 @@ public sealed partial class GoalGrpcService
             response.ForecastRefused = ex.Status.Detail;
         }
 
-        var courses = await CoursesAsync(ids, view, today, ct);
-        foreach (var (id, course) in await EnvelopeCoursesAsync([.. goals.Select(g => g.EnvelopeId).OfType<Guid>().Distinct()], today, ct)) courses[id] = course;
+        var courses = await CoursesAsync(ids, view, today, request.WholeHistory, ct);
+        foreach (var (id, course) in await EnvelopeCoursesAsync([.. goals.Select(g => g.EnvelopeId).OfType<Guid>().Distinct()], today, request.WholeHistory, ct)) courses[id] = course;
         foreach (var (goal, place, line) in GoalLines.Of(goals, g => g.AccountId ?? g.EnvelopeId, id => kinds.TryGetValue(id, out var kind) && kind.IsDebt(), id => courses[id].Lowest))
         {
             response.Goals.Add(Progress(goal, line, courses[place], today));
@@ -125,7 +125,7 @@ public sealed partial class GoalGrpcService
         return progress;
     }
 
-    private async Task<Dictionary<Guid, Course>> CoursesAsync(HashSet<Guid> ids, ForecastView? view, DateOnly today, CancellationToken ct)
+    private async Task<Dictionary<Guid, Course>> CoursesAsync(HashSet<Guid> ids, ForecastView? view, DateOnly today, bool whole, CancellationToken ct)
     {
         if (ids.Count == 0) return [];
         var histories = await balances.HistoryAsync(db.Accounts.Where(a => ids.Contains(a.Id)), today, ct);
@@ -137,7 +137,7 @@ public sealed partial class GoalGrpcService
             var (id, history) = (h.Key, h.Value);
             var isAhead = places.TryGetValue(id, out var at);
             return new Course(
-                [.. MonthEndsBefore(today).Append(today).Select(day => (day, Cents: history.On(day))).Where(p => p.Cents is not null).Select(p => (p.day, p.Cents!.Value))],
+                [.. MonthEndsBefore(today, whole && history.Days.Count > 0 ? history.Days[0].Date : null).Append(today).Select(day => (day, Cents: history.On(day))).Where(p => p.Cents is not null).Select(p => (p.day, p.Cents!.Value))],
                 history.Gained(today) is var (gain, from, to) ? (gain, to.DayNumber - from.DayNumber) : (0, 0), history.Lowest, isAhead ? view!.Closes(id) : [])
             {
                 MonthEnds = isAhead ? [.. points.Select(p => (new DateOnly(p.Date.Year, p.Date.Month, p.Date.Day), p.BalancesCents[at]))] : [],
@@ -148,9 +148,10 @@ public sealed partial class GoalGrpcService
     }
 
     /// <summary>The same for envelopes, from the ledger and the bills that the budget pages go by.</summary>
-    private async Task<IReadOnlyDictionary<Guid, Course>> EnvelopeCoursesAsync(IReadOnlyCollection<Guid> ids, DateOnly today, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<Guid, Course>> EnvelopeCoursesAsync(IReadOnlyCollection<Guid> ids, DateOnly today, bool whole, CancellationToken ct)
     {
-        var (ends, until) = (MonthEndsBefore(today).ToList(), today.AddYears(GoalLine.YearsAhead).AddMonths(1));
+        var first = whole ? await db.Envelopes.Where(e => ids.Contains(e.Id)).MinAsync(e => (DateOnly?)e.StartWeek, ct) : null;
+        var (ends, until) = (MonthEndsBefore(today, first).ToList(), today.AddYears(GoalLine.YearsAhead).AddMonths(1));
         return (await budgets.CoursesAsync(ids, [.. ends, EnvelopePlan.PaceFrom(today)], until, ct)).ToDictionary(c => c.Key, c =>
         {
             var (envelope, input) = (c.Value, c.Value.Input);
@@ -161,8 +162,12 @@ public sealed partial class GoalGrpcService
         });
     }
 
-    private static IEnumerable<DateOnly> MonthEndsBefore(DateOnly today) =>
-        Enumerable.Range(0, MonthsBack).Select(i => new DateOnly(today.Year, today.Month, 1).AddMonths(i - MonthsBack + 1).AddDays(-1));
+    /// <summary>The last twelve month ends before today, or all since a day.</summary>
+    private static IEnumerable<DateOnly> MonthEndsBefore(DateOnly today, DateOnly? since)
+    {
+        var back = since is { } first ? Math.Max(0, (today.Year - first.Year) * 12 + today.Month - first.Month) : MonthsBack;
+        return Enumerable.Range(0, back).Select(i => new DateOnly(today.Year, today.Month, 1).AddMonths(i - back + 1).AddDays(-1));
+    }
 
     /// <summary>Each month's last day after a day, up to the first that is at or after another.</summary>
     private static IEnumerable<DateOnly> MonthEnds(DateOnly after, DateOnly to)

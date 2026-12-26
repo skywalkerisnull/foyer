@@ -203,7 +203,7 @@ public partial class ChartTests
 
         var html = await RenderAsync<LineChart>(Chart(new ChartSeries("Forecast", "s-base", [.. dates.Select(d => (d, 100_00L))])));
 
-        foreach (var drawing in html.Split("<svg viewBox=\"0 0 ").Skip(1))
+        foreach (var drawing in html.Split("<svg viewBox=\"0 0 ").Where(d => d.StartsWith("340 ", StringComparison.Ordinal) || d.StartsWith("900 ", StringComparison.Ordinal)))
         {
             var across = DateLabel().Matches(drawing).Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
             Assert.True(across.Count >= 3);
@@ -236,6 +236,37 @@ public partial class ChartTests
         Assert.Contains($"<title>{past:MMM yyyy}: A \"b\"; c $5</title>", html);
         Assert.Contains("<title>Today: A \"b\"; c $9</title>", html);
         Assert.Contains("<title>Mar 2027: A \"b\"; c $12; Recent pace $11</title>", html);
+    }
+
+    [Theory]
+    [InlineData(17, false)]
+    [InlineData(18, true)]
+    public async Task Only_a_long_chart_gets_a_window(int dates, bool has)
+    {
+        var html = await RenderAsync<LineChart>(Chart(Line("Cash", "s-base", new long[dates])));
+
+        Assert.Equal(has, html.Contains("class=\"chart-window\"", StringComparison.Ordinal));
+        Assert.Equal(has ? 2 : 0, Regex.Count(html, "role=\"slider\""));
+    }
+
+    [Fact]
+    public async Task What_came_before_is_sent_for_the_window_and_not_drawn()
+    {
+        var all = Line("Saved so far", "s-base", [.. Enumerable.Range(1, 20).Select(i => i * 100L)]).Points;
+        var today = all[^2].Date;
+        var parameters = Chart(new ChartSeries("Forecast", "s-base", [.. all.TakeLast(3)]) { Earlier = [.. all.SkipLast(3)], Past = "Saved" });
+        parameters["ForecastAfter"] = today;
+
+        var html = System.Net.WebUtility.HtmlDecode(await RenderAsync<LineChart>(parameters));
+
+        Assert.Equal(6, Regex.Count(html, "class=\"hit\""));
+        Assert.Contains("data-gaps=\"28,31,30,", html);
+        Assert.Contains("data-dates=\"Jan 2027|Feb 2027|", html);
+        Assert.Contains("data-values=\"$1|$2|$3|", html);
+        // Up to today it is what was saved, and only then a forecast.
+        Assert.Contains("<title>Today: Saved $19</title>", html);
+        Assert.Contains("<title>Aug 2028: Forecast $20</title>", html);
+        Assert.Contains("""[["Forecast","s-base",null,"Saved"]]""", html);
     }
 
     [Fact]
