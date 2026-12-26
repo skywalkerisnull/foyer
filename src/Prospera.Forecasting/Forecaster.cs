@@ -35,16 +35,19 @@ public static class Forecaster
         var incomes = flows.Where(f => f.Flow.Kind == FlowKind.Income).ToList();
         var transfers = flows.Where(f => f.Flow.Kind == FlowKind.Transfer).ToList();
         var bills = flows.Where(f => f.Flow.Kind == FlowKind.Bill).ToList();
-        var spending = plan.Spending.Select(line => new DueSpending(line, plan, flows)).ToList();
+        var firsts = plan.Spending.Select(line => line.Id).Distinct().ToDictionary(id => id, _ => new FirstDay());
+        var spending = plan.Spending.Select(line => new DueSpending(line, plan, flows) { First = firsts[line.Id] }).ToList();
         var debts = plan.Accounts.Where(a => a.Type is AccountType.Loan or AccountType.OtherDebt).ToDictionary(a => a.Id);
         var (paidOff, done) = (new HashSet<Guid>(), new HashSet<Guid>());
         var paying = plan.Flows.Select(f => f.Debt).OfType<Guid>().Distinct().ToList();
-        var (weekly, runs) = (new Dictionary<Guid, WeeklySpending>(), new Dictionary<Guid, DateOnly>());
+        var weekly = new Dictionary<Guid, WeeklySpending>();
         var behaving = plan.Accounts
             .Select(account => (Account: account, Behaviour: Behaviours.Behaviours.All.FirstOrDefault(b => b.Handles(account))!))
             .Where(pair => pair.Behaviour is not null).ToList();
         var paidFromSpending = plan.Spending.SelectMany(l => l.Repays?.Accounts ?? []).ToHashSet();
         var repaying = behaving.Where(b => paidFromSpending.Contains(b.Account.Id)).ToList();
+        // A card paid in full has nothing to pay in a month without purchases, but isn't done with.
+        var clearable = repaying.Where(r => r.Account.Terms is not CardTerms { PaidInFull: true }).Select(r => r.Account).ToList();
         var (repaid, before) = (new Dictionary<Guid, long>(), new Dictionary<Guid, long>());
         var (cleared, passed) = (new HashSet<Guid>(), new HashSet<(Guid, Guid?)>());
         var shortfalls = plan.Accounts.Where(a => a.Type.HoldsCash())
@@ -63,7 +66,10 @@ public static class Forecaster
             }
 
             // Debts without terms that owed nothing when the day began. The day one is cleared still has its last payment.
-            foreach (var debt in paying.Where(d => Owes(d) == 0)) done.Add(debt);
+            foreach (var debt in paying)
+            {
+                if (Owes(debt) == 0) done.Add(debt);
+            }
 
             // 1. Rates.
             foreach (var (account, behaviour) in behaving) behaviour.StartOfDay(day, account);
@@ -130,7 +136,7 @@ public static class Forecaster
                 if (!due.Runs(day.Date)) continue;
                 if (due.PassedBy(day.Date, repaid) is var (needed, amount) && passed.Add((line.Id, line.ChangeId))) day.Warn(WarningKind.BillsPassAmount, day.Date, line.Account, needed, line.Name, amount);
                 var left = due.Left(day.Date, repaid);
-                if (runs.TryAdd(line.Id, day.Date) || runs[line.Id] == day.Date) Count(line, left);
+                if ((due.First.On ??= day.Date) == day.Date) Count(line, left);
                 var part = DayPart(left, day.Date);
                 day.Post(line.ToAccount is null ? EventKind.Spending : EventKind.TransferOut, line.Account, -part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.ToAccount);
                 if (line.ToAccount is { } into) day.Post(EventKind.TransferIn, into, part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.Account);
@@ -188,8 +194,7 @@ public static class Forecaster
         // Says once for each envelope what it no longer needs when a loan or card it pays is cleared.
         void Free()
         {
-            // A card paid in full has nothing to pay in a month without purchases, but isn't done with.
-            foreach (var (account, _) in repaying.Where(r => r.Account.Terms is not CardTerms { PaidInFull: true }))
+            foreach (var account in clearable)
             {
                 var now = repaid[account.Id];
                 if (now == 0 && before.GetValueOrDefault(account.Id) is > 0 and var was && cleared.Add(account.Id))
@@ -240,6 +245,8 @@ public static class Forecaster
     private static void Check(Plan plan, DayContext day)
     {
         if (plan.End < plan.Start) throw new ArgumentException("The forecast ends before it starts.", nameof(plan));
+        // A pay's own figures would show in what it puts into super, and in an estimated pay after tax.
+        if (plan.WithoutTax && plan.Pays.Count > 0) throw new ArgumentException("A plan without tax has no pays, only income.", nameof(plan));
 
         foreach (var flow in plan.Flows)
         {

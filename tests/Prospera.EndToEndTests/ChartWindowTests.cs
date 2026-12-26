@@ -23,9 +23,10 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         var page = await scene.SignInAsync(phone: phone);
         var found = new List<string>();
         var charts = 0;
-        foreach (var url in new[] { "/", "/?range=5-years", "/?range=all", "/goals", "/forecast", "/forecast?people=1", "/forecast?years=30", $"/week?budget={scene.Alex.Id}", values, whatIf })
+        foreach (var url in new[] { "/", "/?range=5-years", "/?range=all", "/goals", "/forecast", "/forecast?people=1", "/forecast?years=30", $"/week?budget={scene.Alex.Id}", "/shares", scene.Holding, "/whatif", values, whatIf })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
+            await Expect(page.Locator("#app [data-later]")).ToHaveCountAsync(0);
             foreach (var window in await page.Locator(".chart-window").AllAsync())
             {
                 charts++;
@@ -66,7 +67,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         }
 
         Assert.True(found.Count == 0, string.Join(Environment.NewLine, found.Take(30)));
-        Assert.True(charts >= 16, $"Only {charts} charts.");
+        Assert.True(charts >= 18, $"Only {charts} charts.");
     }
 
     [Fact]

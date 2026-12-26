@@ -1,8 +1,13 @@
+using Microsoft.Playwright;
+
 namespace Prospera.EndToEndTests;
 
 /// <summary>Scripts that look at the page a browser has open. <see cref="TooWide"/> and <see cref="TooSmall"/> give what is wrong with it.</summary>
 internal static class Checks
 {
+    /// <summary>Waits until every figure is there: a page may open before them.</summary>
+    public static Task FiguresAsync(this IPage page) => Assertions.Expect(page.Locator("[data-later]")).ToHaveCountAsync(0);
+
     public const string OpenEverything = "document.querySelectorAll('main details').forEach(d => d.open = true)";
     public const string CloseEverything = "document.querySelectorAll('main details').forEach(d => d.open = false)";
 

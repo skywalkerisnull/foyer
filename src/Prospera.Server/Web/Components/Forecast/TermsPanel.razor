@@ -15,6 +15,7 @@
         <dl class="sums">@foreach (var (label, value) in Lines) { <dt>@label</dt><dd>@value</dd> }</dl>
     }
     else { <p>@Without</p> }
+    @if (paidBp is { } paid) { <p class="small soft">Dividends in the last 12 months came to @ShareText.Percent(paid).TrimStart('+') of what it holds now. That changes nothing by itself.</p> }
     <div class="actions">
         <RevealForm Action="@($"/accounts/{Account.Id}/terms")" Label="@(IsSet ? "Change these details" : AskFor)" Submit="Save details" Primary="@(!IsSet && Kind != TermsKind.Growth)" Open="@(!IsSet && ForecastForms.IsFromForecast(Accessor.HttpContext!.Request))">
             <input type="hidden" name="version" value="@terms.Version" />
@@ -79,6 +80,8 @@
     private AccountTerms? terms;
     private Assumptions? assumed;
     private LoanTerms? found;
+    /// <summary>The last twelve months' dividends as a part of what a shares account holds now, once it has held for that long.</summary>
+    private int? paidBp;
 
     private TermsKind Kind => Account.Kind.Terms() ?? TermsKind.Growth;
     private bool IsSet => terms!.TermsCase != AccountTerms.TermsOneofCase.None;
@@ -88,6 +91,13 @@
         var (own, all) = (Api.GetAccountTermsAsync(Account.Id), Api.GetAssumptionsAsync());
         await Task.WhenAll(own, all);
         if (Kind == TermsKind.Loan && (await own).TermsCase == AccountTerms.TermsOneofCase.None) found = await FindRepaymentsAsync();
+        if (Account.Source == BalanceSource.Holdings)
+        {
+            var held = (await Api.ListHoldingsAsync()).Holdings.Where(h => h.AccountId == Account.Id).ToList();
+            var worth = held.Sum(h => h.Figures.WorthCents);
+            if (worth > 0 && held.Min(h => h.FirstEntry.ToDay()) <= Today.AddYears(-1)) paidBp = (int)Math.Min(int.MaxValue, Prospera.Server.Holdings.Whole.Divide((Int128)held.Sum(h => h.Figures.DividendsYearCents) * 10_000, worth));
+        }
+
         assumed = (await all).Assumptions;
         terms = await own;
     }

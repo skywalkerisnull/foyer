@@ -140,17 +140,24 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
     /// What today's plan doesn't warn of, and what comes after the period shown: interest only that ends, and accounts that run out. Accounts
     /// below zero within the period are <see cref="BudgetAnswer.BelowZero"/>'s to tell.
     /// </summary>
-    public IReadOnlyList<string> Concerns()
+    public IReadOnlyList<string> Concerns() => [.. Concerned().Select(c => c.Words).Distinct()];
+
+    /// <summary>The same, each in a few words.</summary>
+    public IReadOnlyList<string> ConcernBadges() => [.. Concerned().Select(c => c.Badge).Distinct()];
+
+    private IEnumerable<(string Badge, string Words)> Concerned()
     {
         var known = Others(Plan).Select(w => (w.Kind, w.AccountId)).ToHashSet();
         var others = Others(Result).Where(w => w.Kind == ForecastWarningKind.InterestOnlyEnded ? IsNews(w) : !known.Contains((w.Kind, w.AccountId))).Select(w => w.Kind switch
         {
-            ForecastWarningKind.LoanNotCleared => $"{w.Label} wouldn't be paid off by the end of its term.",
-            ForecastWarningKind.BillsPassAmount => $"From {DayText.Short(w.Date)} the bills and repayments in {w.Label} come to {MoneyText.Format(w.Cents)} a week, more than the {MoneyText.Format(w.OfCents)} you set for it. They are paid in full.",
-            ForecastWarningKind.InterestOnlyEnded => $"On {DayText.Short(w.Date)}, {w.Label}.",
-            _ => $"{w.Label}.",
+            ForecastWarningKind.LoanNotCleared => ($"{w.Label} not paid off in its term", $"{w.Label} wouldn't be paid off by the end of its term."),
+            ForecastWarningKind.BillsPassAmount => ($"{w.Label} needs more each week", $"From {DayText.Short(w.Date)} the bills and repayments in {w.Label} come to {MoneyText.Format(w.Cents)} a week, more than the {MoneyText.Format(w.OfCents)} you set for it. They are paid in full."),
+            ForecastWarningKind.InterestOnlyEnded => ($"Repayment changes {DayText.Short(w.Date)}", $"On {DayText.Short(w.Date)}, {w.Label}."),
+            ForecastWarningKind.ConcessionalCapPassed => ("Over the super cap", $"{w.Label}."),
+            ForecastWarningKind.TaxNotSettled => ("Some tax left out", $"{w.Label}."),
+            _ => ("Watch out: see more", $"{w.Label}."),
         });
-        return [.. others.Concat(Afterwards().Select(a => a.Words)).Distinct()];
+        return others.Concat(Afterwards().Select(a => (a.Badge, a.Words)));
 
         // What was left out is told with its reason, and tax years assumed are the same either way.
         static IEnumerable<ForecastWarning> Others(ScenarioResult result) =>
@@ -160,18 +167,18 @@ public sealed record ScenarioOutcome(ScenarioResult Plan, ScenarioResult Result,
     /// <summary>The first day of what is a concern only after the period shown; null without any.</summary>
     internal DateOnly? FirstConcernAfter() => Afterwards().Select(a => (DateOnly?)a.On).Min();
 
-    private IEnumerable<(DateOnly On, string Words)> Afterwards()
+    private IEnumerable<(DateOnly On, string Badge, string Words)> Afterwards()
     {
         foreach (var jump in Far.Forecast.Warnings.Where(w => w.Kind == ForecastWarningKind.InterestOnlyEnded && w.Date.ToDay() > End && IsNews(w)))
         {
-            yield return (jump.Date.ToDay(), $"After the period shown, on {DayText.Short(jump.Date)}, {jump.Label}.");
+            yield return (jump.Date.ToDay(), $"Repayment changes {DayText.Short(jump.Date)}", $"After the period shown, on {DayText.Short(jump.Date)}, {jump.Label}.");
         }
 
         foreach (var below in Far.Summary.BelowZero.Where(b => b.From.ToDay() > End))
         {
             var was = FarPlan.Summary.BelowZero.FirstOrDefault(b => b.AccountId == below.AccountId);
             if (was is not null && Months(below.From.ToDay(), was.From.ToDay()) <= 1) continue;
-            yield return (below.From.ToDay(), $"After the period shown, {below.Name} would go below zero from {DayText.Short(below.From)}. On today's plan {(was is null ? "it never does." : $"it does from {DayText.Short(was.From)}.")}");
+            yield return (below.From.ToDay(), $"{below.Name} runs short from {DayText.Short(below.From)}", $"After the period shown, {below.Name} would go below zero from {DayText.Short(below.From)}. On today's plan {(was is null ? "it never does." : $"it does from {DayText.Short(was.From)}.")}");
         }
     }
 

@@ -149,7 +149,21 @@ public partial class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync(url => url.Contains("/whatif/", StringComparison.Ordinal));
         var whatIf = page.Url;
 
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf).Append(imported).ToList();
+        await page.GotoAsync(fixture.BaseUrl + "/shares");
+        await page.ClickAsync("summary:has-text('Add a shares account')");
+        await page.Locator("form[action^='/shares/account/add']").GetByLabel("Name", new() { Exact = true }).FillAsync("Shareswithalongunbrokenname " + tag);
+        await page.Locator("form[action^='/shares/account/add'] label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
+        await page.ClickAsync("button:text-is('Add account')");
+        await page.WaitForURLAsync("**/shares/add*");
+        await page.GetByLabel("Units").FillAsync("99999.12345678");
+        await page.GetByLabel("Code").FillAsync("LONGCODE" + tag[..8]);
+        await page.GetByLabel("Name", new() { Exact = true }).FillAsync("Afundwithalongunbrokennamethatgoeson " + tag);
+        await page.GetByLabel("What they cost").FillAsync("1234567.89");
+        await page.ClickAsync("button:text-is('Add holding')");
+        await page.WaitForURLAsync("**/shares/*-*/*-*");
+        var holding = page.Url;
+
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding).Append(imported).ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));
@@ -160,6 +174,7 @@ public partial class JourneyTests(E2eFixture fixture)
             {
                 var address = url.StartsWith('/') ? fixture.BaseUrl + url : url;
                 await tab.GotoAsync(address);
+                await tab.FiguresAsync();
                 Assert.StartsWith(fixture.BaseUrl, tab.Url, StringComparison.Ordinal);
                 problems.AddRange((await tab.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{browser} {url}: {p}"));
                 await tab.EvaluateAsync(Checks.OpenEverything);

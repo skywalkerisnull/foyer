@@ -1,0 +1,37 @@
+@using Prospera.Server.Infrastructure
+@* The accounts that won't hold enough for what is due from them before their next top-up. Nothing when all will. *@
+@if (Shortfalls.Count > 0)
+{
+    <section class="panel" aria-labelledby="cover">
+        <h2 id="cover">Not enough for what is due</h2>
+        @foreach (var each in Shortfalls)
+        {
+            var name = Names.AccountName(each.AccountId);
+            <Notice Tone="Notice.NoticeTone.Warn">
+                <div class="stack stack--tight">
+                    <p><strong>@CoverText.Short(each, name)</strong> @CoverText.TopUp(each)</p>
+                    @if (each.RecordsOld || each.LatestTransaction is null)
+                    {
+                        <p>This may be wrong: @(each.LatestTransaction is { } latest ? $"the latest transaction in {name} is from {DayText.Short(latest)}" : $"{name} has no transactions yet"). <a class="tap tap--after" href="/import?account_id=@each.AccountId">Import its file</a></p>
+                    }
+                    <details class="fold">
+                        <summary>How this is worked out<span class="visually-hidden"> for @name</span></summary>
+                        <dl class="sums">
+                            <dt>In @name today</dt><dd><Money Cents="each.BalanceCents" /></dd>
+                            @foreach (var due in each.Counted) { <dt>@due.Name, @(due.Late ? "was due" : "due") @BudgetText.Day(due.Due.ToDay())</dt><dd><Money Cents="due.AmountCents" /></dd> }
+                            <dt class="sums-total">Short by, on @BudgetText.Day(each.LowestOn.ToDay())</dt><dd class="sums-total"><Money Cents="each.ShortCents" /></dd>
+                        </dl>
+                        <p><a class="tap" href="/recurring#due">Bills and income</a></p>
+                    </details>
+                </div>
+            </Notice>
+        }
+        <p class="small soft">Only bills, pays and transfers that Prospera knows come again are counted.</p>
+        <EstimateNote />
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AccountShortfall> Shortfalls { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+}

@@ -83,7 +83,8 @@ message AccountWorth {
   int64 balance_cents = 4;
   // Each owner's part of the balance, in the order the people were added.
   repeated PersonAmount owners = 5;
-  // The date of the recorded value the balance is from; not set when it comes from transactions.
+  // The date of the recorded value the balance is from, or the oldest price's among what it holds; not set when it comes
+  // from transactions.
   google.type.Date value_date = 6;
   // Whether that value is more than 90 days old, so its date should be shown with it.
   bool value_is_old = 7;
@@ -129,7 +130,7 @@ message GetNetWorthHistoryResponse {
   repeated NetWorthHistoryPoint points = 1;
 }
 
-// Asks for a month's money in and out.
+// Asks for a month's money in and out, or that of some days.
 message GetMoneyInOutRequest {
   // The year, such as 2026.
   int32 year = 1;
@@ -137,6 +138,10 @@ message GetMoneyInOutRequest {
   int32 month = 2;
   // Only this person's shares, or empty for the whole household.
   string person_id = 3;
+  // The first day, for other days than a month's. Leave year and month out, and give both this and to.
+  google.type.Date from = 4;
+  // The last day.
+  google.type.Date to = 5;
 }
 
 // What a category's transactions in the month add up to.

@@ -36,6 +36,25 @@ public sealed class ProsperaAuthOptions
     /// <see cref="RequiredScope"/>, never with neither or both, so a real deployment can't leave the scope out by mistake.
     /// </summary>
     public bool MockSignIn { get; set; }
+    /// <summary>
+    /// Says that nothing in the database is about real people. AI assistants with <see cref="MockSignIn"/> need it, because the mock gives anyone an
+    /// assistant's token for any name. Never set with a real provider.
+    /// </summary>
+    public bool InventedData { get; set; }
+    /// <summary>
+    /// The audience of AI assistants' tokens, never the pages' or the API's. With it Prospera has an MCP server at <c>/mcp</c>
+    /// (ADR-0004); empty, it has none.
+    /// </summary>
+    public string AssistantAudience { get; set; } = "";
+    /// <summary>
+    /// The scope an assistant asks for, whole as the provider wants it (<c>api://{id}/assistant_read</c>). Its token must have the
+    /// part after the last slash.
+    /// </summary>
+    public string AssistantScope { get; set; } = "";
+    /// <summary>The client id assistants connect with. A token issued to any other is refused.</summary>
+    public string AssistantClientId { get; set; } = "";
+    public bool HasAssistant => !string.IsNullOrWhiteSpace(AssistantAudience);
+    public string AssistantScopeName => AssistantScope.Trim()[(AssistantScope.Trim().LastIndexOf('/') + 1)..];
     public bool RequireHttpsMetadata { get; set; } = true;
     /// <summary>The token claim whose values are mapped to Prospera's roles (IDN-030).</summary>
     public string RoleClaimType { get; set; } = "roles";
@@ -45,8 +64,10 @@ public sealed class ProsperaAuthOptions
 
 public static class ProsperaRoles
 {
-    /// <summary>One of the household. The only role: both people may do everything.</summary>
+    /// <summary>One of the household. The only role people have: both may do everything.</summary>
     public const string Member = "member";
+    /// <summary>An AI assistant, whoever's it is. Only its own sign-in scheme gives this, and it never comes with "member".</summary>
+    public const string Assistant = "assistant";
     /// <summary>The claim type Prospera's own role vocabulary is carried in, distinct from any provider claim.</summary>
     public const string ClaimType = "prospera_role";
 }
@@ -55,4 +76,6 @@ public static class ProsperaPolicies
 {
     /// <summary>Signed in with the member role. Also the fallback for everything not marked public.</summary>
     public const string Member = "member";
+    /// <summary>Connected to <c>/mcp</c> with an assistant's own token.</summary>
+    public const string Assistant = "assistant";
 }

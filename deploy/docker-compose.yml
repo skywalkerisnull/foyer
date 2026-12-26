@@ -20,6 +20,11 @@ services:
       Auth__Audience: ${PROSPERA_AUTH_AUDIENCE:?set PROSPERA_AUTH_AUDIENCE}
       # Empty only with the mock sign-in: otherwise Prospera refuses to start.
       Auth__RequiredScope: ${PROSPERA_AUTH_REQUIRED_SCOPE:-}
+      # AI assistants (docs/going-live.md, section 7). Empty: there is no MCP server.
+      Auth__AssistantAudience: ${PROSPERA_AUTH_ASSISTANT_AUDIENCE:-}
+      Auth__AssistantScope: ${PROSPERA_AUTH_ASSISTANT_SCOPE:-}
+      Auth__AssistantClientId: ${PROSPERA_AUTH_ASSISTANT_CLIENT_ID:-}
+      # This container itself. With an assistant set up, Prospera doesn't start on any other address.
       Api__BaseUrl: http://127.0.0.1:8080/
       ForwardedHeaders__KnownProxies__0: 192.168.1.10
     volumes:

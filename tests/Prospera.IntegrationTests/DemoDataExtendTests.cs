@@ -94,6 +94,12 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task Goals_on_envelopes_are_added_to_a_household_that_has_the_others()
     {
         Assert.True(await ExtendAsync() == 0, output.ToString());
+        // One account has a finished statement and one under way, with a difference that a hint explains.
+        var account = (await GetAsync<ListReconcileAccountsResponse>("/v1/reconciliations")).Accounts.Single(a => a.ReconciledTo is not null);
+        var reconciliation = await GetAsync<AccountReconciliation>($"/v1/accounts/{account.AccountId}/reconciliation");
+        Assert.Equal(0, Assert.Single(reconciliation.Finished).DifferenceCents);
+        Assert.NotEqual(0, reconciliation.Open.DifferenceCents);
+        Assert.Contains(reconciliation.Hints, h => h.Kind == HintKind.UntickExact);
         var goals = (await GetAsync<ListGoalProgressResponse>("/v1/goals:progress")).Goals;
         Assert.Equal(["Emergency fund", "Trip to Japan", "Clear the car loan", "New kitchen", "Two weeks away"], goals.Select(g => g.Goal.Name));
         var saving = goals.Where(g => g.Goal.EnvelopeId.Length > 0).ToList();
@@ -111,14 +117,45 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task Index_funds_change_over_to_holdings_that_were_worth_the_same()
+    {
+        var before = await WorthAsync();
+        var start = (await GetAsync<ListValuesResponse>($"/v1/accounts/{(await AccountsAsync())["Index funds"].Id}/values")).Values.MinBy(v => (v.Date.Year, v.Date.Month, v.Date.Day))!;
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+
+        var account = (await AccountsAsync())["Index funds"];
+        Assert.Equal(BalanceSource.Holdings, account.Source);
+        var all = await GetAsync<ListHoldingsResponse>("/v1/holdings");
+        Assert.Equal(["KSTR1", "TSAU1", "TSWD1"], all.Holdings.Select(h => h.Security.Code).Order());
+        Assert.Equal(account.BalanceCents, all.Total.WorthCents);
+        Assert.Equal(all.Total.WorthCents, all.Holdings.Sum(h => h.Parts.Sum(p => p.WorthCents)));
+        // On the day the values start, the holdings come to the same.
+        var first = (await GetAsync<GetHoldingHistoryResponse>("/v1/holdings/history?period=HOLDING_PERIOD_ALL")).Points[0];
+        Assert.Equal((start.Date, start.AmountCents), (first.Date, first.WorthCents));
+        var after = await WorthAsync();
+        Assert.All(before.Where(p => p.Key < new DateOnly(start.Date.Year, start.Date.Month, start.Date.Day)), p => Assert.Equal(p.Value, after[p.Key]));
+
+        // The buys are the ones on the bank statement, to the cent.
+        var entries = (await GetAsync<ListEntriesResponse>("/v1/holdings/entries")).Entries;
+        var bank = (await GetAsync<ListTransactionsResponse>("/v1/transactions?search=TALLOW%20STREET%20INVEST%20PURCHASE&page_size=200")).Transactions;
+        Assert.NotEmpty(bank);
+        Assert.All(entries.Where(e => e.Kind == HoldingEntryKind.Buy), e => Assert.Contains(bank, t => t.Date.Equals(e.Date) && t.AmountCents == -e.AmountCents));
+        Assert.Contains(entries, e => e.Kind == HoldingEntryKind.Dividend);
+        Assert.Contains(entries, e => e.Kind == HoldingEntryKind.Reinvested);
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+    }
+
+    [Fact]
     public async Task Two_old_loans_are_added_and_change_nothing_else()
     {
         // A household that has everything else, as one extended before there was an interest check.
-        Assert.True(await ExtendAsync(through: new WithoutInterestCheck()) == 0, output.ToString());
+        Assert.True(await ExtendAsync(through: new Without("/interestCheck")) == 0, output.ToString());
         Assert.Contains("this Prospera doesn't check interest yet", output.ToString());
         var (before, worth) = (await TodayAsync(), await WorthAsync());
 
-        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.True(await ExtendAsync(through: new Without("/v1/flow")) == 0, output.ToString());
 
         Assert.Contains("Old car loan, closed 2026-06-01: 12 interest charges, overcharged $11.50 in all", output.ToString());
         foreach (var (was, now) in before.Zip(await TodayAsync())) Assert.Equal(was, now);
@@ -150,10 +187,37 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0), (c.State, c.DifferenceCents)));
         Assert.Equal((all.Single(a => a.Name == "Old savings").Id, Household.Day(2025, 11, 14), null), (check.OffsetPeriods.Single().AccountId, check.OffsetPeriods.Single().From, check.OffsetPeriods.Single().To));
 
-        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.True(await ExtendAsync(through: new Without("/v1/flow")) == 0, output.ToString());
         Assert.Equal(0, sent.Writes);
         Assert.Contains("\"Old car loan\" was there already", output.ToString());
         Assert.Contains("\"Old renovation loan\" was there already", output.ToString());
+    }
+
+    [Fact]
+    public async Task Holding_accounts_are_added_and_change_nothing_else()
+    {
+        Assert.True(await ExtendAsync(through: new Without("/v1/flow")) == 0, output.ToString());
+        Assert.Contains("this Prospera doesn't show money flow yet", output.ToString());
+        var (before, worth) = (await TodayAsync(), await WorthAsync());
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+
+        Assert.Contains("The holding accounts are added", output.ToString());
+        foreach (var (was, now) in before.Zip(await TodayAsync())) Assert.Equal(was, now);
+        // They are six months of an earlier year, and nothing outside those is different.
+        var after = await WorthAsync();
+        Assert.Equal(worth.Select(p => p.Key), after.Select(p => p.Key));
+        Assert.Equal([new(2025, 12, 31), new(2026, 1, 31), new(2026, 2, 28), new(2026, 3, 31), new(2026, 4, 30)], worth.Where(p => p.Value != after[p.Key]).Select(p => p.Key).Order());
+
+        var flow = await GetAsync<GetFlowResponse>("/v1/flow?date.year=2026&date.month=3&date.day=1");
+        var van = flow.Accounts.Where(a => a.Name.StartsWith("Van ", StringComparison.Ordinal)).ToDictionary(a => a.Name);
+        Assert.Equal((2_100_00 + 200_00, 1_250_00 + 420_00 + 120_00 + 200_00), (van["Van work"].InCents, van["Van work"].OutCents));
+        Assert.True(van["Van work"].Step < van["Van loan holding"].Step && van["Van loan holding"].Step < van["Van loan"].Step);
+        Assert.Contains(flow.Loops, l => l.AmountCents == 200_00 && l.AccountIds.Contains(van["Van work"].AccountId));
+        Assert.Equal(420_00, flow.Movements.Single(m => m.To.Kind == FlowEndKind.OnItsWay && m.To.AccountId == van["Van bills holding"].AccountId).AmountCents);
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
     }
 
     /// <summary>Everything the household looks at today, as the server gives it.</summary>
@@ -180,10 +244,11 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     private async Task<Dictionary<DateOnly, long>> WorthAsync() =>
         (await GetAsync<GetNetWorthHistoryResponse>("/v1/net-worth/history?range=HISTORY_RANGE_ALL")).Points.ToDictionary(p => new DateOnly(p.Date.Year, p.Date.Month, p.Date.Day), p => p.HouseholdCents);
 
-    private sealed class WithoutInterestCheck : DelegatingHandler
+    /// <summary>As a server without some part answers.</summary>
+    private sealed class Without(string ending) : DelegatingHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            request.RequestUri!.AbsolutePath.EndsWith("/interestCheck", StringComparison.Ordinal) ? new(System.Net.HttpStatusCode.NotFound) { RequestMessage = request } : await base.SendAsync(request, cancellationToken);
+            request.RequestUri!.AbsolutePath.EndsWith(ending, StringComparison.Ordinal) ? new(System.Net.HttpStatusCode.NotFound) { RequestMessage = request } : await base.SendAsync(request, cancellationToken);
     }
 
     [Fact]
@@ -286,8 +351,8 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
 
         Assert.True(await ExtendAsync() == 0, output.ToString());
 
-        // No history was added but the old loan's, and what was theirs is as it was, down to its version.
-        before.TotalCount += OldLoan.Car(new(2025, 6, 1)).Rows.Count + OldLoan.Renovation(new(2025, 6, 1)).Rows.Count + 1;
+        // No history was added but the old loans' and the van's, and what was theirs is as it was, down to its version.
+        before.TotalCount += OldLoan.Car(new(2025, 6, 1)).Rows.Count + OldLoan.Renovation(new(2025, 6, 1)).Rows.Count + 1 + VanMoney.From(new(2025, 12, 1)).Rows.Count;
         Assert.Equal(before, await GetAsync<ListTransactionsResponse>("/v1/transactions"));
         var items = (await GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items;
         foreach (var theirs in new[] { broadband, piano, loan }) Assert.Equal(theirs.Version, items.Single(i => i.Id == theirs.Id).Version);
@@ -402,7 +467,9 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         // The figures are from "JJ" of docs/superpowers/plans/2026-12-26-forecast-figures.py.
         await GoToAsync(new(2026, 12, 26));
-        Assert.True(await ExtendAsync() == 0, output.ToString());
+        // Those have Index funds at its last recorded value, not at what it holds.
+        Assert.True(await ExtendAsync(through: new Without("/v1/securities")) == 0, output.ToString());
+        Assert.Contains("Skipped the shares", output.ToString());
 
         await using var scope = later!.Services.CreateAsyncScope();
         var ran = await scope.ServiceProvider.GetRequiredService<ForecastRunner>().RunAsync(5, Array.Empty<Guid>(), TestContext.Current.CancellationToken);

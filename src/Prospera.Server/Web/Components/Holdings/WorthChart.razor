@@ -1,0 +1,23 @@
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Charts
+@* What is held against what was put in. The gap between the lines is the gain. *@
+@if (History.Points.Count < 2) { <p class="soft">The chart starts tomorrow, once there are two days to compare.</p> }
+else
+{
+    <LineChart Id="@Id" Title="What the holdings were worth, against what was put in less what came out" Series="Lines" Daily="IsDaily" Exact="true" LastLabel="Today">
+        <Notes>Put in is less what came out: sales, and dividends paid in cash. The gap between the lines is the gain@(History.LeavesOut > 0 ? $". {(History.LeavesOut == 1 ? "One holding is" : $"{History.LeavesOut} holdings are")} left out, because the cost isn't known" : "").</Notes>
+    </LineChart>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public GetHoldingHistoryResponse History { get; set; } = null!;
+
+    private List<ChartSeries> Lines =>
+    [
+        new("Worth", "s-1", [.. History.Points.Select(p => (p.Date.ToDay(), p.WorthCents))]),
+        new("Put in", "s-base", [.. History.Points.Select(p => (p.Date.ToDay(), p.PutInCents))]),
+    ];
+
+    private bool IsDaily => History.Points[^1].Date.ToDay().DayNumber - History.Points[0].Date.ToDay().DayNumber <= 366;
+}

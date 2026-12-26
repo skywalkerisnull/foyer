@@ -1,0 +1,38 @@
+@* A panel of projected figures still to come. What is known of it is there already: its heading, and what a chart's lines are. *@
+<section class="panel">
+    <h2>@Title</h2>
+    @if (About is not null) { <p class="soft small">@About</p> }
+    @if (Lines > 0) { <ShapeLines Count="Lines" OnPhone="LinesOnPhone" /> }
+    @if (Chart is not null)
+    {
+        <div class="legend">
+            @foreach (var (line, name) in Keys) { <span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><line class="line @line" x1="1" x2="25" y1="4" y2="4" /></svg>@name</span> }
+            @if (Keys.Count == 0) { <span class="shape shape--key" aria-hidden="true"></span> }
+        </div>
+        <figure class="chart">
+            <span class="shape shape--@Chart" aria-hidden="true"></span>
+            <figcaption class="chart-notes">@if (Notes is not null) { @Notes } else { <ShapeLines /> }</figcaption>
+        </figure>
+        <span class="shape shape--link" aria-hidden="true"></span>
+    }
+    @if (Rows > 0) { <div class="shape-rows" aria-hidden="true">@for (var i = 0; i < Rows; i++) { <span class="shape shape--row"></span> }</div> }
+    <EstimateNote />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>What always stands under the heading.</summary>
+    [Parameter] public string? About { get; set; }
+    /// <summary>Lines of text above the chart.</summary>
+    [Parameter] public int Lines { get; set; }
+    /// <summary>How many more of them there are on a phone.</summary>
+    [Parameter] public int LinesOnPhone { get; set; }
+    /// <summary>"lines" for a LineChart, "columns" for a ColumnChart.</summary>
+    [Parameter] public string? Chart { get; set; }
+    /// <summary>The chart's lines, each a class of app.css and a name.</summary>
+    [Parameter] public IReadOnlyList<(string Line, string Name)> Keys { get; set; } = [];
+    /// <summary>What is under the chart, when that is always the same.</summary>
+    [Parameter] public string? Notes { get; set; }
+    /// <summary>Rows of a table or a list.</summary>
+    [Parameter] public int Rows { get; set; }
+}

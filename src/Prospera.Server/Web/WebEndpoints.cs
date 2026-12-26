@@ -18,6 +18,7 @@ internal static class WebEndpoints
             return Results.Redirect(FormPage.Of(context));
         });
 
+        app.MapWhole();
         app.MapPeopleForms();
         app.MapImportForms();
         app.MapAccountForms();
@@ -29,9 +30,12 @@ internal static class WebEndpoints
         app.MapForecastForms();
         app.MapScenarioForms();
         app.MapGoalForms();
+        app.MapReconcileForms();
         app.MapLoanForms();
+        app.MapShareForms();
         app.MapOffsetForms();
         app.MapSearch();
+        app.MapAssistantForms();
         app.MapExports();
     }
 

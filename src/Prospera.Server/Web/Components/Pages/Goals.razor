@@ -6,9 +6,9 @@
 @inject HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
 <PageHead Title="Goals" Subtitle="What you are saving for or paying off, and whether you are getting there.">
-    @if (names.Accounts.Any(a => a.ClosedOn is null)) { <RevealForm Action="/goals/add" Label="Add goal" Icon="plus" Primary="@(goals.Count == 0)" Open="@(Chosen is not null)"><GoalFields Names="names" Envelopes="envelopes" Envelope="@Chosen" /></RevealForm> }
+    @if (names.Accounts.Any(a => a.ClosedOn is null)) { <RevealForm Action="/goals/add" Label="Add goal" Icon="plus" Primary="@(goals.Count + coming.Count == 0)" Open="@(Chosen is not null)"><GoalFields Names="names" Envelopes="envelopes" Envelope="@Chosen" /></RevealForm> }
 </PageHead>
-@if (goals.Count == 0)
+@if (goals.Count + coming.Count == 0)
 {
     <EmptyState Title="No goals yet">
         @if (names.Accounts.Any(a => a.ClosedOn is null)) { <p>A goal is an amount to have in an account or a set aside envelope, such as an emergency fund, or a debt to bring down. Prospera follows it from your balances, your budget and your forecast.</p> }
@@ -16,6 +16,10 @@
     </EmptyState>
     return;
 }
+@if (coming.Count > 0) { <LaterWords /> }
+<LaterPart Id="goals" Waits="coming.Count > 0">
+<Shape>@foreach (var goal in coming) { <ShapePanel Title="@goal.Name" Lines="5" LinesOnPhone="6" Chart="lines" Rows="1" /> }</Shape>
+<ChildContent>
 @if (refused.Length > 0) { <Notice Tone="Notice.NoticeTone.Warn"><p>There is no forecast for @(goals.Any(GoalText.IsEnvelope) ? "the goals in accounts" : "these goals"). @refused</p></Notice> }
 @foreach (var goal in goals)
 {
@@ -61,12 +65,17 @@
         @if (goal.Forecast.Count + goal.Plan.Count > 0) { <EstimateNote /> }
     </section>
 }
+</ChildContent>
+</LaterPart>
 <div><ExportLink Page="/goals" /></div>
 
 @code {
     private HouseholdNames? names;
     private GoalEnvelopes envelopes = null!;
     private IReadOnlyList<GoalProgress> goals = [];
+    /// <summary>The goals whose figures come after the page.</summary>
+    private IReadOnlyList<Goal> coming = [];
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private string refused = "";
     private DateOnly today;
 
@@ -81,9 +90,18 @@
     protected override async Task OnInitializedAsync()
     {
         today = Clock.Today();
+        Api.OnlyRemembered = Later.MayBe(Context.Request);
         var (known, progress) = (HouseholdNames.LoadAsync(Api), Api.ListGoalProgressAsync(wholeHistory: true));
         envelopes = await GoalEnvelopes.LoadAsync(Api, today);
-        (goals, refused) = ((await progress).Goals, (await progress).ForecastRefused);
+        try
+        {
+            (goals, refused) = ((await progress).Goals, (await progress).ForecastRefused);
+        }
+        catch (ApiNotReadyException)
+        {
+            coming = await Api.ListGoalsAsync();
+        }
+
         names = await known;
     }
 }

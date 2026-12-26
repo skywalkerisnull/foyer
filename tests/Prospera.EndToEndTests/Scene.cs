@@ -45,6 +45,9 @@ public sealed class Scene : IAsyncDisposable
     /// <summary>The address of a set aside envelope with goals, once everything is set up.</summary>
     public string SetAside { get; private set; } = "";
 
+    /// <summary>A shares account with holdings, once everything is set up, and the address of one of them.</summary>
+    public Account Shares { get; private set; } = null!;
+    public string Holding { get; private set; } = "";
     /// <summary>The address of an offset account with days, once everything is set up.</summary>
     public string Offset { get; private set; } = "";
 
@@ -59,7 +62,7 @@ public sealed class Scene : IAsyncDisposable
         Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
         {
             Name = name, Kind = kind, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening,
-            Source = kind is AccountKind.Property or AccountKind.Super ? BalanceSource.Values : BalanceSource.Transactions, Owners = { new AccountOwner { PersonId = Alex.Id, BasisPoints = 10000 } },
+            Source = kind is AccountKind.Property or AccountKind.Super ? BalanceSource.Values : kind is AccountKind.Shares ? BalanceSource.Holdings : BalanceSource.Transactions, Owners = { new AccountOwner { PersonId = Alex.Id, BasisPoints = 10000 } },
         });
 
     public Task<Transaction> SpendAsync(DateOnly day, long cents, string description, string category) =>
@@ -67,6 +70,15 @@ public sealed class Scene : IAsyncDisposable
         {
             AccountId = Everyday.Id, Date = Day(day), AmountCents = cents, Description = description, CategoryId = category.Length == 0 ? "" : Category(category),
         });
+
+    /// <summary>A linked transfer, on one day.</summary>
+    public async Task TransferAsync(Account from, Account to, DateOnly day, long cents)
+    {
+        var sides = new List<Transaction>();
+        foreach (var (account, moved) in new[] { (from, -cents), (to, cents) })
+            sides.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(day), AmountCents = moved, Description = "Transfer" }));
+        await Api.CallAsync<LinkTransferResponse>(HttpMethod.Post, "/v1/transfers", new LinkTransferRequest { OutId = sides[0].Id, InId = sides[1].Id });
+    }
 
     /// <summary>The pay as a recurring item, without what it is before tax.</summary>
     public Task<RecurringItem> AddPayAsync() =>
@@ -131,7 +143,13 @@ public sealed class Scene : IAsyncDisposable
         // Two on one envelope, which its bill empties faster than it fills.
         foreach (var (name, cents) in new[] { ("Winter power bills", 60_000L), ("A new heater", 120_000L) })
             await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, EnvelopeId = bills.Id, TargetCents = cents, TargetDate = Day(new(2027, 6, 30)) });
+        await AddSharesAsync();
+        // An assistant that was refused, then allowed.
+        await Host.AskAsAssistantAsync(Username, "list_accounts");
+        await Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
+        await Host.AskAsAssistantAsync(Username, "get_spending", """{"from":"2026-10","to":"2026-11"}""");
         SetAside = $"/week/envelopes/{bills.Id}";
+        await ReconcileLoanAsync();
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 
         Task<RecurringItem> AddItemAsync(string name, string category, long cents) =>
@@ -145,6 +163,48 @@ public sealed class Scene : IAsyncDisposable
             {
                 BudgetId = budget.Id, Name = name, Kind = kind, WeeklyCents = weekly, StartWeek = Day(new(2026, 12, 14)), CategoryIds = { Category(category) },
             });
+    }
+
+    /// <summary>The loan reconciled to the end of March, and the statement to the end of June half done and $50 out.</summary>
+    private async Task ReconcileLoanAsync()
+    {
+        var open = await StartAsync(new(2026, 3, 31), -30_000_000);
+        await TickAsync(new() { All = true });
+        await Api.CallAsync<FinishReconciliationResponse>(HttpMethod.Post, $"/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = (await ReadAsync()).Open.Version });
+        open = await StartAsync(new(2026, 6, 30), -30_005_000);
+        await TickAsync(new() { TransactionIds = { (await ReadAsync()).Lines.Take(3).Select(l => l.TransactionId) } });
+
+        Task<Reconciliation> StartAsync(DateOnly date, long cents) => Api.CallAsync<Reconciliation>(HttpMethod.Post, $"/v1/accounts/{Loan.Id}/reconciliation",
+            new StartReconciliationRequest { StatementDate = Day(date), ClosingCents = cents });
+        Task<AccountReconciliation> ReadAsync() => Api.CallAsync<AccountReconciliation>(HttpMethod.Get, $"/v1/accounts/{Loan.Id}/reconciliation");
+        Task TickAsync(TickTransactionsRequest request)
+        {
+            (request.Id, request.Ticked) = (open.Id, true);
+            return Api.CallAsync<TickTransactionsResponse>(HttpMethod.Post, $"/v1/reconciliations/{open.Id}:tick", request);
+        }
+    }
+
+    /// <summary>Two holdings, one with an old price and a cost that isn't known, and one all sold.</summary>
+    private async Task AddSharesAsync()
+    {
+        Shares = await AddAccountAsync("Index funds", AccountKind.Shares, 0);
+        var first = await EnterAsync("TSAU1", "Tallow Street Australian Index", HoldingEntryKind.AlreadyOwn, new(2026, 1, 15), 120_50000000, 11_000_00, 95_120_000);
+        await EnterAsync("TSAU1", "", HoldingEntryKind.Buy, new(2026, 12, 23), 10_00000000, 995_50);
+        await EnterAsync("KSTR1", "Kestrel Infrastructure", HoldingEntryKind.AlreadyOwn, new(2026, 3, 2), 2_000_00000000, 0, 3_450_000);
+        await EnterAsync("TSWD1", "Tallow Street World Index", HoldingEntryKind.Buy, new(2026, 2, 2), 40_00000000, 2_000_00);
+        await EnterAsync("TSWD1", "", HoldingEntryKind.Sell, new(2026, 8, 3), 40_00000000, 2_310_00);
+        await Api.CallAsync<SecurityPrice>(HttpMethod.Put, $"/v1/securities/{first.SecurityId}/prices", new RecordPriceRequest { Date = Day(new(2026, 12, 24)), PriceMicros = 101_250_000 });
+        Holding = $"/shares/{Shares.Id}/{first.SecurityId}";
+
+        Task<HoldingEntry> EnterAsync(string code, string name, HoldingEntryKind kind, DateOnly on, long units, long cents, long? price = null)
+        {
+            var request = new CreateEntryRequest
+            {
+                AccountId = Shares.Id, NewSecurity = new() { Code = code, Name = name.Length > 0 ? name : code, Exchange = SecurityExchange.NotListed, Kind = SecurityKind.Fund }, Kind = kind, Date = Day(on), UnitsE8 = units, AmountCents = cents,
+            };
+            if (price is { } micros) request.PriceMicros = micros;
+            return Api.CallAsync<HoldingEntry>(HttpMethod.Post, "/v1/holdings/entries", request);
+        }
     }
 
     private IEnumerable<Task> History()

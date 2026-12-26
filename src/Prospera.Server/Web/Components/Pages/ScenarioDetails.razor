@@ -5,7 +5,7 @@
 @inject HouseholdClock Clock
 @if (scenario is null) { return; } @* still loading *@
 <a class="back" href="@ScenarioForms.Page">Back to What if</a>
-<PageHead Title="@scenario.Name" Subtitle="@Subtitle">
+<PageHead Title="@scenario.Name">
     <RevealForm Action="@($"/whatif/{Id}/rename")" Label="Rename" Submit="Save name">
         <input type="hidden" name="version" value="@scenario.Version" />
         <div class="form-grid">
@@ -16,17 +16,52 @@
     <PostButton Action="@($"/whatif/{Id}/copy")" Label="Make a copy" />
 </PageHead>
 @if (scenario.Note.Length > 0) { <p>@scenario.Note</p> }
-@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
-@if (outcome is not null && scenario.Changes.Count > 0)
+@if (waits) { <LaterWords /> }
+@if ((outcome is not null || waits) && scenario.Changes.Count > 0)
 {
     <div class="switches">
         <PeriodSwitch Years="shownYears" Address="y => ScenarioForms.Url(scenario.Id, y)" />
         <a class="btn btn--quiet" href="@(ScenarioForms.Page + ScenarioForms.Query(("with", scenario.Id), ("years", $"{shownYears}")))">Compare with other what-ifs</a>
     </div>
-    <ScenarioAnswer Ask="Ask" Outcome="outcome" People="people" />
 }
+<LaterPart Id="answer" Waits="waits">
+<Shape>
+    @if (scenario.Changes.Count > 0)
+    {
+        <span class="shape shape--headline" aria-hidden="true"></span>
+        <ShapePanel Title="Your cash" Chart="lines" Keys="ScenarioCharts.Keys" Notes="@ScenarioCharts.AboutCash" />
+        <ShapePanel Title="Net worth against today's plan" Chart="lines" Keys="ScenarioCharts.Keys" Notes="@ScenarioCharts.AboutWorth" />
+        <ShapePanel Title="Against today's plan" Rows="2" />
+    }
+</Shape>
+<ChildContent>
+@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+@if (outcome is not null && scenario.Changes.Count > 0)
+{
+    @* The answer in a line, then the graphs, then the figures and what to watch, then everything in words. *@
+    var budget = new BudgetAnswer(outcome);
+    <p class="headline"><span class="soft">To spend or save</span> <strong>@budget.Headline</strong> <span>@budget.When</span></p>
+    <ScenarioCharts Outcome="outcome" />
+    <section class="panel" aria-labelledby="answer">
+        <h2 id="answer">Against today's plan, by @ScenarioOutcome.Month(outcome.End)</h2>
+        <ScenarioTable Rows="@([new("This what-if", "s-2", outcome)])" Address="y => ScenarioForms.Url(scenario.Id, y)" />
+        <LeftOutChanges Run="outcome.Result.Forecast" />
+        <p class="small soft">Loan-free dates look 30 years ahead, whatever the period.</p>
+        <details class="fold">
+            <summary>More about @scenario.Name</summary>
+            <ScenarioAnswer Ask="Ask" Outcome="outcome" People="people" />
+        </details>
+        <EstimateNote />
+    </section>
+}
+</ChildContent>
+</LaterPart>
+<LaterPart Id="changes" Waits="waits">
+<Shape><ShapePanel Title="Changes" Lines="1" Rows="scenario.Changes.Count" /></Shape>
+<ChildContent>
 <section class="panel" id="changes" aria-labelledby="changes-head">
     <h2 id="changes-head">Changes</h2>
+    <p class="small soft">@Summary</p>
     @if (scenario.Changes.Count > 0)
     {
         <ol class="steps">
@@ -80,7 +115,6 @@
 </section>
 @if (outcome is not null && scenario.Changes.Count > 0)
 {
-    <ScenarioCharts Outcome="outcome" />
     <WorthALook Ask="Ask" Run="outcome.Result.Forecast" CapConfirmed="capConfirmed">
         <Note>
             <p>This is everything to know about the forecast with this what-if in it.@(outcome.Concerns().Count == 0 && new BudgetAnswer(outcome).BelowZero().All(l => l.Mark is AnswerMark.Same or AnswerMark.None) ? " Today's plan has the same." : "")</p>
@@ -88,6 +122,8 @@
         </Note>
     </WorthALook>
 }
+</ChildContent>
+</LaterPart>
 <div><RevealForm Action="@($"/whatif/{Id}/delete")" Label="Delete this what-if" Submit="Delete what-if" Danger="true"><p>Delete @scenario.Name and its changes? Your accounts and budget stay as they are.</p></RevealForm></div>
 
 @code {
@@ -107,12 +143,14 @@
     private IReadOnlyList<Person> people = [];
     private bool capConfirmed;
     private string? refused;
+    /// <summary>Whether the figures come after the page.</summary>
+    private bool waits;
     private int shownYears;
 
     private ForecastAsk Ask => new(Period, "") { ScenarioId = Id.ToString() };
     private int Period => WhatIf.PeriodOf(Years);
 
-    private string Subtitle => (scenario!.Changes.Count switch { 0 => "No changes yet.", 1 => "One change on top of your real figures.", var n => $"{n} changes, made in order on top of your real figures." })
+    private string Summary => (scenario!.Changes.Count switch { 0 => "No changes yet.", 1 => "One change on top of your real figures.", var n => $"{n} changes, made in order on top of your real figures." })
         + " Nothing here changes your accounts or budget.";
 
     protected override async Task OnInitializedAsync()
@@ -123,12 +161,19 @@
         await Task.WhenAll(names, tables);
         people = (await names).People;
         capConfirmed = (await tables) is [{ ConcessionalCapSource.Standing: FigureStanding.Confirmed }, ..];
+        // A form that was asked for comes with the page, so that it can be gone to.
+        Api.OnlyRemembered = Add is null && Edit is null && Later.MayBe(Context.Request);
         try
         {
             outcome = (await ScenarioComparison.RunAsync(Api, Period, [[found.Id]], ct)).Results[0];
             shownYears = Period == 0 ? outcome.Plan.Forecast.Assumptions.Years : Period;
             home = await ScenarioHousehold.LoadAsync(Api, await names, Clock.Today(), outcome.Plan.Forecast, found, outcome.Result.Forecast, ct);
             text = new(home);
+        }
+        catch (ApiNotReadyException)
+        {
+            waits = true;
+            shownYears = Period == 0 ? (await Api.GetAssumptionsAsync(ct)).Assumptions.Years : Period;
         }
         catch (ApiPreconditionException e)
         {

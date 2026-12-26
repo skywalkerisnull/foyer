@@ -1,0 +1,249 @@
+@page "/accounts/{id:guid}/reconcile"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Reconcile
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (account is null) { return; } @* still loading *@
+<a class="back" href="/accounts/@Id">Back to @account.Name</a>
+<PageHead Title="@($"Reconcile {account.Name}")" Subtitle="@Since" />
+@if (Finished == true) { <Notice Icon="check"><p>Reconciled. The statement balance is recorded on the account.</p></Notice> }
+@if (account.Source != BalanceSource.Transactions)
+{
+    <p>This account's balance comes from recorded values, so there are no transactions to reconcile.</p>
+}
+else
+{
+    @if (account.ClosedOn is not null) { <p>This account is closed. Reopen it to reconcile it.</p> }
+    else if (view.Open is not { } open)
+    {
+        <section class="panel">
+            <h2>Start from a statement</h2>
+            <p>Take the closing date and balance from your bank's statement. Then tick each transaction that is on it.</p>
+            <PostForm Action="@($"{Address}/start")" Submit="Start">
+                <div class="form-grid">
+                    <Field Name="statement_date" Label="Statement closing date" Type="date" Value="@DayText.ForInput(today)" />
+                    <div class="stack stack--tight"><BalanceField Name="closing_cents" Label="Closing balance" DebtLabel="Amount owed at closing" Debt="account.IsDebt" /></div>
+                </div>
+            </PostForm>
+        </section>
+    }
+    else
+    {
+        <div id="rec" class="rec">
+            <section id="rec-bar" class="rec-bar" aria-label="Where it stands">
+                <dl class="rec-figures">
+                    <div><dt>Statement @(account.IsDebt ? "owes" : "says")</dt><dd><Money Cents="Shown(open.ClosingCents)" /></dd></div>
+                    <div><dt>Ticked @(account.IsDebt ? "owes" : "come to")</dt><dd><Money Cents="Shown(open.TickedCents)" /></dd></div>
+                    <div><dt>Left to explain</dt><dd><Money Cents="Shown(open.DifferenceCents)" /></dd></div>
+                </dl>
+                <div role="status">
+                    @if (open.DifferenceCents == 0)
+                    {
+                        <span class="state state--new state--long"><Icon Name="check" />It matches, with @ImportWords.Count(open.TickedCount, "transaction") ticked</span>
+                    }
+                    else
+                    {
+                        <span class="state state--maybe state--long"><Icon Name="alert" />The statement @(account.IsDebt ? "owes" : "has") @MoneyText.Format(Math.Abs(open.DifferenceCents)) @(Shown(open.DifferenceCents) > 0 ? "more" : "less") than your ticks</span>
+                    }
+                </div>
+                @if (open.DifferenceCents == 0)
+                {
+                    <PostForm Action="@($"{Address}/finish")" Submit="Finish">
+                        <input type="hidden" name="reconciliation" value="@open.Id" />
+                        <input type="hidden" name="version" value="@open.Version" />
+                    </PostForm>
+                }
+            </section>
+            <p class="small soft">Statement of @DayText.Short(open.StatementDate). Before these ticks it was @MoneyText.Format(Shown(open.StartCents))@(account.IsDebt ? " owed" : "")@(view.Finished.Count > 0 ? ", as last reconciled" : ", the opening balance").</p>
+            <div id="rec-help" class="stack stack--tight">
+                @if (view.Hints.Count > 0)
+                {
+                    <details class="panel rec-hints" open="@(open.TickedCount > 0)">
+                        <summary><Icon Name="question" />What might explain it (@view.Hints.Count)</summary>
+                        <p class="small soft">These are only possibilities. Check each against the statement.</p>
+                        <ul class="list">
+                            @foreach (var hint in view.Hints) { <li>@Explain(hint, open)</li> }
+                        </ul>
+                    </details>
+                }
+                <RevealForm Action="@($"{Address}/add")" Label="Add a missing transaction" Submit="Add and tick it" Title="Add a transaction from the statement" Icon="plus">
+                    <input type="hidden" name="reconciliation" value="@open.Id" />
+                    @* Made afresh each time the page is, so sending one form twice adds one transaction. *@
+                    <input type="hidden" name="transaction_id" value="@Guid.NewGuid()" />
+                    <Field Name="description" Label="Description" autocomplete="off" />
+                    <div class="form-grid">
+                        <DirectionField IsIn="open.DifferenceCents > 0" />
+                        <Field Name="amount_cents" Label="Amount" Money="true" autocomplete="off" />
+                        <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(open.StatementDate.ToDay())" />
+                        <Field Name="category_id" Label="Category (optional)" Context="f">
+                            <select class="select" @attributes="f.Attributes">
+                                <option value="">No category</option>
+                                <CategoryOptions Categories="names!.Categories" Selected="@f.Value" />
+                            </select>
+                        </Field>
+                    </div>
+                </RevealForm>
+            </div>
+            <section class="panel" aria-label="Transactions">
+                <h2>Tick what is on the statement</h2>
+                @if (view.LineCount == 0)
+                {
+                    <p>There are no transactions to tick up to @DayText.Short(open.StatementDate). Import a file, or add what is missing.</p>
+                }
+                else
+                {
+                    <p class="small soft">@ImportWords.Count(view.LineCount, "transaction") up to @DayText.Short(open.StatementDate), oldest first. What you leave unticked is carried to the next statement.</p>
+                    <div class="actions" id="rec-all">
+                        @All(open, true, $"Tick all {view.LineCount}")
+                        @if (open.TickedCount > 0) { @All(open, false, "Untick all") }
+                    </div>
+                    <ul>
+                        @foreach (var line in view.Lines)
+                        {
+                            <li class="rec-line" id="line-@line.TransactionId">
+                                <TickForm Account="@account.Id" Reconciliation="@open.Id" Transaction="@line.TransactionId" Tick="!line.Ticked" Row="@($"#line-{line.TransactionId}")">
+                                    <button class="rec-tick" type="submit" id="tick-@line.TransactionId" aria-pressed="@(line.Ticked ? "true" : "false")"
+                                            aria-label="@($"Ticked: {line.Description}, {MoneyText.Format(line.AmountCents, plus: true)}, {DayText.Short(line.Date)}")">
+                                        <span class="rec-box" aria-hidden="true">@if (line.Ticked) { <Icon Name="check" /> }</span>
+                                        <span aria-hidden="true">@(line.Ticked ? "Ticked" : "Tick")</span>
+                                    </button>
+                                </TickForm>
+                                <span class="rec-desc">@line.Description</span>
+                                <span class="rec-amount"><Money Cents="line.AmountCents" Flow="true" /></span>
+                                <span class="rec-meta">
+                                    <a class="tap" href="/transactions?account_id=@account.Id&edit=@line.TransactionId">@DayText.Short(line.Date)<span class="visually-hidden">, edit @line.Description</span></a>
+                                    @if (line.TransferAccountId.Length > 0) { <span><Icon Name="transfer" />Transfer @(line.AmountCents < 0 ? "to" : "from") @names!.AccountName(line.TransferAccountId)</span> }
+                                    @if (LastDate is { } last && line.Date.ToDay() <= last) { <span>Not on the last statement</span> }
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                    @if (view.LineCount > view.PageSize)
+                    {
+                        var pages = (view.LineCount + view.PageSize - 1) / view.PageSize;
+                        <nav class="pager" aria-label="Pages of transactions">
+                            <span>Page @view.Page of @pages</span>
+                            <span class="actions">
+                                <a class="btn" href="@(view.Page > 1 ? $"{Address}?p={view.Page - 1}" : null)" aria-disabled="@(view.Page == 1 ? "true" : null)">Earlier</a>
+                                <a class="btn" href="@(view.Page < pages ? $"{Address}?p={view.Page + 1}" : null)" aria-disabled="@(view.Page == pages ? "true" : null)">Later</a>
+                            </span>
+                        </nav>
+                    }
+                }
+            </section>
+            @* Replaced after a tick too: both forms carry the version, which each tick changes. *@
+            <div class="actions" id="rec-end">
+                <RevealForm Action="@($"{Address}/change")" Label="Change the statement" Submit="Save statement">
+                    <input type="hidden" name="reconciliation" value="@open.Id" />
+                    <input type="hidden" name="version" value="@open.Version" />
+                    <div class="form-grid">
+                        <Field Name="statement_date" Label="Statement closing date" Type="date" Value="@DayText.ForInput(open.StatementDate.ToDay())" />
+                        <div class="stack stack--tight"><BalanceField Name="closing_cents" Label="Closing balance" DebtLabel="Amount owed at closing" Debt="account.IsDebt" Cents="open.ClosingCents" SavedAsDebt="account.IsDebt" /></div>
+                    </div>
+                </RevealForm>
+                <RevealForm Action="@($"{Address}/discard")" Label="Discard" Submit="Discard this reconciliation" Danger="true">
+                    <input type="hidden" name="reconciliation" value="@open.Id" />
+                    <input type="hidden" name="version" value="@open.Version" />
+                    <p>The ticks are forgotten. Your transactions stay as they are.</p>
+                </RevealForm>
+            </div>
+        </div>
+    }
+    @if (view.Finished.Count > 0)
+    {
+        <section class="panel">
+            <h2>Reconciled statements</h2>
+            <ul class="list">
+                @foreach (var (index, statement) in view.Finished.Index())
+                {
+                    <li>
+                        <span class="list-main">
+                            <strong>@DayText.Short(statement.StatementDate)</strong>
+                            <small>@MoneyText.Format(Shown(statement.ClosingCents))@(account.IsDebt ? " owed" : ""), @ImportWords.Count(statement.TransactionCount, "transaction")</small>
+                            @if (statement.DifferenceCents == 0) { <span class="state state--new"><Icon Name="check" />Agrees</span> }
+                            else { <span class="state state--maybe state--long"><Icon Name="alert" />No longer agrees: out by @MoneyText.Format(Math.Abs(statement.DifferenceCents))</span> }
+                        </span>
+                        @if (index == 0 && view.Open is null && account.ClosedOn is null)
+                        {
+                            <RevealForm Action="@($"{Address}/undo")" Label="Undo" Submit="Undo this reconciliation" Danger="true">
+                                <input type="hidden" name="reconciliation" value="@statement.Id" />
+                                <input type="hidden" name="version" value="@statement.Version" />
+                                <p>It goes back to being under way, with its ticks. Its transactions are no longer marked reconciled.</p>
+                            </RevealForm>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (view.Finished.Count > 0 && view.Open is not null) { <p class="small soft">To undo a statement, finish or discard the one under way first.</p> }
+        </section>
+    }
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "p")] private int? PageNumber { get; set; }
+    [SupplyParameterFromQuery(Name = "finished")] private bool? Finished { get; set; }
+
+    private Account? account;
+    private HouseholdNames? names;
+    private AccountReconciliation view = new();
+    private DateOnly today;
+
+    private string Address => $"/accounts/{Id}/reconcile";
+    private DateOnly? LastDate => view.Finished.Count > 0 ? view.Finished[0].StatementDate.ToDay() : null;
+    private string Since => LastDate is { } last ? $"Reconciled to {DayText.Short(last)}" : "Not reconciled yet";
+
+    /// <summary>A debt is shown as what is owed, so one in credit has a minus.</summary>
+    private long Shown(long cents) => account!.IsDebt ? -cents : cents;
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        var ct = Context.RequestAborted;
+        var found = await Api.GetAccountAsync(Id.ToString(), ct);
+        names = await HouseholdNames.LoadAsync(Api, ct);
+        if (found.Source == BalanceSource.Transactions) view = await Api.GetReconciliationAsync(found.Id, Math.Max(0, PageNumber ?? 0), ct);
+        account = found;
+    }
+
+    private RenderFragment All(Reconciliation open, bool tick, string label)
+    {
+        var action = $"{Address}/all/{(tick ? "true" : "false")}{Context.Request.QueryString}";
+        return @<form method="post" action="@action" hx-post="@action" hx-target="#rec" hx-select="#rec" hx-swap="outerHTML" hx-sync="closest #rec:queue all" hx-disabled-elt="find button">
+            <AntiforgeryToken />
+            <input type="hidden" name="reconciliation" value="@open.Id" />
+            <button class="btn" type="submit">@label</button>
+        </form>;
+    }
+
+    private RenderFragment Explain(DifferenceHint hint, Reconciliation open)
+    {
+        string Named(ReconcileLine line) => $"{line.Description}, {MoneyText.Format(line.AmountCents, plus: true)} on {DayText.Short(line.Date)}";
+
+        return hint.Kind switch
+        {
+            HintKind.TickExact => Offer($"{Named(hint.Line)} is exactly the difference. Is it on the statement?", hint.Line, true, "Tick it", open),
+            HintKind.UntickExact => Offer($"{Named(hint.Line)} is exactly the difference. Is it really on the statement?", hint.Line, false, "Untick it", open),
+            HintKind.WrongSign => Link($"{Named(hint.Line)} may be the wrong way round: money in for money out, or out for in.", hint.Line, "Check it"),
+            HintKind.Repeat => Link($"{Named(hint.Line)} may be there twice: again on {DayText.Short(hint.Other.Date)}.{(hint.OneReconciled ? " One of them is already reconciled." : "")}",
+                hint.OneReconciled && hint.Other.Date.ToDay() < hint.Line.Date.ToDay() ? hint.Line : hint.Other, "Check it"),
+            HintKind.JustAfter => Link($"{Named(hint.Line)} is just after the statement date and is exactly the difference. If it is on the statement, the date of one of them is out.", hint.Line, "Check it"),
+            HintKind.EarlierStatement => @<span class="list-main">The statement of @DayText.Short(hint.Date) is already out by @MoneyText.Format(Math.Abs(hint.Cents)). The problem may start on or before then.</span>,
+            _ => @<span class="list-main">This is the first reconciliation, so the opening balance may be wrong. If nothing is missing, it would be @MoneyText.Format(Shown(hint.Cents))@(account!.IsDebt ? " owed" : "") on @DayText.Short(hint.Date). <a class="tap" href="/accounts/@Id">Edit the account</a></span>,
+        };
+    }
+
+    private RenderFragment Offer(string words, ReconcileLine line, bool tick, string label, Reconciliation open) =>
+        @<text>
+            <span class="list-main">@words</span>
+            <TickForm Account="@account!.Id" Reconciliation="@open.Id" Transaction="@line.TransactionId" Tick="tick"><button class="btn" type="submit">@label</button></TickForm>
+        </text>;
+
+    private RenderFragment Link(string words, ReconcileLine line, string label) =>
+        @<text>
+            <span class="list-main">@words</span>
+            <a class="btn" href="/transactions?account_id=@Id&edit=@line.TransactionId" aria-label="@($"{label}: {line.Description}")">@label</a>
+        </text>;
+}
