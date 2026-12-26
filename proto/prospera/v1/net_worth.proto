@@ -130,7 +130,7 @@ message GetNetWorthHistoryResponse {
   repeated NetWorthHistoryPoint points = 1;
 }
 
-// Asks for a month's money in and out.
+// Asks for a month's money in and out, or that of some days.
 message GetMoneyInOutRequest {
   // The year, such as 2026.
   int32 year = 1;
@@ -138,6 +138,10 @@ message GetMoneyInOutRequest {
   int32 month = 2;
   // Only this person's shares, or empty for the whole household.
   string person_id = 3;
+  // The first day, for other days than a month's. Leave year and month out, and give both this and to.
+  google.type.Date from = 4;
+  // The last day.
+  google.type.Date to = 5;
 }
 
 // What a category's transactions in the month add up to.

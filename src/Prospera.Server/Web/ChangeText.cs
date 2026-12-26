@@ -39,6 +39,11 @@ internal static class ChangeText
             "budget" => Budget(change, fields),
             "envelope" => Envelope(change, fields),
             "envelope_move" => Move(change, fields),
+            "assistant" => change.Action == "allowed"
+                ? new(Value(fields, "until_date") is { } until ? $"allowed AI assistants to read the household's figures until {Show("until_date", until)}" : "allowed AI assistants to read the household's figures", [])
+                : change.Action == "stopped_by_unlinking"
+                    ? new($"stopped AI assistants from reading the household's figures, by unlinking {Value(fields, "person") ?? "someone"}'s sign-in. Everyone has to allow it again", [])
+                : new("stopped AI assistants from reading the household's figures", []),
             "assumptions" => change.Action == "reset" ? new("put the forecast's assumptions back to their defaults", Lines(change)) : Changed(change, "the forecast"),
             _ => new("made a change", Lines(change)),
         };

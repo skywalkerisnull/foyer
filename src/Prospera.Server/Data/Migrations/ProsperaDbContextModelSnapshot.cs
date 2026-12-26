@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226144717_ImportFileFirst";
+    public override string LastMigrationId => "20261226153701_ImportFileFirst";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -337,6 +337,80 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_account_terms_savings", "kind <> 'Savings' OR num_nulls(bonus_bp, bonus_rule) = 0");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AssistantAgreementEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateTimeOffset>("AgreedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("agreed_at");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ends_at");
+
+                b.HasKey("PersonId");
+
+                b.ToTable("assistant_agreements", t =>
+                    {
+                        t.HasCheckConstraint("ck_assistant_agreements_ends", "ends_at > agreed_at");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AssistantCallEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(id);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<DateOnly?>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("PersonName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("person_name");
+
+                b.Property<bool>("Refused")
+                    .HasColumnType("boolean")
+                    .HasColumnName("refused");
+
+                b.Property<int>("Rows")
+                    .HasColumnType("integer")
+                    .HasColumnName("rows");
+
+                b.Property<DateOnly?>("To")
+                    .HasColumnType("date")
+                    .HasColumnName("to_date");
+
+                b.Property<string>("Tool")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("tool");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                b.ToTable("assistant_calls");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AssumptionsEntity", b =>
@@ -2235,6 +2309,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("PaidFromAccountId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AssistantAgreementEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>

@@ -33,6 +33,7 @@ internal static class WebEndpoints
         app.MapShareForms();
         app.MapOffsetForms();
         app.MapSearch();
+        app.MapAssistantForms();
         app.MapExports();
     }
 

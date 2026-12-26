@@ -108,6 +108,15 @@ service ScenarioService {
       body: "*"
     };
   }
+
+  // Runs the baseline and the same with some changes made, without a scenario. Nothing is stored. FAILED_PRECONDITION
+  // when the amounts are too large to forecast.
+  rpc TryChanges(TryChangesRequest) returns (TryChangesResponse) {
+    option (google.api.http) = {
+      post: "/v1/scenarios:try"
+      body: "*"
+    };
+  }
 }
 
 // A named list of changes to the forecast.
@@ -600,6 +609,23 @@ message CompareScenariosResponse {
   ScenarioResult baseline = 1;
   // One for each combination asked for, in the same order.
   repeated ScenarioResult combinations = 2;
+}
+
+// What to try.
+message TryChangesRequest {
+  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  int32 years = 1;
+  // The changes, 1 to 20, in the order they are made. Their ids and versions are not read, so none can name what another
+  // adds.
+  repeated ScenarioChange changes = 2;
+}
+
+// The baseline and the same with the changes, over the same days. All of it is an estimate.
+message TryChangesResponse {
+  // The forecast without changes.
+  ScenarioResult baseline = 1;
+  // The forecast with them. It has no scenario ids.
+  ScenarioResult changed = 2;
 }
 
 // One of the forecasts compared.

@@ -8,6 +8,9 @@ public sealed class HouseholdClock(TimeProvider clock, IConfiguration configurat
     private readonly TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(
         configuration["Household:TimeZone"] is { Length: > 0 } configured ? configured : DefaultTimeZone);
 
+    /// <summary>The zone's name, for the database.</summary>
+    public string ZoneId => zone.Id;
+
     public DateOnly Today() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime);
 
     /// <summary>A moment as the household's clocks show it.</summary>
