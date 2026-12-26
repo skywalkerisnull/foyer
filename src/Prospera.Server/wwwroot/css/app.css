@@ -190,7 +190,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 /* ---------- charts ---------- */
 .chart { margin: 0; container-type: inline-size; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-.chart text { fill: var(--c-ink-soft); font: var(--fs-xs) var(--font); font-variant-numeric: tabular-nums; }
+.chart text { pointer-events: none; fill: var(--c-ink-soft); font: var(--fs-xs) var(--font); font-variant-numeric: tabular-nums; }
 .chart .value-label { fill: var(--c-ink); font-weight: var(--fw-bold); }
 .chart .grid { stroke: var(--c-line); stroke-width: 1; }
 .chart .axis { stroke: var(--c-line-strong); stroke-width: 1; }
@@ -247,6 +247,16 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .account-meta { grid-column: 1; font-size: var(--fs-s); color: var(--c-ink-soft); display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
 .account-balance { grid-column: 2; grid-row: 1; text-align: right; font-size: var(--fs-l); font-weight: var(--fw-medium); }
 .account-asat { grid-column: 2; grid-row: 2; text-align: right; font-size: var(--fs-xs); color: var(--c-ink-soft); }
+.account-goals { grid-column: 1 / -1; display: grid; gap: var(--s-2); margin-top: var(--s-2); font-size: var(--fs-s); }
+.account-goals > span { display: grid; justify-items: start; gap: var(--s-1); }
+.account-goals > span > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.group-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.group-choices { display: grid; }
+.group-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: var(--tap); padding: var(--s-2) 0; border: 0; border-bottom: 1px solid var(--c-line); background: transparent; color: var(--c-ink); font: inherit; text-align: left; cursor: pointer; }
+.group-choice:last-child { border-bottom: 0; }
+.group-choice:hover { background: var(--c-sunken); }
+.group-choice > span { display: grid; }
+.group-choice[aria-pressed="true"] { color: var(--c-accent); }
 .stale { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--c-warn); font-weight: var(--fw-medium); }
 .stale .icon { width: 1rem; height: 1rem; }
 .balance-now { font-size: var(--fs-2xl); font-weight: 800; line-height: var(--lh-tight); }
@@ -562,13 +572,13 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .table--stack .working > td::before { content: none; }
 }
 
-/* Search, and the bar over every page on a phone. */
+/* Search, and the bar over every page. */
 .topbar { display: flex; align-items: center; gap: var(--s-2); padding: calc(env(safe-area-inset-top) + var(--s-2)) max(var(--s-4), env(safe-area-inset-right)) 0 max(var(--s-4), env(safe-area-inset-left)); }
 .topbar .brand { margin-right: auto; min-height: var(--tap); }
 .topbar-action { display: inline-grid; place-items: center; min-width: var(--tap); min-height: var(--tap); border-radius: 50%; color: var(--c-ink); text-decoration: none; }
 .topbar-action .icon { width: 1.5rem; height: 1.5rem; }
 .topbar-action[aria-current="page"] { background: var(--c-accent-wash); color: var(--c-accent); }
-.nav .nav-search { display: none; }
+.topbar-search { display: none; }
 .search-form { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .search-input { flex: 1 1 12rem; min-width: 0; font-size: var(--fs-l); }
 .main > .search-status { margin-top: var(--s-2); min-height: 1.5em; }
@@ -584,10 +594,14 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .search-amount { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 .search-amount small { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); }
 @media (min-width: 48rem) {
-  .topbar { display: none; }
-  .nav .nav-search { display: flex; align-items: center; gap: var(--s-2); padding-left: var(--s-3); margin-block: calc(-1 * var(--s-2)); }
-  .nav .nav-search--here { visibility: hidden; }
-  .nav-search .icon { flex: none; color: var(--c-ink-soft); }
-  .nav-search .input { min-width: 0; width: 100%; }
+  .nav { grid-row: 1 / span 2; }
+  .shell { grid-template-rows: auto 1fr; }
+  .topbar, .main { grid-column: 2; }
+  .topbar { padding: var(--s-4) var(--s-6) 0; }
+  .topbar:not(.topbar--search) + .main { padding-top: var(--s-5); }
+  .topbar > :not(.topbar-search), .topbar--search { display: none; }
+  .topbar .topbar-search { display: block; position: relative; flex: 0 1 36rem; }
+  .topbar-search .icon { position: absolute; left: var(--s-3); top: 50%; transform: translateY(-50%); color: var(--c-ink-soft); pointer-events: none; }
+  .topbar-search .input { width: 100%; padding-left: calc(var(--s-3) + 1.75rem); }
 }
 @media print { .topbar { display: none; } }
