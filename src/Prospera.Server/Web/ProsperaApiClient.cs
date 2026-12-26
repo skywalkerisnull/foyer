@@ -304,6 +304,14 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<string> SetBudgetAccountAsync(SetBudgetAccountRequest request, CancellationToken ct = default) =>
         (await SendAsync<SetBudgetAccountResponse>(HttpMethod.Put, $"v1/budgets/accounts/{Uri.EscapeDataString(request.AccountId)}", request, ct)).BudgetId;
 
+    /// <summary>What <see cref="SetBudgetAccountAsync"/> would change.</summary>
+    public Task<PreviewBudgetAccountResponse> PreviewBudgetAccountAsync(string accountId, bool inBudget, CancellationToken ct = default) =>
+        SendAsync<PreviewBudgetAccountResponse>(HttpMethod.Get, $"v1/budgets/accounts/{Uri.EscapeDataString(accountId)}/preview?in_budget={(inBudget ? "true" : "false")}", null, ct);
+
+    /// <summary>The accounts that money only passes through and that no budget counts.</summary>
+    public async Task<IReadOnlyList<BudgetAccountSuggestion>> SuggestBudgetAccountsAsync(CancellationToken ct = default) =>
+        (await SendAsync<SuggestBudgetAccountsResponse>(HttpMethod.Get, "v1/budgets/accounts:suggest", null, ct)).Suggestions;
+
     /// <summary>A budget for the week or month a date is in; today's when it isn't set.</summary>
     public Task<BudgetPeriod> GetBudgetPeriodAsync(GetBudgetPeriodRequest request, CancellationToken ct = default) =>
         SendAsync<BudgetPeriod>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/period{Query([("view", Number((int)request.View)), .. Day("date", request.Date)])}", null, ct);

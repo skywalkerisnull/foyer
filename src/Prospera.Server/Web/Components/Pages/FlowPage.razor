@@ -1,5 +1,6 @@
 @page "/flow"
 @using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Flows
 @inject ProsperaApiClient Api
@@ -43,19 +44,21 @@
     {
         var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
         <p>@MoneyText.Format(into) came in from outside and @MoneyText.Format(outOf) went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a class="tap tap--after" href="/transactions?category_id=none">Sort them</a></text> }</p>
-        <ol class="flow-route" aria-label="The way the money went">
-            @foreach (var line in route)
-            {
-                <li class="@($"flow-depth-{Math.Min(line.Depth, 4)}")">
-                    <a href="#@FlowPicture.CardId(line.Account.AccountId)">@line.Account.Name</a>
-                    <span class="money">@MoneyText.Format(line.OnlyReceived ? line.InCents : line.OutCents)</span>
-                    <small>@(line.OnlyReceived ? FlowRoute.Received(line.Account) : line.OutCents == 0 ? "nothing left it" : FlowRoute.Words(line))@(line.From.Count > 1 ? $", from {AccountText.List(line.From)}" : "")</small>
-                </li>
-            }
-        </ol>
+        <div class="chart">
+            <ol class="flow-route" aria-label="The way the money went">
+                @foreach (var line in route)
+                {
+                    <li class="@($"flow-depth-{Math.Min(line.Depth, 4)}")">
+                        <a href="#@FlowPicture.CardId(line.Account.AccountId)">@line.Account.Name</a>
+                        <span class="money">@MoneyText.Format(line.OnlyReceived ? line.InCents : line.OutCents)</span>
+                        <small>@(line.OnlyReceived ? FlowRoute.Received(line.Account) : line.OutCents == 0 ? "nothing left it" : FlowRoute.Words(line))@(line.From.Count > 1 ? $", from {AccountText.List(line.From)}" : "")</small>
+                    </li>
+                }
+            </ol>
+            @if (picture is not null) { <FlowChart Picture="picture" /> }
+        </div>
         @if (picture is not null)
         {
-            <div class="chart"><FlowChart Picture="picture" /></div>
             @foreach (var note in picture.Notes) { <p class="chart-notes flow-wide">@note</p> }
         }
         @foreach (var loop in flow.Loops)
@@ -66,6 +69,7 @@
         <p class="chart-notes">Money in an account is mixed. This shows what moved between accounts and what each paid, not which dollar paid for what.</p>
     }
 </section>
+<HoldingOffers Offers="holding" Budgets="budgets" Names="names" />
 @if (flow.Accounts.Count > 0)
 {
     <section class="panel flow-wide" aria-labelledby="flow-table">
@@ -115,6 +119,8 @@
     private HouseholdNames? names;
     private FlowPicture? picture;
     private IReadOnlyList<FlowRouteLine> route = [];
+    private IReadOnlyList<BudgetAccountSuggestion> holding = [];
+    private IReadOnlyList<Budget> budgets = [];
 
     private string Wanted => Pay ?? "";
     private bool ByPay => flow!.Period == FlowPeriod.PayCycle;
@@ -130,8 +136,10 @@
         var known = DayText.TryParse(Date, out var day) && day.Year >= Fields.EarliestYear;
         var request = new GetFlowRequest { Period = FlowPeriod.Month, Date = known ? day.ToProto() : null };
         if (Guid.TryParse(Wanted, out _)) (request.Period, request.PayItemId) = (FlowPeriod.PayCycle, Wanted);
-        var (loading, asking) = (HouseholdNames.LoadAsync(Api, ct), Api.GetFlowAsync(request, ct));
-        await Task.WhenAll(loading, asking);
+        var (loading, asking, offering) = (HouseholdNames.LoadAsync(Api, ct), Api.GetFlowAsync(request, ct), Api.SuggestBudgetAccountsAsync(ct));
+        await Task.WhenAll(loading, asking, offering);
+        holding = await offering;
+        if (holding.Count > 0) budgets = await Api.ListBudgetsAsync(ct);
         flow = await asking;
         picture = FlowPicture.Of(flow);
         route = FlowRoute.Of(flow);

@@ -55,6 +55,6 @@ public static class FlowRoute
     public static string Words(FlowRouteLine line)
     {
         var parts = new[] { ("passed on", line.PassedOnCents), ("spent", line.SpentCents), ("not sorted", line.NotSortedCents) }.Where(p => p.Item2 > 0).ToList();
-        return parts.Count == 1 ? $"all {parts[0].Item1}" : string.Join(", ", parts.Select(p => $"{p.Item1} {MoneyText.Format(p.Item2)}"));
+        return parts.Count == 1 ? parts[0].Item1 : string.Join(", ", parts.Select(p => $"{p.Item1} {MoneyText.Format(p.Item2)}"));
     }
 }

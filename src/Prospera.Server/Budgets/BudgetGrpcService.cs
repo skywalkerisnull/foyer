@@ -62,7 +62,7 @@ public sealed partial class BudgetGrpcService(
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = (await db.LockAccountAsync(id, ct)).RequireOpen();
-        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance comes from recorded values, so there is no spending to see.");
+        RequireTransactions(account);
         var chosen = await db.BudgetAccounts.SingleOrDefaultAsync(a => a.AccountId == id, ct);
         var before = BudgetLines.BudgetOf(account, chosen?.InBudget);
         if (before is not null != request.InBudget)
@@ -70,6 +70,12 @@ public sealed partial class BudgetGrpcService(
             if (chosen is null) db.BudgetAccounts.Add(chosen = new BudgetAccountEntity { AccountId = id });
             chosen.InBudget = request.InBudget;
             changes.Record(RecordTypes.Account, id, "changed", [new("in_budget", YesNo(!request.InBudget), YesNo(request.InBudget))]);
+            await db.SaveChangesAsync(ct);
+        }
+        else if (chosen is null && !request.InBudget)
+        {
+            // Nothing counts differently, but now someone has said so, and it isn't suggested again.
+            db.BudgetAccounts.Add(new() { AccountId = id });
             await db.SaveChangesAsync(ct);
         }
 

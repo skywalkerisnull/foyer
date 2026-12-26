@@ -135,8 +135,8 @@ public sealed partial class FlowPictureTests
         Assert.Equal((11_039_81, 10_100_00, 133_99, 0), (joint.InCents, joint.PassedOnCents, joint.SpentCents, joint.NotSortedCents));
         Assert.Equal("passed on $10,100.00, spent $133.99", FlowRoute.Words(joint));
         Assert.Equal(["Aubrey everyday", "Sam everyday"], joint.From);
-        Assert.Equal("all passed on", FlowRoute.Words(route.Single(l => l.Account.Name == "Loan holding")));
-        Assert.Equal("all spent", FlowRoute.Words(route.Single(l => l.Account.Name == "Rewards card")));
+        Assert.Equal("passed on", FlowRoute.Words(route.Single(l => l.Account.Name == "Loan holding")));
+        Assert.Equal("spent", FlowRoute.Words(route.Single(l => l.Account.Name == "Rewards card")));
         Assert.Equal(["Home loan", "Car loan", "Rainy day", "Holidays", "New car", "Christmas"], route.Where(l => l.OnlyReceived).Select(l => l.Account.Name));
         Assert.Equal("repaid", FlowRoute.Received(route.Single(l => l.Account.Name == "Car loan").Account));
     }
