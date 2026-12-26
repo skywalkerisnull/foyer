@@ -8,11 +8,13 @@ public sealed class GoalEnvelopes
     private readonly Dictionary<string, (Envelope Envelope, Budget Budget)> all;
 
     private readonly IReadOnlyList<Budget> budgets;
+    private readonly Lazy<IReadOnlyDictionary<string, string>> toldApart;
 
     private GoalEnvelopes(IReadOnlyList<Budget> budgets, IReadOnlyList<(Envelope Envelope, Budget Budget)> all, DateOnly today)
     {
         this.budgets = budgets;
         this.all = all.ToDictionary(e => e.Envelope.Id);
+        toldApart = new(() => all.GroupBy(e => e.Budget.Id).SelectMany(b => ToldApart.Names(b.Select(e => (e.Envelope.Id, e.Envelope.Name, "")))).ToDictionary());
         Open = [.. all.Select(e => e.Envelope).Where(e => e.Kind == EnvelopeKind.SetAside && !(e.ArchivedFrom?.ToDay() <= today))];
     }
 
@@ -28,6 +30,11 @@ public sealed class GoalEnvelopes
     public Budget? Budget(string id) => budgets.FirstOrDefault(b => b.Id == id);
 
     public Envelope? Find(string id) => all.TryGetValue(id, out var found) ? found.Envelope : null;
+
+    /// <summary>An envelope's name, with a number when another in its budget has the same; null when there is no such envelope.</summary>
+    internal string? NameApart(string id) => toldApart.Value.GetValueOrDefault(id);
+
+    internal Budget? BudgetIn(string envelopeId) => all.TryGetValue(envelopeId, out var found) ? found.Budget : null;
 
     /// <summary>"the joint budget" or "Alex's budget".</summary>
     public string BudgetOf(string envelopeId) => BudgetText.Budget(all.TryGetValue(envelopeId, out var found) ? found.Budget.Name : null);

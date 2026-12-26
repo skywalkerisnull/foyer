@@ -8,14 +8,14 @@
         @foreach (var group in Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)))
         {
             var (first, rest) = (group.First(), group.Skip(1).ToList());
-            var (label, urgent, title, more) = Say(first);
+            var (label, urgent, title, more) = Say(first, Ask.PersonId.Length > 0, CapConfirmed);
             <li>
                 <span class="state @(urgent ? "state--maybe" : "state--seen")"><Icon Name="@(urgent ? "alert" : "info")" />@label</span>
                 <span class="list-main">@title<small>@more</small>
                     @if (rest.Count > 0)
                     {
                         <details class="data-table"><summary>@(rest.Count == 1 ? "Once more" : $"{rest.Count} more times")</summary>
-                            @foreach (var again in rest) { <small>@Say(again).More</small> }
+                            @foreach (var again in rest) { <small>@Say(again, Ask.PersonId.Length > 0, CapConfirmed).More</small> }
                         </details>
                     }
                 </span>
@@ -26,7 +26,7 @@
         {
             <li>
                 <span class="state state--seen"><Icon Name="info" />Old value</span>
-                <span class="list-main">@account.Name was last valued on @DayText.Short(account.ValuedOn)<small>The forecast starts from that figure.</small></span>
+                <span class="list-main">@account.Name was last valued on @DayText.Short(account.ValuedOn)<small>@OldMore</small></span>
                 <a href="/accounts/@account.Id">Record a value</a>
             </li>
         }
@@ -35,6 +35,7 @@
 </section>
 
 @code {
+    internal const string OldMore = "The forecast starts from that figure.";
     private const int DaysUntilOld = 90;
 
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
@@ -48,19 +49,25 @@
     private List<ForecastAccount> old = [];
 
     protected override void OnParametersSet() =>
-        old = [.. Run.Accounts.Where(a => a.ChangeId.Length == 0 && a.ValuedOn is not null && a.ValuedOn.ToDay() < Run.Start.ToDay().AddDays(-DaysUntilOld))];
+        old = [.. Old(Run)];
 
-    private (string Label, bool Urgent, string Title, string More) Say(ForecastWarning warning)
+    /// <summary>The accounts whose value is too old to start from without a word.</summary>
+    internal static IEnumerable<ForecastAccount> Old(RunForecastResponse run) =>
+        run.Accounts.Where(a => a.ChangeId.Length == 0 && a.ValuedOn is not null && a.ValuedOn.ToDay() < run.Start.ToDay().AddDays(-DaysUntilOld));
+
+    /// <param name="ofPerson">Whether the forecast is one person's share.</param>
+    /// <param name="capConfirmed">See <see cref="CapConfirmed"/>.</param>
+    internal static (string Label, bool Urgent, string Title, string More) Say(ForecastWarning warning, bool ofPerson, bool capConfirmed)
     {
         var (on, amount) = (DayText.Short(warning.Date), MoneyText.Dollars(warning.Cents));
         return warning.Kind switch
         {
             ForecastWarningKind.Shortfall => ("Runs short", true, $"{warning.Label} goes below zero",
-                $"From {on}, down to {amount}.{(Ask.PersonId.Length > 0 ? " That is the whole account." : "")} Money in other accounts isn't moved to cover it."),
+                $"From {on}, down to {amount}.{(ofPerson ? " That is the whole account." : "")} Money in other accounts isn't moved to cover it."),
             ForecastWarningKind.LoanNotCleared => ("Not paid off", true, $"{warning.Label} isn't paid off by the end of its term", $"{amount} is still owed on {on}."),
             ForecastWarningKind.InterestOnlyEnded => ("Repayment changes", true, warning.Label, $"Its interest-only period ends on {on}."),
             ForecastWarningKind.ConcessionalCapPassed => ("Over the cap", true, warning.Label,
-                $"They come to {amount} by the end of that tax year. The forecast doesn't add the extra tax.{(CapConfirmed ? "" : " This cap isn't confirmed, so check it with the tax office.")}"),
+                $"They come to {amount} by the end of that tax year. The forecast doesn't add the extra tax.{(capConfirmed ? "" : " This cap isn't confirmed, so check it with the tax office.")}"),
             ForecastWarningKind.AssumedTaxYear => ("Assumed", false, warning.Label, "Rates for later years aren't published yet."),
             ForecastWarningKind.LastTaxYearLeftOut => ("Left out", false, warning.Label, "Prospera doesn't know last year's tax, so allow for it yourself."),
             ForecastWarningKind.TaxNotSettled => ("Left out", true, warning.Label, $"It would be settled on {on}, but isn't in these figures. Add an everyday account of theirs."),

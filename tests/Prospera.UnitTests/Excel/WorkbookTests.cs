@@ -134,6 +134,24 @@ public class WorkbookTests
     }
 
     [Fact]
+    public void Columns_with_one_heading_keep_their_own_totals()
+    {
+        var book = new Workbook();
+        var sheet = book.AddSheet("One", "One", [], new Column("Date"), new Column("Alex's part", Total: true), new Column("Alex's part", Total: true), new Column("DATE"));
+        sheet.AddRow(Cell.Blank, Cell.Money(100), Cell.Money(7));
+        sheet.AddRow(Cell.Blank, Cell.Money(20), Cell.Money(5));
+        sheet.AddTotals();
+
+        var one = Read(book)["One"];
+        Assert.Equal(("SUBTOTAL(109,B3:B4)", 120), (one["B5"].Formula, one["B5"].Cents));
+        Assert.Equal(("SUBTOTAL(109,C3:C4)", 12), (one["C5"].Formula, one["C5"].Cents));
+        Assert.Equal(["Date", "Alex's part", "Alex's part (2)", "DATE (2)"], one.Headings);
+        // Asked for by that heading, it could be either.
+        Assert.Throws<ArgumentException>(() => sheet.At("Alex's part", 3));
+        Assert.Throws<ArgumentException>(() => sheet.Range("Alex's part"));
+    }
+
+    [Fact]
     public void Headings_are_bold_stay_in_view_and_filter_the_table()
     {
         var book = new Workbook();

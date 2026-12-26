@@ -56,6 +56,7 @@ builder.Services.AddRazorComponents();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAntiforgery(o => { o.Cookie.Name = "prospera.af"; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 builder.Services.AddScoped<PageState>();
+builder.Services.AddSingleton<ExportTurn>();
 builder.Services.AddExceptionHandler<PageFailureLog>();
 
 builder.Services.AddSingleton<DatabaseHealthCheck>();

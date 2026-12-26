@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Excel;
@@ -84,7 +85,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Equal(rows, sheet.Rows.Count);
         Assert.Equal(expected.Select(t => ((DateOnly?)t.Date.ToDay(), t.Description, (long?)t.AmountCents)), sheet.Rows.Select(r => (r["Date"].Day, r["Description"].Text, r["Amount"].Cents)));
-        Assert.All(sheet.Rows, r => Assert.Equal((scene.Card.Name, food.Name, "Test"), (r["Account"].Text, r["Category"].Text, r["Category group"].Text)));
+        Assert.All(sheet.Rows, r => Assert.Equal(("Test account (2)", food.Name, "Test"), (r["Account"].Text, r["Category"].Text, r["Category group"].Text)));
         Assert.Equal($"{Home.Alex.DisplayName} and {Home.Sam.DisplayName}, 50/50", sheet.Rows[0]["Owners"].Text);
         // 100 + 101 + … + 2444 cents.
         Assert.Equal(-(100L + 2_444) * rows / 2, sheet.Totals["Amount"].Cents);
@@ -118,7 +119,9 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
             (sheet.Rows[1]["Amount"].Cents, sheet.Rows[1]["Category"].Text, sheet.Rows[1]["Part"].Text, sheet.Rows[1]["Whole transaction"].Cents, sheet.Rows[1]["Note"].Text));
         Assert.Equal((-2_999, fun.Name, "2 of 2"), (sheet.Rows[2]["Amount"].Cents, sheet.Rows[2]["Category"].Text, sheet.Rows[2]["Part"].Text));
         Assert.Equal([-5_000L, 5_000L], sheet.Rows.Skip(3).Select(r => r["Amount"].Cents!.Value).Order());
-        Assert.All(sheet.Rows.Skip(3), r => Assert.Equal(("Test account", ""), (r["Transfer to or from"].Text, r["Category"].Text)));
+        // All three accounts are called Test account.
+        Assert.Equal([(5_000L, "Test account (1)", "Test account (3)"), (-5_000L, "Test account (3)", "Test account (1)")], sheet.Rows.Skip(3).Select(r => (r["Amount"].Cents!.Value, r["Account"].Text, r["Transfer to or from"].Text)).OrderDescending());
+        Assert.All(sheet.Rows.Skip(3), r => Assert.Equal("", r["Category"].Text));
         Assert.Equal(1_234 - 10_000, sheet.Totals["Amount"].Cents);
 
         // By category, the other part isn't in it.
@@ -170,11 +173,72 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(run.Points.Select(p => ((DateOnly?)p.Date.ToDay(), (long?)p.MoneyInCents, (long?)p.MoneyOutCents, (long?)p.LoanRepaymentsCents, (long?)p.InterestChargedCents, (long?)p.NetWorthCents)),
             months.Rows.Select(r => (r["Date"].Day, r["Money in"].Cents, r["Money out"].Cents, r["Loan repayments"].Cents, r["Interest charged"].Cents, r["Net worth"].Cents)));
         var balances = file["Forecast balances"];
-        Assert.Equal(["Date", .. run.Accounts.Select(a => a.Name)], balances.Headings);
+        // Every account here is called Test account, so they are numbered in the order they were added.
+        var added = (await Api.ListAccountsAsync(includeClosed: true, Ct)).Where(a => a.Name == "Test account").Select(a => a.Id).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(["Date", .. run.Accounts.Select(a => a.Name == "Test account" ? $"Test account ({added.IndexOf(a.Id) + 1})" : a.Name)], balances.Headings);
         var last = Enumerable.Range(0, run.Accounts.Count).Select(i => balances[$"{(char)('B' + i)}{balances.HeaderRow + run.Points.Count}"].Cents!.Value);
         Assert.Equal(run.Points[^1].BalancesCents, last);
         Assert.Equal(run.TaxYears.Count, file["Tax years"].Rows.Count);
         Assert.Equal(run.Gaps.Select(g => g.Message), file["Assumptions"].Rows.Select(r => r["What was done"].Text));
+    }
+
+    [Fact]
+    public async Task What_the_forecast_warns_of_is_in_its_file()
+    {
+        // $2,000 a week out of an account with nothing in it, and shares last valued long ago.
+        await scene.EnvelopeAsync(200_000, account: null, name: "Too much");
+        await Home.SpendAsync(scene.Everyday, Day(2026, 12, 20), -10_000);
+        await Home.RecordAsync(await Home.AddAsync(AccountKind.Shares), Day(2026, 2, 1), 500_000);
+
+        var run = await Api.RunForecastAsync(new() { Years = 10 }, Ct);
+        Assert.Contains(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall);
+        var page = Pages.Words(await browser.ReadPageAsync("/forecast?years=10"));
+        foreach (var address in new[] { "/export/forecast?years=10", "/export/everything" })
+        {
+            var sheet = new ExcelFile(await browser.GetByteArrayAsync(address, Ct))["Worth a look"];
+            Assert.Contains(sheet.Rows, r => r["Kind"].Text == "Runs short" && r["What"].Text.EndsWith("goes below zero", StringComparison.Ordinal) && r["Details"].Text.Contains("down to −$", StringComparison.Ordinal));
+            Assert.Contains(sheet.Rows, r => r["Kind"].Text == "Old value" && r["Date"].Day == new DateOnly(2026, 2, 1));
+            if (address.EndsWith("everything", StringComparison.Ordinal)) continue;
+            Assert.Equal(run.Warnings.Count + 1, sheet.Rows.Count);
+            Assert.Equal(run.Warnings.Select(w => (DateOnly?)w.Date.ToDay()), sheet.Rows.SkipLast(1).Select(r => r["Date"].Day));
+            Assert.All(sheet.Rows, r => Assert.Contains(r["Details"].Text, page));
+        }
+    }
+
+    [Fact]
+    public async Task Things_with_one_name_are_told_apart()
+    {
+        // Two people called Alex, with $700 and $50 of their own, two accounts called Test account that end in different digits, and two envelopes and goals with one name.
+        var sam = (await Api.ListPeopleAsync(Ct)).Single(p => p.Id == Home.Sam.Id);
+        await Api.RenamePersonAsync(new() { Id = sam.Id, Version = sam.Version, DisplayName = Home.Alex.DisplayName }, Ct);
+        await Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 1), 70_000);
+        var other = Home.NewAccount(opening: 5_000);
+        (other.Owners[0].PersonId, other.LastFour) = (Home.Sam.Id, "4321");
+        var samEveryday = await Home.AddAsync(other);
+        var (first, _) = await scene.EnvelopeAsync(1_000, kind: EnvelopeKind.SetAside, name: "Trip");
+        var (second, _) = await scene.EnvelopeAsync(2_000, kind: EnvelopeKind.SetAside, name: "Trip");
+        foreach (var envelope in new[] { first, second }) await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Trip", EnvelopeId = envelope.Id, TargetCents = 500_000 });
+        var (alex, alexToo) = ($"{Home.Alex.DisplayName} (1)", $"{Home.Alex.DisplayName} (2)");
+
+        var file = await DownloadAsync("/export/everything", "everything");
+
+        var accounts = file["Accounts"];
+        Assert.Equal((70_000, 5_000), (accounts.Totals[$"{alex}'s part"].Cents, accounts.Totals[$"{alexToo}'s part"].Cents));
+        Assert.Equal(["SUBTOTAL(109,G", "SUBTOTAL(109,H"], new[] { alex, alexToo }.Select(n => accounts.Totals[$"{n}'s part"].Formula![..14]));
+        Assert.Contains("Test account (ends 4321)", accounts.Rows.Select(r => r["Account"].Text));
+        Assert.All(file.Names, n => Assert.Equal(file[n].Headings.Count, file[n].Headings.Distinct(StringComparer.OrdinalIgnoreCase).Count()));
+        Assert.Equal(accounts.Rows.Count, accounts.Rows.Select(r => r["Account"].Text).Distinct().Count());
+        Assert.Contains("Test account (ends 4321)", file["Forecast balances"].Headings);
+        Assert.Equal([alex, alexToo], file["Net worth"].Headings.Skip(1).Take(2));
+        Assert.Equal([(1_000L, "Trip (1)"), (2_000L, "Trip (2)")], file["This week"].Rows.Select(r => (r["Budget"].Cents!.Value, r["Envelope"].Text)).Order());
+        Assert.Equal([("Trip (1)", "Trip (1), in the joint budget"), ("Trip (2)", "Trip (2), in the joint budget")], file["Goals"].Rows.Select(r => (r["Goal"].Text, r["Account or envelope"].Text)).Order());
+
+        // The files of single pages say the same.
+        Assert.Contains(alexToo, (await DownloadAsync("/export/net-worth", "net-worth"))["Net worth"].Headings);
+        Assert.Contains("Test account (ends 4321)", (await DownloadAsync("/export/forecast", "forecast"))["Forecast balances"].Headings);
+        Assert.Contains("Trip (2)", (await DownloadAsync("/export/week", "budget"))["This week"].Rows.Select(r => r["Envelope"].Text));
+        Assert.Contains($"{alexToo}'s", string.Join(' ', (await DownloadAsync($"/export/forecast?who={Home.Sam.Id}", "forecast"))["Forecast by month"].Notes));
+        Assert.NotNull(samEveryday);
     }
 
     [Fact]
@@ -211,7 +275,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var progress = (await Api.ListGoalProgressAsync(ct: Ct)).Goals;
         var goal = progress[0];
         var goals = await DownloadAsync(await LinkOnAsync("/goals"), "goals");
-        Assert.Equal(["Test account", "New kitchen, in the joint budget"], goals["Goals"].Rows.Select(r => r["Account or envelope"].Text));
+        Assert.Equal(["Test account (1)", "New kitchen, in the joint budget"], goals["Goals"].Rows.Select(r => r["Account or envelope"].Text));
         Assert.Equal(progress[1].PlanDate.ToDay(), goals["Goals"].Rows[1]["Forecast or plan date"].Day);
         var row = goals["Goals"].Rows[0];
         Assert.Equal(("@Trip", true, 900_000, new DateOnly(2027, 6, 30), goal.NowCents), (row["Goal"].Text, row["Goal"].IsText, row["Amount wanted"].Cents, row["Wanted by"].Day, row["Now"].Cents));
@@ -246,7 +310,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var file = await DownloadAsync("/export/everything", "everything");
 
         Assert.Equal(["About", "Accounts", "Recorded values", "Transactions", "This week", "This month", "Weeks of the month", "Planned and actual", "Bills and income", "Forecast by month",
-            "Forecast balances", "Tax years", "Tax working", "Assumptions", "Goals", "Goals over time", "Net worth", "Categories"], file.Names);
+            "Worth a look", "Forecast balances", "Tax years", "Tax working", "Assumptions", "Goals", "Goals over time", "Net worth", "Categories"], file.Names);
         Assert.Contains("This file isn't protected.", file["About"].Notes);
         Assert.Equal((await Api.ListTransactionsAsync(new(), Ct)).TotalCount, file["Transactions"].Rows.Count);
         Assert.Equal(file.Names.Skip(1).Select(n => (n, $"{file[n].Rows.Count}")), file["About"].Rows.Select(r => (r["Sheet"].Text, r["Rows"].Text)));
@@ -280,6 +344,36 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Equal("/transactions?from=soon&text=a", badDate.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.NotFound, noBudget.StatusCode);
+    }
+
+    [Fact]
+    public async Task One_that_waits_too_long_says_to_try_again()
+    {
+        var turns = scene.Host.Services.GetRequiredService<ExportTurn>();
+        turns.Longest = TimeSpan.FromMilliseconds(50);
+        using (await turns.TakeAsync(Ct))
+        {
+            using var busy = await browser.GetAsync("/export/transactions?text=a", Ct);
+            var html = await busy.Content.ReadAsStringAsync(Ct);
+
+            Assert.Equal((HttpStatusCode.ServiceUnavailable, TimeSpan.FromSeconds(30)), (busy.StatusCode, busy.Headers.RetryAfter!.Delta));
+            Assert.Contains("Exports are busy", html);
+            Assert.Contains("href=\"/export/transactions?text=a\"", html);
+        }
+
+        // One that the page refuses gives its turn back, and so does one that is made.
+        using var refused = await browser.GetAsync("/export/transactions?from=soon", Ct);
+        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+        for (var i = 0; i < 2; i++) await DownloadAsync("/export/accounts", "accounts");
+
+        // Nor does someone who leaves half-way keep it.
+        turns.Longest = TimeSpan.FromSeconds(20);
+        using var gone = new CancellationTokenSource();
+        var left = browser.GetAsync("/export/everything", gone.Token);
+        await Task.Delay(20, Ct);
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
+        await DownloadAsync("/export/accounts", "accounts");
     }
 
     [Theory]

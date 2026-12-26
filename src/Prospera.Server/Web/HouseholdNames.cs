@@ -35,6 +35,13 @@ public sealed class HouseholdNames
         return new(await accounts, await people, await categories);
     }
 
+    /// <summary>The same household with other names, by id, for its accounts and people.</summary>
+    internal HouseholdNames With(Func<IReadOnlyList<Account>, IReadOnlyDictionary<string, string>> accountNames, Func<IReadOnlyList<Person>, IReadOnlyDictionary<string, string>> peopleNames)
+    {
+        var (named, called) = (accountNames(Accounts), peopleNames(People));
+        return new([.. Accounts.Select(a => new Account(a) { Name = named[a.Id] })], [.. People.Select(p => new Person(p) { DisplayName = called[p.Id] })], Categories);
+    }
+
     public Account? Account(string id) => accounts.GetValueOrDefault(id);
 
     public string AccountName(string id) => Account(id)?.Name ?? "Another account";
