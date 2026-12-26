@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261226153701_ImportFileFirst")]
-partial class _20261226153701_ImportFileFirst
+[Migration("20261226161338_AddReconciliations")]
+partial class _20261226161338_AddReconciliations
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -97,49 +97,6 @@ partial class _20261226153701_ImportFileFirst
 
                         t.HasCheckConstraint("ck_accounts_values_have_no_opening", "source <> 'Values' OR opening_balance_cents = 0");
                     });
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.AccountNumberEntity", b =>
-            {
-                b.Property<Guid>("AccountId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("account_id");
-
-                b.Property<string>("NumberPrint")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("number_print");
-
-                b.Property<string>("BsbPrint")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("bsb_print");
-
-                b.Property<int>("KeyId")
-                    .HasColumnType("integer")
-                    .HasColumnName("key_id");
-
-                b.HasKey("AccountId", "NumberPrint");
-
-                b.HasIndex("NumberPrint");
-
-                b.ToTable("account_numbers");
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.AccountNumberKeyEntity", b =>
-            {
-                b.Property<int>("Id")
-                    .HasColumnType("integer")
-                    .HasColumnName("id");
-
-                b.Property<byte[]>("ProtectedKey")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("protected_key");
-
-                b.HasKey("Id");
-
-                b.ToTable("account_number_keys");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountOffsetEntity", b =>
@@ -987,55 +944,13 @@ partial class _20261226153701_ImportFileFirst
                     });
             });
 
-        modelBuilder.Entity("Prospera.Server.Data.ImportAnswerEntity", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<long>("AmountCents")
-                    .HasColumnType("bigint")
-                    .HasColumnName("amount_cents");
-
-                b.Property<string>("BankId")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("bank_id");
-
-                b.Property<DateOnly>("Date")
-                    .HasColumnType("date")
-                    .HasColumnName("date");
-
-                b.Property<Guid>("ImportId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("import_id");
-
-                b.Property<string>("MatchText")
-                    .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)")
-                    .HasColumnName("match_text");
-
-                b.Property<Guid>("TransactionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("transaction_id");
-
-                b.HasKey("Id");
-
-                b.HasIndex("ImportId");
-
-                b.HasIndex("TransactionId");
-
-                b.ToTable("import_answers");
-            });
-
         modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
-                b.Property<Guid?>("AccountId")
+                b.Property<Guid>("AccountId")
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
@@ -1059,49 +974,11 @@ partial class _20261226153701_ImportFileFirst
                     .HasColumnType("integer")
                     .HasColumnName("duplicates_left_out_count");
 
-                b.Property<string>("FileAccountName")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("file_account_name");
-
-                b.Property<string>("FileBank")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)")
-                    .HasColumnName("file_bank");
-
-                b.Property<string>("FileBsbPrint")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("file_bsb_print");
-
-                b.Property<bool>("FileEndingFromName")
-                    .HasColumnType("boolean")
-                    .HasColumnName("file_ending_from_name");
-
-                b.Property<string>("FileKind")
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("file_kind");
-
-                b.Property<string>("FileLastFour")
-                    .HasMaxLength(4)
-                    .HasColumnType("character varying(4)")
-                    .HasColumnName("file_last_four");
-
                 b.Property<string>("FileName")
                     .IsRequired()
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("file_name");
-
-                b.Property<string>("FileNumberPrint")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("file_number_print");
-
-                b.Property<bool>("FilledLastFour")
-                    .HasColumnType("boolean")
-                    .HasColumnName("filled_last_four");
 
                 b.Property<string>("Format")
                     .IsRequired()
@@ -1109,31 +986,9 @@ partial class _20261226153701_ImportFileFirst
                     .HasColumnType("character varying(20)")
                     .HasColumnName("format");
 
-                b.Property<Guid?>("GroupId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("group_id");
-
-                b.Property<int>("KeptCount")
-                    .HasColumnType("integer")
-                    .HasColumnName("kept_count");
-
                 b.Property<int>("LeftOutCount")
                     .HasColumnType("integer")
                     .HasColumnName("left_out_count");
-
-                b.Property<bool>("MappingChosen")
-                    .HasColumnType("boolean")
-                    .HasColumnName("mapping_chosen");
-
-                b.Property<string>("Match")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("account_match");
-
-                b.Property<bool>("MismatchAccepted")
-                    .HasColumnType("boolean")
-                    .HasColumnName("mismatch_accepted");
 
                 b.Property<long?>("NewOpeningBalanceCents")
                     .HasColumnType("bigint")
@@ -1155,29 +1010,9 @@ partial class _20261226153701_ImportFileFirst
                     .HasColumnType("integer")
                     .HasColumnName("problem_count");
 
-                b.Property<bool>("RecordsShared")
-                    .HasColumnType("boolean")
-                    .HasColumnName("records_shared");
-
-                b.Property<DateTimeOffset?>("RemovedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("removed_at");
-
-                b.Property<Guid?>("RemovedBy")
-                    .HasColumnType("uuid")
-                    .HasColumnName("removed_by");
-
-                b.Property<int>("RemovedCount")
-                    .HasColumnType("integer")
-                    .HasColumnName("removed_count");
-
                 b.Property<int>("SavedCount")
                     .HasColumnType("integer")
                     .HasColumnName("saved_count");
-
-                b.Property<int>("Section")
-                    .HasColumnType("integer")
-                    .HasColumnName("section");
 
                 b.Property<string>("State")
                     .IsRequired()
@@ -1200,82 +1035,10 @@ partial class _20261226153701_ImportFileFirst
 
                 b.ToTable("imports", t =>
                     {
-                        t.HasCheckConstraint("ck_imports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
-
-                        t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NULL OR state = 'Draft') AND (state <> 'Draft' OR content IS NOT NULL OR group_id IS NOT NULL)");
+                        t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NOT NULL) = (state = 'Draft')");
 
                         t.HasCheckConstraint("ck_imports_opening_whole", "num_nulls(previous_opening_date, previous_opening_balance_cents, new_opening_date, new_opening_balance_cents) IN (0, 4)");
                     });
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.ImportFileEntity", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<byte[]>("Content")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("content");
-
-                b.HasKey("Id");
-
-                b.ToTable("import_files");
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.ImportGivenIdEntity", b =>
-            {
-                b.Property<Guid>("TransactionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("transaction_id");
-
-                b.Property<string>("BankId")
-                    .IsRequired()
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("bank_id");
-
-                b.Property<Guid>("ImportId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("import_id");
-
-                b.HasKey("TransactionId");
-
-                b.HasIndex("ImportId");
-
-                b.ToTable("import_given_ids");
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.ImportRecognisedEntity", b =>
-            {
-                b.Property<Guid>("ImportId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("import_id");
-
-                b.Property<Guid>("TransactionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("transaction_id");
-
-                b.Property<string>("AsBankId")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("as_bank_id");
-
-                b.Property<DateOnly?>("AsDate")
-                    .HasColumnType("date")
-                    .HasColumnName("as_date");
-
-                b.Property<string>("AsDescription")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)")
-                    .HasColumnName("as_description");
-
-                b.HasKey("ImportId", "TransactionId");
-
-                b.HasIndex("TransactionId");
-
-                b.ToTable("import_recognised");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.PayDetailEntity", b =>
@@ -1381,6 +1144,71 @@ partial class _20261226153701_ImportFileFirst
                     {
                         t.HasCheckConstraint("ck_person_tax_deductions", "other_deductions_yearly_cents >= 0");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<long>("ClosingCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("closing_cents");
+
+                b.Property<bool>("IsFinished")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_finished");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
+                b.Property<DateOnly>("StatementDate")
+                    .HasColumnType("date")
+                    .HasColumnName("statement_date");
+
+                b.Property<long?>("ValueBeforeCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("value_before_cents");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId", "StatementDate")
+                    .IsUnique();
+
+                b.HasIndex(new[] { "AccountId" }, "ix_reconciliations_open")
+                    .IsUnique()
+                    .HasFilter("NOT is_finished");
+
+                b.ToTable("reconciliations");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationTickEntity", b =>
+            {
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("transaction_id");
+
+                b.Property<Guid>("ReconciliationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("reconciliation_id");
+
+                b.HasKey("TransactionId");
+
+                b.HasIndex("ReconciliationId");
+
+                b.ToTable("reconciliation_ticks");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.RecordedValueEntity", b =>
@@ -2240,15 +2068,6 @@ partial class _20261226153701_ImportFileFirst
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Prospera.Server.Data.AccountNumberEntity", b =>
-            {
-                b.HasOne("Prospera.Server.Data.AccountEntity", null)
-                    .WithMany()
-                    .HasForeignKey("AccountId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Prospera.Server.Data.AccountOffsetEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountTermsEntity", null)
@@ -2468,27 +2287,13 @@ partial class _20261226153701_ImportFileFirst
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Prospera.Server.Data.ImportAnswerEntity", b =>
-            {
-                b.HasOne("Prospera.Server.Data.ImportEntity", null)
-                    .WithMany()
-                    .HasForeignKey("ImportId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
-                    .WithMany()
-                    .HasForeignKey("TransactionId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
                     .WithMany()
                     .HasForeignKey("AccountId")
-                    .OnDelete(DeleteBehavior.Cascade);
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
 
                 b.OwnsOne("Prospera.Server.Data.CsvMappingColumns", "Mapping", b1 =>
                     {
@@ -2544,36 +2349,6 @@ partial class _20261226153701_ImportFileFirst
                 b.Navigation("Mapping");
             });
 
-        modelBuilder.Entity("Prospera.Server.Data.ImportGivenIdEntity", b =>
-            {
-                b.HasOne("Prospera.Server.Data.ImportEntity", null)
-                    .WithMany()
-                    .HasForeignKey("ImportId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
-                    .WithOne()
-                    .HasForeignKey("Prospera.Server.Data.ImportGivenIdEntity", "TransactionId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.ImportRecognisedEntity", b =>
-            {
-                b.HasOne("Prospera.Server.Data.ImportEntity", null)
-                    .WithMany()
-                    .HasForeignKey("ImportId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
-                    .WithMany()
-                    .HasForeignKey("TransactionId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Prospera.Server.Data.PayDetailEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.RecurringItemEntity", null)
@@ -2593,6 +2368,30 @@ partial class _20261226153701_ImportFileFirst
                 b.HasOne("Prospera.Server.Data.PersonEntity", null)
                     .WithOne()
                     .HasForeignKey("Prospera.Server.Data.PersonTaxEntity", "PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationTickEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ReconciliationEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ReconciliationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.ReconciliationTickEntity", "TransactionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

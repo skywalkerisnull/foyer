@@ -165,8 +165,10 @@ message Transaction {
   string transfer_transaction_id = 12;
   // Its parts when it is split between categories, otherwise empty.
   repeated SplitPart parts = 13;
+  // The date of the reconciled bank statement it is on; unset when it is on none.
+  google.type.Date reconciled_on = 14;
   // The id of the import it came from; empty when it was added by hand.
-  string import_id = 14;
+  string import_id = 15;
 }
 
 // One part of a transaction that is split between categories.

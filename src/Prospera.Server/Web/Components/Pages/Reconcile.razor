@@ -1,0 +1,53 @@
+@page "/reconcile"
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<PageHead Title="Reconcile" Subtitle="Tick your transactions off against each bank statement. The longest ago is first." />
+@if (rows.Count == 0)
+{
+    <EmptyState Title="Nothing to reconcile yet">
+        <p>Bank accounts, credit cards and loans with transactions can be reconciled.</p>
+        <a class="btn btn--primary" href="/accounts">Go to accounts</a>
+    </EmptyState>
+}
+else
+{
+    <section class="panel">
+        <ul class="list">
+            @foreach (var row in rows)
+            {
+                var name = names.AccountName(row.AccountId);
+                <li>
+                    <span class="list-main">
+                        <a class="tap" href="/accounts/@row.AccountId">@name</a>
+                        <small>@(row.ReconciledTo is { } to ? $"Reconciled to {DayText.Short(to)}" : "Never reconciled")</small>
+                        <small>@ImportWords.Count(row.UnreconciledCount, "transaction") @(row.ReconciledTo is null ? "to check" : "since")@(row.EarlierCount > 0 ? $", {row.EarlierCount} of them dated before then" : "")</small>
+                        @if (row.DisagreesOn is { } on)
+                        {
+                            <span class="state state--maybe state--long"><Icon Name="alert" />No longer agrees: the statement of @DayText.Short(on) is out by @MoneyText.Format(Math.Abs(row.DisagreesCents))</span>
+                        }
+                        else if (row.ReconciledTo is not null)
+                        {
+                            <span class="state state--new"><Icon Name="check" />Agrees</span>
+                        }
+                    </span>
+                    <a class="@($"btn {(row.OpenStatementDate is null ? "" : "btn--primary")}".TrimEnd())" href="/accounts/@row.AccountId/reconcile"
+                       aria-label="@($"{(row.OpenStatementDate is null ? "Start" : "Carry on")} reconciling {name}")">@(row.OpenStatementDate is null ? "Start" : "Carry on")</a>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private IReadOnlyList<ReconcileAccount> rows = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        rows = await Api.ListReconcileAccountsAsync(Context.RequestAborted);
+        names = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
+    }
+}

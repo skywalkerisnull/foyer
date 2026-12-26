@@ -23,6 +23,12 @@
     }
     else
     {
+        @if (Row.ReconciledOn is { } statement)
+        {
+            <Notice Tone="Notice.NoticeTone.Warn" Icon="alert">
+                <p>This is on the reconciled statement of @DayText.Short(statement). If you @(Row.Imported ? "undo its import" : "change its date or amount, or delete it"), that statement will no longer agree. The category and note don't matter.</p>
+            </Notice>
+        }
         @if (Row.Imported)
         {
             <p class="small soft">From a bank file, so its date, amount and description are fixed.</p>
@@ -104,6 +110,7 @@
         {
             <RevealForm Action="@($"/transactions/{Row.Id}/delete")" Label="Delete" Submit="Delete transaction" Danger="true" Swap="main">
                 <p>This transaction was added by hand. Deleting it changes the account's balance@(IsLinked ? " and unlinks the other side of the transfer" : "").</p>
+                @if (Row.ReconciledOn is { } reconciled) { <p><strong>The reconciled statement of @DayText.Short(reconciled) will no longer agree.</strong></p> }
             </RevealForm>
         }
     }

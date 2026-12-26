@@ -6,6 +6,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Reconciliations;
 using Prospera.Server.Search;
 
 namespace Prospera.Server.Transactions;
@@ -83,15 +84,27 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = (await db.LockAccountAsync(accountId!.Value, ct)).RequireOpen();
+        var row = await AddAsync(account, Guid.CreateVersion7(), date!.Value, cents, description, categoryId, note, ct);
+        await transaction.CommitAsync(ct);
+        return new() { Transaction = await ToMessageAsync(row, ct) };
+    }
+
+    /// <summary>
+    /// Checks a typed transaction against its account, adds and saves it. The caller has locked the account and read the
+    /// fields, inside a database transaction.
+    /// </summary>
+    internal async Task<TransactionEntity> AddAsync(
+        AccountEntity account, Guid id, DateOnly date, long cents, string description, Guid? categoryId, string note, CancellationToken ct)
+    {
         if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance doesn't come from transactions, so it has none.");
-        RequireSinceOpening(account, date!.Value);
+        RequireSinceOpening(account, date);
         await RequireActiveCategoryAsync(categoryId, ct);
 
         var row = new TransactionEntity
         {
-            Id = Guid.CreateVersion7(),
+            Id = id,
             AccountId = account.Id,
-            Date = date.Value,
+            Date = date,
             AmountCents = cents,
             Description = description,
             MatchText = MatchText.From(description),
@@ -103,8 +116,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         db.Transactions.Add(row);
         changes.Record(RecordTypes.Transaction, row.Id, "created", FieldChange.Between([], Describe(row, account)));
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return new() { Transaction = await ToMessageAsync(row, ct) };
+        return row;
     }
 
     public override async Task<UpdateTransactionResponse> UpdateTransaction(UpdateTransactionRequest request, ServerCallContext context)
@@ -235,13 +247,13 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
             .Where(t => t.BankId == null && t.Id != row.Id && t.AccountId == row.AccountId && t.Date == row.Date && t.AmountCents == row.AmountCents && t.MatchText == row.MatchText)
             .MaxAsync(t => (int?)t.Occurrence, ct) ?? 0) + 1;
 
-    private static long ReadAmount(Fields read, long value, string field = "amount_cents")
+    internal static long ReadAmount(Fields read, long value, string field = "amount_cents")
     {
         if (value == 0) read.Wrong(field, "Enter an amount.");
         return read.Cents(field, value);
     }
 
-    private static string ReadDescription(Fields read, string value) =>
+    internal static string ReadDescription(Fields read, string value) =>
         read.Line("description", value, TransactionEntity.DescriptionMax, "Enter a description.");
 
     private static string ReadNote(Fields read, string value, string field = "note")
@@ -300,6 +312,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var splitIds = rows.Where(r => r.IsSplit).Select(r => r.Id).ToList();
         var parts = (splitIds.Count == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => splitIds.Contains(s.TransactionId)).OrderBy(s => s.Part).ToListAsync(ct))
             .ToLookup(s => s.TransactionId, s => new SplitPart { AmountCents = s.AmountCents, CategoryId = s.CategoryId.ToString(), Note = s.Note });
+        var reconciled = await db.ReconciledOnAsync([.. rows.Select(r => r.Id)], ct);
         return [.. rows.Select(row =>
         {
             var other = row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id);
@@ -319,6 +332,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",
                 TransferTransactionId = other?.Id.ToString() ?? "",
                 Parts = { parts[row.Id] },
+                ReconciledOn = reconciled.TryGetValue(row.Id, out var statement) ? statement.ToProto() : null,
             };
         })];
     }

@@ -12,6 +12,7 @@ using Prospera.Server.Categories;
 using Prospera.Server.Data;
 using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Reconciliations;
 using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Imports;
@@ -261,7 +262,9 @@ public sealed class ImportGrpcService(
         await MoveOpeningAsync(import, account, newOpening, reading, saved, ct);
 
         var rules = await db.ActiveRulesAsync(ct);
-        db.Transactions.AddRange(saved.Select(p => ToTransaction(p, import, rules)));
+        var rows = saved.Select(p => ToTransaction(p, import, rules)).ToList();
+        db.Transactions.AddRange(rows);
+        await TickOlderAsync(import, rows, ct);
         await GiveIdsAsync(import, reading, ct);
         RememberRecognised(import, reading, included);
         // A caller who saw these as possible duplicates and left them out has said what they are.
@@ -651,7 +654,12 @@ public sealed class ImportGrpcService(
             })
             .ToListAsync(context.CancellationToken);
         var holdings = await HoldingsAsync([.. imports.Where(i => i.AccountId is not null).Select(i => i.AccountId!.Value).Distinct()], context.CancellationToken);
-        return new() { Imports = { imports.Select(i => { var message = ToMessage(i, 0); Fill(message, holdings); return message; }) } };
+        var listed = imports.Select(i => i.Id).ToList();
+        var reconciled = await db.Transactions
+            .Where(t => t.ImportId != null && listed.Contains(t.ImportId.Value)
+                && db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished)))
+            .GroupBy(t => t.ImportId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, context.CancellationToken);
+        return new() { Imports = { imports.Select(i => { var message = ToMessage(i, 0, reconciled.GetValueOrDefault(i.Id)); Fill(message, holdings); return message; }) } };
     }
 
     /// <summary>Locks and loads an import until the transaction ends. Not a key lock: transactions may still be given to it. NOT_FOUND when it doesn't exist.</summary>
@@ -702,6 +710,20 @@ public sealed class ImportGrpcService(
         (import.PreviousOpeningDate, import.PreviousOpeningBalanceCents) = (account.OpeningDate, account.OpeningBalanceCents);
         (import.NewOpeningDate, import.NewOpeningBalanceCents) = (date, cents);
         SetOpening(account, date, cents);
+    }
+
+    /// <summary>
+    /// What is dated before the opening this import moved back was inside the old opening balance, which every reconciled
+    /// statement started from. So it goes on the earliest of them, and they still come to what they did.
+    /// </summary>
+    private async Task TickOlderAsync(ImportEntity import, IReadOnlyList<TransactionEntity> rows, CancellationToken ct)
+    {
+        if (!(import.NewOpeningDate < import.PreviousOpeningDate)) return;
+        var earliest = await db.Reconciliations.Where(r => r.AccountId == import.AccountId && r.IsFinished)
+            .OrderBy(r => r.StatementDate).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
+        if (earliest is not { } statement) return;
+        db.ReconciliationTicks.AddRange(rows.Where(t => t.Date < import.PreviousOpeningDate)
+            .Select(t => new ReconciliationTickEntity { TransactionId = t.Id, ReconciliationId = statement }));
     }
 
     private void SetOpening(AccountEntity account, DateOnly date, long cents)
@@ -1153,12 +1175,16 @@ public sealed class ImportGrpcService(
 
     private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct)
     {
-        var message = ToMessage(import, 0);
+        // Those from before an opening it moved back leave the statements agreeing when they go with it.
+        var movedBackFrom = import.NewOpeningDate < import.PreviousOpeningDate ? import.PreviousOpeningDate : null;
+        var ids = await db.Transactions.Where(t => t.ImportId == import.Id && (movedBackFrom == null || t.Date >= movedBackFrom))
+            .Select(t => t.Id).ToListAsync(ct);
+        var message = ToMessage(import, 0, (await db.ReconciledOnAsync(ids, ct)).Count);
         Fill(message, await HoldingsAsync(import.AccountId is { } account ? [account] : [], ct));
         return message;
     }
 
-    private static Import ToMessage(ImportEntity import, int categorised) => new()
+    private static Import ToMessage(ImportEntity import, int categorised, int reconciled = 0) => new()
     {
         Id = import.Id.ToString(),
         AccountId = import.AccountId?.ToString() ?? "",
@@ -1190,6 +1216,7 @@ public sealed class ImportGrpcService(
             }
             : null,
         CategorisedCount = categorised,
+        ReconciledCount = reconciled,
         MovedOpening = import.NewOpeningDate is not null,
         RemovedAt = import.RemovedAt?.ToTimestamp(),
         RemovedBy = import.RemovedBy?.ToString() ?? "",
