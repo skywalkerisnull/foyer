@@ -259,12 +259,15 @@
   }
 
   // What each line is drawn at: a band is on top of those before it, and a line with nothing of its own follows the first.
+  // A line that only follows the first one here, as a goal's recent pace does until today, is left out.
   function linesOf(map, from, to) {
-    var sums = [];
-    return map.series.map(function (series, i) { return { series: series, i: i }; }).filter(function (one) { return one.series.look !== null; }).map(function (one, place, all) {
+    var sums = [], shown = map.points.slice(from, to + 1);
+    return map.series.map(function (series, i) { return { series: series, i: i }; }).filter(function (one) { return one.series.look !== null; }).filter(function (one, place) {
+      return !place || shown.some(function (point) { return point.values[one.i]; });
+    }).map(function (one, place, all) {
       return {
         series: one.series,
-        own: map.points.slice(from, to + 1).map(function (point) { return cents(point.values[one.i] || point.values[all[0].i]); })
+        own: shown.map(function (point) { return cents(point.values[one.i] || point.values[all[0].i]); })
       };
     }).map(function (line) {
       line.at = map.how.stacked || map.how.columns ? line.own.map(function (amount, i) { return sums[i] = (sums[i] || 0) + amount; }) : line.own;

@@ -23,7 +23,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         var page = await scene.SignInAsync(phone: phone);
         var found = new List<string>();
         var charts = 0;
-        foreach (var url in new[] { "/", "/?range=5-years", "/?range=all", "/goals", "/forecast", "/forecast?people=1", "/forecast?years=30", "/week", values, whatIf })
+        foreach (var url in new[] { "/", "/?range=5-years", "/?range=all", "/goals", "/forecast", "/forecast?people=1", "/forecast?years=30", $"/week?budget={scene.Alex.Id}", values, whatIf })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
             foreach (var window in await page.Locator(".chart-window").AllAsync())
@@ -66,7 +66,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         }
 
         Assert.True(found.Count == 0, string.Join(Environment.NewLine, found.Take(30)));
-        Assert.True(charts >= 15, $"Only {charts} charts.");
+        Assert.True(charts >= 16, $"Only {charts} charts.");
     }
 
     [Fact]
@@ -94,6 +94,8 @@ public sealed class ChartWindowTests(E2eFixture fixture)
 
         // $1,000 at first and $100 more each January: a scale and dates of its own.
         Assert.NotEqual(axis, await plot.Locator("text").AllTextContentsAsync());
+        // The recent pace begins today, so there is none of it here.
+        await Expect(plot.GetByText("Recent pace")).ToHaveCountAsync(0);
         await plot.Locator(".hit").First.HoverAsync(new() { Force = true });
         await Expect(page.Locator(".chart-tip-date")).ToHaveTextAsync("Mar 2019");
         await Expect(page.Locator(".chart-tip .key").First).ToHaveTextAsync("Saved");
@@ -156,6 +158,9 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         await SwipeAsync(0, -10);
         Assert.True(await page.EvaluateAsync<double>("scrollY") > top + 60);
         await Expect(shown).ToHaveTextAsync(opened!);
+
+        // The page glides on after a flick, and a tap then only stops it.
+        for (var (last, now) = (-1d, 0d); last != now; await page.WaitForTimeoutAsync(200)) (last, now) = (now, await page.EvaluateAsync<double>("scrollY"));
 
         // Along the map: the window moves and the page stays.
         await map.EvaluateAsync("e => scrollTo({ top: e.getBoundingClientRect().top + scrollY - 400, behavior: 'instant' })");
