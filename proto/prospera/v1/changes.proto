@@ -10,7 +10,7 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // Who changed what, and when.
 //
 // Needs the "member" role. A change is recorded together with the change itself, and no method edits or
-// removes one. Putting transactions in categories is not recorded.
+// removes one. Putting transactions in categories is not recorded, except where a transfer takes one off or gives it back.
 service ChangeService {
   // Lists changes, newest first, 50 to a page.
   rpc ListChanges(ListChangesRequest) returns (ListChangesResponse) {

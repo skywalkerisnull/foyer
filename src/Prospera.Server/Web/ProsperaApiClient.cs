@@ -214,6 +214,9 @@ public sealed partial class ProsperaApiClient(HttpClient http)
         SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken),
             ("linked_by", request.LinkedBy switch { TransferLinker.Person => "TRANSFER_LINKER_PERSON", TransferLinker.Prospera => "TRANSFER_LINKER_PROSPERA", _ => "" }))}", null, ct);
 
+    public async Task<IReadOnlyList<MissingSide>> ListMissingSidesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListMissingSidesResponse>(HttpMethod.Get, "v1/transfers:missing", null, ct)).Missing;
+
     public Task<GetUnlinkedPaymentsResponse> GetUnlinkedPaymentsAsync(string budgetId, CancellationToken ct = default) =>
         SendAsync<GetUnlinkedPaymentsResponse>(HttpMethod.Get, $"v1/transfers:unlinked{Query(("budget_id", budgetId))}", null, ct);
 

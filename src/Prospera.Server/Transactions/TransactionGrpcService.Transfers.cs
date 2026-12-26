@@ -118,6 +118,7 @@ public sealed partial class TransactionGrpcService
         if (outgoing.IsSplit || incoming.IsSplit) throw AlreadySplit();
         if (outgoing.AccountId == incoming.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
         if (outgoing.AmountCents >= 0 || outgoing.AmountCents != -incoming.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
+        await ClearedCategories.ClearAsync(db, changes, rows, ct);
         Link(outgoing, incoming, accounts);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -137,6 +138,7 @@ public sealed partial class TransactionGrpcService
             .Where(s => s.Unambiguous && accounts.ContainsKey(candidates[s.OutId].AccountId) && accounts.ContainsKey(candidates[s.InId].AccountId)).ToList();
         var ids = pairs.SelectMany(p => new[] { p.OutId, p.InId }).ToList();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        await ClearedCategories.ClearAsync(db, changes, rows.Values, ct);
         foreach (var pair in pairs) Link(rows[pair.OutId], rows[pair.InId], accounts);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -154,7 +156,7 @@ public sealed partial class TransactionGrpcService
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var accountId = await db.Transactions.Where(t => t.Id == id).Select(t => (Guid?)t.AccountId).SingleOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Transaction");
-        // The other account is locked too, so where its balance comes from can't change meanwhile. Nothing on it changes, so it may be closed.
+        // The other account is locked too, so where its balance comes from can't change meanwhile. Nothing on it changes, so it may be closed by now.
         var accounts = await db.LockAccountsAsync([accountId, targetId!.Value], ct);
         var target = accounts.GetValueOrDefault(targetId.Value) ?? throw RpcErrors.NotFound("Account");
         accounts[accountId].RequireOpen();
@@ -162,8 +164,11 @@ public sealed partial class TransactionGrpcService
         if (row.IsTransfer) throw AlreadyTransfer();
         if (row.IsSplit) throw AlreadySplit();
         if (target.Id == row.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
+        // Money moved after an account closed can't have gone there. On its last day it can: that is how it was emptied.
+        if (target.ClosedOn is { } closed && row.Date > closed) throw RpcErrors.Invalid("account_id", "This account was closed before that day. Choose another one.");
+        await ClearedCategories.ClearAsync(db, changes, [row], ct);
         changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name)]);
-        (row.TransferAccountId, row.CategoryId, row.CategorisedBy, row.LinkedBy, row.LinkedReason) = (target.Id, null, CategorySource.None, LinkSource.Person, "");
+        (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (target.Id, LinkSource.Person, "");
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         // The other side may be here already.
@@ -195,6 +200,7 @@ public sealed partial class TransactionGrpcService
             var name = await db.Accounts.Where(a => a.Id == targetId).Select(a => a.Name).SingleAsync(ct);
             changes.Record(RecordTypes.Transaction, row.Id, "unlinked", [new("transfer_account", name, null)]);
             (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (null, LinkSource.Undone, "");
+            await ClearedCategories.RestoreAsync(db, changes, rows, ct);
         }
 
         await db.SaveChangesAsync(ct);
@@ -209,13 +215,13 @@ public sealed partial class TransactionGrpcService
         var id = Guid.CreateVersion7();
         foreach (var row in new[] { outgoing, incoming })
         {
-            (row.TransferId, row.TransferAccountId, row.CategoryId, row.CategorisedBy, row.LinkedBy, row.LinkedReason) = (id, null, null, CategorySource.None, LinkSource.Person, "");
+            (row.TransferId, row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (id, null, LinkSource.Person, "");
         }
         changes.Record(RecordTypes.Transfer, id, "linked", FieldChange.Between([], TransferLinks.Describe(outgoing, incoming, accounts)));
     }
 
     private Task UnlinkPairsAsync(IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct) =>
-        TransferLinks.ClearAsync(db, changes, rows, accounts, ct);
+        TransferLinks.ClearAsync(db, changes, rows, accounts, ct, deleted: rows);
 }
 
 /// <summary>What undoing a transfer between two transactions takes, whoever asks for it.</summary>
@@ -225,6 +231,7 @@ internal static class TransferLinks
     /// Clears the links of these transactions, on both sides, and records it. The accounts of both sides must be locked and
     /// given; one that isn't there means the link was made after they were chosen, which is refused as stale.
     /// </summary>
+    /// <param name="deleted">The transactions that are about to be deleted, which get no category back.</param>
     /// <param name="undone">A person said it isn't a transfer, so Prospera never links these again.</param>
     /// <param name="leaving">
     /// The transactions that go with an import being removed. A side that stays goes on waiting for the account the other was removed from, so it
@@ -232,12 +239,13 @@ internal static class TransferLinks
     /// </param>
     public static async Task ClearAsync(
         ProsperaDbContext db, ChangeRecorder changes, IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct,
-        bool undone = false, IReadOnlyCollection<Guid>? leaving = null)
+        bool undone = false, IReadOnlyCollection<Guid>? leaving = null, IReadOnlyList<TransactionEntity>? deleted = null)
     {
         var transferIds = rows.Where(r => r.TransferId is not null).Select(r => r.TransferId).Distinct().ToList();
         if (transferIds.Count == 0) return;
         var sides = await db.Transactions.Where(t => transferIds.Contains(t.TransferId)).ToListAsync(ct);
         if (sides.Any(s => !accounts.ContainsKey(s.AccountId))) throw RpcErrors.Stale();
+        var freed = new List<TransactionEntity>();
         foreach (var pair in sides.GroupBy(s => s.TransferId!.Value).ToList())
         {
             var (outgoing, incoming) = (pair.Single(r => r.AmountCents < 0), pair.Single(r => r.AmountCents > 0));
@@ -246,9 +254,15 @@ internal static class TransferLinks
             {
                 row.TransferId = null;
                 if (leaving is not null && !leaving.Contains(row.Id) && leaving.Contains(other.Id)) row.TransferAccountId = other.AccountId;
-                else (row.LinkedBy, row.LinkedReason) = (undone ? LinkSource.Undone : LinkSource.None, "");
+                else
+                {
+                    (row.LinkedBy, row.LinkedReason) = (undone ? LinkSource.Undone : LinkSource.None, "");
+                    if (leaving?.Contains(row.Id) != true && deleted?.Contains(row) != true) freed.Add(row);
+                }
             }
         }
+
+        await ClearedCategories.RestoreAsync(db, changes, freed, ct);
     }
 
     /// <summary>What the change record keeps about a transfer.</summary>

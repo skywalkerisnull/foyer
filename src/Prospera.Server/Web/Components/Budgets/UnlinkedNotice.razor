@@ -15,7 +15,27 @@
     }
 }
 
+@if (Unlinked is { Missing.Count: > 0 } waiting)
+{
+    if (Short)
+    {
+        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@TransferText.Missing(waiting.Missing.Count), so this may be wrong.</span> <a class="tap tap--after" href="/transfers#missing">Check transfers</a></p>
+    }
+    else
+    {
+        <Notice Icon="alert" Tone="Notice.NoticeTone.Warn">
+            <div>
+                @foreach (var side in waiting.Missing.Take(MostNamed)) { <p>@TransferText.Missing(side). If it was a purchase, it is missing from @Budget's spending.</p> }
+                @if (waiting.Missing.Count > MostNamed) { <p>And @(waiting.Missing.Count - MostNamed) more.</p> }
+            </div>
+            <a class="btn" href="/transfers#missing">Check @(waiting.Missing.Count == 1 ? "it" : "them")</a>
+        </Notice>
+    }
+}
+
 @code {
+    private const int MostNamed = 3;
+
     [Parameter] public GetUnlinkedPaymentsResponse? Unlinked { get; set; }
     /// <summary>The budget's name, for the long form.</summary>
     [Parameter] public string Budget { get; set; } = "";

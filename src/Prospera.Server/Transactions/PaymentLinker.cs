@@ -49,8 +49,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
 
     /// <summary>
     /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other within three days, or
-    /// failing that within ten. Returns
-    /// everything that fits a side that was waiting, linked or not.
+    /// failing that within ten. Nothing else on that account may fit in the whole ten days, unless it is as clearly another waiting side's, and what has a
+    /// category or looks like a refund is left for a person. Returns everything that fits a side that was waiting, linked or not.
     /// </summary>
     private async Task<HashSet<Guid>> CompleteAsync(
         HashSet<Guid> fresh, DateOnly first, DateOnly last, HashSet<Guid> suggested, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
@@ -74,6 +74,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
                 // Where Prospera marked it, the money may have gone to another account after all.
                 && (t.AccountId == w.TransferAccountId ? days <= WaitingDays : w.LinkedBy == LinkSource.Prospera && days <= TransferMatcher.MaxDaysApart))
             .Select(t => (Waiting: w, Arrived: t))).ToList();
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, pairs.Select(p => p.Arrived), ct);
         // A pair as near as any transfer's sides are comes first: a payment the same as last week's isn't in doubt because of it.
         foreach (var reach in new[] { TransferMatcher.MaxDaysApart, WaitingDays })
         {
@@ -82,11 +83,17 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             foreach (var (side, arrived) in near)
             {
                 if (arrived.AccountId != side.TransferAccountId || uses[side.Id] > 1 || uses[arrived.Id] > 1 || suggested.Contains(arrived.Id) || !(fresh.Contains(side.Id) || fresh.Contains(arrived.Id))) continue;
+                if (arrived.CategoryId is not null || refunds.Contains(arrived.Id) || HasAnother(side, arrived)) continue;
                 Complete(side, arrived);
             }
         }
 
         return [.. pairs.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id })];
+
+        // The payment may be the further one, and the nearer a refund. What is close to another waiting side is that one's.
+        bool HasAnother(TransactionEntity side, TransactionEntity arrived) =>
+            pairs.Where(p => p.Waiting.Id == side.Id && p.Arrived.Id != arrived.Id && p.Arrived.AccountId == arrived.AccountId)
+                .Any(p => !pairs.Exists(o => o.Arrived.Id == p.Arrived.Id && o.Waiting.Id != side.Id && Math.Abs(o.Arrived.Date.DayNumber - o.Waiting.Date.DayNumber) <= TransferMatcher.MaxDaysApart));
 
         void Complete(TransactionEntity side, TransactionEntity arrived)
         {
@@ -94,7 +101,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             var id = Guid.CreateVersion7();
             // The side that was waiting keeps who said it was a transfer, and why.
             (side.TransferId, side.TransferAccountId) = (id, null);
-            (arrived.TransferId, arrived.LinkedBy, arrived.LinkedReason, arrived.CategoryId, arrived.CategorisedBy) = (id, LinkSource.Prospera, reason, null, CategorySource.None);
+            (arrived.TransferId, arrived.LinkedBy, arrived.LinkedReason) = (id, LinkSource.Prospera, reason);
             var (outgoing, incoming) = side.AmountCents < 0 ? (side, arrived) : (arrived, side);
             Record(id, outgoing, incoming, accounts, reason);
         }
@@ -108,23 +115,21 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         var ids = clear.SelectMany(s => new[] { s.OutId, s.InId }).ToArray();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         var pairs = clear.Select(s => (Out: rows[s.OutId], In: rows[s.InId]))
-            .Where(p => new[] { p.Out, p.In }.All(t => t.CategorisedBy != CategorySource.Person && t.LinkedBy != LinkSource.Undone && !t.IsSplit)).ToList();
+            .Where(p => new[] { p.Out, p.In }.All(t => t.CategoryId is null && t.LinkedBy != LinkSource.Undone && !t.IsSplit)).ToList();
         if (pairs.Count == 0) return;
         var before = await LinkedByPeopleAsync([.. pairs.Select(p => p.Out.AccountId).Distinct()], ct);
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, pairs.Select(p => p.In), ct);
 
         foreach (var (outgoing, incoming) in pairs)
         {
             string reason;
-            var due = paid.GetValueOrDefault(outgoing.Id) ?? paid.GetValueOrDefault(incoming.Id);
-            if (due is not null && due.From == outgoing.AccountId && due.To == incoming.AccountId) reason = $"pays {due.Item}, due {Day(due.Due)}";
+            // Both have to be the two sides of one date. The other side is found by its amount, which a refund can have too.
+            if (paid.TryGetValue(outgoing.Id, out var due) && paid.GetValueOrDefault(incoming.Id) == due && !refunds.Contains(incoming.Id) && due.From == outgoing.AccountId && due.To == incoming.AccountId) reason = $"pays {due.Item}, due {Day(due.Due)}";
             else if (before.TryGetValue((outgoing.AccountId, incoming.AccountId, Words(outgoing.MatchText), Words(incoming.MatchText)), out var last)) reason = $"as on {Day(last)}";
             else continue;
 
             var id = Guid.CreateVersion7();
-            foreach (var row in new[] { outgoing, incoming })
-            {
-                (row.TransferId, row.LinkedBy, row.LinkedReason, row.CategoryId, row.CategorisedBy) = (id, LinkSource.Prospera, Short(reason), null, CategorySource.None);
-            }
+            foreach (var row in new[] { outgoing, incoming }) (row.TransferId, row.LinkedBy, row.LinkedReason) = (id, LinkSource.Prospera, Short(reason));
 
             Record(id, outgoing, incoming, accounts, reason);
         }
