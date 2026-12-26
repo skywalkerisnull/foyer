@@ -36,6 +36,8 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<HoldingEntryEntity> HoldingEntries => Set<HoldingEntryEntity>();
     public DbSet<ScenarioEntity> Scenarios => Set<ScenarioEntity>();
     public DbSet<ScenarioChangeEntity> ScenarioChanges => Set<ScenarioChangeEntity>();
+    public DbSet<AssistantAgreementEntity> AssistantAgreements => Set<AssistantAgreementEntity>();
+    public DbSet<AssistantCallEntity> AssistantCalls => Set<AssistantCallEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>

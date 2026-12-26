@@ -6,7 +6,8 @@ namespace Prospera.Server.Infrastructure;
 /// Reads a request's fields, keeping what is wrong with each so a form can show all of it at once. Call
 /// <see cref="ThrowIfInvalid"/> before using what was read.
 /// </summary>
-internal sealed class Fields
+/// <param name="prefix">What comes before each field's name, for one of several of the same: <c>changes[0].</c></param>
+internal sealed class Fields(string prefix = "")
 {
     /// <summary>Ten trillion cents either way: far more than a household has, and sums of a million of them still fit.</summary>
     public const long MaxCents = 10_000_000_000_000;
@@ -16,7 +17,7 @@ internal sealed class Fields
     private readonly Dictionary<string, string> errors = [];
 
     /// <summary>Notes what is wrong with a field; its first error is the one shown.</summary>
-    public void Wrong(string field, string message) => errors.TryAdd(field, message);
+    public void Wrong(string field, string message) => errors.TryAdd(prefix + field, message);
 
     public void ThrowIfInvalid()
     {

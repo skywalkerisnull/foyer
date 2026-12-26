@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -24,6 +26,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
     /// </summary>
     private static readonly string[] Rows =
     [
+        "INSERT INTO assistant_agreements (person_id, agreed_at, ends_at) SELECT id, now(), now() + interval '90 days' FROM people LIMIT 1",
         "INSERT INTO budget_accounts (account_id, in_budget) SELECT id, true FROM accounts WHERE kind = 'Savings' LIMIT 1",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
         "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
@@ -332,7 +335,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         using var home = await Household.CreateAsync(fixture, host);
         var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
         var clock = new HouseholdClock(time, host.Services.GetRequiredService<IConfiguration>());
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor());
         Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
 
         Assert.Equal("2026-12-26", await DayAsync("day"));
@@ -362,6 +365,76 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         await DayAsync("too large", HouseholdMemory.MostBytes + 1);
         Assert.InRange(memory.Kept.Bytes, 1, HouseholdMemory.MostBytes);
     }
+
+    /// <summary>What an assistant may be told is less, so the same question has two answers, whoever asks first.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_assistant_and_a_person_never_get_each_others_answer(bool assistantFirst)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var http = new HttpContextAccessor();
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http);
+
+        foreach (var assistant in new[] { assistantFirst, !assistantFirst, assistantFirst })
+        {
+            http.HttpContext = By(assistant);
+            var (whole, part) = await WithAsync(host, db => memory.AskAsync<Tuple<string, string>>(db, "who", async (services, _) =>
+            {
+                var reading = services.GetRequiredService<HouseholdReading>();
+                var shared = await reading.ShareAsync("part", () => Task.FromResult($"{reading.ForAssistant}"), 1);
+                return () => Task.FromResult(Tuple.Create($"{reading.ForAssistant}", shared));
+            }, _ => 1, Ct));
+            Assert.Equal(($"{assistant}", $"{assistant}"), (whole, part));
+        }
+
+        Assert.Equal(2, memory.WorkedOut);
+    }
+
+    [Fact]
+    public async Task An_assistants_answers_are_never_queued_and_a_person_waits_for_one_at_most()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var http = new HttpContextAccessor();
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http);
+        var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var (begun, go) = (new TaskCompletionSource(), new TaskCompletionSource());
+        using var impatient = new CancellationTokenSource();
+
+        var first = AskAsync("assistant", true, impatient.Token);
+        await begun.Task.WaitAsync(Ct);
+        // Its caller gives up, but it is still being worked out, so no other is taken on: neither again nor behind it.
+        await impatient.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        for (var i = 0; i < 5; i++) await Assert.ThrowsAsync<Grpc.Core.RpcException>(() => AskAsync($"another {i}", true, Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct));
+        // Whoever asks the same is given that answer.
+        var same = AskAsync("assistant", true, Ct);
+        await Task.Delay(300, Ct);
+        var person = AskAsync("person", false, Ct);
+        await Task.Delay(300, Ct);
+        go.SetResult();
+        await Task.WhenAll(same, person);
+
+        Assert.Equal(["assistant", "person"], order);
+        Assert.Equal("another", await AskAsync("another", true, Ct));
+
+        Task<string> AskAsync(string name, bool assistant, CancellationToken ct)
+        {
+            http.HttpContext = By(assistant);
+            return WithAsync(host, db => memory.AskAsync<string>(db, name, (_, _) => Task.FromResult<Func<Task<string>>>(async () =>
+            {
+                order.Enqueue(name);
+                begun.TrySetResult();
+                await go.Task;
+                return name;
+            }), _ => 1, ct));
+        }
+    }
+
+    private static DefaultHttpContext By(bool assistant) =>
+        new() { User = new(new ClaimsIdentity([new(ProsperaRoles.ClaimType, assistant ? ProsperaRoles.Assistant : ProsperaRoles.Member)], "test")) };
 
     private sealed class SetTime : TimeProvider
     {

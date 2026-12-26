@@ -245,6 +245,8 @@ public static class Forecaster
     private static void Check(Plan plan, DayContext day)
     {
         if (plan.End < plan.Start) throw new ArgumentException("The forecast ends before it starts.", nameof(plan));
+        // A pay's own figures would show in what it puts into super, and in an estimated pay after tax.
+        if (plan.WithoutTax && plan.Pays.Count > 0) throw new ArgumentException("A plan without tax has no pays, only income.", nameof(plan));
 
         foreach (var flow in plan.Flows)
         {
