@@ -70,6 +70,14 @@
         <a class="btn btn--quiet" href="/changes?record_id=@account.Id">Changes to this account</a>
     </div>
 </section>
+@if (lastImport is not null)
+{
+    <section class="panel">
+        <h2>Last import</h2>
+        <p><a href="@($"/import/{lastImport.Id}")">@lastImport.FileName</a>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction")</p>
+        <div class="actions"><UndoImport Import="lastImport" /></div>
+    </section>
+}
 @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" /> }
 @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" Today="today" /> }
 @if (fromValues && values.Count > 0)
@@ -193,6 +201,7 @@
     [Parameter] public Guid Id { get; set; }
 
     private Account? account;
+    private Import? lastImport;
     private HouseholdNames? names;
     private IReadOnlyList<RecordedValue> values = [];
     private IReadOnlyList<Transaction> transactions = [];
@@ -223,6 +232,7 @@
         if (account.ClosedOn is null && account.BalanceCents == 0) items = [.. (await Api.ListRecurringItemsAsync()).Where(i => i.NextDue is not null && (i.AccountId == account.Id || i.OtherAccountId == account.Id))];
         if (fromValues) return;
 
+        lastImport = (await Api.ListImportsAsync(account.Id)).FirstOrDefault(i => i.State == ImportState.Confirmed);
         transactions = (await Api.ListTransactionsAsync(new() { AccountId = account.Id })).Transactions;
         // Newest first, so each balance is the one before it without that transaction. A closed account ended at zero.
         var balance = account.BalanceCents;

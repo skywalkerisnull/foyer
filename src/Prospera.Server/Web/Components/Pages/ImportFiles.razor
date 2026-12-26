@@ -7,54 +7,62 @@
 {
     <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@ImportForms.TooLarge Nothing was uploaded.</p></Notice>
 }
-@if (choices.Count == 0)
+@if (choices.Count == 0 && people.Count == 0)
 {
-    <EmptyState Title="Add an account first">
-        <p>A file goes into an account whose balance comes from transactions, such as an everyday account or a credit card.</p>
-        @if (AppPages.Exists("/accounts")) { <a class="btn btn--primary" href="/accounts">Go to Accounts</a> }
+    <EmptyState Title="Say who you are first">
+        <a class="btn btn--primary" href="/choose">Continue</a>
     </EmptyState>
 }
 else
 {
     <section class="panel">
-        <PostForm Action="/import/upload" Submit="Upload and check" Title="Upload a file" enctype="multipart/form-data">
-            <div class="columns columns--2">
-                <Field Name="account_id" Label="Account" Value="@(AccountId ?? (choices.Count == 1 ? choices[0].Id : null))" Context="f">
-                    <select class="select" @attributes="f.Attributes">
-                        <option value="">Choose an account</option>
-                        @foreach (var account in choices) { <option value="@account.Id" selected="@(account.Id == f.Value)">@NameOf(account)</option> }
-                    </select>
-                </Field>
-                <Field Name="content" Label="File" Type="file" Hint="CSV, OFX or QIF, up to 5 MB and 20,000 rows." accept=".csv,.ofx,.qfx,.qif,.txt" />
-            </div>
-            <p class="small soft">You check the rows next. Nothing is saved to the account until you confirm.</p>
+        <PostForm Action="/import/upload" Submit="Upload" enctype="multipart/form-data" data-drop="true">
+            @if (aimed is not null)
+            {
+                <input type="hidden" name="account_id" value="@aimed.Id" />
+                <p>This file goes into <strong>@NameOf(aimed)</strong>. <a class="tap" href="/import">Work it out from the file instead</a></p>
+            }
+            <FileDrop />
         </PostForm>
+        <p class="small soft">CSV, OFX or QIF, up to 5 MB and 20,000 rows. Prospera works out which account it is from, or asks you. Nothing is saved to the account until you confirm.</p>
     </section>
 }
-@if (imports.Count > 0)
+@if (all.Count > 0)
 {
     <section class="panel" aria-labelledby="history">
         <h2 id="history">Your files</h2>
+        @if (filters.Count > 1)
+        {
+            <nav class="segmented" aria-label="Which account">
+                <a href="/import" aria-current="@(ShowAccount is null ? "true" : null)">All</a>
+                @foreach (var each in filters) { <a href="@($"/import?show_account={each.Id}")" aria-current="@(ShowAccount == each.Id ? "true" : null)">@each.Name</a> }
+            </nav>
+        }
         <ul class="list">
             @foreach (var import in shown)
             {
                 <li>
                     <span class="list-main">
-                        <strong>@if (import.State == ImportState.Undone) { @import.FileName } else { <a href="@($"/import/{import.Id}")">@import.FileName</a> }</strong>
-                        <small>@AccountName(import), @DayText.Short(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset()))) by @people.GetValueOrDefault(import.CreatedBy, "someone")</small>
+                        <strong><a href="@($"/import/{import.Id}")">@import.FileName</a></strong>
+                        <small>@AccountName(import)@Covered(import)</small>
+                        <small>Uploaded @Day(import.CreatedAt) by @people.GetValueOrDefault(import.CreatedBy, "someone")</small>
                         <small>@switch (import.State)
                         {
                             case ImportState.Draft: <text>Not imported yet. It is kept for a day.</text> break;
-                            case ImportState.Undone: <text>Undone. Its transactions were removed.</text> break;
+                            case ImportState.Undone: <text>Removed@(import.RemovedAt is { } at ? $" {Day(at)} by {people.GetValueOrDefault(import.RemovedBy, "someone")}" : "").</text> break;
                             default: @ImportWords.Result(import.Result) break;
                         }</small>
+                        @if (import.State == ImportState.Confirmed && names.TryGetValue(import.MayRepeatImportId, out var repeated))
+                        {
+                            <small><Icon Name="alert" />May repeat @repeated</small>
+                        }
                     </span>
                     @if (import.State == ImportState.Draft) { <a class="btn" href="@($"/import/{import.Id}")">Check and import<span class="visually-hidden"> @import.FileName</span></a> }
-                    @if (import.State == ImportState.Confirmed) { <UndoImport Import="import" AccountName="@AccountName(import)" /> }
+                    @if (import.State == ImportState.Confirmed) { <UndoImport Import="import" /> }
                 </li>
             }
         </ul>
-        @if (shown.Count < imports.Count) { <p><a class="tap" href="/import?show=all">Show all @ImportWords.Count(imports.Count, "file")</a></p> }
+        @if (shown.Count < imports.Count) { <p><a class="tap" href="@($"/import?show=all{(ShowAccount is null ? "" : $"&show_account={ShowAccount}")}")">Show all @ImportWords.Count(imports.Count, "file")</a></p> }
     </section>
 }
 
@@ -63,28 +71,43 @@ else
 
     [SupplyParameterFromQuery(Name = "account_id")] private string? AccountId { get; set; }
     [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
+    [SupplyParameterFromQuery(Name = "show_account")] private string? ShowAccount { get; set; }
     [SupplyParameterFromQuery(Name = "too_large")] private string? TooLarge { get; set; }
 
     private Dictionary<string, Account> accounts = [];
     private List<Account> choices = [];
+    private Account? aimed;
     private Dictionary<string, string> people = [];
-    private IReadOnlyList<Import> imports = [];
+    private IReadOnlyList<Import> all = [];
+    private List<Import> imports = [];
+    private List<Account> filters = [];
+    private Dictionary<string, string> names = [];
     private List<Import> shown = [];
 
     private bool IsTooLarge => !string.IsNullOrEmpty(TooLarge);
 
     protected override async Task OnInitializedAsync()
     {
-        var all = await Api.ListAccountsAsync(true);
-        accounts = all.ToDictionary(a => a.Id);
-        choices = [.. all.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn is null)];
+        var listed = await Api.ListAccountsAsync(true);
+        accounts = listed.ToDictionary(a => a.Id);
+        choices = [.. listed.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn is null)];
+        aimed = choices.FirstOrDefault(a => a.Id == AccountId);
         people = (await Api.ListPeopleAsync()).ToDictionary(p => p.Id, p => p.DisplayName);
-        imports = await Api.ListImportsAsync();
-        // One whose undo was refused stays in view, however old.
-        shown = [.. imports.Where((import, i) => i < Recent || Show == "all" || State.Refused?.Action == $"/import/{import.Id}/undo")];
+        all = await Api.ListImportsAsync();
+        names = all.ToDictionary(i => i.Id, i => i.FileName);
+        filters = [.. listed.Where(a => all.Any(i => i.AccountId == a.Id))];
+        imports = [.. all.Where(i => ShowAccount is null || i.AccountId == ShowAccount)];
+        shown = [.. imports.Where((_, i) => i < Recent || Show == "all")];
     }
 
-    private string AccountName(Import import) => accounts.TryGetValue(import.AccountId, out var account) ? account.Name : "an account";
+    private string AccountName(Import import) => import.AccountId.Length == 0 ? "No account chosen yet"
+        : accounts.TryGetValue(import.AccountId, out var account) ? account.Name : "an account";
+
+    private string Day(Google.Protobuf.WellKnownTypes.Timestamp at) => DayText.Short(DateOnly.FromDateTime(Clock.Local(at.ToDateTimeOffset())));
+
+    /// <summary>The dates of the transactions it holds, and how many.</summary>
+    private static string Covered(Import import) => import.FirstDate is null ? ""
+        : $", {ImportWords.Day(import.FirstDate)} to {ImportWords.Day(import.LastDate)}, {ImportWords.Count(import.TransactionCount, "transaction")}";
 
     private static string NameOf(Account account) => account.LastFour.Length > 0 ? $"{account.Name}, ending {account.LastFour}" : account.Name;
 }

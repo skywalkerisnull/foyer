@@ -26,12 +26,26 @@ internal static class ImportReader
     /// Reads the file, by the mapping when it is CSV; without one nothing is read. Rows that can't be saved become problems.
     /// Throws <see cref="ImportFileException"/> when the file as a whole can't be read.
     /// </summary>
-    public static ParsedFile Read(ImportFormat format, byte[] content, CsvMapping? mapping, DateOnly today) => format switch
+    public static ParsedFile Read(ImportFormat format, byte[] content, CsvMapping? mapping, DateOnly today, int section = 0) =>
+        ReadAll(format, content, mapping, today)[section];
+
+    /// <summary>As <see cref="Read"/>, with a file for each account the file holds, always in the same order.</summary>
+    public static IReadOnlyList<ParsedFile> ReadAll(ImportFormat format, byte[] content, CsvMapping? mapping, DateOnly today)
     {
-        ImportFormat.Ofx => Checked(OfxParser.Parse(content), today),
-        ImportFormat.Qif => Checked(QifParser.Parse(content), today),
-        _ => mapping is null ? Nothing : Checked(CsvParser.Parse(content, mapping), today),
-    };
+        IReadOnlyList<ParsedFile> files = format switch
+        {
+            ImportFormat.Ofx => OfxParser.ParseAll(content),
+            ImportFormat.Qif => QifParser.ParseAll(content),
+            _ => [ForCsv(content, mapping)],
+        };
+        return [.. files.Select(f => Checked(f, today))];
+    }
+
+    private static ParsedFile ForCsv(byte[] content, CsvMapping? mapping)
+    {
+        var account = CsvAccount.Read(content);
+        return (mapping is null ? Nothing : CsvParser.Parse(content, mapping)) with { Account = account };
+    }
 
     /// <summary>The remembered mapping when it reads at least one row, otherwise a guess; null when there is none.</summary>
     public static CsvMapping? ChooseMapping(byte[] content, CsvMapping? remembered, DateOnly today)
@@ -63,20 +77,27 @@ internal static class ImportReader
         var to = file.Rows.Max(r => r.Date).AddDays(ImportPlanner.SimilarDays);
         var bankIds = file.Rows.Where(r => r.BankId is not null).Select(r => r.BankId).Distinct().ToList();
         var existing = await transactions.Where(t => t.Date >= from && t.Date <= to)
-            .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence)).ToListAsync(ct);
+            .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence, false)).ToListAsync(ct);
         if (bankIds.Count > 0)
         {
             existing.AddRange(await transactions.Where(t => (t.Date < from || t.Date > to) && bankIds.Contains(t.BankId))
-                .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence)).ToListAsync(ct));
+                .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence, false)).ToListAsync(ct));
         }
 
-        return new(file, ImportPlanner.Plan(file.Rows, existing), existing.Count == 0 && !await transactions.AnyAsync(ct));
+        var empty = existing.Count == 0 && !await transactions.AnyAsync(ct);
+        // What people have said before about rows like these.
+        existing.AddRange(await db.ImportAnswers
+            .Where(a => ((a.Date >= from && a.Date <= to) || bankIds.Contains(a.BankId)) && transactions.Any(t => t.Id == a.TransactionId))
+            .OrderBy(a => a.Id)
+            .Select(a => new ExistingRow(a.TransactionId, a.Date, a.AmountCents, a.MatchText, a.BankId, 0, true)).ToListAsync(ct));
+        return new(file, ImportPlanner.Plan(file.Rows, existing), empty);
     }
 
     /// <summary>What each column holds, for choosing a mapping. Account numbers are reduced, as they are in descriptions.</summary>
     public static IEnumerable<CsvColumn> Columns(byte[] content, CsvMapping? mapping)
     {
-        var records = CsvReader.Read(ImportText.Decode(content)).Where(r => r.Problem is null).Take(SampleRows + 1).ToList();
+        var all = CsvReader.Read(ImportText.Decode(content)).Where(r => r.Problem is null).Take(SampleRows + 20).ToList();
+        var records = all.Skip(mapping is { HasHeader: false } ? 0 : Math.Max(0, CsvAccount.HeaderIndex(all))).Take(SampleRows + 1).ToList();
         var header = mapping is { HasHeader: true } && records.Count > 0 ? records[0] : (CsvRecord?)null;
         var rows = records.Skip(header is null ? 0 : 1).Take(SampleRows).ToList();
         var width = records.Count == 0 ? 0 : records.Max(r => r.Cells.Count);
@@ -117,7 +138,7 @@ internal static class ImportReader
 
         if (rows.Count == file.Rows.Count) return file;
         // The file's closing balance has the dropped rows in it. Its opening balance comes before them, unless one is too old.
-        return new ParsedFile(rows, problems, null, onlyFutureDropped ? file.ImpliedOpeningCents : null);
+        return file with { Rows = rows, Problems = problems, ClosingBalanceCents = null, ImpliedOpeningCents = onlyFutureDropped ? file.ImpliedOpeningCents : null };
     }
 
     private static string Shorten(string text, int max)

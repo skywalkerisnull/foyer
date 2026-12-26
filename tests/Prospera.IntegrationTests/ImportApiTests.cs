@@ -312,7 +312,7 @@ public class ImportApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task Undo_is_refused_after_the_opening_changed()
+    public async Task Removing_leaves_an_opening_that_was_changed_since()
     {
         using var home = await CreateAsync(fixture);
         var request = home.NewAccount();
@@ -320,19 +320,31 @@ public class ImportApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync(request);
         var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
         var edit = Edit(await home.AccountAsync(account.Id));
-        edit.OpeningBalanceCents = 1;
-        account = await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
-        await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
-
-        edit = Edit(account);
-        edit.OpeningBalanceCents = 0;
+        edit.OpeningBalanceCents = 100_00;
         await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
-        var later = await ImportAsync(home, account, Header + "10/02/2026,-9.00,Later,\n");
-        await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
 
-        Assert.Equal(4, (await home.TransactionsAsync(account)).Count);
-        await UndoAsync(home, later);
+        var keeping = (await home.GetAsync<GetImportResponse>($"/v1/imports/{done.Id}")).Keeping;
         await UndoAsync(home, done);
+
+        Assert.Equal((false, true, 70_00L, 100_00L), (keeping.OpeningRestored, keeping.OpeningStays, keeping.BalanceBeforeCents, keeping.BalanceAfterCents));
+        var after = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 2, 1), 100_00, 100_00L), (after.OpeningDate, after.OpeningBalanceCents, after.BalanceCents));
+    }
+
+    [Fact]
+    public async Task Removing_leaves_the_opening_when_something_else_is_dated_before_the_old_one()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount();
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
+        await ImportAsync(home, account, Header + "10/02/2026,-9.00,Later,\n");
+
+        await UndoAsync(home, done);
+
+        Assert.Equal(new long[] { -9_00 }, (await home.TransactionsAsync(account)).Select(t => t.AmountCents));
+        Assert.Equal(Day(2026, 2, 1), (await home.AccountAsync(account.Id)).OpeningDate);
     }
 
     [Fact]
@@ -351,7 +363,7 @@ public class ImportApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task Undo_on_closed_account_is_refused()
+    public async Task Removing_from_a_closed_account_that_would_be_left_with_a_balance_is_refused()
     {
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync(opening: 30_00);

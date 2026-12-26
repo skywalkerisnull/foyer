@@ -46,7 +46,7 @@ service TransactionService {
     };
   }
 
-  // Removes a transaction added by hand. FAILED_PRECONDITION for an imported one: undo its import instead.
+  // Removes a transaction added by hand. FAILED_PRECONDITION for an imported one: remove its import instead.
   rpc DeleteTransaction(DeleteTransactionRequest) returns (DeleteTransactionResponse) {
     option (google.api.http) = {delete: "/v1/transactions/{id}"};
   }
@@ -165,6 +165,8 @@ message Transaction {
   string transfer_transaction_id = 12;
   // Its parts when it is split between categories, otherwise empty.
   repeated SplitPart parts = 13;
+  // The id of the import it came from; empty when it was added by hand.
+  string import_id = 14;
 }
 
 // One part of a transaction that is split between categories.

@@ -119,7 +119,7 @@ internal static class ChangeText
         return new(change.Action switch
         {
             "confirmed" => $"imported {file} into {account}",
-            "undone" => $"undid the import of {file} into {account}",
+            "undone" => $"removed the import of {file} from {account}",
             _ => $"changed the import of {file} into {account}",
         }, [.. change.Fields.Where(f => f.Field is not ("file_name" or "account")).Select(Line)]);
     }

@@ -12,6 +12,19 @@ internal static class ImportWords
     public static string Count(int count, string one, string? many = null) =>
         string.Create(CultureInfo.InvariantCulture, $"{count:N0} {(count == 1 ? one : many ?? one + "s")}");
 
+    /// <summary>What confirming would do, plainly: "12 new. 85 already here, left out."</summary>
+    public static string Plan(ImportCounts counts)
+    {
+        var parts = new List<string> { Number(counts.NewRows) + " new." };
+        if (counts.AlreadyImported > 0) parts.Add(Number(counts.AlreadyImported) + " already here, left out.");
+        if (counts.PossibleDuplicates == 1) parts.Add("1 may be a repeat, left out unless you tick it.");
+        if (counts.PossibleDuplicates > 1) parts.Add(Number(counts.PossibleDuplicates) + " may be repeats, left out unless you tick them.");
+        if (counts.Problems > 0) parts.Add(Number(counts.Problems) + " can't be read.");
+        return string.Join(' ', parts);
+    }
+
+    private static string Number(int count) => count.ToString("N0", CultureInfo.InvariantCulture);
+
     /// <summary>What confirming did, in one line.</summary>
     public static string Result(ImportResult result)
     {

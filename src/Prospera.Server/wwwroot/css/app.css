@@ -555,3 +555,39 @@ figcaption.chart-notes { margin-top: var(--s-2); }
   .table--stack .working > td { display: block; }
   .table--stack .working > td::before { content: none; }
 }
+
+/* Upload: the drop area (js/drop.js). Without the script it is a file field with a button. */
+.drop { display: grid; gap: var(--s-3); }
+.drop-area { display: grid; justify-items: center; align-content: center; gap: var(--s-2); min-height: 11rem; padding: var(--s-5) var(--s-4); text-align: center; border: 2px dashed var(--c-line-strong); border-radius: var(--r-2); cursor: pointer; }
+.drop-area > .icon { width: 2.5rem; height: 2.5rem; color: var(--c-accent); }
+.drop-title { font-size: var(--fs-l); }
+.drop-over { display: none; }
+.drop-input { max-width: 100%; min-height: var(--tap); }
+.drop-area:hover { background: var(--c-accent-wash); }
+.drop-area:focus-within { outline: 3px solid var(--c-focus); outline-offset: 2px; }
+.is-over .drop-area { border: 3px solid var(--c-accent); background: var(--c-accent-wash); }
+.is-over .drop-idle { display: none; }
+.is-over .drop-over { display: block; }
+.is-over .drop-area > .icon { width: 3.5rem; height: 3.5rem; }
+.is-busy .drop-area { display: none; }
+.drop-busy { display: grid; justify-items: center; gap: var(--s-2); padding: var(--s-4); border: 2px solid var(--c-line-strong); border-radius: var(--r-2); text-align: center; }
+.drop-busy[hidden] { display: none; }
+.drop-busy progress { width: min(20rem, 100%); accent-color: var(--c-accent); }
+.drop-name { overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.field-error[hidden] { display: none; }
+/* With the script, choosing sends: no button, and the field is there for the keyboard only. */
+.has-drop form[data-drop] .drop-input { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; overflow: hidden; }
+.has-drop form[data-drop] > .actions { display: none; }
+.drop-area { position: relative; }
+.drop-narrow { display: none; }
+@media (pointer: coarse) { .drop-wide { display: none; } .drop-narrow { display: inline; } }
+html:not(.has-drop) .drop-wide { display: none; }
+html:not(.has-drop) .drop-narrow { display: inline; }
+
+/* Which account a file is from. */
+.account-picks { display: grid; gap: var(--s-2); }
+.account-pick { display: grid; justify-items: start; gap: var(--s-1); width: 100%; min-height: 3.5rem; padding: var(--s-3) var(--s-4); text-align: left; font: inherit; color: inherit; background: var(--c-surface); border: 1px solid var(--c-line-strong); border-radius: var(--r-2); cursor: pointer; }
+.account-pick:hover { border-color: var(--c-accent); background: var(--c-accent-wash); }
+.account-pick > * { min-width: 0; overflow-wrap: anywhere; }
+.account-pick small { color: var(--c-ink-soft); }
+.account-pick .pick-warn { display: flex; gap: var(--s-1); color: var(--c-warn); }

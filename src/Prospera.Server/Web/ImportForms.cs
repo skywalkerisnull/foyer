@@ -18,14 +18,16 @@ internal static class ImportForms
 
     public const string TooLarge = "The file is larger than 5 MB. Export a shorter period.";
 
+    public const string OneAtATime = "One file at a time.";
+
     public static void MapImportForms(this WebApplication app)
     {
         app.MapForm("/import/upload", "/import", async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var file = context.Request.Form.Files["content"];
             var errors = new Dictionary<string, string>();
-            if (string.IsNullOrEmpty(accountId)) errors["account_id"] = "Choose an account.";
-            if (file is null) errors["content"] = "Choose a file.";
+            if (context.Request.Form.Files.Count > 1) errors["content"] = OneAtATime;
+            else if (file is null) errors["content"] = "Choose a file.";
             else if (file.Length == 0) errors["content"] = "The file is empty.";
             else if (file.Length > ImportText.MaxBytes) errors["content"] = TooLarge;
             Check(errors);
@@ -33,7 +35,7 @@ internal static class ImportForms
             await using var stream = file!.OpenReadStream();
             var import = await api.StartImportAsync(new()
             {
-                AccountId = accountId, FileName = file.FileName, Content = await Google.Protobuf.ByteString.FromStreamAsync(stream, ct),
+                AccountId = accountId ?? "", FileName = file.FileName, Content = await Google.Protobuf.ByteString.FromStreamAsync(stream, ct),
             }, ct);
             return Results.Redirect($"/import/{import.Id}");
         })
@@ -57,6 +59,35 @@ internal static class ImportForms
             return Results.Redirect($"/import/{id}");
         });
 
+        app.MapForm(Draft + "/account", Draft, async (Guid id, [FromForm] uint version, [FromForm(Name = "account_id")] string? accountId, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var accept = context.Request.Form.ContainsKey("accept_mismatch");
+            if (!accept)
+            {
+                // Ask before going against what the file says.
+                var preview = await api.GetImportPreviewAsync(id.ToString(), ct);
+                if (preview.Suggestions.Any(s => s.AccountId == accountId && s.Mismatch.Length > 0)) return Results.Redirect($"/import/{id}?ask={accountId}");
+            }
+
+            await api.SetImportAccountAsync(new() { Id = id.ToString(), Version = version, AccountId = accountId ?? "", AcceptMismatch = accept }, ct);
+            return Results.Redirect($"/import/{id}");
+        });
+
+        app.MapForm(Draft + "/new-account", Draft, async (Guid id, [FromForm(Name = "draft_version")] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new AccountFormReader(form);
+            var (request, _) = typed.New();
+            typed.ThrowIfInvalid();
+            if (request.Source != BalanceSource.Transactions)
+            {
+                Check(new() { ["source"] = "An account you import into takes its balance from its transactions." });
+            }
+
+            var account = await api.CreateAccountAsync(request, ct);
+            await api.SetImportAccountAsync(new() { Id = id.ToString(), Version = version, AccountId = account.Id, AcceptMismatch = true }, ct);
+            return Results.Redirect($"/import/{id}");
+        });
+
         app.MapForm(Draft + "/confirm", Draft, ConfirmAsync);
 
         app.MapForm(Draft + "/discard", Draft, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
@@ -65,7 +96,11 @@ internal static class ImportForms
             return Results.Redirect("/import");
         });
 
-        app.MapForm(Draft + "/undo", "/import", (Guid id, ProsperaApiClient api, CancellationToken ct) => (Task)api.UndoImportAsync(id.ToString(), ct));
+        app.MapForm(Draft + "/undo", Draft, async (Guid id, [FromForm] string? shared, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.UndoImportAsync(id.ToString(), shared == "remove", context.Request.Form.ContainsKey("reopen_account"), ct);
+            return Results.Redirect($"/import/{id}");
+        });
     }
 
     private static async Task<IResult> ConfirmAsync(Guid id, [FromForm] uint version, HttpContext context, ProsperaApiClient api, CancellationToken ct)
@@ -86,10 +121,11 @@ internal static class ImportForms
         // If this is refused, the page comes back with the ticks as they were sent.
         context.Request.QueryString = choices.ToQuery(PageOf(context.Request.Query));
         var selection = new ImportSelection(preview, choices);
-        if (selection.TickedCount == 0) throw new ApiValidationException("Nothing to import. Tick at least one row.", new Dictionary<string, string>());
+        // Leaving every possible repeat out, with nothing else to decide, is an answer worth keeping.
+        if (selection.TickedCount == 0 && (selection.ExcludeLines.Any() || preview.Counts.PossibleDuplicates == 0)) throw new ApiValidationException("Nothing to import. Tick at least one row.", new Dictionary<string, string>());
 
         var form = context.Request.Form;
-        var request = new ConfirmImportRequest { Id = id.ToString(), Version = version, IncludeLines = { selection.IncludeLines }, ExcludeLines = { selection.ExcludeLines } };
+        var request = new ConfirmImportRequest { Id = id.ToString(), Version = version, PlanToken = form["plan"].ToString(), IncludeLines = { selection.IncludeLines }, ExcludeLines = { selection.ExcludeLines } };
         if (selection.BeforeOpening > 0 || (preview.FirstImport && form.ContainsKey("set_opening"))) request.NewOpening = ReadOpening(form);
         else if (preview is { FirstImport: true, SuggestedOpening: { } offered } && form.ContainsKey("new_opening") && !offered.Equals(ReadOpening(form)))
         {

@@ -158,7 +158,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (rows, accounts) = await LockAsync([id], ct, bothSides: true);
         var row = rows[0];
-        if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so it can't be deleted by itself. Undo its import instead.");
+        if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so it can't be deleted by itself. Remove its import instead.");
         await UnlinkPairsAsync(rows, accounts, ct);
         changes.Record(RecordTypes.Transaction, row.Id, "deleted", FieldChange.Between(Describe(row, accounts[row.AccountId]), []));
         db.Transactions.Remove(row);
@@ -311,6 +311,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
                 Note = row.Note,
                 Imported = row.ImportId is not null,
+                ImportId = row.ImportId?.ToString() ?? "",
                 Version = row.Version,
                 TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",
                 TransferTransactionId = other?.Id.ToString() ?? "",

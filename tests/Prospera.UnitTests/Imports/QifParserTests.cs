@@ -43,8 +43,17 @@ public class QifParserTests
     [InlineData("hello\n")]
     [InlineData("!Type:Bank\n")]
     [InlineData("!Type:Invst\nD25/12/2026\nT1.00\n^\n")]
-    [InlineData("!Account\nNA\n^\n!Type:Bank\nD25/12/2026\nT1.00\n^\n!Account\nNB\n^\n!Type:Bank\nD25/12/2026\nT1.00\n^\n")]
     public void What_is_not_one_accounts_statement_is_refused(string text) => Assert.Throws<ImportFileException>(() => Parse(text));
+
+    [Fact]
+    public void Two_accounts_in_one_file_are_read_apart()
+    {
+        var files = QifParser.ParseAll("!Account\nNA\n^\n!Type:Bank\nD25/12/2026\nT1.00\n^\n!Account\nNB\n^\n!Type:CCard\nD25/12/2026\nT2.00\n^\n"u8.ToArray());
+
+        Assert.Equal(["A", "B"], files.Select(f => f.Account.Name));
+        Assert.Equal([100, 200], files.Select(f => Assert.Single(f.Rows).AmountCents));
+        Assert.Equal(Prospera.Contracts.V1.AccountKind.CreditCard, files[1].Account.Kind);
+    }
 
     [Fact]
     public void Limits_are_enforced()

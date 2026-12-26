@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
@@ -52,11 +51,8 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         Assert.Equal(before - 200m, await SafeAsync(page));
 
         // A big shop is imported, and sorted by the rule: the week's groceries are over.
-        await page.GotoAsync(scene.Host.BaseUrl + "/import");
-        await page.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
-        await page.GetByLabel("File", new() { Exact = true }).SetInputFilesAsync(
-            new FilePayload { Name = "bank.csv", MimeType = "text/csv", Buffer = Encoding.UTF8.GetBytes("Date,Description,Amount\n25/12/2026,Corner Grocer feast,-400.00\n") });
-        await page.ClickAsync("button:text-is('Upload and check')");
+        await page.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Corner Grocer feast,-400.00\n"));
+        await page.ChooseAccountAsync("Everyday");
         await page.ClickAsync("button:text-is('Import ticked rows')");
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Imported");
         await page.GotoAsync(week);

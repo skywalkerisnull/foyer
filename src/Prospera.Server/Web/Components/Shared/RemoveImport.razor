@@ -1,0 +1,51 @@
+@* What removing an import would do, said before it is done, and the button that does it. *@
+@{ var keeping = Detail.Keeping; var all = Detail.RemovingAll; }
+<div id="remove">
+    <RevealForm Action="@($"/import/{Detail.Import.Id}/undo")" Label="Remove this import" Submit="Remove it" Danger="true" Open="Open">
+        <p><strong>@ImportWords.Count(keeping.Removed, "transaction") will be removed from @AccountName.</strong></p>
+        @if (Lost(keeping) is { Length: > 0 } lost) { <p>@lost</p> }
+        <p>@(Balance(keeping))</p>
+        @if (keeping.OpeningRestored) { <p>The account goes back to the opening date and balance it had before.</p> }
+        @if (keeping.OpeningStays)
+        {
+            <p>This import moved the account’s opening date and balance. They stay as they are now, <Money Cents="keeping.OpeningNow.BalanceCents" /> on @ImportWords.Day(keeping.OpeningNow.Date), because they changed since or something is dated before the old ones. Check them on the account’s page.</p>
+        }
+        @if (all is not null)
+        {
+            <fieldset class="field">
+                <legend>@ImportWords.Count(keeping.Kept, "transaction is", "transactions are") also in @string.Join(" and ", keeping.SharedWith.Select(s => s.FileName).Distinct())</legend>
+                <label class="check"><input type="radio" name="shared" value="keep" checked />Keep @(keeping.Kept == 1 ? "it" : "those"). @(keeping.Kept == 1 ? "It then belongs" : "They then belong") to that import.</label>
+                <label class="check"><input type="radio" name="shared" value="remove" />Remove @(keeping.Kept == 1 ? "it" : "them") too: @ImportWords.Count(all.Removed, "transaction") removed. @Balance(all) @Lost(all)</label>
+            </fieldset>
+        }
+        @if (keeping.NeedsReopen || all?.NeedsReopen == true)
+        {
+            <p><strong>The account is closed, and this would leave it with a balance.</strong></p>
+            <label class="check"><input type="checkbox" name="reopen_account" value="true" />Reopen the account and remove it</label>
+        }
+        else if (keeping.AccountClosed) { <p>The account is closed. Its balance stays zero, so it stays closed.</p> }
+    </RevealForm>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public GetImportResponse Detail { get; set; } = null!;
+    [Parameter, EditorRequired] public string AccountName { get; set; } = "";
+    [Parameter] public bool Open { get; set; }
+
+    private static string Balance(ImportRemoval removal) => removal.BalanceBeforeCents == removal.BalanceAfterCents
+        ? $"The balance stays {MoneyText.Format(removal.BalanceAfterCents)}."
+        : $"The balance goes from {MoneyText.Format(removal.BalanceBeforeCents)} to {MoneyText.Format(removal.BalanceAfterCents)}.";
+
+    /// <summary>What was done to those going, which goes with them.</summary>
+    private static string Lost(ImportRemoval r)
+    {
+        var parts = new List<string>();
+        if (r.Categorised > 0) parts.Add(ImportWords.Count(r.Categorised, "has been sorted into a category", "have been sorted into categories"));
+        if (r.Split > 0) parts.Add(ImportWords.Count(r.Split, "is split", "are split"));
+        if (r.Noted > 0) parts.Add(ImportWords.Count(r.Noted, "has a note", "have notes"));
+        if (r.Linked > 0) parts.Add(ImportWords.Count(r.Linked, "is linked as a transfer", "are linked as transfers"));
+        if (parts.Count == 0) return "";
+        var list = parts.Count == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1];
+        return $"Of those, {list}. That is lost with them.{(r.Linked > 0 ? " The other half of each transfer stays." : "")}";
+    }
+}

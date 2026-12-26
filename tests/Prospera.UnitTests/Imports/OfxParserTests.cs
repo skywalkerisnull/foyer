@@ -114,11 +114,16 @@ public class OfxParserTests
     }
 
     [Fact]
-    public void Two_accounts_in_one_file_are_refused()
+    public void Two_accounts_in_one_file_are_read_apart()
     {
         var other = Sgml[Sgml.IndexOf("<STMTTRNRS>", StringComparison.Ordinal)..].Replace("12345678", "87654321", StringComparison.Ordinal);
 
-        Assert.Throws<ImportFileException>(() => Parse(Sgml + other));
+        var files = OfxParser.ParseAll(Encoding.UTF8.GetBytes(Sgml + other));
+
+        Assert.Equal(["5678", "4321"], files.Select(f => f.Account.LastFour));
+        // Each has its own two rows and its own balance; a row is numbered by its place in the whole file.
+        Assert.Equal([[1, 2], [3, 4]], files.Select(f => f.Rows.Select(r => r.Line).ToArray()));
+        Assert.All(files, f => Assert.Equal(19550, f.ClosingBalanceCents));
     }
 
     [Theory]

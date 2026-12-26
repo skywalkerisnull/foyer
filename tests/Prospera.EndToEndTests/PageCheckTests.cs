@@ -1,4 +1,3 @@
-using System.Text;
 using Deque.AxeCore.Commons;
 using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
@@ -19,14 +18,20 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await using var scene = await Scene.StartAsync(fixture);
         var (envelope, scenario) = await scene.SetUpAsync();
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
-        await phone.GotoAsync(scene.Host.BaseUrl + "/import");
-        await phone.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
-        await phone.GetByLabel("File", new() { Exact = true }).SetInputFilesAsync(
-            new FilePayload { Name = "bank.csv", MimeType = "text/csv", Buffer = Encoding.UTF8.GetBytes("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n") });
-        await phone.ClickAsync("button:text-is('Upload and check')");
-        await phone.WaitForURLAsync("**/import/*-*");
+        // A file that has gone in, one waiting to be told its account, and one being checked.
+        const string rows = "Date,Description,Amount\n24/12/2026,Invented Cafe,-9.00\n";
+        await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv(rows));
+        await phone.ChooseAccountAsync("Everyday");
+        await phone.ClickAsync("button:text-is('Import ticked rows')");
+        await Assertions.Expect(phone.Locator("h1")).ToHaveTextAsync("Imported");
+        var imported = new Uri(phone.Url).AbsolutePath;
+        await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv(rows, "waiting.csv"));
+        var asking = new Uri(phone.Url).AbsolutePath;
+        await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
+        await phone.ChooseAccountAsync("Everyday");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([scene.SetAside, $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}"]).ToList();
+            .Concat([scene.SetAside, $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}",
+                imported, imported + "?remove=true", asking]).ToList();
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);

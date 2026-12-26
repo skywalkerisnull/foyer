@@ -1,3 +1,5 @@
+@inject ProsperaApiClient Api
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @* Everything that can be changed about one transaction, inside its TransactionRow. *@
 <div class="tx-edit reveal-body">
     <div class="panel-head">
@@ -24,6 +26,10 @@
         @if (Row.Imported)
         {
             <p class="small soft">From a bank file, so its date, amount and description are fixed.</p>
+            @if (from is not null)
+            {
+                <p class="small"><a class="tap" href="@($"/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</a></p>
+            }
             <dl class="sums">
                 <dt>Date</dt><dd>@DayText.Short(Row.Date.ToDay())</dd>
                 <dt>Amount</dt><dd><Money Cents="Row.AmountCents" Flow="true" /></dd>
@@ -104,6 +110,13 @@
 </div>
 
 @code {
+    private Import? from;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!IsFinding && Row.ImportId.Length > 0) from = (await Api.ListImportsAsync(Row.AccountId)).FirstOrDefault(i => i.Id == Row.ImportId);
+    }
+
     [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
