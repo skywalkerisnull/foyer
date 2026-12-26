@@ -1,3 +1,4 @@
+using System.Net;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.AspNetCore.DataProtection;
@@ -36,6 +37,40 @@ public class ImportReviewTests(ProsperaFixture fixture)
 
     private static Task<Import> RemoveAsync(Household home, Import import, string token = "") =>
         home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { PlanToken = token });
+
+    [Fact]
+    public async Task The_pages_list_what_was_left_out_let_it_be_ticked_and_refuse_a_stale_removal()
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var account = await home.AddAsync();
+        var first = await ImportAsync(home, account, Header + "03/02/2026,-5.00,Cafe\n", "one.csv");
+        var second = await ImportAsync(home, account, Header + "04/02/2026,-5.00,Cafe again\n", "two.csv");
+
+        var words = Pages.Words(await browser.ReadPageAsync($"/import/{second.Id}"));
+        Assert.Contains("1 row left out as a repeat", words);
+        Assert.Contains("Taken for “Cafe”", WebUtility.HtmlDecode(words));
+
+        var draft = await StartAsync(home, account, Header + "04/02/2026,-5.00,Cafe again\n", "three.csv");
+        var page = $"/import/{draft.Id}";
+        var html = await browser.ReadPageAsync(page);
+        Assert.Contains("Left out before as a repeat", html);
+        var row = System.Text.RegularExpressions.Regex.Match(html, "name=\"row\" value=\"(\\d+)\"");
+        Assert.True(row.Success);
+
+        var removal = await browser.ReadPageAsync($"/import/{first.Id}");
+        using var confirmed = await browser.SendAsync(Pages.FormRequest(html, page + "/confirm", ("row", row.Groups[1].Value)), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, confirmed.StatusCode);
+        Assert.Equal(2, (await home.TransactionsAsync(account)).Count);
+
+        var category = await home.AddCategoryAsync();
+        var saved = await home.TransactionsAsync(account);
+        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise",
+            new CategoriseTransactionsRequest { CategoryId = category.Id, Ids = { saved.Select(t => t.Id) } });
+        using var stale = await browser.SendAsync(Pages.FormRequest(removal, $"/import/{first.Id}/undo"), Ct);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal(2, (await home.TransactionsAsync(account)).Count);
+    }
 
     [Fact]
     public async Task A_purchase_a_later_file_had_in_another_form_is_not_lost_with_the_first()

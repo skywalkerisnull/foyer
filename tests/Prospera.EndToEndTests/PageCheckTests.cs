@@ -1,6 +1,8 @@
 using Deque.AxeCore.Commons;
 using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
 
 namespace Prospera.EndToEndTests;
 
@@ -17,6 +19,12 @@ public sealed class PageCheckTests(E2eFixture fixture)
     {
         await using var scene = await Scene.StartAsync(fixture);
         var (envelope, scenario) = await scene.SetUpAsync();
+        // For the money flow: on through a holding account, some of it and back.
+        var holding = await scene.AddAccountAsync("Loan holding", AccountKind.Savings, 5_000);
+        await scene.TransferAsync(scene.Everyday, holding, new(2026, 12, 19), 210_000);
+        await scene.TransferAsync(holding, scene.Loan, new(2026, 12, 21), 200_000);
+        await scene.TransferAsync(holding, scene.Everyday, new(2026, 12, 22), 1_000);
+        var pay = (await scene.Api.CallAsync<ListRecurringItemsResponse>(HttpMethod.Get, "/v1/recurring")).Items.First(i => i.Kind == RecurringKind.Income);
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
         // A file that has gone in, one waiting to be told its account, and one being checked.
         const string rows = "Date,Description,Amount\n24/12/2026,Invented Cafe,-9.00\n";
@@ -30,7 +38,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra",
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}",
                 imported, imported + "?remove=true", asking]).ToList();
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.

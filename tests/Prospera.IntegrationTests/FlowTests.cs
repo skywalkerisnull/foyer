@@ -1,0 +1,152 @@
+using System.Net;
+using Grpc.Core;
+using Prospera.Contracts.V1;
+using static Prospera.IntegrationTests.Household;
+using Date = Google.Type.Date;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>Money flow through the API and on its page, on Friday 25 December 2026. Each test has a database of its own.</summary>
+[Collection(ProsperaCollection.Name)]
+public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
+{
+    private ProsperaFactory host = null!;
+    private Household home = null!;
+    private HttpClient browser = null!;
+    private Dictionary<string, Category> categories = [];
+    private Account everyday = null!, holding = null!, loan = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        host = fixture.OnNewDatabase(new(2026, 12, 25));
+        var subject = ProsperaFixture.NewSubject();
+        home = await CreateAsync(fixture, host, subject);
+        browser = await ProsperaFixture.PageClientAsync(host, subject);
+        categories = (await home.GetAsync<ListCategoriesResponse>("/v1/categories")).Categories.ToDictionary(c => c.Name);
+        everyday = await AddAsync("Joint everyday", AccountKind.Transaction, 4_100_00);
+        holding = await AddAsync("Loan holding", AccountKind.Savings, 50_00);
+        loan = await AddAsync("Home loan", AccountKind.Mortgage, -500_000_00);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        home?.Dispose();
+        browser?.Dispose();
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_month_shows_each_step_from_the_pay_to_the_loan()
+    {
+        await SpendAsync(everyday, 15, 6_003_34, "Employer pay", "Salary");
+        await TransferAsync(everyday, 28, holding, 28, 3_300_00);
+        await TransferAsync(holding, 29, loan, 29, 3_300_00);
+        await SpendAsync(loan, 1, -2_050_11, "INTEREST CHARGED");
+        await SpendAsync(loan, 2, -10_00, "ACCOUNT FEE");
+        await SpendAsync(everyday, 20, -80_00, "Corner store");
+
+        var flow = await FlowAsync("?date.year=2026&date.month=11&date.day=9");
+
+        Assert.Equal((FlowPeriod.Month, Day(2026, 11, 1), Day(2026, 11, 30), false), (flow.Period, flow.From, flow.To, flow.Ongoing));
+        Assert.Equal((Day(2026, 10, 31), Day(2026, 12, 1)), (flow.Earlier, flow.Later));
+        Assert.Equal(
+            [("Joint everyday", 4_100_00, 6_003_34, 3_380_00, 0, 6_723_34), ("Loan holding", 50_00, 3_300_00, 3_300_00, 0, 50_00), ("Home loan", -500_000_00, 3_300_00, 10_00, 2_050_11, -498_760_11)],
+            flow.Accounts.Select(a => (a.Name, a.StartedCents, a.InCents, a.OutCents, a.ChargedCents, a.EndedCents)));
+        // As the accounts themselves have it: nothing has moved since.
+        Assert.Equal((await home.AccountAsync(loan.Id)).BalanceCents, flow.Accounts[2].EndedCents);
+        var step = flow.Movements.Single(m => m.From.AccountId == holding.Id);
+        Assert.Equal((FlowEndKind.Account, loan.Id, 3_300_00, 1), (step.To.Kind, step.To.AccountId, step.AmountCents, step.Count));
+        Assert.Equal(categories["Salary"].Id, flow.Movements.Single(m => m.From.Kind == FlowEndKind.Income).CategoryId);
+
+        var page = await PageAsync("/flow?date=2026-11-09");
+        Assert.Contains("November 2026", page);
+        Assert.Contains("<title>Joint everyday to Loan holding: $3,300.00, 1 transfer, 28 Nov</title>", page);
+        Assert.Contains($"href=\"#flow-{holding.Id}\"", page);
+        Assert.Contains($"id=\"flow-{holding.Id}\"", page);
+        Assert.Contains("Interest charged inside it", page);
+    }
+
+    [Fact]
+    public async Task A_pay_cycle_goes_by_when_pays_arrived_even_before_the_item_was_first_due()
+    {
+        var pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Alex's pay", Kind = RecurringKind.Income, AccountId = everyday.Id, CategoryId = categories["Salary"].Id, AmountCents = 3_000_00, Frequency = Frequency.Fortnightly,
+            FirstDue = Day(2026, 12, 31), MatchText = "EMPLOYER PAY",
+        });
+        foreach (var (month, day) in new[] { (11, 19), (12, 4), (12, 17) }) await home.SpendAsync(everyday, Day(2026, month, day), 3_000_00, "Employer pay", categories["Salary"].Id);
+        await home.SpendAsync(everyday, Day(2026, 12, 9), 3_000_00, "A gift");
+
+        var cycle = await FlowAsync("?period=FLOW_PERIOD_PAY_CYCLE&date.year=2026&date.month=12&date.day=10");
+        Assert.Equal((FlowPeriod.PayCycle, pay.Id, Day(2026, 12, 4), Day(2026, 12, 16), false), (cycle.Period, cycle.PayItemId, cycle.From, cycle.To, cycle.Ongoing));
+        Assert.Equal((Day(2026, 12, 3), Day(2026, 12, 17)), (cycle.Earlier, cycle.Later));
+        var now = await FlowAsync($"?period=FLOW_PERIOD_PAY_CYCLE&payItemId={pay.Id}");
+        Assert.Equal((Day(2026, 12, 17), Day(2026, 12, 25), true, null), (now.From, now.To, now.Ongoing, now.Later));
+
+        // Before any pay it is the month, and the page says why.
+        Assert.Equal(FlowPeriod.Month, (await FlowAsync("?period=FLOW_PERIOD_PAY_CYCLE&date.year=2026&date.month=11&date.day=1")).Period);
+        Assert.Contains("No pay from that income had arrived by then", await PageAsync($"/flow?pay={pay.Id}&date=2026-11-01"));
+        Assert.Contains("17 Dec 2026 to today", await PageAsync($"/flow?pay={pay.Id}"));
+    }
+
+    [Fact]
+    public async Task What_looks_like_a_transfer_is_counted_once_and_leads_to_where_it_is_linked()
+    {
+        await SpendAsync(everyday, 30, -400_00, "To holding");
+        await home.SpendAsync(holding, Day(2026, 12, 2), 400_00, "From joint");
+        // Two the same: any can go with either, and they are two transfers all the same.
+        foreach (var day in new[] { 10, 11 })
+        {
+            await SpendAsync(everyday, day, -200_00, "Extra");
+            await SpendAsync(holding, day, 200_00, "Extra");
+        }
+
+        var flow = await FlowAsync("?date.year=2026&date.month=11&date.day=9");
+
+        Assert.Equal((3, 800_00), (flow.UnlinkedCount, flow.UnlinkedCents));
+        Assert.All(flow.Movements, m => Assert.Contains(FlowEndKind.NotSorted, new[] { m.From.Kind, m.To.Kind }));
+        var page = await PageAsync("/flow?date=2026-11-09");
+        Assert.Contains("3 movements look like transfers between your accounts and aren't linked ($800.00). Link them to see them flow.", page);
+        Assert.Contains("href=\"/transfers\"", page);
+        // Neither side is claimed as money in from outside.
+        Assert.Contains("$0.00 came in from outside and $0.00 went out. Not sorted yet: $400.00 in and $800.00 out.", page);
+
+        await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
+        flow = await FlowAsync("?date.year=2026&date.month=11&date.day=9");
+        Assert.Equal((2, 400_00), (flow.UnlinkedCount, flow.UnlinkedCents));
+        Assert.Equal(400_00, flow.Movements.Single(m => m.To.Kind == FlowEndKind.OnItsWay && m.To.AccountId == holding.Id).AmountCents);
+    }
+
+    [Fact]
+    public async Task What_cant_be_asked_is_refused_and_an_odd_address_shows_a_month()
+    {
+        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/flow?period=9").AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/flow?period=FLOW_PERIOD_PAY_CYCLE&payItemId={Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
+        Assert.Contains("December 2026, so far", await PageAsync("/flow?pay=nonsense&date=nonsense"));
+        Assert.Contains("Nothing moved through your accounts", await PageAsync("/flow?date=2030-01-01"));
+    }
+
+    private Task<GetFlowResponse> FlowAsync(string query) => home.GetAsync<GetFlowResponse>("/v1/flow" + query);
+
+    private async Task<string> PageAsync(string url)
+    {
+        using var response = await browser.GetAsync(url, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
+    private Task<Account> AddAsync(string name, AccountKind kind, long opening)
+    {
+        var request = home.NewJointAccount(kind, opening);
+        (request.Name, request.Source) = (name, BalanceSource.Transactions);
+        return home.AddAsync(request);
+    }
+
+    private Task<Transaction> SpendAsync(Account account, int day, long cents, string description, string category = "") =>
+        home.SpendAsync(account, Day(2026, 11, day), cents, description, category.Length == 0 ? "" : categories[category].Id);
+
+    private async Task TransferAsync(Account from, int left, Account to, int arrived, long cents) => await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest
+    {
+        OutId = (await SpendAsync(from, left, -cents, "Transfer out")).Id, InId = (await SpendAsync(to, arrived, cents, "Transfer in")).Id,
+    });
+}

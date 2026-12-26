@@ -20,6 +20,7 @@ internal static class SearchPlaces
         ["/week"] = "budget envelopes spend spending safe month",
         ["/accounts"] = "balances banks debts assets",
         ["/transactions"] = "spending payments history statement",
+        ["/flow"] = "where does my pay go holding accounts salary route sankey",
         ["/goals"] = "goal target saving",
         ["/recurring"] = "bill pay salary due subscriptions repeating",
         ["/transfers"] = "move money between accounts",
