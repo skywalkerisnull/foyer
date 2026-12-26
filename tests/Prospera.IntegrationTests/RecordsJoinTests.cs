@@ -95,7 +95,7 @@ public class RecordsJoinTests(ProsperaFixture fixture)
             var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
             await using var undone = await db.Database.BeginTransactionAsync(Ct);
             var (everyday, other, item) = await StoreAsync(db, Guid.Parse(home.Alex.Id), one);
-            var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(start, End, Ct);
+            var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(start, Ct)).Until(End);
             var result = Forecaster.Run(built.Plan);
 
             foreach (var day in one.What == What.LoanWithoutTerms ? new[] { start } : [start, new(2026, 12, 31), End])
@@ -263,7 +263,7 @@ public class RecordsJoinTests(ProsperaFixture fixture)
         await using var undone = await db.Database.BeginTransactionAsync(Ct);
         var (_, other, _) = await StoreAsync(db, Guid.Parse(home.Alex.Id), one);
         if (more is not null) await more(db, other!.Value);
-        var built = await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Start, End, Ct);
+        var built = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(Start, Ct)).Until(End);
         see?.Invoke(built);
         return built.Plan;
     }

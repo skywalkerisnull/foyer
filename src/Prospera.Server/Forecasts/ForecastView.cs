@@ -33,7 +33,7 @@ internal sealed class ForecastView
 
     /// <summary>The events on these accounts, with the amounts shared.</summary>
     public IEnumerable<(Event Event, long Cents)> Events =>
-        _result.Events.Where(e => _accounts.ContainsKey(e.AccountId)).Select(e => (e, Share(_accounts[e.AccountId], e.BalanceAfterCents) - Share(_accounts[e.AccountId], e.BalanceAfterCents - e.AmountCents)));
+        _result.Events.Where(e => _accounts.ContainsKey(e.AccountId)).Select(e => (e, Moved(_accounts[e.AccountId], e)));
 
     /// <summary>The least that the everyday, offset and savings accounts hold together at the close of a day, and the first day they do; null without any.</summary>
     public (long Cents, DateOnly On)? LowestCash()
@@ -54,7 +54,8 @@ internal sealed class ForecastView
         var (from, to) = (new DateOnly(year - 1, 7, 1), new DateOnly(year, 6, 30));
         if (from < plan.Start) from = plan.Start;
         if (to > plan.End) to = plan.End;
-        var cents = Events.Where(e => e.Event.Kind == EventKind.SuperContribution && e.Event.AccountId == account && e.Event.Date >= from && e.Event.Date <= to).Sum(e => e.Cents);
+        var into = _accounts[account];
+        var cents = _result.Events.Where(e => e.Kind == EventKind.SuperContribution && e.AccountId == account && e.Date >= from && e.Date <= to).Sum(e => Moved(into, e));
         return cents == warning.Cents ? (from, to) : null;
     }
 
@@ -93,9 +94,13 @@ internal sealed class ForecastView
             {
                 var (e, cents) = events.Current;
                 balances[e.AccountId] = e.BalanceAfterCents;
-                if (Counts(e, ForecastFigure.MoneyIn)) moneyIn += cents;
-                if (Counts(e, ForecastFigure.MoneyOut)) moneyOut -= cents;
-                if (Counts(e, ForecastFigure.OneOff)) oneOff += cents;
+                switch (_counting.Of(e))
+                {
+                    case CashFlowKind.In: moneyIn += cents; break;
+                    case CashFlowKind.Out: moneyOut -= cents; break;
+                    case CashFlowKind.OneOff: oneOff += cents; break;
+                }
+
                 if (IsRepayment(e)) repaid -= cents;
                 if (Counts(e, ForecastFigure.InterestCharged)) charged -= cents;
                 if (Counts(e, ForecastFigure.InterestEarned)) earned += cents;
@@ -127,6 +132,9 @@ internal sealed class ForecastView
         point.NetWorthCents = point.AssetsCents - point.DebtsCents;
         return point;
     }
+
+    /// <summary>How far an event moves the balance as it is seen here.</summary>
+    private long Moved(PlanAccount account, Event e) => _person is null ? e.AmountCents : Share(account, e.BalanceAfterCents) - Share(account, e.BalanceAfterCents - e.AmountCents);
 
     private long Share(PlanAccount account, long cents) => _person is { } person ? Shares.PartOf(person, cents, account.Owners) : cents;
 }
