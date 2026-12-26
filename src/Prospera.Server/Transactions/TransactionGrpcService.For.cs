@@ -19,11 +19,18 @@ public sealed partial class TransactionGrpcService
         var ids = request.Ids.Select(id => read.Id("ids", id) ?? Guid.Empty).Distinct().ToList();
         if (request.Part < 0 || (request.Part > 0 && ids.Count != 1)) read.Wrong("part", "Choose a part of one transaction.");
         var budgetId = read.OptionalId("for_budget_id", request.ForBudgetId);
+        if (request.Versions.Count > 0 && request.Versions.Count != request.Ids.Count) read.Wrong("versions", "Give the version of each transaction, or none.");
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (rows, _) = await LockAsync(ids, ct);
+        // Its parts may be newer than the page that says whom all of it was for.
+        foreach (var (id, version) in request.Ids.Zip(request.Versions))
+        {
+            if (rows.First(r => r.Id == Guid.Parse(id)).Version != version) throw RpcErrors.Stale();
+        }
+
         var names = await db.BudgetNamesAsync(ct);
         if (budgetId is { } chosen && !names.ContainsKey(chosen)) throw RpcErrors.Invalid("for_budget_id", "Choose the household or a person.");
         var inBudgets = await new BudgetLines(db).AccountsAsync(ct);
@@ -34,6 +41,14 @@ public sealed partial class TransactionGrpcService
             && !(others.TryGetValue(r.Id, out var other) && inBudgets.ContainsKey(other))).ToList();
         foreach (var row in allowed)
         {
+            var parts = splits[row.Id].ToList();
+            // From before parts always spoke for themselves: what was said of the whole goes into those that say nothing.
+            if (parts.Count > 0 && row.ForBudgetId is { } whole)
+            {
+                foreach (var silent in parts.Where(s => s.ForBudgetId is null)) silent.ForBudgetId = whole;
+                (row.ForBudgetId, row.ForChosenBy) = (null, ForSource.None);
+            }
+
             if (request.Part > 0)
             {
                 var part = splits[row.Id].FirstOrDefault(s => s.Part == request.Part) ?? throw RpcErrors.Invalid("part", "This has no such part.");
@@ -45,9 +60,17 @@ public sealed partial class TransactionGrpcService
                 continue;
             }
 
+            if (parts.Count > 0)
+            {
+                // What is said of the whole of it is said of each part, where it shows and can be changed.
+                if (parts.TrueForAll(s => s.ForBudgetId == budgetId)) continue;
+                Record(row, parts.Select(s => s.ForBudgetId).Distinct().ToList() is [var same] ? same : null);
+                foreach (var part in parts) part.ForBudgetId = budgetId;
+                db.Entry(row).Property(t => t.IsSplit).IsModified = true;
+                continue;
+            }
+
             var before = row.ForChosenBy == ForSource.Person || row.ForBudgetId is not null ? row.ForBudgetId : null;
-            // What was said of the whole of it takes the place of what was said of its parts.
-            foreach (var part in splits[row.Id].Where(s => s.ForBudgetId is not null)) part.ForBudgetId = null;
             var source = budgetId is null ? ForSource.None : ForSource.Person;
             if (before == budgetId && row.ForChosenBy == source) continue;
             Record(row, before);

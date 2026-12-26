@@ -14,7 +14,7 @@ namespace Prospera.IntegrationTests;
 /// In December the joint account pays Alex's card $180.00, one payment for two purchases, and Sam's $100.00, which is $20.00 more than was owed.
 /// </summary>
 [Collection(ProsperaCollection.Name)]
-public class SharedSpendingTests(ProsperaFixture fixture)
+public partial class SharedSpendingTests(ProsperaFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

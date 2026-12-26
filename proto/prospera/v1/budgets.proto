@@ -61,6 +61,11 @@ service BudgetService {
     option (google.api.http) = {get: "/v1/budgets/accounts:shortfalls"};
   }
 
+  // Lists what was marked as a transfer on both accounts since shared spending started and is taken for one payment. Empty while it is off.
+  rpc ListJoinedPayments(ListJoinedPaymentsRequest) returns (ListJoinedPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/sharing/joinedPayments"};
+  }
+
   // Shared spending: whether it is on, what is usually for whom, and what each budget owes another, month by month.
   rpc GetSharing(GetSharingRequest) returns (GetSharingResponse) {
     option (google.api.http) = {
@@ -378,6 +383,12 @@ message BudgetDue {
   string other_account_id = 13;
   // How much of a transfer between budgets will pay back what is owed today, which safe to spend counts already. 0 otherwise.
   int64 pays_back_cents = 14;
+  // How much more of it is taken to pay back what will be bought by then, going by the last four full weeks: for money out what the
+  // envelopes will have put on the other budget's accounts, by the week with the least of it, and for money in what this budget's
+  // accounts will have paid for the other, by the week with the most. Safe to spend leaves it out, or counts it in the envelopes.
+  int64 expected_back_cents = 15;
+  // Whether there aren't four full weeks yet to say so for money out, so that safe to spend may be too low.
+  bool expected_back_unknown = 16;
 }
 
 // A budget for a week or a month.
@@ -1089,6 +1100,9 @@ message OwedMonth {
   int64 paid_back_cents = 4;
   // What the other owed it at the end of the month, or today.
   int64 owed_cents = 5;
+  // The id of a budget whose lines of kind PAID_BACK in this month are just what paid_back_cents is of. Empty when neither's are, as when a
+  // payment left in one month and arrived in the next.
+  string paid_back_budget_id = 6;
 }
 
 // What someone wants shared spending to be.
@@ -1101,7 +1115,8 @@ message SharingChoice {
   repeated UsualFor accounts = 3;
   // What categories are for. Those that aren't here stay as they are.
   repeated UsualFor categories = 4;
-  // What the household owed people on that day. Those that aren't here stay as they are.
+  // What the household owed people on that day. For those that aren't here it is worked out again when the day changes, and stays as it
+  // is when it doesn't.
   repeated OwedAmount opening = 5;
 }
 
@@ -1126,8 +1141,52 @@ message PreviewSharingResponse {
   repeated SharingChange changes = 1;
   // Categories that a joint envelope covers and that people bought in on their own accounts from that day, most first.
   repeated SharingOffer offers = 2;
-  // What the household seems to have owed each person that day: what was bought for it on their cards and not yet paid.
+  // What the household seems to have owed each person that day: what was owed then by the present start, when that is earlier, and
+  // otherwise what was bought for it on their cards and not yet paid, or on its way.
   repeated OwedAmount opening = 3;
+  // Accounts in no budget that pass money from one budget's accounts to another's. What they pay a card for would count twice.
+  repeated PassingAccount passing = 4;
+}
+
+// An account in no budget that money passes through between two budgets.
+message PassingAccount {
+  // The account's id.
+  string account_id = 1;
+  // What came in from the budgets' accounts in the last thirteen weeks.
+  int64 in_cents = 2;
+  // What went on to accounts of another budget than it came from.
+  int64 out_cents = 3;
+}
+
+// Asks for payments that were marked as transfers on both accounts.
+message ListJoinedPaymentsRequest {}
+
+// The answer.
+message ListJoinedPaymentsResponse {
+  // The payments, newest first.
+  repeated JoinedPayment payments = 1;
+}
+
+// Transactions marked as transfers on two accounts that are taken for one payment, so that it pays back what is owed once.
+message JoinedPayment {
+  // The transactions where it left.
+  repeated JoinedSide left = 1;
+  // The transactions where it arrived.
+  repeated JoinedSide arrived = 2;
+  // What didn't arrive and is taken for a fee, so it pays nothing back.
+  int64 fee_cents = 3;
+}
+
+// A transaction of a joined payment.
+message JoinedSide {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The id of the account it is on.
+  string account_id = 2;
+  // The bank's date for it.
+  google.type.Date date = 3;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 4;
 }
 
 // A figure that would change, from the budget's start to today.

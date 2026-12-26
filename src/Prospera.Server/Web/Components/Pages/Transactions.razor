@@ -248,7 +248,7 @@ else
     };
 
     private bool IsTicked(Transaction row) =>
-        State.Refused is { Action: "/transactions/categorise" } refused ? refused.Values["ids"].Contains(row.Id) : Tick == "all";
+        State.Refused is { Action: "/transactions/categorise" } refused ? refused.Values["ids"].Any(id => id!.StartsWith(row.Id, StringComparison.Ordinal)) : Tick == "all";
 
     private static string RulesRan(int count) => count switch
     {

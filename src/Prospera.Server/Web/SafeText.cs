@@ -50,4 +50,23 @@ internal static class SafeText
     public static string LongDay(DateOnly day) => day.ToString("dddd d MMMM", CultureInfo.InvariantCulture);
 
     public static string Kind(RecurringKind kind) => kind switch { RecurringKind.Income => "Income", RecurringKind.Bill => "Bill", _ => "Transfer" };
+
+    /// <summary>What is assumed about a payment between budgets that will pay back what isn't bought yet; null when nothing is.</summary>
+    public static string? PaysBack(BudgetDue due, HouseholdNames names)
+    {
+        var what = $"{due.Name} on {BudgetText.Day(due.Due.ToDay())}";
+        if (due.ExpectedBackCents > 0 && due.AmountCents < 0)
+        {
+            return $"{MoneyText.Format(due.ExpectedBackCents)} of {what} should pay back what your envelopes put on {names.AccountName(due.OtherAccountId)} by then, so it isn't taken off twice. "
+                + "That goes by the least they put there in a week, of the last four.";
+        }
+
+        if (due.ExpectedBackCents > 0)
+        {
+            return $"{MoneyText.Format(due.ExpectedBackCents)} of {what} should only pay back what is bought for others by then, so it isn't counted. That goes by the most bought in a week, of the last four.";
+        }
+
+        return due.ExpectedBackUnknown && names.Account(due.OtherAccountId) is { Kind: AccountKind.CreditCard }
+            ? $"{what} may pay back what your envelopes put on that card by then. There aren't four full weeks to go by yet, so all of it is taken off and this may be too low." : null;
+    }
 }

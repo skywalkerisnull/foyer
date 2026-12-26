@@ -50,6 +50,9 @@
     private bool MoreTyped => State.Refused is { } refused && refused.Action == Action
         && Enumerable.Range(Shown, More).Any(i => new[] { "amount_cents", "category_id", "note" }.Any(f => refused.Values.TryGetValue(SplitForm.Name(i, f), out var text) && text.ToString().Length > 0));
 
+    /// <summary>Whom a part is for: what was said of all of it, until its parts say so themselves.</summary>
+    private string For(SplitPart? part) => part is { ForBudgetId.Length: > 0 } ? part.ForBudgetId : Row.ForBudgetId;
+
     private RenderFragment Part(int i)
     {
         var part = i < Row.Parts.Count ? Row.Parts[i] : null;
@@ -65,11 +68,11 @@
             <Field Name="@SplitForm.Name(i, "note")" Label="Note (optional)" Value="@part?.Note" autocomplete="off" />
             @if (Shares)
             {
-                <Field Name="@SplitForm.Name(i, "for_budget_id")" Label="For" Value="@part?.ForBudgetId" Context="f">
+                <Field Name="@SplitForm.Name(i, "for_budget_id")" Label="For" Value="@For(part)" Context="f">
                     <select class="select" @attributes="f.Attributes"><ForOptions Names="Names" None="Go by its category" Selected="@f.Value" /></select>
                 </Field>
             }
-            else if (part?.ForBudgetId is { Length: > 0 } kept) { <input type="hidden" name="@SplitForm.Name(i, "for_budget_id")" value="@kept" /> }
+            else if (For(part) is { Length: > 0 } kept) { <input type="hidden" name="@SplitForm.Name(i, "for_budget_id")" value="@kept" /> }
         </fieldset>;
     }
 }

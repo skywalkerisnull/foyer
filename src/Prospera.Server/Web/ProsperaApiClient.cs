@@ -396,6 +396,10 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     /// <summary>Whether spending is shared, what is usually for whom, and what is owed.</summary>
     public Task<SharedSpending> GetSharingAsync(CancellationToken ct = default) => SendAsync<SharedSpending>(HttpMethod.Get, "v1/sharing", null, ct);
 
+    /// <summary>What was marked as a transfer on two accounts and is taken for one payment.</summary>
+    public async Task<IReadOnlyList<JoinedPayment>> ListJoinedPaymentsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListJoinedPaymentsResponse>(HttpMethod.Get, "v1/sharing/joinedPayments", null, ct)).Payments;
+
     /// <summary>What a choice would change, without making it.</summary>
     public Task<PreviewSharingResponse> PreviewSharingAsync(SharingChoice choice, CancellationToken ct = default) =>
         SendAsync<PreviewSharingResponse>(HttpMethod.Post, "v1/sharing:preview", new PreviewSharingRequest { Choice = choice }, ct);
