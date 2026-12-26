@@ -173,7 +173,8 @@ public class InterestCheckerTests
     {
         var check = InterestChecker.Check(Records([Correct[0] - 50000, .. Correct[1..]]));
 
-        Assert.Equal((ChargeState.Unknown, UnknownReason.FirstCharge, null), (check.Charges[0].State, check.Charges[0].Reason, check.Charges[0].DifferenceCents));
+        Assert.Equal((ChargeState.Unknown, UnknownReason.FirstCharge, -500_00L), (check.Charges[0].State, check.Charges[0].Reason, check.Charges[0].DifferenceCents));
+        Assert.Equal((false, 0L), (check.HasTotal, check.OverchargedCents));
     }
 
     [Fact]

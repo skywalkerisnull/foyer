@@ -181,7 +181,8 @@ message InterestCharge {
   InterestUnknownReason unknown_reason = 10;
   // Whether expected_cents, difference_cents and stretches are given. A charge that can't be checked has them only
   // when the reason is the rate, worked out at the rates entered, the earliest of them for days before it, or when an
-  // offset account's records stop, as if nothing has moved there since.
+  // offset account's records stop, as if nothing has moved there since, or when it is the first charge, for the days
+  // from the last charge day before it, or from when the loan was drawn.
   bool has_expected = 11;
   // What it should have been.
   int64 expected_cents = 12;

@@ -78,10 +78,32 @@ public class InterestSheetsTests
         Assert.Equal((-7_00, 3_00, -7_00), (Fact("Those out, added up").Cents, Fact("Given back by the bank since").Cents, Fact(InterestText.TotalLabel).Cents));
         Assert.Equal(("2", "2", "2"), (Fact("Charges that are right").Text, Fact("Charges out by more than rounding").Text, Fact("Charges that can't be checked").Text));
         Assert.Equal(("1", "1"), (Fact("Charges where only the days differ").Text, Fact("Charges soon after another").Text));
-        Assert.Equal("IF($B$11>0,MAX(0,ROUND($B$11-$B$12,2)),$B$11)", Fact(InterestText.TotalLabel).Formula);
+        Assert.Equal("IF($B$12>0,MAX(0,ROUND($B$12-$B$13,2)),$B$12)", Fact(InterestText.TotalLabel).Formula);
         Assert.Equal([3_00, 0], file["Corrections"].Rows.Select(r => r["Comes off the total"].Cents));
         Assert.Contains(summary, s => s.Label.StartsWith("This bank's charges fit when each one counts the night of its own day", StringComparison.Ordinal));
         Assert.All(file.Names, n => Assert.DoesNotContain("Home loan", string.Concat(file[n].Rows.Select(r => r[file[n].Headings[0]].Formula)), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_words_count_what_they_are_about()
+    {
+        var summary = File(Sample())["Summary"];
+        Assert.Contains("1 charge came soon after another. It may be a second charge, or a repeated row in your records.", Enumerable.Range(1, 10).Select(i => summary[$"A{i}"].Text));
+
+        Assert.Equal("All 8 charges that can be checked are right, 2 of them on other days", InterestText.AllRight(6, 2));
+        Assert.Equal(("All 6 charges that can be checked are right", "The one charge that can be checked is right"), (InterestText.AllRight(6, 0), InterestText.AllRight(1, 0)));
+
+        var ignored = Charge(On(2, 1), InterestChargeState.Out, 45_00, 40_00, 17, Stretch(On(1, 1), On(1, 10), 10, 2_000_000, 0, 730));
+        ignored.Cause = new() { Kind = InterestCauseKind.OffsetIgnored, AccountIds = { "A", "B" } };
+        Assert.Contains("if A and B weren't taken off what was owed.", InterestText.Cause(ignored, id => id), StringComparison.Ordinal);
+
+        var quiet = Charge(On(2, 1), InterestChargeState.Unknown, 45_00, 40_00, 17, Stretch(On(1, 1), On(1, 10), 10, 2_000_000, 0, 730));
+        quiet.UnknownReason = InterestUnknownReason.OffsetRecordsStop;
+        quiet.QuietOffsets.Add(new InterestQuietOffset { AccountId = "A", Since = On(1, 1) });
+        var check = new CheckLoanInterestResponse { Charges = { quiet } };
+        Assert.Equal("If nothing has moved in the offset, this is $5.00 too much. That isn't in a total.", InterestText.IfNothingMoved(check));
+        quiet.QuietOffsets.Add(new InterestQuietOffset { AccountId = "B", Since = On(1, 1) });
+        Assert.Equal("If nothing has moved in the offsets, this is $5.00 too much. That isn't in a total.", InterestText.IfNothingMoved(check));
     }
 
     [Fact]
