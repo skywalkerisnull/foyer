@@ -1,7 +1,7 @@
 @using Prospera.Server.Forecasts
 @using Prospera.Server.Web.Components.Charts
 <section class="panel" aria-labelledby="cash-ahead">
-    <div class="panel-head"><h2 id="cash-ahead">Cash flow, next 12 months</h2><span class="soft small">Transfers between your own everyday, offset and savings accounts are left out.</span></div>
+    <div class="panel-head"><h2 id="cash-ahead">Cash flow, next 12 months</h2><span class="soft small">@About</span></div>
     @if (Run.LowestCashOn is not null)
     {
         <p><strong>Lowest cash, total across @(cash == 1 ? "one account" : $"{cash} accounts"):</strong> <span class="money">@MoneyText.Dollars(Run.LowestCashCents)</span> @(Run.LowestCashOn.Equals(Run.Start) ? "today" : $"on {DayText.Short(Run.LowestCashOn)}"), of every day to @ForecastShown.MonthName(Shown.Dates[^1]). One account can be lower than the total suggests.</p>
@@ -31,6 +31,8 @@
 </section>
 
 @code {
+    public const string About = "Transfers between your own everyday, offset and savings accounts are left out.";
+
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
     [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
     [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;

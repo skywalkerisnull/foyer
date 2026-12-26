@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
@@ -29,6 +30,9 @@ public sealed class ApiValidationException(string message, IReadOnlyDictionary<s
 /// <summary>FAILED_PRECONDITION from the API: not possible as things stand. The message is for the user.</summary>
 public sealed class ApiPreconditionException(string message) : Exception(message);
 
+/// <summary>UNAVAILABLE from the API: it isn't remembered, and is being worked out now. Only with <see cref="ProsperaApiClient.OnlyRemembered"/>.</summary>
+public sealed class ApiNotReadyException() : Exception("It is still being worked out.");
+
 /// <summary>ABORTED from the API: the record changed since it was opened. The message is for the user.</summary>
 public sealed class ApiStaleException(string message) : Exception(message);
 
@@ -44,6 +48,9 @@ public sealed record AllTransactions(IReadOnlyList<Transaction> Rows, bool Compl
 public sealed partial class ProsperaApiClient(HttpClient http)
 {
     private static readonly JsonParser Parser = new(JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
+
+    /// <summary>Whether to get <see cref="ApiNotReadyException"/> rather than wait for a forecast that has to be worked out.</summary>
+    public bool OnlyRemembered { get; set; }
 
     /// <summary>Who is signed in; <c>Person</c> is null while the sign-in is linked to nobody.</summary>
     public Task<GetMeResponse> GetMeAsync(CancellationToken ct = default) =>
@@ -587,6 +594,7 @@ public sealed partial class ProsperaApiClient(HttpClient http)
             request.Content = new StringContent(JsonFormatter.Default.Format(body), Encoding.UTF8, "application/json");
         }
 
+        if (OnlyRemembered) request.Headers.Add(HouseholdMemory.OnlyRemembered, "true");
         using var response = await http.SendAsync(request, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
         switch (response.StatusCode)
@@ -594,6 +602,7 @@ public sealed partial class ProsperaApiClient(HttpClient http)
             case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();
             case HttpStatusCode.Forbidden: throw new ApiForbiddenException();
             case HttpStatusCode.NotFound: throw new ApiNotFoundException();
+            case HttpStatusCode.ServiceUnavailable when request.Headers.Contains(HouseholdMemory.OnlyRemembered): throw new ApiNotReadyException();
             case HttpStatusCode.BadRequest or HttpStatusCode.Conflict: throw ToException(text);
         }
 

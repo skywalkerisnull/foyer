@@ -31,14 +31,23 @@
     </section>
 }
 
+@if (coming > 0) { <LaterWords /> }
 <section class="panel" aria-labelledby="goals">
-    <div class="panel-head"><h2 id="goals">Goals</h2><a href="/goals">@(goals.Count == 0 ? "Set a goal" : "See every goal")</a></div>
+    <div class="panel-head"><h2 id="goals">Goals</h2><a href="/goals">@(goals.Count + coming == 0 ? "Set a goal" : "See every goal")</a></div>
+    <LaterPart Id="goals" Waits="coming > 0">
+    <Shape>
+        <ul aria-hidden="true">@for (var i = 0; i < Math.Min(coming, 4); i++) { <li class="env"><span class="shape shape--goal"></span></li> }</ul>
+        <ShapeLines />
+    </Shape>
+    <ChildContent>
     @if (goals.Count == 0) { <p class="soft">Save up for something or pay off a debt, and see when you'll get there.</p> }
     else
     {
         <ul>@foreach (var goal in goals.OrderBy(g => g.Status == GoalStatus.Reached).Take(4)) { <GoalGlance Goal="goal" Today="today" /> }</ul>
         <p class="small soft">Dates are estimates from your forecast@(goals.Any(GoalText.IsEnvelope) ? ", or for an envelope from its weekly amounts" : "").</p>
     }
+    </ChildContent>
+    </LaterPart>
 </section>
 
 <section class="panel" aria-labelledby="money">
@@ -165,6 +174,9 @@
     private readonly Dictionary<string, (GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> months = [];
     private List<string> names = [];
     private IReadOnlyList<GoalProgress> goals = [];
+    /// <summary>How many goals' figures come after the page.</summary>
+    private int coming;
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     /// <summary>What is held; null when nothing is.</summary>
     private ListHoldingsResponse? shares;
     private DateOnly today, monthStart, lastStart, lastEnd;
@@ -187,13 +199,22 @@
         (lastStart, lastEnd) = (monthStart.AddMonths(-1), monthStart.AddDays(-1));
         if (accounts.Count > 0)
         {
+            Api.OnlyRemembered = Later.MayBe(Context.Request);
             var goalsRead = Api.ListGoalProgressAsync();
             if (accounts.Any(a => a.ClosedOn is null && a.Source == BalanceSource.Holdings) && await Api.ListHoldingsAsync() is var held && held.Holdings.Any(h => h.UnitsE8 > 0)) shares = held;
             (now, then) = await MonthsAsync("");
             var owners = accounts.SelectMany(a => a.Owners).Select(o => o.PersonId).ToHashSet();
             budgets = await Task.WhenAll((await Api.ListBudgetsAsync()).Where(b => b.AccountIds.Count > 0)
                 .Select(async b => (b, await Api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }))));
-            goals = (await goalsRead).Goals;
+            try
+            {
+                goals = (await goalsRead).Goals;
+            }
+            catch (ApiNotReadyException)
+            {
+                coming = (await Api.ListGoalsAsync()).Count;
+            }
+
             foreach (var person in read.People.Where(p => owners.Contains(p.PersonId))) months[person.PersonId] = await MonthsAsync(person.PersonId);
         }
 

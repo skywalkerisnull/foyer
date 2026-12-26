@@ -26,12 +26,14 @@
     </EmptyState>
     return;
 }
-@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
 @if (scenarios.Count > 0)
 {
-    <section class="panel" aria-labelledby="pick">
+    <section class="panel picker" aria-labelledby="pick">
         <h2 id="pick">Compare with today's plan</h2>
         @if (tooMany) { <Notice Tone="Notice.NoticeTone.Error"><p>You ticked @lines.Count. Choose up to three, or tick “together” to see them all combined.</p></Notice> }
+        @* On a phone it is one line until it is wanted, so that the graphs lead. On a wide screen app.css keeps it open. *@
+        <details class="picker-fold" open="@(lines.Count == 0 || tooMany)">
+        <summary><span>@Comparing</span><span class="btn">Change</span></summary>
         <form method="get" action="@ScenarioForms.Page">
             @* Tells "none ticked" apart from an address that chooses nothing. *@
             <input type="hidden" name="chosen" value="true" />
@@ -56,23 +58,33 @@
                 <PeriodSwitch Years="shownYears" Address="y => Url(y)" />
             </div>
         </form>
+        </details>
         @if (lines.Count == 0) { <p>Tick a what-if and press Compare to see where it leads.</p> }
     </section>
 }
+@if (waits) { <LaterWords /> }
+<LaterPart Id="compared" Waits="waits">
+<Shape>
+    <ShapePanel Title="Cash against today's plan" Chart="lines" Keys="Keys" Notes="@AboutCash" />
+    <ShapePanel Title="Net worth against today's plan" Chart="lines" Keys="Keys" Notes="@AboutWorth" />
+    <ShapePanel Title="Against today's plan" Rows="@(lines.Count + 1)" />
+</Shape>
+<ChildContent>
+@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
 @if (compared is not null)
 {
     @* Graphs first: cash, which the budget lives on, then net worth. *@
     <section class="panel" aria-labelledby="cash">
         <h2 id="cash">Cash against today's plan</h2>
         <LineChart Id="cash-compare" Title="How far your cash is from today's plan at each month's end" Series="@Drawn(ForecastShown.Cash)" LastLabel="@plan.RowName(plan.Dates.Count - 1)">
-            <Notes>Each line is that what-if less today's plan, so today's plan sits on zero. Cash is what is in your everyday, offset and savings accounts together.</Notes>
+            <Notes>@AboutCash</Notes>
         </LineChart>
         <EstimateNote />
     </section>
     <section class="panel" aria-labelledby="worth">
         <h2 id="worth">Net worth against today's plan</h2>
         <LineChart Id="compare" Title="How far net worth is from today's plan at each month's end" Series="@Drawn((_, point) => point.NetWorthCents)" LastLabel="@plan.RowName(plan.Dates.Count - 1)">
-            <Notes>Each line is that what-if less today's plan, so today's plan sits on zero. On the full scale the lines would be too close to tell apart.</Notes>
+            <Notes>@AboutWorth</Notes>
         </LineChart>
         <EstimateNote />
     </section>
@@ -104,9 +116,13 @@
         <EstimateNote />
     </section>
 }
+</ChildContent>
+</LaterPart>
 <ScenarioStarts Any="scenarios.Count > 0" />
 
 @code {
+    private const string AboutCash = "Each line is that what-if less today's plan, so today's plan sits on zero. Cash is what is in your everyday, offset and savings accounts together.";
+    private const string AboutWorth = "Each line is that what-if less today's plan, so today's plan sits on zero. On the full scale the lines would be too close to tell apart.";
     private const int Most = 3;
 
     [SupplyParameterFromQuery(Name = "with")] private string[]? With { get; set; }
@@ -128,6 +144,12 @@
     private ForecastShown plan = null!;
     private int shownYears;
     private string? refused;
+    /// <summary>Whether the comparison comes after the page.</summary>
+    private bool waits;
+
+    /// <summary>What is compared, in a line: <c>Comparing 3 of 4 what-ifs, 5 years</c>.</summary>
+    private string Comparing => picked.Count == 0 || tooMany ? "Choose what to compare"
+        : $"Comparing {picked.Count} of {scenarios!.Count} {(scenarios.Count == 1 ? "what-if" : "what-ifs")}{(onlyTogether ? " combined" : Together is null ? "" : " and together")}, {(shownYears == 1 ? "1 year" : $"{shownYears} years")}";
 
     /// <summary>The years in an address; 0 for as many as the assumptions say.</summary>
     internal static int PeriodOf(string? years) => int.TryParse(years, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && ForecastAsk.Periods.Contains(number) ? number : 0;
@@ -137,9 +159,12 @@
     private IReadOnlyList<ScenarioTable.Row> Rows => [.. compared!.Results.Select((r, at) => new ScenarioTable.Row(lines[at].Name, $"s-{at + 1}", r))];
 
     /// <summary>How far a figure of each run is from today's plan's.</summary>
+    /// <summary>What each line of a chart is.</summary>
+    private IReadOnlyList<(string Line, string Name)> Keys => [("s-base", "Today's plan"), .. lines.Select((l, at) => ($"s-{at + 1}", l.Name))];
+
     private List<ChartSeries> Drawn(Func<RunForecastResponse, ForecastPoint, long> figure)
     {
-        return [new("Today's plan", "s-base", plan.Line(_ => 0)), .. compared!.Results.Select((r, at) => new ChartSeries(lines[at].Name, $"s-{at + 1}", Less(r.Result.Forecast)))];
+        return [new(Keys[0].Name, Keys[0].Line, plan.Line(_ => 0)), .. compared!.Results.Select((r, at) => new ChartSeries(Keys[at + 1].Name, Keys[at + 1].Line, Less(r.Result.Forecast)))];
 
         IReadOnlyList<(DateOnly, long)> Less(RunForecastResponse run)
         {
@@ -171,10 +196,15 @@
             if (shownYears == 0) shownYears = (await Api.GetAssumptionsAsync(ct)).Assumptions.Years;
             if (lines.Count > 0 && !tooMany)
             {
+                Api.OnlyRemembered = Later.MayBe(Context.Request);
                 try
                 {
                     compared = await ScenarioComparison.RunAsync(Api, Period, [.. lines.Select(l => l.Ids)], ct);
                     plan = new(compared.Plan.Forecast);
+                }
+                catch (ApiNotReadyException)
+                {
+                    waits = true;
                 }
                 catch (ApiPreconditionException e)
                 {
