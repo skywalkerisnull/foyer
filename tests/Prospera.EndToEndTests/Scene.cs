@@ -149,6 +149,7 @@ public sealed class Scene : IAsyncDisposable
         await Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
         await Host.AskAsAssistantAsync(Username, "get_spending", """{"from":"2026-10","to":"2026-11"}""");
         SetAside = $"/week/envelopes/{bills.Id}";
+        await ReconcileLoanAsync();
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 
         Task<RecurringItem> AddItemAsync(string name, string category, long cents) =>
@@ -162,6 +163,25 @@ public sealed class Scene : IAsyncDisposable
             {
                 BudgetId = budget.Id, Name = name, Kind = kind, WeeklyCents = weekly, StartWeek = Day(new(2026, 12, 14)), CategoryIds = { Category(category) },
             });
+    }
+
+    /// <summary>The loan reconciled to the end of March, and the statement to the end of June half done and $50 out.</summary>
+    private async Task ReconcileLoanAsync()
+    {
+        var open = await StartAsync(new(2026, 3, 31), -30_000_000);
+        await TickAsync(new() { All = true });
+        await Api.CallAsync<FinishReconciliationResponse>(HttpMethod.Post, $"/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = (await ReadAsync()).Open.Version });
+        open = await StartAsync(new(2026, 6, 30), -30_005_000);
+        await TickAsync(new() { TransactionIds = { (await ReadAsync()).Lines.Take(3).Select(l => l.TransactionId) } });
+
+        Task<Reconciliation> StartAsync(DateOnly date, long cents) => Api.CallAsync<Reconciliation>(HttpMethod.Post, $"/v1/accounts/{Loan.Id}/reconciliation",
+            new StartReconciliationRequest { StatementDate = Day(date), ClosingCents = cents });
+        Task<AccountReconciliation> ReadAsync() => Api.CallAsync<AccountReconciliation>(HttpMethod.Get, $"/v1/accounts/{Loan.Id}/reconciliation");
+        Task TickAsync(TickTransactionsRequest request)
+        {
+            (request.Id, request.Ticked) = (open.Id, true);
+            return Api.CallAsync<TickTransactionsResponse>(HttpMethod.Post, $"/v1/reconciliations/{open.Id}:tick", request);
+        }
     }
 
     /// <summary>Two holdings, one with an old price and a cost that isn't known, and one all sold.</summary>

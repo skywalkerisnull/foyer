@@ -111,8 +111,9 @@
             }
             else
             {
-                <RevealForm Action="@($"{Address}/value")" Label="@(fromValues ? "Record value" : "Check balance")" Submit="@(fromValues ? "Record value" : "Record balance")"
-                            Title="@(fromValues ? "Record a value" : "Check against a statement")" Icon="@(fromValues ? "plus" : "check")" Primary="fromValues">
+                if (HasTransactions && AppPages.Exists("/accounts/{id:guid}/reconcile")) { <a class="btn btn--primary" href="@Address/reconcile"><Icon Name="check" />Reconcile</a> }
+                <RevealForm Action="@($"{Address}/value")" Label="@(fromValues ? "Record value" : "Record a balance")" Submit="@(fromValues ? "Record value" : "Record balance")"
+                            Title="@(fromValues ? "Record a value" : "Check against a statement")" Icon="plus" Primary="fromValues">
                     @if (!fromValues) { <p>Type what the bank's statement says. It is only compared with the transactions here: it never changes the balance.</p> }
                     <div class="form-grid">
                         <Field Name="date" Label="@(fromValues ? "Date" : "Statement date")" Type="date" Value="@DayText.ForInput(today)" Hint="Recording the same date again replaces it." />
@@ -123,6 +124,7 @@
             @if (HasTransactions && AppPages.Exists("/import")) { <a class="btn" href="/import?account_id=@account.Id"><Icon Name="import" />Import a file</a> }
             <RevealForm Action="@($"{Address}/edit")" Label="Edit account" Submit="Save changes" Title="Edit account">
                 <input type="hidden" name="version" value="@account.Version" />
+                @if (values.Any(v => v.Reconciled)) { <p>Changing the opening balance will stop the reconciled statements agreeing.</p> }
                 <AccountFields Account="account" People="names.People" Today="today" HasEntries="HasEntries" />
                 @if (account.Kind == AccountKind.Offset) { <p class="small soft">If you change its kind, its loan counts it as an offset up to last night. Nothing else changes.</p> }
             </RevealForm>
@@ -197,10 +199,13 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
                     <Cell Label="Statement" Right="true"><Money Cents="value.AmountCents" /></Cell>
                     <Cell Label="Calculated" Right="true"><Money Cents="value.CalculatedCents" /></Cell>
                     <Cell Label="Difference" Right="true">
-                        @if (difference == 0) { <span class="state state--new"><Icon Name="check" />Matches</span> }
+                        @if (value.Reconciled && difference == 0) { <span class="state state--new"><Icon Name="check" />Reconciled</span> }
+                        else if (value.Reconciled) { <span class="state state--maybe state--long"><Icon Name="alert" />No longer agrees: @MoneyText.Format(difference)</span> }
+                        else if (difference == 0) { <span class="state state--new"><Icon Name="check" />Matches</span> }
                         else { <span class="state state--maybe"><Icon Name="alert" />Differs by @MoneyText.Format(difference)</span> }
                     </Cell>
-                    @RemoveCell(value, "statement balance")
+                    @if (!value.Reconciled) { @RemoveCell(value, "statement balance") }
+                    else if (account.ClosedOn is null) { <Cell Label="Remove" Right="true"><a class="tap" href="@Address/reconcile">Undo there</a></Cell> }
                 </tr>
             }
         </StackedTable>
@@ -228,7 +233,7 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
                         <li class="tx">
                             <span class="tx-desc">@transaction.Description</span>
                             <span class="tx-amount"><Money Cents="transaction.AmountCents" Flow="true" /></span>
-                            <span class="tx-meta">@if (!transaction.Imported) { <span>Added by hand</span> }@if (transaction.Note.Length > 0) { <span>@transaction.Note</span> }</span>
+                            <span class="tx-meta">@if (!transaction.Imported) { <span>Added by hand</span> }@if (transaction.ReconciledOn is not null) { <ReconciledMark On="transaction.ReconciledOn" /> }@if (transaction.Note.Length > 0) { <span>@transaction.Note</span> }</span>
                             <span class="tx-balance"><span class="visually-hidden">Balance </span><Money Cents="balance" /></span>
                             <span class="tx-cat-fixed">@CategoryOf(transaction)</span>
                         </li>

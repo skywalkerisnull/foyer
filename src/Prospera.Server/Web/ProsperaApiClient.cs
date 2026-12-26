@@ -45,7 +45,7 @@ public sealed record AllTransactions(IReadOnlyList<Transaction> Rows, bool Compl
 /// The web front end's only way to the data: the API's transcoded REST/JSON routes. Messages are the proto-generated types,
 /// in proto3 JSON form.
 /// </summary>
-public sealed class ProsperaApiClient(HttpClient http)
+public sealed partial class ProsperaApiClient(HttpClient http)
 {
     private static readonly JsonParser Parser = new(JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 

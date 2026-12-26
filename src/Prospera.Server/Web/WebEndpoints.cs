@@ -30,6 +30,7 @@ internal static class WebEndpoints
         app.MapForecastForms();
         app.MapScenarioForms();
         app.MapGoalForms();
+        app.MapReconcileForms();
         app.MapLoanForms();
         app.MapShareForms();
         app.MapOffsetForms();

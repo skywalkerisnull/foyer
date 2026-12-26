@@ -94,6 +94,12 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task Goals_on_envelopes_are_added_to_a_household_that_has_the_others()
     {
         Assert.True(await ExtendAsync() == 0, output.ToString());
+        // One account has a finished statement and one under way, with a difference that a hint explains.
+        var account = (await GetAsync<ListReconcileAccountsResponse>("/v1/reconciliations")).Accounts.Single(a => a.ReconciledTo is not null);
+        var reconciliation = await GetAsync<AccountReconciliation>($"/v1/accounts/{account.AccountId}/reconciliation");
+        Assert.Equal(0, Assert.Single(reconciliation.Finished).DifferenceCents);
+        Assert.NotEqual(0, reconciliation.Open.DifferenceCents);
+        Assert.Contains(reconciliation.Hints, h => h.Kind == HintKind.UntickExact);
         var goals = (await GetAsync<ListGoalProgressResponse>("/v1/goals:progress")).Goals;
         Assert.Equal(["Emergency fund", "Trip to Japan", "Clear the car loan", "New kitchen", "Two weeks away"], goals.Select(g => g.Goal.Name));
         var saving = goals.Where(g => g.Goal.EnvelopeId.Length > 0).ToList();

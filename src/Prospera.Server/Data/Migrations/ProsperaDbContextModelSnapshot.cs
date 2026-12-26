@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226144950_AddAssistantAccess";
+    public override string LastMigrationId => "20261226161338_AddReconciliations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1146,6 +1146,71 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_person_tax_deductions", "other_deductions_yearly_cents >= 0");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<long>("ClosingCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("closing_cents");
+
+                b.Property<bool>("IsFinished")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_finished");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
+                b.Property<DateOnly>("StatementDate")
+                    .HasColumnType("date")
+                    .HasColumnName("statement_date");
+
+                b.Property<long?>("ValueBeforeCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("value_before_cents");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId", "StatementDate")
+                    .IsUnique();
+
+                b.HasIndex(new[] { "AccountId" }, "ix_reconciliations_open")
+                    .IsUnique()
+                    .HasFilter("NOT is_finished");
+
+                b.ToTable("reconciliations");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationTickEntity", b =>
+            {
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("transaction_id");
+
+                b.Property<Guid>("ReconciliationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("reconciliation_id");
+
+                b.HasKey("TransactionId");
+
+                b.HasIndex("ReconciliationId");
+
+                b.ToTable("reconciliation_ticks");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.RecordedValueEntity", b =>
@@ -2305,6 +2370,30 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Prospera.Server.Data.PersonEntity", null)
                     .WithOne()
                     .HasForeignKey("Prospera.Server.Data.PersonTaxEntity", "PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ReconciliationTickEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ReconciliationEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ReconciliationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.ReconciliationTickEntity", "TransactionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

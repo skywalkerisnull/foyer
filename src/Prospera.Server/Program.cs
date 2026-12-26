@@ -50,6 +50,7 @@ builder.Services.AddScoped<GoalGrpcService>(); // asked by the memory, in a scop
 builder.Services.AddScoped<RecurringSuggestions>();
 // Adding a loan calls on all three, in one transaction.
 builder.Services.AddScoped<AccountGrpcService>();
+builder.Services.AddScoped<Prospera.Server.Transactions.TransactionGrpcService>(); // reconciling adds through it
 builder.Services.AddScoped<ForecastGrpcService>();
 builder.Services.AddScoped<RecurringGrpcService>();
 
@@ -141,6 +142,7 @@ app.MapGrpcService<ForecastGrpcService>();
 app.MapGrpcService<ScenarioGrpcService>();
 app.MapGrpcService<ShareGrpcService>();
 app.MapGrpcService<GoalGrpcService>();
+app.MapGrpcService<Prospera.Server.Reconciliations.ReconciliationGrpcService>();
 app.MapGrpcService<FlowGrpcService>();
 app.MapGrpcService<LoanInterestGrpcService>();
 app.MapGrpcService<LoanGrpcService>();
