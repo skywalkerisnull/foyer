@@ -12,7 +12,7 @@
 
   if (!window.htmx || !window.fetch) return;
 
-  var FRESH = 30000, AHEAD_AFTER = 2000, SLOW = 150, STUCK = 3000;
+  var FRESH = 30000, AHEAD_AFTER = 2000, SLOW = 500, STUCK = 3000;
   var NOT_PAGES = /^\/(export\/|v1\/|signin|signout|health\/)|\.[a-z0-9]+$/i;
   var kept = {}, asked = 0, timer = null, scrolled = null, going = '', leaving = false;
   var shown = location.pathname + location.search;
@@ -66,21 +66,21 @@
       return html.indexOf('"' + (file.getAttribute('href') || file.getAttribute('src')) + '"') > 0;
     });
   }
-  // The tapped tab is the current one straight away, and the old one again if the page stays after all.
+  // The pressed tab or choice is the current one straight away, and the old one again if the page stays after all.
   var lit = null;
   function light(link) {
-    var nav = link.closest('nav.nav');
-    if (!nav) return;
+    var group = link.closest('nav.nav, .segmented');
+    if (!group) return;
     unlight();
-    var old = nav.querySelector('[aria-current="page"]');
-    lit = { link: link, old: old };
+    var old = group.querySelector('a[aria-current]'), says = group.matches('.nav') ? 'page' : 'true';
+    lit = { link: link, old: old, says: says };
     if (old) old.removeAttribute('aria-current');
-    link.setAttribute('aria-current', 'page');
+    link.setAttribute('aria-current', says);
   }
   function unlight() {
     if (!lit) return;
     lit.link.removeAttribute('aria-current');
-    if (lit.old) lit.old.setAttribute('aria-current', 'page');
+    if (lit.old) lit.old.setAttribute('aria-current', lit.says);
     lit = null;
   }
   function busy(on) { document.documentElement.classList.toggle('is-loading', on); }

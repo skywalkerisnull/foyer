@@ -349,11 +349,11 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .data-table > summary { min-height: var(--control); }
 }
 
-/* The next page is on its way (js/pages.js): an installed app shows nothing of its own. */
-.is-loading::before { content: ""; position: fixed; inset: env(safe-area-inset-top) 0 auto; height: 3px; z-index: 40; background: var(--c-accent); transform-origin: left; animation: loading 8s cubic-bezier(.1, .7, .2, 1) forwards; }
-@keyframes loading { from { transform: scaleX(.1); } to { transform: scaleX(.95); } }
+/* The next page is slow to come (js/pages.js): this one steps back until it does. */
+.main { transition: opacity .2s; }
+.is-loading .main { opacity: .55; }
 .main:focus { outline: none; }
-@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; }  .is-loading::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; }  }
 @media print { .nav, .btn, .reveal { display: none; } .shell { display: block; } }
 
 /* ---------- account kinds: a form asks only what the kind chosen needs. Without :has(), it asks everything ---------- */
