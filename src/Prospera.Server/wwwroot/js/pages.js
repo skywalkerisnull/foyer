@@ -158,7 +158,7 @@
   document.addEventListener('submit', function (event) {
     var form = event.target;
     if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
-    // The search field in the side rail: /search is swapped in, and js/app.js fills it there, so the text is in no address.
+    // The search field at the top of a page: /search is swapped in, and js/app.js fills it there, so the text is in no address.
     if (form.hasAttribute('data-finds') && form.closest('#app') && !leaving) {
       event.preventDefault();
       go(new URL('/search', location.href).href, 'push');
