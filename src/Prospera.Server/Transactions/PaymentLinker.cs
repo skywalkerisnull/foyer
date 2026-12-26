@@ -8,7 +8,7 @@ using Prospera.Server.Recurring;
 namespace Prospera.Server.Transactions;
 
 /// <summary>
-/// What Prospera links by itself when transactions arrive, and only when it is certain: a side that was waiting for this one, a
+/// What Prospera links by itself when transactions arrive, and only when it is certain, which is never when there are two ways to pair a transaction: a side that was waiting for this one, a
 /// pair there is other evidence for, and a recurring transfer whose other side isn't here yet. Each is written down with why,
 /// shown, and undone in one tap. It moves no money and changes no amount.
 /// </summary>
@@ -35,51 +35,49 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
 
         var suggestions = TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, ct));
         var suggested = suggestions.SelectMany(s => new[] { s.OutId, s.InId }).ToHashSet();
-        var taken = await CompleteAsync(fresh, [.. newRows.Select(r => r.AccountId).Distinct()], suggested, accounts, ct);
+        var (first, last) = (newRows.Min(r => r.Date), newRows.Max(r => r.Date));
+        // What fits a side that is waiting is that one's, or a person's to choose.
+        var fits = await CompleteAsync(fresh, first, last, suggested, accounts, ct);
 
-        var paid = await PaidTransfersAsync(newRows.Min(r => r.Date), newRows.Max(r => r.Date), ct);
-        await LinkCertainAsync(suggestions, fresh, taken, paid, accounts, ct);
+        var paid = await PaidTransfersAsync(first, last, ct);
+        await LinkCertainAsync(suggestions, fresh, fits, paid, accounts, ct);
         await db.SaveChangesAsync(ct);
-        await MarkRecurringAsync(added, suggested, paid, accounts, ct);
+        await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>Links the sides that were waiting to what has arrived for them. Returns the transactions used.</summary>
+    /// <summary>
+    /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other. Returns
+    /// everything that fits a side that was waiting, linked or not.
+    /// </summary>
     private async Task<HashSet<Guid>> CompleteAsync(
-        HashSet<Guid> fresh, Guid[] freshAccounts, HashSet<Guid> suggested, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
+        HashSet<Guid> fresh, DateOnly first, DateOnly last, HashSet<Guid> suggested, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
         var withTransactions = accounts.Values.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn == null).Select(a => a.Id).ToArray();
-        var ids = fresh.ToArray();
+        // Far enough to see every other side that what fits a new one could belong to.
+        var (from, to) = (first.AddDays(-2 * WaitingDays), last.AddDays(2 * WaitingDays));
         var waiting = await db.Transactions
-            .Where(t => t.TransferAccountId != null && withTransactions.Contains(t.TransferAccountId.Value) && withTransactions.Contains(t.AccountId)
-                && (freshAccounts.Contains(t.TransferAccountId.Value) || ids.Contains(t.Id)))
+            .Where(t => t.TransferAccountId != null && withTransactions.Contains(t.AccountId) && t.Date >= from && t.Date <= to)
             .ToListAsync(ct);
-        var taken = new HashSet<Guid>();
-        if (waiting.Count == 0) return taken;
+        if (waiting.Count == 0) return [];
 
-        var targets = waiting.Select(w => w.TransferAccountId!.Value).Distinct().ToArray();
         var amounts = waiting.Select(w => -w.AmountCents).Distinct().ToArray();
-        var (from, to) = (waiting.Min(w => w.Date).AddDays(-WaitingDays), waiting.Max(w => w.Date).AddDays(WaitingDays));
-        var found = (await db.Transactions
-                .Where(t => targets.Contains(t.AccountId) && amounts.Contains(t.AmountCents) && t.Date >= from && t.Date <= to
-                    && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.CategorisedBy != CategorySource.Person && t.LinkedBy != LinkSource.Undone)
-                .ToListAsync(ct))
-            .Where(t => !suggested.Contains(t.Id)).ToList();
+        (from, to) = (waiting.Min(w => w.Date).AddDays(-WaitingDays), waiting.Max(w => w.Date).AddDays(WaitingDays));
+        var free = await db.Transactions
+            .Where(t => withTransactions.Contains(t.AccountId) && amounts.Contains(t.AmountCents) && t.Date >= from && t.Date <= to
+                && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.CategorisedBy != CategorySource.Person && t.LinkedBy != LinkSource.Undone)
+            .ToListAsync(ct);
+        var pairs = waiting.SelectMany(w => free
+            .Where(t => t.AmountCents == -w.AmountCents && t.AccountId != w.AccountId && Math.Abs(t.Date.DayNumber - w.Date.DayNumber) is var days
+                // Where Prospera marked it, the money may have gone to another account after all.
+                && (t.AccountId == w.TransferAccountId ? days <= WaitingDays : w.LinkedBy == LinkSource.Prospera && days <= TransferMatcher.MaxDaysApart))
+            .Select(t => (Waiting: w, Arrived: t))).ToList();
+        var uses = pairs.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id }).CountBy(id => id).ToDictionary();
 
-        var nearest = new List<(TransactionEntity Waiting, TransactionEntity Arrived, int Days)>();
-        foreach (var side in waiting)
+        foreach (var (side, arrived) in pairs)
         {
-            var fits = found.Where(t => t.AccountId == side.TransferAccountId && t.AmountCents == -side.AmountCents && (fresh.Contains(t.Id) || fresh.Contains(side.Id)))
-                .Select(t => (Row: t, Days: Math.Abs(t.Date.DayNumber - side.Date.DayNumber))).Where(f => f.Days <= WaitingDays).OrderBy(f => f.Days).Take(2).ToList();
-            // Two as near as each other: a person chooses.
-            if (fits.Count == 1 || fits.Count == 2 && fits[0].Days < fits[1].Days) nearest.Add((side, fits[0].Row, fits[0].Days));
-        }
-
-        foreach (var (side, arrived, _) in nearest.OrderBy(n => n.Days).ThenBy(n => n.Waiting.Date).ThenBy(n => n.Waiting.Id))
-        {
-            if (!taken.Add(arrived.Id)) continue;
-            taken.Add(side.Id);
+            if (arrived.AccountId != side.TransferAccountId || uses[side.Id] > 1 || uses[arrived.Id] > 1 || suggested.Contains(arrived.Id) || !(fresh.Contains(side.Id) || fresh.Contains(arrived.Id))) continue;
             var reason = $"it was waited for since {Day(side.Date)}";
             var id = Guid.CreateVersion7();
             // The side that was waiting keeps who said it was a transfer, and why.
@@ -89,13 +87,13 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             Record(id, outgoing, incoming, accounts, reason);
         }
 
-        return taken;
+        return [.. uses.Keys];
     }
 
-    private async Task LinkCertainAsync(IReadOnlyList<Suggestion> suggestions, HashSet<Guid> fresh, HashSet<Guid> taken, IReadOnlyDictionary<Guid, Paid> paid,
+    private async Task LinkCertainAsync(IReadOnlyList<Suggestion> suggestions, HashSet<Guid> fresh, HashSet<Guid> fits, IReadOnlyDictionary<Guid, Paid> paid,
         IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
-        var clear = suggestions.Where(s => s.Unambiguous && (fresh.Contains(s.OutId) || fresh.Contains(s.InId)) && !taken.Contains(s.OutId) && !taken.Contains(s.InId)).ToList();
+        var clear = suggestions.Where(s => s.Unambiguous && (fresh.Contains(s.OutId) || fresh.Contains(s.InId)) && !fits.Contains(s.OutId) && !fits.Contains(s.InId)).ToList();
         if (clear.Count == 0) return;
         var ids = clear.SelectMany(s => new[] { s.OutId, s.InId }).ToArray();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
@@ -123,14 +121,16 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
     }
 
     /// <summary>Marks what pays a recurring transfer, and whose other side isn't here, as waiting for it.</summary>
-    private async Task MarkRecurringAsync(IReadOnlyCollection<Guid> added, HashSet<Guid> suggested, IReadOnlyDictionary<Guid, Paid> paid,
+    private async Task MarkRecurringAsync(IReadOnlyCollection<Guid> free, IReadOnlyDictionary<Guid, Paid> paid,
         IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
-        var ids = added.Where(id => paid.ContainsKey(id) && !suggested.Contains(id)).ToArray();
+        var ids = free.Where(paid.ContainsKey).ToArray();
         if (ids.Length == 0) return;
         var rows = await db.Transactions
             .Where(t => ids.Contains(t.Id) && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.CategoryId == null && t.LinkedBy != LinkSource.Undone)
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
+        if (rows.Count == 0) return;
+        var transfers = (await occurrences.ItemsAsync(ct)).Where(i => i is { Kind: RecurringKind.Transfer, OtherAccountId: not null }).ToList();
         foreach (var row in rows)
         {
             var due = paid[row.Id];
@@ -138,10 +138,21 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             if (!row.MatchText.Contains(due.MatchText, StringComparison.Ordinal)) continue;
             var other = row.AccountId == due.From ? due.To : due.From;
             if (!accounts.TryGetValue(other, out var target) || target.ClosedOn is not null) continue;
+            // Another transfer it could pay as well, to somewhere else: a person says which.
+            if (transfers.Any(i => (i.AccountId == row.AccountId ? i.OtherAccountId : i.OtherAccountId == row.AccountId ? i.AccountId : other) != other && CouldPay(i, row))) continue;
             var reason = $"pays {due.Item}, due {Day(due.Due)}";
             (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (other, LinkSource.Prospera, Short(reason));
             changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name), new("by", null, Name), new("reason", null, reason)]);
         }
+    }
+
+    /// <summary>Whether a transaction has a recurring transfer's words, and an amount it could have, from either of its accounts.</summary>
+    private static bool CouldPay(RecurringItemEntity item, TransactionEntity row)
+    {
+        var sign = item.AccountId == row.AccountId ? 1 : -1;
+        return OccurrenceMatcher.Recognises(
+            RecurringOccurrences.ToDue(item, row.Date) with { AccountId = row.AccountId, OtherAccountId = null, PlannedCents = sign * item.AmountOn(row.Date).AmountCents },
+            new(row.Id, row.AccountId, row.Date, row.AmountCents, row.MatchText));
     }
 
     /// <summary>A recurring transfer's date that a transaction pays. Money goes from <paramref name="From"/> to <paramref name="To"/>.</summary>

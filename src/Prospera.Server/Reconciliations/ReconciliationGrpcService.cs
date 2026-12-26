@@ -15,7 +15,7 @@ namespace Prospera.Server.Reconciliations;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock,
-    TransactionGrpcService transactions)
+    TransactionGrpcService transactions, PaymentLinker linker)
     : ReconciliationService.ReconciliationServiceBase
 {
     private const int TickMax = 1000;
@@ -151,6 +151,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
 
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        await linker.LinkAsync([added.Id], ct);
         return new() { Ticked = ticked };
     }
 

@@ -150,6 +150,137 @@ public class PaymentLinkTests(ProsperaFixture fixture)
     }
 
     [Fact]
+    public async Task Two_ways_to_complete_a_waiting_side_are_left_to_a_person()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var (twoArrive, twoWait) = (NewAmount(), NewAmount());
+        async Task<Transaction> WaitAsync(int day, long cents)
+        {
+            var row = await home.SpendAsync(joint, Day(2026, 5, day), -cents, "Card");
+            return await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+        }
+
+        var one = await WaitAsync(4, twoArrive);
+        var (early, late) = (await WaitAsync(4, twoWait), await WaitAsync(11, twoWait));
+
+        // One arrives nearer than the other, and one fits an earlier side less well than a later: neither makes it certain.
+        var done = await ImportAsync(home, card, (5, 5, twoArrive, "Payment"), (5, 12, twoArrive, "Payment"), (5, 11, twoWait, "Payment"));
+
+        Assert.Equal(0, done.LinkedCount);
+        foreach (var row in new[] { one, early, late }) Assert.Empty((await home.ReadAsync(row)).TransferTransactionId);
+        var suggested = (await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions.Where(s => new[] { one.Id, early.Id, late.Id }.Contains(s.Outgoing.Id)).ToList();
+        Assert.Equal(4, suggested.Count);
+        Assert.All(suggested, s => Assert.False(s.Unambiguous));
+    }
+
+    [Fact]
+    public async Task What_fits_a_waiting_side_is_not_given_to_another()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var savings = await home.AddAsync(AccountKind.Savings);
+        var (before, cents) = (NewAmount(), NewAmount());
+        // A person linked savings to the card with these words, which would be evidence enough.
+        var sent = await home.SpendAsync(savings, Day(2026, 6, 1), -before, "To card");
+        var got = await home.SpendAsync(card, Day(2026, 6, 1), before, "Payment");
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = sent.Id, InId = got.Id });
+        var waiting = await home.SpendAsync(joint, Day(2026, 7, 1), -cents, "Card");
+        await home.PostAsync<Transaction>($"/v1/transactions/{waiting.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+        await home.SpendAsync(savings, Day(2026, 7, 2), -cents, "To card");
+
+        var arrived = await home.SpendAsync(card, Day(2026, 7, 2), cents, "Payment");
+
+        Assert.Empty(arrived.TransferAccountId);
+        Assert.Empty((await home.ReadAsync(waiting)).TransferTransactionId);
+    }
+
+    [Fact]
+    public async Task A_payment_two_recurring_transfers_could_be_is_not_marked()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var other = await home.AddAsync(AccountKind.CreditCard);
+        var cents = NewAmount();
+        await CardPaymentAsync(home, joint, card, cents);
+        await CardPaymentAsync(home, joint, other, cents);
+
+        var done = await ImportAsync(home, joint, (1, 14, -cents, "Visa autopay"));
+
+        Assert.Equal((0, 0), (done.LinkedCount, done.WaitingCount));
+        Assert.Empty((await OneAsync(home, joint, -cents)).TransferAccountId);
+    }
+
+    [Fact]
+    public async Task A_mark_that_was_wrong_gives_way_to_a_person()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var savings = await home.AddAsync(AccountKind.Savings);
+        var cents = NewAmount();
+        await CardPaymentAsync(home, joint, card, cents);
+        var paid = await home.SpendAsync(joint, Day(2026, 1, 14), -cents, "Visa autopay");
+        Assert.Equal(card.Id, paid.TransferAccountId);
+
+        // The same amount reaches another account, and then the card too: two ways, so neither by itself.
+        var received = await home.SpendAsync(savings, Day(2026, 1, 15), cents, "From joint");
+        var refund = await home.SpendAsync(card, Day(2026, 1, 20), cents, "Payment");
+        Assert.Equal(("", ""), (received.TransferAccountId, refund.TransferAccountId));
+        var suggested = (await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions.Where(s => s.Outgoing.Id == paid.Id).Select(s => s.Incoming.Id);
+        Assert.Equal(new[] { received.Id, refund.Id }.Order(), suggested.Order());
+        var halves = await home.GetAsync<ListOtherHalvesResponse>($"/v1/transactions/{received.Id}/otherHalves");
+        Assert.Contains(halves.Transactions, t => t.Id == paid.Id);
+
+        for (var twice = 0; twice < 2; twice++)
+        {
+            var linked = await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+            Assert.Equal((savings.Id, TransferLinker.Person), (linked.Outgoing.TransferAccountId, linked.Outgoing.LinkedBy));
+        }
+    }
+
+    [Fact]
+    public async Task What_a_person_undid_is_asked_about_but_never_confirmed_with_the_clear_ones_or_warned_of()
+    {
+        using var home = await CreateAsync(fixture);
+        var card = await home.AddAsync(AccountKind.CreditCard);
+        var everyday = await home.AddAsync();
+        var mine = (await home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId == home.Alex.Id);
+        var today = await TodayAsync(home, mine);
+        var cents = NewAmount();
+        var paid = await home.SpendAsync(everyday, today, -cents, "Card");
+        var received = await home.SpendAsync(card, today, cents, "Payment");
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await UnlinkAsync(home, paid);
+
+        var suggestion = Assert.Single((await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions, s => s.Outgoing.Id == paid.Id);
+        Assert.Equal((false, true), (suggestion.Unambiguous, suggestion.Undone));
+        Assert.Equal(0, (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}")).Count);
+        await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
+        Assert.Empty((await home.ReadAsync(paid)).TransferAccountId);
+    }
+
+    [Fact]
+    public async Task Removing_an_import_leaves_the_other_side_a_transfer_whoever_linked_it()
+    {
+        using var home = await CreateAsync(fixture);
+        var (joint, card) = await AccountsAsync(home);
+        var cents = NewAmount();
+        var bank = await ImportAsync(home, joint, (8, 3, -cents, "Card"));
+        await ImportAsync(home, card, (8, 3, cents, "Payment"));
+        var (paid, received) = (await OneAsync(home, joint, -cents), await OneAsync(home, card, cents));
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+
+        await home.PostAsync<Import>($"/v1/imports/{bank.Id}:undo", new UndoImportRequest());
+
+        var left = await home.ReadAsync(received);
+        Assert.Equal((joint.Id, "", TransferLinker.Person), (left.TransferAccountId, left.TransferTransactionId, left.LinkedBy));
+        // Undone while it waits, it stays undone when the file comes again.
+        await UnlinkAsync(home, left);
+        Assert.Equal(0, (await ImportAsync(home, joint, (8, 3, -cents, "Card"))).LinkedCount);
+        Assert.Empty((await home.ReadAsync(received)).TransferAccountId);
+    }
+
+    [Fact]
     public async Task A_category_a_person_chose_is_left_alone()
     {
         using var home = await CreateAsync(fixture);

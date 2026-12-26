@@ -57,7 +57,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         var moved = flow.Accounts.Select(a => a.Account.Id).ToHashSet();
         response.QuietAccountIds.AddRange(accounts.Where(a => a.Source == BalanceSource.Transactions && !moved.Contains(a.Id) && a.OpeningDate <= dates.To && (a.ClosedOn is null || a.ClosedOn >= dates.From))
             .Select(a => a.Id.ToString()));
-        (response.UnlinkedCount, response.UnlinkedCents) = Unlinked(await TransferCandidates.FreeAsync(db, ct), dates.From, dates.To);
+        (response.UnlinkedCount, response.UnlinkedCents) = await UnlinkedAsync(dates.From, dates.To, ct);
         if (request.IncludePlanned) response.Planned = await PlannedAsync(cycle is null ? null : pay, dates, today, ct);
         return response;
     }
@@ -137,14 +137,15 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
     }
 
     /// <summary>How many transfers there may be with a side in the period. One side can be in several suggestions and still be one transfer.</summary>
-    private static (int Count, long Cents) Unlinked(IReadOnlyList<Transactions.Candidate> free, DateOnly from, DateOnly to)
+    private async Task<(int Count, long Cents)> UnlinkedAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var byId = free.ToDictionary(c => c.Id);
-        var inPeriod = TransferMatcher.Suggest(free).Select(s => (Out: byId[s.OutId], In: byId[s.InId])).Where(p => IsIn(p.Out) || IsIn(p.In));
-        var bySize = inPeriod.GroupBy(p => p.In.AmountCents).Select(g => (Cents: g.Key, Count: Math.Min(g.Select(p => p.Out.Id).Distinct().Count(), g.Select(p => p.In.Id).Distinct().Count()))).ToList();
-        return (bySize.Sum(s => s.Count), bySize.Sum(s => s.Cents * s.Count));
+        var open = (await TransferCandidates.SuggestAsync(db, ct)).Where(s => s.IsOpen).ToList();
+        var ids = open.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToArray();
+        var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.AmountCents }).ToDictionaryAsync(t => t.Id, ct);
+        var groups = TransferMatcher.Groups(open.Where(s => IsIn(s.OutId) || IsIn(s.InId)));
+        return (groups.Sum(g => g.Count), groups.Sum(g => g.Count * rows[g.Ins.First()].AmountCents));
 
-        bool IsIn(Transactions.Candidate side) => side.Date >= from && side.Date <= to;
+        bool IsIn(Guid id) => rows[id].Date >= from && rows[id].Date <= to;
     }
 
     private static FlowAccount ToMessage(AccountFlow flow, FlowDates dates) => new()

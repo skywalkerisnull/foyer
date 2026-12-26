@@ -30,7 +30,7 @@ internal static class FlowText
     {
         FlowEndKind.NotSorted => "Not sorted yet",
         FlowEndKind.OnItsWay => $"On its way {(from ? "from" : "to")} {end.Name}",
-        FlowEndKind.MissingSide => $"{end.Name}, not in its records yet",
+        FlowEndKind.MissingSide => $"{end.Name}, {TransferText.NotInRecords}",
         FlowEndKind.Spending when from => $"Back from {end.Name}",
         _ => end.Name,
     };

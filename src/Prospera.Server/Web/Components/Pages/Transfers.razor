@@ -36,7 +36,7 @@
 {
     <section class="panel">
         <h2>Check these yourself</h2>
-        <p class="small soft">A transaction here fits more than one other, so "confirm all" leaves it out. Confirm the pair that is right, and the others go.</p>
+        <p class="small soft">Prospera isn't certain of these, so "confirm all" leaves them out. Confirm a pair only if it is right.</p>
         <ul>@foreach (var pair in unclear.Take(MostShown)) { <TransferPair Pair="pair" Names="names" Why="@Why(pair)" /> }</ul>
         @Hidden(unclear.Count)
     </section>
@@ -91,6 +91,8 @@
     private List<TransferSuggestion> unclear = [];
     private ListTransfersResponse confirmed = new();
     private ListTransfersResponse automatic = new();
+    /// <summary>Those marked as a transfer already that are also in a suggestion.</summary>
+    private HashSet<string> waited = [];
 
     /// <summary>The page of those Prospera linked; empty for the newest.</summary>
     [SupplyParameterFromQuery(Name = "prospera_token")] private string? Automatic { get; set; }
@@ -109,6 +111,7 @@
         (clear, unclear) = ([.. (await suggesting).Where(s => s.Unambiguous)], [.. (await suggesting).Where(s => !s.Unambiguous)]);
         (confirmed, automatic) = (await listing, await linking);
         names = await loading;
+        waited = [.. unclear.SelectMany(p => new[] { p.Outgoing, p.Incoming }).Where(t => t.TransferAccountId.Length > 0).Select(t => t.Id)];
 
         async Task<ListTransfersResponse> ListAsync(TransferLinker by, string token)
         {
@@ -131,7 +134,7 @@
         var open = new[] { transfer.Outgoing, transfer.Incoming }.All(t => t is null || names!.IsOpen(t.AccountId));
         return @<li>
             <span class="list-main">@(names!.AccountName(from)) to @names.AccountName(to)<small>@DayText.Short(row.Date.ToDay()), @row.Description</small>
-                @if (TransferText.IsWaiting(row, names)) { <small>Waiting for the other side</small> }
+                @if (TransferText.IsWaiting(row, names)) { <small>@(names.AccountName(row.TransferAccountId)), @TransferText.NotInRecords@(waited.Contains(row.Id) ? ". What may be its other side is above." : "")</small> }
                 @if (why is not null) { <small>@why</small> }
             </span>
             <Money Cents="Math.Abs(row.AmountCents)" />
@@ -147,7 +150,8 @@
 
     private string Why(TransferSuggestion pair)
     {
-        if (TransferText.IsWaiting(pair.Outgoing, names!) || TransferText.IsWaiting(pair.Incoming, names!)) return "One side was waiting for this account. Confirm it if it is what was waited for.";
+        if (pair.Undone) return "You undid a link of one of these before, so Prospera leaves it to you.";
+        if (pair.Outgoing.TransferAccountId.Length + pair.Incoming.TransferAccountId.Length > 0) return "One side is marked as a transfer already, but this may not be its other side.";
         var (ins, outs) = (unclear.Count(p => p.Outgoing.Id == pair.Outgoing.Id) - 1, unclear.Count(p => p.Incoming.Id == pair.Incoming.Id) - 1);
         return (ins, outs) switch
         {

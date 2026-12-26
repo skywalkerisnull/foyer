@@ -54,4 +54,35 @@ public class TransferMatcherTests
 
         Assert.All(TransferMatcher.Suggest([first, second, received]), s => Assert.False(s.Unambiguous));
     }
+
+    [Fact]
+    public void A_link_someone_undid_is_never_clear_nor_open_again()
+    {
+        var (paid, received) = (Row(Everyday, 10, -500) with { Undone = true }, Row(Savings, 10, 500));
+
+        var suggestion = Assert.Single(TransferMatcher.Suggest([paid, received]));
+
+        Assert.Equal((false, true, false), (suggestion.Unambiguous, suggestion.Undone, suggestion.IsOpen));
+    }
+
+    [Fact]
+    public void One_that_a_person_sorted_on_both_sides_is_not_open()
+    {
+        var (paid, received) = (Row(Everyday, 10, -500) with { Sorted = true }, Row(Savings, 10, 500));
+
+        Assert.True(Assert.Single(TransferMatcher.Suggest([paid, received])).IsOpen);
+        Assert.False(Assert.Single(TransferMatcher.Suggest([paid, received with { Sorted = true }])).IsOpen);
+    }
+
+    [Fact]
+    public void Suggestions_that_share_a_transaction_are_counted_together()
+    {
+        // Two out and one in can be one transfer; the pair a week later is another; a bridge joins what was apart.
+        var (a, b, c, d) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var (x, y, z) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Equal([1, 1], TransferMatcher.Groups([new(a, x, false), new(b, x, false), new(c, y, true)]).Select(g => g.Count).Order());
+        var joined = Assert.Single(TransferMatcher.Groups([new(a, x, false), new(b, y, false), new(c, z, false), new(a, z, false), new(b, x, false), new(d, y, false)]));
+        Assert.Equal((4, 3, 3), (joined.Outs.Count, joined.Ins.Count, joined.Count));
+    }
 }

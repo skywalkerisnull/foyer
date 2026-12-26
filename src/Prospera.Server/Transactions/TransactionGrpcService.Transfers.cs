@@ -50,16 +50,17 @@ public sealed partial class TransactionGrpcService
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("transaction_id", request.TransactionId);
         var row = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
-        // One that waits for an account with transactions of its own is still looking there.
+        // One a person marked as a transfer to an account with transactions of its own is looked for there. Where Prospera marked it, anywhere: it may be wrong.
+        var guessed = row.TransferId is null && row.TransferAccountId is not null && row.LinkedBy == LinkSource.Prospera;
         var awaited = row.TransferAccountId is { } waitingFor && await db.Accounts.AnyAsync(a => a.Id == waitingFor && a.Source == BalanceSource.Transactions, ct) ? row.TransferAccountId : null;
-        if (row.IsTransfer && awaited is null) throw AlreadyTransfer();
+        if (row.IsTransfer && awaited is null && !guessed) throw AlreadyTransfer();
         if (row.IsSplit) throw AlreadySplit();
         (await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == row.AccountId, ct)).RequireOpen();
 
         var (from, to) = (row.Date.AddDays(-OtherHalfDays), row.Date.AddDays(OtherHalfDays));
         var found = row.AmountCents == 0 ? [] : await db.Transactions.AsNoTracking()
-            .Where(t => t.TransferId == null && (t.TransferAccountId == null || t.TransferAccountId == row.AccountId) && !t.IsSplit
-                && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId && (awaited == null || t.AccountId == awaited)
+            .Where(t => t.TransferId == null && (t.TransferAccountId == null || t.TransferAccountId == row.AccountId || t.LinkedBy == LinkSource.Prospera) && !t.IsSplit
+                && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId && (guessed || awaited == null || t.AccountId == awaited)
                 && t.Date >= from && t.Date <= to && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null))
             .ToListAsync(ct);
         var nearest = found.OrderBy(t => Math.Abs(t.Date.DayNumber - row.Date.DayNumber)).ThenByDescending(t => t.Date).ThenBy(t => t.Id).Take(OtherHalvesMax).ToList();
@@ -69,17 +70,17 @@ public sealed partial class TransactionGrpcService
     public override async Task<ListTransferSuggestionsResponse> ListTransferSuggestions(ListTransferSuggestionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        List<Suggestion> suggestions = [.. TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, ct)), .. await TransferCandidates.WaitingAsync(db, ct)];
+        var suggestions = await TransferCandidates.SuggestAsync(db, ct);
         var ids = suggestions.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToList();
         var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(ct);
         var messages = (await ToMessagesAsync(rows, ct)).ToDictionary(m => m.Id);
         var response = new ListTransferSuggestionsResponse();
-        foreach (var (outId, inId, unambiguous) in suggestions)
+        foreach (var (outId, inId, unambiguous, undone, _) in suggestions)
         {
             // One that was removed in between is left out.
             if (messages.TryGetValue(outId.ToString(), out var outgoing) && messages.TryGetValue(inId.ToString(), out var incoming))
             {
-                response.Suggestions.Add(new TransferSuggestion { Outgoing = outgoing, Incoming = incoming, Unambiguous = unambiguous });
+                response.Suggestions.Add(new TransferSuggestion { Outgoing = outgoing, Incoming = incoming, Unambiguous = unambiguous, Undone = undone });
             }
         }
 
@@ -99,9 +100,17 @@ public sealed partial class TransactionGrpcService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (rows, accounts) = await LockAsync([outId!.Value, inId!.Value], ct);
         var (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
-        // One that waits for the other's account is what it was waiting for.
+        // Linked to each other already, perhaps by Prospera since the page was opened: what was asked for is so.
+        if (outgoing.TransferId is not null && outgoing.TransferId == incoming.TransferId)
+        {
+            var linked = await ToMessagesAsync([outgoing, incoming], ct);
+            return new() { Outgoing = linked[0], Incoming = linked[1] };
+        }
+
+        // One that waits for the other's account is what it was waiting for, and a person knows better than a mark Prospera made.
         if (outgoing.TransferId is not null || incoming.TransferId is not null
-            || (outgoing.TransferAccountId is { } to && to != incoming.AccountId) || (incoming.TransferAccountId is { } source && source != outgoing.AccountId))
+            || (outgoing.TransferAccountId is { } to && to != incoming.AccountId && outgoing.LinkedBy != LinkSource.Prospera)
+            || (incoming.TransferAccountId is { } source && source != outgoing.AccountId && incoming.LinkedBy != LinkSource.Prospera))
         {
             throw AlreadyTransfer();
         }

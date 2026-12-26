@@ -1,16 +1,16 @@
 @* Payments between accounts that aren't linked, so the budget may count them wrongly. *@
 @if (Unlinked is { Count: > 0 } found)
 {
-    var what = found.Count == 1 ? "1 transfer between your accounts isn't linked" : $"{found.Count} transfers between your accounts aren't linked";
+    var what = TransferText.Unlinked(found.Count);
     if (Short)
     {
-        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@what, so this may be wrong. <a class="tap tap--after" href="/transfers">Link them</a></span></p>
+        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@what, so this may be wrong. <a class="tap tap--after" href="/transfers">Check transfers</a></span></p>
     }
     else
     {
         <Notice Icon="alert" Tone="Notice.NoticeTone.Warn">
             <p>@what (<Money Cents="found.TotalCents" />). @Effect(found)</p>
-            <a class="btn" href="/transfers">Link them</a>
+            <a class="btn" href="/transfers">Check transfers</a>
         </Notice>
     }
 }
@@ -30,6 +30,6 @@
             found.MoneyInCents > 0 ? $"{MoneyText.Format(found.MoneyInCents)} is counted as money in or money back" : null,
         ];
         var said = string.Join(", and ", counted.OfType<string>());
-        return said.Length > 0 ? said + "." : "Nothing is counted twice yet: it is only not sorted.";
+        return said.Length > 0 ? said + "." : "None of it is counted as spending or money back. It is part of what is not sorted yet.";
     }
 }

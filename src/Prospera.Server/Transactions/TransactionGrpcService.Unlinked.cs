@@ -21,33 +21,28 @@ public sealed partial class TransactionGrpcService
         var ours = (await new BudgetLines(db).AccountsAsync(ct)).Where(a => a.Value == id).Select(a => a.Key).ToHashSet();
         if (ours.Count == 0) return response;
 
-        var suggestions = TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, ct));
+        var open = (await TransferCandidates.SuggestAsync(db, ct)).Where(s => s.IsOpen).ToList();
         var kinds = await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && a.Source == BalanceSource.Transactions).Select(a => new { a.Id, a.Kind }).ToListAsync(ct);
         var owed = kinds.Where(a => a.Kind.IsDebt()).Select(a => a.Id).ToList();
-        var suggested = suggestions.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToArray();
+        var suggested = open.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToArray();
+        // Money into a card or loan is a payment to it, unless a person said otherwise.
         var rows = await db.Transactions.AsNoTracking()
             .Where(t => suggested.Contains(t.Id)
                 || owed.Contains(t.AccountId) && t.Date >= start && t.AmountCents > 0 && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit
-                    && t.CategorisedBy != CategorySource.Person)
+                    && t.CategorisedBy != CategorySource.Person && t.LinkedBy != LinkSource.Undone)
             .ToDictionaryAsync(t => t.Id, ct);
 
-        // Rows that could be each other's other side are looked at together.
-        var group = rows.Keys.ToDictionary(k => k, k => k);
-        Guid Of(Guid row) => group[row] == row ? row : group[row] = Of(group[row]);
-        var pairs = suggestions.Where(s => rows.ContainsKey(s.OutId) && rows.ContainsKey(s.InId)).ToList();
-        foreach (var pair in pairs) group[Of(pair.OutId)] = Of(pair.InId);
-
-        foreach (var payment in rows.Values.GroupBy(r => Of(r.Id)))
+        // One that was removed in between is left out.
+        var groups = TransferMatcher.Groups(open.Where(s => rows.ContainsKey(s.OutId) && rows.ContainsKey(s.InId))).Select(g => (g.Count, Ids: g.Outs.Concat(g.Ins).ToList())).ToList();
+        var paired = groups.SelectMany(g => g.Ids).ToHashSet();
+        foreach (var (count, ids) in groups.Concat(rows.Keys.Where(id => !paired.Contains(id)).Select(id => (Count: 1, Ids: new List<Guid> { id }))))
         {
-            // Someone who undid a link has said what it is.
-            var sides = payment.Where(r => r.LinkedBy != LinkSource.Undone).ToList();
-            var here = sides.Where(r => ours.Contains(r.AccountId) && r.Date >= start).ToList();
-            if (here.Count == 0) continue;
-            var (outs, ins) = (sides.Count(r => r.AmountCents < 0), sides.Count(r => r.AmountCents > 0));
-            var count = Math.Max(1, Math.Min(outs, ins));
+            var here = ids.Select(id => rows[id]).Where(r => ours.Contains(r.AccountId) && r.Date >= start).ToList();
+            // A side that waits for the other counts as a transfer already.
+            if (here.All(r => r.IsTransfer)) continue;
             response.Count += count;
-            response.TotalCents += count * Math.Abs(sides[0].AmountCents);
-            foreach (var row in here)
+            response.TotalCents += count * Math.Abs(here[0].AmountCents);
+            foreach (var row in here.Where(r => !r.IsTransfer))
             {
                 if (row.CategoryId is null) response.UnsortedCents += Math.Abs(row.AmountCents);
                 else if (row.AmountCents < 0) response.SpendingCents -= row.AmountCents;

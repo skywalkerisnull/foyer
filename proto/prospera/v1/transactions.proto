@@ -423,6 +423,8 @@ message TransferSuggestion {
   Transaction incoming = 2;
   // Whether neither could belong to another pair, so LinkUnambiguousTransfers links it.
   bool unambiguous = 3;
+  // Whether a person undid a link of either, so Prospera leaves it to a person.
+  bool undone = 4;
 }
 
 // Pairs that look like transfers.

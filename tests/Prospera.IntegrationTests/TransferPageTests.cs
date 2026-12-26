@@ -175,7 +175,7 @@ public class TransferPageTests(ProsperaFixture fixture)
         Assert.Equal((to.Id, ""), (paid.TransferAccountId, paid.TransferTransactionId));
         using var browser = await BrowserAsync();
         var waiting = await browser.ReadPageAsync(Page);
-        Assert.Contains("Waiting for the other side", waiting);
+        Assert.Contains("not in its records yet", waiting);
 
         await home.SpendAsync(to, Today, amount, "Payment thank you");
         var html = await browser.ReadPageAsync(Page);
