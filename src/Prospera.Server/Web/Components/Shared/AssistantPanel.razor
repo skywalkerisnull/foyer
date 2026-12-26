@@ -5,7 +5,7 @@
 @* Whether AI assistants may read the household's figures, who agreed, and what they looked at. Nothing where Prospera isn't set up for them. *@
 @if (access.Available)
 {
-    <section class="panel" id="assistant" aria-labelledby="assistant-title">
+    <section class="panel sections" id="assistant" aria-labelledby="assistant-title">
         <h2 id="assistant-title">AI assistant</h2>
         <p>
             <span class="state @(access.On ? "state--new" : "state--seen")"><Icon Name="@(access.On ? "check" : "info")" />@(access.On ? "On" : "Off")</span>
@@ -35,7 +35,7 @@
         {
             <p class="small soft">Stopping works at once, for everyone.</p>
             <PostForm Action="@AssistantForms.Stop" Submit="Stop now" Danger="true" />
-            <PostForm Action="@AssistantForms.Allow" Submit="Allow for 90 days from today" />
+            <RevealForm Action="@AssistantForms.Allow" Label="Allow for longer" Submit="Allow for 90 days from today" />
         }
         else
         {
@@ -52,7 +52,7 @@
                 @foreach (var call in calls)
                 {
                     <tr>
-                        <th scope="row">@AssistantForms.Looked(call) @if (call.Refused) { <span class="state state--problem"><Icon Name="alert" />Refused</span> }</th>
+                        <th scope="row"><span class="row">@AssistantForms.Looked(call)@if (call.Refused) { <span class="state state--problem"><Icon Name="alert" />Refused</span> }</span></th>
                         <Cell Label="Whose assistant">@(call.PersonName.Length == 0 ? "Nobody here" : call.PersonName)</Cell>
                         <Cell Label="Dates">@(AssistantForms.Dates(call) is { Length: > 0 } dates ? dates : "None")</Cell>
                         <Cell Label="Rows" Right="true">@call.Rows</Cell>

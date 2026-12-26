@@ -1,4 +1,9 @@
+using System.Web;
 using Microsoft.Playwright;
+using ModelContextProtocol.Authentication;
+using ModelContextProtocol.Client;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
 using static Microsoft.Playwright.Assertions;
 
 namespace Prospera.EndToEndTests;
@@ -29,5 +34,33 @@ public sealed class AssistantJourneyTests(E2eFixture fixture)
         await scene.Host.AskAsAssistantAsync("alex", "get_net_worth");
         await page.ReloadAsync();
         await Expect(panel.GetByRole(AriaRole.Row).Filter(new() { HasText = "Net worth" })).ToContainTextAsync("Refused");
+    }
+
+    /// <summary>What Claude Code does with nothing but the address and a client id: finds where to sign in, and comes back as the same person as in the pages.</summary>
+    [Fact]
+    public async Task An_assistant_finds_the_sign_in_page_by_itself()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
+        await using var client = await McpClient.CreateAsync(
+            new HttpClientTransport(new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(scene.Host.BaseUrl + "/mcp"), TransportMode = HttpTransportMode.StreamableHttp,
+                OAuth = new ClientOAuthOptions
+                {
+                    ClientId = "prospera-assistant", RedirectUri = new Uri("http://localhost:8765/callback"), AuthorizationCallbackHandler = async (asked, ct) =>
+                    {
+                        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+                        using var signedIn = await http.PostAsync(asked.AuthorizationUri, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = "alex" }), ct);
+                        var answer = HttpUtility.ParseQueryString(signedIn.Headers.Location!.Query);
+                        return new AuthorizationResult { Code = answer["code"], State = answer["state"], Iss = answer["iss"] };
+                    },
+                },
+            }), cancellationToken: TestContext.Current.CancellationToken);
+
+        var accounts = await client.CallToolAsync("list_accounts", cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotEqual(true, accounts.IsError);
+        Assert.Contains("Everyday", accounts.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Single().Text, StringComparison.Ordinal);
     }
 }
