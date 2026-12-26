@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Accounts;
@@ -60,7 +61,11 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             request.OpeningDate, request.OpeningBalanceCents, request.Owners, ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var account = (await LockAsync(id, request.Version, ct)).RequireOpen();
+        // The loans it is an offset of are locked with it, in the one order: it may stop being one.
+        var loans = details.Kind == AccountKind.Offset ? [] : await db.AccountOffsets.Where(o => o.OffsetId == id).Select(o => o.LoanId).ToListAsync(ct);
+        var account = (await db.LockAccountsAsync([id, .. loans], ct)).GetValueOrDefault(id) ?? throw RpcErrors.NotFound("Account");
+        if (account.Version != request.Version) throw RpcErrors.Stale();
+        account.RequireOpen();
         var before = Describe(account);
         // A goal counts up on money and down on a debt.
         if (details.Kind != account.Kind && (!details.Kind.CanHaveGoal() || details.Kind.IsDebt() != account.Kind.IsDebt()) && await db.Goals.AnyAsync(g => g.AccountId == id, ct))
@@ -91,11 +96,38 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             // Shares are rows of their own: this moves the account's version when only they changed.
             db.Entry(account).Property(a => a.Name).IsModified = true;
             changes.Record(RecordTypes.Account, id, "changed", fields);
+            if (account.Kind != AccountKind.Offset) await EndOffsetsAsync(id, loans, ct);
             await db.SaveChangesAsync(ct);
         }
 
         await transaction.CommitAsync(ct);
         return new() { Account = await ToMessageAsync(account, ct) };
+    }
+
+    /// <summary>
+    /// Ends the times that an account is an offset the night before today, when it becomes something else. What it was until then stays, so
+    /// old interest is still checked with it.
+    /// </summary>
+    private async Task EndOffsetsAsync(Guid id, List<Guid> locked, CancellationToken ct)
+    {
+        var today = clock.Today();
+        var open = await db.AccountOffsets.Where(o => o.OffsetId == id && (o.To == null || o.To >= today)).Select(o => o.LoanId).Distinct().ToListAsync(ct);
+        if (open.Count == 0) return;
+        if (open.Except(locked).Any()) throw RpcErrors.Stale();
+        var names = await db.Accounts.AsNoTracking().ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+        foreach (var terms in await db.AccountTerms.Include(t => t.Offsets).Where(t => open.Contains(t.AccountId)).ToListAsync(ct))
+        {
+            var before = terms.Offsets.InWords(names);
+            foreach (var one in terms.Offsets.Where(o => o.OffsetId == id && !(o.To < today)).ToList())
+            {
+                if (one.From >= today) terms.Offsets.Remove(one);
+                else one.To = today.AddDays(-1);
+            }
+
+            // This moves the version of the loan's terms.
+            db.Entry(terms).Property(t => t.Kind).IsModified = true;
+            changes.Record(RecordTypes.Account, terms.AccountId, "terms_changed", [new("offset_accounts", before, terms.Offsets.InWords(names))]);
+        }
     }
 
     public override async Task<CloseAccountResponse> CloseAccount(CloseAccountRequest request, ServerCallContext context)

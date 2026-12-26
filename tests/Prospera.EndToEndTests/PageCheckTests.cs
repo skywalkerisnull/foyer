@@ -7,7 +7,7 @@ namespace Prospera.EndToEndTests;
 
 /// <summary>
 /// Every page of a household with everything set up, with its forms open: nothing sideways, nothing in the console, nothing that
-/// axe finds, and on a phone nothing too small to tap. JourneyTests looks at sideways scrolling with long names, and in WebKit.
+/// axe finds, on a phone nothing too small to tap, and a tooltip on every chart. JourneyTests looks at sideways scrolling with long names, and in WebKit.
 /// </summary>
 public sealed class PageCheckTests(E2eFixture fixture)
 {
@@ -26,7 +26,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ClickAsync("button:text-is('Upload and check')");
         await phone.WaitForURLAsync("**/import/*-*");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([scene.SetAside, "/accounts?by=goals", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra"]).ToList();
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra"]).ToList();
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);
@@ -53,6 +53,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}: {p}"));
                 await page.EvaluateAsync(Checks.OpenEverything);
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}, open: {p}"));
+                wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.NoTooltip)).Select(p => $"{on} {url}: {p}"));
                 // Axe looks at the forms open on the phone, and closed on the desktop. It takes seconds over a long table, whose rows are alike.
                 if (on == "phone") wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooSmall)).Select(p => $"{on} {url}: too small: {p}"));
                 else await page.EvaluateAsync(Checks.CloseEverything);

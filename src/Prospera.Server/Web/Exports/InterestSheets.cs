@@ -19,7 +19,7 @@ internal static class InterestSheets
         var offsets = AccountText.List([.. check.OffsetAccountIds.Select(accountName)]);
         var rateInDoubt = check.Patterns.Any(p => p.Kind == InterestPatternKind.Rate);
         var summary = book.AddSheet("Summary", $"Interest check, {accountName(loanId)}",
-            [.. check.Patterns.Select(p => $"{InterestText.Heading(p)}. {InterestText.Pattern(p)} {InterestText.NextStep(p)}"), .. NeedYou(check, "The notes on the Charges sheet say"), $"Exported on {DayText.Short(today)}. Every sum is a formula. Change a rate or a balance on the Working sheet, and the total here follows.",
+            [.. check.Patterns.Select(p => $"{InterestText.Heading(p)}. {InterestText.Pattern(p)} {InterestText.NextStep(p)}"), .. NeedYou(check, "The notes on the Charges sheet say", accountName), $"Exported on {DayText.Short(today)}. Every sum is a formula. Change a rate or a balance on the Working sheet, and the total here follows.",
              "A difference is a strong hint, not proof. The loan contract decides how interest is worked out, and the bank can show how it got a charge."], new Column("How it is worked out"));
         var charges = book.AddSheet("Charges", "Each interest charge, and what it should have been",
             ["Below zero is too little. A charge that is out by no more than rounding isn't in the total. Nor is one with No under Count it?, which you can change.",
@@ -48,11 +48,11 @@ internal static class InterestSheets
         foreach (var (label, result) in new[]
                  {
                      ("Charges that are right", Right), ("Charges out by more than rounding", Out), ("Charges where only the days differ", InterestText.DaysDiffer), ("Charges soon after another", InterestText.SoonAfter),
-                     ("Charges waiting on the rate", InterestText.WaitingOnRate), ("Charges waiting on an offset's records", InterestText.WaitingOnOffset), ("Charges that can't be checked", Unknown),
+                     ("Charges waiting on the rate", InterestText.WaitingOnRate), ("Charges waiting on an offset's records", InterestText.WaitingOnOffset), ("Charges waiting on an offset's date", InterestText.WaitingOnStart), ("Charges that can't be checked", Unknown),
                  })
         {
             var found = check.Charges.Count(c => ResultOf(c) == result);
-            if (found == 0 && result is InterestText.DaysDiffer or InterestText.SoonAfter or InterestText.WaitingOnRate or InterestText.WaitingOnOffset) continue;
+            if (found == 0 && result is InterestText.DaysDiffer or InterestText.SoonAfter or InterestText.WaitingOnRate or InterestText.WaitingOnOffset or InterestText.WaitingOnStart) continue;
             summary.AddFact(label, charges.RowCount == 0 ? Cell.Number(found) : Cell.Formula($"COUNTIF({charges.FromElsewhere(charges.Range(Result))},\"{result}\")", Cell.Number(found)));
         }
 
@@ -61,10 +61,11 @@ internal static class InterestSheets
         var isOut = check.Charges.Where(c => c.State == InterestChargeState.Out).ToList();
         var outBy = isOut.Sum(c => c.DifferenceCents);
         var sum = summary.AddFact("Those out, added up", charges.RowCount == 0 ? Cell.Money(0) : Cell.Formula($"ROUND(SUM({charges.FromElsewhere(charges.Range(InTotal))}),2)", Cell.Money(outBy)));
-        if (check.Charges.Where(c => ResultOf(c) == InterestText.WaitingOnOffset).ToList() is { Count: > 0 } waiting)
+        foreach (var result in new[] { InterestText.WaitingOnOffset, InterestText.WaitingOnStart })
         {
-            summary.AddFact($"{InterestText.WaitingOnOffset}, added up and not in the total",
-                Cell.Formula($"ROUND(SUMIF({charges.FromElsewhere(charges.Range(Result))},\"{InterestText.WaitingOnOffset}\",{charges.FromElsewhere(charges.Range(Difference))}),2)", Cell.Money(waiting.Sum(c => c.DifferenceCents))));
+            if (check.Charges.Where(c => ResultOf(c) == result).ToList() is not { Count: > 0 } waiting) continue;
+            summary.AddFact($"{result}, added up and not in the total",
+                Cell.Formula($"ROUND(SUMIF({charges.FromElsewhere(charges.Range(Result))},\"{result}\",{charges.FromElsewhere(charges.Range(Difference))}),2)", Cell.Money(waiting.Sum(c => c.DifferenceCents))));
         }
 
         var total = sum;
@@ -96,12 +97,13 @@ internal static class InterestSheets
         summary.AddRow(Cell.Text(InterestText.CheckBalances));
         summary.AddRow(Cell.Text("Below zero means that too little was charged."));
         summary.AddRow(Cell.Text($"Each night's interest is what was owed when the day closed{(offsets.Length > 0 ? $", less what was in {offsets}," : "")} times the yearly rate, over 365 days."));
+        if (InterestText.OffsetDays(check, accountName, today) is { } offsetDays) summary.AddRow(Cell.Text(offsetDays));
         if (InterestText.LeapYears(check) is { } leap) summary.AddRow(Cell.Text(leap));
         summary.AddRow(Cell.Text(check.CountsOwnNight ? "This bank's charges fit when each one counts the night of its own day, and not the night of the charge before it."
             : "A charge covers the nights from the day of the charge before it to the night before its own."));
         summary.AddRow(Cell.Text("The nights are added up and rounded once, half a cent up. The formula clears the last places of the cents first, because a computer's sums can leave a trace there that would tip half a cent the wrong way."));
         summary.AddRow(Cell.Text("Up to half a cent a day, rounded up, and one cent more counts as rounding, for a bank that rounds every day."));
-        summary.AddRow(Cell.Text("Charges that can't be checked, wait on the rate or an offset's records, came soon after another or only differ in their days aren't in the total. Their notes say why."));
+        summary.AddRow(Cell.Text("Charges that can't be checked, wait on the rate or an offset's records or date, came soon after another or only differ in their days aren't in the total. Their notes say why."));
         summary.AddRow(Cell.Text("Each charge is checked on the balance as it was, so interest on an earlier mistake isn't in the total."));
 
         if (check.Gaps.Count == 0) return;
@@ -110,9 +112,10 @@ internal static class InterestSheets
     }
 
     /// <summary>What the page says when charges don't fit for want of something, and what those that wait on an offset come to.</summary>
-    private static IEnumerable<string> NeedYou(CheckLoanInterestResponse check, string whereItSays)
+    private static IEnumerable<string> NeedYou(CheckLoanInterestResponse check, string whereItSays, Func<string, string> accountName)
     {
         if (check.Charges.Count(InterestText.NeedsYou) is > 0 and var count) yield return $"{InterestText.NeedYou(count)}. {whereItSays} what.";
+        foreach (var (_, _, words) in InterestText.Starts(check, accountName)) yield return words;
         if (InterestText.IfNothingMoved(check) is { } sum) yield return sum;
         if (check.Charges.Count(c => c.UnknownReason == InterestUnknownReason.ExtraCharge) is > 0 and var extra)
             yield return $"{InterestText.CameSoonAfter(extra)}. {(extra == 1 ? "It may be a second charge, or a repeated row" : "They may be second charges, or repeated rows")} in your records.";
@@ -120,17 +123,17 @@ internal static class InterestSheets
     }
 
     /// <summary>Loans in one table, a row for each.</summary>
-    public static void AddInterestSummary(this Workbook book, IReadOnlyList<(Account Loan, CheckLoanInterestResponse Check)> loans)
+    public static void AddInterestSummary(this Workbook book, IReadOnlyList<(Account Loan, CheckLoanInterestResponse Check)> loans, Func<string, string> accountName)
     {
         var sheet = book.AddSheet("Loan interest", "Interest charged on loans, checked", ["A strong hint, not proof: the loan contract decides. The working is in the file from a loan's Interest check page. Below zero is too little. The differences are only right if your records and rates are complete."],
-            new("Loan"), new(Right), new("Out by more than rounding"), new(InterestText.DaysDiffer), new(InterestText.SoonAfter), new(InterestText.WaitingOnRate), new(InterestText.WaitingOnOffset), new(Unknown), new("Differences found", Total: true), new("Note"));
+            new("Loan"), new(Right), new("Out by more than rounding"), new(InterestText.DaysDiffer), new(InterestText.SoonAfter), new(InterestText.WaitingOnRate), new(InterestText.WaitingOnOffset), new(InterestText.WaitingOnStart), new(Unknown), new("Differences found", Total: true), new("Note"));
         foreach (var (loan, check) in loans)
         {
             var name = Cell.Text(loan.Name);
-            if (check.Block != InterestCheckBlock.Unspecified) sheet.AddRow(name, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Text(InterestText.Blocked(check.Block)));
-            else sheet.AddRow(name, In(Right), In(Out), In(InterestText.DaysDiffer), In(InterestText.SoonAfter), In(InterestText.WaitingOnRate), In(InterestText.WaitingOnOffset), In(Unknown), check.Patterns.Any(p => p.Kind == InterestPatternKind.Rate) ? Cell.Blank : Cell.Money(check.OverchargedCents),
+            if (check.Block != InterestCheckBlock.Unspecified) sheet.AddRow(name, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Blank, Cell.Text(InterestText.Blocked(check.Block)));
+            else sheet.AddRow(name, In(Right), In(Out), In(InterestText.DaysDiffer), In(InterestText.SoonAfter), In(InterestText.WaitingOnRate), In(InterestText.WaitingOnOffset), In(InterestText.WaitingOnStart), In(Unknown), check.Patterns.Any(p => p.Kind == InterestPatternKind.Rate) ? Cell.Blank : Cell.Money(check.OverchargedCents),
                 Cell.Text(string.Join(" ", check.Patterns.Select(p => $"{InterestText.Pattern(p)} {InterestText.NextStep(p)}")
-                    .Concat(NeedYou(check, "The loan's Interest check page says")))));
+                    .Concat(NeedYou(check, "The loan's Interest check page says", accountName)))));
 
             Cell In(string result) => Cell.Number(check.Charges.Count(c => ResultOf(c) == result));
         }
@@ -144,7 +147,7 @@ internal static class InterestSheets
         InterestChargeState.Right => Right,
         InterestChargeState.Out => Out,
         InterestChargeState.Timing => InterestText.DaysDiffer,
-        _ => charge.UnknownReason switch { InterestUnknownReason.ExtraCharge => InterestText.SoonAfter, InterestUnknownReason.RateDoubtful => InterestText.WaitingOnRate, InterestUnknownReason.OffsetRecordsStop => InterestText.WaitingOnOffset, _ => Unknown },
+        _ => charge.UnknownReason switch { InterestUnknownReason.ExtraCharge => InterestText.SoonAfter, InterestUnknownReason.RateDoubtful => InterestText.WaitingOnRate, InterestUnknownReason.OffsetRecordsStop => InterestText.WaitingOnOffset, InterestUnknownReason.OffsetStart => InterestText.WaitingOnStart, _ => Unknown },
     };
 
     private static void AddCharge(Sheet charges, Sheet working, InterestCharge charge, Google.Type.Date firstRate, Func<string, string> accountName)

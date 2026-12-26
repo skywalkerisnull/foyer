@@ -1,6 +1,6 @@
 @using System.Globalization
 @* An account's recorded values over time: a step line, as each holds until the next. Drawn twice; app.css picks one. *@
-<figure class="chart">
+<figure class="chart" data-series="@ChartTip.Names([new(Name, "", Values)])">
     <div class="chart--narrow">@Draw("value-narrow", 340, 180)</div>
     <div class="chart--wide">@Draw("value-wide", 900, 220)</div>
 </figure>
@@ -38,7 +38,12 @@
             <path class="line" d="@path.ToString()" />
             @foreach (var (date, cents) in Values)
             {
-                <circle class="dot" cx="@At(X(date))" cy="@At(Y(cents))" r="5"><title>@DayText.Short(date): @MoneyText.Format(cents)</title></circle>
+                <circle class="dot" cx="@At(X(date))" cy="@At(Y(cents))" r="5" />
+            }
+            @foreach (var (index, (date, cents)) in Values.Index())
+            {
+                var (from, to) = (X(date), index == Values.Count - 1 ? right : X(Values[index + 1].Date));
+                <g><rect class="hit" x="@At(from)" y="@At(Top)" width="@At(Math.Max(to - from, 1))" height="@At(bottom - Top)"><title>@ChartTip.Text(DayText.Short(date), [(Name, MoneyText.Format(cents))])</title></rect></g>
             }
             <g><text x="@At(Left)" y="@At(height - 4)">@DayText.Short(first)</text><text x="@At(right)" y="@At(height - 4)" text-anchor="end">@EndLabel</text><text class="value-label" x="@At(right)" y="@At(Y(last.Cents) - 10)" text-anchor="end">@ChartScale.Label(last.Cents)</text></g>
         </svg>;

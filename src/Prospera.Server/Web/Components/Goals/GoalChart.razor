@@ -2,7 +2,7 @@
 @* A goal's past, then where the forecast (or an envelope's plan) and the recent pace take it, against the amount wanted. *@
 @if (series.Count > 0)
 {
-    <LineChart Id="@($"goal-{Goal.Goal.Id}")" Title="@($"{Goal.Goal.Name}: {(Goal.IsDebt ? "what is owed" : "what is saved")} at each month's end")" Series="series" Marks="marks" />
+    <LineChart Id="@($"goal-{Goal.Goal.Id}")" Title="@($"{Goal.Goal.Name}: {(Goal.IsDebt ? "what is owed" : "what is saved")} at each month's end")" Series="series" Marks="marks" ForecastAfter="Today" />
 }
 
 @code {
@@ -18,7 +18,7 @@
         // The same past leads into each line, and they part from today.
         if (Goal.Forecast.Count > 0) series.Add(new("Forecast", "s-base", Line(Goal.Forecast)));
         if (Goal.Plan.Count > 0) series.Add(new("Your plan", "s-base", Line(Goal.Plan)));
-        if (Goal.Pace.Count > 0) series.Add(new("Recent pace", "s-2", Line(Goal.Pace)));
+        if (Goal.Pace.Count > 0) series.Add(new("Recent pace", "s-2", Line(Goal.Pace)) { FollowsUntil = series.Count > 0 ? Today : null });
         if (series.Count == 0) return;
         series.Add(new("Goal", "s-3", [.. series[0].Points.Select(p => (p.Date, Goal.Goal.TargetCents))]));
         marks.Add(new(Today, "Today"));

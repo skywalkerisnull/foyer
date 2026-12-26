@@ -45,10 +45,13 @@ public sealed class Scene : IAsyncDisposable
     /// <summary>The address of a set aside envelope with goals, once everything is set up.</summary>
     public string SetAside { get; private set; } = "";
 
+    /// <summary>The address of an offset account with days, once everything is set up.</summary>
+    public string Offset { get; private set; } = "";
+
     public string Category(string name) => categories[name];
 
-    public Task<IPage> SignInAsync(bool javaScript = true, bool phone = false, ColorScheme? colorScheme = null) =>
-        phone ? Host.SignInAsync(Username, javaScript, 390, 844, colorScheme) : Host.SignInAsync(Username, javaScript, colorScheme: colorScheme);
+    public Task<IPage> SignInAsync(bool javaScript = true, bool phone = false, ColorScheme? colorScheme = null, bool touch = false) =>
+        phone ? Host.SignInAsync(Username, javaScript, 390, 844, colorScheme, touch: touch) : Host.SignInAsync(Username, javaScript, colorScheme: colorScheme, touch: touch);
 
     public static Date Day(DateOnly day) => new() { Year = day.Year, Month = day.Month, Day = day.Day };
 
@@ -98,7 +101,14 @@ public sealed class Scene : IAsyncDisposable
         var rent = await AddItemAsync("Rent for the unit", "Other income", 200_000);
         await Api.CallAsync<PayDetail>(HttpMethod.Put, $"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000, SuperAccountId = super.Id });
         await Api.CallAsync<RentalDetail>(HttpMethod.Put, $"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } });
-        await EnterLoanAsync(new() { RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = Day(new(2028, 7, 1)) });
+        // With nothing in it, so the loan's interest is what it was.
+        var offset = await AddAccountAsync("Rainy day", AccountKind.Offset, 0);
+        Offset = $"/accounts/{offset.Id}";
+        await EnterLoanAsync(new()
+        {
+            RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = Day(new(2028, 7, 1)),
+            OffsetPeriods = new() { Periods = { new OffsetPeriod { AccountId = offset.Id, To = Day(new(2026, 3, 31)) }, new OffsetPeriod { AccountId = offset.Id, From = Day(new(2026, 12, 1)) } } },
+        });
         // Interest for its check: $1,488.00 for 31 days and $1,344.00 for 28 are right, April's is $50 out and May's isn't there.
         foreach (var (month, cents) in new[] { (2, 148_800), (3, 134_400), (4, 153_800), (6, 148_800) })
         {

@@ -198,7 +198,20 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .chart .dot { fill: var(--c-accent); stroke: var(--c-surface); stroke-width: 2; }
 .chart .marker { fill: var(--c-ink); }
 .chart .hit { fill: transparent; }
-.chart g:hover > .hit { fill: var(--c-ink); fill-opacity: .06; }
+/* without the script; the drawings it has taken over are [data-plot] */
+.chart :not([data-plot]) > svg g:hover > .hit { fill: var(--c-ink); fill-opacity: .06; }
+/* what a chart holds at one date (js/charts.js): a line and a dot on each series, or a shaded column, and the tooltip */
+:is(.chart, .chart *)[data-plot] { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.chart-at { pointer-events: none; }
+.chart-at line { stroke: var(--c-ink-soft); stroke-width: 1; }
+.chart .is-at > .hit { fill: var(--c-ink); fill-opacity: .14; }
+.chart-tip { position: absolute; z-index: 20; display: grid; grid-template-columns: minmax(0, auto) auto; align-items: baseline; gap: var(--s-1) var(--s-4); box-sizing: border-box; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s-2) var(--s-3); pointer-events: none; background: var(--c-surface); border: 1px solid var(--c-line-strong); border-radius: var(--r-2); box-shadow: var(--shadow-pop); font-size: var(--fs-s); color: var(--c-ink-soft); }
+.chart-tip[hidden] { display: none; }
+.chart-tip-date { grid-column: 1 / -1; margin: 0; color: var(--c-ink); }
+.chart-tip-ahead { margin-left: var(--s-2); font-style: italic; color: var(--c-ink-soft); }
+.chart-tip :is(.key, .owner) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.chart-tip-part { padding-left: var(--s-3); }
+.chart-tip-value { grid-column: 2; text-align: right; white-space: nowrap; font-size: var(--fs-m); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; color: var(--c-ink); }
 .chart--narrow { display: block; }
 .chart--wide { display: none; }
 /* the wide drawing is used when the chart itself has room, wherever it sits on the page */
@@ -368,7 +381,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .is-loading .main { opacity: .55; }
 .main:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; }  }
-@media print { .nav, .btn, .reveal { display: none; } .shell { display: block; } }
+@media print { .nav, .btn, .reveal, .chart-tip { display: none; } .shell { display: block; } }
 
 /* ---------- account kinds: a form asks only what the kind chosen needs. Without :has(), it asks everything ---------- */
 @supports selector(:has(*)) {
@@ -381,6 +394,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
   .form:not(:has(input[name="investment"]:checked)) .for-let,
   .form:not(:has(select[name="repayment_type"] option[value="InterestOnly"]:checked)) .for-interest-only,
   .form:not(:has(option[data-kind~="offsets"]:checked)) .for-offsets,
+  .check:not(:has(input:checked)) + .when-ticked,
   .form:not(:has(input[name="rate_type"][value="fixed"]:checked)) .for-fixed,
   .form:not(:has(select[name="flow_kind"] option[value="Transfer"]:checked)) .for-transfer,
   .form:not(:has(select[name="flow_kind"] option[value="Income"]:checked)) .for-income,
