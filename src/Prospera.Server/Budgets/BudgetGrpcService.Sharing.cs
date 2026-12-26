@@ -33,9 +33,15 @@ public sealed partial class BudgetGrpcService
         if (then.From is { } from)
         {
             response.Offers.AddRange(await OffersAsync(then, from, today, ct));
-            var opening = await OpeningAsync(then, now, from, ct);
-            response.Opening.AddRange(opening);
+            var (opening, since) = await OpeningAsync(then, now, from, ct);
+            response.OpeningFrom = since.ToProto();
+            response.Opening.AddRange(opening.Where(o => o.Key.Debtor == BudgetEntity.JointId).OrderBy(o => o.Key.Creditor).Select(o => new OwedAmount { BudgetId = o.Key.Creditor.ToString(), Cents = o.Value }));
             then = WithOpening(then, now, request.Choice, opening);
+            response.OpeningBetween.AddRange(then.Opening.Where(o => o.Key.Debtor != BudgetEntity.JointId && o.Value != 0).OrderBy(o => o.Key).Select(o =>
+            {
+                var (debtor, creditor) = o.Value > 0 ? o.Key : (o.Key.Creditor, o.Key.Debtor);
+                return new OwedBetween { FromBudgetId = debtor.ToString(), ToBudgetId = creditor.ToString(), Cents = Math.Abs(o.Value) };
+            }));
             response.Passing.AddRange(await PassingAsync(then, today, ct));
         }
 
@@ -76,7 +82,7 @@ public sealed partial class BudgetGrpcService
         if (joint.Version != request.Version) throw RpcErrors.Stale();
         var now = await lines.SharingAsync(ct);
         var then = await ReadChoiceAsync(request.Choice, now, ct);
-        if (then.From is { } from) then = WithOpening(then, now, request.Choice, await OpeningAsync(then, now, from, ct));
+        if (then.From is { } from) then = WithOpening(then, now, request.Choice, (await OpeningAsync(then, now, from, ct)).Cents);
         var names = await db.BudgetNamesAsync(ct);
         if (now.From != then.From)
         {
@@ -88,19 +94,32 @@ public sealed partial class BudgetGrpcService
         {
             foreach (var account in request.Choice.Accounts) await SetUsualForAsync(Guid.Parse(account.Id), null, then.ForAccounts.TryGetValue(Guid.Parse(account.Id), out var budget) ? budget : null, names, ct);
             foreach (var category in request.Choice.Categories) await SetUsualForAsync(null, Guid.Parse(category.Id), then.ForCategories.TryGetValue(Guid.Parse(category.Id), out var budget) ? budget : null, names, ct);
-            foreach (var budget in await db.Budgets.Where(b => b.PersonId != null).ToListAsync(ct))
-            {
-                var owed = then.Opening.GetValueOrDefault(budget.Id);
-                if (budget.OwedOpeningCents == owed) continue;
-                changes.Record(RecordTypes.Budget, budget.Id, "owed", [new("name", names[budget.Id], names[budget.Id]), new("owed_opening_cents", RecordedField.Cents("", budget.OwedOpeningCents).Value, RecordedField.Cents("", owed).Value)]);
-                budget.OwedOpeningCents = owed;
-            }
+            await SaveOpeningAsync(now, then, names, ct);
         }
 
         await db.SaveChangesAsync(ct);
         var message = await SharingMessageAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Sharing = message };
+    }
+
+    /// <summary>Saves what was owed when it starts. A later start doesn't count any more; earlier ones stay, in case it is moved back.</summary>
+    private async Task SaveOpeningAsync(Sharing now, Sharing then, Dictionary<Guid, string> names, CancellationToken ct)
+    {
+        var from = then.From!.Value;
+        await db.OwedOpenings.Where(o => o.From >= from).ExecuteDeleteAsync(ct);
+        var budgets = await db.Budgets.ToDictionaryAsync(b => b.Id, ct);
+        foreach (var pair in then.Pairs)
+        {
+            var (before, owed) = (now.Opening.GetValueOrDefault(pair), then.Opening.GetValueOrDefault(pair));
+            db.OwedOpenings.Add(new() { From = from, DebtorId = pair.Debtor, CreditorId = pair.Creditor, Cents = owed });
+            var household = pair.Debtor == BudgetEntity.JointId;
+            if (household) budgets[pair.Creditor].OwedOpeningCents = owed;
+            if (before == owed) continue;
+            var (name, by) = (names[pair.Creditor], names[pair.Debtor]);
+            changes.Record(RecordTypes.Budget, pair.Creditor, "owed",
+                [new("name", name, name), .. household ? Array.Empty<FieldChange>() : [new("by", by, by)], new("owed_opening_cents", RecordedField.Cents("", before).Value, RecordedField.Cents("", owed).Value)]);
+        }
     }
 
     public override async Task<SetUsualForResponse> SetUsualFor(SetUsualForRequest request, ServerCallContext context)
@@ -145,49 +164,59 @@ public sealed partial class BudgetGrpcService
     public override async Task<ListJoinedPaymentsResponse> ListJoinedPayments(ListJoinedPaymentsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var groups = new List<List<Crossing>>();
-        foreach (var crossing in (await lines.CrossingsAsync(await lines.SharingAsync(ct), ct)).Where(c => c.Out.Count > 0 && c.In.Count > 0))
+        var sharing = await lines.SharingAsync(ct);
+        var groups = new List<List<MarkedMove>>();
+        foreach (var move in (await lines.MarkedMovesAsync(sharing, ct)).Where(m => m.Left is not null))
         {
-            // One that arrived may be parts of two that left.
-            var shared = groups.Where(g => g.Exists(c => c.In.Any(i => crossing.In.Any(o => o.Id == i.Id)))).ToList();
+            // One that left may have reached several accounts, and one that arrived may be parts of two that left.
+            var shared = groups.Where(g => g.Exists(m => m.Left!.Id == move.Left!.Id || m.Arrived.Any(a => move.Arrived.Any(o => o.Side.Id == a.Side.Id)))).ToList();
             groups.RemoveAll(shared.Contains);
-            groups.Add([crossing, .. shared.SelectMany(g => g)]);
+            groups.Add([move, .. shared.SelectMany(g => g)]);
         }
 
-        var ids = groups.SelectMany(g => g).SelectMany(c => c.Out.Concat(c.In)).Select(s => s.Id).Distinct().ToArray();
-        // Those that are linked to each other need no word.
-        var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id) && t.TransferAccountId != null).ToDictionaryAsync(t => t.Id, ct);
+        groups.RemoveAll(g => g.TrueForAll(m => m.Arrived.Count == 0) || g.TrueForAll(m => sharing.BudgetByAccount[m.From] == sharing.BudgetByAccount[m.To])
+            || !g.Exists(m => m.Left!.On >= sharing.From || m.Arrived.Any(a => a.Side.On >= sharing.From)));
+        var ids = groups.SelectMany(g => g).SelectMany(Of).Distinct().ToArray();
+        var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         return new()
         {
             Payments =
             {
-                groups.Where(g => rows.ContainsKey(g[0].Id)).OrderByDescending(g => g.Max(c => c.Date)).ThenBy(g => g[0].Id).Select(g => new JoinedPayment
+                groups.OrderByDescending(g => g.Max(m => m.On)).ThenBy(g => g.Min(m => m.Left!.Id)).Select(g => new JoinedPayment
                 {
-                    Left = { Sides(g.SelectMany(c => c.Out)) }, Arrived = { Sides(g.SelectMany(c => c.In)) }, FeeCents = g.Sum(c => c.FeeCents),
+                    Left = { Sides(g.Select(m => m.Left!.Id)) }, Arrived = { Sides(g.SelectMany(m => m.Arrived).Select(a => a.Side.Id)) },
+                    FeeCents = g.Sum(m => m.FeeCents), MissingCents = g.Sum(m => m.WaitingCents),
                 }),
             },
         };
 
-        IEnumerable<JoinedSide> Sides(IEnumerable<CrossingSide> sides) => sides.Select(s => s.Id).Distinct().Select(id => rows[id]).OrderBy(t => t.Date).ThenBy(t => t.Id)
+        static IEnumerable<Guid> Of(MarkedMove move) => move.Arrived.Select(a => a.Side.Id).Append(move.Left!.Id);
+        IEnumerable<JoinedSide> Sides(IEnumerable<Guid> sides) => sides.Distinct().Select(id => rows[id]).OrderBy(t => t.Date).ThenBy(t => t.Id)
             .Select(t => new JoinedSide { TransactionId = t.Id.ToString(), AccountId = t.AccountId.ToString(), Date = t.Date.ToProto(), AmountCents = t.AmountCents });
     }
 
     /// <summary>What was owed on the day it starts, worked out for that day when it is another one than now, except what the choice says itself.</summary>
-    private static Sharing WithOpening(Sharing then, Sharing now, SharingChoice choice, IEnumerable<OwedAmount> worked)
+    private static Sharing WithOpening(Sharing then, Sharing now, SharingChoice choice, IReadOnlyDictionary<(Guid Debtor, Guid Creditor), long> worked)
     {
         if (then.From == now.From) return then;
-        var opening = then.Opening.ToDictionary();
-        foreach (var owed in worked.Where(w => !choice.Opening.Any(o => o.BudgetId == w.BudgetId))) opening[Guid.Parse(owed.BudgetId)] = owed.Cents;
+        var opening = worked.ToDictionary();
+        foreach (var owed in choice.Opening) opening[(BudgetEntity.JointId, Guid.Parse(owed.BudgetId))] = owed.Cents;
         return then with { Opening = opening };
     }
 
-    /// <summary>What the household seems to have owed each person at the start of a day: by the figures so far when they go back further, otherwise by the cards.</summary>
-    private async Task<IReadOnlyList<OwedAmount>> OpeningAsync(Sharing then, Sharing now, DateOnly from, CancellationToken ct)
+    /// <summary>
+    /// What seems to have been owed at the start of a day, and the start whose saved figures that goes by: the present one when it is earlier, or the last
+    /// one there was on or before that day. Without one it goes by the cards, and what people owed each other isn't known.
+    /// </summary>
+    private async Task<(IReadOnlyDictionary<(Guid Debtor, Guid Creditor), long> Cents, DateOnly? Since)> OpeningAsync(Sharing then, Sharing now, DateOnly from, CancellationToken ct)
     {
-        if (now.From is not { } since || since >= from) return [.. await UnpaidAsync(then, from, ct)];
+        var since = now.From == from ? null : now.From < from ? now.From : await db.OwedOpenings.Where(o => o.From <= from).MaxAsync(o => (DateOnly?)o.From, ct);
+        if (since is not { } start) return ((await UnpaidAsync(then, from, ct)).ToDictionary(o => (BudgetEntity.JointId, Guid.Parse(o.BudgetId)), o => o.Cents), null);
+        var saved = await lines.OpeningAsync(start, ct);
+        if (start == from) return (saved, start);
         var before = from.AddDays(-1);
-        var owing = await lines.OwingAsync(then with { From = since, Opening = now.Opening }, before, ct);
-        return [.. then.Starts.Keys.Where(id => id != BudgetEntity.JointId).Order().Select(id => new OwedAmount { BudgetId = id.ToString(), Cents = owing.Owes(BudgetEntity.JointId, id, before) })];
+        var owing = await lines.OwingAsync(then with { From = start, Opening = saved }, before, ct);
+        return (then.Pairs.ToDictionary(p => p, p => owing.Owes(p.Debtor, p.Creditor, before)), start);
     }
 
     /// <summary>Accounts in no budget that get money from one budget's accounts and pay another's.</summary>
@@ -216,7 +245,7 @@ public sealed partial class BudgetGrpcService
             var cents = read.Cents("opening", owed.Cents);
             if (read.Id("opening", owed.BudgetId) is not { } id) continue;
             if (id == BudgetEntity.JointId || !now.Starts.ContainsKey(id)) read.Wrong("opening", "Choose a person.");
-            else opening[id] = cents;
+            else opening[(BudgetEntity.JointId, id)] = cents;
         }
 
         read.ThrowIfInvalid();
@@ -329,7 +358,7 @@ public sealed partial class BudgetGrpcService
                 foreach (var one in new[] { budget, other })
                 {
                     var own = between.Where(r => r.Budget == one && r.On >= first && r.On <= last).ToList();
-                    var whole = own.GroupBy(r => r.Crossing.Id).All(c => Math.Abs(c.Sum(r => r.Cents)) == owing.PaidBackOf(c.Key));
+                    var whole = own.GroupBy(r => r.Crossing).All(c => Math.Abs(c.Sum(r => r.Cents)) == owing.Crossings.First(o => ReferenceEquals(o.Crossing, c.Key)).PaidBack);
                     if (whole && paid.SetEquals(own.Select(r => r.Crossing.Id))) return one;
                 }
 

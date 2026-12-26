@@ -67,8 +67,12 @@ public sealed class BudgetLines(ProsperaDbContext db)
             budgets.Find(b => b.Id == BudgetEntity.JointId)?.SharedFrom, inBudgets, budgets.ToDictionary(b => b.Id, b => b.StartWeek),
             await db.Accounts.Where(a => a.ForBudgetId != null).ToDictionaryAsync(a => a.Id, a => a.ForBudgetId!.Value, ct),
             await db.Categories.Where(c => c.ForBudgetId != null).ToDictionaryAsync(c => c.Id, c => c.ForBudgetId!.Value, ct),
-            budgets.Where(b => b.OwedOpeningCents != 0).ToDictionary(b => b.Id, b => b.OwedOpeningCents)) { Owners = owners };
+            await OpeningAsync(budgets.Find(b => b.Id == BudgetEntity.JointId)?.SharedFrom, ct)) { Owners = owners };
     }
+
+    /// <summary>What was saved as owed on a day shared spending started; empty when it never started on it.</summary>
+    public async Task<Dictionary<(Guid Debtor, Guid Creditor), long>> OpeningAsync(DateOnly? from, CancellationToken ct) =>
+        await db.OwedOpenings.AsNoTracking().Where(o => o.From == from).ToDictionaryAsync(o => (o.DebtorId, o.CreditorId), o => o.Cents, ct);
 
     /// <summary>What the budgets owe each other, right on each day up to one, and at the end of each month before it.</summary>
     public async Task<Owing> OwingAsync(BudgetScheme scheme, DateOnly asAt, CancellationToken ct)
@@ -101,12 +105,14 @@ public sealed class BudgetLines(ProsperaDbContext db)
         var outside = await Sides(scope).Where(t => !accounts.Contains(t.OtherAccountId))
             .GroupBy(t => new { Stretch = WidthBucket(t.Date, from), t.AccountId, t.ForBudgetId, t.OtherAccountId })
             .Select(g => new { g.Key.Stretch, g.Key.AccountId, CategoryId = (Guid?)null, g.Key.ForBudgetId, Outside = (Guid?)g.Key.OtherAccountId, Cents = g.Sum(t => t.AmountCents) }).ToListAsync(ct);
-        var bought = purchases.Concat(outside).Select(p =>
+        var bought = purchases.Concat(outside).SelectMany(p =>
         {
-            var day = from[p.Stretch - 1];
-            return new Bought(day, sharing.Resolve(p.AccountId, p.CategoryId, p.ForBudgetId, day, p.Outside).Budget, sharing.BudgetByAccount[p.AccountId], -p.Cents);
+            var (day, payer) = (from[p.Stretch - 1], sharing.BudgetByAccount[p.AccountId]);
+            if (p.Outside is not { } other) return [new Bought(day, sharing.Resolve(p.AccountId, p.CategoryId, p.ForBudgetId, day).Budget, payer, -p.Cents)];
+            var (budget, funder) = sharing.ResolveOutside(p.AccountId, p.ForBudgetId, day, other);
+            return funder is { } whose ? new[] { new Bought(day, budget, payer, -p.Cents), new Bought(day, budget, whose, p.Cents) } : [new Bought(day, budget, payer, -p.Cents)];
         }).Where(b => b.For != b.PaidBy && b.Cents != 0);
-        return new(sharing.Opening.Select(o => new OwedEntry(start, BudgetEntity.JointId, o.Key, o.Value, OwedKind.Opening)), bought, crossings);
+        return new(sharing.Opening.Where(o => o.Value != 0).Select(o => new OwedEntry(start, o.Key.Debtor, o.Key.Creditor, o.Value, OwedKind.Opening)), bought, crossings);
     }
 
     /// <summary>The transfers between accounts of two budgets since shared spending started, and those that were on their way then.</summary>
@@ -118,21 +124,37 @@ public sealed class BudgetLines(ProsperaDbContext db)
                             join i in db.Transactions on o.TransferId equals i.TransferId
                             where o.TransferId != null && o.AmountCents < 0 && i.Id != o.Id && (o.Date >= start || i.Date >= start) && accounts.Contains(o.AccountId) && accounts.Contains(i.AccountId)
                             select new { o.Id, InId = i.Id, o.Date, InOn = i.Date, From = o.AccountId, To = i.AccountId, Cents = -o.AmountCents }).ToListAsync(ct);
-        var since = start.AddDays(-2 * BothSides.Days);
-        var marked = await db.Transactions.Where(t => t.TransferAccountId != null && t.Date >= since && accounts.Contains(t.AccountId) && accounts.Contains(t.TransferAccountId.Value))
-            .Select(t => new { t.Id, t.Date, t.AccountId, Other = t.TransferAccountId!.Value, t.AmountCents }).ToListAsync(ct);
         return
         [
             .. linked.Where(t => budgets[t.From] != budgets[t.To]).Select(t => new Crossing(t.Id, t.Date < t.InOn ? t.Date : t.InOn, budgets[t.From], budgets[t.To], t.Cents)
             {
                 Out = [new(t.Id, t.Date, t.Cents, t.From)], In = [new(t.InId, t.InOn, t.Cents, t.To)],
             }),
-            .. marked.GroupBy(t => t.AmountCents < 0 ? (From: t.AccountId, To: t.Other) : (From: t.Other, To: t.AccountId)).Where(g => budgets[g.Key.From] != budgets[g.Key.To])
-                .SelectMany(g => BothSides.Join(budgets[g.Key.From], budgets[g.Key.To],
-                    g.Where(t => t.AmountCents < 0).Select(t => new CrossingSide(t.Id, t.Date, -t.AmountCents, t.AccountId)), g.Where(t => t.AmountCents > 0).Select(t => new CrossingSide(t.Id, t.Date, t.AmountCents, t.AccountId))))
-                .Where(c => c.Out.Concat(c.In).Any(s => s.On >= start)),
+            .. (await MarkedMovesAsync(sharing, ct)).Where(m => budgets[m.From] != budgets[m.To])
+                .GroupBy(m => (Id: m.Left?.Id ?? m.Arrived[0].Side.Id, To: budgets[m.To])).Select(g =>
+                {
+                    var (left, cents) = (g.First().Left, g.Sum(m => m.Cents));
+                    return new Crossing(g.Key.Id, g.Min(m => m.On), budgets[g.First().From], g.Key.To, cents)
+                    {
+                        Out = left is null ? [] : [new(left.Id, left.On, cents, left.From)], FeeCents = g.Sum(m => m.FeeCents),
+                        In = [.. g.SelectMany(m => m.Arrived).OrderBy(a => a.Side.On).ThenBy(a => a.Side.Id).Select(a => new CrossingSide(a.Side.Id, a.Side.On, a.Cents, a.Side.To))],
+                    };
+                }).Where(c => c.Out.Concat(c.In).Any(s => s.On >= start)),
         ];
     }
+
+    /// <summary>What was marked as a transfer between two budget accounts, on either of them, put together: also what was on its way when shared spending started.</summary>
+    public async Task<IReadOnlyList<MarkedMove>> MarkedMovesAsync(Sharing sharing, CancellationToken ct)
+    {
+        if (sharing.From is not { } start) return [];
+        var (accounts, since) = (sharing.BudgetByAccount.Keys.ToArray(), start.AddDays(-2 * BothSides.Days));
+        return await MarkedMovesAsync(db.Transactions.Where(t => t.Date >= since && accounts.Contains(t.AccountId) && accounts.Contains(t.TransferAccountId!.Value)), ct);
+    }
+
+    /// <summary>The same for the marked ones among some transactions.</summary>
+    public static async Task<IReadOnlyList<MarkedMove>> MarkedMovesAsync(IQueryable<TransactionEntity> among, CancellationToken ct) =>
+        BothSides.Join((await among.Where(t => t.TransferAccountId != null).Select(t => new { t.Id, t.Date, t.AccountId, Other = t.TransferAccountId!.Value, t.AmountCents }).ToListAsync(ct))
+            .Select(t => t.AmountCents < 0 ? new MarkedSide(t.Id, t.Date, -t.AmountCents, t.AccountId, t.Other, false) : new MarkedSide(t.Id, t.Date, t.AmountCents, t.Other, t.AccountId, true)));
 
     /// <summary>What moved between the budgets' accounts and each account in no budget: positive for what came into the budget's.</summary>
     public async Task<IReadOnlyList<(Guid Outside, Guid Budget, long Cents)>> OutsideAsync(Sharing sharing, DateOnly from, DateOnly to, CancellationToken ct)
@@ -143,23 +165,29 @@ public sealed class BudgetLines(ProsperaDbContext db)
         return [.. moved.Select(m => (m.OtherAccountId, sharing.BudgetByAccount[m.AccountId], m.Cents))];
     }
 
-    /// <summary>What the budget's envelopes had bought on the accounts of each other budget in each of some weeks, 0 for a week without.</summary>
+    /// <summary>What each of some of the budget's envelopes had bought on the accounts of each other budget in each of some weeks. A week without has none.</summary>
     /// <param name="weeks">The weeks' Mondays, in order and without gaps.</param>
-    public Task<ILookup<Guid, long>> BoughtByOthersAsync(BudgetScheme scheme, IReadOnlySet<Guid> envelopes, DateOnly[] weeks, CancellationToken ct) =>
-        WeeklyAsync(scheme, weeks, c => c.Kind != LineKind.PaidFor && c.EnvelopeId is { } id && envelopes.Contains(id), ct);
+    public async Task<IReadOnlyList<BoughtByOther>> BoughtByOthersAsync(BudgetScheme scheme, IReadOnlySet<Guid> envelopes, DateOnly[] weeks, CancellationToken ct) =>
+    [
+        .. (await WeeklyAsync(scheme, weeks, c => c.Kind != LineKind.PaidFor && c.EnvelopeId is { } id && envelopes.Contains(id), ct))
+            .Select(p => new BoughtByOther(p.Key.Envelope!.Value, p.Key.Other, p.Key.Week, p.Sum())),
+    ];
 
-    /// <summary>What the budget's accounts paid for each other budget in each of some weeks.</summary>
-    public Task<ILookup<Guid, long>> BoughtForOthersAsync(BudgetScheme scheme, DateOnly[] weeks, CancellationToken ct) => WeeklyAsync(scheme, weeks, c => c.Kind == LineKind.PaidFor, ct);
-
-    private async Task<ILookup<Guid, long>> WeeklyAsync(BudgetScheme scheme, DateOnly[] weeks, Func<Counted, bool> wanted, CancellationToken ct)
+    /// <summary>What the budget's accounts paid for each other budget in each of some weeks, 0 for a week without.</summary>
+    public async Task<ILookup<Guid, long>> BoughtForOthersAsync(BudgetScheme scheme, DateOnly[] weeks, CancellationToken ct)
     {
-        if (weeks.Length == 0) return Array.Empty<(Guid Other, long Cents)>().ToLookup(w => w.Other, w => w.Cents);
+        var paid = await WeeklyAsync(scheme, weeks, c => c.Kind == LineKind.PaidFor, ct);
+        return paid.Select(p => p.Key.Other).Distinct().SelectMany(other => weeks.Select((_, week) => (Other: other, Cents: Math.Max(0, paid[(null, other, week)].Sum())))).ToLookup(w => w.Other, w => w.Cents);
+    }
+
+    private async Task<ILookup<(Guid? Envelope, Guid Other, int Week), long>> WeeklyAsync(BudgetScheme scheme, DateOnly[] weeks, Func<Counted, bool> wanted, CancellationToken ct)
+    {
+        if (weeks.Length == 0) return Array.Empty<((Guid?, Guid, int) Key, long Cents)>().ToLookup(w => w.Key, w => w.Cents);
         var sorted = await CategoryLines.Query(db, Others(scheme, weeks[0], weeks[^1].AddDays(6)))
             .GroupBy(l => new { Week = WidthBucket(l.Date, weeks), l.AccountId, l.CategoryId, l.ForBudgetId })
             .Select(g => new { g.Key.Week, g.Key.AccountId, g.Key.CategoryId, g.Key.ForBudgetId, Cents = g.Sum(l => l.AmountCents) }).ToListAsync(ct);
-        var paid = sorted.SelectMany(s => scheme.OfPurchase(s.AccountId, s.CategoryId, s.ForBudgetId, weeks[s.Week - 1]).Where(c => c.Other is not null && wanted(c.Counted))
-            .Select(c => (Other: c.Other!.Value, Week: s.Week - 1, Cents: -s.Cents))).ToLookup(p => (p.Other, p.Week), p => p.Cents);
-        return paid.Select(p => p.Key.Other).Distinct().SelectMany(other => weeks.Select((_, week) => (Other: other, Cents: Math.Max(0, paid[(other, week)].Sum())))).ToLookup(w => w.Other, w => w.Cents);
+        return sorted.SelectMany(s => scheme.OfPurchase(s.AccountId, s.CategoryId, s.ForBudgetId, weeks[s.Week - 1]).Where(c => c.Other is not null && wanted(c.Counted))
+            .Select(c => (Key: (c.Counted.EnvelopeId, c.Other!.Value, s.Week - 1), Cents: -s.Cents))).ToLookup(p => p.Key, p => p.Cents);
     }
 
     /// <summary>A budget's lines between two dates, newest first. Transfers inside it are left out.</summary>
@@ -175,7 +203,7 @@ public sealed class BudgetLines(ProsperaDbContext db)
         if (from < scheme.Budget.StartWeek) from = scheme.Budget.StartWeek;
         var sorted = await CategoryLines.Query(db, Others(scheme, from, to))
             .Select(l => new { l.TransactionId, l.Part, l.AccountId, l.Date, l.AmountCents, l.CategoryId, l.ForBudgetId }).ToListAsync(ct);
-        var owing = await OwingAsync(scheme, to, ct);
+        var repaid = (await OwingAsync(scheme, to, ct)).Repayments.Where(r => r.Budget == scheme.Budget.Id).ToLookup(r => r.Id);
         var transfers = await Transfers(scheme, from, to).ToListAsync(ct);
         return
         [
@@ -194,8 +222,9 @@ public sealed class BudgetLines(ProsperaDbContext db)
 
             if (!scheme.IsOurs(t.AccountId) || scheme.OfTransfer(t.OtherAccountId, t.AmountCents > 0, t.Date) is not { } counted) return [];
             var other = scheme.Sharing.BudgetByAccount[t.OtherAccountId];
-            var paid = Math.Sign(t.AmountCents) * owing.PaidBack(t.Id);
-            return new[] { new BudgetLine(t.Id, 0, t.Date, paid, LineKind.PaidBack, null, null, other), new BudgetLine(t.Id, 0, t.Date, t.AmountCents - paid, counted.Kind, null, null, other) }.Where(l => l.AmountCents != 0);
+            // One that reached accounts of two budgets paid each of them back.
+            var paid = repaid[t.Id].GroupBy(r => r.Other).Select(g => new BudgetLine(t.Id, 0, t.Date, g.Sum(r => r.Cents), LineKind.PaidBack, null, null, g.Key)).ToList();
+            return paid.Append(new(t.Id, 0, t.Date, t.AmountCents - paid.Sum(p => p.AmountCents), counted.Kind, null, null, other)).Where(l => l.AmountCents != 0);
         }
     }
 
@@ -224,14 +253,14 @@ public sealed class BudgetLines(ProsperaDbContext db)
                 .SelectMany(t => scheme.OfOutside(t.AccountId, t.OtherAccountId, t.ForBudgetId, from[t.Stretch - 1]).Select(c => Total(c, t.Stretch, t.Cents, t.Count))),
             .. transfers.Where(t => scheme.IsOurs(t.AccountId) && scheme.InBudgets(t.OtherAccountId))
                 .Select(t => scheme.OfTransfer(t.OtherAccountId, t.In, from[t.Stretch - 1]) is { } counted ? Total((counted, null, 1), t.Stretch, t.Cents, t.Count) : null).OfType<BudgetTotal>(),
-            .. (await OwingAsync(scheme, to, ct)).Repayments.Where(r => r.Budget == scheme.Budget.Id && r.On >= start && r.On <= to).GroupBy(r => r.Id).SelectMany(PaidBack),
+            .. (await OwingAsync(scheme, to, ct)).Repayments.Where(r => r.Budget == scheme.Budget.Id && r.On >= start && r.On <= to).GroupBy(r => (r.Id, r.Other)).SelectMany(PaidBack),
         ];
 
         BudgetTotal Total((Counted Counted, Guid? Other, int Sign) counted, int stretch, long cents, int count) =>
             new(from[stretch - 1], counted.Counted.Kind, counted.Counted.EnvelopeId, counted.Sign * cents, count, counted.Other);
 
         // The part of a transfer that paid something back is taken off the contribution it was added to above.
-        IEnumerable<BudgetTotal> PaidBack(IGrouping<Guid, Repaid> repaid)
+        IEnumerable<BudgetTotal> PaidBack(IEnumerable<Repaid> repaid)
         {
             var (one, cents) = (repaid.First(), repaid.Sum(r => r.Cents));
             var first = from.Last(d => d <= one.On);
@@ -270,7 +299,8 @@ public sealed class BudgetLines(ProsperaDbContext db)
                 .Select(g => new BudgetSpending(null, g.Key, -g.Sum(t => t.Cents), g.Sum(t => t.Count), g.Where(t => t.Out > 0).DistinctBy(t => t.Week).Count())),
         ];
 
-        bool IsMine(Guid account, Guid? category, Guid? own, int week, Guid? outside = null) => scheme.Sharing.Resolve(account, category, own, weeks[week - 1], outside).Budget == scheme.Budget.Id;
+        bool IsMine(Guid account, Guid? category, Guid? own, int week, Guid? outside = null) => scheme.Budget.Id ==
+            (outside is { } other && scheme.Sharing.ResolveOutside(account, own, weeks[week - 1], other) is var (budget, funder) ? funder ?? budget : scheme.Sharing.Resolve(account, category, own, weeks[week - 1]).Budget);
     }
 
     /// <summary>PostgreSQL's width_bucket: how many of the ascending dates are on or before this one.</summary>

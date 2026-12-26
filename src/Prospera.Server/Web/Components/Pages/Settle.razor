@@ -163,7 +163,7 @@ else
         (var called, sharing) = (await known, await read);
         var counted = called.Budgets.SelectMany(b => b.AccountIds).ToHashSet();
         budgetAccounts = [.. called.Accounts.Where(a => a.ClosedOn is null && counted.Contains(a.Id))];
-        asked = Context.Request.Query.ContainsKey("from") || State.Refused is { Action: "/settle/on" or "/settle/change" };
+        asked = SharingForms.IsAsking(Context.Request) || Context.Request.Query.ContainsKey("from") || State.Refused is { Action: "/settle/on" or "/settle/change" };
         if (!sharing.On || asked) await PreviewAsync(called, ct);
         names = called;
     }
@@ -172,7 +172,7 @@ else
     private async Task PreviewAsync(HouseholdNames called, CancellationToken ct)
     {
         // A form that was refused has the same names as the address of its preview.
-        var posted = State.Refused is { Action: "/settle/on" or "/settle/change" } refused ? refused.Values : null;
+        var posted = State.Refused is { Action: "/settle/on" or "/settle/change" } refused ? refused.Values : SharingForms.IsAsking(Context.Request) ? Context.Request.Form : null;
         var today = Clock.Today();
         fromText = posted is not null ? posted["from"].ToString() : asked ? Context.Request.Query["from"].ToString() : DayText.ForInput(sharing.Earliest.ToDay());
         try
@@ -181,8 +181,6 @@ else
             var wanted = SharingForms.Read(posted ?? (IEnumerable<KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues>>)Context.Request.Query, typed);
             if (!asked) wanted = new() { On = true, From = sharing.Earliest };
             else typed.ThrowIfWrong();
-            // What was owed is worked out again, so what was typed for it isn't asked about here.
-            wanted.Opening.Clear();
             var found = await Api.PreviewSharingAsync(wanted, ct);
             // Those that were ticked before and that nobody has bought in lately, too.
             var kept = sharing.Categories.Where(c => c.ForBudgetId == Joint && !found.Offers.Any(o => o.CategoryId == c.Id)).Select(c => (c.Id, 0L));
@@ -210,15 +208,19 @@ else
     {
         var saved = sharing.On ? sharing.Owed.FirstOrDefault(o => o.BudgetId == budgetId && SharingText.IsJoint(o.OtherBudgetId))?.OpeningCents ?? 0 : 0;
         var stays = sharing.On && choice!.From.ToDay() == sharing.From.ToDay();
-        var hint = "Put a minus in front if it was the other way round." + (stays && worked != saved ? $" Prospera works out {MoneyText.Format(worked)}." : "");
+        var used = choice!.Opening.FirstOrDefault(o => o.BudgetId == budgetId)?.Cents ?? (stays ? saved : worked);
+        var hint = "Put a minus in front if it was the other way round." + (used != worked ? $" Prospera works out {MoneyText.Format(worked)}." : "")
+            + (!stays && saved != 0 && saved != used ? $" {MoneyText.Format(saved)} is saved for the start on {DayText.Short(sharing.From)}." : "");
         return @<text>
-            <Field Name="@("owed-" + budgetId)" Label="@($"The household owed {names!.BudgetName(budgetId)}")" Money="true" Value="@MoneyText.ForInput(stays ? saved : worked)" Hint="@hint" autocomplete="off" />
-            @if (!stays && saved != 0 && saved != worked)
-            {
-                <label class="check"><input type="checkbox" name="@("keep-" + budgetId)" value="@MoneyText.ForInput(saved)" /> Use @MoneyText.Format(saved) instead, as saved for the start on @DayText.Short(sharing.From)</label>
-            }
+            <input type="hidden" name="@(SharingForms.Shown + budgetId)" value="@MoneyText.ForInput(used)" />
+            <Field Name="@("owed-" + budgetId)" Label="@($"The household owed {names!.BudgetName(budgetId)}")" Money="true" Value="@MoneyText.ForInput(used)" Hint="@hint" autocomplete="off" />
         </text>;
     }
+
+    /// <summary>Where the amounts come from.</summary>
+    private string Worked => preview!.OpeningFrom is not { } since ? "Prospera worked these out from the newest purchases still unpaid on each card then."
+        : since.ToDay() == choice!.From.ToDay() ? "These were saved when it started on that day before."
+        : $"Prospera worked these out from what was saved for the start on {DayText.Short(since)}, and what was bought and paid back until that day.";
 
     private RenderFragment? Changes(string action, string submit) => preview is null || choice is null ? null :
         @<section class="panel" aria-labelledby="changes">
@@ -257,9 +259,10 @@ else
                 @if (preview.Opening.Count > 0)
                 {
                     <h3>What was owed on that day already</h3>
-                    <p>@(sharing.On && preview.Opening.Count > 0 && choice!.From.ToDay() > sharing.From.ToDay() ? "Prospera worked these out from what was bought and paid back before it." : "Prospera worked these out from the newest purchases still unpaid on each card then.") Change them if you know better.</p>
+                    <p>@Worked Change them if you know better: you then see the new figures before anything is saved.</p>
                     @foreach (var opening in preview.Opening) { @Opening(opening.BudgetId, opening.Cents) }
                 }
+                @foreach (var between in preview.OpeningBetween) { <p>@names!.BudgetName(between.FromBudgetId) owed @names.BudgetName(between.ToBudgetId) @MoneyText.Format(between.Cents) on that day. That is kept.</p> }
             </PostForm>
         </section>;
 }

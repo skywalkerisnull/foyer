@@ -1116,7 +1116,7 @@ message SharingChoice {
   // What categories are for. Those that aren't here stay as they are.
   repeated UsualFor categories = 4;
   // What the household owed people on that day. For those that aren't here it is worked out again when the day changes, and stays as it
-  // is when it doesn't.
+  // is when it doesn't. What two people owed each other always is.
   repeated OwedAmount opening = 5;
 }
 
@@ -1141,11 +1141,26 @@ message PreviewSharingResponse {
   repeated SharingChange changes = 1;
   // Categories that a joint envelope covers and that people bought in on their own accounts from that day, most first.
   repeated SharingOffer offers = 2;
-  // What the household seems to have owed each person that day: what was owed then by the present start, when that is earlier, and
-  // otherwise what was bought for it on their cards and not yet paid, or on its way.
+  // What the household seems to have owed each person that day: by the last day it started on or before that one, when there is one
+  // (opening_from), and otherwise what was bought for it on their cards and not yet paid, or on its way. The changes go by what the choice
+  // says instead, where it does.
   repeated OwedAmount opening = 3;
   // Accounts in no budget that pass money from one budget's accounts to another's. What they pay a card for would count twice.
   repeated PassingAccount passing = 4;
+  // The day whose saved figures opening goes by. Not set when it goes by the cards.
+  google.type.Date opening_from = 5;
+  // What people owed each other that day, those with nothing left out.
+  repeated OwedBetween opening_between = 6;
+}
+
+// What one budget owed another.
+message OwedBetween {
+  // The id of the budget that owed it.
+  string from_budget_id = 1;
+  // The id of the budget that was owed it.
+  string to_budget_id = 2;
+  // How much; positive.
+  int64 cents = 3;
 }
 
 // An account in no budget that money passes through between two budgets.
@@ -1175,6 +1190,8 @@ message JoinedPayment {
   repeated JoinedSide arrived = 2;
   // What didn't arrive and is taken for a fee, so it pays nothing back.
   int64 fee_cents = 3;
+  // What left and isn't marked as arrived on any account. More than a fee.
+  int64 missing_cents = 4;
 }
 
 // A transaction of a joined payment.

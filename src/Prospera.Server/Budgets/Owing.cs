@@ -3,8 +3,12 @@ namespace Prospera.Server.Budgets;
 /// <summary>What one budget's accounts paid for another, less what was refunded, on a day or from it until the next that matters.</summary>
 public sealed record Bought(DateOnly Date, Guid For, Guid PaidBy, long Cents);
 
+/// <summary>A transaction of a transfer between two budgets.</summary>
+/// <param name="Cents">How much of it belongs to the transfer; never negative.</param>
+public sealed record CrossingSide(Guid Id, DateOnly On, long Cents, Guid AccountId = default);
+
 /// <summary>A transfer between accounts of two budgets.</summary>
-/// <param name="Id">Its transaction that went out, or the only one there is.</param>
+/// <param name="Id">Its transaction that went out, or the only one there is. One that went out to accounts of two budgets is a transfer to each.</param>
 /// <param name="Date">The first day either bank shows it.</param>
 /// <param name="Cents">How much of it could pay back what is owed: what left, without a fee that was kept on the way.</param>
 public sealed record Crossing(Guid Id, DateOnly Date, Guid From, Guid To, long Cents)
@@ -37,7 +41,7 @@ public sealed class Owing
     private readonly List<OwedEntry> entries = [];
     private readonly Dictionary<Guid, long> paidBack = [];
     private readonly List<Repaid> repayments = [];
-    private readonly Dictionary<Guid, long> crossed = [];
+    private readonly List<(Crossing Crossing, long PaidBack)> crossed = [];
 
     /// <summary>What nobody owes: while shared spending is off.</summary>
     public static readonly Owing Nothing = new([], [], []);
@@ -55,8 +59,8 @@ public sealed class Owing
         {
             while (purchases.TryPeek(out var next) && next.Date <= crossing.Date) Add(purchases.Dequeue());
             var paid = Math.Clamp(Between(crossing.From, crossing.To), 0, crossing.Cents);
+            crossed.Add((crossing, paid));
             if (paid == 0) continue;
-            crossed[crossing.Id] = paid;
             Share(crossing.Out, crossing.From, crossing.To, -1);
             Share(crossing.In, crossing.To, crossing.From, 1);
             Enter(new(crossing.Date, crossing.From, crossing.To, -paid, OwedKind.PaidBack));
@@ -93,8 +97,8 @@ public sealed class Owing
     /// <summary>How much of a transfer between two budgets paid back what was owed, by the id of either of its transactions.</summary>
     public long PaidBack(Guid transactionId) => paidBack.GetValueOrDefault(transactionId);
 
-    /// <summary>The same for a whole transfer, by its own id.</summary>
-    public long PaidBackOf(Guid crossingId) => crossed.GetValueOrDefault(crossingId);
+    /// <summary>The transfers between budgets, and how much of each paid back what was owed.</summary>
+    public IReadOnlyList<(Crossing Crossing, long PaidBack)> Crossings => crossed;
 
     /// <summary>The transactions that paid something back, on either account.</summary>
     public IReadOnlyList<Repaid> Repayments => repayments;
