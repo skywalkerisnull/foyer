@@ -186,7 +186,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 /* ---------- charts ---------- */
 .chart { margin: 0; container-type: inline-size; }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-.chart text { fill: var(--c-ink-soft); font: var(--fs-xs) var(--font); font-variant-numeric: tabular-nums; }
+.chart text { pointer-events: none; fill: var(--c-ink-soft); font: var(--fs-xs) var(--font); font-variant-numeric: tabular-nums; }
 .chart .value-label { fill: var(--c-ink); font-weight: var(--fw-bold); }
 .chart .grid { stroke: var(--c-line); stroke-width: 1; }
 .chart .axis { stroke: var(--c-line-strong); stroke-width: 1; }
