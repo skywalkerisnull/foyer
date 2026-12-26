@@ -37,6 +37,7 @@
         <a class="btn" href="/transfers">Check transfers</a>
     </Notice>
 }
+@if (flow.Ongoing) { <CoverPanel Shortfalls="shortfalls" Names="names" /> }
 <section class="panel" aria-labelledby="flow-heading">
     <h2 id="flow-heading">@FlowText.Period(flow)@(flow.Ongoing && !ByPay ? ", so far" : "")</h2>
     @if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <a href="/import">import their files</a>.</p> }
@@ -120,6 +121,7 @@
     private FlowPicture? picture;
     private IReadOnlyList<FlowRouteLine> route = [];
     private IReadOnlyList<BudgetAccountSuggestion> holding = [];
+    private IReadOnlyList<AccountShortfall> shortfalls = [];
     private IReadOnlyList<Budget> budgets = [];
 
     private string Wanted => Pay ?? "";
@@ -136,9 +138,9 @@
         var known = DayText.TryParse(Date, out var day) && day.Year >= Fields.EarliestYear;
         var request = new GetFlowRequest { Period = FlowPeriod.Month, Date = known ? day.ToProto() : null };
         if (Guid.TryParse(Wanted, out _)) (request.Period, request.PayItemId) = (FlowPeriod.PayCycle, Wanted);
-        var (loading, asking, offering) = (HouseholdNames.LoadAsync(Api, ct), Api.GetFlowAsync(request, ct), Api.SuggestBudgetAccountsAsync(ct));
-        await Task.WhenAll(loading, asking, offering);
-        holding = await offering;
+        var (loading, asking, offering, covering) = (HouseholdNames.LoadAsync(Api, ct), Api.GetFlowAsync(request, ct), Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
+        await Task.WhenAll(loading, asking, offering, covering);
+        (holding, shortfalls) = (await offering, await covering);
         if (holding.Count > 0) budgets = await Api.ListBudgetsAsync(ct);
         flow = await asking;
         picture = FlowPicture.Of(flow);

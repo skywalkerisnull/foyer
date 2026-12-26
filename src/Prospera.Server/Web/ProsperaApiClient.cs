@@ -360,6 +360,10 @@ public sealed class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<BudgetAccountSuggestion>> SuggestBudgetAccountsAsync(CancellationToken ct = default) =>
         (await SendAsync<SuggestBudgetAccountsResponse>(HttpMethod.Get, "v1/budgets/accounts:suggest", null, ct)).Suggestions;
 
+    /// <summary>The accounts that won't cover what is due from them.</summary>
+    public async Task<IReadOnlyList<AccountShortfall>> ListAccountShortfallsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListAccountShortfallsResponse>(HttpMethod.Get, "v1/budgets/accounts:shortfalls", null, ct)).Shortfalls;
+
     /// <summary>A budget for the week or month a date is in; today's when it isn't set.</summary>
     public Task<BudgetPeriod> GetBudgetPeriodAsync(GetBudgetPeriodRequest request, CancellationToken ct = default) =>
         SendAsync<BudgetPeriod>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(request.BudgetId)}/period{Query([("view", Number((int)request.View)), .. Day("date", request.Date)])}", null, ct);
