@@ -1,0 +1,345 @@
+using System.Net;
+using System.Text.Json;
+using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using static Prospera.IntegrationTests.Household;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>When an account is a loan's offset, through the API and on the pages, on 5 December 2026.</summary>
+[Collection(ProsperaCollection.Name)]
+public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
+{
+    private readonly ProsperaFactory host = fixture.OnNewDatabase(new(2026, 12, 5));
+    private Household home = null!;
+    private HttpClient browser = null!;
+    private Account everyday = null!, offset = null!, loan = null!, other = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        var subject = ProsperaFixture.NewSubject();
+        home = await CreateAsync(fixture, host, subject);
+        browser = await ProsperaFixture.PageClientAsync(host, subject);
+        everyday = await home.AddAsync(opening: 10_000_000);
+        offset = await AddAsync(AccountKind.Offset, "Rainy day", 4_000_000);
+        loan = await AddAsync(AccountKind.Mortgage, "Home loan", -50_000_000);
+        other = await AddAsync(AccountKind.Mortgage, "Unit loan", -30_000_000);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        home?.Dispose();
+        browser?.Dispose();
+        await host.DisposeAsync();
+    }
+
+    private async Task<Account> AddAsync(AccountKind kind, string name, long opening)
+    {
+        var request = home.NewAccount(kind, opening);
+        (request.Name, request.Source) = (name, BalanceSource.Transactions);
+        return await home.AddAsync(request);
+    }
+
+    private static OffsetPeriod Time(Account account, Google.Type.Date? from = null, Google.Type.Date? to = null) => new() { AccountId = account.Id, From = from, To = to };
+
+    private LoanTerms Loan(OffsetPeriod[]? periods, params Account[] named) => new()
+    {
+        Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 600 } }, RepaymentType = RepaymentType.PrincipalAndInterest, TermEnds = Day(2053, 1, 1),
+        RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(2026, 2, 1), PaidFromAccountId = everyday.Id, ChargeDay = 1,
+        OffsetAccountIds = { named.Select(a => a.Id) }, OffsetPeriods = periods is null ? null : new() { Periods = { periods } },
+    };
+
+    private static string Url(Account account) => $"/v1/accounts/{account.Id}/terms";
+
+    private async Task<HttpResponseMessage> SendAsync(Account to, LoanTerms terms) =>
+        await home.PutRawAsync(Url(to), new SetAccountTermsRequest { Version = (await home.GetAsync<AccountTerms>(Url(to))).Version, Loan = terms });
+
+    private async Task<LoanTerms> SetAsync(Account to, LoanTerms terms) =>
+        (await home.PutAsync<AccountTerms>(Url(to), new SetAccountTermsRequest { Version = (await home.GetAsync<AccountTerms>(Url(to))).Version, Loan = terms })).Loan;
+
+    private async Task<string[]> RefusedAsync(Account to, LoanTerms terms) => WrongFields(await SendAsync(to, terms).AssertRefusedAsync(StatusCode.InvalidArgument));
+
+    private static string[] WrongFields(JsonElement refusal) =>
+        [.. refusal.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()!)];
+
+    private const string First = "offset_periods.periods[0].", Next = "offset_periods.periods[1].";
+
+    [Fact]
+    public async Task Times_are_kept_and_today_is_what_the_old_field_says()
+    {
+        var saved = await SetAsync(loan, Loan([Time(offset, Day(2026, 10, 1)), Time(offset, null, Day(2026, 3, 13))]));
+
+        Assert.Equal([Time(offset, null, Day(2026, 3, 13)), Time(offset, Day(2026, 10, 1))], saved.OffsetPeriods.Periods);
+        Assert.Equal([offset.Id], saved.OffsetAccountIds);
+        Assert.Empty((await SetAsync(loan, Loan([Time(offset, Day(2026, 12, 6))]))).OffsetAccountIds);
+        Assert.Equal([offset.Id], (await SetAsync(loan, Loan([Time(offset, Day(2026, 12, 5), Day(2026, 12, 5))]))).OffsetAccountIds);
+        Assert.Empty((await SetAsync(loan, Loan([]))).OffsetPeriods.Periods);
+        Assert.Equal(["Rainy day from 5 Dec 2026 to 5 Dec 2026", "Rainy day since 6 Dec 2026", "Rainy day until 13 Mar 2026, Rainy day since 1 Oct 2026"],
+            (await home.ChangesAsync(loan.Id)).SelectMany(c => c.Fields).Where(f => f.Field == "offset_accounts" && f.HasOldValue).Select(f => f.OldValue));
+    }
+
+    [Fact]
+    public async Task Two_times_never_share_a_night()
+    {
+        Assert.Equal([First + "to"], await RefusedAsync(loan, Loan([Time(offset, Day(2026, 3, 2), Day(2026, 3, 1))])));
+        Assert.Equal([Next + "from"], await RefusedAsync(loan, Loan([Time(offset, null, Day(2026, 3, 1)), Time(offset, Day(2026, 3, 1))])));
+
+        await SetAsync(loan, Loan([Time(offset, null, Day(2026, 3, 1))]));
+        Assert.Equal([First + "from"], await RefusedAsync(other, Loan([Time(offset, Day(2026, 3, 1))])));
+        // The next night it can be the other loan's, and so it is when no day is given.
+        Assert.Equal([Time(offset, Day(2026, 3, 2))], (await SetAsync(other, Loan([Time(offset)]))).OffsetPeriods.Periods);
+        Assert.Equal([First + "from"], await RefusedAsync(loan, Loan([Time(offset, null, Day(2026, 3, 2))])));
+        // The first loan forgets it, and has nothing after it.
+        Assert.Equal([First + "from"], await RefusedAsync(loan, Loan([Time(offset)])));
+    }
+
+    [Fact]
+    public async Task The_old_field_alone_works_as_before_and_leaves_the_days()
+    {
+        // As a link from before there were days.
+        Assert.Equal([Time(offset)], (await SetAsync(loan, Loan(null, offset))).OffsetPeriods.Periods);
+        var dated = new[] { Time(offset, null, Day(2026, 3, 13)), Time(offset, Day(2026, 10, 1)) };
+        await SetAsync(loan, Loan(dated));
+
+        Assert.Equal(dated, (await SetAsync(loan, Loan(null, offset))).OffsetPeriods.Periods);
+        Assert.Equal(dated[..1], (await SetAsync(loan, Loan(null))).OffsetPeriods.Periods);
+        Assert.Equal([dated[0], Time(offset, Day(2026, 3, 14))], (await SetAsync(loan, Loan(null, offset))).OffsetPeriods.Periods);
+    }
+
+    [Fact]
+    public async Task An_account_that_isnt_an_offset_now_can_only_have_been_one()
+    {
+        Assert.Equal([First + "account_id"], await RefusedAsync(loan, Loan([Time(everyday)])));
+        Assert.Equal([First + "account_id"], await RefusedAsync(loan, Loan([Time(everyday, null, Day(2026, 12, 5))])));
+        Assert.Equal([First + "account_id"], await RefusedAsync(loan, Loan([Time(other, null, Day(2026, 3, 1))])));
+        Assert.Single((await SetAsync(loan, Loan([Time(everyday, null, Day(2026, 12, 4))]))).OffsetPeriods.Periods);
+    }
+
+    [Fact]
+    public async Task Two_people_at_once_cannot_share_a_night()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            var (account, one, two) = (await AddAsync(AccountKind.Offset, $"Offset {i}", 0), await AddAsync(AccountKind.Mortgage, $"One {i}", 0), await AddAsync(AccountKind.Mortgage, $"Two {i}", 0));
+            var saves = await Task.WhenAll(SendAsync(one, Loan([Time(account, null, Day(2026, 3, 14))])), SendAsync(two, Loan([Time(account, Day(2026, 3, 14))])));
+
+            Assert.Single(saves, s => s.IsSuccessStatusCode);
+            Assert.Equal([First + "from"], WrongFields(await Task.FromResult(saves.Single(s => !s.IsSuccessStatusCode)).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        }
+    }
+
+    [Fact]
+    public async Task The_database_refuses_a_shared_night_whatever_the_code_does()
+    {
+        await SetAsync(loan, Loan([Time(offset, null, Day(2026, 3, 14))]));
+        await SetAsync(other, Loan([]));
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        db.AccountOffsets.Add(new() { Id = Guid.CreateVersion7(), LoanId = Guid.Parse(other.Id), OffsetId = Guid.Parse(offset.Id), From = new(2026, 3, 14) });
+
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => db.SaveChangesAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains("ex_account_offsets_days", $"{refused}");
+    }
+
+    [Fact]
+    public async Task Links_from_before_there_were_days_are_kept_without_any()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // As on the server: a user who owns the database, and is nobody special.
+        var own = new Npgsql.NpgsqlConnectionStringBuilder(fixture.NewDatabase());
+        var name = own.Database!;
+        await using (var admin = new Npgsql.NpgsqlConnection(new Npgsql.NpgsqlConnectionStringBuilder(own.ConnectionString) { Database = "postgres", Pooling = false }.ConnectionString))
+        {
+            await admin.OpenAsync(ct);
+            foreach (var sql in new[] { $"CREATE ROLE {name} LOGIN PASSWORD 'invented'", $"CREATE DATABASE {name} OWNER {name}" })
+            {
+                await using var command = admin.CreateCommand();
+                command.CommandText = sql;
+                await command.ExecuteNonQueryAsync(ct);
+            }
+        }
+
+        (own.Username, own.Password) = (name, "invented");
+        await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(own.ConnectionString).Options);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261225220052_AddEnvelopeGoals", ct);
+        var (debt, one, two) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        foreach (var (id, kind) in new[] { (debt, "Mortgage"), (one, "Offset"), (two, "Offset") })
+            await db.Database.ExecuteSqlAsync($"INSERT INTO accounts (id, name, institution, kind, last_four, source, opening_date, opening_balance_cents) VALUES ({id}, 'Account', '', {kind}, '', 'Transactions', DATE '2026-01-01', 0)", ct);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO account_terms (account_id, kind, paid_from_account_id, repayment_type, term_ends, repayment_frequency, first_repayment, set_repayment_cents, charge_day)
+            VALUES ({debt}, 'Loan', {one}, 'InterestOnly', DATE '2050-01-01', 'Monthly', DATE '2026-02-01', 0, 1)
+            """, ct);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO account_offsets (loan_id, offset_id) VALUES ({debt}, {one}), ({debt}, {two})", ct);
+
+        await migrator.MigrateAsync(cancellationToken: ct);
+
+        var kept = await db.AccountOffsets.ToListAsync(ct);
+        Assert.Equal(new[] { one, two }.Order(), kept.Select(o => o.OffsetId).Order());
+        Assert.All(kept, o => Assert.Equal((debt, null, null), (o.LoanId, o.From, o.To)));
+        Assert.Equal(2, kept.Select(o => o.Id).Distinct().Count());
+        await db.Database.EnsureDeletedAsync(ct);
+    }
+
+    [Fact]
+    public async Task Becoming_something_else_ends_it_and_becoming_an_offset_asks_since_when()
+    {
+        var saved = await SetAsync(loan, Loan([Time(offset, Day(2026, 3, 14))]));
+        var edit = Edit(await home.GetAsync<Account>($"/v1/accounts/{offset.Id}"));
+        edit.Kind = AccountKind.Savings;
+        var before = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
+        await home.PutAsync<Account>($"/v1/accounts/{offset.Id}", edit);
+
+        var now = await home.GetAsync<AccountTerms>(Url(loan));
+        Assert.Equal([Time(offset, Day(2026, 3, 14), Day(2026, 12, 4))], now.Loan.OffsetPeriods.Periods);
+        Assert.NotEqual(before, now.Version);
+        Assert.Contains((await home.ChangesAsync(loan.Id))[0].Fields, f => f.Field == "offset_accounts" && f.NewValue == "Rainy day from 14 Mar 2026 to 4 Dec 2026");
+
+        // A savings account's rate is there again if it goes back, and its time as an offset stays.
+        var rate = new SavingsTerms { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 450 } } };
+        await home.PutAsync<AccountTerms>(Url(offset), new SetAccountTermsRequest { Version = (await home.GetAsync<AccountTerms>(Url(offset))).Version, Savings = rate });
+        var page = $"/accounts/{offset.Id}";
+        async Task<string?> BecomeAsync(AccountKind kind)
+        {
+            var account = await home.GetAsync<Account>($"/v1/accounts/{offset.Id}");
+            using var sent = await browser.SendFormAsync(page, $"{page}/edit", ("name", account.Name), ("kind", $"{kind}"), ("opening_date", "2026-01-01"), ("opening_balance_cents", "40,000"), ("owners", account.Owners[0].PersonId));
+            return sent.Headers.Location?.OriginalString;
+        }
+
+        Assert.Equal($"{page}?became=offset#offset", await BecomeAsync(AccountKind.Offset));
+        var html = await browser.ReadPageAsync($"{page}?became=offset");
+        Assert.Contains("This is an offset account now.", html);
+        Assert.Contains("Was offset for", html);
+        Assert.Equal(page, await BecomeAsync(AccountKind.Savings));
+        Assert.Equal(450, (await home.GetAsync<AccountTerms>(Url(offset))).Savings.Rates.Single().RateBp);
+        Assert.Single((await home.GetAsync<AccountTerms>(Url(loan))).Loan.OffsetPeriods.Periods);
+        Assert.NotEmpty(saved.OffsetPeriods.Periods);
+    }
+
+    [Fact]
+    public async Task The_forecast_counts_an_offset_that_is_over_or_to_come_only_in_its_time()
+    {
+        async Task<long> InterestAsync(params OffsetPeriod[] periods)
+        {
+            await SetAsync(loan, Loan(periods));
+            var run = await home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1 });
+            var at = run.Accounts.Select(a => a.Id).ToList().IndexOf(loan.Id);
+            return run.Points[^1].BalancesCents[at];
+        }
+
+        var (always, never) = (await InterestAsync(Time(offset)), await InterestAsync());
+        Assert.True(always > never);
+        Assert.Equal(never, await InterestAsync(Time(offset, null, Day(2026, 11, 30))));
+        var part = await InterestAsync(Time(offset, Day(2027, 6, 1)));
+        Assert.InRange(part, never + 1, always - 1);
+        Assert.InRange(await InterestAsync(Time(offset, null, Day(2027, 5, 31))), never + 1, always - 1);
+    }
+
+    /// <summary>
+    /// $500,000 at 6%, repaid each 1st by what was charged. A night is $82.1918, or $75.6164 with $40,000 in offset, which it was from
+    /// 14 March: worked out by hand as so many nights of each.
+    /// </summary>
+    private async Task ChargeAsync()
+    {
+        long[] charged = [254_795, 230_137, 242_959, 226_849, 234_411, 226_849, 234_411, 234_411, 226_849, 234_411, 226_849];
+        foreach (var (i, cents) in charged.Index())
+        {
+            await home.SpendAsync(loan, Day(2026, i + 2, 1), -cents, "Interest charged");
+            await home.SpendAsync(loan, Day(2026, i + 2, 1), cents, "Repayment");
+        }
+    }
+
+    [Fact]
+    public async Task The_check_suggests_the_day_and_setting_it_makes_every_charge_right()
+    {
+        await ChargeAsync();
+        await SetAsync(loan, Loan(null, offset));
+
+        var check = await home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+        var waiting = check.Charges.Where(c => c.UnknownReason == InterestUnknownReason.OffsetStart).ToList();
+        Assert.Equal([1, 2, 3], waiting.Select(c => c.ChargedOn.Month - 1));
+        Assert.All(waiting, c => Assert.Equal((InterestCauseKind.OffsetStart, Day(2026, 3, 14), offset.Id), (c.Cause.Kind, c.Cause.From, c.Cause.AccountIds.Single())));
+        Assert.False(check.HasTotal && check.OverchargedCents != 0);
+
+        var html = await browser.ReadPageAsync($"/accounts/{loan.Id}/interest");
+        Assert.Contains("3 charges fit if Rainy day became an offset on 14 March 2026.", html);
+        var asked = $"/accounts/{offset.Id}?offset_loan={loan.Id}&offset_from=2026-03-14";
+        Assert.Contains($"{asked}#offset", html);
+
+        // Opening the form saves nothing.
+        var version = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
+        Assert.Contains("value=\"2026-03-14\"", await browser.ReadPageAsync(asked));
+        Assert.Equal(version, (await home.GetAsync<AccountTerms>(Url(loan))).Version);
+        using var saved = await browser.SendFormAsync(asked, $"/accounts/{offset.Id}/offset/{loan.Id}/0/change", ("first_day", "2026-03-14"));
+        Assert.Equal($"/accounts/{loan.Id}/interest", saved.Headers.Location!.OriginalString);
+
+        check = await home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+        Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0), (c.State, c.DifferenceCents)));
+        Assert.Equal([Time(offset, Day(2026, 3, 14))], check.OffsetPeriods);
+        Assert.Contains("Only the nights it was an offset count: Rainy day since 14 March 2026.", await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+    }
+
+    [Fact]
+    public async Task One_that_has_moved_or_changed_kind_still_counts_for_its_time()
+    {
+        await ChargeAsync();
+        await SetAsync(loan, Loan([Time(offset, Day(2026, 3, 14), Day(2026, 11, 30))]));
+        await SetAsync(other, Loan([Time(offset, Day(2026, 12, 1))]));
+        var edit = Edit(await home.GetAsync<Account>($"/v1/accounts/{offset.Id}"));
+        edit.Kind = AccountKind.Transaction;
+        await home.PutAsync<Account>($"/v1/accounts/{offset.Id}", edit);
+
+        var check = await home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+
+        Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0), (c.State, c.DifferenceCents)));
+    }
+
+    [Fact]
+    public async Task Days_are_entered_on_the_loans_form_and_on_the_accounts_page()
+    {
+        await SetAsync(loan, Loan([Time(offset, null, Day(2026, 1, 31)), Time(offset, Day(2026, 3, 1))]));
+        var (page, action) = ($"/accounts/{loan.Id}", $"/accounts/{loan.Id}/terms");
+        (string, string)[] Fields(params (string, string)[] more) => [("rates", "6"), ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2053-01-01"), ("repayment_frequency", "Monthly"), ("first_repayment", "2026-02-01"),
+            ("paid_from_account_id", everyday.Id), .. more];
+
+        using (var refused = await browser.SendFormAsync(page, action, Fields(("offset_account_ids", offset.Id), ($"offset_from_{offset.Id}", "2026-01-31"))))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+            Assert.Matches($"id=\"accounts-{loan.Id}-terms-offset_from_{offset.Id}-err\"", await refused.ReadHtmlAsync());
+        }
+
+        using (await browser.SendFormAsync(page, action, Fields(("offset_account_ids", offset.Id), ($"offset_from_{offset.Id}", "2026-03-14"), ($"offset_to_{offset.Id}", "2026-11-30")))) { }
+        Assert.Equal([Time(offset, null, Day(2026, 1, 31)), Time(offset, Day(2026, 3, 14), Day(2026, 11, 30))], (await home.GetAsync<AccountTerms>(Url(loan))).Loan.OffsetPeriods.Periods);
+
+        // From the account's own page: another time, for the other loan, and one removed.
+        await SetAsync(other, Loan([]));
+        var (own, add) = ($"/accounts/{offset.Id}", $"/accounts/{offset.Id}/offset/add");
+        var version = (await home.GetAsync<AccountTerms>(Url(other))).Version;
+        using (var none = await browser.SendFormAsync(own, add, ("loan", ""), ("first_day", "2026-12-01"))) Assert.Contains("Choose a loan.", await none.ReadHtmlAsync());
+        using (var overlaps = await browser.SendFormAsync(own, add, ("loan", $"{other.Id}:{version}"), ("first_day", "2026-11-30"))) Assert.Contains("It was another loan's offset on some of these days. Change that first.", await overlaps.ReadHtmlAsync());
+        using (await browser.SendFormAsync(own, add, ("loan", $"{other.Id}:{version}"), ("first_day", "2026-12-01"))) { }
+        Assert.Equal([Time(offset, Day(2026, 12, 1))], (await home.GetAsync<AccountTerms>(Url(other))).Loan.OffsetPeriods.Periods);
+        using (await browser.SendFormAsync(own, $"{own}/offset/{loan.Id}/0/remove")) { }
+        Assert.Equal([Time(offset, Day(2026, 3, 14), Day(2026, 11, 30))], (await home.GetAsync<AccountTerms>(Url(loan))).Loan.OffsetPeriods.Periods);
+    }
+
+    [Fact]
+    public async Task A_loan_can_be_added_with_the_day_of_its_offset()
+    {
+        var page = "/loans/new";
+        var owner = (await home.GetAsync<Account>($"/v1/accounts/{loan.Id}")).Owners[0].PersonId;
+        using var sent = await browser.SendFormAsync(page, "/loans/add", ("purpose", "home"), ("name", "New loan"), ("owners", owner), ("owed_cents", "400,000"), ("owed_on", "2026-01-01"), ("rates", "6"), ("rate_type", "variable"),
+            ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2053-01-01"), ("repayment_frequency", "Monthly"), ("first_repayment", "2027-01-01"), ("paid_from_account_id", everyday.Id),
+            ("offset_account_ids", offset.Id), ($"offset_from_{offset.Id}", "2026-03-14"));
+
+        Assert.True(sent.Headers.Location is not null, await sent.ReadHtmlAsync());
+        var id = sent.Headers.Location.OriginalString.Split('/', '?')[2];
+        Assert.Equal([Time(offset, Day(2026, 3, 14))], (await home.GetAsync<AccountTerms>($"/v1/accounts/{id}/terms")).Loan.OffsetPeriods.Periods);
+    }
+}

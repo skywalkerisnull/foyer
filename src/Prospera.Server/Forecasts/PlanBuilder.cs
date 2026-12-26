@@ -68,7 +68,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             var own = terms.GetValueOrDefault(account.Id) is { } t && t.Kind == account.Kind.Terms() ? t : null;
             if (own is { Kind: TermsKind.Growth, YearlyRateBp: { } growth }) entered.Add(account.Id, growth);
             accounts.Add(new(account.Id, account.Name, account.Kind.PlanType(), balance?.Cents ?? 0,
-                [.. account.Shares.Select(s => new Owner(s.PersonId, s.BasisPoints, order[s.PersonId]))], Terms(account, own, assumptions, open, gaps)));
+                [.. account.Shares.Select(s => new Owner(s.PersonId, s.BasisPoints, order[s.PersonId]))], Terms(account, own, assumptions, open, start, gaps)));
         }
 
         var items = await occurrences.ItemsAsync(ct);
@@ -155,7 +155,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         onFirstDay is null ? null : account.Source == BalanceSource.Transactions && account.OpeningDate == start ? new(account.OpeningBalanceCents, null) : onFirstDay;
 
     /// <summary>The terms an account runs on, or null for one that only holds its balance. What is missing is added to the gaps.</summary>
-    private static Prospera.Forecasting.AccountTerms? Terms(AccountEntity account, AccountTermsEntity? stored, AssumptionsEntity assumptions, Dictionary<Guid, AccountEntity> open, List<Gap> gaps)
+    private static Prospera.Forecasting.AccountTerms? Terms(AccountEntity account, AccountTermsEntity? stored, AssumptionsEntity assumptions, Dictionary<Guid, AccountEntity> open, DateOnly start, List<Gap> gaps)
     {
         var kind = account.Kind.Terms();
         if (kind == TermsKind.Growth)
@@ -193,9 +193,11 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
         if (kind == TermsKind.Card)
             return new CardTerms(stored.CardRateBp ?? 0, stored.StatementDay!.Value, stored.DueDay!.Value, stored.PaidInFull == true, stored.SetPaymentCents ?? 0, paidFrom);
+        // Those that are over change nothing from here on.
+        var offsets = stored.Offsets.Where(o => !(o.To < start) && open.GetValueOrDefault(o.OffsetId)?.Kind == AccountKind.Offset).OrderBy(o => o.OffsetId).ThenBy(o => o.From).ToList();
         return new LoanTerms(rates, Same<Prospera.Forecasting.RepaymentType>(stored.RepaymentType), stored.InterestOnlyUntil, stored.TermEnds!.Value,
             new(Frequencies.FromProto(stored.RepaymentFrequency!.Value)!.Value, stored.FirstRepayment!.Value), stored.SetRepaymentCents ?? 0, paidFrom,
-            [.. stored.Offsets.Select(o => o.OffsetId).Where(o => open.GetValueOrDefault(o)?.Kind == AccountKind.Offset).Order()], stored.ChargeDay ?? 1, stored.FixedUntil);
+            [.. offsets.Select(o => o.OffsetId).Distinct()], stored.ChargeDay ?? 1, stored.FixedUntil, OffsetDays: [.. offsets.Select(o => new OffsetDays(o.OffsetId, o.Days))]);
     }
 
     /// <summary>What is done about an account whose terms are missing, or can't be used because the account that pays it is closed.</summary>

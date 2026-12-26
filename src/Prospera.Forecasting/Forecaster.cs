@@ -278,17 +278,20 @@ public static class Forecaster
             foreach (var other in account.Terms?.MovesMoneyWith ?? []) Need(other, account.Name);
         }
 
-        // An offset account's money can save interest on one loan only.
-        var offsetFor = new Dictionary<Guid, PlanAccount>();
+        // An offset account's money can save interest on one loan only, on any night.
+        var offsetFor = new Dictionary<Guid, List<(PlanAccount Loan, IReadOnlyList<DaySpan> Days)>>();
         foreach (var loan in plan.Accounts)
         {
-            foreach (var offset in (loan.Terms as LoanTerms)?.Offsets ?? [])
+            if (loan.Terms is not LoanTerms terms) continue;
+            foreach (var offset in terms.Offsets)
             {
-                if (offsetFor.TryAdd(offset, loan)) continue;
+                if (!offsetFor.TryGetValue(offset, out var held)) offsetFor[offset] = held = [];
+                IReadOnlyList<DaySpan> days = [.. terms.DaysOf(offset)];
                 var name = plan.Accounts.FirstOrDefault(a => a.Id == offset)?.Name ?? "An account";
-                throw new ArgumentException(offsetFor[offset] == loan
-                    ? $"'{name}' is listed twice as an offset account of '{loan.Name}'."
-                    : $"'{name}' is an offset account of both '{offsetFor[offset].Name}' and '{loan.Name}'. It can only be one loan's.", nameof(plan));
+                if (held.Exists(h => h.Loan == loan)) throw new ArgumentException($"'{name}' is listed twice as an offset account of '{loan.Name}'.", nameof(plan));
+                if (held.Find(h => h.Days.Any(d => days.Any(d.Overlaps))) is { Loan: { } other })
+                    throw new ArgumentException($"'{name}' is an offset account of both '{other.Name}' and '{loan.Name}'. It can only be one loan's.", nameof(plan));
+                held.Add((loan, days));
             }
         }
 

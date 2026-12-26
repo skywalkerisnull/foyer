@@ -16,7 +16,7 @@
                 @if (Owners(at) is { Count: > 0 } owners)
                 {
                     <p class="small parts">@foreach (var person in owners) { <span><OwnerLabel Name="@person.Name" Order="person.Order" /> <span class="money">@MoneyText.Dollars(person.Points[^1].BalancesCents[at])</span></span> }</p>
-                    <LineChart Small="true" Stacked="true" Id="@($"balance-{at}")" Title="@($"{account.Name} at each month's end, {(owners.Count == 1 ? $"all {owners[0].Name}'s" : $"divided between {AccountText.List([.. owners.Select(p => p.Name)])}")}")" Series="@([.. owners.Select(p => new ChartSeries(p.Name, p.Line, p.Shown.Line(x => x.BalancesCents[at])))])" />
+                    <LineChart Small="true" Stacked="true" Total="@(owners.Count > 1 ? account.Name : null)" Id="@($"balance-{at}")" Title="@($"{account.Name} at each month's end, {(owners.Count == 1 ? $"all {owners[0].Name}'s" : $"divided between {AccountText.List([.. owners.Select(p => p.Name)])}")}")" Series="@([.. owners.Select(p => new ChartSeries(p.Name, p.Line, p.Shown.Line(x => x.BalancesCents[at])))])" />
                 }
                 else
                 {

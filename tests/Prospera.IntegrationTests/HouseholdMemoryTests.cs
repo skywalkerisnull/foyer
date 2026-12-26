@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,9 +40,15 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
 
     private Task<List<string>> ListAsync(ProsperaFactory host, string sql) => WithAsync(host, db => db.Database.SqlQueryRaw<string>(sql).ToListAsync(Ct));
 
-    private async Task<HttpClient> LoadDemoAsync(ProsperaFactory host)
+    private Task<int> WatchAsync(ProsperaFactory host) => WithAsync(host, async db =>
     {
-        var alex = ProsperaFixture.NewSubject();
+        await HouseholdVersion.WatchEveryTableAsync(db, Ct);
+        return 0;
+    });
+
+    private async Task<HttpClient> LoadDemoAsync(ProsperaFactory host, string? subject = null)
+    {
+        var alex = subject ?? ProsperaFixture.NewSubject();
         var api = await fixture.ApiClientAsync(host, ProsperaRoles.Member, alex);
         await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
         var folder = Directory.CreateTempSubdirectory("prospera-demo-");
@@ -82,7 +89,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         Assert.Equal(0, await WorkedOutAsync());
 
         var tables = await ListAsync(host, """SELECT relname::text AS "Value" FROM pg_class WHERE relkind = 'r' AND relnamespace = current_schema()::regnamespace ORDER BY 1""");
-        tables.RemoveAll(t => t is "household_version" or "__EFMigrationsHistory");
+        tables.RemoveAll(t => t is "household_version" or "__EFMigrationsHistory" || HouseholdVersion.LeftOut.Contains(t));
         Assert.Contains("transactions", tables);
         foreach (var table in tables)
         {
@@ -111,6 +118,80 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         await SqlAsync(host, "UPDATE imports SET state = state WHERE false");
         await SqlAsync(host, "SELECT 1 FROM accounts FOR UPDATE");
         Assert.Equal(0, await WorkedOutAsync());
+    }
+
+    /// <summary>A table may be left out only when nothing remembered reads it, so everything must still be answered without it.</summary>
+    [Fact]
+    public async Task A_table_that_is_left_out_is_read_by_nothing_remembered()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var api = await LoadDemoAsync(host);
+        var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
+        Assert.Equal(["assistant_calls"], HouseholdVersion.LeftOut);
+        foreach (var table in HouseholdVersion.LeftOut)
+        {
+            // It may be one that only a newer version has. It loses a trigger it was given before it was left out.
+            await SqlAsync(host, $"CREATE TABLE IF NOT EXISTS {table} (id integer)");
+            await SqlAsync(host, $"CREATE TRIGGER household_moved AFTER INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION household_moved()");
+            await WatchAsync(host);
+            Assert.Empty(await ListAsync(host, $"""SELECT tgname::text AS "Value" FROM pg_trigger WHERE tgrelid = '{table}'::regclass AND NOT tgisinternal"""));
+            await SqlAsync(host, $"ALTER TABLE {table} RENAME TO not_there");
+        }
+
+        var memory = MemoryOf(host);
+        var before = memory.WorkedOut;
+        await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true });
+        await api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario } } } });
+        await api.CallAsync<ListGoalProgressResponse>(HttpMethod.Get, "/v1/goals:progress");
+        Assert.Equal(3, memory.WorkedOut - before);
+    }
+
+    /// <summary>A table that is written whenever a page is opened would leave nothing remembered. Goes through every address there is.</summary>
+    [Fact]
+    public async Task Looking_moves_nothing_on()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        var alex = ProsperaFixture.NewSubject();
+        using var api = await LoadDemoAsync(host, alex);
+        Task<string> VersionAsync() => WithAsync(host, db => HouseholdVersion.ReadAsync(db, Ct));
+        var before = await VersionAsync();
+
+        // Signing in too.
+        using var page = await ProsperaFixture.PageClientAsync(host, alex);
+        var addresses = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.Parameters.Count == 0 && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") != false)
+            .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Where(a => !a.StartsWith("/_test", StringComparison.Ordinal)).Distinct().Order().ToList();
+        Assert.Contains("/whatif", addresses);
+        Assert.Contains("/v1/transactions", addresses);
+        foreach (var address in addresses)
+        {
+            using var response = await (address.StartsWith("/v1/", StringComparison.Ordinal) ? api : page).GetAsync(address, Ct);
+            Assert.True(before == await VersionAsync(), $"Opening {address} moved the version on, so nothing would stay remembered.");
+        }
+    }
+
+    /// <summary>Going back to an older image, and forward again: the triggers are the database's, so they stay whoever writes.</summary>
+    [Fact]
+    public async Task A_database_that_a_newer_version_has_been_at_still_counts_every_write()
+    {
+        var connection = fixture.NewDatabase();
+        await using (var newer = new ProsperaFactory(connection, fixture.Issuer, Today))
+        {
+            _ = newer.Server;
+            await SqlAsync(newer, """INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ('29990101000000_FromANewerVersion', '99.0.0')""");
+            await SqlAsync(newer, "CREATE TABLE from_a_newer_version (id integer)");
+        }
+
+        await using var older = new ProsperaFactory(connection, fixture.Issuer, Today);
+        using var home = await Household.CreateAsync(fixture, older);
+        var version = await WithAsync(older, db => HouseholdVersion.ReadAsync(db, Ct));
+        foreach (var write in new[] { "INSERT INTO from_a_newer_version VALUES (1)", "UPDATE people SET display_name = display_name" })
+        {
+            await SqlAsync(older, write);
+            var now = await WithAsync(older, db => HouseholdVersion.ReadAsync(db, Ct));
+            Assert.NotEqual(version, now);
+            version = now;
+        }
     }
 
     [Fact]

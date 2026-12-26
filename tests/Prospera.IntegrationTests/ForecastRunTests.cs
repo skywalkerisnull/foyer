@@ -274,7 +274,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
             new(Guid.Parse(card.Id), card.Name, AccountType.Card, -120_000, both, new Forecasting.CardTerms(2099, 20, 14, true, 0, Guid.Parse(everyday.Id))),
             new(Guid.Parse(loan.Id), loan.Name, AccountType.Loan, -50_000_000, [new(alex, 10_000, 0)],
                 new Forecasting.LoanTerms([new(new(2026, 1, 1), 600)], Forecasting.RepaymentType.PrincipalAndInterest, null, new(2051, 1, 1), new(Forecasting.Frequency.Monthly, new(2026, 2, 1)), 0,
-                    Guid.Parse(everyday.Id), [Guid.Parse(offset.Id)], 1, null)),
+                    Guid.Parse(everyday.Id), [Guid.Parse(offset.Id)], 1, null, OffsetDays: [new(Guid.Parse(offset.Id), Forecasting.DaySpan.Always)])),
         ];
         Assert.Equal((Today, new DateOnly(2027, 12, 31)), (built.Plan.Start, built.Plan.End));
         Assert.Equal(new[] { (alex, 0), (sam, 1) }, built.Plan.People.Select(p => (p.Id, p.CreatedOrder)));

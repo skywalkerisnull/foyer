@@ -210,6 +210,36 @@ public sealed class BudgetAnswer
         }
     }
 
+    /// <summary>
+    /// What has to be seen without opening anything, a few words each: accounts that run out, or sooner or further than on today's plan,
+    /// cash running out, what the scenarios bring that today's plan doesn't, changes left out, and goals no longer there in time.
+    /// </summary>
+    public IReadOnlyList<string> Badges()
+    {
+        var badges = new List<string>();
+        var before = outcome.Plan.Summary.BelowZero.ToDictionary(b => b.AccountId);
+        foreach (var now in outcome.Result.Summary.BelowZero)
+        {
+            if (!before.TryGetValue(now.AccountId, out var was))
+            {
+                badges.Add($"{now.Name} runs short from {DayText.Short(now.From)}");
+                continue;
+            }
+
+            string?[] how = [now.From.ToDay() < was.From.ToDay() ? "sooner" : null, ScenarioOutcome.ToTheDollar(now.LowestCents) < ScenarioOutcome.ToTheDollar(was.LowestCents) ? "further" : null, now.Days > was.Days ? "for longer" : null];
+            if (how.OfType<string>().ToList() is { Count: > 0 } worse) badges.Add($"{now.Name} below zero {AccountText.List(worse)}");
+        }
+
+        if (outcome.Result.Summary.LowestCashCents < 0) badges.Add($"Cash runs out: {MoneyText.Dollars(outcome.Result.Summary.LowestCashCents)} on {DayText.Short(outcome.Result.Summary.LowestCashOn)}");
+        badges.AddRange(outcome.ConcernBadges());
+        if (outcome.Result.Forecast.LeftOut.Count is var left and > 0) badges.Add(left == 1 ? "1 change left out" : $"{left} changes left out");
+        badges.AddRange(from was in outcome.PlanGoals
+                        join now in outcome.Goals on was.GoalId equals now.GoalId
+                        where now.InForecast && was.InTime && !now.InTime
+                        select $"{now.Name} misses its date");
+        return badges;
+    }
+
     /// <summary>What becomes of each goal, in the goals' order.</summary>
     public IReadOnlyList<AnswerLine> Goals() =>
         [.. outcome.PlanGoals.Join(outcome.Goals, g => g.GoalId, g => g.GoalId, (was, now) => Say(was, now, outcome.Plan.Forecast.Start.ToDay()))];

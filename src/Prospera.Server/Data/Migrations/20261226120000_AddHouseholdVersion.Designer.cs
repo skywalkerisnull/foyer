@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261226100000_AddHouseholdVersion")]
-partial class _20261226100000_AddHouseholdVersion
+[Migration("20261226120000_AddHouseholdVersion")]
+partial class _20261226120000_AddHouseholdVersion
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -101,6 +101,14 @@ partial class _20261226100000_AddHouseholdVersion
 
         modelBuilder.Entity("Prospera.Server.Data.AccountOffsetEntity", b =>
             {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateOnly?>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
                 b.Property<Guid>("LoanId")
                     .HasColumnType("uuid")
                     .HasColumnName("loan_id");
@@ -109,12 +117,20 @@ partial class _20261226100000_AddHouseholdVersion
                     .HasColumnType("uuid")
                     .HasColumnName("offset_id");
 
-                b.HasKey("LoanId", "OffsetId");
+                b.Property<DateOnly?>("To")
+                    .HasColumnType("date")
+                    .HasColumnName("to_date");
 
-                b.HasIndex("OffsetId")
-                    .IsUnique();
+                b.HasKey("Id");
 
-                b.ToTable("account_offsets");
+                b.HasIndex("LoanId");
+
+                b.HasIndex("OffsetId");
+
+                b.ToTable("account_offsets", t =>
+                    {
+                        t.HasCheckConstraint("ck_account_offsets_days", "to_date >= from_date");
+                    });
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountRateStepEntity", b =>

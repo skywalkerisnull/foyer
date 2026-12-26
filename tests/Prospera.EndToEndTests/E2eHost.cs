@@ -56,13 +56,14 @@ public sealed class E2eHost : IAsyncDisposable
     /// false, which stays on "Which of these is you?".
     /// </summary>
     public async Task<IPage> SignInAsync(
-        string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null, bool choose = true)
+        string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null, bool choose = true, bool touch = false)
     {
         var context = await fixture.Browser.NewContextAsync(new()
         {
             JavaScriptEnabled = javaScript,
             ViewportSize = new() { Width = width, Height = height },
             ColorScheme = colorScheme,
+            HasTouch = touch,
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync(BaseUrl + "/");

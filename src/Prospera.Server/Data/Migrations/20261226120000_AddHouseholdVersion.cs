@@ -8,7 +8,7 @@ namespace Prospera.Server.Data.Migrations;
 /// The number that every write moves on (see <see cref="HouseholdVersion"/>, which puts the trigger on each table at start-up).
 /// It isn't part of the model, because nothing but the trigger writes it.
 /// </summary>
-public partial class _20261226100000_AddHouseholdVersion : Migration
+public partial class _20261226120000_AddHouseholdVersion : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

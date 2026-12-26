@@ -11,9 +11,8 @@ namespace Prospera.Server.Forecasts;
 
 /// <summary>What the forecast needs to know beyond the accounts: here, each account's terms.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner, HouseholdMemory memory) : ForecastService.ForecastServiceBase
+public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner, HouseholdMemory memory, HouseholdClock clock) : ForecastService.ForecastServiceBase
 {
-    private const string OffsetTaken = "One of these is already the offset of another loan.";
     private const string CashAccountOnly = "Choose an open transaction, savings or offset account.";
 
     public override async Task<GetAccountTermsResponse> GetAccountTerms(GetAccountTermsRequest request, ServerCallContext context)
@@ -22,7 +21,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         var id = RpcErrors.ParseId("account_id", request.AccountId);
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct) ?? throw RpcErrors.NotFound("Account");
         var terms = await db.AccountTerms.AsNoTracking().Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().SingleOrDefaultAsync(t => t.AccountId == id, ct);
-        return new() { Terms = ToMessage(account, terms) };
+        return new() { Terms = ToMessage(account, terms, clock.Today()) };
     }
 
     public override async Task<SetAccountTermsResponse> SetAccountTerms(SetAccountTermsRequest request, ServerCallContext context)
@@ -34,7 +33,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var saved = await SaveTermsAsync(id, request, ct);
         await transaction.CommitAsync(ct);
-        return new() { Terms = ToMessage(saved.Account, saved.Terms) };
+        return new() { Terms = ToMessage(saved.Account, saved.Terms, clock.Today()) };
     }
 
     /// <summary>Checks and saves an account's terms, in a transaction the caller has begun and commits.</summary>
@@ -64,15 +63,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
 
         if (wanted is not null) fields = [.. fields, .. await TakeOffsetsAsync(wanted.Offsets, account, names, ct)];
         if (fields.Count > 0) changes.Record(RecordTypes.Account, id, wanted is null ? "terms_removed" : "terms_changed", fields);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (RpcErrors.IsDuplicate(ex))
-        {
-            throw RpcErrors.Invalid("offset_account_ids", OffsetTaken);
-        }
-
+        await db.SaveChangesAsync(ct);
         return (account, wanted is null ? null : stored);
     }
 
@@ -85,7 +76,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         List<Guid> ids = [id];
         if (request.TermsCase == SetAccountTermsRequest.TermsOneofCase.Loan)
         {
-            var offsets = request.Loan.OffsetAccountIds.Select(text => Guid.TryParse(text, out var offset) ? offset : Guid.Empty).ToArray();
+            var offsets = OffsetsReader.Named(request.Loan).ToArray();
             ids.AddRange(offsets);
             ids.AddRange(await ClosedHolders(offsets, id).Select(o => o.LoanId).ToListAsync(ct));
         }
@@ -96,21 +87,22 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
 
     /// <summary>The offset accounts among these that closed loans still have.</summary>
     private IQueryable<AccountOffsetEntity> ClosedHolders(Guid[] offsets, Guid but) => db.AccountOffsets.Where(o =>
-        offsets.Contains(o.OffsetId) && o.LoanId != but && db.Accounts.Any(a => a.Id == o.LoanId && a.ClosedOn != null));
+        offsets.Contains(o.OffsetId) && o.LoanId != but && db.Accounts.Any(a => a.Id == o.LoanId && a.ClosedOn != null && (o.To == null || o.To >= a.ClosedOn)));
 
     /// <summary>
-    /// Takes the offset accounts a loan asks for from the closed loans that still have them, and records it for each of those.
-    /// Gives what the loan's own change is to say.
+    /// Takes the offset accounts a loan asks for from the closed loans that still have them, and records it for each of those. They keep
+    /// the time before. Gives what the loan's own change is to say.
     /// </summary>
     private async Task<IReadOnlyList<FieldChange>> TakeOffsetsAsync(IEnumerable<AccountOffsetEntity> wanted, AccountEntity loan, Dictionary<Guid, string> names, CancellationToken ct)
     {
-        var taken = await ClosedHolders([.. wanted.Select(o => o.OffsetId)], loan.Id).ToListAsync(ct);
+        var starts = wanted.GroupBy(o => o.OffsetId).ToDictionary(g => g.Key, g => g.ToList());
+        var taken = (await ClosedHolders([.. starts.Keys], loan.Id).ToListAsync(ct)).FindAll(o => starts[o.OffsetId].Exists(w => w.Days.Overlaps(o.Days)));
         if (taken.Count == 0) return [];
         // One closed since the lock was taken isn't locked, so it could be reopened meanwhile.
         if (taken.Any(o => db.Accounts.Local.All(a => a.Id != o.LoanId))) throw RpcErrors.Stale();
 
         var from = taken.GroupBy(o => o.LoanId).ToDictionary(g => g.Key, g => string.Join(", ", g.Select(o => names[o.OffsetId]).Order(StringComparer.Ordinal)));
-        db.AccountOffsets.RemoveRange(taken);
+        foreach (var one in taken) one.EndBefore(starts[one.OffsetId].Where(w => w.Days.Overlaps(one.Days)).Min(w => w.From)!.Value, db);
         foreach (var old in await db.AccountTerms.Where(t => from.Keys.Contains(t.AccountId)).ToListAsync(ct)) db.Entry(old).Property(t => t.Kind).IsModified = true;
         foreach (var (old, offsets) in from) changes.Record(RecordTypes.Account, old, "offset_moved", [new("offset_accounts", offsets, null), new("moved_to", null, loan.Name)]);
         return [new("moved_from", null, string.Join(", ", from.Keys.Select(old => names[old]).Order(StringComparer.Ordinal)))];
@@ -130,8 +122,11 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
             else stored.RateSteps.Add(step);
         }
 
-        stored.Offsets.RemoveAll(o => wanted.Offsets.All(w => w.OffsetId != o.OffsetId));
-        stored.Offsets.AddRange(wanted.Offsets.Where(w => stored.Offsets.All(o => o.OffsetId != w.OffsetId)));
+        static bool IsSame(AccountOffsetEntity a, AccountOffsetEntity b) => (a.OffsetId, a.From, a.To) == (b.OffsetId, b.From, b.To);
+        var added = wanted.Offsets.Where(w => !stored.Offsets.Exists(o => IsSame(o, w))).ToList();
+        stored.Offsets.RemoveAll(o => !wanted.Offsets.Exists(w => IsSame(o, w)));
+        // Their ids are set, so EF would take them for rows that are there.
+        db.AccountOffsets.AddRange(added);
     }
 
     /// <summary>The terms a request asks for, once every field is known to be right; null when it asks for none.</summary>
@@ -176,15 +171,6 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         if (interestOnlyUntil > termEnds) read.Wrong("interest_only_until", "This is after the term ends.");
         if (loan.ChargeDay is < 0 or > 31) read.Wrong("charge_day", "Enter a day from 1 to 31.");
 
-        var offsets = loan.OffsetAccountIds.Select(id => Guid.TryParse(id, out var offset) ? offset : Guid.Empty).ToList();
-        if (offsets.Any(id => others.GetValueOrDefault(id) != AccountKind.Offset)) read.Wrong("offset_account_ids", "Choose open offset accounts.");
-        if (offsets.Distinct().Count() != offsets.Count) read.Wrong("offset_account_ids", "Choose each offset account once.");
-        // A closed loan gives its offset accounts up; an open one keeps them.
-        if (await db.AccountOffsets.AnyAsync(o => offsets.Contains(o.OffsetId) && o.LoanId != accountId && db.Accounts.Any(a => a.Id == o.LoanId && a.ClosedOn == null), ct))
-        {
-            read.Wrong("offset_account_ids", OffsetTaken);
-        }
-
         return new()
         {
             RateSteps = Read(read, loan.Rates, accountId),
@@ -197,7 +183,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
             PaidFromAccountId = CashAccount(read, "paid_from_account_id", loan.PaidFromAccountId, others),
             ChargeDay = loan.ChargeDay == 0 ? 1 : loan.ChargeDay,
             FixedUntil = read.Day("fixed_until", loan.FixedUntil),
-            Offsets = [.. offsets.Select(id => new AccountOffsetEntity { LoanId = accountId, OffsetId = id })],
+            Offsets = await new OffsetsReader(db, clock.Today()).ReadAsync(read, loan, accountId, others, ct),
         };
     }
 
@@ -298,7 +284,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
                 RecordedField.Date("first_repayment", terms.FirstRepayment),
                 RecordedField.Cents("set_repayment_cents", terms.SetRepaymentCents),
                 new("paid_from", Name(terms.PaidFromAccountId)),
-                new("offset_accounts", terms.Offsets.Count == 0 ? null : string.Join(", ", terms.Offsets.Select(o => Name(o.OffsetId)).Order(StringComparer.Ordinal))),
+                new("offset_accounts", terms.Offsets.InWords(names)),
                 new("charge_day", $"{terms.ChargeDay}"),
                 RecordedField.Date("fixed_until", terms.FixedUntil),
             ],
@@ -334,7 +320,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
     };
 
     /// <summary>The account's terms. Those of what it used to be are left out, though the version still counts.</summary>
-    private static AccountTerms ToMessage(AccountEntity account, AccountTermsEntity? terms)
+    private static AccountTerms ToMessage(AccountEntity account, AccountTermsEntity? terms, DateOnly today)
     {
         var message = new AccountTerms { AccountId = account.Id.ToString(), Version = terms?.Version ?? 0 };
         if (terms is null || terms.Kind != account.Kind.Terms()) return message;
@@ -353,7 +339,8 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
                     FirstRepayment = terms.FirstRepayment.ToProto(),
                     SetRepaymentCents = terms.SetRepaymentCents!.Value,
                     PaidFromAccountId = $"{terms.PaidFromAccountId}",
-                    OffsetAccountIds = { terms.Offsets.Select(o => o.OffsetId).Order().Select(id => id.ToString()) },
+                    OffsetAccountIds = { terms.Offsets.Where(o => o.Days.Has(today)).Select(o => o.OffsetId).Order().Select(id => id.ToString()) },
+                    OffsetPeriods = new() { Periods = { terms.Offsets.ToMessages() } },
                     ChargeDay = terms.ChargeDay!.Value,
                     FixedUntil = terms.FixedUntil.ToProto(),
                 };
