@@ -35,22 +35,38 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
 
         // Apart, then together too, in the order they are listed.
         await page.GetByRole(AriaRole.Link, new() { Name = "Compare with other what-ifs" }).ClickAsync();
+        await ChoicesAsync();
         await main.GetByRole(AriaRole.Checkbox, new() { Name = "Rates rise 0.5" }).CheckAsync();
         await Assertions.Expect(main.GetByRole(AriaRole.Checkbox, new() { Name = "Pay $500 more a month" })).ToBeCheckedAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await AgreesAsync([faster], [rates]);
-        await main.GetByRole(AriaRole.Checkbox, new() { Name = "The ticked ones together" }).CheckAsync();
+        await ChoicesAsync();
+        await main.GetByRole(AriaRole.Checkbox, new() { Name = "Together" }).CheckAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await AgreesAsync([faster], [rates], [faster, rates]);
 
         // A copy has the same changes, so the same answer.
         await page.GotoAsync($"{scene.Host.BaseUrl}/whatif/{faster}");
-        var answer = await page.Locator("section[aria-labelledby=answer]").InnerTextAsync();
+        // The words folded away, which say nothing of the name.
+        var answer = await page.Locator("details.fold > div").TextContentAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Make a copy" }).ClickAsync();
         await ArrivedAsync("Copy of Pay $500 more a month", from: faster);
-        Assert.Equal(answer, await page.Locator("section[aria-labelledby=answer]").InnerTextAsync());
+        Assert.Equal(answer, await page.Locator("details.fold > div").TextContentAsync());
         await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
         await Assertions.Expect(page.Locator(".pick a")).ToHaveCountAsync(3);
+        await ChoicesAsync();
+
+        // Unticking everything compares nothing, unlike opening the page.
+        foreach (var box in await page.Locator(".pick input").AllAsync()) await box.UncheckAsync();
+        await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
+        await Assertions.Expect(main.GetByText("Tick a what-if and press Compare")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("details.fold")).ToHaveCountAsync(0);
+
+        // On a phone they are folded away until they are wanted.
+        async Task ChoicesAsync()
+        {
+            if (phone && !await page.Locator(".pick").First.IsVisibleAsync()) await page.Locator(".picker-fold > summary").ClickAsync();
+        }
 
         async Task StartAsync(string question, string name)
         {
@@ -67,40 +83,31 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
             return new Uri(page.Url).Segments[^1];
         }
 
-        // What is said in words, the table under it and the API are of one mind, for each thing compared.
+        // What is said in words, the comparison above it and the API are of one mind, for each thing compared.
         async Task AgreesAsync(params string[][] compared)
         {
-            var said = page.Locator("section[aria-labelledby=against] .stack:has(> h3)");
+            var said = page.Locator("details.fold");
             await Assertions.Expect(said).ToHaveCountAsync(compared.Length);
             var api = await scene.Api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare",
                 new CompareScenariosRequest { Combinations = { compared.Select(ids => new Combination { ScenarioIds = { ids } }) } });
-            var rows = page.Locator("section[aria-labelledby=worth] > table > tbody > tr");
-            var cash = page.Locator("section[aria-labelledby=cash] > table > tbody > tr");
+            var rows = page.Locator("section[aria-labelledby=against] > table > tbody > tr");
             await Assertions.Expect(rows.Nth(0)).ToContainTextAsync(Dollars(api.Baseline.Summary.EndNetWorthCents));
             foreach (var (at, result) in api.Combinations.Index())
             {
                 var (words, row, sum) = (said.Nth(at), rows.Nth(at + 1), result.Summary);
-                await Assertions.Expect(row.GetByRole(AriaRole.Rowheader)).ToHaveTextAsync(await words.Locator("h3").InnerTextAsync());
+                await Assertions.Expect(words.Locator("summary")).ToHaveTextAsync("More about " + (await row.Locator("th .key").TextContentAsync())!.Trim());
                 var difference = sum.NetWorthDifferenceCents;
                 Assert.NotEqual(0, difference);
                 Assert.Equal(difference, sum.EndNetWorthCents - api.Baseline.Summary.EndNetWorthCents);
                 await Assertions.Expect(words).ToContainTextAsync($"{Dollars(Math.Abs(difference))} {(difference > 0 ? "better" : "worse")} off.");
                 await Assertions.Expect(words).ToContainTextAsync($"The least cash you'd have is {Dollars(sum.LowestCashCents)}, on ");
-                foreach (var (column, text) in new[]
-                         {
-                             ("Net worth, ", Dollars(sum.EndNetWorthCents)), ("Against today's plan", $"{(difference > 0 ? "Up" : "Down")} {Dollars(Math.Abs(difference))}"),
-                             ("Interest charged", Dollars(sum.InterestChargedCents)),
-                         })
-                {
-                    await Assertions.Expect(row.Locator($"td[data-label^=\"{column}\"]")).ToContainTextAsync(text);
-                }
-
-                await Assertions.Expect(cash.Nth(at + 1).GetByRole(AriaRole.Rowheader)).ToHaveTextAsync(await words.Locator("h3").InnerTextAsync());
-                await Assertions.Expect(cash.Nth(at + 1).Locator("td[data-label=\"Least cash\"]")).ToContainTextAsync(Dollars(sum.LowestCashCents));
-                await Assertions.Expect(cash.Nth(at + 1).Locator("td[data-label=\"To spend or save\"]")).ToContainTextAsync((await words.Locator("strong").InnerTextAsync()).Replace(" to spend or save", "", StringComparison.Ordinal));
+                await Assertions.Expect(words).ToContainTextAsync($"Net worth would be {Dollars(sum.EndNetWorthCents)}, and interest charged {Dollars(sum.InterestChargedCents)}.");
+                await Assertions.Expect(row.Locator("td[data-label^=\"Net worth, \"]")).ToContainTextAsync($"{(difference > 0 ? "Up" : "Down")} {Dollars(Math.Abs(difference))}");
+                await Assertions.Expect(row.Locator("td[data-label=\"Least cash\"]")).ToContainTextAsync(Dollars(sum.LowestCashCents));
+                await Assertions.Expect(row.Locator("td[data-label=\"To spend or save\"]")).ToContainTextAsync((await words.Locator("strong").TextContentAsync())!.Replace(" to spend or save", "", StringComparison.Ordinal));
 
                 // The words have the month in full, the table in short.
-                var free = DateOnly.ParseExact(await row.Locator("td[data-label=Loan-free]").InnerTextAsync(), "MMM yyyy", CultureInfo.InvariantCulture);
+                var free = DateOnly.ParseExact((await row.Locator("td[data-label=Loan-free]").TextContentAsync())!.Trim(), "MMM yyyy", CultureInfo.InvariantCulture);
                 await Assertions.Expect(words).ToContainTextAsync($"You'd be loan-free in {free.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}");
             }
         }

@@ -1,8 +1,8 @@
-using System.Data;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
+using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
@@ -32,11 +32,31 @@ public sealed partial class GoalGrpcService
         public (Guid BudgetId, long Cents)? SetAside { get; init; }
     }
 
+    [AssistantMayRead]
     public override async Task<ListGoalProgressResponse> ListGoalProgress(ListGoalProgressRequest request, ServerCallContext context)
     {
-        var ct = context.CancellationToken;
-        await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var only = request.EnvelopeId.Length == 0 ? (Guid?)null : RpcErrors.ParseId("envelope_id", request.EnvelopeId);
+        // One answer is remembered for both, with all of the history, so that a page that asks for less makes the other quick.
+        var known = await memory.AskAsync<ListGoalProgressResponse>(db, ("goals", only), async (services, stopping) =>
+        {
+            var progress = await services.GetRequiredService<GoalGrpcService>().ProgressAsync(only, stopping);
+            return () => Task.FromResult(progress);
+        }, progress => progress.CalculateSize() * HouseholdMemory.BytesEach, context);
+        if (request.WholeHistory) return known;
+
+        var recent = known.Clone();
+        var since = MonthEndsBefore(clock.Today(), null).First();
+        foreach (var goal in recent.Goals)
+        {
+            for (var older = goal.History.Count(p => new DateOnly(p.Date.Year, p.Date.Month, p.Date.Day) < since); older > 0; older--) goal.History.RemoveAt(0);
+        }
+
+        return recent;
+    }
+
+    /// <summary>The caller's transaction makes everything of one moment.</summary>
+    private async Task<ListGoalProgressResponse> ProgressAsync(Guid? only, CancellationToken ct)
+    {
         var goals = await db.Goals.AsNoTracking().Where(g => only == null || g.EnvelopeId == only).OrderBy(g => g.Position).ToListAsync(ct);
         var response = new ListGoalProgressResponse();
         if (goals.Count == 0) return response;
@@ -137,7 +157,7 @@ public sealed partial class GoalGrpcService
             var (id, history) = (h.Key, h.Value);
             var isAhead = places.TryGetValue(id, out var at);
             return new Course(
-                [.. MonthEndsBefore(today).Append(today).Select(day => (day, Cents: history.On(day))).Where(p => p.Cents is not null).Select(p => (p.day, p.Cents!.Value))],
+                [.. MonthEndsBefore(today, history.Days.Count > 0 ? history.Days[0].Date : null).Append(today).Select(day => (day, Cents: history.On(day))).Where(p => p.Cents is not null).Select(p => (p.day, p.Cents!.Value))],
                 history.Gained(today) is var (gain, from, to) ? (gain, to.DayNumber - from.DayNumber) : (0, 0), history.Lowest, isAhead ? view!.Closes(id) : [])
             {
                 MonthEnds = isAhead ? [.. points.Select(p => (new DateOnly(p.Date.Year, p.Date.Month, p.Date.Day), p.BalancesCents[at]))] : [],
@@ -150,7 +170,8 @@ public sealed partial class GoalGrpcService
     /// <summary>The same for envelopes, from the ledger and the bills that the budget pages go by.</summary>
     private async Task<IReadOnlyDictionary<Guid, Course>> EnvelopeCoursesAsync(IReadOnlyCollection<Guid> ids, DateOnly today, CancellationToken ct)
     {
-        var (ends, until) = (MonthEndsBefore(today).ToList(), today.AddYears(GoalLine.YearsAhead).AddMonths(1));
+        var first = await db.Envelopes.Where(e => ids.Contains(e.Id)).MinAsync(e => (DateOnly?)e.StartWeek, ct);
+        var (ends, until) = (MonthEndsBefore(today, first).ToList(), today.AddYears(GoalLine.YearsAhead).AddMonths(1));
         return (await budgets.CoursesAsync(ids, [.. ends, EnvelopePlan.PaceFrom(today)], until, ct)).ToDictionary(c => c.Key, c =>
         {
             var (envelope, input) = (c.Value, c.Value.Input);
@@ -161,8 +182,12 @@ public sealed partial class GoalGrpcService
         });
     }
 
-    private static IEnumerable<DateOnly> MonthEndsBefore(DateOnly today) =>
-        Enumerable.Range(0, MonthsBack).Select(i => new DateOnly(today.Year, today.Month, 1).AddMonths(i - MonthsBack + 1).AddDays(-1));
+    /// <summary>The last twelve month ends before today, or all since a day.</summary>
+    private static IEnumerable<DateOnly> MonthEndsBefore(DateOnly today, DateOnly? since)
+    {
+        var back = since is { } first ? Math.Max(0, (today.Year - first.Year) * 12 + today.Month - first.Month) : MonthsBack;
+        return Enumerable.Range(0, back).Select(i => new DateOnly(today.Year, today.Month, 1).AddMonths(i - back + 1).AddDays(-1));
+    }
 
     /// <summary>Each month's last day after a day, up to the first that is at or after another.</summary>
     private static IEnumerable<DateOnly> MonthEnds(DateOnly after, DateOnly to)

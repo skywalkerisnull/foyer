@@ -1,6 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Prospera.Contracts.V1;
+using Prospera.Forecasting;
+using BonusRule = Prospera.Contracts.V1.BonusRule;
+using Frequency = Prospera.Contracts.V1.Frequency;
+using RepaymentType = Prospera.Contracts.V1.RepaymentType;
 
 namespace Prospera.Server.Data;
 
@@ -40,6 +44,7 @@ public sealed class AccountTermsEntity
     public long? SetRepaymentCents { get; set; }
     public int? ChargeDay { get; set; }
     public DateOnly? FixedUntil { get; set; }
+    /// <summary>Those that are over and those still to come too.</summary>
     public List<AccountOffsetEntity> Offsets { get; set; } = [];
 
     // A savings account's.
@@ -74,11 +79,21 @@ public sealed class AccountRateStepEntity
     public int RateBp { get; set; }
 }
 
-/// <summary>An offset account whose balance reduces a loan's interest. It belongs to one loan.</summary>
+/// <summary>
+/// A time that an account's balance reduces a loan's interest. An account may have several, on one loan or more, and no two share a
+/// night: counted against two loans, its balance would save interest twice. A write first locks the offset account's row.
+/// </summary>
 public sealed class AccountOffsetEntity
 {
+    public Guid Id { get; set; }
     public Guid LoanId { get; set; }
     public Guid OffsetId { get; set; }
+    /// <summary>The first day whose night counts. Null for as long as the records go.</summary>
+    public DateOnly? From { get; set; }
+    /// <summary>The last day whose night counts. Null while it has no end.</summary>
+    public DateOnly? To { get; set; }
+
+    public DaySpan Days => new(From, To);
 }
 
 internal sealed class AccountTermsConfiguration : IEntityTypeConfiguration<AccountTermsEntity>
@@ -139,12 +154,15 @@ internal sealed class AccountOffsetConfiguration : IEntityTypeConfiguration<Acco
 {
     public void Configure(EntityTypeBuilder<AccountOffsetEntity> e)
     {
-        e.ToTable("account_offsets");
-        e.HasKey(o => new { o.LoanId, o.OffsetId });
+        // The migration also has ex_account_offsets_days, which EF has no words for: no account has two that share a night.
+        e.ToTable("account_offsets", t => t.HasCheckConstraint("ck_account_offsets_days", "to_date >= from_date"));
+        e.HasKey(o => o.Id);
+        e.Property(o => o.Id).HasColumnName("id").ValueGeneratedNever();
         e.Property(o => o.LoanId).HasColumnName("loan_id");
         e.Property(o => o.OffsetId).HasColumnName("offset_id");
-        // One loan each: counted against two, its balance would save interest twice.
-        e.HasIndex(o => o.OffsetId).IsUnique();
+        e.Property(o => o.From).HasColumnName("from_date");
+        e.Property(o => o.To).HasColumnName("to_date");
+        e.Ignore(o => o.Days);
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(o => o.OffsetId).OnDelete(DeleteBehavior.Restrict);
     }
 }

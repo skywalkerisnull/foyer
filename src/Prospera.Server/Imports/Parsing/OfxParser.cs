@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
+using Prospera.Contracts.V1;
 
 namespace Prospera.Server.Imports.Parsing;
 
@@ -15,7 +16,11 @@ public static class OfxParser
     private const int MaxTagLength = 64;
     private const int MaxDepth = 64;
 
-    public static ParsedFile Parse(byte[] content)
+    /// <summary>The first account's rows.</summary>
+    public static ParsedFile Parse(byte[] content) => ParseAll(content)[0];
+
+    /// <summary>One file for each account with rows, in the order their first rows come.</summary>
+    public static IReadOnlyList<ParsedFile> ParseAll(byte[] content)
     {
         var text = ImportText.Decode(content);
         var statement = new Statement();
@@ -140,17 +145,28 @@ public static class OfxParser
         return value.Length >= 8 && DateOnly.TryParseExact(value[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
     }
 
+    /// <summary>One account's part of the statement.</summary>
+    private sealed class Part(string key)
+    {
+        public string Key { get; } = key;
+        public List<ParsedRow> Rows { get; } = [];
+        public List<ProblemRow> Problems { get; } = [];
+        public List<(string? Amount, string? AsOf)> Balances { get; } = [];
+        public HashSet<string> PeriodEnds { get; } = new(StringComparer.Ordinal);
+        public DateOnly? LastDate { get; set; } // of any transaction, also one that is a problem
+        public string? Number { get; init; }
+        public string? BankId { get; init; }
+        public AccountKind? Kind { get; init; }
+    }
+
     private sealed class Statement
     {
-        private readonly List<ParsedRow> rows = [];
-        private readonly List<ProblemRow> problems = [];
-        private readonly HashSet<string> accountsWithRows = new(StringComparer.Ordinal);
-        private readonly List<(string Account, string? Amount, string? AsOf)> balances = [];
+        private readonly List<Part> parts = [];
         private readonly Dictionary<string, string> fields = new(StringComparer.Ordinal);
-        private string account = "";
+        private Part current = new("|");
+        private int count;
         private string? section; // STMTTRN, LEDGERBAL or an account's details, while inside one
-        private readonly HashSet<string> periodEnds = new(StringComparer.Ordinal);
-        private DateOnly? lastDate; // of any transaction, also one that is a problem
+        private string? bankName;
         private bool isOfx;
         private bool inTransactionList;
 
@@ -160,15 +176,19 @@ public static class OfxParser
             if (tag == "BANKTRANLIST") inTransactionList = true;
             if (tag is not ("STMTTRN" or "LEDGERBAL" or "AVAILBAL" or "BANKACCTFROM" or "CCACCTFROM")) return;
             EndSection();
-            if (tag == "STMTTRN" && rows.Count + problems.Count >= ImportText.MaxRows) throw ImportText.TooManyRows();
+            if (tag == "STMTTRN" && count >= ImportText.MaxRows) throw ImportText.TooManyRows();
             section = tag;
         }
 
         public void Value(string tag, string value)
         {
-            if (section is null && inTransactionList && tag == "DTEND") periodEnds.Add(value);
+            if (section is null && inTransactionList && tag == "DTEND") current.PeriodEnds.Add(value);
+            if (section is null && tag == "ORG") bankName ??= value;
             // The first wins: a payee's or other account's details come nested after a transaction's own.
-            if (section is not null && tag is "DTPOSTED" or "TRNAMT" or "FITID" or "NAME" or "MEMO" or "BALAMT" or "DTASOF" or "ACCTID") fields.TryAdd(tag, value);
+            if (section is not null && tag is "DTPOSTED" or "TRNAMT" or "FITID" or "NAME" or "MEMO" or "BALAMT" or "DTASOF" or "ACCTID" or "BANKID" or "ACCTTYPE")
+            {
+                fields.TryAdd(tag, value);
+            }
         }
 
         public void Close(string tag)
@@ -177,38 +197,40 @@ public static class OfxParser
             if (tag == "BANKTRANLIST") inTransactionList = false;
         }
 
-        public ParsedFile Finish()
+        public IReadOnlyList<ParsedFile> Finish()
         {
             EndSection();
             if (!isOfx) throw ImportText.Unrecognised();
-            if (rows.Count + problems.Count == 0) throw ImportText.NoRows();
-            if (accountsWithRows.Count > 1) throw new ImportFileException("The file has more than one account. Export each account to its own file.");
+            if (count == 0) throw ImportText.NoRows();
+            return [.. parts.Where(p => p.Rows.Count + p.Problems.Count > 0).Select(File)];
+        }
 
-            var own = balances.Where(b => accountsWithRows.Contains(b.Account)).Distinct().ToList();
-            if (own.Count != 1 || !IsForThisPeriod(Date(own[0].AsOf)) || own[0].Amount is not { } amount || MoneyText.Read(amount, out var closing) is not null)
-            {
-                return new ParsedFile(rows, problems, null, null);
-            }
-
-            return new ParsedFile(rows, problems, closing, Opening(closing));
+        private ParsedFile File(Part part)
+        {
+            var own = part.Balances.Distinct().ToList();
+            long? closing = null;
+            if (own.Count == 1 && IsForThisPeriod(part, Date(own[0].AsOf)) && own[0].Amount is { } amount && MoneyText.Read(amount, out var cents) is null) closing = cents;
+            // In Australia the bank's id is the BSB. A longer or shorter one isn't, and is left aside.
+            var account = FileAccount.Of(part.Number, part.BankId, bank: bankName, kind: part.Kind);
+            return new ParsedFile(part.Rows, part.Problems, closing, closing is { } c ? Opening(part, c) : null) { Account = account };
         }
 
         /// <summary>
-        /// Whether a balance on this date is the one after the file's last transaction. Banks may give today's balance on an
+        /// Whether a balance on this date is the one after the account's last transaction. Banks may give today's balance on an
         /// older period, where what happened in between isn't in the file: past the period's end nobody can tell.
         /// </summary>
-        private bool IsForThisPeriod(DateOnly? asOf)
+        private static bool IsForThisPeriod(Part part, DateOnly? asOf)
         {
-            if (asOf is null || asOf < lastDate) return false;
-            var end = periodEnds.Count == 0 ? null : periodEnds.Min(e => Date(e));
-            return end is null ? asOf == lastDate : asOf <= end;
+            if (asOf is null || asOf < part.LastDate) return false;
+            var end = part.PeriodEnds.Count == 0 ? null : part.PeriodEnds.Min(e => Date(e));
+            return end is null ? asOf == part.LastDate : asOf <= end;
         }
 
-        private long? Opening(long closing)
+        private static long? Opening(Part part, long closing)
         {
             // Without every transaction the sum would be wrong.
-            if (problems.Count > 0) return null;
-            var opening = rows.Aggregate((Int128)closing, (left, row) => left - row.AmountCents);
+            if (part.Problems.Count > 0) return null;
+            var opening = part.Rows.Aggregate((Int128)closing, (left, row) => left - row.AmountCents);
             return opening >= long.MinValue && opening <= long.MaxValue ? (long)opening : null;
         }
 
@@ -220,10 +242,10 @@ public static class OfxParser
                     AddTransaction();
                     break;
                 case "LEDGERBAL":
-                    balances.Add((account, fields.GetValueOrDefault("BALAMT"), fields.GetValueOrDefault("DTASOF")));
+                    current.Balances.Add((fields.GetValueOrDefault("BALAMT"), fields.GetValueOrDefault("DTASOF")));
                     break;
                 case "BANKACCTFROM" or "CCACCTFROM":
-                    account = fields.GetValueOrDefault("ACCTID")?.Trim() ?? "";
+                    Turn(section == "CCACCTFROM");
                     break;
             }
 
@@ -231,15 +253,47 @@ public static class OfxParser
             fields.Clear();
         }
 
+        /// <summary>To the account named: its part, or a new one.</summary>
+        private void Turn(bool isCard)
+        {
+            var number = fields.GetValueOrDefault("ACCTID")?.Trim() ?? "";
+            var bankId = fields.GetValueOrDefault("BANKID")?.Trim();
+            var key = $"{bankId}|{number}";
+            if (parts.Find(p => p.Key == key) is { } known)
+            {
+                current = known;
+                return;
+            }
+
+            current = new Part(key)
+            {
+                Number = number,
+                BankId = bankId,
+                Kind = isCard ? AccountKind.CreditCard : fields.GetValueOrDefault("ACCTTYPE")?.Trim().ToUpperInvariant() switch
+                {
+                    "CHECKING" => AccountKind.Transaction,
+                    "SAVINGS" or "MONEYMRKT" => AccountKind.Savings,
+                    "CREDITLINE" => AccountKind.OtherLoan,
+                    _ => null,
+                },
+            };
+        }
+
         private void AddTransaction()
         {
-            accountsWithRows.Add(account);
+            // An account is one of the file's once it has a row.
+            if (current.Rows.Count + current.Problems.Count == 0)
+            {
+                if (parts.Count >= ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+                parts.Add(current);
+            }
+
             long cents = 0;
             string? description = null;
             var date = Date(fields.GetValueOrDefault("DTPOSTED"));
-            if (lastDate is null || date > lastDate) lastDate = date;
+            if (current.LastDate is null || date > current.LastDate) current.LastDate = date;
             // A file can be one line long, so its place is what tells a transaction from the others.
-            var number = rows.Count + problems.Count + 1;
+            var number = ++count;
             var problem = date is null ? ImportText.DateProblem
                 : !fields.TryGetValue("TRNAMT", out var amount) ? "There is no amount."
                 : MoneyText.Read(amount, out cents);
@@ -248,8 +302,8 @@ public static class OfxParser
                 problem = ImportText.DescriptionProblem;
             }
 
-            if (problem is not null) problems.Add(new ProblemRow(number, problem));
-            else rows.Add(new ParsedRow(number, date!.Value, cents, description!, BankId(fields.GetValueOrDefault("FITID"))));
+            if (problem is not null) current.Problems.Add(new ProblemRow(number, problem));
+            else current.Rows.Add(new ParsedRow(number, date!.Value, cents, description!, BankId(fields.GetValueOrDefault("FITID"))));
         }
     }
 }

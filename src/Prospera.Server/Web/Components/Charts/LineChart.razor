@@ -4,7 +4,7 @@
    Drawn twice; app.css picks one by the chart's own width. Its table goes under it. *@
 @if (Small)
 {
-    <div class="chart">@DrawSmall()</div>
+    <div class="chart" data-series="@ChartTip.Names(Series, Total)" data-dates="@string.Join('|', Enumerable.Range(0, Dates.Count).Select(DateOf))" data-values="@string.Join('|', Enumerable.Range(0, Dates.Count).Select(i => string.Join(';', Held(i).Select(h => h.Amount))))">@DrawSmall()</div>
     return;
 }
 @if (Named || Added.Count > 0)
@@ -12,14 +12,16 @@
     <div class="legend">
         @if (Named)
         {
-            @foreach (var series in Series) { <span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><line class="line @series.Class" x1="1" x2="25" y1="4" y2="4" /></svg>@series.Name</span> }
+            @foreach (var series in Series) { <span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><line class="line @series.Class" x1="1" x2="25" y1="4" y2="4" /></svg>@series.FullName</span> }
         }
         @if (Added.Count > 0) { <span class="legend-marker">An account was added</span> }
     </div>
 }
-<figure class="chart">
-    <div class="chart--narrow">@Draw(Id + "-narrow", 340, 230, wide: false)</div>
-    <div class="chart--wide">@Draw(Id + "-wide", 900, 300, wide: true)</div>
+<figure class="chart" data-series="@ChartTip.Names(Series, Total)" data-ahead="@Ahead">
+    <div class="chart--narrow">@Draw(Id + "-narrow", 340, Values ? 190 : 230, wide: false)</div>
+    <div class="chart--wide">@Draw(Id + "-wide", 900, Values ? 230 : 300, wide: true)</div>
+    <ChartWindow Id="@Id" Series="Series" Drawn="@Enumerable.Range(0, Dates.Count).Select(DateOf).ToList()" Amount="Amount" Total="@Total" Marks="Marks" Added="Added" Today="ForecastAfter"
+                 How="@string.Join(' ', new[] { Stacked ? "stacked" : "", Stepped ? "stepped" : "", Daily ? "daily" : "", Values ? "values" : "", LastLabel is null ? "" : "end" }.Where(h => h.Length > 0))" />
     @if (Notes is not null) { <figcaption class="chart-notes">@Notes</figcaption> }
 </figure>
 @if (Table is not null) { @Table } else { <ChartTable Series="Series" DateFormat="@(Daily ? "d MMM yyyy" : "MMM yyyy")" Exact="Exact" /> }
@@ -46,12 +48,16 @@
     [Parameter] public bool Daily { get; set; }
     /// <summary>Each amount holds until the next.</summary>
     [Parameter] public bool Stepped { get; set; }
+    /// <summary>Recorded values: a dot and its day for each, on a scale that needn't reach zero.</summary>
+    [Parameter] public bool Values { get; set; }
     /// <summary>To the cent, for what has happened. An estimate is to the dollar.</summary>
     [Parameter] public bool Exact { get; set; }
     /// <summary>What to call the last date, such as "Today". Dates are then labelled back from it.</summary>
     [Parameter] public string? LastLabel { get; set; }
     /// <summary>One small drawing without words, on a scale of its own, for a set of them. The table for the set is the page's.</summary>
     [Parameter] public bool Small { get; set; }
+    /// <summary>Where a line that starts in the past becomes a forecast: today. Leave it out when the line is all one or the other.</summary>
+    [Parameter] public DateOnly? ForecastAfter { get; set; }
     /// <summary>
     /// Bands on top of each other, from the first series up, for parts of one amount. At any one date no part may be above zero while
     /// another is below it; all of them below zero hang from the axis.
@@ -80,12 +86,33 @@
     }
 
     private string DateText(int index) =>
-        index == Dates.Count - 1 && LastLabel is not null ? LastLabel : Dates[index].Date.ToString(Daily ? "d MMM" : "MMM yyyy", CultureInfo.InvariantCulture);
-
-    private string Describe(int index) =>
-        DateText(index) + ": " + string.Join("; ", (Total is null ? [] : new[] { $"{Total} {Amount(Series.Sum(s => s.Points[index].Cents))}" }).Concat(Series.Select(s => $"{s.Name} {Amount(s.Points[index].Cents)}")));
+        index == Dates.Count - 1 && LastLabel is not null ? LastLabel : Values ? DayText.Short(Dates[index].Date) : Dates[index].Date.ToString(Daily ? "d MMM" : "MMM yyyy", CultureInfo.InvariantCulture);
 
     private string Amount(long cents) => Exact ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
+
+    /// <summary>A date's name in the tooltip: with its day when another in the drawing is in the same month, as today is.</summary>
+    private string DateOf(int index)
+    {
+        if (Dates[index].Date == ForecastAfter) return "Today";
+        if (Daily || Values || (index == Dates.Count - 1 && LastLabel is not null)) return DateText(index);
+        var alone = (index == 0 || !SameMonth(index - 1)) && (index == Dates.Count - 1 || !SameMonth(index + 1));
+        return Dates[index].Date.ToString(alone ? "MMM yyyy" : "d MMM yyyy", CultureInfo.InvariantCulture);
+
+        bool SameMonth(int other) => (Dates[other].Date.Year, Dates[other].Date.Month) == (Dates[index].Date.Year, Dates[index].Date.Month);
+    }
+
+    /// <summary>What there is at a date: what bands add up to, then each series.</summary>
+    private IEnumerable<(string Name, string Amount)> Held(int index)
+    {
+        if (Total is not null) yield return (Total, Amount(Series.Sum(s => s.Points[index].Cents)));
+        foreach (var series in Series.Where(s => !(Dates[index].Date <= s.FollowsUntil))) yield return (Dates[index].Date <= ForecastAfter && series.Past is { } past ? past : series.Name, Amount(series.Points[index].Cents));
+    }
+
+    /// <summary>What js/charts.js and the browser's own tooltip show for a date.</summary>
+    private string Describe(int index) => ChartTip.Text(DateOf(index), Held(index));
+
+    /// <summary>The place of the first date that is a forecast.</summary>
+    private int? Ahead => ForecastAfter is { } today ? Dates.Count(p => p.Date <= today) : null;
 
     /// <summary>The bands' fills, then a gap in the panel's colour along each line, so that parts never touch.</summary>
     private RenderFragment Bands(IReadOnlyList<ChartSeries> lines, Func<DateOnly, double> x, Func<long, double> y) => @<g>
@@ -174,7 +201,7 @@
         var (named, lines) = (Named, Drawn);
         var (right, bottom) = (width - (!named ? 26d : wide ? 112 : 74), height - 26d);
         var amounts = lines.SelectMany(s => s.Points).Select(p => p.Cents).ToList();
-        var scale = ChartScale.Nice(Math.Min(0, amounts.Min()), Math.Max(0, amounts.Max()));
+        var scale = Values ? ChartScale.Nice(amounts.Min(), amounts.Max(), 5) : ChartScale.Nice(Math.Min(0, amounts.Min()), Math.Max(0, amounts.Max()));
         var x = Across(Left, right);
         double Y(long cents) => scale.Y(cents, Top, bottom);
         string At(double position) => ChartScale.At(position);
@@ -184,9 +211,10 @@
         var marks = Marks.Where(m => m.Date >= Dates[0].Date && m.Date <= Dates[^1].Date).Select(m => (Across: x(m.Date), OnLeft: x(m.Date) > (Left + right) / 2, m.Text)).ToList();
         var marksAt = MarksAt(lines, marks, marksLow, x, Y, bottom);
 
-        var every = ChartScale.LabelEvery((right - Left) / (Dates.Count - 1), Daily ? 6 : 8, Daily);
+        var letters = Values ? 11 : Daily ? 6 : 8;
+        var every = ChartScale.LabelEvery((right - Left) / (Dates.Count - 1), letters, Daily);
         // Dates aren't all as far apart: today comes soon after a month's end. One too near the label before it goes without.
-        var (labelled, least) = (new List<int>(), 6.6 * (Daily ? 6 : 8) + 4);
+        var (labelled, least) = (new List<int>(), 6.6 * letters + 4);
         for (var step = 0; step < Dates.Count; step += every)
         {
             var i = LastLabel is null ? step : Dates.Count - 1 - step;
@@ -214,6 +242,7 @@
                 var highest = lines.Max(s => s.Points.First(p => p.Date == date).Cents);
                 <path class="marker" d="@($"M{At(x(date))} {At(Y(highest) - 15)}l5 5-5 5-5-5z")" />
             }
+            @if (Values) { @foreach (var (date, cents) in Dates.SkipLast(1)) { <circle class="dot" cx="@At(x(date))" cy="@At(Y(cents))" r="5" /> } }
             @foreach (var (series, end, label) in ends)
             {
                 <circle class="dot @series.Class" cx="@At(right)" cy="@At(end)" r="4" />

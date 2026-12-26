@@ -16,6 +16,10 @@
     <ProjectReference Include="../../tools/Prospera.DemoData/Prospera.DemoData.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Invented bank files of each kind, with the awkward ones. -->
+    <None Include="Imports/Samples/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

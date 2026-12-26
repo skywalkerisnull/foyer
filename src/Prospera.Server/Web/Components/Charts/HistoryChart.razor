@@ -14,26 +14,36 @@ else
     /// <summary>With more dates than this a column is too thin to see on a phone.</summary>
     private const int MostColumns = 97;
 
+    /// <summary>With more earlier month ends than this, twenty years of them, only every third is sent. Columns have to be evenly apart.</summary>
+    private const int MostEarlier = 240;
+
     private HashSet<DateOnly> added = [];
 
     /// <summary>At least two, oldest first. The last is today.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<NetWorthHistoryPoint> Points { get; set; } = [];
+    /// <summary>What was recorded before them.</summary>
+    [Parameter] public IReadOnlyList<NetWorthHistoryPoint> Earlier { get; set; } = [];
     /// <summary>Everyone's name, in the order of each point's amounts.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<string> People { get; set; } = [];
     [Parameter] public RenderFragment? Notes { get; set; }
     [Parameter, EditorRequired] public RenderFragment? Table { get; set; }
 
-    private bool AsLines => Points.Count > MostColumns || Points.Any(p => p.People.Any(a => a.AmountCents < 0));
+    private bool AsLines => Points.Count > MostColumns || Earlier.Count > MostEarlier || Points.Concat(Earlier).Any(p => p.People.Any(a => a.AmountCents < 0));
+
+    /// <summary>What the window under the chart reaches: every month's end, or every third when there are very many.</summary>
+    private IReadOnlyList<NetWorthHistoryPoint> Reached => Earlier.Count <= MostEarlier ? Earlier : [.. Earlier.Where((_, i) => (Earlier.Count - 1 - i) % 3 == 0)];
 
     private IReadOnlyList<ChartSeries> Lines =>
-        [new("Household", "s-base", [.. Points.Select(p => (p.Date.ToDay(), p.HouseholdCents))]), .. People.Count > 1 ? People.Select((name, i) => Person(name, i, "s-")) : []];
+        [new("Household", "s-base", [.. Points.Select(p => (p.Date.ToDay(), p.HouseholdCents))]) { Earlier = [.. Reached.Select(p => (p.Date.ToDay(), p.HouseholdCents))] }, .. People.Count > 1 ? People.Select((name, i) => Person(name, i, "s-")) : []];
 
     private RenderFragment Owners => @<text>@if (People.Count > 1) { @foreach (var (index, name) in People.Index()) { <OwnerLabel Name="@name" Order="index + 1" /> } }</text>;
 
-    protected override void OnParametersSet() => added = [.. Points.Where(p => p.AddedAccountIds.Count > 0).Select(p => p.Date.ToDay())];
+    protected override void OnParametersSet() => 
+        // One added in a month that isn't sent shows at the next that is.
+        added = [.. Points.Concat(Earlier).Where(p => p.AddedAccountIds.Count > 0).Select(p => Reached.Concat(Points).First(r => r.Date.ToDay() >= p.Date.ToDay()).Date.ToDay())];
 
     private ChartSeries Person(string name, int index, string look) =>
-        new(name, look + (index < 3 ? $"p{index + 1}" : "other"), [.. Points.Select(p => (p.Date.ToDay(), p.People[index].AmountCents))]);
+        new(name, look + (index < 3 ? $"p{index + 1}" : "other"), [.. Points.Select(p => (p.Date.ToDay(), p.People[index].AmountCents))]) { Earlier = [.. Reached.Select(p => (p.Date.ToDay(), p.People[index].AmountCents))] };
 
     private string Title(string how) =>
         $"Net worth at each month's end and today{(People.Count > 1 ? $" for {AccountText.List(People)}, {how}" : "")}. The table below has every figure.";

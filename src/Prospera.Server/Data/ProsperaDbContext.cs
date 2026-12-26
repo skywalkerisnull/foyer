@@ -12,6 +12,12 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<CategoryEntity> Categories => Set<CategoryEntity>();
     public DbSet<CategoryRuleEntity> CategoryRules => Set<CategoryRuleEntity>();
     public DbSet<ImportEntity> Imports => Set<ImportEntity>();
+    public DbSet<AccountNumberEntity> AccountNumbers => Set<AccountNumberEntity>();
+    public DbSet<AccountNumberKeyEntity> AccountNumberKeys => Set<AccountNumberKeyEntity>();
+    public DbSet<ImportAnswerEntity> ImportAnswers => Set<ImportAnswerEntity>();
+    public DbSet<ImportGivenIdEntity> ImportGivenIds => Set<ImportGivenIdEntity>();
+    public DbSet<ImportFileEntity> ImportFiles => Set<ImportFileEntity>();
+    public DbSet<ImportRecognisedEntity> ImportRecognised => Set<ImportRecognisedEntity>();
     public DbSet<AccountCsvMappingEntity> AccountCsvMappings => Set<AccountCsvMappingEntity>();
     public DbSet<AccountTermsEntity> AccountTerms => Set<AccountTermsEntity>();
     public DbSet<AccountOffsetEntity> AccountOffsets => Set<AccountOffsetEntity>();
@@ -29,8 +35,17 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<EnvelopeAccountEntity> EnvelopeAccounts => Set<EnvelopeAccountEntity>();
     public DbSet<EnvelopeMoveEntity> EnvelopeMoves => Set<EnvelopeMoveEntity>();
     public DbSet<GoalEntity> Goals => Set<GoalEntity>();
+    public DbSet<SecurityEntity> Securities => Set<SecurityEntity>();
+    public DbSet<SecurityPastCodeEntity> SecurityPastCodes => Set<SecurityPastCodeEntity>();
+    public DbSet<SecuritySplitEntity> SecuritySplits => Set<SecuritySplitEntity>();
+    public DbSet<SecurityPriceEntity> SecurityPrices => Set<SecurityPriceEntity>();
+    public DbSet<HoldingEntryEntity> HoldingEntries => Set<HoldingEntryEntity>();
     public DbSet<ScenarioEntity> Scenarios => Set<ScenarioEntity>();
     public DbSet<ScenarioChangeEntity> ScenarioChanges => Set<ScenarioChangeEntity>();
+    public DbSet<ReconciliationEntity> Reconciliations => Set<ReconciliationEntity>();
+    public DbSet<ReconciliationTickEntity> ReconciliationTicks => Set<ReconciliationTickEntity>();
+    public DbSet<AssistantAgreementEntity> AssistantAgreements => Set<AssistantAgreementEntity>();
+    public DbSet<AssistantCallEntity> AssistantCalls => Set<AssistantCallEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>

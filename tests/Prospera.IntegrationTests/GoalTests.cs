@@ -87,6 +87,20 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_goals_history_goes_back_to_the_start_when_asked_for()
+    {
+        var opened = home.NewAccount(AccountKind.Savings, 100_00);
+        opened.OpeningDate = Day(2024, 11, 15);
+        var goal = await AddAsync("Old", 9_000_00, account: await home.AddAsync(opened));
+
+        // November 2024 to November 2026 is 25 month ends, then today.
+        var whole = (await home.GetAsync<ListGoalProgressResponse>("/v1/goals:progress?whole_history=true")).Goals.Single(g => g.Goal.Id == goal.Id).History;
+        Assert.Equal((26, Day(2024, 11, 30), Day(2026, 12, 28)), (whole.Count, whole[0].Date, whole[^1].Date));
+        var usual = (await ProgressAsync(goal)).History;
+        Assert.Equal(whole.TakeLast(13), usual);
+    }
+
+    [Fact]
     public async Task A_debt_is_followed_down_from_what_was_first_owed()
     {
         var loan = await home.AddAsync(home.NewAccount(AccountKind.CreditCard, -10_000_00));

@@ -462,11 +462,12 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         using var stale = await browser.SendAsync(Pages.FormRequest(old, start, ("start_week", "2026-10-14")), Ct);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
 
-        using var out_ = await browser.SendFormAsync(Page, $"{Page}/accounts/{scene.Card.Id}");
+        var card = $"{Page}/accounts/{scene.Card.Id}";
+        using var out_ = await browser.SendFormAsync(card, card + "/leave");
         Assert.Equal(Page, out_.Headers.Location!.OriginalString);
         Assert.DoesNotContain(scene.Card.Id, (await scene.Api.ListBudgetsAsync(Ct))[0].AccountIds);
         Assert.Contains("In no budget", await browser.ReadPageAsync(Page));
-        using var in_ = await browser.SendFormAsync(Page, $"{Page}/accounts/{scene.Card.Id}");
+        using var in_ = await browser.SendFormAsync(card, card + "/count");
         Assert.Contains(scene.Card.Id, (await scene.Api.ListBudgetsAsync(Ct))[0].AccountIds);
     }
 

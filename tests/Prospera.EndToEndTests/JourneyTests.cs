@@ -1,11 +1,9 @@
-using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace Prospera.EndToEndTests;
 
 /// <summary>What the two people came to do, from start to finish in a browser. Every name and amount is invented.</summary>
-public partial class JourneyTests(E2eFixture fixture)
+public class JourneyTests(E2eFixture fixture)
 {
     // Letters only: an import masks long runs of digits, which could be an account number.
     private readonly string tag = new(Random.Shared.GetItems("abcdefghijklmnopqrstuvwxyz".AsSpan(), 10));
@@ -43,7 +41,7 @@ public partial class JourneyTests(E2eFixture fixture)
             Date,Description,Merchant,Amount
             03/02/2026,CARD PURCHASE 001,Corner Store {tag},-20.00
             04/02/2026,CARD PURCHASE 002,Bus Fares {tag},-5.50
-            """);
+            """, javaScript);
         Assert.Equal("Check before importing", await page.Locator("h1").InnerTextAsync());
         await Assertions.Expect(page.Locator(".imp-desc").First).ToContainTextAsync("CARD PURCHASE");
 
@@ -149,7 +147,21 @@ public partial class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync(url => url.Contains("/whatif/", StringComparison.Ordinal));
         var whatIf = page.Url;
 
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf).Append(imported).ToList();
+        await page.GotoAsync(fixture.BaseUrl + "/shares");
+        await page.ClickAsync("summary:has-text('Add a shares account')");
+        await page.Locator("form[action^='/shares/account/add']").GetByLabel("Name", new() { Exact = true }).FillAsync("Shareswithalongunbrokenname " + tag);
+        await page.Locator("form[action^='/shares/account/add'] label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
+        await page.ClickAsync("button:text-is('Add account')");
+        await page.WaitForURLAsync("**/shares/add*");
+        await page.GetByLabel("Units").FillAsync("99999.12345678");
+        await page.GetByLabel("Code").FillAsync("LONGCODE" + tag[..8]);
+        await page.GetByLabel("Name", new() { Exact = true }).FillAsync("Afundwithalongunbrokennamethatgoeson " + tag);
+        await page.GetByLabel("What they cost").FillAsync("1234567.89");
+        await page.ClickAsync("button:text-is('Add holding')");
+        await page.WaitForURLAsync("**/shares/*-*/*-*");
+        var holding = page.Url;
+
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding).Append(imported).ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));
@@ -160,6 +172,7 @@ public partial class JourneyTests(E2eFixture fixture)
             {
                 var address = url.StartsWith('/') ? fixture.BaseUrl + url : url;
                 await tab.GotoAsync(address);
+                await tab.FiguresAsync();
                 Assert.StartsWith(fixture.BaseUrl, tab.Url, StringComparison.Ordinal);
                 problems.AddRange((await tab.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{browser} {url}: {p}"));
                 await tab.EvaluateAsync(Checks.OpenEverything);
@@ -187,15 +200,9 @@ public partial class JourneyTests(E2eFixture fixture)
         await Assertions.Expect(page.Locator("h1", new() { HasText = name }).Or(page.Locator(".account", new() { HasText = name })).First).ToBeVisibleAsync();
     }
 
-    private async Task UploadAsync(IPage page, string account, string csv)
+    private async Task UploadAsync(IPage page, string account, string csv, bool javaScript = true)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/import");
-        await page.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = account });
-        await page.GetByLabel("File", new() { Exact = true }).SetInputFilesAsync(new FilePayload { Name = "bank.csv", MimeType = "text/csv", Buffer = Encoding.UTF8.GetBytes(csv) });
-        await page.ClickAsync("button:text-is('Upload and check')");
-        await page.WaitForURLAsync(Draft());
+        await page.ChooseFileAsync(fixture.BaseUrl, Uploads.Csv(csv), javaScript);
+        await page.ChooseAccountAsync(account);
     }
-
-    [GeneratedRegex("/import/[0-9a-f-]{36}")]
-    private static partial Regex Draft();
 }

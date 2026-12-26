@@ -46,7 +46,7 @@ service TransactionService {
     };
   }
 
-  // Removes a transaction added by hand. FAILED_PRECONDITION for an imported one: undo its import instead.
+  // Removes a transaction added by hand. FAILED_PRECONDITION for an imported one: remove its import instead.
   rpc DeleteTransaction(DeleteTransactionRequest) returns (DeleteTransactionResponse) {
     option (google.api.http) = {delete: "/v1/transactions/{id}"};
   }
@@ -172,6 +172,10 @@ message Transaction {
   string transfer_transaction_id = 12;
   // Its parts when it is split between categories, otherwise empty.
   repeated SplitPart parts = 13;
+  // The date of the reconciled bank statement it is on; unset when it is on none.
+  google.type.Date reconciled_on = 14;
+  // The id of the import it came from; empty when it was added by hand.
+  string import_id = 15;
   // Who made it a transfer; unspecified when it isn't one, or was made one before this was kept.
   TransferLinker linked_by = 20;
   // Why Prospera linked or marked it, in words to show; empty when a person did.

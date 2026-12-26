@@ -1,3 +1,5 @@
+@inject ProsperaApiClient Api
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @* Everything that can be changed about one transaction, inside its TransactionRow. *@
 <div class="tx-edit reveal-body">
     <div class="panel-head">
@@ -21,9 +23,19 @@
     }
     else
     {
+        @if (Row.ReconciledOn is { } statement)
+        {
+            <Notice Tone="Notice.NoticeTone.Warn" Icon="alert">
+                <p>This is on the reconciled statement of @DayText.Short(statement). If you @(Row.Imported ? "undo its import" : "change its date or amount, or delete it"), that statement will no longer agree. The category and note don't matter.</p>
+            </Notice>
+        }
         @if (Row.Imported)
         {
             <p class="small soft">From a bank file, so its date, amount and description are fixed.</p>
+            @if (from is not null)
+            {
+                <p class="small"><a class="tap" href="@($"/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</a></p>
+            }
             <dl class="sums">
                 <dt>Date</dt><dd>@DayText.Short(Row.Date.ToDay())</dd>
                 <dt>Amount</dt><dd><Money Cents="Row.AmountCents" Flow="true" /></dd>
@@ -108,12 +120,20 @@
         {
             <RevealForm Action="@($"/transactions/{Row.Id}/delete")" Label="Delete" Submit="Delete transaction" Danger="true" Swap="main">
                 <p>This transaction was added by hand. Deleting it changes the account's balance@(IsLinked ? " and unlinks the other side of the transfer" : "").</p>
+                @if (Row.ReconciledOn is { } reconciled) { <p><strong>The reconciled statement of @DayText.Short(reconciled) will no longer agree.</strong></p> }
             </RevealForm>
         }
     }
 </div>
 
 @code {
+    private Import? from;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!IsFinding && Row.ImportId.Length > 0) from = (await Api.ListImportsAsync(Row.AccountId)).FirstOrDefault(i => i.Id == Row.ImportId);
+    }
+
     [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;

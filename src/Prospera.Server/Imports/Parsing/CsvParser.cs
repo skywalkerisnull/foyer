@@ -8,19 +8,26 @@ namespace Prospera.Server.Imports.Parsing;
 /// </summary>
 public static class CsvParser
 {
-    public static ParsedFile Parse(byte[] content, CsvMapping mapping)
+    public static ParsedFile Parse(byte[] content, CsvMapping mapping) => Parse(content, mapping, null);
+
+    /// <summary>As <see cref="Parse(byte[], CsvMapping)"/>, of only the rows that start on these lines, when given.</summary>
+    internal static ParsedFile Parse(byte[] content, CsvMapping mapping, IReadOnlySet<int>? lines)
     {
         var rows = new List<ParsedRow>();
         var balances = new List<long?>();
         var problems = new List<ProblemRow>();
-        var headerToCome = mapping.HasHeader;
-        foreach (var record in CsvReader.Read(ImportText.Decode(content)))
+        var text = ImportText.Decode(content);
+        // Lines above the names, such as the account's number, are not rows.
+        var toSkip = mapping.HasHeader ? Math.Max(0, CsvAccount.HeaderIndex([.. CsvReader.Read(text).Take(20)])) + 1 : 0;
+        foreach (var record in CsvReader.Read(text))
         {
-            if (headerToCome)
+            if (toSkip > 0)
             {
-                headerToCome = false;
+                toSkip--;
                 continue;
             }
+
+            if (lines?.Contains(record.Line) == false) continue;
 
             if (rows.Count + problems.Count >= ImportText.MaxRows) throw ImportText.TooManyRows();
             ParsedRow? row = null;

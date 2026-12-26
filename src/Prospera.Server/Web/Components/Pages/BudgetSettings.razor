@@ -24,7 +24,7 @@
 </section>
 <section class="panel" aria-labelledby="accounts">
     <h2 id="accounts">Accounts the budgets spend from</h2>
-    <p>An account with one owner is in that person's budget. One with more is in the joint budget. Everyday accounts and credit cards are in unless you take them out.</p>
+    <p>An account with one owner is in that person's budget. One with more is in the joint budget. Everyday accounts and credit cards are in unless you take them out. If money only passes through an account, count it too: then each dollar counts for what it paid.</p>
     @if (accounts.Count == 0) { <p>There are no accounts with transactions yet. <a class="tap tap--after" href="/accounts">Go to accounts</a></p> }
     <ul class="list">
         @foreach (var account in accounts)
@@ -32,12 +32,7 @@
             var budget = budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
             <li>
                 <span class="list-main">@account.Name<small>@AccountText.Name(account.Kind). @(budget is null ? "In no budget" : $"In {BudgetText.Budget(budget.Name)}")</small></span>
-                <RevealForm Action="@($"/week/settings/accounts/{account.Id}")" Label="@(budget is null ? "Put in" : "Take out")" Submit="@(budget is null ? "Put it in a budget" : "Take it out")">
-                    <input type="hidden" name="in_budget" value="@(budget is null ? "true" : "false")" />
-                    <p>@(budget is null
-                        ? $"Money spent from {account.Name} will count in its owners' budget, for earlier weeks too."
-                        : $"Money spent from {account.Name} will count in no budget, for earlier weeks too. Transfers to it will count as spending.")</p>
-                </RevealForm>
+                <a class="btn" href="@HoldingText.Page(account.Id)">@(budget is null ? "Count it" : "Leave it out")<span class="visually-hidden">: @account.Name</span></a>
             </li>
         }
     </ul>

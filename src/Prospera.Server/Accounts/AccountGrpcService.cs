@@ -4,7 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
+using Prospera.Server.Holdings;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Reconciliations;
 
 namespace Prospera.Server.Accounts;
 
@@ -13,6 +16,7 @@ namespace Prospera.Server.Accounts;
 public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, HouseholdClock clock)
     : AccountService.AccountServiceBase
 {
+    [AssistantMayRead]
     public override async Task<ListAccountsResponse> ListAccounts(ListAccountsRequest request, ServerCallContext context)
     {
         var accounts = await db.Accounts.AsNoTracking().Include(a => a.Shares).ThenInclude(s => s.Person)
@@ -59,7 +63,11 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             request.OpeningDate, request.OpeningBalanceCents, request.Owners, ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var account = (await LockAsync(id, request.Version, ct)).RequireOpen();
+        // The loans it is an offset of are locked with it, in the one order: it may stop being one.
+        var loans = details.Kind == AccountKind.Offset ? [] : await db.AccountOffsets.Where(o => o.OffsetId == id).Select(o => o.LoanId).ToListAsync(ct);
+        var account = (await db.LockAccountsAsync([id, .. loans], ct)).GetValueOrDefault(id) ?? throw RpcErrors.NotFound("Account");
+        if (account.Version != request.Version) throw RpcErrors.Stale();
+        account.RequireOpen();
         var before = Describe(account);
         // A goal counts up on money and down on a debt.
         if (details.Kind != account.Kind && (!details.Kind.CanHaveGoal() || details.Kind.IsDebt() != account.Kind.IsDebt()) && await db.Goals.AnyAsync(g => g.AccountId == id, ct))
@@ -68,12 +76,19 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         }
 
         var earliest = await EarliestEntryAsync(id, ct);
-        if (earliest is not null && details.Source != account.Source)
+        // Between values and holdings nothing is lost: the values stay, and are its history up to its first entry.
+        var toOrFromHoldings = details.Source is BalanceSource.Values or BalanceSource.Holdings && account.Source is BalanceSource.Values or BalanceSource.Holdings;
+        if (toOrFromHoldings && account.Source == BalanceSource.Holdings && details.Source != account.Source && await HasHoldingEntriesAsync(id, ct))
+        {
+            throw RpcErrors.Precondition("This account has holdings. Delete their entries first, and its recorded values count again.");
+        }
+
+        if (earliest is not null && details.Source != account.Source && !toOrFromHoldings)
         {
             throw RpcErrors.Precondition("This account has transactions or values, so where its balance comes from is fixed.");
         }
 
-        if (details.Source != account.Source && await db.Transactions.AnyAsync(t => t.TransferAccountId == id, ct))
+        if (details.Source != account.Source && !toOrFromHoldings && await db.Transactions.AnyAsync(t => t.TransferAccountId == id, ct))
         {
             throw RpcErrors.Precondition("A transfer is marked to or from this account, so where its balance comes from is fixed.");
         }
@@ -90,11 +105,38 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             // Shares are rows of their own: this moves the account's version when only they changed.
             db.Entry(account).Property(a => a.Name).IsModified = true;
             changes.Record(RecordTypes.Account, id, "changed", fields);
+            if (account.Kind != AccountKind.Offset) await EndOffsetsAsync(id, loans, ct);
             await db.SaveChangesAsync(ct);
         }
 
         await transaction.CommitAsync(ct);
         return new() { Account = await ToMessageAsync(account, ct) };
+    }
+
+    /// <summary>
+    /// Ends the times that an account is an offset the night before today, when it becomes something else. What it was until then stays, so
+    /// old interest is still checked with it.
+    /// </summary>
+    private async Task EndOffsetsAsync(Guid id, List<Guid> locked, CancellationToken ct)
+    {
+        var today = clock.Today();
+        var open = await db.AccountOffsets.Where(o => o.OffsetId == id && (o.To == null || o.To >= today)).Select(o => o.LoanId).Distinct().ToListAsync(ct);
+        if (open.Count == 0) return;
+        if (open.Except(locked).Any()) throw RpcErrors.Stale();
+        var names = await db.Accounts.AsNoTracking().ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+        foreach (var terms in await db.AccountTerms.Include(t => t.Offsets).Where(t => open.Contains(t.AccountId)).ToListAsync(ct))
+        {
+            var before = terms.Offsets.InWords(names);
+            foreach (var one in terms.Offsets.Where(o => o.OffsetId == id && !(o.To < today)).ToList())
+            {
+                if (one.From >= today) terms.Offsets.Remove(one);
+                else one.To = today.AddDays(-1);
+            }
+
+            // This moves the version of the loan's terms.
+            db.Entry(terms).Property(t => t.Kind).IsModified = true;
+            changes.Record(RecordTypes.Account, terms.AccountId, "terms_changed", [new("offset_accounts", before, terms.Offsets.InWords(names))]);
+        }
     }
 
     public override async Task<CloseAccountResponse> CloseAccount(CloseAccountRequest request, ServerCallContext context)
@@ -116,8 +158,15 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         if (await HasEntriesAfterAsync(id, closedOn, ct)) throw RpcErrors.Precondition("This account has transactions or values after that date.");
         var balance = (await balances.DetailAsync(db.Accounts.Where(a => a.Id == id), closedOn, ct)).GetValueOrDefault(id);
         if (balance is { Cents: not 0 }) throw RpcErrors.Precondition("The account's balance must be zero on the day it closes.");
+        // Units worth nothing are still held.
+        if (account.Source == BalanceSource.Holdings && (await db.HoldingBooksAsync([id], onlyOn: closedOn, ct)).In(id).Any(h => h.Line.UnitsOn(closedOn) > 0))
+        {
+            throw RpcErrors.Precondition("The account still holds units on that day, though they are worth nothing. Enter where they went first, or correct them to none.");
+        }
 
         account.ClosedOn = closedOn;
+        // Its opening date says nothing while its balance comes from holdings, and it may not be after the last day.
+        if (account.Source == BalanceSource.Holdings && account.OpeningDate > closedOn) account.OpeningDate = closedOn;
         changes.Record(RecordTypes.Account, id, "closed", FieldChange.Between([RecordedField.Date("closed_on", null)], [RecordedField.Date("closed_on", closedOn)]));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -203,6 +252,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = (await db.LockAccountAsync(id, ct)).RequireOpen();
+        if (account.Source == BalanceSource.Holdings) throw RpcErrors.Precondition("This account's balance comes from what it holds. Enter a price or a buy instead.");
         if (account.Source == BalanceSource.Transactions && date < account.OpeningDate)
         {
             throw RpcErrors.Invalid("date", "This is before the account's opening date.");
@@ -211,6 +261,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var value = await db.RecordedValues.SingleOrDefaultAsync(v => v.AccountId == id && v.Date == date, ct);
         if (value?.AmountCents != cents)
         {
+            await RequireNotReconciledAsync(id, date, ct);
             // The date is always kept, though it is what stays the same: without it nobody could tell which value this was.
             changes.Record(RecordTypes.Account, id, "value_recorded",
             [
@@ -240,10 +291,20 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var value = await db.RecordedValues.SingleOrDefaultAsync(v => v.AccountId == id && v.Date == date, ct) ?? throw RpcErrors.NotFound("Value");
         changes.Record(RecordTypes.Account, id, "value_deleted",
             FieldChange.Between([RecordedField.Date("date", value.Date), RecordedField.Cents("amount_cents", value.AmountCents)], []));
+        await RequireNotReconciledAsync(id, value.Date, ct);
         db.RecordedValues.Remove(value);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new();
+    }
+
+    /// <summary>A reconciled statement's balance stays as it was reconciled, until that is undone.</summary>
+    private async Task RequireNotReconciledAsync(Guid id, DateOnly date, CancellationToken ct)
+    {
+        if (await db.Reconciliations.AnyAsync(r => r.AccountId == id && r.IsFinished && r.StatementDate == date, ct))
+        {
+            throw RpcErrors.Precondition("This date's balance is from a reconciled statement. Undo that reconciliation to change it.");
+        }
     }
 
     private async Task<AccountEntity> LockAsync(Guid id, uint version, CancellationToken ct)
@@ -252,17 +313,21 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return account.Version == version ? account : throw RpcErrors.Stale();
     }
 
-    /// <summary>The date of the account's first transaction or value; null when it has neither.</summary>
+    private Task<bool> HasHoldingEntriesAsync(Guid id, CancellationToken ct) => db.HoldingEntries.AnyAsync(e => e.AccountId == id || e.OtherAccountId == id, ct);
+
+    /// <summary>The date of the account's first transaction, value or holding's entry; null when it has none.</summary>
     private async Task<DateOnly?> EarliestEntryAsync(Guid id, CancellationToken ct)
     {
+        var entry = await db.HoldingEntries.Where(e => e.AccountId == id || e.OtherAccountId == id).MinAsync(e => (DateOnly?)e.Date, ct);
         var value = await db.RecordedValues.Where(v => v.AccountId == id).MinAsync(v => (DateOnly?)v.Date, ct);
         var transaction = await db.Transactions.Where(t => t.AccountId == id).MinAsync(t => (DateOnly?)t.Date, ct);
-        return value is null || transaction < value ? transaction : value;
+        return new[] { value, transaction, entry }.Min();
     }
 
     private async Task<bool> HasEntriesAfterAsync(Guid id, DateOnly date, CancellationToken ct) =>
         await db.RecordedValues.AnyAsync(v => v.AccountId == id && v.Date > date, ct)
-        || await db.Transactions.AnyAsync(t => t.AccountId == id && t.Date > date, ct);
+        || await db.Transactions.AnyAsync(t => t.AccountId == id && t.Date > date, ct)
+        || await db.HoldingEntries.AnyAsync(e => (e.AccountId == id || e.OtherAccountId == id) && e.Date > date, ct);
 
     /// <summary>What a create or update asks for, once every field is known to be right.</summary>
     private sealed record Details(
@@ -287,16 +352,16 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         {
             var sources = kind.Sources();
             if (source == BalanceSource.Unspecified && sources.Count == 1) source = sources[0];
-            if (!sources.Contains(source))
+            if (!sources.Contains(source) && !(source == BalanceSource.Holdings && kind.CanHaveHoldings()))
             {
                 read.Wrong("source", sources.Count > 1 ? "Choose where the balance comes from." : "This kind of account doesn't take its balance from there.");
             }
         }
 
-        var fromValues = source == BalanceSource.Values;
+        var fromValues = source is BalanceSource.Values or BalanceSource.Holdings;
         var opening = read.PastDay("opening_date", openingDate, clock.Today(), fromValues ? null : "Enter the opening date.");
         read.Cents("opening_balance_cents", openingBalanceCents);
-        if (fromValues && openingBalanceCents != 0) read.Wrong("opening_balance_cents", "This account's balance comes from its values. Record a value instead.");
+        if (fromValues && openingBalanceCents != 0) read.Wrong("opening_balance_cents", "This kind of account has no opening balance. Record a value instead.");
 
         var shares = await ReadOwnersAsync(read, owners, ct);
         read.ThrowIfInvalid();
@@ -384,10 +449,15 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             }
         }
 
+        // A reconciled one is held against what was ticked for it: what fell on the next statement isn't a difference.
+        var reconciled = account.Source != BalanceSource.Transactions || values.Count == 0
+            ? [] : (await db.StatementsAsync([account.Id], ct))[account.Id].ToDictionary(s => s.Date, s => s.ReconciledCents);
+
         return [.. values.Select(v =>
         {
             var message = new RecordedValue { Date = v.Date.ToProto(), AmountCents = v.AmountCents };
             if (calculated.TryGetValue(v.Date, out var cents)) message.CalculatedCents = cents;
+            if (reconciled.TryGetValue(v.Date, out var ticked)) (message.Reconciled, message.CalculatedCents) = (true, ticked);
             return message;
         })];
     }

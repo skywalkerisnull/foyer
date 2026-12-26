@@ -15,6 +15,7 @@
             if (account.Owners is [var owner]) { <OwnerLabel Name="@(Names.People.FirstOrDefault(p => p.Id == owner.PersonId)?.DisplayName ?? "")" Order="Names.OrderOf(owner.PersonId)" /> }
             else { <OwnerLabel Name="Joint" Joint="true" /> }
         }
+        @if (Row.ReconciledOn is not null) { <ReconciledMark On="Row.ReconciledOn" /> }
         @if (Row.Note.Length > 0) { <span class="tx-note">@Row.Note</span> }
     </span>
     @if (View is { Kind: RowView.Edit or RowView.Find } && IsOpen)

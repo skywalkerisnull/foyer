@@ -123,7 +123,7 @@ message GoalProgress {
   int64 start_cents = 5;
   // How much of the way it is, in hundredths of a percent from 0 to 10000.
   int32 progress_bp = 6;
-  // The amount at up to twelve month ends, then today. Without today when its account is closed or its envelope has
+  // The amount at up to twelve month ends, or at all there are when asked for, then today. Without today when its account is closed or its envelope has
   // stopped.
   repeated GoalPoint history = 7;
   // What the account gained a month over the last three months, or since the end of the first day with money in it. One
@@ -190,6 +190,8 @@ message ListGoalsResponse {
 message ListGoalProgressRequest {
   // For only the goals on this envelope. Empty for all of them.
   string envelope_id = 1;
+  // Whether each goal's history goes back to the first thing recorded, instead of twelve month ends.
+  bool whole_history = 2;
 }
 
 // How the goals are going.

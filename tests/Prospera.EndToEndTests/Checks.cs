@@ -1,8 +1,13 @@
+using Microsoft.Playwright;
+
 namespace Prospera.EndToEndTests;
 
 /// <summary>Scripts that look at the page a browser has open. <see cref="TooWide"/> and <see cref="TooSmall"/> give what is wrong with it.</summary>
 internal static class Checks
 {
+    /// <summary>Waits until every figure is there: a page may open before them.</summary>
+    public static Task FiguresAsync(this IPage page) => Assertions.Expect(page.Locator("[data-later]")).ToHaveCountAsync(0);
+
     public const string OpenEverything = "document.querySelectorAll('main details').forEach(d => d.open = true)";
     public const string CloseEverything = "document.querySelectorAll('main details').forEach(d => d.open = false)";
 
@@ -26,6 +31,28 @@ internal static class Checks
                     }
                 }
             }
+            return found;
+        }
+        """;
+
+    /// <summary>Each chart that shows no tooltip with a pointer over it, or one that leaves the screen or its words out.</summary>
+    public const string NoTooltip = """
+        () => {
+            const found = [], tip = document.querySelector('.chart-tip');
+            const move = (to, x, y) => to.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: x, clientY: y }));
+            for (const chart of document.querySelectorAll('main svg[role=img]')) {
+                if (!chart.checkVisibility()) continue;
+                chart.scrollIntoView({ block: 'center', behavior: 'instant' });
+                const box = chart.getBoundingClientRect(), name = chart.getAttribute('aria-label') ?? chart.querySelector('title').textContent;
+                for (const part of [.02, .5, .98]) {
+                    move(document.body, 0, 0);
+                    move(chart, box.left + box.width * part, box.top + box.height / 2);
+                    const at = tip?.getBoundingClientRect();
+                    if (!tip || tip.hidden || !/\$/.test(tip.querySelector('.chart-tip-value')?.textContent)) found.push(`no tooltip: ${name}`);
+                    else if (at.left < 0 || at.right > innerWidth || at.top < 0 || at.bottom > innerHeight) found.push(`tooltip off the screen: ${name}`);
+                }
+            }
+            move(document.body, 0, 0);
             return found;
         }
         """;

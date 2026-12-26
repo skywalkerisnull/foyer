@@ -33,6 +33,8 @@
         }
     </Notice>
 }
+<CoverPanel Shortfalls="shortfalls" Names="names" />
+<HoldingOffers Offers="holding" Budgets="budgets" Names="names" />
 @if (Now is { } now) { <SafePanel At="at" Week="now" Names="names" Offered="offers.Count > 0" /> }
 @if (offers.Count > 0)
 {
@@ -155,6 +157,10 @@
     /// <summary>Envelopes to add, while there are none or when asked for.</summary>
     private IReadOnlyList<OfferedEnvelope> offers = [];
     private DateOnly offeredFrom, offeredTo;
+    /// <summary>Accounts that money only passes through, for this budget and only about now.</summary>
+    private IReadOnlyList<BudgetAccountSuggestion> holding = [];
+    /// <summary>Accounts of this budget's owners that won't cover what is due from them.</summary>
+    private IReadOnlyList<AccountShortfall> shortfalls = [];
 
     /// <summary>Set to offer more envelopes when there are some already.</summary>
     [SupplyParameterFromQuery(Name = "offers")] private string? Offers { get; set; }
@@ -197,6 +203,15 @@
             called = envelopes.ToDictionary(e => e.Id, e => e.Name);
             choices = [.. envelopes.Where(e => !(e.ArchivedFrom?.ToDay() <= address.Today)).Select(e => (e.Id, e.Name))];
             if (address.IsNow) pace = (double)(address.Today.DayNumber - address.From.DayNumber + 1) / (address.To.DayNumber - address.From.DayNumber + 1);
+        }
+
+        // They get their money from a budget, whichever one would count them.
+        if (address.IsNow && address.Budget.AccountIds.Count > 0)
+        {
+            var (offering, asking) = (Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
+            await Task.WhenAll(offering, asking);
+            holding = [.. (await offering).Where(s => s.BudgetId == address.Budget.Id)];
+            shortfalls = [.. (await asking).Where(s => s.BudgetId == address.Budget.Id)];
         }
 
         var known = await HouseholdNames.LoadAsync(Api, ct);

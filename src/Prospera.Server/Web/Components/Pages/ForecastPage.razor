@@ -12,13 +12,21 @@
     </EmptyState>
     return;
 }
-<ForecastSwitches Ask="ask" Years="@(ask.Years == 0 ? run?.Assumptions.Years ?? 0 : ask.Years)" Names="names" Address="a => a.Page" />
+<ForecastSwitches Ask="ask" Years="@years" Names="names" Address="a => a.Page" />
+@if (waits) { <LaterWords /> }
+<LaterPart Id="ahead" Waits="waits">
+<Shape>
+    <ShapePanel Title="Cash flow, next 12 months" About="@CashAhead.About" Lines="1" LinesOnPhone="3" Chart="columns" />
+    <ShapePanel Title="Account balances" Lines="1" Rows="6" />
+</Shape>
+<ChildContent>
 @if (run is null || shown is null)
 {
     <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice>
     <p><a class="tap" href="@ForecastForms.AssumptionsPage">See the assumptions</a></p>
-    return;
 }
+else
+{
 <div class="whose @look">
 <CashAhead Ask="ask" Run="run" Shown="shown" People="people" />
 <BalancesAhead Ask="ask" Run="run" Shown="shown" People="people" />
@@ -44,6 +52,9 @@
 </div>
 <TaxAhead Ask="ask" Run="run" People="names.People" Tables="tables" />
 <div><ExportLink Page="@ask.Page" /></div>
+}
+</ChildContent>
+</LaterPart>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -56,6 +67,10 @@
     private IReadOnlyList<PersonAhead> people = [];
     private IReadOnlyList<TaxTable> tables = [];
     private string? refused;
+    /// <summary>Whether the figures come after the page.</summary>
+    private bool waits;
+    /// <summary>The years shown, which may be the assumptions' own.</summary>
+    private int years;
 
     /// <summary>One person's graphs are in their own colour.</summary>
     private string look => ask.PersonId.Length == 0 ? "" : PersonAhead.LookOf(names!.OrderOf(ask.PersonId));
@@ -67,14 +82,22 @@
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
         ask = ForecastAsk.Of(Context.Request, known);
+        years = ask.Years;
         if (known.Accounts.Any(a => a.ClosedOn is null))
         {
+            Api.OnlyRemembered = Later.MayBe(Context.Request);
             try
             {
                 var (whole, rates) = (Api.RunForecastAsync(ask.ToRequest(known), ct), Api.ListTaxTablesAsync(ct));
                 await Task.WhenAll(whole, rates);
                 (run, tables) = (await whole, await rates);
                 (shown, people) = (new(run), PersonAhead.Of(run, known));
+                if (years == 0) years = run.Assumptions.Years;
+            }
+            catch (ApiNotReadyException)
+            {
+                waits = true;
+                if (years == 0) years = (await Api.GetAssumptionsAsync(ct)).Assumptions.Years;
             }
             catch (ApiPreconditionException e)
             {

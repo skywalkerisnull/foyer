@@ -218,12 +218,12 @@ internal static class TransferLinks
     /// </summary>
     /// <param name="undone">A person said it isn't a transfer, so Prospera never links these again.</param>
     /// <param name="leaving">
-    /// The import that is being removed. A side that stays goes on waiting for the account the other was removed from, so it
+    /// The transactions that go with an import being removed. A side that stays goes on waiting for the account the other was removed from, so it
     /// counts as it did.
     /// </param>
     public static async Task ClearAsync(
         ProsperaDbContext db, ChangeRecorder changes, IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct,
-        bool undone = false, Guid? leaving = null)
+        bool undone = false, IReadOnlyCollection<Guid>? leaving = null)
     {
         var transferIds = rows.Where(r => r.TransferId is not null).Select(r => r.TransferId).Distinct().ToList();
         if (transferIds.Count == 0) return;
@@ -236,7 +236,7 @@ internal static class TransferLinks
             foreach (var (row, other) in new[] { (outgoing, incoming), (incoming, outgoing) })
             {
                 row.TransferId = null;
-                if (leaving is not null && row.ImportId != leaving && other.ImportId == leaving) row.TransferAccountId = other.AccountId;
+                if (leaving is not null && !leaving.Contains(row.Id) && leaving.Contains(other.Id)) row.TransferAccountId = other.AccountId;
                 else (row.LinkedBy, row.LinkedReason) = (undone ? LinkSource.Undone : LinkSource.None, "");
             }
         }

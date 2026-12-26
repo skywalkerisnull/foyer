@@ -1,4 +1,3 @@
-using System.Text;
 using Deque.AxeCore.Commons;
 using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
@@ -9,7 +8,7 @@ namespace Prospera.EndToEndTests;
 
 /// <summary>
 /// Every page of a household with everything set up, with its forms open: nothing sideways, nothing in the console, nothing that
-/// axe finds, and on a phone nothing too small to tap. JourneyTests looks at sideways scrolling with long names, and in WebKit.
+/// axe finds, on a phone nothing too small to tap, and a tooltip on every chart. JourneyTests looks at sideways scrolling with long names, and in WebKit.
 /// </summary>
 public sealed class PageCheckTests(E2eFixture fixture)
 {
@@ -20,6 +19,12 @@ public sealed class PageCheckTests(E2eFixture fixture)
     {
         await using var scene = await Scene.StartAsync(fixture);
         var (envelope, scenario) = await scene.SetUpAsync();
+        // For the money flow: on through a holding account, some of it and back.
+        var holding = await scene.AddAccountAsync("Loan holding", AccountKind.Savings, 5_000);
+        await scene.TransferAsync(scene.Everyday, holding, new(2026, 12, 19), 210_000);
+        await scene.TransferAsync(holding, scene.Loan, new(2026, 12, 21), 200_000);
+        await scene.TransferAsync(holding, scene.Everyday, new(2026, 12, 22), 1_000);
+        var pay = (await scene.Api.CallAsync<ListRecurringItemsResponse>(HttpMethod.Get, "/v1/recurring")).Items.First(i => i.Kind == RecurringKind.Income);
         // Payments between accounts: one Prospera linked, one waiting for its other side, and one nobody has linked.
         var card = await scene.AddAccountAsync("Second card", AccountKind.CreditCard, -30_000);
         await scene.Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
@@ -34,14 +39,20 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
             { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 18)), AmountCents = 9_900, Description = "Payment thank you" });
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
-        await phone.GotoAsync(scene.Host.BaseUrl + "/import");
-        await phone.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
-        await phone.GetByLabel("File", new() { Exact = true }).SetInputFilesAsync(
-            new FilePayload { Name = "bank.csv", MimeType = "text/csv", Buffer = Encoding.UTF8.GetBytes("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n") });
-        await phone.ClickAsync("button:text-is('Upload and check')");
-        await phone.WaitForURLAsync("**/import/*-*");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario)
-            .Concat([scene.SetAside, "/accounts?by=goals", $"/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra"]).ToList();
+        // A file that has gone in, one waiting to be told its account, and one being checked.
+        const string rows = "Date,Description,Amount\n24/12/2026,Invented Cafe,-9.00\n";
+        await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv(rows));
+        await phone.ChooseAccountAsync("Everyday");
+        await phone.ClickAsync("button:text-is('Import ticked rows')");
+        await Assertions.Expect(phone.Locator("h1")).ToHaveTextAsync("Imported");
+        var imported = new Uri(phone.Url).AbsolutePath;
+        await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv(rows, "waiting.csv"));
+        var asking = new Uri(phone.Url).AbsolutePath;
+        await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
+        await phone.ChooseAccountAsync("Everyday");
+        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding)
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
+                imported, imported + "?remove=true", asking]).ToList();
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);
@@ -65,9 +76,11 @@ public sealed class PageCheckTests(E2eFixture fixture)
             {
                 url = each;
                 await page.GotoAsync(scene.Host.BaseUrl + url);
+                await page.FiguresAsync(); // LaterFiguresTests looks at the shapes
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}: {p}"));
                 await page.EvaluateAsync(Checks.OpenEverything);
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}, open: {p}"));
+                wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.NoTooltip)).Select(p => $"{on} {url}: {p}"));
                 // Axe looks at the forms open on the phone, and closed on the desktop. It takes seconds over a long table, whose rows are alike.
                 if (on == "phone") wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooSmall)).Select(p => $"{on} {url}: too small: {p}"));
                 else await page.EvaluateAsync(Checks.CloseEverything);

@@ -94,7 +94,7 @@ public sealed class ImportChoices(uint version)
 public sealed record ImportPick(int Index, ImportRow Row, bool IsTicked)
 {
     /// <summary>Whether it has a tick to change.</summary>
-    public bool CanPick => Row.State is ImportRowState.New or ImportRowState.PossibleDuplicate;
+    public bool CanPick => Row.State is ImportRowState.New or ImportRowState.PossibleDuplicate || Row.CanInclude;
 }
 
 /// <summary>A draft's preview with the choices made on it: what confirming would save.</summary>
@@ -102,7 +102,7 @@ public sealed class ImportSelection
 {
     public ImportSelection(ImportPreview preview, ImportChoices choices)
     {
-        Rows = [.. preview.Rows.Select((row, index) => new ImportPick(index, row, choices.IsTicked(index, row.State)))];
+        Rows = [.. preview.Rows.Select((row, index) => new ImportPick(index, row, choices.IsTicked(index, row.CanInclude ? ImportRowState.PossibleDuplicate : row.State)))];
         var ticked = Rows.Where(r => r.IsTicked).ToList();
         TickedCount = ticked.Count;
         TickedCents = ticked.Sum(r => r.Row.AmountCents);
@@ -119,7 +119,7 @@ public sealed class ImportSelection
     public int BeforeOpening { get; }
     public DateOnly? Earliest { get; }
 
-    public IEnumerable<int> IncludeLines => Rows.Where(r => r is { IsTicked: true, Row.State: ImportRowState.PossibleDuplicate }).Select(r => r.Row.Line);
+    public IEnumerable<int> IncludeLines => Rows.Where(r => r.IsTicked && (r.Row.State == ImportRowState.PossibleDuplicate || r.Row.CanInclude)).Select(r => r.Row.Line);
 
     public IEnumerable<int> ExcludeLines => Rows.Where(r => r is { IsTicked: false, Row.State: ImportRowState.New }).Select(r => r.Row.Line);
 }

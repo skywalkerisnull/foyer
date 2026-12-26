@@ -1,0 +1,190 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+import "prospera/v1/recurring.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// How money moved through the household's accounts: where it came in, the accounts it passed through, and where it ended.
+//
+// Every method needs the "member" role. Nothing is stored: it is all worked out from the transactions when asked for. Money
+// in an account is mixed, so nothing here says which dollar paid for what. Amounts are in whole cents.
+service FlowService {
+  // Gives what moved in one month or pay cycle, for the whole household. NOT_FOUND when the income isn't there.
+  rpc GetFlow(GetFlowRequest) returns (GetFlowResponse) {
+    option (google.api.http) = {get: "/v1/flow"};
+  }
+}
+
+// How long a period is.
+enum FlowPeriod {
+  // Not given: a month.
+  FLOW_PERIOD_UNSPECIFIED = 0;
+  // A calendar month.
+  FLOW_PERIOD_MONTH = 1;
+  // From the day a pay arrived to the day before the next one.
+  FLOW_PERIOD_PAY_CYCLE = 2;
+}
+
+// What one end of a movement is.
+enum FlowEndKind {
+  // Never sent.
+  FLOW_END_KIND_UNSPECIFIED = 0;
+  // An account with transactions of its own, which is in the list of accounts.
+  FLOW_END_KIND_ACCOUNT = 1;
+  // An account whose balance is recorded as a value, such as super, so it shows no movements of its own.
+  FLOW_END_KIND_VALUED_ACCOUNT = 2;
+  // Outside the household, by an income category.
+  FLOW_END_KIND_INCOME = 3;
+  // Outside the household, by a group of spending categories. A refund comes from it.
+  FLOW_END_KIND_SPENDING = 4;
+  // Outside, as far as is known: the transactions have no category and aren't linked as transfers.
+  FLOW_END_KIND_NOT_SORTED = 5;
+  // A linked transfer whose other side is dated outside the period, in the account given.
+  FLOW_END_KIND_ON_ITS_WAY = 6;
+  // An account with transactions, given here, whose own side of the transfer isn't recorded.
+  FLOW_END_KIND_MISSING_SIDE = 7;
+}
+
+// Where a movement came from or went to.
+message FlowEnd {
+  // What it is.
+  FlowEndKind kind = 1;
+  // The account, or the one at the far side; empty for the kinds that have none.
+  string account_id = 2;
+  // What the account, category or group is called; empty when it isn't sorted.
+  string name = 3;
+}
+
+// Everything that went one way between the same two ends. At least one of them is an account in the list.
+message FlowMovement {
+  // Where it came from.
+  FlowEnd from = 1;
+  // Where it went.
+  FlowEnd to = 2;
+  // What it adds up to, above zero.
+  int64 amount_cents = 3;
+  // How many transfers or transactions, or parts of split ones, it is.
+  int32 count = 4;
+  // The day of the first.
+  google.type.Date first_date = 5;
+  // The day of the last.
+  google.type.Date last_date = 6;
+  // What is left of it once money that went round and came back is taken off, for a picture that only runs one way. Zero
+  // when all of it came back.
+  int64 one_way_cents = 7;
+  // The category all of it is in; empty when there are several, or none.
+  string category_id = 8;
+}
+
+// One account over the period. What it started with and what came in are together what went out, what was charged inside it
+// and what it ended with.
+message FlowAccount {
+  // The account's id.
+  string account_id = 1;
+  // What it is called.
+  string name = 2;
+  // What it is.
+  AccountKind kind = 3;
+  // Its balance before the period, or what it was opened with when that was during it. Negative for a debt.
+  int64 started_cents = 4;
+  // What came in.
+  int64 in_cents = 5;
+  // What went out, above zero.
+  int64 out_cents = 6;
+  // Interest a loan charged, which is added to what is owed though no money moved. Corrections count against it, so it can be
+  // negative.
+  int64 charged_cents = 7;
+  // Its balance at the period's end, or today when that is sooner.
+  int64 ended_cents = 8;
+  // The day it was opened, when that was during the period.
+  google.type.Date opened_on = 9;
+  // The day it was closed, when that was during the period.
+  google.type.Date closed_on = 10;
+  // How many accounts money had been through at the most before it reached this one, plus one: the column it is drawn in.
+  int32 step = 11;
+}
+
+// Money that went round and came back to where it started.
+message FlowLoop {
+  // The accounts it went through, in order, the first of them once.
+  repeated string account_ids = 1;
+  // How much went all the way round.
+  int64 amount_cents = 2;
+}
+
+// A recurring income that pay cycles can go by.
+message FlowPay {
+  // The recurring item's id.
+  string item_id = 1;
+  // What it is called.
+  string name = 2;
+}
+
+// Asks what moved in one period.
+message GetFlowRequest {
+  // A month or a pay cycle; a month when left out.
+  FlowPeriod period = 1;
+  // Any day in it; today when left out, and for a later day.
+  google.type.Date date = 2;
+  // The recurring income whose pays the cycles go by; the one that pays the most in a year when left out.
+  string pay_item_id = 3;
+  // Whether to give what was planned as well.
+  bool include_planned = 4;
+}
+
+// What moved in one period.
+message GetFlowResponse {
+  // What was asked for, or a month when no pay had arrived by that day.
+  FlowPeriod period = 1;
+  // The first day.
+  google.type.Date from = 2;
+  // The last day. It is today for a pay cycle that isn't over.
+  google.type.Date to = 3;
+  // Whether it isn't over, so there may be more to come.
+  bool ongoing = 4;
+  // A day in the period before; not set when no account was open then.
+  google.type.Date earlier = 5;
+  // A day in the period after; not set when it hasn't begun.
+  google.type.Date later = 6;
+  // The accounts that something moved through, in the order money reached them, then by what came in.
+  repeated FlowAccount accounts = 7;
+  // The movements, largest first.
+  repeated FlowMovement movements = 8;
+  // What went round and came back, largest first.
+  repeated FlowLoop loops = 9;
+  // How many pairs of transactions look like transfers that nobody has linked, with either side in the period.
+  int32 unlinked_count = 10;
+  // What those pairs add up to.
+  int64 unlinked_cents = 11;
+  // The accounts with transactions that were open and had nothing move through them, by name.
+  repeated string quiet_account_ids = 12;
+  // The recurring incomes there are to go by, the largest first.
+  repeated FlowPay pays = 13;
+  // The one the period goes by; empty for a month.
+  string pay_item_id = 14;
+  // The usual route: what recurring pays, transfers and bills had due in the period. Set only when asked for.
+  PlannedFlow planned = 15;
+}
+
+// What was planned for a period, whether or not it happened. Only recurring items are in it, and not those skipped.
+message PlannedFlow {
+  // The last day looked at: the period's own, or for a pay cycle that isn't over the day before the next pay is due.
+  google.type.Date to = 1;
+  // The movements, largest first.
+  repeated PlannedMovement movements = 2;
+  // What goes round and comes back, largest first.
+  repeated FlowLoop loops = 3;
+}
+
+// Everything planned one way between the same two ends.
+message PlannedMovement {
+  // The ends, the planned amounts together, how many there are, and the first and last dates due.
+  FlowMovement movement = 1;
+  // The dates it is made of and what became of each, in order. A pay whose cycles are shown is in the one it arrived in.
+  repeated Occurrence dues = 2;
+}

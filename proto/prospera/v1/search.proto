@@ -41,6 +41,8 @@ enum SearchKind {
   SEARCH_KIND_WHAT_IF = 7;
   // People of the household.
   SEARCH_KIND_PERSON = 8;
+  // Something held in a shares account, or an entry about it when it is found by its amount.
+  SEARCH_KIND_HOLDING = 9;
 }
 
 // Asks for a search.
@@ -93,4 +95,6 @@ message SearchHit {
   string context = 10;
   // Whether it belongs to the household's joint budget, or to more than one owner.
   bool joint = 11;
+  // The account a holding is in. Its id is then its security's.
+  string account_id = 12;
 }

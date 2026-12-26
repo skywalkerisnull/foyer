@@ -36,6 +36,9 @@ internal static class RpcErrors
     /// <summary>ABORTED: someone else saved the record first (transcoding renders 409).</summary>
     public static RpcException Stale() => new(new Status(StatusCode.Aborted, "This changed since you opened it."));
 
+    /// <summary>UNAVAILABLE: it is being worked out, for a caller who asked not to wait (transcoding renders 503).</summary>
+    public static RpcException NotReady() => new(new Status(StatusCode.Unavailable, "This is still being worked out. Ask again."));
+
     /// <summary>Whether a save was refused for referring to something that is gone, or removing something referred to.</summary>
     public static bool IsBrokenReference(DbUpdateException ex) =>
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation };

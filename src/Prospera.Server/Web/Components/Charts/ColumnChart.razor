@@ -12,9 +12,10 @@
         @if (Added.Count > 0) { <span class="legend-marker">An account was added</span> }
     </div>
 }
-<figure class="chart">
+<figure class="chart" data-series="@ChartTip.Names(Series, Total)">
     <div class="chart--narrow">@Draw(Id + "-narrow", 340, 220)</div>
     <div class="chart--wide">@Draw(Id + "-wide", 900, 260)</div>
+    @if (Stacked && Groups.Count == 1) { <ChartWindow Id="@Id" Series="Series" Drawn="@Enumerable.Range(0, Dates.Count).Select(i => DateText(i, "MMM yyyy")).ToList()" Amount="Amount" Total="@Total" Added="Added" How="@(LastLabel is null ? "columns" : "columns end")" /> }
     @if (Notes is not null) { <figcaption class="chart-notes">@Notes</figcaption> }
 </figure>
 @if (Table is not null) { @Table } else { <ChartTable Series="Series" DateFormat="MMM yyyy" Exact="Exact" /> }
@@ -66,12 +67,18 @@
     private string DateText(int index, string format) =>
         index == Dates.Count - 1 && LastLabel is not null ? LastLabel : Dates[index].Date.ToString(format, CultureInfo.InvariantCulture);
 
+    private string Amount(long cents) => Exact ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
+
     private string Describe(int index)
     {
-        string Amount(long cents) => Exact ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
-        string Part(ChartSeries s) => $"{s.Name} {Amount(s.Points[index].Cents)}";
-        var parts = Groups.Count == 1 ? Series.Select(Part) : Groups.Select(g => $"{g.Key} {Amount(g.Sum(s => s.Points[index].Cents))} ({string.Join(", ", g.Select(Part))})");
-        return $"{DateText(index, "MMM yyyy")}: {string.Join("; ", Total is null ? parts : parts.Prepend($"{Total} {Amount(Sum(index))}"))}";
+        if (Groups.Count == 1)
+        {
+            var parts = Series.Select(s => (s.Name, Amount(s.Points[index].Cents)));
+            return ChartTip.Text(DateText(index, "MMM yyyy"), Total is null ? parts : parts.Prepend((Total, Amount(Sum(index)))));
+        }
+
+        return ChartTip.Text(DateText(index, "MMM yyyy"), Groups.Select(g =>
+            (g.Key, $"{Amount(g.Sum(s => s.Points[index].Cents))} ({string.Join(", ", g.Select(s => $"{s.Name} {Amount(s.Points[index].Cents)}"))})")));
     }
 
     private RenderFragment Draw(string id, int width, int height)

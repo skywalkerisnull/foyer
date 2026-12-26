@@ -214,10 +214,10 @@ internal static class DemoProgram
         }
 
         output.WriteLine(forecast.Done.Count > 0 ? "The forecast has its details." : "The forecast had all of its details already, so nothing was changed.");
-        return await AddScenariosAsync(ready, output, ct);
+        return await AddScenariosAsync(options, ready, output, ct);
     }
 
-    private static async Task<int> AddScenariosAsync(Ready ready, TextWriter output, CancellationToken ct)
+    private static async Task<int> AddScenariosAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
     {
         var scenarios = new ScenarioStage(ready, output);
         try
@@ -237,10 +237,10 @@ internal static class DemoProgram
         }
 
         output.WriteLine(scenarios.Done.Count > 0 ? "The what-ifs are added." : "The what-ifs were there already, so nothing was changed.");
-        return await AddGoalsAsync(ready, output, ct);
+        return await AddGoalsAsync(options, ready, output, ct);
     }
 
-    private static async Task<int> AddGoalsAsync(Ready ready, TextWriter output, CancellationToken ct)
+    private static async Task<int> AddGoalsAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
     {
         var goals = new GoalStage(ready, output);
         try
@@ -260,30 +260,107 @@ internal static class DemoProgram
         }
 
         output.WriteLine(goals.Done.Count > 0 ? "The goals are added." : "The goals were there already, so nothing was changed.");
-        return await AddOldLoanAsync(ready, output, ct);
+        return await AddSharesAsync(options, ready, output, ct);
     }
 
-    private static async Task<int> AddOldLoanAsync(Ready ready, TextWriter output, CancellationToken ct)
+    private static async Task<int> AddSharesAsync(Options options, Ready ready, TextWriter output, CancellationToken ct)
     {
-        var loan = new OldLoanStage(ready, output);
+        var shares = new ShareStage(ready, options.Seed, output);
+        try
+        {
+            if (!await shares.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the shares: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("list of holdings", ready, () => shares.AddAsync(ct), () => (shares.Current, shares.Done),
+                $"To have it whole, delete the entries of \"{AccountNames.Funds}\" on its page and run extend again.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but not what \"{AccountNames.Funds}\" holds. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(shares.Done.Count > 0 ? "The shares are added." : "The shares were there already, so nothing was changed.");
+        foreach (var loan in new OldLoanStage[] { new(ready, output, OldLoan.CarName, OldLoan.Car), new(ready, output, OldLoan.RenovationName, OldLoan.Renovation) })
+        {
+            if (await AddOldLoanAsync(loan, ready, output, ct) is not 0 and var failure) return failure;
+        }
+
+        var held = await AddHoldingAsync(ready, output, ct);
+        return held != 0 ? held : await AddReconciliationsAsync(ready, output, ct);
+    }
+
+    private static async Task<int> AddReconciliationsAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var reconcile = new ReconcileStage(ready, output);
+        try
+        {
+            if (!await reconcile.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the reconciliations: this Prospera doesn't have them. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("reconciliations", ready, () => reconcile.AddAsync(ct), () => (reconcile.Current, reconcile.Done),
+                "Discard the one under way on the reconcile page if it isn't wanted.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but nothing is reconciled. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(reconcile.Done.Count > 0 ? "The reconciliations are added." : "Something was reconciled already, so nothing was changed.");
+        return 0;
+    }
+
+    private static async Task<int> AddOldLoanAsync(OldLoanStage loan, Ready ready, TextWriter output, CancellationToken ct)
+    {
         try
         {
             if (!await loan.IsOfferedAsync(ct))
             {
-                output.WriteLine($"Skipped \"{OldLoan.Name}\": this Prospera doesn't check interest yet. Run extend once it does.");
+                output.WriteLine($"Skipped \"{loan.Name}\": this Prospera doesn't check interest yet. Run extend once it does.");
                 return 0;
             }
 
-            if (await RunStageAsync($"\"{OldLoan.Name}\"", ready, () => loan.AddAsync(ct), () => (loan.Current, loan.Done),
-                "To have it whole, undo the import of old-car-loan.csv if it is there, delete that account, and run extend again.", output) is { } failed) return failed;
+            if (await RunStageAsync($"\"{loan.Name}\"", ready, () => loan.AddAsync(ct), () => (loan.Current, loan.Done),
+                "To have it whole, undo the import of its file if it is there, delete what was added for it, and run extend again.", output) is { } failed) return failed;
         }
         catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
         {
-            output.WriteLine($"The rest is there, but not \"{OldLoan.Name}\". {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            output.WriteLine($"The rest is there, but not \"{loan.Name}\". {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
             return 1;
         }
 
-        output.WriteLine(loan.Done.Count > 0 ? $"\"{OldLoan.Name}\" is added, for the interest check." : $"\"{OldLoan.Name}\" was there already, so nothing was changed.");
+        output.WriteLine(loan.Done.Count > 0 ? $"\"{loan.Name}\" is added, for the interest check." : $"\"{loan.Name}\" was there already, so nothing was changed.");
+        return 0;
+    }
+
+    private static async Task<int> AddHoldingAsync(Ready ready, TextWriter output, CancellationToken ct)
+    {
+        var holding = new HoldingStage(ready, output);
+        try
+        {
+            if (!await holding.IsOfferedAsync(ct))
+            {
+                output.WriteLine("Skipped the holding accounts: this Prospera doesn't show money flow yet. Run extend once it does.");
+                return 0;
+            }
+
+            if (await RunStageAsync("set of holding accounts", ready, () => holding.AddAsync(ct), () => (holding.Current, holding.Done),
+                "To have them whole, undo the imports of the files whose names begin with van-, delete those accounts, and run extend again.", output) is { } failed) return failed;
+        }
+        catch (Exception ex) when (ex is RefusedException or ApiException or OperationCanceledException)
+        {
+            output.WriteLine($"The rest is there, but not the holding accounts. {(ex is OperationCanceledException ? "You stopped it." : ex.Message)}");
+            return 1;
+        }
+
+        output.WriteLine(holding.Done.Count > 0 ? "The holding accounts are added, for the money flow." : "The holding accounts were there already, so nothing was changed.");
         return 0;
     }
 

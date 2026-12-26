@@ -2,6 +2,18 @@ using Prospera.Forecasting.Behaviours;
 
 namespace Prospera.Forecasting
 {
+    /// <summary>Days in a row, by their nights: the balance at each day's close. Null is without a beginning, or an end.</summary>
+    /// <param name="From">The first night.</param>
+    /// <param name="To">The last night.</param>
+    public sealed record DaySpan(DateOnly? From, DateOnly? To)
+    {
+        public static readonly DaySpan Always = new(null, null);
+
+        public bool Has(DateOnly night) => !(night < From) && !(night > To);
+
+        public bool Overlaps(DaySpan other) => !(To < other.From) && !(other.To < From);
+    }
+
     /// <summary>A yearly rate from a date on. The earliest one of a list applies before its date too.</summary>
     /// <param name="IsSet">
     /// Whether it is exactly this rate on its date, as a what-if sets it: only general shifts dated after it move it. Otherwise
@@ -15,12 +27,18 @@ namespace Prospera.Forecasting
     /// <param name="SetRepaymentCents">What the household pays each time, when that is more than the minimum.</param>
     /// <param name="FixedUntil">Until this day, general rate shifts pass the loan by. Null for a variable loan.</param>
     /// <param name="Changes">Terms that replace these from a date, in order; for one date the last wins.</param>
+    /// <param name="OffsetDays">When each of the offsets is one. One that isn't here always is.</param>
     public sealed record LoanTerms(IReadOnlyList<RateStep> Rates, RepaymentType Type, DateOnly? InterestOnlyUntil, DateOnly TermEnds,
         Schedule Repayments, long SetRepaymentCents, Guid PaidFrom, IReadOnlyList<Guid> Offsets, int ChargeDay = 1,
-        DateOnly? FixedUntil = null, IReadOnlyList<LoanChange>? Changes = null) : AccountTerms
+        DateOnly? FixedUntil = null, IReadOnlyList<LoanChange>? Changes = null, IReadOnlyList<OffsetDays>? OffsetDays = null) : AccountTerms
     {
         internal override IEnumerable<Guid> MovesMoneyWith => [PaidFrom];
+
+        internal IEnumerable<DaySpan> DaysOf(Guid offset) => OffsetDays?.Where(o => o.Account == offset).Select(o => o.Days).DefaultIfEmpty(DaySpan.Always) ?? [DaySpan.Always];
     }
+
+    /// <summary>A time that an offset account is a loan's.</summary>
+    public sealed record OffsetDays(Guid Account, DaySpan Days);
 
     /// <summary>How a loan is repaid from a date on, in place of what its terms said.</summary>
     public sealed record LoanChange(DateOnly From, RepaymentType Type, DateOnly? InterestOnlyUntil, DateOnly TermEnds, Schedule Repayments,
@@ -177,8 +195,10 @@ namespace Prospera.Forecasting.Behaviours
         {
             var owed = Math.Max(0, more - day.Balance(account.Id));
             if (owed == 0) return 0;
-            foreach (var offset in ((LoanTerms)account.Terms!).Offsets)
+            var terms = (LoanTerms)account.Terms!;
+            foreach (var offset in terms.Offsets)
             {
+                if (terms.OffsetDays is not null && !terms.DaysOf(offset).Any(d => d.Has(day.Date))) continue;
                 // One that has been closed holds nothing.
                 if (day.Has(offset)) owed -= Math.Max(0, day.Balance(offset));
             }

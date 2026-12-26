@@ -35,7 +35,11 @@ public sealed class E2eHost : IAsyncDisposable
             b.UseSetting("ConnectionStrings:prospera", database);
             b.UseSetting("Auth:Authority", fixture.Issuer);
             b.UseSetting("Auth:MockSignIn", "true");
+            b.UseSetting("Auth:InventedData", "true");
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
+            b.UseSetting("Auth:AssistantAudience", "prospera-assistant-api");
+            b.UseSetting("Auth:AssistantScope", "assistant_read");
+            b.UseSetting("Auth:AssistantClientId", "prospera-assistant");
             b.UseSetting("Api:BaseUrl", baseUrl + "/");
             b.UseUrls(baseUrl);
             if (today is { } day) b.ConfigureTestServices(s => s.AddSingleton(sp => new HouseholdClock(new Noon(day), sp.GetRequiredService<IConfiguration>())));
@@ -56,13 +60,14 @@ public sealed class E2eHost : IAsyncDisposable
     /// false, which stays on "Which of these is you?".
     /// </summary>
     public async Task<IPage> SignInAsync(
-        string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null, bool choose = true)
+        string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null, bool choose = true, bool touch = false)
     {
         var context = await fixture.Browser.NewContextAsync(new()
         {
             JavaScriptEnabled = javaScript,
             ViewportSize = new() { Width = width, Height = height },
             ColorScheme = colorScheme,
+            HasTouch = touch,
         });
         var page = await context.NewPageAsync();
         await page.GotoAsync(BaseUrl + "/");
@@ -80,12 +85,30 @@ public sealed class E2eHost : IAsyncDisposable
     }
 
     /// <summary>A client of the API for the same sign-in, to set a scene without a browser.</summary>
-    public async Task<HttpClient> ApiAsync(string username)
+    public Task<HttpClient> ApiAsync(string username) => ClientAsync(username, ProsperaRoles.Member);
+
+    /// <summary>Asks the MCP server as this person's assistant.</summary>
+    public async Task AskAsAssistantAsync(string username, string tool, string arguments = "{}")
+    {
+        using var client = await ClientAsync(username, "assistant_read");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = new StringContent($$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{ "name":"{{tool}}","arguments":{{arguments}} } }""", System.Text.Encoding.UTF8, "application/json"),
+            Headers = { Accept = { new("application/json"), new("text/event-stream") } },
+        };
+        using var answer = await client.SendAsync(request);
+        answer.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>A client with the token of this person's assistant.</summary>
+    public Task<HttpClient> AssistantAsync(string username) => ClientAsync(username, "assistant_read");
+
+    private async Task<HttpClient> ClientAsync(string username, string scope)
     {
         using var http = new HttpClient();
         using var response = await http.PostAsync($"{fixture.Issuer}/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["grant_type"] = "client_credentials", ["client_id"] = username, ["client_secret"] = "unused", ["scope"] = $"openid {ProsperaRoles.Member}",
+            ["grant_type"] = "client_credentials", ["client_id"] = username, ["client_secret"] = "unused", ["scope"] = $"openid {scope}",
         }));
         response.EnsureSuccessStatusCode();
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

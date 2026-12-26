@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Prospera.Server.Data;
 
 /// <summary>
-/// The joint budget or one person's. There is exactly one of each, made when first asked for. A change to it, its envelopes or
+/// The joint budget or one person's. There is exactly one of each, made at start-up or with the person. A change to it, its envelopes or
 /// its moves locks its row first.
 /// </summary>
 public sealed class BudgetEntity

@@ -203,7 +203,7 @@ public partial class ChartTests
 
         var html = await RenderAsync<LineChart>(Chart(new ChartSeries("Forecast", "s-base", [.. dates.Select(d => (d, 100_00L))])));
 
-        foreach (var drawing in html.Split("<svg viewBox=\"0 0 ").Skip(1))
+        foreach (var drawing in html.Split("<svg viewBox=\"0 0 ").Where(d => d.StartsWith("340 ", StringComparison.Ordinal) || d.StartsWith("900 ", StringComparison.Ordinal)))
         {
             var across = DateLabel().Matches(drawing).Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
             Assert.True(across.Count >= 3);
@@ -224,6 +224,74 @@ public partial class ChartTests
     }
 
     [Fact]
+    public async Task The_tooltip_gets_every_name_and_leaves_out_a_line_that_only_follows_another()
+    {
+        var (past, today) = (new DateOnly(2027, 1, 31), new DateOnly(2027, 2, 28));
+        var parameters = Chart(Line("A \"b\"; c", "s-base", 5_00, 9_00, 12_00), Line("Recent pace", "s-2", 5_00, 9_00, 11_00) with { FollowsUntil = today });
+        parameters["ForecastAfter"] = today;
+
+        var html = System.Net.WebUtility.HtmlDecode(await RenderAsync<LineChart>(parameters));
+
+        Assert.Contains("data-series=\"[[\"A \\u0022b\\u0022; c\",\"s-base\"],[\"Recent pace\",\"s-2\"]]\" data-ahead=\"2\"", html);
+        Assert.Contains($"<title>{past:MMM yyyy}: A \"b\"; c $5</title>", html);
+        Assert.Contains("<title>Today: A \"b\"; c $9</title>", html);
+        Assert.Contains("<title>Mar 2027: A \"b\"; c $12; Recent pace $11</title>", html);
+    }
+
+    [Theory]
+    [InlineData(17, false)]
+    [InlineData(18, true)]
+    public async Task Only_a_long_chart_gets_a_window(int dates, bool has)
+    {
+        var html = await RenderAsync<LineChart>(Chart(Line("Cash", "s-base", new long[dates])));
+
+        Assert.Equal(has, html.Contains("class=\"chart-window\"", StringComparison.Ordinal));
+        Assert.Equal(has ? 2 : 0, Regex.Count(html, "role=\"slider\""));
+    }
+
+    [Fact]
+    public async Task What_came_before_is_sent_for_the_window_and_not_drawn()
+    {
+        var all = Line("Saved so far", "s-base", [.. Enumerable.Range(1, 20).Select(i => i * 100L)]).Points;
+        var today = all[^2].Date;
+        var parameters = Chart(new ChartSeries("Forecast", "s-base", [.. all.TakeLast(3)]) { Earlier = [.. all.SkipLast(3)], Past = "Saved" });
+        parameters["ForecastAfter"] = today;
+
+        var html = System.Net.WebUtility.HtmlDecode(await RenderAsync<LineChart>(parameters));
+
+        Assert.Equal(6, Regex.Count(html, "class=\"hit\""));
+        Assert.Contains("data-gaps=\"28,31,30,", html);
+        Assert.Contains("data-dates=\"Jan 2027|Feb 2027|", html);
+        Assert.Contains("data-values=\"$1|$2|$3|", html);
+        // Up to today it is what was saved, and only then a forecast.
+        Assert.Contains("<title>Today: Saved $19</title>", html);
+        Assert.Contains("<title>Aug 2028: Forecast $20</title>", html);
+        Assert.Contains("""[["Forecast","s-base",null,"Saved"]]""", html);
+    }
+
+    [Fact]
+    public async Task Two_dates_in_one_month_are_told_apart()
+    {
+        var html = await RenderAsync<LineChart>(Chart(new ChartSeries("Forecast", "s-base", [(new(2026, 12, 25), 100), (new(2026, 12, 31), 200), (new(2027, 1, 31), 300)])));
+
+        Assert.Contains("<title>25 Dec 2026: Forecast $1</title>", html);
+        Assert.Contains("<title>31 Dec 2026: Forecast $2</title>", html);
+        Assert.Contains("<title>Jan 2027: Forecast $3</title>", html);
+    }
+
+    [Fact]
+    public async Task A_stack_gives_its_total_first()
+    {
+        var parameters = Chart(Line("Alex", "fill-p1", 5_00), Line("Sam", "fill-p2", 7_00));
+        (parameters["Stacked"], parameters["Total"]) = (true, "Household");
+
+        var html = System.Net.WebUtility.HtmlDecode(await RenderAsync<ColumnChart>(parameters));
+
+        Assert.Contains("data-series=\"[[\"Household\",null],[\"Alex\",\"fill-p1\"],[\"Sam\",\"fill-p2\"]]\"", html);
+        Assert.Contains("<title>Jan 2027: Household $12; Alex $5; Sam $7</title>", html);
+    }
+
+    [Fact]
     public async Task Each_persons_part_of_money_in_and_out_is_stacked()
     {
         var parameters = Chart(Line("Alex", "col-in of-p1", 60_00, 0) with { Group = "Money in" }, Line("Sam", "col-in of-p2", 40_00, 50_00) with { Group = "Money in" },
@@ -233,6 +301,7 @@ public partial class ChartTests
         var html = await RenderAsync<ColumnChart>(parameters);
 
         Assert.Contains("<title>Jan 2027: Money in $100 (Alex $60, Sam $40); Money out $50 (Alex $30, Sam $20)</title>", html);
+        Assert.Contains("""data-series="[["Money in",null],["Alex","col-in of-p1","part"],["Sam","col-in of-p2","part"],["Money out",null],""", System.Net.WebUtility.HtmlDecode(html));
         // Hatching for each person, which money in has none of.
         Assert.Equal(2, Regex.Count(html, "<pattern id=\"c-(narrow|wide)-hatch-of-p2\" class=\"of-p2\""));
         Assert.Equal(4, Regex.Count(html, "fill=\"url\\(#c-(narrow|wide)-hatch-of-p1\\)\""));
@@ -274,6 +343,7 @@ public partial class ChartTests
         Assert.Equal(1, Regex.Count(html, "<svg"));
         Assert.DoesNotContain("<text", html);
         Assert.Contains("<title id=\"c\">What it shows</title>", html);
+        Assert.Contains("data-dates=\"Jan 2027|Feb 2027\" data-values=\"$0|$0\"", html);
     }
 
     private static Dictionary<string, object?> Chart(params ChartSeries[] series) => new() { ["Id"] = "c", ["Title"] = "What it shows", ["Series"] = series };

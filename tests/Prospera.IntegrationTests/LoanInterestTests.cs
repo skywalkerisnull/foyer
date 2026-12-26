@@ -99,6 +99,35 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Only_what_a_later_statement_holds_counts_as_carried_over()
+    {
+        var (loan, offset) = await AddHomeLoanAsync();
+        // A deposit entered twice the day before the statement. The bank had it once.
+        var twice = await home.SpendAsync(offset, Day(2026, 8, 30), 100_000, "Saved");
+        async Task ReconcileAsync(Google.Type.Date date, long cents, Func<ReconcileLine, bool> tick)
+        {
+            var started = await home.PostAsync<Reconciliation>($"/v1/accounts/{offset.Id}/reconciliation", new StartReconciliationRequest { StatementDate = date, ClosingCents = cents });
+            var read = await home.GetAsync<AccountReconciliation>($"/v1/accounts/{offset.Id}/reconciliation");
+            await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{started.Id}:tick",
+                new TickTransactionsRequest { Ticked = true, TransactionIds = { read.Lines.Where(tick).Select(l => l.TransactionId) } });
+            var version = (await home.GetAsync<AccountReconciliation>($"/v1/accounts/{offset.Id}/reconciliation")).Open.Version;
+            await home.PostAsync<FinishReconciliationResponse>($"/v1/reconciliations/{started.Id}:finish", new FinishReconciliationRequest { Version = version });
+        }
+
+        await ReconcileAsync(Day(2026, 8, 31), 4_800_000, l => l.TransactionId != twice.Id);
+
+        // The records don't match the statement while it is in them, so the bank isn't blamed for what follows from it.
+        var check = await CheckAsync(loan);
+        Assert.All(new[] { check.Charges[3], check.Charges[4] }, c => Assert.Equal(InterestUnknownReason.StatementDiffers, c.UnknownReason));
+        Assert.DoesNotContain(check.Charges, c => c.State == InterestChargeState.Out);
+
+        // Now the next statement has it: it was carried over, and the one before agrees.
+        await ReconcileAsync(Day(2026, 9, 30), 5_000_000, _ => true);
+        var after = await CheckAsync(loan);
+        Assert.All(new[] { after.Charges[3], after.Charges[4] }, c => Assert.Equal(InterestChargeState.Out, c.State));
+    }
+
+    [Fact]
     public async Task The_page_shows_each_charge_with_its_working()
     {
         var (loan, _) = await AddHomeLoanAsync();

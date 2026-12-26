@@ -1,9 +1,10 @@
+using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
-/// <summary>Adding a loan, and a change to a loan's rate from its account page.</summary>
+/// <summary>Adding a loan, and from its account page a change to its rate or to the account that pays it.</summary>
 internal static class LoanForms
 {
     private const string AccountPage = "/accounts/{id:guid}";
@@ -21,7 +22,7 @@ internal static class LoanForms
             }
             catch (ApiValidationException e)
             {
-                throw LoanInput.BesideItsInput(e);
+                throw typed.BesideItsInput(e);
             }
         });
 
@@ -51,6 +52,15 @@ internal static class LoanForms
 
             return Results.Redirect($"/accounts/{id}");
         });
+
+        app.MapForm("/accounts/{id:guid}/paid-from", AccountPage, async (Guid id, [FromForm] uint version, [FromForm(Name = "paid_from_account_id")] string? paidFrom, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var saved = await api.GetAccountTermsAsync(id.ToString(), ct);
+            if (saved.TermsCase != AccountTerms.TermsOneofCase.Loan) throw new ApiNotFoundException();
+            var loan = saved.Loan.Clone();
+            loan.PaidFromAccountId = paidFrom ?? "";
+            await api.SetAccountTermsAsync(new() { AccountId = id.ToString(), Version = version, Loan = loan }, ct);
+        });
     }
 
     internal static ApiValidationException Renamed(ApiValidationException refused, Func<string, string> named) =>
@@ -73,6 +83,7 @@ internal sealed class LoanInput(IFormCollection form)
 
     private readonly RateFields typed = new(form);
     private readonly AccountFormReader account = new(form);
+    private OffsetPeriods? asked;
 
     public string Purpose => typed.Text("purpose");
 
@@ -112,7 +123,7 @@ internal sealed class LoanInput(IFormCollection form)
                 FirstRepayment = typed.OptionalDay("first_repayment"),
                 SetRepaymentCents = typed.OptionalCents("set_repayment_cents"),
                 PaidFromAccountId = typed.Text("paid_from_account_id"),
-                OffsetAccountIds = { offsets },
+                OffsetPeriods = asked = OffsetText.Read(typed, offsets, [], default),
                 FixedUntil = isFixed ? typed.OptionalDay("fixed_until") : null,
             };
             if (isFixed && typed.Text("fixed_until").Length == 0) typed.Fields.Wrong("fixed_until", "Enter the date the fixed rate ends.");
@@ -123,11 +134,11 @@ internal sealed class LoanInput(IFormCollection form)
     }
 
     /// <summary>What the API says is wrong, by the name of the input it was typed in.</summary>
-    public static ApiValidationException BesideItsInput(ApiValidationException refused) => LoanForms.Renamed(refused, field => field switch
+    public ApiValidationException BesideItsInput(ApiValidationException refused) => LoanForms.Renamed(refused, field => field switch
     {
         "kind" => "purpose",
         "rates[0].rate_bp" => "rates",
         "rates[0].from" => "owed_on",
-        _ => field,
+        _ => OffsetText.Input(field, asked?.Periods, asked?.Periods.Count ?? 0),
     });
 }

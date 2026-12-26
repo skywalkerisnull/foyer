@@ -87,9 +87,9 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     private async Task<(string One, string All, string Row)> ReadAsync(Scenario scenario, int years)
     {
         var (one, all) = (await browser.ReadPageAsync($"/whatif/{scenario.Id}?years={years}"), await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years={years}"));
-        // The scenario's row in the table under the cash chart.
-        var cash = Regex.Match(all, "aria-labelledby=\"cash\".*?</section>", RegexOptions.Singleline).Value;
-        return (Words(Regex.Match(one, "aria-labelledby=\"answer\".*?</section>", RegexOptions.Singleline).Value), Words(all), Words(cash[cash.LastIndexOf("<th scope=\"row\"", StringComparison.Ordinal)..]));
+        // The scenario's row in the comparison.
+        var table = Regex.Match(all, "aria-labelledby=\"against\".*?</table>", RegexOptions.Singleline).Value;
+        return (Words(Regex.Match(one, "aria-labelledby=\"answer\".*?</section>", RegexOptions.Singleline).Value), Words(all), Words(table[table.LastIndexOf("<th scope=\"row\"", StringComparison.Ordinal)..]));
     }
 
     private static string Words(string html) => Spaces().Replace(WebUtility.HtmlDecode(Tags().Replace(html, " ")), " ");
@@ -121,7 +121,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
         // dollars. Paying $5,000 is $397 a week more.
         Assert.InRange(stretch.WeeklyToUseCents, rates ? -67_00 : -399_00, rates ? -63_00 : -395_00);
         var headline = $"{MoneyText.Dollars(-stretch.WeeklyToUseCents)} less a week";
-        Assert.StartsWith(headline, one[(one.IndexOf("today's plan", StringComparison.Ordinal) + "today's plan ".Length)..]);
+        Assert.StartsWith(headline, Lead(one));
         Assert.Contains(headline + " to spend or save", all);
         Assert.Contains(headline, row);
         Assert.Contains($"{MoneyText.Dollars(stretch.WeeklySparedCents)} a week less to spend from the Housing envelope, because the higher repayment comes out of it", one);
@@ -138,7 +138,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
             // 257 Mondays in 1,795 days.
             var (one, all, row) = await ReadAsync(await ScenarioAsync("Contract", income, Bill("Childcare", 700_00, Day(2027, 2, 1))), 5);
 
-            Assert.StartsWith("$702 less a week From 1 Feb 2027 on.", one[(one.IndexOf("today's plan", StringComparison.Ordinal) + "today's plan ".Length)..]);
+            Assert.StartsWith("$702 less a week From 1 Feb 2027 on.", Lead(one));
             Assert.Contains("$702 less a week to spend or save", all);
             Assert.Contains("$702 less a week", row);
             Assert.Contains("$9,000", one);
@@ -269,7 +269,12 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     }
 
     /// <summary>What the page says first, after its heading.</summary>
-    private static string Lead(string one) => one[(one.IndexOf("today's plan ", StringComparison.Ordinal) + "today's plan ".Length)..];
+    private static string Lead(string one)
+    {
+        // The words folded away open with the answer, under this heading.
+        const string Heading = "Money to spend or save, against today's plan ";
+        return one[(one.IndexOf(Heading, StringComparison.Ordinal) + Heading.Length)..];
+    }
 
     private ScenarioChange Income(string name, long cents, Google.Type.Date first, Google.Type.Date? last = null, int rise = 0, bool taxable = false) => new()
     {

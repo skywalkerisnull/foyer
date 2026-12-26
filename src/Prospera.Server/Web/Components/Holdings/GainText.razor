@@ -1,0 +1,10 @@
+@* "Up $1,204.10", "Down $20.00" or "No change"; what is said instead when a cost isn't known. *@
+@if (Cents is not { } cents) { <span class="soft">Cost not known</span> }
+else if (cents == 0) { <span class="soft">No change</span> }
+else { <span class="delta @(cents > 0 ? "delta--up" : "delta--down")">@(cents > 0 ? "Up" : "Down") <Money Cents="Math.Abs(cents)" />@(Bp is { } bp ? $" ({ShareText.Percent(bp)})" : "")</span> }
+
+@code {
+    [Parameter, EditorRequired] public long? Cents { get; set; }
+    /// <summary>The same as a rate, when there is one.</summary>
+    [Parameter] public int? Bp { get; set; }
+}

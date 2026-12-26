@@ -6,7 +6,7 @@
     <section class="panel" aria-labelledby="cash">
         <h2 id="cash">Your cash</h2>
         <LineChart Id="cash-chart" Title="Everyday, offset and savings accounts together at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, ForecastShown.Cash), Line(plan, Outcome.Plan.Forecast, ForecastShown.Cash))" LastLabel="@last">
-            <Notes>Your everyday, offset and savings accounts together. All that comes in and goes out is in it, what moves once and tax included.</Notes>
+            <Notes>@AboutCash</Notes>
         </LineChart>
         <EstimateNote />
     </section>
@@ -14,7 +14,7 @@
 <section class="panel" aria-labelledby="worth">
     <h2 id="worth">Net worth against today's plan</h2>
     <LineChart Id="worth-chart" Title="How far net worth is from today's plan at each month's end" Series="@Two(Difference, plan: _ => 0)" LastLabel="@last">
-        <Notes>The line for today's plan is flat, at zero. The other is how far ahead or behind it you'd be.</Notes>
+        <Notes>@AboutWorth</Notes>
         <Table>
             <DataTable Columns="@([new("Month end"), new("Today's plan", true), new("This what-if", true), new("Difference", true)])">
                 @for (var i = 0; i < plan.Dates.Count; i++)
@@ -42,6 +42,11 @@
 }
 
 @code {
+    public const string AboutCash = "Your everyday, offset and savings accounts together. All that comes in and goes out is in it, what moves once and tax included.";
+    public const string AboutWorth = "The line for today's plan is flat, at zero. The other is how far ahead or behind it you'd be.";
+    /// <summary>The two lines of every chart here.</summary>
+    public static readonly IReadOnlyList<(string Line, string Name)> Keys = [("s-base", "Today's plan"), ("s-2", "This what-if")];
+
     [Parameter, EditorRequired] public ScenarioOutcome Outcome { get; set; } = null!;
 
     private ForecastShown plan = null!, shown = null!;

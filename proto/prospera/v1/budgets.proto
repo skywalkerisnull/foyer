@@ -34,13 +34,31 @@ service BudgetService {
     };
   }
 
-  // Switches an account into its owners' budget, or out of every budget. FAILED_PRECONDITION when its balance
-  // comes from values, or it is closed.
+  // Switches an account into its owners' budget, or out of every budget. One that is out already and is said to stay
+  // out isn't suggested again. FAILED_PRECONDITION when its balance comes from values, or it is closed.
   rpc SetBudgetAccount(SetBudgetAccountRequest) returns (SetBudgetAccountResponse) {
     option (google.api.http) = {
       put: "/v1/budgets/accounts/{account_id}"
       body: "*"
     };
+  }
+
+  // Works out what SetBudgetAccount would change in every budget's figures, and changes nothing. Refused as it is.
+  rpc PreviewBudgetAccount(PreviewBudgetAccountRequest) returns (PreviewBudgetAccountResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts/{account_id}/preview"};
+  }
+
+  // Lists the accounts that money only passes through, such as one that a loan is paid from, and that no budget
+  // counts. An account that SetBudgetAccount was used for isn't in it.
+  rpc SuggestBudgetAccounts(SuggestBudgetAccountsRequest) returns (SuggestBudgetAccountsResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts:suggest"};
+  }
+
+  // Lists the everyday, savings and offset accounts that won't hold enough for the recurring money due out of them
+  // before their next top-up, or in the 35 days from today when none is planned. Whether a budget counts them makes no
+  // difference. It is an estimate: only recurring items are in it.
+  rpc ListAccountShortfalls(ListAccountShortfallsRequest) returns (ListAccountShortfallsResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts:shortfalls"};
   }
 
   // Reads a budget for the week or month a date is in.
@@ -558,6 +576,118 @@ message SetBudgetAccountRequest {
 message SetBudgetAccountResponse {
   // The id of the budget that spends its money; empty when none does.
   string budget_id = 1;
+}
+
+// Asks what switching an account into or out of the budgets would do.
+message PreviewBudgetAccountRequest {
+  // The account's id.
+  string account_id = 1;
+  // Whether a budget would spend its money.
+  bool in_budget = 2;
+}
+
+// What would change.
+message PreviewBudgetAccountResponse {
+  // The id of the budget that would spend its money; empty when none would.
+  string budget_id = 1;
+  // Every figure that would be different, in the order of the budgets.
+  repeated BudgetAccountChange changes = 2;
+  // The ids of the running envelopes that name the account. While it is in a budget they see no transfer to it.
+  repeated string naming_envelope_ids = 3;
+}
+
+// One figure of a budget, from when it started up to today, before and after.
+message BudgetAccountChange {
+  // The budget's id.
+  string budget_id = 1;
+  // What the money counts as.
+  LineKind kind = 2;
+  // The envelope's id; empty unless it counts in one.
+  string envelope_id = 3;
+  // What it comes to as it is: negative for money out.
+  int64 before_cents = 4;
+  // What it would come to.
+  int64 after_cents = 5;
+}
+
+// Asks for the accounts that money only passes through.
+message SuggestBudgetAccountsRequest {}
+
+// The accounts, by name.
+message SuggestBudgetAccountsResponse {
+  // The first day that was looked at.
+  google.type.Date from = 1;
+  // The last day, which is today.
+  google.type.Date to = 2;
+  // At least 80% of what came into each was from accounts the budgets spend from, and at least half went on.
+  repeated BudgetAccountSuggestion suggestions = 3;
+}
+
+// An account that money only passes through.
+message BudgetAccountSuggestion {
+  // The account's id.
+  string account_id = 1;
+  // The id of the budget that would count it.
+  string budget_id = 2;
+  // Everything that came in.
+  int64 in_cents = 3;
+  // The part of that from accounts the budgets spend from.
+  int64 from_budgets_cents = 4;
+  // What went out again, but not back to such an account.
+  int64 passed_on_cents = 5;
+}
+
+// Asks which accounts won't cover what is due from them.
+message ListAccountShortfallsRequest {}
+
+// The accounts, by name.
+message ListAccountShortfallsResponse {
+  // One for each account.
+  repeated AccountShortfall shortfalls = 1;
+}
+
+// An account that won't cover what is due from it.
+message AccountShortfall {
+  // The account's id.
+  string account_id = 1;
+  // The id of its owners' budget, whether or not that counts the account.
+  string budget_id = 2;
+  // What it holds today.
+  int64 balance_cents = 3;
+  // How much is missing at the lowest, above zero.
+  int64 short_cents = 4;
+  // The first day it would hold less than nothing.
+  google.type.Date short_from = 5;
+  // The day it would hold the least.
+  google.type.Date lowest_on = 6;
+  // Everything counted up to that day, in order. With what it holds today it comes to minus short_cents.
+  repeated AccountDueLine counted = 7;
+  // The next money in; not set when none is planned in the 35 days.
+  AccountDueLine next_top_up = 8;
+  // Money in that was due, or was sent, and isn't here. It isn't counted.
+  repeated AccountDueLine awaited = 9;
+  // The date of its latest transaction; not set when it has none.
+  google.type.Date latest_transaction = 10;
+  // Whether that is older than usual for it, so the balance may be wrong.
+  bool records_old = 11;
+}
+
+// One date of a recurring item, from one account's side.
+message AccountDueLine {
+  // The item's id.
+  string item_id = 1;
+  // What the item is called.
+  string name = 2;
+  // The date it is due.
+  google.type.Date due = 3;
+  // The day it is counted from: today when it is late, and tomorrow for money due in today.
+  google.type.Date counted_on = 4;
+  // How much: positive for money in.
+  int64 amount_cents = 5;
+  // Whether it is past its day and not seen.
+  bool late = 6;
+  // Whether the account at the other end has shown it already.
+  bool other_account_has_it = 7;
 }
 
 // Asks for a week or a month of a budget.
