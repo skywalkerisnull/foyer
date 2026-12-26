@@ -916,7 +916,7 @@ public sealed class ImportGrpcService(
         {
             NewRows = newRows.Count,
             AlreadyImported = reading.Plan.Count(p => p.State == RowState.AlreadyImported),
-            PossibleDuplicates = similarIds.Count,
+            PossibleDuplicates = reading.Plan.Count(p => p.State == RowState.PossibleDuplicate),
             Problems = file.Problems.Count,
         };
         preview.FirstImport = reading.FirstImport;

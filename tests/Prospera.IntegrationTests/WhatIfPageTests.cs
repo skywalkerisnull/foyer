@@ -163,9 +163,11 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("better off", words);
         Assert.Matches(@"You'd be loan-free in \w+ 20[0-9]{2}, [0-9]+ years?( and [0-9]+ months?)? sooner than on today's plan\.", words);
         Assert.Contains("The least cash you'd have is", words);
-        // The budget comes first, then net worth in words, then its chart.
-        Assert.True(words.IndexOf("Money to spend or save, against today's plan", StringComparison.Ordinal) < words.IndexOf("better off", StringComparison.Ordinal));
-        Assert.True(words.IndexOf("better off", StringComparison.Ordinal) < words.IndexOf("Net worth against today's plan", StringComparison.Ordinal));
+        // The answer in a line, then the graphs, then the figures, then everything in words, the budget before net worth.
+        string[] order = ["To spend or save", "How far net worth is from today's plan", "Against today's plan, by", "More about", "Money to spend or save, against today's plan", "better off", "Nothing here changes your accounts"];
+        var at = order.Select(each => words.IndexOf(each, StringComparison.Ordinal)).ToList();
+        Assert.DoesNotContain(-1, at);
+        Assert.Equal(at.Order(), at);
     }
 
     [Fact]
@@ -292,15 +294,116 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         {
             Years = 5, Combinations = { new Combination { ScenarioIds = { rates.Id } }, new Combination { ScenarioIds = { holiday.Id } }, new Combination { ScenarioIds = { rates.Id, holiday.Id } } },
         }, Ct);
+        var html = await browser.ReadPageAsync($"/whatif?with={rates.Id}&with={holiday.Id}&together=true&years=5");
         foreach (var (name, result) in new[] { "Rates rise", "Holiday", "Both together" }.Zip(expected.Combinations))
         {
             var (summary, difference) = (result.Summary, result.Summary.NetWorthDifferenceCents);
-            Assert.Contains($"{name} {MoneyText.Dollars(summary.EndNetWorthCents)} {(difference < 0 ? "Down" : "Up")} {MoneyText.Dollars(Math.Abs(difference))} {MoneyText.Dollars(summary.InterestChargedCents)}", words);
-            Assert.Contains(MoneyText.Dollars(summary.LowestCashCents), words);
+            var row = Row(html, name);
+            Assert.Contains($"{MoneyText.Dollars(summary.LowestCashCents)} on {DayText.Short(summary.LowestCashOn)}", row);
+            Assert.Contains($"{(difference < 0 ? "Down" : "Up")} {MoneyText.Dollars(Math.Abs(difference))}", row);
+            // What the table no longer has is in the words.
+            Assert.Contains($"Net worth would be {MoneyText.Dollars(summary.EndNetWorthCents)} , and interest charged {MoneyText.Dollars(summary.InterestChargedCents)} .", words);
         }
 
-        Assert.Contains($"Today's plan {MoneyText.Dollars(expected.Baseline.Summary.EndNetWorthCents)}", words);
+        Assert.Contains(MoneyText.Dollars(expected.Baseline.Summary.EndNetWorthCents), Row(html, "Today's plan"));
         Assert.Contains("Not financial or tax advice.", words);
+    }
+
+    /// <summary>The words of one row of the comparison.</summary>
+    private static string Row(string html, string name) =>
+        Regex.Matches(Regex.Match(html, "aria-labelledby=\"against\".*?</table>", RegexOptions.Singleline).Value, "<tr>.*?</tr>", RegexOptions.Singleline)
+            .Select(r => Words(r.Value)).Single(r => r.Trim().StartsWith(name + " ", StringComparison.Ordinal));
+
+    /// <summary>A page without what is folded away.</summary>
+    private static string Unfolded(string html) => Words(Regex.Replace(html, "<details.*?</details>", "", RegexOptions.Singleline));
+
+    [Fact]
+    public async Task Graphs_come_before_the_words_and_the_words_are_folded_away()
+    {
+        await FurnishAsync();
+        var scenario = await ScenarioAsync("Rates rise", Rates(50));
+
+        var html = await browser.ReadPageAsync("/whatif");
+
+        string[] order = ["id=\"pick\"", "id=\"cash-compare-wide\"", "id=\"compare-wide\"", "id=\"against\"", "<summary>More about Rates rise</summary>", "id=\"starts\""];
+        var at = order.Select(each => html.IndexOf(each, StringComparison.Ordinal)).ToList();
+        Assert.DoesNotContain(-1, at);
+        Assert.Equal(at.Order(), at);
+        Assert.DoesNotContain("The least cash you'd have is", Unfolded(html));
+        Assert.Contains("The least cash you'd have is", Words(html));
+        Assert.DoesNotContain("compare it with carrying on", html);
+        // What it changes is for its own page.
+        Assert.DoesNotContain("rates up 0.5", Unfolded(html[..html.IndexOf("id=\"cash\"", StringComparison.Ordinal)]));
+        Assert.Contains($"href=\"/whatif/{scenario.Id}\"", html);
+    }
+
+    [Fact]
+    public async Task The_first_three_are_compared_until_none_is_chosen()
+    {
+        await FurnishAsync();
+        for (var i = 1; i <= 4; i++) await ScenarioAsync($"Rates {i}", Rates(i * 25));
+
+        var first = await browser.ReadPageAsync("/whatif");
+        foreach (var name in new[] { "Rates 1", "Rates 2", "Rates 3" }) Assert.Contains($"<summary>More about {name}</summary>", first);
+        Assert.DoesNotContain("More about Rates 4", first);
+
+        // The form says it has chosen, so nothing ticked is nothing.
+        Assert.Matches("<input type=\"hidden\" name=\"chosen\" value=\"true\"", first);
+        var none = await browser.ReadPageAsync("/whatif?chosen=true");
+        Assert.Contains("Tick a what-if and press Compare", none);
+        Assert.DoesNotContain("<details class=\"fold\">", none);
+        Assert.DoesNotContain("<path class=\"line", none);
+        Assert.DoesNotContain(" checked", none);
+        // Another period keeps it that way.
+        Assert.Matches("href=\"/whatif\\?years=10[^\"]*chosen=true\"", none);
+    }
+
+    [Fact]
+    public async Task An_account_running_out_is_marked_outside_the_fold()
+    {
+        await FurnishAsync();
+        var scenario = await ScenarioAsync("Boat", Buy("Boat", 90_000_000));
+
+        foreach (var page in new[] { $"/whatif/{scenario.Id}", "/whatif" })
+        {
+            var seen = Unfolded(await browser.ReadPageAsync(page));
+            Assert.Contains("Everyday runs short from 1 Mar 2027", seen);
+            Assert.Contains("Cash runs out: \u2212$", seen);
+        }
+    }
+
+    [Fact]
+    public async Task An_account_below_zero_sooner_and_further_is_marked()
+    {
+        await FurnishAsync();
+        // Today's plan goes below zero on the first of March; a second purchase does it sooner and deeper.
+        await ItemAsync(RecurringKind.Bill, -30_000_000, "Roof");
+        var scenario = await ScenarioAsync("Boat", new ScenarioChange { OneOff = new() { On = Day(2027, 1, 1), FromAccountId = everyday.Id, AmountCents = 25_000_000, Name = "Boat" } });
+
+        var seen = Unfolded(await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years=1"));
+
+        Assert.Contains("Everyday below zero sooner, further and for longer", seen);
+    }
+
+    [Fact]
+    public async Task A_change_left_out_is_marked_outside_the_fold()
+    {
+        await FurnishAsync();
+        var scenario = await ScenarioAsync("Cancel", new ScenarioChange { EndFlow = new() { FlowId = bill.Id, On = Day(2027, 3, 1) } });
+        using var gone = await home.DeleteRawAsync($"/v1/recurring/{bill.Id}");
+
+        foreach (var page in new[] { $"/whatif/{scenario.Id}", "/whatif" }) Assert.Contains("1 change left out", Unfolded(await browser.ReadPageAsync(page)));
+    }
+
+    [Fact]
+    public async Task A_goal_pushed_past_its_date_is_marked_outside_the_fold()
+    {
+        await FurnishAsync();
+        // Already there on today's plan; spending nearly all of it first puts it months behind.
+        await api.CreateGoalAsync(new() { Name = "Deposit", AccountId = everyday.Id, TargetCents = 19_000_000, TargetDate = Day(2027, 6, 30) }, Ct);
+        var scenario = await ScenarioAsync("Boat", Buy("Boat", 19_000_000));
+
+        foreach (var page in new[] { $"/whatif/{scenario.Id}", "/whatif" }) Assert.Contains("Deposit misses its date", Unfolded(await browser.ReadPageAsync(page)));
     }
 
     [Fact]

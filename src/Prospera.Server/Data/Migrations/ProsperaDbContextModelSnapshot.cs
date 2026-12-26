@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226094810_ImportFileFirst";
+    public override string LastMigrationId => "20261226131813_ImportFileFirst";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -117,6 +117,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(64)")
                     .HasColumnName("bsb_print");
 
+                b.Property<int>("KeyId")
+                    .HasColumnType("integer")
+                    .HasColumnName("key_id");
+
                 b.HasKey("AccountId", "NumberPrint");
 
                 b.HasIndex("NumberPrint");
@@ -142,6 +146,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Prospera.Server.Data.AccountOffsetEntity", b =>
             {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateOnly?>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
                 b.Property<Guid>("LoanId")
                     .HasColumnType("uuid")
                     .HasColumnName("loan_id");
@@ -150,12 +162,20 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("offset_id");
 
-                b.HasKey("LoanId", "OffsetId");
+                b.Property<DateOnly?>("To")
+                    .HasColumnType("date")
+                    .HasColumnName("to_date");
 
-                b.HasIndex("OffsetId")
-                    .IsUnique();
+                b.HasKey("Id");
 
-                b.ToTable("account_offsets");
+                b.HasIndex("LoanId");
+
+                b.HasIndex("OffsetId");
+
+                b.ToTable("account_offsets", t =>
+                    {
+                        t.HasCheckConstraint("ck_account_offsets_days", "to_date >= from_date");
+                    });
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AccountRateStepEntity", b =>
@@ -966,6 +986,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("problem_count");
 
+                b.Property<bool>("RecordsShared")
+                    .HasColumnType("boolean")
+                    .HasColumnName("records_shared");
+
                 b.Property<DateTimeOffset?>("RemovedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("removed_at");
@@ -1009,10 +1033,26 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_imports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
 
-                        t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NOT NULL) = (state = 'Draft')");
+                        t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NULL OR state = 'Draft') AND (state <> 'Draft' OR content IS NOT NULL OR group_id IS NOT NULL)");
 
                         t.HasCheckConstraint("ck_imports_opening_whole", "num_nulls(previous_opening_date, previous_opening_balance_cents, new_opening_date, new_opening_balance_cents) IN (0, 4)");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ImportFileEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("content");
+
+                b.HasKey("Id");
+
+                b.ToTable("import_files");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ImportGivenIdEntity", b =>
@@ -1047,6 +1087,20 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("TransactionId")
                     .HasColumnType("uuid")
                     .HasColumnName("transaction_id");
+
+                b.Property<string>("AsBankId")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("as_bank_id");
+
+                b.Property<DateOnly?>("AsDate")
+                    .HasColumnType("date")
+                    .HasColumnName("as_date");
+
+                b.Property<string>("AsDescription")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("as_description");
 
                 b.HasKey("ImportId", "TransactionId");
 

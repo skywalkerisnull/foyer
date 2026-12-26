@@ -6,11 +6,15 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261226094810_ImportFileFirst : Migration
+public partial class _20261226131813_ImportFileFirst : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropCheckConstraint(
+            name: "ck_imports_only_drafts_have_content",
+            table: "imports");
+
         migrationBuilder.AlterColumn<Guid>(
             name: "account_id",
             table: "imports",
@@ -110,6 +114,13 @@ public partial class _20261226094810_ImportFileFirst : Migration
             nullable: false,
             defaultValue: false);
 
+        migrationBuilder.AddColumn<bool>(
+            name: "records_shared",
+            table: "imports",
+            type: "boolean",
+            nullable: false,
+            defaultValue: false);
+
         migrationBuilder.AddColumn<DateTimeOffset>(
             name: "removed_at",
             table: "imports",
@@ -154,7 +165,8 @@ public partial class _20261226094810_ImportFileFirst : Migration
             {
                 account_id = table.Column<Guid>(type: "uuid", nullable: false),
                 number_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                bsb_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true)
+                bsb_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                key_id = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -197,6 +209,18 @@ public partial class _20261226094810_ImportFileFirst : Migration
             });
 
         migrationBuilder.CreateTable(
+            name: "import_files",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                content = table.Column<byte[]>(type: "bytea", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_import_files", x => x.id);
+            });
+
+        migrationBuilder.CreateTable(
             name: "import_given_ids",
             columns: table => new
             {
@@ -226,7 +250,10 @@ public partial class _20261226094810_ImportFileFirst : Migration
             columns: table => new
             {
                 import_id = table.Column<Guid>(type: "uuid", nullable: false),
-                transaction_id = table.Column<Guid>(type: "uuid", nullable: false)
+                transaction_id = table.Column<Guid>(type: "uuid", nullable: false),
+                as_date = table.Column<DateOnly>(type: "date", nullable: true),
+                as_description = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                as_bank_id = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true)
             },
             constraints: table =>
             {
@@ -249,6 +276,11 @@ public partial class _20261226094810_ImportFileFirst : Migration
             name: "ck_imports_kept_ones_have_an_account",
             table: "imports",
             sql: "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
+
+        migrationBuilder.AddCheckConstraint(
+            name: "ck_imports_only_drafts_have_content",
+            table: "imports",
+            sql: "(content IS NULL OR state = 'Draft') AND (state <> 'Draft' OR content IS NOT NULL OR group_id IS NOT NULL)");
 
         migrationBuilder.CreateIndex(
             name: "IX_account_numbers_number_print",
@@ -289,6 +321,9 @@ public partial class _20261226094810_ImportFileFirst : Migration
             name: "import_answers");
 
         migrationBuilder.DropTable(
+            name: "import_files");
+
+        migrationBuilder.DropTable(
             name: "import_given_ids");
 
         migrationBuilder.DropTable(
@@ -296,6 +331,10 @@ public partial class _20261226094810_ImportFileFirst : Migration
 
         migrationBuilder.DropCheckConstraint(
             name: "ck_imports_kept_ones_have_an_account",
+            table: "imports");
+
+        migrationBuilder.DropCheckConstraint(
+            name: "ck_imports_only_drafts_have_content",
             table: "imports");
 
         migrationBuilder.DropColumn(
@@ -351,6 +390,10 @@ public partial class _20261226094810_ImportFileFirst : Migration
             table: "imports");
 
         migrationBuilder.DropColumn(
+            name: "records_shared",
+            table: "imports");
+
+        migrationBuilder.DropColumn(
             name: "removed_at",
             table: "imports");
 
@@ -375,5 +418,10 @@ public partial class _20261226094810_ImportFileFirst : Migration
             oldClrType: typeof(Guid),
             oldType: "uuid",
             oldNullable: true);
+
+        migrationBuilder.AddCheckConstraint(
+            name: "ck_imports_only_drafts_have_content",
+            table: "imports",
+            sql: "(content IS NOT NULL) = (state = 'Draft')");
     }
 }

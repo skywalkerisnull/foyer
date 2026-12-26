@@ -111,7 +111,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     }
 
     [Fact]
-    public async Task An_old_loan_with_two_mistakes_is_added_and_changes_nothing_else()
+    public async Task Two_old_loans_are_added_and_change_nothing_else()
     {
         // A household that has everything else, as one extended before there was an interest check.
         Assert.True(await ExtendAsync(through: new WithoutInterestCheck()) == 0, output.ToString());
@@ -123,11 +123,13 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.Contains("Old car loan, closed 2026-06-01: 12 interest charges, overcharged $11.50 in all", output.ToString());
         foreach (var (was, now) in before.Zip(await TodayAsync())) Assert.Equal(was, now);
 
-        // What was owed on it at each month's end is all that net worth ever changed by. The figures are from the script named in LoanInterestTests.
+        // What was owed on each at a month's end, less what was in the offset, is all that net worth ever changed by. The first's figures are
+        // from the script named in LoanInterestTests, and the second's were worked out the same way, apart from the tool.
         long[] owed = [11_000_00, 10_084_73, 9_165_18, 8_238_61, 7_302_93, 6_355_55, 5_400_35, 4_440_06, 3_473_26, 2_501_96, 1_522_00, 535_06];
+        long[] renovation = [22_500_00, 21_133_29, 19_762_77, 18_384_12, 16_993_76, 15_598_67, 14_172_78, 12_725_32, 11_269_27, 9_801_55, 8_328_14, 6_845_54];
         var after = await WorthAsync();
         Assert.Equal(worth.Select(p => p.Key), after.Select(p => p.Key));
-        Assert.Equal(owed, worth.Where(p => p.Value != after[p.Key]).OrderBy(p => p.Key).Select(p => p.Value - after[p.Key]));
+        Assert.Equal(owed.Zip(renovation, (car, other) => car + other - 6_000_00), worth.Where(p => p.Value != after[p.Key]).OrderBy(p => p.Key).Select(p => p.Value - after[p.Key]));
         Assert.All(worth.Where(p => p.Key >= new DateOnly(2026, 6, 1)), p => Assert.Equal(p.Value, after[p.Key]));
 
         // Closed, and checked all the same.
@@ -141,9 +143,17 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.Null(check.Charges[8].Cause);
         Assert.Empty(check.Gaps);
 
+        // The other's charges are right because its savings account counts from 14 November and not before.
+        var all = (await GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts;
+        check = await GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{all.Single(a => a.Name == "Old renovation loan").Id}/interestCheck");
+        Assert.Equal([133_29, 129_48, 121_35, 109_64, 104_91, 74_11, 52_54, 43_95, 32_28, 26_59, 17_40, 9_04], check.Charges.Select(c => c.ChargedCents));
+        Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0), (c.State, c.DifferenceCents)));
+        Assert.Equal((all.Single(a => a.Name == "Old savings").Id, Household.Day(2025, 11, 14), null), (check.OffsetPeriods.Single().AccountId, check.OffsetPeriods.Single().From, check.OffsetPeriods.Single().To));
+
         Assert.True(await ExtendAsync() == 0, output.ToString());
         Assert.Equal(0, sent.Writes);
         Assert.Contains("\"Old car loan\" was there already", output.ToString());
+        Assert.Contains("\"Old renovation loan\" was there already", output.ToString());
     }
 
     /// <summary>Everything the household looks at today, as the server gives it.</summary>
@@ -277,7 +287,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.True(await ExtendAsync() == 0, output.ToString());
 
         // No history was added but the old loan's, and what was theirs is as it was, down to its version.
-        before.TotalCount += OldLoan.From(new(2025, 6, 1)).Rows.Count;
+        before.TotalCount += OldLoan.Car(new(2025, 6, 1)).Rows.Count + OldLoan.Renovation(new(2025, 6, 1)).Rows.Count + 1;
         Assert.Equal(before, await GetAsync<ListTransactionsResponse>("/v1/transactions"));
         var items = (await GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items;
         foreach (var theirs in new[] { broadband, piano, loan }) Assert.Equal(theirs.Version, items.Single(i => i.Id == theirs.Id).Version);

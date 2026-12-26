@@ -7,7 +7,7 @@ namespace Prospera.Server.Web;
 internal static class InterestText
 {
     public const string TotalLabel = "Differences found, if your records and rates are complete";
-    public const string DaysDiffer = "Only the days differ", SoonAfter = "Soon after another", Unknown = "Can't be checked", WaitingOnRate = "Waiting on the rate", WaitingOnOffset = "Waiting on an offset's records";
+    public const string DaysDiffer = "Only the days differ", SoonAfter = "Soon after another", Unknown = "Can't be checked", WaitingOnRate = "Waiting on the rate", WaitingOnOffset = "Waiting on an offset's records", WaitingOnStart = "Waiting on an offset's date";
     public const string CheckBalances = "Before you ask the bank, check the balance of the loan and each offset account against a statement. A missing or repeated transaction makes a charge look wrong.";
     public const string AtRateEntered = "The amounts are at the rate you entered, and aren't in a total.";
     public const string NoTotal = "No total until the rate is settled";
@@ -59,6 +59,25 @@ internal static class InterestText
         if (waiting.Count == 0) return null;
         var sum = waiting.Sum(c => c.DifferenceCents);
         return $"If nothing has moved in the offset{(waiting.SelectMany(c => c.QuietOffsets).Select(q => q.AccountId).Distinct().Count() > 1 ? "s" : "")}, {(waiting.Count == 1 ? "this is" : "these are")} {(sum == 0 ? "out by nothing" : Out(sum))}{(waiting.Count == 1 ? "" : " together")}. That isn't in a total.";
+    }
+
+    /// <summary>
+    /// The day that charges agree an offset account became one, what they come to as it is entered, and what to do whichever way it turns out. One for
+    /// each account.
+    /// </summary>
+    public static IEnumerable<(string AccountId, Google.Type.Date From, string Words)> Starts(CheckLoanInterestResponse check, Func<string, string> accountName) =>
+        check.Charges.Where(c => c.UnknownReason == InterestUnknownReason.OffsetStart).GroupBy(c => (Id: c.Cause.AccountIds[0], c.Cause.From)).Select(g =>
+        {
+            var (count, sum) = (g.Count(), g.Sum(c => c.DifferenceCents));
+            return (g.Key.Id, g.Key.From, $"{count} charges fit if {accountName(g.Key.Id)} became an offset on {DayText.Long(g.Key.From)}. As your records are, {(sum == 0 ? "they come to nothing together" : $"they are {Out(sum)} together")}. "
+                + $"That isn't in a total. If that is the day, set it. If it isn't, ask the bank to explain{(sum > 0 ? " and refund" : "")} the difference.");
+        });
+
+    /// <summary>The accounts that were only its offsets for a time, and when; null when each always was.</summary>
+    public static string? OffsetDays(CheckLoanInterestResponse check, Func<string, string> accountName, DateOnly today)
+    {
+        var dated = check.OffsetPeriods.Where(p => p.From is not null || p.To is not null).Select(p => OffsetText.Named(accountName(p.AccountId), p, today)).ToList();
+        return dated.Count == 0 ? null : $"Only the nights it was an offset count: {AccountText.List(dated)}. The first and last days' nights are both counted.";
     }
 
     /// <summary>How a leap year is counted; null when there is none.</summary>
@@ -117,6 +136,7 @@ internal static class InterestText
         InterestUnknownReason.StatementDiffers => "A statement balance recorded around then isn't what your transactions come to, on the loan or an offset account. Look for a missing or repeated one.",
         InterestUnknownReason.FixedRate => "It fits with an offset not counted. Offsets often don't count while a rate is fixed, and this one was. Check your loan contract.",
         InterestUnknownReason.CountingUndecided => "It fits if this bank counts the night of the day it charges, as some do. Ask the bank, or wait: a few more charges will show.",
+        InterestUnknownReason.OffsetStart => $"It fits if {accountName(charge.Cause.AccountIds[0])} became an offset on {DayText.Long(charge.Cause.From)}. If that is the day, set it on that account's page.",
         InterestUnknownReason.RecordsOut => "It fits if your records are out, as it says at the top.",
         InterestUnknownReason.RateDoubtful => "It fits another rate, as it says at the top.",
         _ => $"No rate is entered for before {DayText.Short(firstRate)}. At that day's rate it would be {MoneyText.Format(charge.ExpectedCents)}."
@@ -163,6 +183,7 @@ internal static class InterestText
             InterestCauseKind.RateDate => $"the {RateText.Format(cause.RateBp)} rate had started on {DayText.Short(cause.From)}"
                 + (cause.From.ToDay() <= charge.From.ToDay() ? " or earlier" : cause.From.ToDay() > charge.To.ToDay() ? " or later" : ""),
             InterestCauseKind.OffsetIgnored => $"{accounts} {(cause.AccountIds.Count == 1 ? "wasn't" : "weren't")} taken off what was owed",
+            InterestCauseKind.OffsetStart => $"{accounts} became an offset on {DayText.Long(cause.From)}",
             InterestCauseKind.LeapYear => $"the days in the leap year were divided by {cause.DaysInYear}, not {(cause.DaysInYear == 366 ? 365 : 366)}",
             InterestCauseKind.Weekend => "weekend money in offset counted from the Monday",
             InterestCauseKind.OtherDays => $"it covers {Days(cause.From, cause.To)}, not {Days(charge.From, charge.To)}",
@@ -170,7 +191,8 @@ internal static class InterestText
             _ => $"the rate was {RateText.Format(cause.RateBp)}, not {Rates(charge)}",
         };
         return $"Likely cause: the charge is what it would be if {what}." + (cause.Kind is InterestCauseKind.RateDate or InterestCauseKind.OtherRate ? " Check the rate you entered against the bank's letters first."
-            : cause.Kind == InterestCauseKind.OffsetIgnored ? " If the rate was fixed then, that may be right: offsets often don't count while it is."
+            : cause.Kind == InterestCauseKind.OffsetIgnored ? " If the rate was fixed then, that may be right: offsets often don't count while it is. It is right too if the account wasn't an offset yet."
+            : cause.Kind == InterestCauseKind.OffsetStart ? " Check the day entered for it first."
             : cause.Kind == InterestCauseKind.LeapYear ? " Some banks do that. Your loan contract says which." : "");
     }
 }
