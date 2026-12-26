@@ -1151,6 +1151,9 @@ message PreviewSharingResponse {
   google.type.Date opening_from = 5;
   // What people owed each other that day, those with nothing left out.
   repeated OwedBetween opening_between = 6;
+  // What the cards say the household owed each person that day, for those it differs for, when opening goes by what was saved for that very day.
+  // Older purchases may have come in since.
+  repeated OwedAmount opening_by_cards = 7;
 }
 
 // What one budget owed another.

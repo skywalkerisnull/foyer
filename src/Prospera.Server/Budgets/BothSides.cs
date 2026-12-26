@@ -25,7 +25,8 @@ public sealed record MarkedMove(MarkedSide? Left, IReadOnlyList<(MarkedSide Side
 /// </summary>
 /// <remarks>
 /// First each payment is given an arrival of its own amount, then one of nearly that amount. What is left is shared out so that as much as possible of what
-/// arrived belongs to something that left. That is what keeps the total right: when every side is marked, it is never more than what left.
+/// arrived belongs to something that left. That is what keeps the total right: when every side is marked, it is never more than what left. Then what arrived
+/// is another payment after all when most of it still has nothing that left.
 /// </remarks>
 public static class BothSides
 {
@@ -48,6 +49,10 @@ public static class BothSides
     private sealed class Matching(MarkedSide[] left, MarkedSide[] arrived)
     {
         private readonly long[] leftOver = [.. left.Select(o => o.Cents)], arrivedOver = [.. arrived.Select(i => i.Cents)];
+        /// <summary>The arrivals that belong to nothing that left.</summary>
+        private readonly bool[] apart = new bool[arrived.Length];
+        /// <summary>The arrivals in the days each payment may take: few of them, however many there are.</summary>
+        private readonly int[][] days = [.. left.Select(o => Between(arrived, o.On.AddDays(-EarlyDays), o.On.AddDays(Days)))];
         /// <summary>How much of each payment each arrival is.</summary>
         private readonly SortedDictionary<int, long>[] parts = [.. left.Select(_ => new SortedDictionary<int, long>())];
 
@@ -63,7 +68,7 @@ public static class BothSides
 
             Share(Marked);
             // Only a payment that something was marked to arrive from can have gone to more than one account.
-            var several = left.Select((_, o) => Enumerable.Range(0, arrived.Length).Any(i => Marked(o, i))).ToArray();
+            var several = left.Select((_, o) => days[o].Any(i => Marked(o, i))).ToArray();
             foreach (var (o, i) in Pairs((o, i) => several[o] && Near(o, i)))
             {
                 if (IsWaiting(o) && leftOver[o] == arrivedOver[i]) Take(o, i, leftOver[o]);
@@ -76,6 +81,8 @@ public static class BothSides
             {
                 if (arrivedOver[i] == arrived[i].Cents && arrivedOver[i] <= leftOver[o]) Take(o, i, arrivedOver[i]);
             }
+
+            PartUnlike(several);
 
             for (var o = 0; o < left.Length; o++)
             {
@@ -97,15 +104,56 @@ public static class BothSides
             }
         }
 
+        /// <summary>
+        /// An arrival of which less than half has left isn't the other side of what did, so it stands apart, and what left looks for another. A side nobody marked
+        /// would otherwise hide a payment.
+        /// </summary>
+        private void PartUnlike(bool[] several)
+        {
+            for (var i = Unlike(); i >= 0; i = Unlike())
+            {
+                // What was taken for a fee can belong to it, too.
+                Share((o, n) => several[o] && Near(o, n), i);
+                if (!IsUnlike(i)) continue;
+                apart[i] = true;
+                foreach (var o in Enumerable.Range(0, left.Length).Where(o => parts[o].ContainsKey(i)))
+                {
+                    leftOver[o] += parts[o][i];
+                    parts[o].Remove(i);
+                }
+
+                arrivedOver[i] = arrived[i].Cents;
+                Share(Marked);
+                Share((o, n) => several[o] && Near(o, n));
+            }
+
+            int Unlike() => Enumerable.Range(0, arrived.Length).Where(IsUnlike).FirstOrDefault(-1);
+            bool IsUnlike(int i) => arrivedOver[i] < arrived[i].Cents && 2 * (arrived[i].Cents - arrivedOver[i]) < arrived[i].Cents;
+        }
+
         private int DaysTaken(int o, int i) => arrived[i].On.DayNumber - left[o].On.DayNumber;
-        private bool Near(int o, int i) => DaysTaken(o, i) is >= -EarlyDays and <= Days;
+        private bool Near(int o, int i) => !apart[i] && DaysTaken(o, i) is >= -EarlyDays and <= Days;
         private bool Marked(int o, int i) => left[o].To == arrived[i].To && Near(o, i);
         private bool IsFee(int o, long cents) => cents * FeePart <= left[o].Cents;
         /// <summary>Whether more than a fee of it is still to arrive. Nothing of it having arrived, all of it is.</summary>
         private bool IsWaiting(int o) => leftOver[o] > 0 && !IsFee(o, leftOver[o]);
 
+        private static int[] Between(MarkedSide[] arrived, DateOnly from, DateOnly to)
+        {
+            var (low, high) = (0, arrived.Length);
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (arrived[middle].On < from) low = middle + 1;
+                else high = middle;
+            }
+
+            while (high < arrived.Length && arrived[high].On <= to) high++;
+            return [.. Enumerable.Range(low, high - low)];
+        }
+
         private IEnumerable<(int Out, int In)> Pairs(Func<int, int, bool> may) =>
-            Enumerable.Range(0, left.Length).SelectMany(o => Enumerable.Range(0, arrived.Length).Where(i => may(o, i)).Select(i => (o, i)));
+            Enumerable.Range(0, left.Length).SelectMany(o => days[o].Where(i => may(o, i)).Select(i => (o, i)));
 
         private void TakeWhole(int o, int i)
         {
@@ -129,12 +177,13 @@ public static class BothSides
         /// Shares out what is still to arrive over what arrived. Where the only arrival a payment could have is taken by another that could have a different
         /// one, they change over: the shortest such chain first, until there is none.
         /// </summary>
-        private void Share(Func<int, int, bool> may)
+        /// <param name="only">The one arrival to fill, also from what was taken for a fee; null for all of them.</param>
+        private void Share(Func<int, int, bool> may, int? only = null)
         {
-            var reach = left.Select((_, o) => Enumerable.Range(0, arrived.Length).Where(i => may(o, i)).ToArray()).ToArray();
+            var reach = left.Select((_, o) => days[o].Where(i => may(o, i)).ToArray()).ToArray();
             for (var o = 0; o < left.Length; o++)
             {
-                while (IsWaiting(o) && Chain(o, reach) is { } chain)
+                while ((only is null ? IsWaiting(o) : leftOver[o] > 0) && Chain(o, reach, only) is { } chain)
                 {
                     var cents = Math.Min(leftOver[o], arrivedOver[chain[^1].In]);
                     for (var step = 1; step < chain.Count; step++) cents = Math.Min(cents, parts[chain[step].Out][chain[step - 1].In]);
@@ -150,7 +199,7 @@ public static class BothSides
         }
 
         /// <summary>From a payment to an arrival with something over: each takes an arrival from the next, and the last takes a free one.</summary>
-        private List<(int Out, int In)>? Chain(int start, int[][] reach)
+        private List<(int Out, int In)>? Chain(int start, int[][] reach, int? only)
         {
             var (from, seen, queue) = (new Dictionary<int, (int Out, int Before)>(), new HashSet<int> { start }, new Queue<(int Out, int Before)>([(start, -1)]));
             while (queue.TryDequeue(out var at))
@@ -158,7 +207,7 @@ public static class BothSides
                 foreach (var i in reach[at.Out])
                 {
                     if (!from.TryAdd(i, at)) continue;
-                    if (arrivedOver[i] > 0)
+                    if (arrivedOver[i] > 0 && (only ?? i) == i)
                     {
                         var chain = new List<(int, int)>();
                         for (var end = i; end >= 0; end = from[end].Before) chain.Insert(0, (from[end].Out, end));

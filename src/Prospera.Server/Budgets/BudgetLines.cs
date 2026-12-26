@@ -146,9 +146,10 @@ public sealed class BudgetLines(ProsperaDbContext db)
     /// <summary>What was marked as a transfer between two budget accounts, on either of them, put together: also what was on its way when shared spending started.</summary>
     public async Task<IReadOnlyList<MarkedMove>> MarkedMovesAsync(Sharing sharing, CancellationToken ct)
     {
-        if (sharing.From is not { } start) return [];
-        var (accounts, since) = (sharing.BudgetByAccount.Keys.ToArray(), start.AddDays(-2 * BothSides.Days));
-        return await MarkedMovesAsync(db.Transactions.Where(t => t.Date >= since && accounts.Contains(t.AccountId) && accounts.Contains(t.TransferAccountId!.Value)), ct);
+        if (!sharing.IsOn) return [];
+        // All there ever were: leaving out the oldest first could leave an arrival without what it belongs to, and that would take the next one's.
+        var accounts = sharing.BudgetByAccount.Keys.ToArray();
+        return await MarkedMovesAsync(db.Transactions.Where(t => accounts.Contains(t.AccountId) && accounts.Contains(t.TransferAccountId!.Value)), ct);
     }
 
     /// <summary>The same for the marked ones among some transactions.</summary>
@@ -165,9 +166,9 @@ public sealed class BudgetLines(ProsperaDbContext db)
         return [.. moved.Select(m => (m.OtherAccountId, sharing.BudgetByAccount[m.AccountId], m.Cents))];
     }
 
-    /// <summary>What each of some of the budget's envelopes had bought on the accounts of each other budget in each of some weeks. A week without has none.</summary>
+    /// <summary>What each of some of the budget's envelopes had bought on the accounts of each budget, its own too, in each of some weeks. A week without has none.</summary>
     /// <param name="weeks">The weeks' Mondays, in order and without gaps.</param>
-    public async Task<IReadOnlyList<BoughtByOther>> BoughtByOthersAsync(BudgetScheme scheme, IReadOnlySet<Guid> envelopes, DateOnly[] weeks, CancellationToken ct) =>
+    public async Task<IReadOnlyList<BoughtByOther>> BoughtInAsync(BudgetScheme scheme, IReadOnlySet<Guid> envelopes, DateOnly[] weeks, CancellationToken ct) =>
     [
         .. (await WeeklyAsync(scheme, weeks, c => c.Kind != LineKind.PaidFor && c.EnvelopeId is { } id && envelopes.Contains(id), ct))
             .Select(p => new BoughtByOther(p.Key.Envelope!.Value, p.Key.Other, p.Key.Week, p.Sum())),
@@ -186,8 +187,8 @@ public sealed class BudgetLines(ProsperaDbContext db)
         var sorted = await CategoryLines.Query(db, Others(scheme, weeks[0], weeks[^1].AddDays(6)))
             .GroupBy(l => new { Week = WidthBucket(l.Date, weeks), l.AccountId, l.CategoryId, l.ForBudgetId })
             .Select(g => new { g.Key.Week, g.Key.AccountId, g.Key.CategoryId, g.Key.ForBudgetId, Cents = g.Sum(l => l.AmountCents) }).ToListAsync(ct);
-        return sorted.SelectMany(s => scheme.OfPurchase(s.AccountId, s.CategoryId, s.ForBudgetId, weeks[s.Week - 1]).Where(c => c.Other is not null && wanted(c.Counted))
-            .Select(c => (Key: (c.Counted.EnvelopeId, c.Other!.Value, s.Week - 1), Cents: -s.Cents))).ToLookup(p => p.Key, p => p.Cents);
+        return sorted.SelectMany(s => scheme.OfPurchase(s.AccountId, s.CategoryId, s.ForBudgetId, weeks[s.Week - 1]).Where(c => wanted(c.Counted))
+            .Select(c => (Key: (c.Counted.EnvelopeId, c.Other ?? scheme.Budget.Id, s.Week - 1), Cents: -s.Cents))).ToLookup(p => p.Key, p => p.Cents);
     }
 
     /// <summary>A budget's lines between two dates, newest first. Transfers inside it are left out.</summary>

@@ -24,6 +24,17 @@ public class ExpectedBackTests
         Assert.Equal((60_00, 30_00), (ExpectedBack.Least(bought, Sam, 1, 7, _ => 90_00), ExpectedBack.Least(bought, Alex, 1, 7, _ => 90_00)));
     }
 
+    /// <summary>
+    /// Groceries has $892.85 in the 25 days. Sam's card and the household's own have $200.00 a week each, so half of it is Sam's: $446.42.
+    /// </summary>
+    [Fact]
+    public void What_the_budget_buys_itself_has_its_share()
+    {
+        var household = Guid.NewGuid();
+
+        Assert.Equal(446_42, ExpectedBack.Least([new(Groceries, Sam, 0, 200_00), new(Groceries, household, 0, 200_00)], Sam, 1, 25, _ => 892_85));
+    }
+
     /// <summary>$80.00 and $30.00 in one week, and only $50.00 in the other.</summary>
     [Fact]
     public void The_week_with_the_least_of_all_envelopes_counts()

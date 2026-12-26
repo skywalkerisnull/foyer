@@ -250,12 +250,27 @@ else
         var saved = sharing.On ? sharing.Owed.FirstOrDefault(o => o.BudgetId == budgetId && SharingText.IsJoint(o.OtherBudgetId))?.OpeningCents ?? 0 : 0;
         var stays = sharing.On && choice!.From.ToDay() == sharing.From.ToDay();
         var used = choice!.Opening.FirstOrDefault(o => o.BudgetId == budgetId)?.Cents ?? (stays ? saved : worked);
+        var byCards = stays ? worked : preview!.OpeningByCards.FirstOrDefault(o => o.BudgetId == budgetId)?.Cents;
         var hint = "Put a minus in front if it was the other way round." + (used != worked ? $" Prospera works out {MoneyText.Format(worked)}." : "")
             + (!stays && saved != 0 && saved != used ? $" {MoneyText.Format(saved)} is saved for the start on {DayText.Short(sharing.From)}." : "");
         return @<text>
             <input type="hidden" name="@(SharingForms.Shown + budgetId)" value="@MoneyText.ForInput(used)" />
             <Field Name="@("owed-" + budgetId)" Label="@($"The household owed {names!.BudgetName(budgetId)}")" Money="true" Value="@MoneyText.ForInput(used)" Hint="@hint" autocomplete="off" />
+            @if (byCards is { } cards && cards != used)
+            {
+                <p><Icon Name="alert" /> The newest purchases still unpaid on the cards then come to @MoneyText.Format(cards). Older ones may have come in since it was saved. <a class="tap" href="@With(budgetId, cards)">Use @MoneyText.Format(cards)</a></p>
+            }
         </text>;
+    }
+
+    /// <summary>The address of this preview with another amount for one person.</summary>
+    private string With(string budgetId, long cents)
+    {
+        var query = new List<KeyValuePair<string, string?>> { new("from", fromText) };
+        query.AddRange(choice!.Categories.Select(c => KeyValuePair.Create(c.ForBudgetId.Length > 0 ? "category" : "offered", (string?)c.Id)));
+        query.AddRange(choice.Accounts.Select(a => KeyValuePair.Create("account-" + a.Id, (string?)a.ForBudgetId)));
+        query.AddRange(choice.Opening.Where(o => o.BudgetId != budgetId).Append(new OwedAmount { BudgetId = budgetId, Cents = cents }).Select(o => KeyValuePair.Create("owed-" + o.BudgetId, (string?)MoneyText.ForInput(o.Cents))));
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(SharingText.Page, query);
     }
 
     /// <summary>Where the amounts come from.</summary>
