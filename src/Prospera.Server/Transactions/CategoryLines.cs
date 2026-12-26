@@ -16,6 +16,8 @@ public sealed record CategoryLine
     public Guid? CategoryId { get; init; }
     /// <summary>The budget the part, or else the transaction, was itself said to be for.</summary>
     public Guid? ForBudgetId { get; init; }
+    /// <summary>The payment that settled the transaction, by its id on the card.</summary>
+    public Guid? SettledBy { get; init; }
 }
 
 /// <summary>The one place that knows a transaction's category can be in its parts instead.</summary>
@@ -38,6 +40,7 @@ public static class CategoryLines
             CategoryId = (Guid?)s!.CategoryId ?? t.CategoryId,
             // As Sharing.OwnOf.
             ForBudgetId = s!.ForBudgetId ?? (t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId),
+            SettledBy = t.SettledBy,
         };
 
     /// <summary>The transactions in a category, whole or in part.</summary>

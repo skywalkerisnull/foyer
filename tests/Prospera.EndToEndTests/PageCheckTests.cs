@@ -39,7 +39,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
             { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 18)), AmountCents = 9_900, Description = "Payment thank you" });
         // What a card payment was for: one is waiting, and once shared spending is on another has its purchases.
-        var (sams, bought) = await scene.SamsCardAsync(daysLater: 13);
+        var (sams, _) = await scene.SamsCardAsync(daysLater: 13);
+        var bought = await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = sams.Id, Date = Scene.Day(new(2026, 12, 22)), AmountCents = -1_234, Description = "Kiosk" });
         await scene.PayCardAsync(sams, new(2026, 12, 23), 21_247);
         var waiting = $"/settle/payments/{(await scene.PayCardAsync(sams, new(2026, 12, 24), 6_050)).Id}";
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
@@ -71,7 +72,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
 
         var payments = (await scene.Api.CallAsync<ListCardPaymentsResponse>(HttpMethod.Get, "/v1/cardPayments")).Waiting;
         var paid = payments.Single(p => p.AmountCents == 21_247);
-        await scene.Api.CallAsync<SettlePurchasesResponse>(HttpMethod.Post, $"/v1/cardPayments/{paid.Id}:settle", new SettlePurchasesRequest { Version = paid.Version, TransactionIds = { bought.Take(3).Select(t => t.Id) } });
+        await scene.Api.CallAsync<SettlePurchasesResponse>(HttpMethod.Post, $"/v1/cardPayments/{paid.Id}:settle", new SettlePurchasesRequest { Version = paid.Version, TransactionIds = { bought.Id } });
         addresses.AddRange([$"/settle/payments/{paid.Id}", waiting + "?older=true"]);
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.

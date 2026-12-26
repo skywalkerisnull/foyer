@@ -1,6 +1,7 @@
 namespace Prospera.Server.Budgets;
 
 /// <summary>What one budget's accounts paid for another, less what was refunded, on a day or from it until the next that matters.</summary>
+/// <param name="Date">When it is owed from. What a payment settled is owed no later than the payment, so the payment pays it back.</param>
 public sealed record Bought(DateOnly Date, Guid For, Guid PaidBy, long Cents);
 
 /// <summary>A transaction of a transfer between two budgets.</summary>

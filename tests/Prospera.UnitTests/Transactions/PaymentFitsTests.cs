@@ -99,4 +99,54 @@ public class PaymentFitsTests
         // Over the ceiling nothing is looked for.
         Assert.False(PaymentFits.Find(PaymentFits.CentsMost + 1, items).Finished);
     }
+
+    /// <summary>
+    /// Payments that weren't for any set of what is on the card: something off it, or for older purchases. In whole cents or ending as prices do, as the
+    /// purchases also do in half of the households. Fewer than 1 in 100 may settle at any number of purchases.
+    /// </summary>
+    [Theory]
+    [InlineData(6)]
+    [InlineData(8)]
+    [InlineData(10)]
+    [InlineData(12)]
+    [InlineData(14)]
+    [InlineData(16)]
+    [InlineData(20)]
+    [InlineData(30)]
+    [InlineData(40)]
+    public void A_payment_that_was_for_no_set_hardly_ever_settles(int purchases)
+    {
+        const int Tries = 1200;
+        var random = new Random(purchases);
+        var settled = 0;
+        for (var i = 0; i < Tries; i++)
+        {
+            var prices = i % 2 == 0;
+            FitCandidate[] items = [.. Enumerable.Range(0, purchases).Select(day => Bought(day % 14, Amount(3, 180, prices)) with { Id = Guid.NewGuid() })];
+            var most = (int)Math.Min(1_500, items.Sum(c => c.Cents) / 100);
+            var paid = (i % 3) switch { 0 => Amount(20, most, prices), 1 => Amount(20, most, false), _ => random.Next(2, Math.Max(3, most / 10)) * 10_00L };
+            if (Settles(paid, items)) settled++;
+        }
+
+        Assert.True(settled * 100 < Tries, $"{settled} of {Tries} settled.");
+
+        long Amount(int from, int to, bool price) => (random.Next(from, Math.Max(from + 1, to)) * 100L) + (price ? new[] { 0, 0, 50, 95, 99 }[random.Next(5)] : random.Next(100));
+    }
+
+    private static bool Settles(long paid, IReadOnlyCollection<FitCandidate> items) => PaymentFits.Find(paid, items) is { Only: not null, Unlikely: true } && paid % 10_00 != 0;
+
+    /// <summary>
+    /// The six can make 63 totals, 19 of them from $169.98 to $254.96, which are 8,499 amounts: 1 in 447. Of the 85 that end in 47 cents, $254.47 is the only other.
+    /// </summary>
+    [Fact]
+    public void Few_purchases_make_so_few_totals_that_one_is_hardly_there_by_chance()
+    {
+        FitCandidate[] six = [Bought(1, 86_20), Bought(3, 64_90), Bought(4, 61_37), Bought(5, 18_50), Bought(7, 42_00), Bought(9, 129_95)];
+
+        Assert.True(Settles(212_47, six));
+        // Of whole dollars alone, one total in a few is the payment's by chance.
+        FitCandidate[] whole = [Bought(1, 59_00), Bought(2, 47_00), Bought(3, 31_00), Bought(4, 83_00)];
+        Assert.NotNull(PaymentFits.Find(106_00, whole).Only);
+        Assert.False(Settles(106_00, whole));
+    }
 }

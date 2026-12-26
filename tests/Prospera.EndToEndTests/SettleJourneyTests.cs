@@ -31,7 +31,11 @@ public sealed class SettleJourneyTests(E2eFixture fixture)
         await Assertions.Expect(page.Locator("[aria-labelledby=waiting]")).ToHaveCountAsync(0);
 
         await page.Locator("[aria-labelledby=settled]").GetByRole(AriaRole.Button, new() { NameRegex = new("212[.]47") }).ClickAsync();
-        await Assertions.Expect(page.Locator("[aria-labelledby=waiting]")).ToContainTextAsync("1 suggestion");
+        await Assertions.Expect(page.Locator("[aria-labelledby=waiting]")).ToContainTextAsync("Prospera asks because someone took this back before.");
+
+        // One tap confirms the one that fits, from the list.
+        await page.Locator("[aria-labelledby=waiting]").GetByRole(AriaRole.Button).ClickAsync();
+        await Assertions.Expect(page.Locator("[aria-labelledby=waiting]")).ToHaveCountAsync(0);
     }
 
     [Fact]

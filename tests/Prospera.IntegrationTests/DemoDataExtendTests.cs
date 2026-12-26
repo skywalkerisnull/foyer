@@ -90,6 +90,33 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
             Name = name, Kind = RecurringKind.Bill, AccountId = account.Id, CategoryId = categoryId, AmountCents = cents, Frequency = Frequency.Monthly, FirstDue = Household.Day(2027, 1, 8), MatchText = text,
         });
 
+    /// <summary>Only while shared spending is on, so the first time adds everything else. The second adds the two accounts and leaves what was there as it was.</summary>
+    [Fact]
+    public async Task Card_payments_to_settle_are_added_once_shared_spending_is_on_and_change_nothing_else()
+    {
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Contains("Skipped the card payments to settle: shared spending is off.", output.ToString());
+        var sharing = await GetAsync<SharedSpending>("/v1/sharing");
+        await api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest { Version = sharing.Version, Choice = new() { On = true, From = sharing.Earliest } });
+        var accounts = await AccountsAsync();
+        await GoToAsync(new(2027, 1, 20));
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+
+        var after = await AccountsAsync();
+        Assert.Equal(["Card money", "Weekend card"], after.Keys.Except(accounts.Keys).Order());
+        Assert.All(accounts, a => Assert.Equal((a.Value.BalanceCents, a.Value.Version), (after[a.Key].BalanceCents, after[a.Key].Version)));
+        Assert.Equal(0, after["Card money"].BalanceCents);
+        var card = after["Weekend card"].Id;
+        var payments = await GetAsync<ListCardPaymentsResponse>("/v1/cardPayments");
+        Assert.Equal((151_11, SettledHow.Prospera), payments.Settled.Where(p => p.AccountId == card).Select(p => (p.AmountCents, p.How)).Single());
+        Assert.Equal([(200_00L, 1, SettleDoubt.RoundAmount), (60_50L, 2, SettleDoubt.Unspecified)], payments.Waiting.Where(p => p.AccountId == card).Select(p => (p.AmountCents, p.SetCount, p.Doubt)));
+        Assert.DoesNotContain(payments.Settled, p => p.AccountId != card);
+
+        Assert.True(await ExtendAsync() == 0, output.ToString());
+        Assert.Equal(0, sent.Writes);
+    }
+
     [Fact]
     public async Task Goals_on_envelopes_are_added_to_a_household_that_has_the_others()
     {

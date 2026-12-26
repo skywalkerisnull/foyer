@@ -19,6 +19,10 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
     /// <summary>How the change record names it.</summary>
     public const string Name = "Prospera";
 
+    /// <summary>What it has linked or marked, and which of those waited for the very account that the other side is on.</summary>
+    private readonly List<TransactionEntity> linked = [];
+    private readonly HashSet<Guid> waited = [];
+
     /// <summary>
     /// Links what the transactions just added make certain. Its own database transaction, after theirs is saved, with every
     /// account locked, so that two at once take turns. Who added them must be known already.
@@ -27,6 +31,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
     {
         if (added.Count == 0) return;
         db.ChangeTracker.Clear();
+        linked.Clear();
+        waited.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var accounts = await db.LockAccountsAsync(await db.Accounts.Select(a => a.Id).ToListAsync(ct), ct);
         var fresh = added.ToHashSet();
@@ -43,6 +49,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         await LinkCertainAsync(suggestions, fresh, fits, paid, accounts, ct);
         await db.SaveChangesAsync(ct);
         await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
+        // A credit that was taken for a refund is a payment after all.
+        await PaymentSettler.DissolveAsync(db, changes, linked, ct, waited);
         await db.SaveChangesAsync(ct);
         // What came in may be the payment, or the purchases that an earlier one was for.
         // A payment can have waited on its card for the account it came from.
@@ -106,6 +114,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             // The side that was waiting keeps who said it was a transfer, and why.
             (side.TransferId, side.TransferAccountId) = (id, null);
             (arrived.TransferId, arrived.LinkedBy, arrived.LinkedReason) = (id, LinkSource.Prospera, reason);
+            linked.AddRange([side, arrived]);
+            waited.Add(side.Id);
             var (outgoing, incoming) = side.AmountCents < 0 ? (side, arrived) : (arrived, side);
             Record(id, outgoing, incoming, accounts, reason);
         }
@@ -134,6 +144,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
 
             var id = Guid.CreateVersion7();
             foreach (var row in new[] { outgoing, incoming }) (row.TransferId, row.LinkedBy, row.LinkedReason) = (id, LinkSource.Prospera, Short(reason));
+            linked.AddRange([outgoing, incoming]);
 
             Record(id, outgoing, incoming, accounts, reason);
         }
@@ -161,6 +172,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             if (transfers.Any(i => (i.AccountId == row.AccountId ? i.OtherAccountId : i.OtherAccountId == row.AccountId ? i.AccountId : other) != other && CouldPay(i, row))) continue;
             var reason = $"pays {due.Item}, due {Day(due.Due)}";
             (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (other, LinkSource.Prospera, Short(reason));
+            linked.Add(row);
             changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name), new("by", null, Name), new("reason", null, reason)]);
         }
     }

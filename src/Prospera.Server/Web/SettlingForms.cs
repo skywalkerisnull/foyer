@@ -33,6 +33,7 @@ internal static class SettlingForms
         // Nothing ticked isn't the same as saying it was for nothing in particular.
         if (ids is not { Length: > 0 }) throw new ApiPreconditionException("Tick at least one purchase.");
         await api.SettlePurchasesAsync(new() { Id = id.ToString(), Version = version, TransactionIds = { ids } }, ct);
-        return Results.Redirect(SharingText.Page);
+        // Where the next one waits.
+        return Results.Redirect(SharingText.Page + "#waiting");
     }
 }
