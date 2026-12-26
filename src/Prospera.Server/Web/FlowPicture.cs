@@ -220,7 +220,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             var there = each.Movements.Sum(m => m.AmountCents);
             var back = flow.Movements.Where(m => each.Movements.Any(e => e.From.Equals(m.To) && e.To.Equals(m.From))).Sum(m => m.AmountCents);
             var why = there == each.Cents ? "" : there - back == each.Cents ? $", {MoneyText.Format(there)} there and {MoneyText.Format(back)} back" : $", {MoneyText.Format(there)} less what came back";
-            return $"{MoneyText.Format(each.Cents)}{why}, {FlowText.Count(count)}, {FlowText.Days(first, until)}";
+            return $"{MoneyText.Format(each.Cents)}{why}, {FlowText.Count(flow, count)}, {FlowText.Days(first, until)}";
         }
     }
 
@@ -355,6 +355,15 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
                     bottom = node.Y - Between;
                 }
             }
+        }
+
+        // Each column's money about the middle, so that none hangs in a corner. Moving a whole column changes the order of nothing.
+        foreach (var column in columns)
+        {
+            var weights = column.Select(n => (n.Middle, Size: Math.Max(n.In.Sum(p => p.Thickness), n.Out.Sum(p => p.Thickness)))).ToList();
+            var off = (height / 2) - (weights.Sum(w => w.Middle * w.Size) / weights.Sum(w => w.Size));
+            off = Math.Clamp(off, Math.Min(0, -column[0].Y), Math.Max(0, height - column[^1].Y - column[^1].Height));
+            foreach (var node in column) node.Y += off;
         }
 
         return height;

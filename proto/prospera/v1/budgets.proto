@@ -34,13 +34,24 @@ service BudgetService {
     };
   }
 
-  // Switches an account into its owners' budget, or out of every budget. FAILED_PRECONDITION when its balance
-  // comes from values, or it is closed.
+  // Switches an account into its owners' budget, or out of every budget. One that is out already and is said to stay
+  // out isn't suggested again. FAILED_PRECONDITION when its balance comes from values, or it is closed.
   rpc SetBudgetAccount(SetBudgetAccountRequest) returns (SetBudgetAccountResponse) {
     option (google.api.http) = {
       put: "/v1/budgets/accounts/{account_id}"
       body: "*"
     };
+  }
+
+  // Works out what SetBudgetAccount would change in every budget's figures, and changes nothing. Refused as it is.
+  rpc PreviewBudgetAccount(PreviewBudgetAccountRequest) returns (PreviewBudgetAccountResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts/{account_id}/preview"};
+  }
+
+  // Lists the accounts that money only passes through, such as one that a loan is paid from, and that no budget
+  // counts. An account that SetBudgetAccount was used for isn't in it.
+  rpc SuggestBudgetAccounts(SuggestBudgetAccountsRequest) returns (SuggestBudgetAccountsResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts:suggest"};
   }
 
   // Reads a budget for the week or month a date is in.
@@ -558,6 +569,65 @@ message SetBudgetAccountRequest {
 message SetBudgetAccountResponse {
   // The id of the budget that spends its money; empty when none does.
   string budget_id = 1;
+}
+
+// Asks what switching an account into or out of the budgets would do.
+message PreviewBudgetAccountRequest {
+  // The account's id.
+  string account_id = 1;
+  // Whether a budget would spend its money.
+  bool in_budget = 2;
+}
+
+// What would change.
+message PreviewBudgetAccountResponse {
+  // The id of the budget that would spend its money; empty when none would.
+  string budget_id = 1;
+  // Every figure that would be different, in the order of the budgets.
+  repeated BudgetAccountChange changes = 2;
+  // The ids of the running envelopes that name the account. While it is in a budget they see no transfer to it.
+  repeated string naming_envelope_ids = 3;
+}
+
+// One figure of a budget, from when it started up to today, before and after.
+message BudgetAccountChange {
+  // The budget's id.
+  string budget_id = 1;
+  // What the money counts as.
+  LineKind kind = 2;
+  // The envelope's id; empty unless it counts in one.
+  string envelope_id = 3;
+  // What it comes to as it is: negative for money out.
+  int64 before_cents = 4;
+  // What it would come to.
+  int64 after_cents = 5;
+}
+
+// Asks for the accounts that money only passes through.
+message SuggestBudgetAccountsRequest {}
+
+// The accounts, by name.
+message SuggestBudgetAccountsResponse {
+  // The first day that was looked at.
+  google.type.Date from = 1;
+  // The last day, which is today.
+  google.type.Date to = 2;
+  // At least 80% of what came into each was from accounts the budgets spend from, and at least half went on.
+  repeated BudgetAccountSuggestion suggestions = 3;
+}
+
+// An account that money only passes through.
+message BudgetAccountSuggestion {
+  // The account's id.
+  string account_id = 1;
+  // The id of the budget that would count it.
+  string budget_id = 2;
+  // Everything that came in.
+  int64 in_cents = 3;
+  // The part of that from accounts the budgets spend from.
+  int64 from_budgets_cents = 4;
+  // What went out again, but not back to such an account.
+  int64 passed_on_cents = 5;
 }
 
 // Asks for a week or a month of a budget.

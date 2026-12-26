@@ -64,6 +64,23 @@
     {
         <LoanFacts Loan="loan" Names="names" Today="today" />
         <EstimateNote />
+        @if (paidFrom is not null)
+        {
+            <Notice Icon="transfer">
+                <div class="stack stack--tight">
+                    <p>Its repayments come from @paidFrom.Name, but the forecast takes them from @names.AccountName(loan.Terms!.PaidFromAccountId).</p>
+                    <PostForm Action="@($"{Address}/paid-from")" Submit="@($"Take them from {paidFrom.Name}")">
+                        <input type="hidden" name="version" value="@termsVersion" />
+                        <input type="hidden" name="paid_from_account_id" value="@paidFrom.Id" />
+                    </PostForm>
+                </div>
+            </Notice>
+        }
+    }
+    @if (budgets is not null && (account.Kind.HoldsCash() || account.Kind == AccountKind.CreditCard))
+    {
+        var budget = budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
+        <p class="small">@(budget is null ? "Counted in no budget." : $"Counted in {BudgetText.Budget(budget.Name)}.") <a class="tap tap--after" href="@HoldingText.Page(account.Id)">@(budget is null ? "Does money pass through it? Count it in the budget" : "What that means")</a></p>
     }
     <div class="actions">
         @if (loan?.Terms is { } terms)
@@ -267,6 +284,10 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
 
     private LoanView? loan;
     private uint termsVersion;
+    /// <summary>The account that really pays the loan, when its terms name another.</summary>
+    private Account? paidFrom;
+    /// <summary>To say which one counts it. Null for a closed account and one without transactions.</summary>
+    private IReadOnlyList<Budget>? budgets;
 
     private Account? account;
     private HouseholdNames? names;
@@ -316,6 +337,8 @@ else if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromV
         if (!HasTransactions) return;
 
         transactions = (await Api.ListTransactionsAsync(new() { AccountId = account.Id })).Transactions;
+        if (loan is not null) paidFrom = LoanFigures.PaidFromInstead(loan, transactions, names.Accounts, today);
+        if (account.ClosedOn is null) budgets = await Api.ListBudgetsAsync();
         // Newest first, so each balance is the one before it without that transaction. A closed account ended at zero.
         var balance = account.BalanceCents;
         foreach (var transaction in transactions.Take(Recent))

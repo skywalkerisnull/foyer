@@ -34,12 +34,16 @@ internal static class FlowText
         _ => end.Name,
     };
 
-    /// <summary><c>3 transfers</c> or <c>1 transaction</c>.</summary>
-    public static string Count(FlowMovement movement)
+    /// <summary><c>3 transfers</c>, <c>1 card payment</c> or <c>1 transaction</c>.</summary>
+    public static string Count(GetFlowResponse flow, FlowMovement movement)
     {
-        var word = new[] { movement.From.Kind, movement.To.Kind }.Any(k => k is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.NotSorted) ? "transaction" : "transfer";
+        var word = IsCardPayment(flow, movement) ? "card payment" : new[] { movement.From.Kind, movement.To.Kind }.Any(k => k is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.NotSorted) ? "transaction" : "transfer";
         return string.Create(CultureInfo.InvariantCulture, $"{movement.Count:N0} {word}{(movement.Count == 1 ? "" : "s")}");
     }
+
+    /// <summary>Whether it pays a credit card from another account. What it pays for was counted when it was bought.</summary>
+    public static bool IsCardPayment(GetFlowResponse flow, FlowMovement movement) =>
+        movement.From.Kind == FlowEndKind.Account && movement.To.Kind == FlowEndKind.Account && flow.Accounts.Any(a => a.AccountId == movement.To.AccountId && a.Kind == AccountKind.CreditCard);
 
     /// <summary><c>28 Nov</c>, or <c>5 Nov to 19 Nov</c>.</summary>
     public static string Days(DateOnly first, DateOnly last)
