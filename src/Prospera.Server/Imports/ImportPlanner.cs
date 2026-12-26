@@ -40,6 +40,9 @@ public static class ImportPlanner
     /// <summary>The fewest ids that must point at something else before a file's ids are taken to have started again.</summary>
     public const int RestartedIds = 3;
 
+    /// <summary>How long a purchase may take to be posted, for one whose id started again to still be asked about.</summary>
+    public const int PostedDays = 14;
+
     /// <summary>
     /// Plans the rows, in their order. A bank id decides by itself, and a row that repeats one exactly is passed over. Otherwise
     /// identical rows are counted: when the file has three and the account two, one is new. A row with an id is only counted
@@ -47,7 +50,8 @@ public static class ImportPlanner
     /// those too whose id the file doesn't have. Some banks give one id to different transactions, at once or later: those rows are
     /// planned, and saved, as if they had none, so that none is lost. One whose id points at a transaction with another amount or
     /// a far date may still be that one, posted, so it is a possible duplicate of it. When most of a file's ids point elsewhere,
-    /// the bank starts them again, and none of them is gone by. What someone once answered comes after the rows themselves, for
+    /// the bank starts them again, and none of them is gone by, except to ask about a row that looks like the same purchase as the
+    /// one its id points to. What someone once answered comes after the rows themselves, for
     /// transactions no row has taken, and not for the lines insisted on. Each transaction accounts for one row at most.
     /// </summary>
     public static IReadOnlyList<PlannedRow> Plan(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, IReadOnlySet<int>? insisted = null)
@@ -57,9 +61,21 @@ public static class ImportPlanner
         var unreliable = rows.Where(r => r.BankId is not null).GroupBy(r => r.BankId!, StringComparer.Ordinal)
             .Where(g => g.Select(Key).Distinct().Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var restarted = Restarted(rows, byBankId, unreliable);
-        if (restarted) rows = [.. rows.Select(r => r with { BankId = null })];
         // What each id pointed at that the row couldn't be.
         var elsewhere = new Dictionary<int, ExistingRow>();
+        if (restarted)
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].BankId is { } id && !unreliable.Contains(id) && byBankId.TryGetValue(id, out var here) && SamePurchase(here, rows[i]))
+                {
+                    elsewhere[i] = here;
+                }
+            }
+
+            rows = [.. rows.Select(r => r with { BankId = null })];
+        }
+
         var seen = new HashSet<(string BankId, (DateOnly, long, string) Content)>();
         var matched = new HashSet<Guid>();
 
@@ -144,6 +160,17 @@ public static class ImportPlanner
         var ids = rows.Where(r => r.BankId is not null && !unreliable.Contains(r.BankId)).DistinctBy(r => r.BankId).ToList();
         var elsewhere = ids.Count(r => byBankId.TryGetValue(r.BankId!, out var here) && !SameTransaction(here, r));
         return elsewhere >= RestartedIds && elsewhere * 2 > ids.Count;
+    }
+
+    /// <summary>The same way the money went, not long apart, and the same words or one the start of the other's.</summary>
+    private static bool SamePurchase(ExistingRow here, ParsedRow row)
+    {
+        var (was, now) = (WithoutPending(here.MatchText), WithoutPending(MatchText.From(row.Description)));
+        return Math.Sign(here.AmountCents) == Math.Sign(row.AmountCents) && Math.Abs(here.Date.DayNumber - row.Date.DayNumber) <= PostedDays
+            && (was == now || (was.Length > 0 && now.Length > 0 && (was.StartsWith(now, StringComparison.Ordinal) || now.StartsWith(was, StringComparison.Ordinal))));
+
+        // Banks mark a row so until it is posted.
+        static string WithoutPending(string text) => text.StartsWith("PENDING ", StringComparison.Ordinal) ? text["PENDING ".Length..] : text;
     }
 
     private static bool SameTransaction(ExistingRow here, ParsedRow row) =>
