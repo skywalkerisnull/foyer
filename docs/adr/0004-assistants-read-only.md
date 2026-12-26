@@ -35,7 +35,8 @@ It uses the official `ModelContextProtocol.AspNetCore` package (Apache-2.0), as 
   `AssistantAccessTests` and `AssistantToolTests`. The profile page and the spec say what is sent, so change them too.
 - A method marked `[AssistantMayRead]` must change no row. A test compares the whole database before and after.
 - An assistant's forecasts leave out pay before tax, super contributions and all tax, decided in `PlanBuilder` by who asks. They differ from the pages', and say so.
-  Anything new that a forecast works out from gross pay or taxable income must be left out there too: a test varies both and compares every answer.
+  Anything new that a forecast works out from gross pay or taxable income must be left out there too: a test varies both and compares every answer. If forecasts are ever
+  kept to be used again, an assistant's are kept apart from the pages'.
 - Take-home pay still gives a rough idea of pay before tax, and a total can be a single purchase. The spec lists what still shows.
 - With the mock provider none of this protects anything.
 

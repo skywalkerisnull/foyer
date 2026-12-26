@@ -431,9 +431,10 @@ public class AssistantToolTests(ProsperaFixture fixture)
 
         async Task SameAsync(string what, bool pagesToo = true)
         {
+            // The pages first: a forecast that is kept for them must never answer an assistant.
+            var shown = await PagesAsync();
             var now = await AnswersAsync();
             foreach (var (asked, answer) in told) Assert.True(answer == now[asked], $"{asked} tells of {what}");
-            var shown = await PagesAsync();
             // Otherwise nothing was varied.
             if (pagesToo) Assert.NotEqual(pages, shown);
             pages = shown;
