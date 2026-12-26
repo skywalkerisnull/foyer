@@ -184,14 +184,15 @@ internal static class ExportSheets
     public static void AddLoans(this Workbook book, IReadOnlyList<LoanView> loans, HouseholdNames names, DateOnly today)
     {
         var sheet = book.AddSheet("Loans", "Loans", [$"As at {DayText.Short(today)}. Amounts owed are positive.", EstimateNote.Words],
-            new("Loan"), new("Kind"), new("Owed"), new("Rate now"), new("Fixed until"), new("Repayment"), new("How often"), new("Next due"), new("From"), new("Interest charged on"), new("Paid off about"), new("Interest check"));
+            new("Loan"), new("Kind"), new("Owed"), new("Rate now"), new("Fixed until"), new("Repayment"), new("How often"), new("Next due"), new("From"), new("Offset by"), new("Interest charged on"), new("Paid off about"), new("Interest check"));
         var called = ToldApart.Names(loans.Select(l => (l.Account.Id, l.Account.Name, "")));
         foreach (var loan in loans)
         {
             var (rate, item) = (loan.Terms is { } terms ? RateText.On(terms.Rates, today) : null, loan.Repayments.Count > 0 ? loan.Repayments[0] : null);
             sheet.AddRow(Cell.Text(called[loan.Account.Id]), Cell.Text(AccountText.Name(loan.Account.Kind)), Cell.Money(loan.OwedCents), rate is null ? Cell.Blank : Cell.Rate(rate.RateBp), Day(loan.Terms?.FixedUntil),
                 Cell.Money(item is null ? null : Math.Abs(item.AmountCents)), Cell.Text(item?.Frequency.Words() ?? ""), Day(item?.NextDue),
-                Cell.Text(item is null ? "" : names.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId)), Cell.Money(loan.ChargedOnCents),
+                Cell.Text(item is null ? "" : names.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId)),
+                Cell.Text(string.Join(", ", (loan.Terms?.OffsetPeriods?.Periods ?? []).Where(p => !p.IsOver(today)).Select(p => OffsetText.Named(names.AccountName(p.AccountId), p, today)))), Cell.Money(loan.ChargedOnCents),
                 Cell.Date(loan.Payoff.Kind == LoanPayoffKind.On ? loan.Payoff.On : (DateOnly?)null), Cell.Text(InterestText.InShort(loan.Check).Words));
         }
     }
@@ -211,29 +212,44 @@ internal static class ExportSheets
 
     /// <param name="person">Only this person's accounts, as the page's address says it; everyone's when it is empty or nobody.</param>
     /// <param name="show">"assets" or "debts" for only those.</param>
-    public static void AddAccounts(this Workbook book, HouseholdNames names, DateOnly today, string? person = null, string? show = null)
+    /// <param name="at">What the page shows, whose grouping the rows follow. Null for every account, without groups.</param>
+    /// <param name="goals">How the goals are going, when grouping by them.</param>
+    public static void AddAccounts(this Workbook book, HouseholdNames names, DateOnly today, AccountsAddress? at = null, IReadOnlyList<GoalProgress>? goals = null)
     {
-        var who = names.People.FirstOrDefault(p => p.Id == person);
-        var sign = show is "assets" or "debts" ? show : null;
-        var sheet = book.AddSheet("Accounts", $"Accounts{(who is null ? "" : $" of {who.DisplayName}")}{(sign is null ? "" : $", only {sign}")}", [$"Balances on {DayText.Short(today)}. What is owed is below zero. A closed account has no balance."],
+        var who = names.People.FirstOrDefault(p => p.Id == at?.Person);
+        var sign = at?.Show;
+        var byGoals = at?.By == AccountGrouping.Goals;
+        var sheet = book.AddSheet("Accounts", $"Accounts{(who is null ? "" : $" of {who.DisplayName}")}{(sign is null ? "" : $", only {sign}")}", [$"Balances on {DayText.Short(today)}. What is owed is below zero. A closed account has no balance.", .. byGoals ? [EstimateNote.Words] : Array.Empty<string>()],
         [
+            .. at is null ? Array.Empty<Column>() : [new("Group")],
             new("Account"), new("Kind"), new("Bank or fund"), new("Number ends in"), new("Owners"), new("Balance", Total: true), .. names.People.Select(p => new Column($"{p.DisplayName}'s part", Total: true)),
-            new("Value from"), new("Closed on"),
+            new("Value from"), new("Closed on"), .. byGoals ? [new("Goals")] : Array.Empty<Column>(),
         ]);
-        var rows = names.Accounts.Where(a => who is null || a.Owners.Any(o => o.PersonId == who.Id))
+        var shown = names.Accounts.Where(a => who is null || a.Owners.Any(o => o.PersonId == who.Id))
             .Where(a => sign is null || (a.HasBalanceCents && (sign == "debts" ? a.BalanceCents < 0 : a.BalanceCents > 0)))
-            .OrderBy(a => a.ClosedOn is not null).ThenBy(a => a.Kind.IsDebt()).ThenBy(a => a.Kind).ThenBy(a => a.Name, StringComparer.CurrentCulture);
-        foreach (var account in rows)
+            .OrderBy(a => a.Kind.IsDebt()).ThenBy(a => a.Kind).ThenBy(a => a.Name, StringComparer.CurrentCulture).ToLookup(a => a.ClosedOn is null, a => new AccountRow(a, PartOf(a)));
+        var groups = at is null ? [new("", [.. shown[true]])] : AccountGroups.Of(shown[true].WithGoals(goals ?? []), at.By);
+        foreach (var group in groups.Append(new("Closed", [.. shown[false]])))
         {
-            var parts = account.HasBalanceCents ? AccountText.Parts(account, account.BalanceCents) : new Dictionary<string, long>();
-            sheet.AddRow([
-                Cell.Text(account.Name), Cell.Text(AccountText.Name(account.Kind)), Cell.Text(account.Institution), Cell.Text(account.LastFour), Cell.Text(AccountText.Owners(account, names.People)),
-                Cell.Money(account.HasBalanceCents ? account.BalanceCents : null), .. names.People.Select(p => Cell.Money(parts.TryGetValue(p.Id, out var part) ? part : null)),
-                Day(account.ValueDate), Day(account.ClosedOn),
-            ]);
+            foreach (var row in group.Rows)
+            {
+                var account = row.Account;
+                var parts = account.HasBalanceCents ? AccountText.Parts(account, account.BalanceCents) : new Dictionary<string, long>();
+                sheet.AddRow([
+                    .. at is null ? Array.Empty<Cell>() : [Cell.Text(group.Name)],
+                    Cell.Text(account.Name), Cell.Text(AccountText.Name(account.Kind)), Cell.Text(account.Institution), Cell.Text(account.LastFour), Cell.Text(AccountText.Owners(account, names.People)),
+                    Cell.Money(account.HasBalanceCents ? account.BalanceCents : null), .. names.People.Select(p => Cell.Money(parts.TryGetValue(p.Id, out var part) ? part : null)),
+                    Day(account.ValueDate), Day(account.ClosedOn),
+                    .. byGoals ? [Cell.Text(string.Join("; ", row.Goals.Select(g => Said(row, g))))] : Array.Empty<Cell>(),
+                ]);
+            }
         }
 
         sheet.AddTotals();
+
+        long? PartOf(Account account) => !account.HasBalanceCents ? null : who is null ? account.BalanceCents : AccountText.Parts(account, account.BalanceCents)[who.Id];
+        string Said(AccountRow row, GoalProgress goal) =>
+            string.Join(", ", new[] { $"{goal.Goal.Name}: {GoalText.Status(goal, today)}", AccountGroups.Position(row, goal) }.Where(t => t.Length > 0));
     }
 
     public static void AddValues(this Workbook book, IReadOnlyList<(Account Account, IReadOnlyList<RecordedValue> Values)> accounts)

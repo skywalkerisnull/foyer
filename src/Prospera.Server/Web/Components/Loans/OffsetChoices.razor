@@ -1,0 +1,46 @@
+@* The offset accounts of a loan, each with the days it counts, in a PostForm. OffsetText.Read reads it. *@
+@if (Offsets.Count > 0)
+{
+    <fieldset class="field @Class">
+        <legend>Offset accounts</legend>
+        <p class="hint">What is in these reduces the interest. Tick only the ones linked to this loan. If one stopped, give its last day instead of unticking it.</p>
+        @foreach (var offset in Offsets)
+        {
+            var current = OffsetText.Current(Saved, offset.Id, Today);
+            <label class="check"><input type="checkbox" name="offset_account_ids" value="@offset.Id" checked="@IsTicked(offset.Id, current)" /> @offset.Name</label>
+            <div class="form-grid when-ticked">
+                <Field Name="@OffsetText.From(offset.Id)" Label="Its first day (optional)" LabelContent="@FieldLabel("First day as an offset (optional)", offset.Name)" Type="date" Value="@DayOf(current?.From)" Hint="Counts from the night of this day. Leave empty if it always was one." />
+                @if (WithEnd) { <Field Name="@OffsetText.To(offset.Id)" Label="Its last day (optional)" LabelContent="@FieldLabel("Last day (optional)", offset.Name)" Type="date" Value="@DayOf(current?.To)" Hint="Counts the night of this day too. Leave empty if it still is one." /> }
+            </div>
+        }
+        @if (Form.Refused?.Errors.GetValueOrDefault("offset_account_ids") is { } error) { <p class="field-error" id="@Form.IdOf("offset_account_ids")"><Icon Name="alert" />@error</p> }
+        @if (Others.Count > 0)
+        {
+            <p class="small soft">Kept as they are:</p>
+            <ul class="list">@foreach (var other in Others) { <li><span class="list-main"><a class="tap" href="/accounts/@other.AccountId#offset">@Names.AccountName(other.AccountId)</a><small>Offset @OffsetText.When(other, Today). Change it on its page.</small></span></li> }</ul>
+        }
+    </fieldset>
+}
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>The loan's now.</summary>
+    [Parameter] public IReadOnlyCollection<OffsetPeriod> Saved { get; set; } = [];
+    [Parameter] public bool WithEnd { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private List<Account> Offsets => [.. Names.Accounts.Where(a => a.Kind == AccountKind.Offset && (a.ClosedOn is null || OffsetText.Current(Saved, a.Id, Today) is not null))];
+
+    /// <summary>Those that are over, and any after the next.</summary>
+    private List<OffsetPeriod> Others => [.. Saved.Where(p => OffsetText.Current(Saved, p.AccountId, Today) != p)];
+
+    private bool IsTicked(string id, OffsetPeriod? current) => Form.Refused is { } refused ? refused.Values["offset_account_ids"].Contains(id) : current is not null;
+
+    /// <summary>Each account has the same two, so a screen reader hears whose they are.</summary>
+    private static RenderFragment FieldLabel(string label, string name) => @<text>@label<span class="visually-hidden"> of @name</span></text>;
+
+    private static string DayOf(Google.Type.Date? date) => date is null ? "" : DayText.ForInput(date.ToDay());
+}

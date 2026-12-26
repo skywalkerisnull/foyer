@@ -315,6 +315,12 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
 
         var debts = (await DownloadAsync(await LinkOnAsync($"/accounts?person={Home.Sam.Id}&show=debts"), "accounts"))["Accounts"];
         Assert.Equal(["Credit card"], debts.Rows.Select(r => r["Kind"].Text));
+        Assert.Equal(["Debts"], debts.Rows.Select(r => r["Group"].Text));
+
+        var byGoals = (await DownloadAsync(await LinkOnAsync("/accounts?by=goals"), "accounts"))["Accounts"];
+        Assert.Equal(now.Household.NetCents, byGoals.Totals["Balance"].Cents);
+        Assert.StartsWith("@Trip: ", Assert.Single(byGoals.Rows, r => r["Goals"].Text.Length > 0)["Goals"].Text, StringComparison.Ordinal);
+        Assert.Equal(("No goal", "Closed"), (byGoals.Rows[^2]["Group"].Text, byGoals.Rows[^1]["Group"].Text));
     }
 
     [Fact]
