@@ -162,11 +162,10 @@ public class PageSwapTests(E2eFixture fixture)
             form.method = 'post';
             form.action = '/slow-post';
             document.querySelector('main').append(form);
-            form.requestSubmit();
+            // Both from one script, on timers: the browser driver holds back its next call while a page is on its way.
+            setTimeout(() => form.requestSubmit(), 50);
+            setTimeout(() => document.querySelector(".nav-list a[href='/accounts']").click(), 400);
             """);
-
-        // Later, so that the page load it starts doesn't cut this call off.
-        await page.EvaluateAsync("setTimeout(() => document.querySelector(\".nav-list a[href='/accounts']\").click(), 100), undefined");
 
         await page.WaitForURLAsync("**/accounts");
         await page.WaitForTimeoutAsync(1700);
