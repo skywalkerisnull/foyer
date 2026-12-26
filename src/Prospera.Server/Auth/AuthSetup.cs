@@ -10,6 +10,7 @@ namespace Prospera.Server.Auth;
 internal static class AuthSetup
 {
     public const string Smart = "smart";
+    public const string DefaultApiBaseUrl = "http://127.0.0.1:8080/";
 
     /// <summary>
     /// Browsers sign in with OIDC authorization code + PKCE into a cookie; the API takes bearer tokens only
@@ -33,18 +34,21 @@ internal static class AuthSetup
                 : "Auth:RequiredScope is not configured. Set it to the scope of Prospera's API, such as access_as_user. Only with the mock sign-in provider, set Auth:MockSignIn to true instead.");
         }
 
+        AssistantAuth.Check(o, configuration["Api:BaseUrl"] ?? DefaultApiBaseUrl);
+        services.AddSingleton<AssistantLoopback>();
+        services.AddSingleton<IAuthorizationHandler, MemberHandler>();
         services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
         services.AddScoped<CurrentPerson>();
 
-        services.AddAuthentication(a =>
+        var authentication = services.AddAuthentication(a =>
             {
                 a.DefaultScheme = Smart;
                 a.DefaultChallengeScheme = Smart;
             })
             .AddPolicyScheme(Smart, "Cookie or bearer", p => p.ForwardDefaultSelector = context =>
-                IsApiRequest(context.Request)
-                    ? JwtBearerDefaults.AuthenticationScheme
-                    : CookieAuthenticationDefaults.AuthenticationScheme)
+                o.HasAssistant && IsAssistantRequest(context) ? AssistantAuth.Scheme
+                : IsApiRequest(context.Request) ? JwtBearerDefaults.AuthenticationScheme
+                : CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, c =>
             {
                 c.Cookie.Name = "prospera.auth";
@@ -129,16 +133,7 @@ internal static class AuthSetup
             })
             .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, jwt =>
             {
-                jwt.Authority = o.Authority;
-                jwt.Audience = o.Audience;
-                jwt.RequireHttpsMetadata = o.RequireHttpsMetadata;
-                jwt.MapInboundClaims = false;
-                jwt.TokenValidationParameters.ValidateIssuer = true;
-                jwt.TokenValidationParameters.ValidateAudience = true;
-                jwt.TokenValidationParameters.ValidateLifetime = true;
-                jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
-                jwt.TokenValidationParameters.NameClaimType = "name";
-                jwt.TokenValidationParameters.RoleClaimType = ProsperaRoles.ClaimType;
+                Bearer(jwt, o, o.Audience);
                 if (requiredScope.Length > 0)
                 {
                     jwt.Events = new JwtBearerEvents
@@ -155,22 +150,48 @@ internal static class AuthSetup
                 }
             });
 
-        var member = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(ProsperaRoles.ClaimType, ProsperaRoles.Member).Build();
+        if (o.HasAssistant) authentication.AddAssistantBearer(o);
+
+        var member = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().AddRequirements(new MemberRequirement()).Build();
         services.AddAuthorizationBuilder()
             .AddPolicy(ProsperaPolicies.Member, member)
+            // Names its scheme, so that no cookie and no other token ever counts.
+            .AddPolicy(ProsperaPolicies.Assistant, p => p.AddAuthenticationSchemes(o.HasAssistant ? AssistantAuth.Scheme : JwtBearerDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser().RequireClaim(ProsperaRoles.ClaimType, ProsperaRoles.Assistant))
             // Deny by default (IDN-032): anything not explicitly public needs the role.
             .SetFallbackPolicy(member);
 
         return services;
     }
 
+    /// <summary>What every bearer token is checked for, whoever it is for.</summary>
+    internal static void Bearer(JwtBearerOptions jwt, ProsperaAuthOptions o, string audience)
+    {
+        jwt.Authority = o.Authority;
+        jwt.Audience = audience;
+        jwt.RequireHttpsMetadata = o.RequireHttpsMetadata;
+        jwt.MapInboundClaims = false;
+        jwt.TokenValidationParameters.ValidateIssuer = true;
+        jwt.TokenValidationParameters.ValidateAudience = true;
+        jwt.TokenValidationParameters.ValidateLifetime = true;
+        jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
+        jwt.TokenValidationParameters.NameClaimType = "name";
+        jwt.TokenValidationParameters.RoleClaimType = ProsperaRoles.ClaimType;
+    }
+
     /// <summary>Whether a token has a scope. One <c>scp</c> claim holds them all, with spaces between; a provider may also repeat it.</summary>
     internal static bool HasScope(System.Security.Claims.ClaimsPrincipal token, string scope) =>
         token.FindAll("scp").SelectMany(c => c.Value.Split(' ')).Contains(scope, StringComparer.Ordinal);
 
-    /// <summary>The transcoded REST surface and native gRPC: bearer tokens, never a cookie or a redirect.</summary>
+    /// <summary>An assistant's own requests, and those its tools make to the API. Without the secret the API takes its token for a person's, and refuses it.</summary>
+    private static bool IsAssistantRequest(HttpContext context) =>
+        context.Request.Path.StartsWithSegments(AssistantAuth.Path)
+        || (IsApiRequest(context.Request) && context.RequestServices.GetRequiredService<AssistantLoopback>().Signed(context.Request));
+
+    /// <summary>The transcoded REST surface, native gRPC and the MCP server: bearer tokens, never a cookie or a redirect.</summary>
     public static bool IsApiRequest(HttpRequest request) =>
         request.Path.StartsWithSegments("/v1")
+        || request.Path.StartsWithSegments(AssistantAuth.Path)
         || (request.Path.Value?.StartsWith("/prospera.", StringComparison.Ordinal) ?? false)
         || (request.ContentType?.StartsWith("application/grpc", StringComparison.OrdinalIgnoreCase) ?? false);
 }

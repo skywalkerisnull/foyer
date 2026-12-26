@@ -29,8 +29,15 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<EnvelopeAccountEntity> EnvelopeAccounts => Set<EnvelopeAccountEntity>();
     public DbSet<EnvelopeMoveEntity> EnvelopeMoves => Set<EnvelopeMoveEntity>();
     public DbSet<GoalEntity> Goals => Set<GoalEntity>();
+    public DbSet<SecurityEntity> Securities => Set<SecurityEntity>();
+    public DbSet<SecurityPastCodeEntity> SecurityPastCodes => Set<SecurityPastCodeEntity>();
+    public DbSet<SecuritySplitEntity> SecuritySplits => Set<SecuritySplitEntity>();
+    public DbSet<SecurityPriceEntity> SecurityPrices => Set<SecurityPriceEntity>();
+    public DbSet<HoldingEntryEntity> HoldingEntries => Set<HoldingEntryEntity>();
     public DbSet<ScenarioEntity> Scenarios => Set<ScenarioEntity>();
     public DbSet<ScenarioChangeEntity> ScenarioChanges => Set<ScenarioChangeEntity>();
+    public DbSet<AssistantAgreementEntity> AssistantAgreements => Set<AssistantAgreementEntity>();
+    public DbSet<AssistantCallEntity> AssistantCalls => Set<AssistantCallEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>

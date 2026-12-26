@@ -39,16 +39,26 @@ internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDi
 /// Builds the plan a forecast runs from: accounts as they stood when the first day began, recurring items, and the terms and
 /// details entered for forecasting. Where nothing was entered it goes by recent transactions, and says so. It only reads.
 /// </summary>
-public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines)
+public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines, HouseholdReading reading)
 {
+    /// <summary>What is only about pay before tax, tax or super, so it says nothing about a plan without them.</summary>
+    private static readonly HashSet<ForecastGapKind> AboutTax =
+    [
+        ForecastGapKind.PayWithoutPerson, ForecastGapKind.NoPayDetails, ForecastGapKind.PayAmountNotUsed, ForecastGapKind.SuperLeftOut,
+        ForecastGapKind.RentalInterestLeftOut, ForecastGapKind.RentalInterestFromHistory, ForecastGapKind.EarnedBeforeLeftOut,
+    ];
+
     /// <summary>The plan from a day on. <see cref="BuiltPlan.Until"/> says how far.</summary>
     internal async Task<BuiltPlan> BuildAsync(DateOnly start, CancellationToken ct)
     {
+        // Who asks decides, never what they ask, and every forecast begins here. What an assistant sees must be the same whatever
+        // someone earns before tax (ADR-0004).
+        var withoutTax = reading.ForAssistant;
         // Everything is read as at one moment, so a change saved meanwhile is all in or all out. A caller's own transaction will do.
         await using var moment = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
         var gaps = new List<Gap>();
         var assumptions = await db.Assumptions.AsNoTracking().SingleOrDefaultAsync(ct) ?? new();
-        var deductions = await db.PersonTax.AsNoTracking().ToDictionaryAsync(p => p.PersonId, p => p.OtherDeductionsYearlyCents, ct);
+        var deductions = withoutTax ? [] : await db.PersonTax.AsNoTracking().ToDictionaryAsync(p => p.PersonId, p => p.OtherDeductionsYearlyCents, ct);
         var people = (await db.People.AsNoTracking().OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct))
             .Select((p, i) => new PlanPerson(p.Id, p.DisplayName, i, deductions.GetValueOrDefault(p.Id))).ToList();
 
@@ -75,7 +85,8 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var records = await RecordsAsync(open, opening, start, ct);
         var due = await occurrences.BetweenAsync(records.DueFrom(items), start.AddDays(OccurrenceMatcher.Margin), ct);
         var skipped = await SkippedAsync(items, due, start, ct);
-        var pays = await db.PayDetails.AsNoTracking().ToDictionaryAsync(p => p.RecurringItemId, ct);
+        // Without its details, a pay is income: what the item says arrives, rising with wages.
+        var pays = withoutTax ? [] : await db.PayDetails.AsNoTracking().ToDictionaryAsync(p => p.RecurringItemId, ct);
         var rentals = await db.RentalDetails.AsNoTracking().Include(r => r.Flows).ToListAsync(ct);
         // What an account of another kind had is kept, but isn't used.
         rentals.RemoveAll(r => open.GetValueOrDefault(r.PropertyAccountId)?.Kind != AccountKind.Property);
@@ -147,8 +158,15 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
+        if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. gaps.Where(g => !AboutTax.Contains(g.Kind))]);
         return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
     }
+
+    /// <summary>The plan with nothing in it that is for tax.</summary>
+    private static Plan WithoutTax(Plan plan) => plan with
+    {
+        WithoutTax = true, Rentals = [], RunBack = null, Flows = [.. plan.Flows.Select(f => f with { Tax = FlowTax.None, RentalId = null })],
+    };
 
     /// <summary>What an account that wasn't open the day before began the first day with; null when nothing says.</summary>
     private static AccountBalance? OpeningOf(AccountEntity account, DateOnly start, AccountBalance? onFirstDay) =>

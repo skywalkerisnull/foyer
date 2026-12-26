@@ -6,6 +6,7 @@ using Google.Protobuf;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
@@ -102,6 +103,54 @@ public sealed class ProsperaApiClient(HttpClient http)
 
     public Task DeleteValueAsync(DeleteValueRequest request, CancellationToken ct = default) =>
         SendAsync<DeleteValueResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values{Query(Day("date", request.Date))}", null, ct);
+
+    public Task<ListHoldingsResponse> ListHoldingsAsync(HoldingPeriod period = HoldingPeriod.All, CancellationToken ct = default) =>
+        SendAsync<ListHoldingsResponse>(HttpMethod.Get, $"v1/holdings?period={(int)period}", null, ct);
+
+    public Task<GetHoldingResponse> GetHoldingAsync(string accountId, string securityId, HoldingPeriod period = HoldingPeriod.All, CancellationToken ct = default) =>
+        SendAsync<GetHoldingResponse>(HttpMethod.Get, $"v1/holdings/{Uri.EscapeDataString(accountId)}/{Uri.EscapeDataString(securityId)}?period={(int)period}", null, ct);
+
+    public Task<GetHoldingHistoryResponse> GetHoldingHistoryAsync(HoldingPeriod period, string accountId = "", string securityId = "", CancellationToken ct = default) =>
+        SendAsync<GetHoldingHistoryResponse>(HttpMethod.Get, $"v1/holdings/history{Query(("period", $"{(int)period}"), ("account_id", accountId), ("security_id", securityId))}", null, ct);
+
+    public Task<SecuritySplit> RecordSplitAsync(RecordSplitRequest request, CancellationToken ct = default) =>
+        SendAsync<SecuritySplit>(HttpMethod.Post, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/splits", request, ct);
+
+    public Task DeleteSplitAsync(DeleteSplitRequest request, CancellationToken ct = default) =>
+        SendAsync<DeleteSplitResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/splits{Query(Day("date", request.Date))}", null, ct);
+
+    public async Task<IReadOnlyList<HoldingEntry>> ListEntriesAsync(string accountId = "", string securityId = "", CancellationToken ct = default) =>
+        (await SendAsync<ListEntriesResponse>(HttpMethod.Get, $"v1/holdings/entries{Query(("account_id", accountId), ("security_id", securityId))}", null, ct)).Entries;
+
+    public Task<HoldingEntry> CreateEntryAsync(CreateEntryRequest request, CancellationToken ct = default) =>
+        SendAsync<HoldingEntry>(HttpMethod.Post, "v1/holdings/entries", request, ct);
+
+    public Task<HoldingEntry> UpdateEntryAsync(UpdateEntryRequest request, CancellationToken ct = default) =>
+        SendAsync<HoldingEntry>(HttpMethod.Put, $"v1/holdings/entries/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task DeleteEntryAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteEntryResponse>(HttpMethod.Delete, $"v1/holdings/entries/{Uri.EscapeDataString(id)}", null, ct);
+
+    public async Task<IReadOnlyList<Security>> ListSecuritiesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListSecuritiesResponse>(HttpMethod.Get, "v1/securities", null, ct)).Securities;
+
+    public Task<Security> UpdateSecurityAsync(UpdateSecurityRequest request, CancellationToken ct = default) =>
+        SendAsync<Security>(HttpMethod.Put, $"v1/securities/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task DeleteSecurityAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteSecurityResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(id)}", null, ct);
+
+    public async Task<IReadOnlyList<SecurityPrice>> ListPricesAsync(string securityId, CancellationToken ct = default) =>
+        (await SendAsync<ListPricesResponse>(HttpMethod.Get, $"v1/securities/{Uri.EscapeDataString(securityId)}/prices", null, ct)).Prices;
+
+    public Task<RecordPricesResponse> RecordPricesAsync(RecordPricesRequest request, CancellationToken ct = default) =>
+        SendAsync<RecordPricesResponse>(HttpMethod.Post, "v1/securities/prices:record", request, ct);
+
+    public async Task<IReadOnlyList<PriceCheck>> CheckPricesAsync(CheckPricesRequest request, CancellationToken ct = default) =>
+        (await SendAsync<CheckPricesResponse>(HttpMethod.Post, "v1/securities/prices:check", request, ct)).Checks;
+
+    public Task DeletePriceAsync(DeletePriceRequest request, CancellationToken ct = default) =>
+        SendAsync<DeletePriceResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/prices{Query(Day("date", request.Date))}", null, ct);
 
     public Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken ct = default) =>
         SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", request, ct);
@@ -262,6 +311,10 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<GetMoneyInOutResponse> GetMoneyInOutAsync(int year, int month, string personId = "", CancellationToken ct = default) =>
         SendAsync<GetMoneyInOutResponse>(HttpMethod.Get, "v1/money-in-out" + Query(("year", Number(year)), ("month", Number(month)), ("person_id", personId)), null, ct);
 
+    /// <summary>The same between two days.</summary>
+    public Task<GetMoneyInOutResponse> GetMoneyInOutAsync(Google.Type.Date from, Google.Type.Date to, CancellationToken ct = default) =>
+        SendAsync<GetMoneyInOutResponse>(HttpMethod.Get, "v1/money-in-out" + Query([.. Day("from", from), .. Day("to", to)]), null, ct);
+
     /// <summary>Recurring income, bills and transfers, by kind and name.</summary>
     public async Task<IReadOnlyList<RecurringItem>> ListRecurringItemsAsync(bool includeEnded = false, CancellationToken ct = default) =>
         (await SendAsync<ListRecurringItemsResponse>(HttpMethod.Get, $"v1/recurring{Query(("include_ended", includeEnded ? "true" : ""))}", null, ct)).Items;
@@ -310,6 +363,14 @@ public sealed class ProsperaApiClient(HttpClient http)
     /// <summary>Returns the id of the budget the account is in now; empty when it is in none.</summary>
     public async Task<string> SetBudgetAccountAsync(SetBudgetAccountRequest request, CancellationToken ct = default) =>
         (await SendAsync<SetBudgetAccountResponse>(HttpMethod.Put, $"v1/budgets/accounts/{Uri.EscapeDataString(request.AccountId)}", request, ct)).BudgetId;
+
+    /// <summary>What <see cref="SetBudgetAccountAsync"/> would change.</summary>
+    public Task<PreviewBudgetAccountResponse> PreviewBudgetAccountAsync(string accountId, bool inBudget, CancellationToken ct = default) =>
+        SendAsync<PreviewBudgetAccountResponse>(HttpMethod.Get, $"v1/budgets/accounts/{Uri.EscapeDataString(accountId)}/preview?in_budget={(inBudget ? "true" : "false")}", null, ct);
+
+    /// <summary>The accounts that money only passes through and that no budget counts.</summary>
+    public async Task<IReadOnlyList<BudgetAccountSuggestion>> SuggestBudgetAccountsAsync(CancellationToken ct = default) =>
+        (await SendAsync<SuggestBudgetAccountsResponse>(HttpMethod.Get, "v1/budgets/accounts:suggest", null, ct)).Suggestions;
 
     /// <summary>A budget for the week or month a date is in; today's when it isn't set.</summary>
     public Task<BudgetPeriod> GetBudgetPeriodAsync(GetBudgetPeriodRequest request, CancellationToken ct = default) =>
@@ -481,6 +542,24 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task<Scenario> MoveChangeAsync(MoveChangeRequest request, CancellationToken ct = default) =>
         SendAsync<Scenario>(HttpMethod.Post, $"v1/scenarios/{Uri.EscapeDataString(request.ScenarioId)}/changes/{Uri.EscapeDataString(request.Id)}:move", request, ct);
 
+    /// <summary>The forecast with some changes made, which aren't saved.</summary>
+    public Task<TryChangesResponse> TryChangesAsync(TryChangesRequest request, CancellationToken ct = default) =>
+        SendAsync<TryChangesResponse>(HttpMethod.Post, "v1/scenarios:try", request, ct);
+
+    /// <summary>Whether AI assistants can read, and who has agreed.</summary>
+    public Task<AssistantAccess> GetAssistantAccessAsync(CancellationToken ct = default) =>
+        SendAsync<AssistantAccess>(HttpMethod.Get, "v1/assistant", null, ct);
+
+    public Task<AssistantAccess> AllowAssistantAsync(CancellationToken ct = default) =>
+        SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:allow", new AllowAssistantRequest(), ct);
+
+    public Task<AssistantAccess> StopAssistantAsync(CancellationToken ct = default) =>
+        SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:stop", new StopAssistantRequest(), ct);
+
+    /// <summary>What assistants asked for lately, newest first.</summary>
+    public Task<ListAssistantCallsResponse> ListAssistantCallsAsync(string pageToken = "", CancellationToken ct = default) =>
+        SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, $"v1/assistant/calls{Query(("page_token", pageToken))}", null, ct);
+
     public Task<CompareScenariosResponse> CompareScenariosAsync(CompareScenariosRequest request, CancellationToken ct = default) =>
         SendAsync<CompareScenariosResponse>(HttpMethod.Post, "v1/scenarios:compare", request, ct);
 
@@ -558,15 +637,28 @@ public sealed class ProsperaApiClient(HttpClient http)
     }
 }
 
-/// <summary>Forwards the signed-in browser session's access token to the API as a bearer token.</summary>
-public sealed class AccessTokenHandler(IHttpContextAccessor accessor) : DelegatingHandler
+/// <summary>
+/// Forwards the signed-in browser session's access token to the API as a bearer token. For an assistant's tool it is the request's
+/// own token instead, with the secret that says so; never the cookie.
+/// </summary>
+internal sealed class AccessTokenHandler(IHttpContextAccessor accessor, AssistantLoopback loopback) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (accessor.HttpContext is { } context
-            && await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token)
+        if (accessor.HttpContext is { } context)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (context.Request.Path.StartsWithSegments(AssistantAuth.Path))
+            {
+                if (context.User.IsAssistant() && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization, out var own))
+                {
+                    request.Headers.Authorization = own;
+                    loopback.Sign(request);
+                }
+            }
+            else if (await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
         }
 
         return await base.SendAsync(request, ct);

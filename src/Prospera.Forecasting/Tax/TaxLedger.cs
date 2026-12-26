@@ -67,7 +67,7 @@ internal sealed class TaxLedger
     /// <summary>Counts a flow for tax, if it is anything to do with it. The amount is signed.</summary>
     public void Flow(DayContext day, Flow flow, long cents)
     {
-        if (flow.Kind == FlowKind.Transfer) return;
+        if (_plan.WithoutTax || flow.Kind == FlowKind.Transfer) return;
         if (flow.Tax is FlowTax.RentalIncome or FlowTax.RentalCost) Add(_books.Rent, flow.RentalId!.Value, cents);
         else if (flow is { Tax: FlowTax.Assessable, Kind: FlowKind.Income }) Add(_books.Other, flow.Id, cents);
         else return;
@@ -77,6 +77,7 @@ internal sealed class TaxLedger
     /// <summary>Counts interest and share income as they are posted.</summary>
     public void Posted(DayContext day, EventKind kind, Guid source, long cents)
     {
+        if (_plan.WithoutTax) return;
         if (kind == EventKind.InterestEarned) Add(_books.Interest, source, cents);
         else if (kind == EventKind.DividendIn) Add(_books.Dividends, source, cents);
         else if (kind == EventKind.InterestCharged && _rentalLoans.Contains(source)) Add(_books.LoanInterest, source, cents);
@@ -91,6 +92,7 @@ internal sealed class TaxLedger
     /// </summary>
     public void Estimate(DayContext day, IEnumerable<(Pay Pay, long GrossYearly, long? Net)> pays, IEnumerable<(Flow Flow, long Cents)> flows)
     {
+        if (_plan.WithoutTax) return;
         var from = new DateOnly(EndsIn - 1, 7, 1);
         var to = _plan.Start > from ? _plan.Start.AddDays(-1) : _plan.Start;   // nothing is before a start on 1 July
         _partEstimated = _plan.Start > from;
@@ -151,7 +153,7 @@ internal sealed class TaxLedger
     /// <summary>At the close of 30 June, works out the year and opens the next.</summary>
     public void Close(DayContext day)
     {
-        if (day.Date is not { Month: 6, Day: 30 }) return;
+        if (_plan.WithoutTax || day.Date is not { Month: 6, Day: 30 }) return;
         SayCapsPassed(day);
         Assess(day);
         if (day.Date < _plan.End) Open(day.Date.AddDays(1));
@@ -191,6 +193,7 @@ internal sealed class TaxLedger
     /// <summary>Says that a refund or bill for the year before the first one is still to come, which the plan can't know.</summary>
     public void SayIfLastYearIsDue(DayContext day)
     {
+        if (_plan.WithoutTax) return;
         var due = SettlementDay(EndsIn - 1);
         if (due < _plan.Start || due > _plan.End) return;
         if (_pays.Count == 0 && _plan.Rentals.Count == 0 && _flows.All(f => f.Tax == FlowTax.None)) return;

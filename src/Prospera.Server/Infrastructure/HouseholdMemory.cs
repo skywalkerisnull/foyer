@@ -1,6 +1,7 @@
 using System.Data;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 
 namespace Prospera.Server.Infrastructure;
@@ -8,9 +9,10 @@ namespace Prospera.Server.Infrastructure;
 /// <summary>
 /// Answers that take a while to work out, kept in the server's memory until any record or the date changes. Each is kept with the
 /// <see cref="HouseholdVersion"/> it was worked out from, and given only to who asks at that version, so nothing has to say what
-/// it depends on or clear it. Everyone sees everything, so both people share it. It is never written anywhere.
+/// it depends on or clear it. Both people see everything, so they share it. An assistant sees less (ADR-0004): what is worked out for one is kept
+/// apart, by who asks and not by the question, so no caller has to remember to. It is never written anywhere.
 /// </summary>
-public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime)
+public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime, IHttpContextAccessor http)
 {
     /// <summary>What it keeps at most. An answer that would be over it by itself is given but not kept.</summary>
     public const int Most = 40;
@@ -21,16 +23,23 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
 
     /// <summary>
     /// A header for a caller who would rather show something else than wait: what isn't remembered is begun and refused with
-    /// <see cref="RpcErrors.NotReady"/>, so that whoever asks next gets it the sooner.
+    /// <see cref="RpcErrors.NotReady"/>, so that whoever asks next gets it the sooner. It is for pages: an assistant always waits.
     /// </summary>
     public const string OnlyRemembered = "prospera-only-remembered";
+
+    /// <summary>What an assistant is told while another answer is worked out for one.</summary>
+    public const string Busy = "Prospera is busy with another forecast for an assistant. Wait a little, then try again.";
 
     private readonly Lock gate = new();
 
     // A comparison over thirty years holds some 280 MB while it is worked out, and uses every processor. Several at once would be no
     // quicker, and more than the server has room for.
     private readonly SemaphoreSlim turns = new(1);
-    private readonly Dictionary<object, Answer> answers = [];
+
+    // Held for as long as something is worked out for an assistant, also when whoever asked has given up. Another is refused meanwhile, not
+    // queued, so there is never more than one of theirs and a page waits for one at most.
+    private readonly SemaphoreSlim assistantTurns = new(1);
+    private readonly Dictionary<Key, Answer> answers = [];
     private Moment? held;
     private long turn;
 
@@ -55,10 +64,12 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// returns does the rest, without the database, when it is its turn: one answer at a time.
     /// </param>
     /// <param name="bytes">About how much memory an answer takes.</param>
-    /// <param name="waits">Whether to wait for one that isn't remembered.</param>
+    /// <param name="waits">Whether to wait for one that isn't remembered. An assistant does in any case, so none can begin work and go on asking.</param>
     /// <param name="ct">Gives up waiting.</param>
     internal async Task<T> AskAsync<T>(ProsperaDbContext db, object question, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes, CancellationToken ct, bool waits = true) where T : class
     {
+        // Read here, in the request: the work goes on after it may have ended.
+        var key = new Key(IsAssistant(http), question);
         if (db.Database.CurrentTransaction is not null) throw new InvalidOperationException("Ask before a transaction, not in one.");
         var now = new Moment(await HouseholdVersion.ReadAsync(db, ct), clock.Today());
         Answer answer;
@@ -71,18 +82,19 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
                 held = now;
             }
 
-            if (!answers.TryGetValue(question, out answer!))
+            if (!answers.TryGetValue(key, out answer!))
             {
+                if (key.ForAssistant && !assistantTurns.Wait(0, CancellationToken.None)) throw RpcErrors.Precondition(Busy);
                 answer = new();
-                answers.Add(question, answer);
-                answer.Task = Task.Run(() => WorkOutAsync(now, question, answer, read, bytes), CancellationToken.None);
+                answers.Add(key, answer);
+                answer.Task = Task.Run(() => WorkOutAsync(now, key, answer, read, bytes), CancellationToken.None);
                 Observe(answer.Task);
             }
 
             answer.LastAsked = ++turn;
         }
 
-        if (!waits && !answer.Task.IsCompletedSuccessfully) throw RpcErrors.NotReady();
+        if (!waits && !key.ForAssistant && !answer.Task.IsCompletedSuccessfully) throw RpcErrors.NotReady();
         return await ((Task<T>)answer.Task).WaitAsync(ct);
     }
 
@@ -93,13 +105,13 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>Everyone may have given up by the time it fails.</summary>
     private static void Observe(Task task) => _ = task.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
-    private async Task<T> WorkOutAsync<T>(Moment asked, object question, Answer answer, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes) where T : class
+    private async Task<T> WorkOutAsync<T>(Moment asked, Key question, Answer answer, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes) where T : class
     {
         var (stays, size) = (false, 0L);
         try
         {
-            Interlocked.Increment(ref workedOut);
             var ct = lifetime.ApplicationStopping;
+            Interlocked.Increment(ref workedOut);
             Func<Task<T>> finish;
             Moment seen;
             await using (var scope = scopes.CreateAsyncScope())
@@ -107,7 +119,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
                 var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
                 seen = new(await HouseholdVersion.ReadAsync(db, ct), clock.Today());
-                scope.ServiceProvider.GetRequiredService<HouseholdReading>().Begin(this, seen);
+                scope.ServiceProvider.GetRequiredService<HouseholdReading>().Begin(this, seen, question.ForAssistant);
                 finish = await read(scope.ServiceProvider, ct);
             }
 
@@ -129,12 +141,13 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         }
         finally
         {
+            if (question.ForAssistant) assistantTurns.Release();
             Finish(question, answer, stays, size);
         }
     }
 
     /// <summary>A part of an answer that others need too, read in the transaction of whoever needs it first and sees this moment.</summary>
-    internal async Task<T> ShareAsync<T>(Moment seen, object question, Func<Task<T>> read, long bytes) where T : class
+    internal async Task<T> ShareAsync<T>(Moment seen, Key question, Func<Task<T>> read, long bytes) where T : class
     {
         var mine = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         Answer? answer = null;
@@ -171,7 +184,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         }
     }
 
-    private void Finish(object question, Answer answer, bool stays, long bytes)
+    private void Finish(Key question, Answer answer, bool stays, long bytes)
     {
         lock (gate)
         {
@@ -192,6 +205,11 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         }
     }
 
+    internal static bool IsAssistant(IHttpContextAccessor http) => http.HttpContext?.User.IsAssistant() == true;
+
+    /// <summary>What is asked, and whether for an assistant.</summary>
+    internal sealed record Key(bool ForAssistant, object Question);
+
     /// <summary>The records and the date that an answer goes by.</summary>
     internal sealed record Moment(string Version, DateOnly Today);
 
@@ -208,13 +226,21 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
 /// One of its own for each answer being worked out: lets the services that read for it share parts with other answers of the same
 /// moment. Anywhere else, such as in a request that is changing something, nothing is shared.
 /// </summary>
-public sealed class HouseholdReading
+public sealed class HouseholdReading(IHttpContextAccessor http)
 {
     private HouseholdMemory? memory;
     private HouseholdMemory.Moment? seen;
 
-    internal void Begin(HouseholdMemory from, HouseholdMemory.Moment moment) => (memory, seen) = (from, moment);
+    private bool? forAssistant;
+
+    /// <summary>
+    /// Whether this is read for an assistant, which is shown less. It is who asked first that counts: by the time the work is done, their
+    /// request may be over.
+    /// </summary>
+    internal bool ForAssistant => forAssistant ?? HouseholdMemory.IsAssistant(http);
+
+    internal void Begin(HouseholdMemory from, HouseholdMemory.Moment moment, bool assistant) => (memory, seen, forAssistant) = (from, moment, assistant);
 
     /// <param name="bytes">About how much memory it takes.</param>
-    internal Task<T> ShareAsync<T>(object question, Func<Task<T>> read, long bytes) where T : class => memory is null ? read() : memory.ShareAsync(seen!, question, read, bytes);
+    internal Task<T> ShareAsync<T>(object question, Func<Task<T>> read, long bytes) where T : class => memory is null ? read() : memory.ShareAsync(seen!, new(ForAssistant, question), read, bytes);
 }

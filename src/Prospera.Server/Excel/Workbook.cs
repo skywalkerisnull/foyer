@@ -31,7 +31,7 @@ internal sealed partial class Workbook
     private static readonly int FirstDay = new DateOnly(1900, 3, 1).DayNumber;
 
     // The places of the formats in the cellXfs that WriteStyles writes. A total's is TotalStyle after the plain one's.
-    private const int TitleStyle = 7, NoteStyle = 8, HeaderStyle = 9, LabelStyle = 10, TotalStyle = 11;
+    private const int TitleStyle = 9, NoteStyle = 10, HeaderStyle = 11, LabelStyle = 12, TotalStyle = 13;
 
     private readonly List<Sheet> sheets = [];
 
@@ -216,12 +216,14 @@ internal sealed partial class Workbook
     private static void WriteStyles(XmlWriter w)
     {
         // 49 is Excel's own text format: what is in such a cell stays text when it is edited, too.
-        string[] formats = ["0", "49", "164", "165", "3", "10", "166"];
+        string[] formats = ["0", "49", "164", "165", "3", "10", "166", "167", "168"];
         Start(w, "styleSheet");
-        Start(w, "numFmts", ("count", "3"));
+        Start(w, "numFmts", ("count", "5"));
         Element(w, "numFmt", ("numFmtId", "164"), ("formatCode", "\"$\"#,##0.00;-\"$\"#,##0.00"));
         Element(w, "numFmt", ("numFmtId", "165"), ("formatCode", "d mmm yyyy"));
         Element(w, "numFmt", ("numFmtId", "166"), ("formatCode", "\"$\"#,##0.0000;-\"$\"#,##0.0000"));
+        Element(w, "numFmt", ("numFmtId", "167"), ("formatCode", "#,##0.00######"));
+        Element(w, "numFmt", ("numFmtId", "168"), ("formatCode", "\"$\"#,##0.00####"));
         w.WriteEndElement();
 
         Start(w, "fonts", ("count", "3"));
@@ -378,6 +380,8 @@ internal sealed partial class Workbook
             w.WriteElementString("v", Main, cell.Kind switch
             {
                 CellKind.Money => Shifted(cell.Value, 2),
+                CellKind.Units => Shifted(cell.Value, 8),
+                CellKind.Price => Shifted(cell.Value, 6),
                 // As many digits as a spreadsheet keeps.
                 CellKind.Rate or CellKind.Exact => decimal.Round((decimal)cell.Value / cell.Divisor, 15).ToString("0.0000###########", CultureInfo.InvariantCulture),
                 CellKind.Date => Number(cell.Value - DayZero),
@@ -416,6 +420,7 @@ internal sealed partial class Workbook
                 CellKind.Money => digits + 2 + digits / 3, // "$", "." and commas
                 CellKind.Rate => 7,
                 CellKind.Exact => Number(cell.Value / cell.Divisor).Length * 4 / 3 + 6,
+                CellKind.Units or CellKind.Price => Number(cell.Value / cell.Divisor).Length * 4 / 3 + 10,
                 _ => digits + 2,
             };
         }

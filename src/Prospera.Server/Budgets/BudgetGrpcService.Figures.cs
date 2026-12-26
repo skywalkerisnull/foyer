@@ -2,6 +2,7 @@ using System.Data;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -16,6 +17,7 @@ public sealed partial class BudgetGrpcService
     /// <summary>A week or a month, and the day its figures are up to.</summary>
     private readonly record struct Period(DateOnly From, DateOnly To, DateOnly AsAt);
 
+    [AssistantMayRead]
     public override async Task<GetBudgetPeriodResponse> GetBudgetPeriod(GetBudgetPeriodRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

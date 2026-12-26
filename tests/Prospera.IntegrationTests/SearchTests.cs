@@ -78,6 +78,30 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Holdings_are_found_by_code_name_kind_and_the_money_of_an_entry()
+    {
+        var request = home.NewAccount(AccountKind.Shares);
+        (request.Name, request.Source) = ("Index funds", BalanceSource.Holdings);
+        var account = await home.AddAsync(request);
+        var entry = await home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        {
+            AccountId = account.Id, NewSecurity = new() { Code = "TSAU1", Name = "Tallow Street Australian Index", Exchange = SecurityExchange.NotListed, Kind = SecurityKind.Fund },
+            Kind = HoldingEntryKind.Buy, Date = Day(2026, 12, 1), UnitsE8 = 1_000_000_000, AmountCents = 1_234_50,
+        });
+
+        foreach (var text in new[] { "tsau1", "tallow", "stocks", "shares", "ticker", "ETF" })
+        {
+            var hit = Assert.Single(Of(await SearchAsync(text), SearchKind.Holding)!.Hits);
+            Assert.Equal((entry.SecurityId, account.Id, "TSAU1", 1_234_50L, null), (hit.Id, hit.AccountId, hit.Name, hit.AmountCents, hit.Date));
+        }
+
+        Assert.Equal(Day(2026, 12, 1), Assert.Single(Of(await SearchAsync("1,234.50"), SearchKind.Holding)!.Hits).Date);
+        Assert.Null(Of(await SearchAsync("zebra"), SearchKind.Holding));
+        foreach (var text in new[] { "stocks", "ticker", "etf", "portfolio" }) Assert.Contains("href=\"/shares\"", await browser.GetStringAsync($"/search?q={text}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains($"href=\"/shares/{account.Id}/{entry.SecurityId}\"", await browser.GetStringAsync("/search?q=tsau1", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Percent_and_underscore_are_only_themselves()
     {
         await home.SpendAsync(everyday, Day(2026, 12, 1), -10_00, "Half 50% off");

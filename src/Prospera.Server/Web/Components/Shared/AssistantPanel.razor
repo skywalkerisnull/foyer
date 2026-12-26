@@ -1,0 +1,129 @@
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@* Whether AI assistants may read the household's figures, who agreed, and what they looked at. Nothing where Prospera isn't set up for them. *@
+@if (access.Available)
+{
+    <section class="panel sections" id="assistant" aria-labelledby="assistant-title">
+        <h2 id="assistant-title">AI assistant</h2>
+        <p>
+            <span class="state @(access.On ? "state--new" : "state--seen")"><Icon Name="@(access.On ? "check" : "info")" />@(access.On ? "On" : "Off")</span>
+            @(access.On ? "An assistant you connect can read the household's figures." : "No assistant can read anything.")
+        </p>
+        <p>You can connect an AI assistant, such as Claude, and ask it "can we afford this?". Everyone in the household has to allow it, because the figures belong to all of you.</p>
+        <h3>What is sent</h3>
+        <ul class="bullets">
+            <li>This week's budget so far, and totals by envelope and by category for months that are over.</li>
+            <li>Bills, goals, today's balances, net worth, the forecast and what-ifs.</li>
+            <li>Your names and your take-home pay. Anyone can work out from that roughly what you earn before tax.</li>
+            <li>The names of accounts, envelopes, bills, goals, categories and what-ifs, whatever was typed in them.</li>
+        </ul>
+        <h3>What isn't sent</h3>
+        <ul class="bullets">
+            <li>Single transactions, and what each was for. But an assistant that asks every day can work some out from how balances and this week's budget change, and a total can be one payment: a category with one purchase in a month shows what it cost.</li>
+            <li>Which shares you hold, trades, what they cost and gains. An account of shares is one figure: what it is worth. After one buy, that is what you paid, until there is a newer price.</li>
+            <li>Notes, account numbers and the names of banks, unless someone typed them in a name.</li>
+            <li>Pay before tax, salary packaging, what employers put into super, and the tax Prospera works out. The assistant's forecasts leave all of that out, so the net worth they estimate is lower or different from the one on Forecast.</li>
+        </ul>
+        <p>The list below shows how often each day it asked. A tax refund or bill that is in your transactions counts in its category's total, and recorded super balances show how super grew.</p>
+        <p><strong>It goes to the company behind the assistant, and can't be taken back.</strong> Turning this off stops more from being sent.</p>
+        <p>The assistant can only read. It can't change, save or delete anything in Prospera.</p>
+        <h3>Who allows it</h3>
+        <p>Every person under People, each with their own sign-in. Unlinking anyone's sign-in stops it, and it can't be turned on again until they sign in and everyone has allowed it.</p>
+        <ul class="list">
+            @foreach (var (person, i) in access.People.Select((p, i) => (p, i)))
+            {
+                <li>
+                    <Avatar Name="@person.DisplayName" Order="@(i + 1)" />
+                    <span class="list-main"><strong>@person.DisplayName</strong><small>@Says(person)</small></span>
+                </li>
+            }
+        </ul>
+        @if (Mine is { Agreed: true })
+        {
+            <p class="small soft">Stopping works at once, for everyone.</p>
+            <PostForm Action="@AssistantForms.Stop" Submit="Stop now" Danger="true" />
+            <RevealForm Action="@AssistantForms.Allow" Label="Allow for longer" Submit="Allow for 90 days from today" />
+        }
+        else if (NoSignIn.Length > 0)
+        {
+            <p class="state-line"><span class="state state--seen"><Icon Name="info" />Not yet</span> It can't be turned on while @NoSignIn no sign-in, because they can't allow it themselves. They can sign in to Prospera and choose their name.</p>
+        }
+        else
+        {
+            <p class="small">By allowing it you agree that these figures go to that company. The assistant isn't given single transactions, but one that asks every day can work some out from how balances change.</p>
+            <PostForm Action="@AssistantForms.Allow" Submit="Allow for 90 days" />
+        }
+        <h3 id="assistant-calls">What assistants looked at lately</h3>
+        @if (looked.Days.Count == 0)
+        {
+            <p class="soft">Nothing in the last 90 days.</p>
+        }
+        else
+        {
+            <p>@ImportWords.Count(looked.Days.Sum(d => d.Calls), "time") in the last 90 days@(looked.Days.Sum(d => d.Refused) is > 0 and var refused ? $", {refused} of them refused" : "").</p>
+            <details class="data-table" open="@(ByDay.Count <= 7)">
+                <summary>How often, by day</summary>
+                <ul class="list">
+                    @foreach (var day in ByDay)
+                    {
+                        <li><span class="list-main"><strong>@DayText.Short(day.Key)</strong><small>@string.Join(", ", day.Select(Counted))</small></span></li>
+                    }
+                </ul>
+            </details>
+            <StackedTable Columns="@([new("What"), new("Whose assistant"), new("Dates asked about"), new("Rows", Right: true), new("When")])">
+                @foreach (var call in looked.Calls)
+                {
+                    <tr>
+                        <th scope="row"><span class="row">@AssistantForms.Looked(call.Tool)@if (call.Refused) { <span class="state state--problem"><Icon Name="alert" />Refused</span> }</span></th>
+                        <Cell Label="Whose assistant">@(call.PersonName.Length == 0 ? "Nobody here" : call.PersonName)</Cell>
+                        <Cell Label="Dates">@(AssistantForms.Dates(call) is { Length: > 0 } dates ? dates : "None")</Cell>
+                        <Cell Label="Rows" Right="true">@call.Rows</Cell>
+                        <Cell Label="When">@DayText.Time(Clock.Local(call.At.ToDateTimeOffset()))</Cell>
+                    </tr>
+                }
+            </StackedTable>
+            @if (Token.Length > 0 || looked.NextPageToken.Length > 0)
+            {
+                <nav class="actions" aria-label="More of what assistants looked at">
+                    @if (Token.Length > 0) { <a class="btn" href="/profile#assistant-calls">Newest</a> }
+                    @if (looked.NextPageToken.Length > 0) { <a class="btn" href="@($"/profile?calls={looked.NextPageToken}#assistant-calls")">Older</a> }
+                </nav>
+            }
+            <p class="small soft">Kept for 90 days. The figures themselves aren't kept here.</p>
+        }
+    </section>
+}
+
+@code {
+    private AssistantAccess access = new();
+    private ListAssistantCallsResponse looked = new();
+
+    [SupplyParameterFromQuery(Name = "calls")] private string? Page { get; set; }
+    private string Token => Page ?? "";
+    private List<IGrouping<Google.Type.Date, AssistantCallCount>> ByDay => [.. looked.Days.GroupBy(d => d.Day)];
+
+    /// <summary>Whoever can't agree, with the verb: "Sam has", "Sam and Kim have". Empty when everyone can.</summary>
+    private string NoSignIn => access.People.Where(p => !p.SignsIn).Select(p => p.DisplayName).ToList() is { Count: > 0 } names
+        ? $"{string.Join(" and ", names)} {(names.Count == 1 ? "has" : "have")}" : "";
+
+    private AssistantAgreement? Mine => access.People.FirstOrDefault(p => p.PersonId == State.Me?.Person?.Id);
+
+    protected override async Task OnInitializedAsync()
+    {
+        access = await Api.GetAssistantAccessAsync();
+        if (access.Available) looked = await Api.ListAssistantCallsAsync(Token);
+    }
+
+    private static string Counted(AssistantCallCount count) =>
+        $"{AssistantForms.Looked(count.Tool)}: {count.Calls}{(count.Refused > 0 ? $" ({count.Refused} refused)" : "")}";
+
+    private static string Says(AssistantAgreement person) => (person.Agreed, person.Until) switch
+    {
+        _ when !person.SignsIn => "Has no sign-in, so can't allow it",
+        (true, { } until) => $"Allows it until {DayText.Long(until)}",
+        (false, { } ended) => $"Allowed it until {DayText.Long(ended)}. That has ended.",
+        _ => "Hasn't allowed it",
+    };
+}

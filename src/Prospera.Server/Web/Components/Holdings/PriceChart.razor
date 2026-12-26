@@ -1,0 +1,46 @@
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Charts
+@* A security's price over a period, with its latest trades marked. *@
+@if (Points.Count >= 2)
+{
+    <LineChart Id="price" Title="@($"The price of {What}")" Series="@([new ChartSeries($"Price of {What}", "s-1", Points)])" Marks="Marks" Daily="IsDaily" Exact="true" LastLabel="Today">
+        <Notes>@(Many > 1 ? $"One unit costs so little that this is the price of {What}. " : "")Prices from before a split are worked into today's units.@(Trades.Count > Marks.Count ? $" Only {(Marks.Count == 1 ? "the latest" : $"the {Marks.Count} latest that fit")} of {Trades.Count} trades {(Marks.Count == 1 ? "is" : "are")} marked." : "")</Notes>
+    </LineChart>
+}
+
+@code {
+    /// <summary>More would cover each other.</summary>
+    private const int Marked = 3;
+
+    [Parameter, EditorRequired] public GetHoldingHistoryResponse History { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<HoldingEntry> Entries { get; set; } = [];
+
+    private List<(DateOnly Date, long Cents)> Points => [.. History.Points.Select(p => (p.Date.ToDay(), Prospera.Server.Holdings.Whole.Divide((Int128)p.PriceMicros * Many, 10_000)))];
+
+    /// <summary>The chart's smallest step is a dollar, so a price under a few dollars is told for more units.</summary>
+    private int Many => History.Points.Max(p => p.PriceMicros) switch { >= 10_000_000 => 1, >= 100_000 => 100, _ => 10_000 };
+
+    private string What => Many == 1 ? "one unit" : $"{Many:N0} units";
+
+    private bool IsDaily => Points[^1].Date.DayNumber - Points[0].Date.DayNumber <= 366;
+
+    private List<HoldingEntry> Trades => [.. Entries.Where(e => e.Kind is HoldingEntryKind.Buy or HoldingEntryKind.Sell && e.Date.ToDay() >= Points[0].Date)];
+
+    /// <summary>The latest trades, each far enough from the next for its words.</summary>
+    private List<ChartMark> Marks
+    {
+        get
+        {
+            var (marks, apart) = (new List<ChartMark>(), (Points[^1].Date.DayNumber - Points[0].Date.DayNumber) / 4);
+            foreach (var trade in Trades.OrderByDescending(e => e.Date.ToDay()))
+            {
+                var on = trade.Date.ToDay();
+                if (marks.Count == Marked) break;
+                if (marks.Count > 0 && marks[0].Date.DayNumber - on.DayNumber < apart) continue;
+                marks.Insert(0, new(on, trade.Kind == HoldingEntryKind.Buy ? "Bought" : "Sold"));
+            }
+
+            return marks;
+        }
+    }
+}

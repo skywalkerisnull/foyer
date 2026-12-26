@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226101334_AddOffsetDates";
+    public override string LastMigrationId => "20261226144950_AddAssistantAccess";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -294,6 +294,80 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_account_terms_savings", "kind <> 'Savings' OR num_nulls(bonus_bp, bonus_rule) = 0");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AssistantAgreementEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateTimeOffset>("AgreedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("agreed_at");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ends_at");
+
+                b.HasKey("PersonId");
+
+                b.ToTable("assistant_agreements", t =>
+                    {
+                        t.HasCheckConstraint("ck_assistant_agreements_ends", "ends_at > agreed_at");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.AssistantCallEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(id);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<DateOnly?>("From")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("PersonName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("person_name");
+
+                b.Property<bool>("Refused")
+                    .HasColumnType("boolean")
+                    .HasColumnName("refused");
+
+                b.Property<int>("Rows")
+                    .HasColumnType("integer")
+                    .HasColumnName("rows");
+
+                b.Property<DateOnly?>("To")
+                    .HasColumnType("date")
+                    .HasColumnName("to_date");
+
+                b.Property<string>("Tool")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("tool");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                b.ToTable("assistant_calls");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.AssumptionsEntity", b =>
@@ -772,6 +846,103 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_goals_amounts", "target_cents >= 0 AND position > 0");
 
                         t.HasCheckConstraint("ck_goals_place", "num_nonnulls(account_id, envelope_id) = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.HoldingEntryEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<long>("BrokerageCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("brokerage_cents");
+
+                b.Property<long?>("CarriedForwardCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("carried_forward_cents");
+
+                b.Property<string>("CostBasis")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("cost_basis");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<long?>("FrankedCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("franked_cents");
+
+                b.Property<long?>("FrankingCreditCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("franking_credit_cents");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<Guid?>("OtherAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("other_account_id");
+
+                b.Property<string>("Reference")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("reference");
+
+                b.Property<Guid>("SecurityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("security_id");
+
+                b.Property<DateOnly?>("SettlesOn")
+                    .HasColumnType("date")
+                    .HasColumnName("settles_on");
+
+                b.Property<long?>("UnfrankedCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("unfranked_cents");
+
+                b.Property<long>("UnitsE8")
+                    .HasColumnType("bigint")
+                    .HasColumnName("units_e8");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.Property<long?>("WithheldCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("withheld_cents");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OtherAccountId");
+
+                b.HasIndex("SecurityId");
+
+                b.HasIndex("AccountId", "SecurityId", "Date");
+
+                b.ToTable("holding_entries", t =>
+                    {
+                        t.HasCheckConstraint("ck_holding_entries_amounts", "amount_cents >= 0 AND brokerage_cents >= 0 AND units_e8 >= 0");
+
+                        t.HasCheckConstraint("ck_holding_entries_other_account", "other_account_id IS NULL OR (kind = 'TransferOut' AND other_account_id <> account_id)");
                     });
             });
 
@@ -1496,6 +1667,127 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("scenarios");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.SecurityEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Code")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("code");
+
+                b.Property<string>("Exchange")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("exchange");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name");
+
+                b.Property<DateOnly?>("NoLongerTradesFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("no_longer_trades_from");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Exchange", "Code")
+                    .IsUnique();
+
+                b.ToTable("securities");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.SecurityPastCodeEntity", b =>
+            {
+                b.Property<Guid>("SecurityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("security_id");
+
+                b.Property<string>("Code")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("code");
+
+                b.Property<DateOnly>("Until")
+                    .HasColumnType("date")
+                    .HasColumnName("until");
+
+                b.HasKey("SecurityId", "Code");
+
+                b.ToTable("security_past_codes");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.SecurityPriceEntity", b =>
+            {
+                b.Property<Guid>("SecurityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("security_id");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<string>("Source")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("source");
+
+                b.Property<long>("PriceMicros")
+                    .HasColumnType("bigint")
+                    .HasColumnName("price_micros");
+
+                b.HasKey("SecurityId", "Date", "Source");
+
+                b.ToTable("security_prices", t =>
+                    {
+                        t.HasCheckConstraint("ck_security_prices_not_negative", "price_micros >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.SecuritySplitEntity", b =>
+            {
+                b.Property<Guid>("SecurityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("security_id");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<int>("NewUnits")
+                    .HasColumnType("integer")
+                    .HasColumnName("new_units");
+
+                b.Property<int>("OldUnits")
+                    .HasColumnType("integer")
+                    .HasColumnName("old_units");
+
+                b.HasKey("SecurityId", "Date");
+
+                b.ToTable("security_splits", t =>
+                    {
+                        t.HasCheckConstraint("ck_security_splits_ratio", "new_units > 0 AND old_units > 0 AND new_units <> old_units");
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1773,6 +2065,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.AssistantAgreementEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -1901,6 +2202,26 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("EnvelopeId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.HoldingEntryEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("OtherAccountId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.SecurityEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ImportEntity", b =>
@@ -2114,6 +2435,33 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("CreatedBy")
                     .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.SecurityPastCodeEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.SecurityEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.SecurityPriceEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.SecurityEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.SecuritySplitEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.SecurityEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>

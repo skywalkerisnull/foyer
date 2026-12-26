@@ -17,6 +17,10 @@ var server = builder.AddDotnetProject("server", "../Prospera.Server/Prospera.Ser
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development")
     .WithEnvironment("Auth__Authority", "http://localhost:8092/prospera")
     .WithEnvironment("Auth__MockSignIn", "true")
+    .WithEnvironment("Auth__InventedData", "true")
+    .WithEnvironment("Auth__AssistantAudience", "prospera-assistant-api")
+    .WithEnvironment("Auth__AssistantScope", "assistant_read")
+    .WithEnvironment("Auth__AssistantClientId", "prospera-assistant")
     .WithEnvironment("Auth__RequireHttpsMetadata", "false");
 
 server.WithEnvironment(ctx => ctx.EnvironmentVariables["Api__BaseUrl"] = server.GetEndpoint("http"));

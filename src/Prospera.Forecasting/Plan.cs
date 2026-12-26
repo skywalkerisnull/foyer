@@ -9,9 +9,13 @@ namespace Prospera.Forecasting;
 /// The plan before a scenario changed it; null when nothing has. What came before the start goes by it: the first tax year's
 /// estimate, and the interest waiting to be charged.
 /// </param>
+/// <param name="WithoutTax">
+/// Whether nothing is worked out from pay before tax or taxable income: no tax is settled, and no pay puts anything into super. Whoever
+/// builds the plan leaves pays out of it, and gives what arrives as income. A scenario keeps this as it is.
+/// </param>
 public sealed record Plan(DateOnly Start, DateOnly End, IReadOnlyList<PlanPerson> People, IReadOnlyList<PlanAccount> Accounts,
     IReadOnlyList<Pay> Pays, IReadOnlyList<Flow> Flows, IReadOnlyList<SpendingLine> Spending, IReadOnlyList<Rental> Rentals,
-    Assumptions Assumptions, RunBack? RunBack = null, Plan? Records = null);
+    Assumptions Assumptions, RunBack? RunBack = null, Plan? Records = null, bool WithoutTax = false);
 
 /// <summary>
 /// What was paid from 1 July to the start, before the first date of its schedule. It counts for the first tax year's estimate

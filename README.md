@@ -8,7 +8,8 @@ and together.
   to spend until the next pay.
 - **Where we are heading:** a forecast of net worth, debts, cash and tax, with the events behind each figure. **What if** compares
   changes such as other interest rates, a new job or buying a home with today's plan. These are estimates, not advice.
-- **Finding things:** one search over accounts, transactions, bills, envelopes, goals, what-ifs, people and pages.
+- **Shares:** what each account holds, what it cost and how it is doing, from what you enter. It never buys or sells, and asks nobody for prices.
+- **Finding things:** one search over accounts, shares, transactions, bills, envelopes, goals, what-ifs, people and pages.
 - **Your figures elsewhere:** each page of figures, or everything at once, as an Excel file.
 
 It runs today as a test deployment with invented data. [Before real data goes in](docs/going-live.md) says what must happen first.
