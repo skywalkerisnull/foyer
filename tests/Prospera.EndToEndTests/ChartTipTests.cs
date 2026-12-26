@@ -93,7 +93,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
         await page.FiguresAsync();
 
-        Assert.Matches(@"^\w+ \d{4}: Forecast \$[\d,]+; Goal \$[\d,]+$", await Drawing(page).Locator(".hit title").First.TextContentAsync() ?? "");
+        Assert.Matches(@"^\w+ \d{4}: Saved \$[\d,]+; Goal \$[\d,]+$", await Drawing(page).Locator(".hit title").First.TextContentAsync() ?? "");
         await Expect(page.Locator("[data-plot], .chart-tip")).ToHaveCountAsync(0);
     }
 

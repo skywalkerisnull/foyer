@@ -91,7 +91,7 @@
     {
         today = Clock.Today();
         Api.OnlyRemembered = Later.MayBe(Context.Request);
-        var (known, progress) = (HouseholdNames.LoadAsync(Api), Api.ListGoalProgressAsync());
+        var (known, progress) = (HouseholdNames.LoadAsync(Api), Api.ListGoalProgressAsync(wholeHistory: true));
         envelopes = await GoalEnvelopes.LoadAsync(Api, today);
         try
         {

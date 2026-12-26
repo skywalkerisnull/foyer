@@ -8,13 +8,14 @@ internal static class ChartTip
     /// <summary>
     /// Each series' name and look, in the order the text has them, as <c>[["Alex","s-p1"]]</c>. What series add up to comes before them
     /// and has no look: the <paramref name="total"/>, or each group, whose parts are marked as such.
+    /// A line that becomes a forecast has its name up to then last.
     /// </summary>
     public static string Names(IReadOnlyCollection<ChartSeries> series, string? total = null)
     {
         var groups = series.GroupBy(s => s.Group).ToList();
         var names = groups.Count > 1
             ? groups.SelectMany(g => g.Select(s => new string?[] { s.Name, s.Class, "part" }).Prepend([g.Key, null]))
-            : series.Select(s => new string?[] { s.Name, s.Class });
+            : series.Select(s => s.Past is null ? new string?[] { s.Name, s.Class } : [s.Name, s.Class, null, s.Past]);
         return JsonSerializer.Serialize(total is null ? names : names.Prepend([total, null]));
     }
 

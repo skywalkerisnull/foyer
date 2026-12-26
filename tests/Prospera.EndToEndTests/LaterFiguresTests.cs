@@ -79,6 +79,12 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
         Assert.Equal(60, await page.EvaluateAsync<int>("Math.round(scrollY)"));
         Assert.Empty(await page.EvaluateAsync<string[]>(Checks.NoTooltip));
         Assert.NotEqual(0, await page.Locator("[data-plot]").CountAsync());
+
+        // So does the map under a long one.
+        var map = page.Locator(".chart-window").First;
+        var all = (await map.Locator(".window-shown").TextContentAsync())!;
+        await map.GetByRole(AriaRole.Slider, new() { Name = "Last date shown" }).PressAsync("PageDown");
+        await Expect(map.Locator(".window-shown")).Not.ToHaveTextAsync(all);
     }
 
     [Theory]
