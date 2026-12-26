@@ -4,7 +4,7 @@
 <li class="tx tx--ticks" id="@("tx-" + Row.Id)">
     @if (CanCategorise)
     {
-        <label class="tx-pick"><input type="checkbox" name="ids" value="@Row.Id" form="bulk" checked="@Ticked" aria-label="@($"Tick {Row.Description}, {MoneyText.Format(Row.AmountCents, plus: true)}")" /></label>
+        <label class="tx-pick"><input type="checkbox" name="ids" value="@Row.Id:@Row.Version" form="bulk" checked="@Ticked" aria-label="@($"Tick {Row.Description}, {MoneyText.Format(Row.AmountCents, plus: true)}")" /></label>
     }
     <span class="tx-desc">@Row.Description</span>
     <span class="tx-amount"><Money Cents="Row.AmountCents" Flow="true" /></span>

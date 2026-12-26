@@ -230,6 +230,9 @@ message SetForRequest {
   string for_budget_id = 2;
   // The number of the part it is about, from 1, when there is one transaction and it is split. 0 for all of each.
   int32 part = 3;
+  // The version of each transaction as it was read, in the order of the ids: refused when one has changed since. Leave it out to change
+  // them whatever happened in between.
+  repeated uint32 versions = 4;
 }
 
 // How many it was said of.
@@ -309,7 +312,8 @@ message SplitPart {
   string category_id = 2;
   // The household's own note. May be empty.
   string note = 3;
-  // The id of the budget this part was said to be for; empty to go by its category and account.
+  // The id of the budget this part was said to be for; empty to go by its category and account. What the whole transaction was said to be
+  // for ends when it is split, so give it to each part it still holds for.
   string for_budget_id = 4;
   // The id of the budget it counts for, as for a whole transaction. Ignored when splitting.
   string counts_for_budget_id = 5;

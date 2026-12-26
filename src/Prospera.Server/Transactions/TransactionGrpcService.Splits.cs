@@ -60,6 +60,8 @@ public sealed partial class TransactionGrpcService
         await db.TransactionSplits.Where(s => s.TransactionId == id).ExecuteDeleteAsync(ct);
         db.TransactionSplits.AddRange(parts);
         (row.CategoryId, row.CategorisedBy, row.IsSplit) = (null, CategorySource.None, true);
+        // Each part says for itself whom it is for, so nothing is left behind them that a part couldn't be changed from.
+        (row.ForBudgetId, row.ForChosenBy) = (null, ForSource.None);
         return new() { Transaction = await SaveSplitAsync(row, transaction, ct) };
 
         static string Field(int index, string name) => $"parts[{index}].{name}";
@@ -81,6 +83,9 @@ public sealed partial class TransactionGrpcService
         var row = (await LockAsync([id], ct)).Rows[0];
         if (row.Version != request.Version) throw RpcErrors.Stale();
         if (!row.IsSplit) throw RpcErrors.Precondition("This isn't split.");
+        // What all its parts were for, the whole of it is.
+        var said = await db.TransactionSplits.Where(s => s.TransactionId == id).Select(s => s.ForBudgetId).Distinct().ToListAsync(ct);
+        if (said is [{ } all]) (row.ForBudgetId, row.ForChosenBy) = (all, ForSource.Person);
         await db.TransactionSplits.Where(s => s.TransactionId == id).ExecuteDeleteAsync(ct);
         row.IsSplit = false;
         return new() { Transaction = await SaveSplitAsync(row, transaction, ct) };

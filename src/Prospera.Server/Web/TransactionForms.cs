@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
@@ -61,11 +62,17 @@ internal static class TransactionForms
         {
             var typed = new TypedFields();
             if (ids is not { Length: > 0 }) typed.Wrong("ids", "Tick at least one transaction.");
+            // Each is the id with the version the page had, so that a split made since then isn't replaced unseen.
+            var picked = (ids ?? []).Select(id => id.Split(':')).ToList();
+            ids = [.. picked.Select(p => p[0])];
+            var versions = picked.Where(p => p.Length == 2).Select(p => uint.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out var version) ? version : 0).ToList();
             // One of the buttons that say whom they were for, which leaves the category alone.
             if (!string.IsNullOrEmpty(budgetId))
             {
                 typed.ThrowIfWrong();
-                var said = await api.SetForAsync(new() { Ids = { ids }, ForBudgetId = budgetId }, ct);
+                var request = new SetForRequest { Ids = { ids }, ForBudgetId = budgetId };
+                if (versions.Count == ids.Length) request.Versions.AddRange(versions);
+                var said = await api.SetForAsync(request, ct);
                 return Back(context, ("shared", Number(said.Count)), ("left", Number(said.LeftCount)));
             }
 
