@@ -23,6 +23,7 @@ internal static class SearchPlaces
         ["/flow"] = "where does my pay go holding accounts salary route sankey",
         ["/goals"] = "goal target saving",
         ["/recurring"] = "bill pay salary due subscriptions repeating",
+        ["/settle"] = "shared spending owe owes owed household card pay back split who paid",
         ["/transfers"] = "move money between accounts",
         ["/import"] = "upload csv ofx qif bank file statement",
         ["/loans"] = "loan mortgage debt repayments interest paid off payoff",

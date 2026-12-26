@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
 using Prospera.Server.Auth;
+using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Transactions;
@@ -134,31 +135,52 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         if (personId is not null && !await db.People.AnyAsync(p => p.Id == personId, ct)) throw RpcErrors.NotFound("Person");
 
+        // While spending is shared, a person's part also comes from accounts they don't own.
+        var sharing = personId is null ? null : await new BudgetLines(db).SharingAsync(ct);
+        var everywhere = sharing is { IsOn: true };
         // By account, because each has shares of its own. Without a category, money in and money out stay apart.
         var counted = db.Transactions.Where(t => t.Date >= from && t.Date <= to && t.TransferId == null && t.TransferAccountId == null
-                && (personId == null || db.Set<AccountShareEntity>().Any(s => s.AccountId == t.AccountId && s.PersonId == personId)));
+                && (personId == null || everywhere || db.Set<AccountShareEntity>().Any(s => s.AccountId == t.AccountId && s.PersonId == personId)));
+        DateOnly[] stretches = [from, .. sharing?.Turns.Where(d => d > from && d <= to).Order() ?? Enumerable.Empty<DateOnly>()];
         var sums = await CategoryLines.Query(db, counted)
-            .GroupBy(t => new { t.AccountId, t.CategoryId, Out = t.CategoryId == null && t.AmountCents < 0 })
-            .Select(g => new { g.Key.AccountId, g.Key.CategoryId, g.Key.Out, Cents = g.Sum(t => t.AmountCents) })
+            .GroupBy(t => new { t.AccountId, t.CategoryId, Out = t.CategoryId == null && t.AmountCents < 0, Stretch = BudgetLines.WidthBucket(t.Date, stretches), ForBudgetId = everywhere ? t.ForBudgetId : null })
+            .Select(g => new { g.Key.AccountId, g.Key.CategoryId, g.Key.Out, g.Key.Stretch, g.Key.ForBudgetId, Cents = g.Sum(t => t.AmountCents) })
             .ToListAsync(ct);
         var shares = personId is null ? [] : (await AccountsAsync(ct)).ToDictionary(a => a.Id, Share.Of);
-        var parts = sums.Select(s => (s.CategoryId, s.Out, Cents: personId is { } id ? OwnershipShares.Split(s.Cents, shares[s.AccountId])[id] : s.Cents)).ToList();
+        var income = personId is null ? [] : (await db.Categories.Where(c => c.Kind == CategoryKind.Income).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+        var people = personId is null ? [] : await db.People.OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).Select(p => p.Id).ToListAsync(ct);
+        var parts = sums.Select(s => (s.CategoryId, s.Out, Cents: personId is { } id ? PartOf(id, s.Cents, s.AccountId, s.CategoryId, s.ForBudgetId, stretches[s.Stretch - 1]) : s.Cents)).ToList();
 
         var byCategory = parts.Where(p => p.CategoryId is not null).GroupBy(p => p.CategoryId!.Value).ToDictionary(g => g.Key, g => g.Sum(p => p.Cents));
         var categories = await db.Categories.AsNoTracking().Where(c => byCategory.Keys.Contains(c.Id)).ToListAsync(ct);
         var amounts = categories.Select(c => new CategoryAmount { CategoryId = c.Id.ToString(), Name = c.Name, Group = c.Group, Kind = c.Kind, AmountCents = byCategory[c.Id] })
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        var income = amounts.Where(c => c.Kind == CategoryKind.Income).OrderByDescending(c => c.AmountCents).ToList();
+        var earned = amounts.Where(c => c.Kind == CategoryKind.Income).OrderByDescending(c => c.AmountCents).ToList();
         var spending = amounts.Where(c => c.Kind == CategoryKind.Spending).OrderBy(c => c.AmountCents).ToList();
         return new()
         {
-            Income = { income },
+            Income = { earned },
             Spending = { spending },
-            IncomeCents = income.Sum(c => c.AmountCents),
+            IncomeCents = earned.Sum(c => c.AmountCents),
             SpendingCents = spending.Sum(c => c.AmountCents),
             UncategorisedInCents = parts.Where(p => p.CategoryId is null && !p.Out).Sum(p => p.Cents),
             UncategorisedOutCents = parts.Where(p => p.CategoryId is null && p.Out).Sum(p => p.Cents),
         };
+
+        // What was bought for a person is all theirs. What was bought for the household on one person's account is everyone's alike, and on a joint account
+        // it goes by who owns that. The people's parts always total the household's.
+        long PartOf(Guid person, long cents, Guid account, Guid? category, Guid? own, DateOnly date)
+        {
+            var split = shares[account];
+            if (sharing!.BudgetByAccount.TryGetValue(account, out var payer) && !(category is { } id && income.Contains(id)))
+            {
+                var budget = sharing.Resolve(account, category, own, date).Budget;
+                if (budget != payer && budget != BudgetEntity.JointId) return budget == person ? cents : 0;
+                if (budget != payer) split = OwnershipShares.Equal(people);
+            }
+
+            return split.Any(s => s.PersonId == person) ? OwnershipShares.Split(cents, split)[person] : 0;
+        }
     }
 
     private Task<List<PersonEntity>> PeopleAsync(CancellationToken ct) => db.People.AsNoTracking().OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct);

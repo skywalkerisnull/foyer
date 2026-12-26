@@ -106,6 +106,10 @@
 }
 @if (list.Transactions.Count > 0)
 {
+    @if (Shared is { } said)
+    {
+        <Notice Icon="check"><p>@(said == 1 ? "1 transaction now says" : $"{said} transactions now say") whom it was for.@(Left > 0 ? $" {Left} can't be for anyone else: income, or money moved between your own accounts." : "")</p></Notice>
+    }
     <section class="panel tx-list" aria-label="Transactions" hx-target="closest .tx" hx-swap="outerHTML">
         @foreach (var day in list.Transactions.GroupBy(t => t.Date.ToDay()))
         {
@@ -123,6 +127,13 @@
                         <option value="@TransactionFilter.NoCategory" selected="@(f.Value == TransactionFilter.NoCategory)">No category</option>
                     </select>
                 </Field>
+                @if (list.Transactions.Any(t => t.CountsForBudgetId.Length > 0 || t.Parts.Any(p => p.CountsForBudgetId.Length > 0)))
+                {
+                    <div class="actions" role="group" aria-label="Whom the ticked transactions were for">
+                        <span class="small">Or they were for</span>
+                        @foreach (var budget in names.Budgets) { <button class="btn" type="submit" name="for_budget_id" value="@budget.Id">@SharingText.For(budget.Id, names)</button> }
+                    </div>
+                }
             </PostForm>
         </div>
     </section>
@@ -166,6 +177,9 @@ else
     [SupplyParameterFromQuery(Name = "tick")] private string? Tick { get; set; }
     /// <summary>How many were just saved.</summary>
     [SupplyParameterFromQuery(Name = "saved")] private int? Categorised { get; set; }
+    /// <summary>How many were just said to be for someone, and how many couldn't be.</summary>
+    [SupplyParameterFromQuery(Name = "shared")] private int? Shared { get; set; }
+    [SupplyParameterFromQuery(Name = "left")] private int? Left { get; set; }
     /// <summary>A rule was just added: how many transactions the rules then changed, or -1 when they weren't run.</summary>
     [SupplyParameterFromQuery(Name = "ran")] private int? Ran { get; set; }
 

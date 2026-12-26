@@ -24,24 +24,24 @@ internal static class ExportSheets
         }
 
         var sheet = book.AddSheet("Transactions", "Transactions", notes, new("Date"), new("Account"), new("Owners"), new("Description"), new("Category"), new("Category group"),
-            new("Amount", Total: true), new("Transfer to or from"), new("Part"), new("Whole transaction"), new("Note"));
+            new("Amount", Total: true), new("Transfer to or from"), new("Part"), new("Whole transaction"), new("Note"), new("For"));
         foreach (var row in transactions)
         {
-            if (row.Parts.Count == 0) Add(row, row.CategoryId, row.AmountCents, "", row.Note);
+            if (row.Parts.Count == 0) Add(row, row.CategoryId, row.AmountCents, "", row.Note, row.CountsForBudgetId);
             foreach (var (i, part) in row.Parts.Index().Where(p => filter.CategoryId.Length == 0 || p.Item.CategoryId == filter.CategoryId))
             {
-                Add(row, part.CategoryId, part.AmountCents, $"{i + 1} of {row.Parts.Count}", string.Join("; ", new[] { part.Note, row.Note }.Where(n => n.Length > 0)));
+                Add(row, part.CategoryId, part.AmountCents, $"{i + 1} of {row.Parts.Count}", string.Join("; ", new[] { part.Note, row.Note }.Where(n => n.Length > 0)), part.CountsForBudgetId);
             }
         }
 
         sheet.AddTotals();
 
-        void Add(Transaction row, string categoryId, long cents, string part, string note)
+        void Add(Transaction row, string categoryId, long cents, string part, string note, string forId)
         {
             var (account, category) = (names.Account(row.AccountId), names.Category(categoryId));
             sheet.AddRow(Day(row.Date), Cell.Text(names.AccountName(row.AccountId)), Cell.Text(account is null ? "" : AccountText.Owners(account, names.People)), Cell.Text(row.Description),
                 Cell.Text(category?.Name), Cell.Text(category?.Group), Cell.Money(cents), Cell.Text(row.TransferAccountId.Length > 0 ? names.AccountName(row.TransferAccountId) : ""),
-                Cell.Text(part), Cell.Money(part.Length > 0 ? row.AmountCents : null), Cell.Text(note));
+                Cell.Text(part), Cell.Money(part.Length > 0 ? row.AmountCents : null), Cell.Text(note), Cell.Text(forId.Length > 0 ? SharingText.For(forId, names) : ""));
         }
     }
 
@@ -85,6 +85,19 @@ internal static class ExportSheets
         {
             foreach (var (kind, planned, cents) in BudgetText.Actual(period)) sheet.AddRow(Cell.Text(at.Budget.Name), Cell.Text(BudgetText.Row(kind)), Cell.Money(planned), Cell.Money(cents));
             if (period.BillsPlannedCents != 0 || period.BillsActualCents != 0) sheet.AddRow(Cell.Text(at.Budget.Name), Cell.Text("Bills due"), Cell.Money(period.BillsPlannedCents), Cell.Money(period.BillsActualCents));
+        }
+    }
+
+    public static void AddSharing(this Workbook book, SharedSpending sharing, HouseholdNames names, DateOnly today)
+    {
+        var sheet = book.AddSheet("Settling up", $"What is owed, by month, up to {DayText.Short(today)}", [sharing.On ? $"Shared spending started on {DayText.Short(sharing.From)}. Owed is what the other owes at the end of the month, negative when it is owed." : "Shared spending is off."],
+            new("Whose budget"), new("With"), new("Month"), new("Bought for the other"), new("Bought by the other"), new("Paid back"), new("Owed"));
+        foreach (var owed in sharing.Owed)
+        {
+            foreach (var month in owed.Months.Reverse())
+            {
+                sheet.AddRow(Cell.Text(names.BudgetName(owed.BudgetId)), Cell.Text(SharingText.For(owed.OtherBudgetId, names)), Day(month.Month), Cell.Money(month.BoughtCents), Cell.Money(month.BoughtForCents), Cell.Money(month.PaidBackCents), Cell.Money(month.OwedCents));
+            }
         }
     }
 

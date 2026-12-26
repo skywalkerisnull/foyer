@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
+using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Transactions;
@@ -89,10 +90,10 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockRulesAsync(ct);
         var rule = new CategoryRuleEntity { Id = Guid.CreateVersion7(), Text = "", MatchText = "" };
-        await ApplyAsync(rule, request.Text, request.AccountId, request.CategoryId, ct);
+        await ApplyAsync(rule, request.Text, request.AccountId, request.CategoryId, request.ForBudgetId, ct);
         rule.Position = (await db.CategoryRules.MaxAsync(r => (int?)r.Position, ct) ?? 0) + 1;
         db.CategoryRules.Add(rule);
-        changes.Record(RecordTypes.Rule, rule.Id, "created", FieldChange.Between([], Describe(rule)));
+        changes.Record(RecordTypes.Rule, rule.Id, "created", FieldChange.Between([], Describe(rule, await db.BudgetNamesAsync(ct))));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Rule = ToMessage(rule) };
@@ -107,9 +108,10 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         await LockRulesAsync(ct);
         var rule = await FindRuleAsync(id, ct);
         if (rule.Version != request.Version) throw RpcErrors.Stale();
-        var before = Describe(rule);
-        await ApplyAsync(rule, request.Text, request.AccountId, request.CategoryId, ct);
-        var fields = FieldChange.Between(before, Describe(rule));
+        var names = await db.BudgetNamesAsync(ct);
+        var before = Describe(rule, names);
+        await ApplyAsync(rule, request.Text, request.AccountId, request.CategoryId, request.HasForBudgetId ? request.ForBudgetId : null, ct);
+        var fields = FieldChange.Between(before, Describe(rule, names));
         if (fields.Count > 0) changes.Record(RecordTypes.Rule, id, "changed", fields);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -155,7 +157,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         var ct = context.CancellationToken;
         var rule = await FindRuleAsync(RpcErrors.ParseId("id", request.Id), ct);
         await current.RequireAsync(ct);
-        changes.Record(RecordTypes.Rule, rule.Id, "deleted", FieldChange.Between(Describe(rule), []));
+        changes.Record(RecordTypes.Rule, rule.Id, "deleted", FieldChange.Between(Describe(rule, await db.BudgetNamesAsync(ct)), []));
         db.CategoryRules.Remove(rule);
         await db.SaveChangesAsync(ct);
         return new();
@@ -173,12 +175,18 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         var candidates = await uncategorised.Where(t => open.Contains(t.AccountId)).Select(t => new { t.Id, t.AccountId, t.MatchText }).ToListAsync(ct);
 
         var count = 0;
-        foreach (var matched in candidates.ToLookup(t => RuleMatcher.Match(t.MatchText, t.AccountId, rules), t => t.Id))
+        foreach (var matched in candidates.ToLookup(t => RuleMatcher.First(t.MatchText, t.AccountId, rules), t => t.Id))
         {
-            if (matched.Key is not { } categoryId) continue;
+            if (matched.Key is not { } rule) continue;
             var ids = matched.ToList();
             count += await db.Transactions.Where(t => ids.Contains(t.Id))
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CategoryId, categoryId).SetProperty(t => t.CategorisedBy, CategorySource.Rule), ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.CategoryId, rule.CategoryId).SetProperty(t => t.CategorisedBy, CategorySource.Rule), ct);
+            // What a person said it is for stays.
+            if (rule.ForBudgetId is { } budget)
+            {
+                await db.Transactions.Where(t => ids.Contains(t.Id) && t.ForChosenBy != ForSource.Person)
+                    .ExecuteUpdateAsync(s => s.SetProperty(t => t.ForBudgetId, budget).SetProperty(t => t.ForChosenBy, ForSource.Rule), ct);
+            }
         }
 
         await transaction.CommitAsync(ct);
@@ -234,25 +242,28 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     private async Task<CategoryRuleEntity> FindRuleAsync(Guid id, CancellationToken ct) =>
         await db.CategoryRules.Include(r => r.Account).Include(r => r.Category).SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw RpcErrors.NotFound("Rule");
 
-    private async Task ApplyAsync(CategoryRuleEntity rule, string text, string accountIdText, string categoryIdText, CancellationToken ct)
+    private async Task ApplyAsync(CategoryRuleEntity rule, string text, string accountIdText, string categoryIdText, string? forIdText, CancellationToken ct)
     {
         var read = new Fields();
         text = read.Line("text", text, CategoryRuleEntity.TextMax, "Enter the text to look for.");
         var accountId = read.OptionalId("account_id", accountIdText);
         var categoryId = read.Id("category_id", categoryIdText);
+        var forId = forIdText is null ? rule.ForBudgetId : read.OptionalId("for_budget_id", forIdText);
+        if (forIdText is not null && forId is not null && !await db.Budgets.AnyAsync(b => b.Id == forId, ct)) read.Wrong("for_budget_id", "Choose the household or a person.");
         var account = accountId is null ? null : await db.Accounts.SingleOrDefaultAsync(a => a.Id == accountId, ct);
         if (accountId is not null && account is null) read.Wrong("account_id", "This account doesn't exist.");
         var category = categoryId is null ? null : await db.Categories.SingleOrDefaultAsync(c => c.Id == categoryId, ct);
         if (category is null || (category.Archived && category.Id != rule.CategoryId)) read.Wrong("category_id", "Choose a category that isn't archived.");
         read.ThrowIfInvalid();
 
-        (rule.Text, rule.MatchText) = (text, MatchText.From(text));
+        (rule.Text, rule.MatchText, rule.ForBudgetId) = (text, MatchText.From(text), forId);
         (rule.AccountId, rule.Account, rule.CategoryId, rule.Category) = (accountId, account, category!.Id, category);
     }
 
     /// <summary>What the change record keeps about a rule.</summary>
-    private static RecordedField[] Describe(CategoryRuleEntity rule) =>
-        [new("text", rule.Text), new("account", rule.Account?.Name), new("category", $"{rule.Category.Group}: {rule.Category.Name}")];
+    private static RecordedField[] Describe(CategoryRuleEntity rule, Dictionary<Guid, string> budgets) =>
+        [new("text", rule.Text), new("account", rule.Account?.Name), new("category", $"{rule.Category.Group}: {rule.Category.Name}"),
+            new("for", rule.ForBudgetId is { } id ? budgets.GetValueOrDefault(id) : null)];
 
     private async Task<Category> ToMessageAsync(CategoryEntity category, CancellationToken ct) =>
         ToMessage(category, await IsInUseAsync(category.Id, ct));
@@ -278,6 +289,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         Text = rule.Text,
         AccountId = rule.AccountId?.ToString() ?? "",
         CategoryId = rule.CategoryId.ToString(),
+        ForBudgetId = rule.ForBudgetId?.ToString() ?? "",
         Version = rule.Version,
     };
 }

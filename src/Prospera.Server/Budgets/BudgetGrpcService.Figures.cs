@@ -34,6 +34,7 @@ public sealed partial class BudgetGrpcService
         var planned = (outlook?.Dues ?? await DuesAsync(scheme, period.From, period.To, ct))
             .Where(d => d.Date >= period.From && d.Date <= period.To && d.Date >= scheme.Budget.StartWeek && d.State != OccurrenceState.Skipped).ToList();
         var bills = planned.Where(d => d.IsBill).ToList();
+        var owed = (await OwedAsync(scheme, period.AsAt, ct)).ToDictionary(o => o.BudgetId, o => o.Cents);
         var weekly = WeeklyPlanOf(scheme, await occurrences.ItemsAsync(ct));
         // Any budget made by the way is kept.
         await moment.CommitAsync(ct);
@@ -65,10 +66,19 @@ public sealed partial class BudgetGrpcService
                 BillsActualCents = -bills.Sum(d => d.ActualCents ?? 0),
                 WeeklyPlan = weekly,
                 SafeToSpend = outlook?.Safe,
+                Between =
+                {
+                    totals.Where(t => t.From >= period.From && t.OtherBudgetId is not null).Select(t => t.OtherBudgetId!.Value).Union(owed.Keys).Order().Select(other => new BudgetBetween
+                    {
+                        BudgetId = other.ToString(), PaidByCents = With(other, LineKind.PaidBy), PaidForCents = -With(other, LineKind.PaidFor), PaidBackCents = With(other, LineKind.PaidBack),
+                        OwedCents = owed.GetValueOrDefault(other),
+                    }),
+                },
             },
         };
 
         IEnumerable<BudgetTotal> Of(LineKind kind) => totals.Where(t => t.Kind == kind && t.From >= period.From);
+        long With(Guid other, LineKind kind) => Of(kind).Where(t => t.OtherBudgetId == other).Sum(t => t.AmountCents);
         long Sum(LineKind kind) => Of(kind).Sum(t => t.AmountCents);
         long Planned(LineKind kind) => planned.Where(d => d.Counted.Kind == kind).Sum(d => d.Cents);
         static PeriodWeek ToWeek((DateOnly From, DateOnly To) week, List<EnvelopeFigures> figures) => new()
@@ -221,6 +231,7 @@ public sealed partial class BudgetGrpcService
             CategoryId = l.CategoryId?.ToString() ?? "",
             AccountId = transactions[l.TransactionId].AccountId.ToString(),
             Description = transactions[l.TransactionId].Description,
+            OtherBudgetId = l.OtherBudgetId?.ToString() ?? "",
         })];
     }
 }

@@ -15,6 +15,9 @@ public static class OwnershipShares
 {
     public const int Whole = 10_000;
 
+    /// <summary>Everyone alike, the people in the order they were added.</summary>
+    public static IReadOnlyList<Share> Equal(IReadOnlyList<Guid> people) => [.. people.Select((id, i) => new Share(id, Whole / people.Count, DateTimeOffset.UnixEpoch.AddTicks(i)))];
+
     /// <summary>
     /// Each owner's part, rounded toward zero to a cent. The cents left over go to the largest share, or to the person created
     /// first when shares tie.

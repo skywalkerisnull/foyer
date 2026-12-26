@@ -9,7 +9,7 @@
                 <li class="tx">
                     <a class="tx-desc env-name" href="@Address(line)">@line.Description</a>
                     <span class="tx-amount"><Money Cents="line.AmountCents" Flow="true" /></span>
-                    <span class="tx-meta"><span>@Names.AccountName(line.AccountId)</span>@if (line.Part > 0) { <span>Part of a split transaction</span> }</span>
+                    <span class="tx-meta"><span>@Names.AccountName(line.AccountId)</span>@if (line.Part > 0) { <span>Part of a split transaction</span> }@if (line.OtherBudgetId.Length > 0) { <span>@Other(line)</span> }</span>
                     <span class="tx-cat-fixed">@if (line.Kind == LineKind.Unsorted) { <Icon Name="question" /> }@Category(line)</span>
                 </li>
             }
@@ -22,9 +22,16 @@
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
-    private string Category(BudgetLine line) => line.Kind == LineKind.Unsorted ? "No category"
+    private string Category(BudgetLine line) => line.Kind == LineKind.Unsorted || (line.CategoryId.Length == 0 && line.Kind is LineKind.PaidFor or LineKind.PaidBy) ? "No category"
         : line.CategoryId.Length == 0 ? (line.AmountCents < 0 ? "Transfer out" : "Transfer in")
         : Names.Category(line.CategoryId)?.Name ?? "A deleted category";
+
+    private string Other(BudgetLine line) => line.Kind switch
+    {
+        LineKind.PaidFor => $"For {SharingText.For(line.OtherBudgetId, Names)}",
+        LineKind.PaidBack or LineKind.ContributionIn or LineKind.ContributionOut => $"{(line.AmountCents < 0 ? "To" : "From")} {SharingText.For(line.OtherBudgetId, Names)}",
+        _ => $"Paid by {SharingText.For(line.OtherBudgetId, Names)}",
+    };
 
     /// <summary>That account's transactions on that day, opened at this one.</summary>
     private static string Address(BudgetLine line)

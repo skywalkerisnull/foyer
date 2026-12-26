@@ -61,6 +61,40 @@ service BudgetService {
     option (google.api.http) = {get: "/v1/budgets/accounts:shortfalls"};
   }
 
+  // Shared spending: whether it is on, what is usually for whom, and what each budget owes another, month by month.
+  rpc GetSharing(GetSharingRequest) returns (GetSharingResponse) {
+    option (google.api.http) = {
+      get: "/v1/sharing"
+      response_body: "sharing"
+    };
+  }
+
+  // Says what turning shared spending on, off or changing it would do to every budget up to today, without saving anything.
+  rpc PreviewSharing(PreviewSharingRequest) returns (PreviewSharingResponse) {
+    option (google.api.http) = {
+      post: "/v1/sharing:preview"
+      body: "*"
+    };
+  }
+
+  // Turns shared spending on or off, or changes from when. ABORTED when it was changed since. Turned off, every figure is as it was
+  // before it was turned on, and what was said of purchases, categories and accounts is kept.
+  rpc SetSharing(SetSharingRequest) returns (SetSharingResponse) {
+    option (google.api.http) = {
+      put: "/v1/sharing"
+      body: "*"
+      response_body: "sharing"
+    };
+  }
+
+  // Says what is bought on an account, or spent in a category, is usually for. It counts from the start of shared spending.
+  rpc SetUsualFor(SetUsualForRequest) returns (SetUsualForResponse) {
+    option (google.api.http) = {
+      post: "/v1/sharing:usualFor"
+      body: "*"
+    };
+  }
+
   // Reads a budget for the week or month a date is in.
   rpc GetBudgetPeriod(GetBudgetPeriodRequest) returns (GetBudgetPeriodResponse) {
     option (google.api.http) = {
@@ -208,6 +242,12 @@ enum LineKind {
   LINE_KIND_NO_ENVELOPE = 5;
   // Not in a category yet, so nobody knows.
   LINE_KIND_UNSORTED = 6;
+  // What this budget's accounts paid for another budget: spending there, never here. A refund reduces it.
+  LINE_KIND_PAID_FOR = 7;
+  // The other side of what another budget's accounts paid for this one, which is among this one's spending: the same amount the other way.
+  LINE_KIND_PAID_BY = 8;
+  // The part of a transfer between two budgets that pays back what one owed the other. Never a contribution.
+  LINE_KIND_PAID_BACK = 9;
 }
 
 // A budget.
@@ -336,6 +376,8 @@ message BudgetDue {
   string account_id = 12;
   // The id of the account at the other end of a transfer; empty for the other kinds.
   string other_account_id = 13;
+  // How much of a transfer between budgets will pay back what is owed today, which safe to spend counts already. 0 otherwise.
+  int64 pays_back_cents = 14;
 }
 
 // A budget for a week or a month.
@@ -379,6 +421,8 @@ message BudgetPeriod {
   WeeklyPlan weekly_plan = 18;
   // How much can be spent until the next pay. Only set for the period that holds today.
   SafeToSpend safe_to_spend = 19;
+  // What passed between this budget and each other one because of shared spending. Empty when nothing did.
+  repeated BudgetBetween between = 20;
 }
 
 // Whether the plan adds up, as weekly amounts. Money in is rounded down and money out up.
@@ -448,6 +492,10 @@ message SafeToSpend {
   repeated BudgetDue on_closed_accounts = 17;
   // Money in that isn't here yet and isn't counted, by date: what is late, and what another account shows as sent.
   repeated BudgetDue awaited = 18;
+  // What other budgets owe this one less what it owes them. It counts with what the accounts hold, though cash_cents is without it.
+  int64 owed_cents = 19;
+  // The same for each other budget, those owing nothing either way left out.
+  repeated OwedAmount owed = 20;
 }
 
 // What an account holds.
@@ -519,6 +567,8 @@ message BudgetLine {
   string account_id = 8;
   // What the bank or the person who added it says it is.
   string description = 9;
+  // The id of the other budget, when the purchase was for one and paid by the other, or the transfer paid something back.
+  string other_budget_id = 10;
 }
 
 // Money moved between envelopes.
@@ -964,3 +1014,174 @@ message DeleteMoveRequest {
 
 // The move was taken back.
 message DeleteMoveResponse {}
+
+// What passed between a budget and another because of shared spending, in a period.
+message BudgetBetween {
+  // The other budget's id.
+  string budget_id = 1;
+  // What the other's accounts paid for this budget, less refunds. It is in this budget's spending.
+  int64 paid_by_cents = 2;
+  // What this budget's accounts paid for the other, less refunds.
+  int64 paid_for_cents = 3;
+  // What the other paid back to this budget, less what this one paid back to it.
+  int64 paid_back_cents = 4;
+  // What the other owes this budget at the end of the day the figures are up to; negative when this one owes it.
+  int64 owed_cents = 5;
+}
+
+// What is owed between a budget and another.
+message OwedAmount {
+  // The other budget's id.
+  string budget_id = 1;
+  // What it owes this budget; negative when this one owes it.
+  int64 cents = 2;
+}
+
+// Shared spending as it is set up, and what is owed today.
+message SharedSpending {
+  // Whether it is on.
+  bool on = 1;
+  // The Monday it starts on. Not set while it is off.
+  google.type.Date from = 2;
+  // The earliest Monday it can start on: the joint budget's first.
+  google.type.Date earliest = 3;
+  // Changes each time it is saved. Send it back when changing it.
+  uint32 version = 4;
+  // The accounts that someone has said are usually for a budget.
+  repeated UsualFor accounts = 5;
+  // The categories.
+  repeated UsualFor categories = 6;
+  // Each person's figure with the household, everyone's while it is on, then those between two people that aren't zero. Empty while it is off.
+  repeated Owed owed = 7;
+}
+
+// What something is usually for.
+message UsualFor {
+  // The account's or category's id.
+  string id = 1;
+  // The budget's id; empty for whoever owns the account.
+  string for_budget_id = 2;
+}
+
+// What is owed between two budgets.
+message Owed {
+  // The id of the budget that is owed when the figure is positive: a person's.
+  string budget_id = 1;
+  // The id of the other: the joint one, or another person's.
+  string other_budget_id = 2;
+  // What the other owes it today; negative when it owes the other.
+  int64 cents = 3;
+  // What the other owed it on the day shared spending started.
+  int64 opening_cents = 4;
+  // Each month since, the newest first, those with nothing left out.
+  repeated OwedMonth months = 5;
+}
+
+// What changed the figure between two budgets in a month.
+message OwedMonth {
+  // The month's first day.
+  google.type.Date month = 1;
+  // What the budget's accounts paid for the other.
+  int64 bought_cents = 2;
+  // What the other's accounts paid for the budget.
+  int64 bought_for_cents = 3;
+  // What the other paid back, less what the budget paid back to it.
+  int64 paid_back_cents = 4;
+  // What the other owed it at the end of the month, or today.
+  int64 owed_cents = 5;
+}
+
+// What someone wants shared spending to be.
+message SharingChoice {
+  // Whether it is on. The rest is ignored when it isn't.
+  bool on = 1;
+  // The Monday it starts on.
+  google.type.Date from = 2;
+  // What accounts are usually for. Those that aren't here stay as they are.
+  repeated UsualFor accounts = 3;
+  // What categories are for. Those that aren't here stay as they are.
+  repeated UsualFor categories = 4;
+  // What the household owed people on that day. Those that aren't here stay as they are.
+  repeated OwedAmount opening = 5;
+}
+
+// Asks what shared spending is.
+message GetSharingRequest {}
+
+// What shared spending is.
+message GetSharingResponse {
+  // It.
+  SharedSpending sharing = 1;
+}
+
+// Asks what a choice would do.
+message PreviewSharingRequest {
+  // The choice.
+  SharingChoice choice = 1;
+}
+
+// What a choice would do.
+message PreviewSharingResponse {
+  // What would change, by budget. Empty when nothing would.
+  repeated SharingChange changes = 1;
+  // Categories that a joint envelope covers and that people bought in on their own accounts from that day, most first.
+  repeated SharingOffer offers = 2;
+  // What the household seems to have owed each person that day: what was bought for it on their cards and not yet paid.
+  repeated OwedAmount opening = 3;
+}
+
+// A figure that would change, from the budget's start to today.
+message SharingChange {
+  // The budget's id.
+  string budget_id = 1;
+  // What the money counts as.
+  LineKind kind = 2;
+  // The envelope's id; empty unless it counts in one.
+  string envelope_id = 3;
+  // What it comes to now: negative for money out.
+  int64 before_cents = 4;
+  // What it would come to.
+  int64 after_cents = 5;
+  // What is left in the envelope now. 0 for anything else.
+  int64 left_before_cents = 6;
+  // What would be left in it.
+  int64 left_after_cents = 7;
+}
+
+// A category that could count as the household's.
+message SharingOffer {
+  // The category's id.
+  string category_id = 1;
+  // What was spent in it on people's own accounts, less refunds.
+  int64 spent_cents = 2;
+}
+
+// Changes shared spending.
+message SetSharingRequest {
+  // The version it was read with.
+  uint32 version = 1;
+  // What it should be.
+  SharingChoice choice = 2;
+}
+
+// Shared spending after the change.
+message SetSharingResponse {
+  // It.
+  SharedSpending sharing = 1;
+}
+
+// Says what an account or a category is usually for.
+message SetUsualForRequest {
+  // Which it is.
+  oneof what {
+    // An account's id.
+    string account_id = 1;
+    // A category's id.
+    string category_id = 2;
+  }
+  // The budget's id; empty for whoever owns the account.
+  string for_budget_id = 3;
+}
+
+// The account or category has it now.
+message SetUsualForResponse {}

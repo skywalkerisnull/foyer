@@ -25,11 +25,11 @@ internal static class CategoryForms
 
         app.MapForm("/categories/{id}/delete", Page, (string id, ProsperaApiClient api, CancellationToken ct) => BackAsync(api.DeleteCategoryAsync(id, ct)));
 
-        app.MapForm("/rules/add", Page, ([FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
-            BackAsync(api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "" }, ct)));
+        app.MapForm("/rules/add", Page, ([FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
+            BackAsync(api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "", ForBudgetId = budgetId ?? "" }, ct)));
 
-        app.MapForm("/rules/{id}/edit", Page, (string id, [FromForm] uint version, [FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
-            BackAsync(api.UpdateRuleAsync(new() { Id = id, Version = version, Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "" }, ct)));
+        app.MapForm("/rules/{id}/edit", Page, (string id, [FromForm] uint version, [FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
+            BackAsync(api.UpdateRuleAsync(new() { Id = id, Version = version, Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "", ForBudgetId = budgetId ?? "" }, ct)));
 
         app.MapForm("/rules/{id}/move", Page, (string id, [FromForm] string? direction, ProsperaApiClient api, CancellationToken ct) => BackAsync(MoveAsync(api, id, direction, ct)));
 

@@ -30,6 +30,9 @@
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
 
+    /// <summary>Whether a part can be for someone else.</summary>
+    private bool Shares => Row.CountsForBudgetId.Length > 0 || Row.Parts.Any(p => p.CountsForBudgetId.Length > 0);
+
     private string Action => $"/transactions/{Row.Id}/split";
     private long Total => Math.Abs(Row.AmountCents);
     private int Shown => Math.Max(Row.Parts.Count, 2);
@@ -60,6 +63,13 @@
                 </select>
             </Field>
             <Field Name="@SplitForm.Name(i, "note")" Label="Note (optional)" Value="@part?.Note" autocomplete="off" />
+            @if (Shares)
+            {
+                <Field Name="@SplitForm.Name(i, "for_budget_id")" Label="For" Value="@part?.ForBudgetId" Context="f">
+                    <select class="select" @attributes="f.Attributes"><ForOptions Names="Names" None="Go by its category" Selected="@f.Value" /></select>
+                </Field>
+            }
+            else if (part?.ForBudgetId is { Length: > 0 } kept) { <input type="hidden" name="@SplitForm.Name(i, "for_budget_id")" value="@kept" /> }
         </fieldset>;
     }
 }

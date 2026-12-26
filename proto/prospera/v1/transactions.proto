@@ -138,6 +138,15 @@ service TransactionService {
     option (google.api.http) = {get: "/v1/transfers:missing"};
   }
 
+  // Says which budget purchases are for, wherever they were paid: several at once, or one part of a split one. It counts while shared
+  // spending is on. Leaves out what can't be for another budget: income, transfers between budget accounts, and what is on no budget's account.
+  rpc SetFor(SetForRequest) returns (SetForResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions:setFor"
+      body: "*"
+    };
+  }
+
   // Undoes a transfer of either form, given any transaction in it. A category that linking or marking it took off comes back.
   // FAILED_PRECONDITION when it isn't a transfer.
   rpc UnlinkTransfer(UnlinkTransferRequest) returns (UnlinkTransferResponse) {
@@ -186,6 +195,49 @@ message Transaction {
   TransferLinker linked_by = 20;
   // Why Prospera linked or marked it, in words to show; empty when a person did.
   string linked_reason = 21;
+  // The id of the budget it was itself said to be for; empty when nobody has.
+  string for_budget_id = 22;
+  // The id of the budget it counts for. Empty while shared spending is off, before it starts, for income, for a transfer between budget
+  // accounts, on an account in no budget, and for a split one, whose parts each have their own.
+  string counts_for_budget_id = 23;
+  // What decided that.
+  ForReason for_reason = 24;
+}
+
+// What decided which budget a purchase is for.
+enum ForReason {
+  // Nothing: it is for no budget, or shared spending is off.
+  FOR_REASON_UNSPECIFIED = 0;
+  // A person said it of the purchase itself.
+  FOR_REASON_PURCHASE = 1;
+  // A rule did.
+  FOR_REASON_RULE = 2;
+  // The payment that settled it came from that budget.
+  FOR_REASON_PAYMENT = 3;
+  // Its category is for that budget.
+  FOR_REASON_CATEGORY = 4;
+  // What is bought on its account is usually for that budget.
+  FOR_REASON_ACCOUNT = 5;
+  // Its account belongs to that budget, and nothing says otherwise.
+  FOR_REASON_OWNER = 6;
+}
+
+// Says which budget purchases are for.
+message SetForRequest {
+  // The transactions' ids: 1 to 1000.
+  repeated string ids = 1;
+  // The budget's id; empty to go by the category and the account again.
+  string for_budget_id = 2;
+  // The number of the part it is about, from 1, when there is one transaction and it is split. 0 for all of each.
+  int32 part = 3;
+}
+
+// How many it was said of.
+message SetForResponse {
+  // How many now say so themselves, those that did already included.
+  int32 count = 1;
+  // How many were left out, because they can't be for another budget.
+  int32 left_count = 2;
 }
 
 // Who made a transaction a transfer.
@@ -257,6 +309,12 @@ message SplitPart {
   string category_id = 2;
   // The household's own note. May be empty.
   string note = 3;
+  // The id of the budget this part was said to be for; empty to go by its category and account.
+  string for_budget_id = 4;
+  // The id of the budget it counts for, as for a whole transaction. Ignored when splitting.
+  string counts_for_budget_id = 5;
+  // What decided that. Ignored when splitting.
+  ForReason for_reason = 6;
 }
 
 // Splits a transaction.

@@ -226,6 +226,10 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public Task<Transaction> UnsplitTransactionAsync(UnsplitTransactionRequest request, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.Id)}:unsplit", request, ct);
 
+    /// <summary>Says which budget purchases are for.</summary>
+    public Task<SetForResponse> SetForAsync(SetForRequest request, CancellationToken ct = default) =>
+        SendAsync<SetForResponse>(HttpMethod.Post, "v1/transactions:setFor", request, ct);
+
     /// <summary>What could be the other half of a transaction, nearest first.</summary>
     public async Task<IReadOnlyList<Transaction>> ListOtherHalvesAsync(string transactionId, CancellationToken ct = default) =>
         (await SendAsync<ListOtherHalvesResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/otherHalves", null, ct)).Transactions;
@@ -388,6 +392,20 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     /// <summary>The accounts that won't cover what is due from them.</summary>
     public async Task<IReadOnlyList<AccountShortfall>> ListAccountShortfallsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListAccountShortfallsResponse>(HttpMethod.Get, "v1/budgets/accounts:shortfalls", null, ct)).Shortfalls;
+
+    /// <summary>Whether spending is shared, what is usually for whom, and what is owed.</summary>
+    public Task<SharedSpending> GetSharingAsync(CancellationToken ct = default) => SendAsync<SharedSpending>(HttpMethod.Get, "v1/sharing", null, ct);
+
+    /// <summary>What a choice would change, without making it.</summary>
+    public Task<PreviewSharingResponse> PreviewSharingAsync(SharingChoice choice, CancellationToken ct = default) =>
+        SendAsync<PreviewSharingResponse>(HttpMethod.Post, "v1/sharing:preview", new PreviewSharingRequest { Choice = choice }, ct);
+
+    public Task<SharedSpending> SetSharingAsync(SetSharingRequest request, CancellationToken ct = default) =>
+        SendAsync<SharedSpending>(HttpMethod.Put, "v1/sharing", request, ct);
+
+    /// <summary>Says what an account or a category is usually for.</summary>
+    public Task SetUsualForAsync(SetUsualForRequest request, CancellationToken ct = default) =>
+        SendAsync<SetUsualForResponse>(HttpMethod.Post, "v1/sharing:usualFor", request, ct);
 
     /// <summary>A budget for the week or month a date is in; today's when it isn't set.</summary>
     public Task<BudgetPeriod> GetBudgetPeriodAsync(GetBudgetPeriodRequest request, CancellationToken ct = default) =>

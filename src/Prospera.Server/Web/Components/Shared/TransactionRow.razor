@@ -29,7 +29,7 @@
     else if (IsSplit)
     {
         <span class="tx-cat-fixed tx-parts">
-            @foreach (var part in Row.Parts) { <span>@(Names.Category(part.CategoryId)?.Name ?? "Unknown category") @MoneyText.Format(Math.Abs(part.AmountCents))@(part.Note.Length > 0 ? $", {part.Note}" : "")</span> }
+            @foreach (var part in Row.Parts) { <span>@(Names.Category(part.CategoryId)?.Name ?? "Unknown category") @MoneyText.Format(Math.Abs(part.AmountCents))@(part.Note.Length > 0 ? $", {part.Note}" : "")@(part.CountsForBudgetId.Length > 0 && part.CountsForBudgetId != own ? $", for {SharingText.For(part.CountsForBudgetId, Names)}" : "")</span> }
             @if (IsOpen) { <RowLink Row="Row" Filter="Filter" View="@RowView.Edit" Focus="Focus">Change</RowLink> }
         </span>
     }
@@ -73,6 +73,7 @@
     {
         <span class="tx-cat-fixed">@(category?.Name ?? "No category")@if (!IsOpen) { <span> (closed account)</span> }</span>
     }
+    @if (IsOpen && Row.CountsForBudgetId.Length > 0 && View is null && Names.Account(Row.AccountId) is { } payer) { <ForToggle Row="Row" Account="payer" Names="Names" /> }
     @if (Offer is not null) { <RuleOffer Offer="Offer" /> }
 </li>
 
@@ -88,6 +89,8 @@
     [Parameter] public RuleSuggestion? Offer { get; set; }
 
     private Category? category;
+    /// <summary>The budget it is for when nothing says otherwise.</summary>
+    private string own = "";
     private string? error;
 
     private bool IsChoosing => View is { Kind: RowView.Choose };
@@ -106,6 +109,7 @@
     protected override void OnParametersSet()
     {
         category = Names.Category(Row.CategoryId);
+        own = Names.Account(Row.AccountId) is { } account ? SharingText.OwnerOf(account, Names) : "";
         error = State.Refused is { } refused && refused.Action == Action ? refused.Errors.Values.FirstOrDefault() : null;
     }
 }

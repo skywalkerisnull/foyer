@@ -15,8 +15,14 @@ public sealed partial class BudgetGrpcService
     /// <param name="State">What became of it as far as this budget's accounts have shown.</param>
     /// <param name="OtherHasIt">Whether only the account at the other end has shown it.</param>
     /// <param name="PaidBy">The transaction on this budget's account that paid it.</param>
-    private sealed record Due(RecurringItemEntity Item, DateOnly Date, OccurrenceState State, Counted Counted, long Cents, long? ActualCents, bool OtherHasIt, Guid? PaidBy = null)
+    private sealed record Due(RecurringItemEntity Item, DateOnly Date, OccurrenceState State, Counted Counted, long Cents, long? ActualCents, bool OtherHasIt, Guid? PaidBy = null, Guid? OtherBudget = null)
     {
+        /// <summary>How much of it pays back what is owed now, which the cash is given without, or with, already.</summary>
+        public long PaysBackCents { get; init; }
+
+        /// <summary>What it changes what can be spent by.</summary>
+        public long CountedCents => Cents - Math.Sign(Cents) * PaysBackCents;
+
         /// <summary>Whether it is still to happen here: due, or late.</summary>
         public bool IsOwing => State is OccurrenceState.Due or OccurrenceState.Late;
 
@@ -61,11 +67,11 @@ public sealed partial class BudgetGrpcService
         {
             if (scheme.OfItem(item, occurrence.Due) is not var (counted, cents)) continue;
             // Each budget goes by what its own accounts have shown, so that neither counts money it doesn't have.
-            var own = scheme.IsOurs(item.AccountId);
+            var own = scheme.SeesOwnAccount(item);
             var elsewhere = occurrence.State == OccurrenceState.Paid && !(own ? occurrence.InAccount : occurrence.Other is not null);
             var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today()) : occurrence.State;
             dues.Add(new(item, occurrence.Due, state, counted, cents, elsewhere ? null : own ? occurrence.ActualCents : occurrence.Other?.AmountCents, elsewhere,
-                elsewhere || state != OccurrenceState.Paid ? null : own ? occurrence.TransactionId : occurrence.Other?.Id));
+                elsewhere || state != OccurrenceState.Paid ? null : own ? occurrence.TransactionId : occurrence.Other?.Id, scheme.OtherBudgetOf(item)));
         }
 
         return dues;
@@ -84,7 +90,16 @@ public sealed partial class BudgetGrpcService
         var paidUnsorted = dues.Where(d => d.PaidBy is { } id && unsorted.ContainsKey(id))
             .Select(d => (scheme.OfItem(d.Item, d.Date, unsorted[d.PaidBy!.Value])?.Counted.EnvelopeId, Cents: -d.ActualCents ?? 0))
             .Where(p => p.EnvelopeId is not null).ToLookup(p => p.EnvelopeId!.Value, p => p.Cents);
-        var owing = dues.Where(d => d.IsOwing && !d.IsAwaited).ToList();
+        var between = await OwedAsync(scheme, today, ct);
+        // A payment that pays back what is owed isn't taken off again, in the order they are due.
+        var unpaid = between.ToDictionary(o => o.BudgetId, o => o.Cents);
+        var owing = dues.Where(d => d.IsOwing && !d.IsAwaited).OrderBy(d => d.Date).Select(d =>
+        {
+            if (d.OtherBudget is not { } other || unpaid.GetValueOrDefault(other) is var owed && Math.Sign(owed) != Math.Sign(d.Cents)) return d;
+            var back = Math.Min(Math.Abs(owed), Math.Abs(d.Cents));
+            unpaid[other] = owed - Math.Sign(owed) * back;
+            return d with { PaysBackCents = back };
+        }).ToList();
         var awaited = dues.Where(d => d.IsAwaited).ToList();
         var scheduled = owing.Where(d => d.Date <= last).ToList();
         var envelopes = scheme.Envelopes.Where(e => !(e.ArchivedFrom <= today)).Select(e =>
@@ -103,7 +118,7 @@ public sealed partial class BudgetGrpcService
         var reservedFrom = SafeToSpend.ReservedFrom(today, pay);
         var spends = spending.Select(e => e.Envelope.Id).ToHashSet();
         var result = SafeToSpend.Calculate(
-            cash.Values.Sum(b => b.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.CountedOn(today), d.Cents))],
+            cash.Values.Sum(b => b.Cents) + between.Sum(o => o.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.CountedOn(today), d.CountedCents))],
             [.. spending.Select(e => new SpendingReserve((from, to) => EnvelopeLedger.BudgetBetween(e.Input, from, to), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
             [.. setAside.Select(e => (e.Left, e.InWindow))]);
         var basis = result.NextPay is not null ? SafeToSpendBasis.NextPay
@@ -116,7 +131,9 @@ public sealed partial class BudgetGrpcService
             NextPay = result.NextPay.ToProto(),
             NextPayKnown = result.NextPay is not null,
             ReservedFrom = result.ReservedFrom.ToProto(),
-            CashCents = result.CashCents,
+            CashCents = cash.Values.Sum(b => b.Cents),
+            OwedCents = between.Sum(o => o.Cents),
+            Owed = { between.Select(o => new OwedAmount { BudgetId = o.BudgetId.ToString(), Cents = o.Cents }) },
             Accounts = { cash.OrderBy(b => b.Key).Select(b => new AccountCash { AccountId = b.Key.ToString(), BalanceCents = b.Value.Cents }) },
             LowPointCents = result.LowPointCents,
             LowPointOn = result.LowPointOn.ToProto(),
@@ -150,6 +167,14 @@ public sealed partial class BudgetGrpcService
                 ? new() { Cents = cents, Bill = ToMessage(bills.Where(b => b.Date == due).MinBy(b => b.Cents)!) } : null;
 
         IReadOnlyList<Due> Next(List<Due> bills) => bills.Exists(b => b.Date <= last) ? [.. bills.Where(b => b.Date <= last)] : [.. bills.Take(1)];
+    }
+
+    /// <summary>What each other budget owes this one at the end of a day, negative when this one owes it; those with nothing left out.</summary>
+    private async Task<IReadOnlyList<(Guid BudgetId, long Cents)>> OwedAsync(BudgetScheme scheme, DateOnly on, CancellationToken ct)
+    {
+        if (!scheme.Sharing.IsOn) return [];
+        var owing = await lines.OwingAsync(scheme, on, ct);
+        return [.. scheme.Sharing.Starts.Keys.Where(id => id != scheme.Budget.Id).OrderBy(id => id).Select(id => (id, owing.Owes(id, scheme.Budget.Id, on))).Where(o => o.Item2 != 0)];
     }
 
     /// <summary>What the recurring items that go on, and this week's envelope amounts, come to a week.</summary>
@@ -190,6 +215,7 @@ public sealed partial class BudgetGrpcService
         Due = due.Date.ToProto(),
         Late = due.State == OccurrenceState.Late && !due.OtherHasIt,
         AmountCents = due.Cents,
+        PaysBackCents = due.PaysBackCents,
         CountsAs = due.Counted.Kind,
         EnvelopeId = due.Counted.EnvelopeId?.ToString() ?? "",
         FromReserve = fromReserve,
