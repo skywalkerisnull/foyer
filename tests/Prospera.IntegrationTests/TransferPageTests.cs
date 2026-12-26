@@ -159,4 +159,32 @@ public class TransferPageTests(ProsperaFixture fixture)
         var now = await home.ReadAsync(outgoing);
         Assert.Equal(("Renamed", outgoing.AmountCents, incoming.Id), (now.Description, now.AmountCents, now.TransferTransactionId));
     }
+
+    [Fact]
+    public async Task What_Prospera_linked_is_listed_with_why_and_undone_without_scripts()
+    {
+        using var home = await CreateAsync(fixture);
+        var (from, to) = (await home.AddAsync(), await home.AddAsync(AccountKind.CreditCard));
+        var amount = NewAmount();
+        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = from.Id, OtherAccountId = to.Id, AmountCents = -amount,
+            Frequency = Frequency.Monthly, FirstDue = Today, MatchText = "Visa",
+        });
+        var paid = await home.SpendAsync(from, Today, -amount, "Visa autopay");
+        Assert.Equal((to.Id, ""), (paid.TransferAccountId, paid.TransferTransactionId));
+        using var browser = await BrowserAsync();
+        var waiting = await browser.ReadPageAsync(Page);
+        Assert.Contains("not in its records yet", waiting);
+
+        await home.SpendAsync(to, Today, amount, "Payment thank you");
+        var html = await browser.ReadPageAsync(Page);
+
+        Assert.Contains("Linked by Prospera", html);
+        Assert.Contains("pays Card payment, due", html);
+        using var undone = await browser.SendAsync(Pages.FormRequest(html, $"/transfers/{paid.Id}/unlink"), Ct);
+        Assert.Equal(Page, undone.Headers.Location!.OriginalString);
+        Assert.Equal("", (await home.ReadAsync(paid)).TransferAccountId);
+        Assert.DoesNotContain($"/transfers/{paid.Id}/unlink", await browser.ReadPageAsync(Page));
+    }
 }

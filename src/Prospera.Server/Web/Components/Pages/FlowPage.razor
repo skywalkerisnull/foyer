@@ -37,7 +37,7 @@
 @if (flow.UnlinkedCount > 0)
 {
     <Notice Tone="Notice.NoticeTone.Warn" Icon="transfer">
-        <p>@(flow.UnlinkedCount == 1 ? "1 movement looks like a transfer" : $"{flow.UnlinkedCount} movements look like transfers") between your accounts and @(flow.UnlinkedCount == 1 ? "isn't" : "aren't") linked (@MoneyText.Format(flow.UnlinkedCents)). Link @(flow.UnlinkedCount == 1 ? "it" : "them") to see @(flow.UnlinkedCount == 1 ? "it" : "them") flow.</p>
+        <p>@TransferText.Unlinked(flow.UnlinkedCount) (@MoneyText.Format(flow.UnlinkedCents)). Link @(flow.UnlinkedCount == 1 ? "it" : "them") to see @(flow.UnlinkedCount == 1 ? "it" : "them") flow.</p>
         <a class="btn" href="/transfers">Check transfers</a>
     </Notice>
 }

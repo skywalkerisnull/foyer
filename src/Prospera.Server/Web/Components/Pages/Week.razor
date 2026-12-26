@@ -22,6 +22,7 @@
     </EmptyState>
     return;
 }
+<UnlinkedNotice Unlinked="unlinked" Budget="@at.Budget.Name" />
 @if (period.UnsortedCount > 0)
 {
     <Notice Icon="question">
@@ -133,6 +134,7 @@
 <div><ExportLink Page="@at.Url" /></div>
 
 @code {
+    private GetUnlinkedPaymentsResponse? unlinked;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private BudgetAddress? at;
@@ -186,7 +188,9 @@
                 Api.GetBudgetPeriodAsync(new() { BudgetId = id, View = address.View, Date = date }, ct),
                 Api.ListEnvelopesAsync(id, includeArchived: true, ct),
                 Api.ListMovesAsync(new() { BudgetId = id, From = address.From.ToProto(), To = address.To.ToProto() }, ct));
-            await Task.WhenAll(periodRead, envelopesRead, movesRead);
+            var unlinkedRead = Api.GetUnlinkedPaymentsAsync(id, ct);
+            await Task.WhenAll(periodRead, envelopesRead, movesRead, unlinkedRead);
+            unlinked = await unlinkedRead;
             (period, envelopes, moves) = (await periodRead, await envelopesRead, await movesRead);
             if (address is { IsMonth: true, IsNow: true }) week = await Api.GetBudgetPeriodAsync(new() { BudgetId = id, View = BudgetView.Week }, ct);
             if (address is { IsMonth: false, IsNow: true }) goals = await Api.ListGoalsAsync(ct);

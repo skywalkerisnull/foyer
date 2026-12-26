@@ -1,0 +1,35 @@
+@* Payments between accounts that aren't linked, so the budget may count them wrongly. *@
+@if (Unlinked is { Count: > 0 } found)
+{
+    var what = TransferText.Unlinked(found.Count);
+    if (Short)
+    {
+        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@what, so this may be wrong.</span> <a class="tap tap--after" href="/transfers">Check transfers</a></p>
+    }
+    else
+    {
+        <Notice Icon="alert" Tone="Notice.NoticeTone.Warn">
+            <p>@what (<Money Cents="found.TotalCents" />). @Effect(found)</p>
+            <a class="btn" href="/transfers">Check transfers</a>
+        </Notice>
+    }
+}
+
+@code {
+    [Parameter] public GetUnlinkedPaymentsResponse? Unlinked { get; set; }
+    /// <summary>The budget's name, for the long form.</summary>
+    [Parameter] public string Budget { get; set; } = "";
+    /// <summary>One line, for the overview.</summary>
+    [Parameter] public bool Short { get; set; }
+
+    private string Effect(GetUnlinkedPaymentsResponse found)
+    {
+        string?[] counted =
+        [
+            found.SpendingCents > 0 ? $"{MoneyText.Format(found.SpendingCents)} of it is counted as spending in {Budget}" : null,
+            found.MoneyInCents > 0 ? $"{MoneyText.Format(found.MoneyInCents)} is counted as money in or money back" : null,
+        ];
+        var said = string.Join(", and ", counted.OfType<string>());
+        return said.Length > 0 ? said + "." : "None of it is counted as spending or money back. It is part of what is not sorted yet.";
+    }
+}

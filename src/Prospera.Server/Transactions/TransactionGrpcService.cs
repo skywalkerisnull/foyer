@@ -13,7 +13,7 @@ namespace Prospera.Server.Transactions;
 
 /// <summary>Transactions and what the household says about them. Every write locks the accounts it touches first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock)
+public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PaymentLinker linker)
     : TransactionService.TransactionServiceBase
 {
     private const int PageSize = 50, LargestPage = 1000;
@@ -86,6 +86,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var account = (await db.LockAccountAsync(accountId!.Value, ct)).RequireOpen();
         var row = await AddAsync(account, Guid.CreateVersion7(), date!.Value, cents, description, categoryId, note, ct);
         await transaction.CommitAsync(ct);
+        await linker.LinkAsync([row.Id], ct);
+        row = await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == row.Id, ct);
         return new() { Transaction = await ToMessageAsync(row, ct) };
     }
 
@@ -333,6 +335,13 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 TransferTransactionId = other?.Id.ToString() ?? "",
                 Parts = { parts[row.Id] },
                 ReconciledOn = reconciled.TryGetValue(row.Id, out var statement) ? statement.ToProto() : null,
+                LinkedBy = !row.IsTransfer ? TransferLinker.Unspecified : row.LinkedBy switch
+                {
+                    LinkSource.Prospera => TransferLinker.Prospera,
+                    LinkSource.Person => TransferLinker.Person,
+                    _ => TransferLinker.Unspecified,
+                },
+                LinkedReason = row.IsTransfer ? row.LinkedReason : "",
             };
         })];
     }

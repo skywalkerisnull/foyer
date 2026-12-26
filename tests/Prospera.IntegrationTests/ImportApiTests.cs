@@ -360,7 +360,8 @@ public class ImportApiTests(ProsperaFixture fixture)
 
         await UndoAsync(home, done);
 
-        Assert.Equal(("", ""), ((await home.ReadAsync(received)).TransferAccountId, (await home.ReadAsync(received)).TransferTransactionId));
+        // Still a transfer from the account, which no longer has its side of it.
+        Assert.Equal((account.Id, ""), ((await home.ReadAsync(received)).TransferAccountId, (await home.ReadAsync(received)).TransferTransactionId));
     }
 
     [Fact]

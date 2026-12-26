@@ -25,6 +25,19 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await scene.TransferAsync(holding, scene.Loan, new(2026, 12, 21), 200_000);
         await scene.TransferAsync(holding, scene.Everyday, new(2026, 12, 22), 1_000);
         var pay = (await scene.Api.CallAsync<ListRecurringItemsResponse>(HttpMethod.Get, "/v1/recurring")).Items.First(i => i.Kind == RecurringKind.Income);
+        // Payments between accounts: one Prospera linked, one waiting for its other side, and one nobody has linked.
+        var card = await scene.AddAccountAsync("Second card", AccountKind.CreditCard, -30_000);
+        await scene.Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = scene.Everyday.Id, OtherAccountId = card.Id, AmountCents = -21_247,
+            Frequency = Frequency.Weekly, FirstDue = Scene.Day(new(2026, 12, 11)), MatchText = "Card",
+        });
+        await scene.SpendAsync(new(2026, 12, 11), -21_247, "Card 4411", "");
+        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+            { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 11)), AmountCents = 21_247, Description = "Payment thank you" });
+        await scene.SpendAsync(new(2026, 12, 18), -21_247, "Card 9020", "");
+        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+            { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 18)), AmountCents = 9_900, Description = "Payment thank you" });
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
         // A file that has gone in, one waiting to be told its account, and one being checked.
         const string rows = "Date,Description,Amount\n24/12/2026,Invented Cafe,-9.00\n";

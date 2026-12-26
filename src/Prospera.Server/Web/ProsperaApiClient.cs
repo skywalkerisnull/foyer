@@ -211,7 +211,11 @@ public sealed partial class ProsperaApiClient(HttpClient http)
         (await SendAsync<CategoriseTransactionsResponse>(HttpMethod.Post, "v1/transactions:categorise", request, ct)).Count;
 
     public Task<ListTransfersResponse> ListTransfersAsync(ListTransfersRequest request, CancellationToken ct = default) =>
-        SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken))}", null, ct);
+        SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken),
+            ("linked_by", request.LinkedBy switch { TransferLinker.Person => "TRANSFER_LINKER_PERSON", TransferLinker.Prospera => "TRANSFER_LINKER_PROSPERA", _ => "" }))}", null, ct);
+
+    public Task<GetUnlinkedPaymentsResponse> GetUnlinkedPaymentsAsync(string budgetId, CancellationToken ct = default) =>
+        SendAsync<GetUnlinkedPaymentsResponse>(HttpMethod.Get, $"v1/transfers:unlinked{Query(("budget_id", budgetId))}", null, ct);
 
     public Task<Transaction> SplitTransactionAsync(SplitTransactionRequest request, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.Id)}:split", request, ct);

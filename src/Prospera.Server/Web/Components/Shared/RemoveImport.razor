@@ -77,6 +77,6 @@
         if (r.Linked > 0) parts.Add(ImportWords.Count(r.Linked, "is linked as a transfer", "are linked as transfers"));
         if (parts.Count == 0) return "";
         var list = parts.Count == 1 ? parts[0] : string.Join(", ", parts[..^1]) + " and " + parts[^1];
-        return $"Of those, {list}. That is lost with them.{(r.Linked > 0 ? " The other half of each transfer stays." : "")}";
+        return $"Of those, {list}. That is lost with them.{(r.Linked > 0 ? " The other side of each transfer stays, still as a transfer, and links again if this account's file brings it back." : "")}";
     }
 }

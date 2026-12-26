@@ -491,7 +491,7 @@ public sealed partial class PlanBuilder
     private async Task<IReadOnlyList<(Transactions.Candidate Out, Guid To)>> UnlinkedAsync(HashSet<Guid> accounts, CancellationToken ct)
     {
         var free = (await TransferCandidates.FreeAsync(db, ct)).ToDictionary(c => c.Id);
-        return [.. TransferMatcher.Suggest([.. free.Values]).Where(s => accounts.Contains(free[s.InId].AccountId)).Select(s => (free[s.OutId], free[s.InId].AccountId)).DistinctBy(s => s.Item1.Id)];
+        return [.. TransferMatcher.Suggest([.. free.Values]).Where(s => !s.Undone && accounts.Contains(free[s.InId].AccountId)).Select(s => (free[s.OutId], free[s.InId].AccountId)).DistinctBy(s => s.Item1.Id)];
     }
 
     /// <summary>The same id each time for the transfers between two accounts, and for no others.</summary>

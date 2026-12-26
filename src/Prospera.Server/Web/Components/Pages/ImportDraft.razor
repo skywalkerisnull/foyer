@@ -22,7 +22,7 @@
     }
     else
     {
-        var uncategorised = Math.Max(0, import.TransactionCount - import.CategorisedCount);
+        var uncategorised = Math.Max(0, import.TransactionCount - import.CategorisedCount - import.TransferCount);
         <Notice Icon="check">
             <p><strong>@ImportWords.Count(result.Saved, "transaction") saved to @accountName.</strong> @(uncategorised == 0 ? "" : uncategorised == 1 ? "1 of them has no category yet." : uncategorised == import.TransactionCount ? "None of them has a category yet." : $"{ImportWords.Count(uncategorised, "of them has", "of them have")} no category yet.")</p>
             @if (uncategorised > 0)
@@ -30,6 +30,14 @@
                 <a class="btn btn--primary" href="@($"/transactions?account_id={import.AccountId}&uncategorised=true")">Categorise them</a>
             }
         </Notice>
+        @if (import.LinkedCount + import.WaitingCount > 0)
+        {
+            <Notice Icon="transfer">
+                @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
+                @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") not in the other account's records yet. Import its file and they link by themselves.</p> }
+                <a class="btn" href="/transfers#linked">See them</a>
+            </Notice>
+        }
         @if (import.RepeatCount > 0)
         {
             <Notice Tone="Notice.NoticeTone.Warn">

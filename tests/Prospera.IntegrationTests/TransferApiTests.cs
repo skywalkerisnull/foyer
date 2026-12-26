@@ -108,13 +108,13 @@ public class TransferApiTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task Transfer_target_must_be_value_based()
+    public async Task Transfer_target_is_another_account_that_exists()
     {
         using var home = await CreateAsync(fixture);
-        var other = await home.AddAsync();
-        var row = await home.SpendAsync(await home.AddAsync(), Day(2026, 2, 1), -500);
+        var account = await home.AddAsync();
+        var row = await home.SpendAsync(account, Day(2026, 2, 1), -500);
 
-        await home.PostRawAsync($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = other.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = account.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await home.PostRawAsync($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = Guid.NewGuid().ToString() }).AssertRefusedAsync(StatusCode.NotFound);
     }
 

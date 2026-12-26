@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226173137_ImportAmounts";
+    public override string LastMigrationId => "20261226184433_AddSharedSpending";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -47,6 +47,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("ClosedOn")
                     .HasColumnType("date")
                     .HasColumnName("closed_on");
+
+                b.Property<Guid?>("ForBudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("for_budget_id");
 
                 b.Property<string>("Institution")
                     .IsRequired()
@@ -490,9 +494,17 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<long>("OwedOpeningCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("owed_opening_cents");
+
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
+
+                b.Property<DateOnly?>("SharedFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("shared_from");
 
                 b.Property<DateOnly>("StartWeek")
                     .HasColumnType("date")
@@ -528,6 +540,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("Archived")
                     .HasColumnType("boolean")
                     .HasColumnName("archived");
+
+                b.Property<Guid?>("ForBudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("for_budget_id");
 
                 b.Property<string>("Group")
                     .IsRequired()
@@ -571,6 +587,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CategoryId")
                     .HasColumnType("uuid")
                     .HasColumnName("category_id");
+
+                b.Property<Guid?>("ForBudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("for_budget_id");
 
                 b.Property<string>("MatchText")
                     .IsRequired()
@@ -2132,6 +2152,16 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("description");
 
+                b.Property<Guid?>("ForBudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("for_budget_id");
+
+                b.Property<string>("ForChosenBy")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("for_chosen_by");
+
                 b.Property<Guid?>("ImportId")
                     .HasColumnType("uuid")
                     .HasColumnName("import_id");
@@ -2139,6 +2169,18 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsSplit")
                     .HasColumnType("boolean")
                     .HasColumnName("is_split");
+
+                b.Property<string>("LinkedBy")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("linked_by");
+
+                b.Property<string>("LinkedReason")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("linked_reason");
 
                 b.Property<string>("MatchText")
                     .IsRequired()
@@ -2155,6 +2197,20 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Occurrence")
                     .HasColumnType("integer")
                     .HasColumnName("occurrence");
+
+                b.Property<Guid?>("SettledBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("settled_by");
+
+                b.Property<Guid?>("SettledFor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("settled_for");
+
+                b.Property<string>("Settling")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("settling");
 
                 b.Property<Guid?>("TransferAccountId")
                     .HasColumnType("uuid")
@@ -2177,7 +2233,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ImportId")
                     .HasFilter("import_id IS NOT NULL");
 
-                b.HasIndex("TransferAccountId");
+                b.HasIndex("SettledBy")
+                    .HasFilter("settled_by IS NOT NULL");
+
+                b.HasIndex("TransferAccountId")
+                    .HasFilter("transfer_account_id IS NOT NULL");
 
                 b.HasIndex("TransferId")
                     .HasFilter("transfer_id IS NOT NULL");
@@ -2209,7 +2269,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_transactions_split_has_no_category", "NOT is_split OR (category_id IS NULL AND transfer_id IS NULL AND transfer_account_id IS NULL)");
 
-                        t.HasCheckConstraint("ck_transactions_transfer_has_no_category", "category_id IS NULL OR (transfer_id IS NULL AND transfer_account_id IS NULL)");
+                        t.HasCheckConstraint("ck_transactions_transfer_has_no_category", "category_id IS NULL OR (transfer_account_id IS NULL AND (transfer_id IS NULL OR amount_cents < 0))");
                     });
             });
 
@@ -2230,6 +2290,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CategoryId")
                     .HasColumnType("uuid")
                     .HasColumnName("category_id");
+
+                b.Property<Guid?>("ForBudgetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("for_budget_id");
 
                 b.Property<string>("Note")
                     .IsRequired()

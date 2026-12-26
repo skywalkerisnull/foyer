@@ -101,7 +101,7 @@ internal static class TransactionForms
             return Back(context, ("ran", Number(run == true ? await api.ApplyRulesAsync(ct) : -1)));
         });
 
-        // To or from an account with a recorded value. Between two transactions it is done in /transfers.
+        // To or from an account whose side isn't here: one with a recorded value, or a file not imported yet.
         app.MapForm("/transactions/{id}/transfer", Page, async (HttpContext context, string id, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();

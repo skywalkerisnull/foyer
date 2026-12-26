@@ -71,7 +71,7 @@ public class ImportRemovalTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task Sorted_split_noted_and_linked_rows_go_and_the_other_half_of_a_transfer_stays()
+    public async Task Sorted_split_noted_and_linked_rows_go_and_the_other_side_stays_a_transfer()
     {
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync();
@@ -90,7 +90,9 @@ public class ImportRemovalTests(ProsperaFixture fixture)
         await RemoveAsync(home, old);
 
         Assert.Equal(new long[] { -9_00 }, await AmountsAsync(home, account));
-        Assert.Equal("", (await home.ReadAsync(received)).TransferAccountId);
+        // It counts as it did: still a transfer from this account, whose side of it is gone.
+        var left = await home.ReadAsync(received);
+        Assert.Equal((account.Id, ""), (left.TransferAccountId, left.TransferTransactionId));
     }
 
     [Fact]

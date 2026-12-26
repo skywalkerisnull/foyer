@@ -24,7 +24,8 @@ namespace Prospera.Server.Imports;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class ImportGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, HouseholdClock clock, TimeProvider time)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, HouseholdClock clock, TimeProvider time,
+    PaymentLinker linker)
     : ImportService.ImportServiceBase
 {
     /// <summary>Room for the largest file as base64, and for one a little larger, which then gets a proper answer.</summary>
@@ -285,6 +286,7 @@ public sealed class ImportGrpcService(
         await db.SaveChangesAsync(ct);
         await ReleaseFileAsync(import, ct);
         await transaction.CommitAsync(ct);
+        await linker.LinkAsync([.. db.Transactions.Local.Where(t => t.ImportId == id).Select(t => t.Id)], ct);
         return new() { Import = await ToMessageAsync(import, ct) };
     }
 
@@ -345,7 +347,7 @@ public sealed class ImportGrpcService(
 
         var goingIds = plan.Going;
         var linked = await db.Transactions.Where(t => goingIds.Contains(t.Id) && t.TransferId != null).ToListAsync(ct);
-        await TransferLinks.ClearAsync(db, changes, linked, accounts, ct);
+        await TransferLinks.ClearAsync(db, changes, linked, accounts, ct, leaving: goingIds);
         // What another import vouches for is that import's from now on.
         foreach (var (owner, kept) in plan.Kept)
         {
@@ -386,6 +388,7 @@ public sealed class ImportGrpcService(
         var holdings = await HoldingsAsync(import.AccountId is { } a ? [a] : [], ct);
         var message = ToMessage(import, 0, await ReconciledCountAsync(import, ct));
         Fill(message, holdings);
+        await CountTransfersAsync(message, id, ct);
         var response = new GetImportResponse { Import = message };
         if (import.AccountId is not { } accountId) return response;
 
@@ -1271,10 +1274,19 @@ public sealed class ImportGrpcService(
         new("saved_count", import.SavedCount.ToString(CultureInfo.InvariantCulture)),
     ];
 
+    /// <summary>What Prospera linked of an import's, and what waits for another account's file.</summary>
+    private async Task CountTransfersAsync(Import message, Guid id, CancellationToken ct)
+    {
+        var rows = db.Transactions.Where(t => t.ImportId == id);
+        message.LinkedCount = await rows.CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
+        message.WaitingCount = await rows.CountAsync(t => t.TransferAccountId != null && db.Accounts.Any(a => a.Id == t.TransferAccountId && a.Source == BalanceSource.Transactions), ct);
+    }
+
     private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct)
     {
         var message = ToMessage(import, 0, await ReconciledCountAsync(import, ct));
         Fill(message, await HoldingsAsync(import.AccountId is { } account ? [account] : [], ct));
+        await CountTransfersAsync(message, import.Id, ct);
         return message;
     }
 

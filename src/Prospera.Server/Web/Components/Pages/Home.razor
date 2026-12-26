@@ -25,7 +25,7 @@
     <section class="panel" aria-labelledby="safe">
         <div class="panel-head"><h2 id="safe">Safe to spend</h2><a href="/week">This week's budget</a></div>
         <div class="glances">
-            @foreach (var (budget, week) in budgets) { <BudgetGlance At="new(budget, BudgetView.Week, today, today)" Week="week" /> }
+            @foreach (var (budget, week) in budgets) { <BudgetGlance At="new(budget, BudgetView.Week, today, today)" Week="week" Unlinked="unlinked.GetValueOrDefault(budget.Id)" /> }
         </div>
         <p class="small soft">An estimate from your bills, pays and envelopes. The line on each bar is today.</p>
     </section>
@@ -159,6 +159,7 @@
 </section>
 
 @code {
+    private readonly Dictionary<string, GetUnlinkedPaymentsResponse> unlinked = [];
     /// <summary>"5-years" or "all"; otherwise one year.</summary>
     [SupplyParameterFromQuery] private string? Range { get; set; }
 
@@ -209,6 +210,7 @@
             var owners = accounts.SelectMany(a => a.Owners).Select(o => o.PersonId).ToHashSet();
             budgets = await Task.WhenAll((await Api.ListBudgetsAsync()).Where(b => b.AccountIds.Count > 0)
                 .Select(async b => (b, await Api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }))));
+            foreach (var (budget, _) in budgets) unlinked[budget.Id] = await Api.GetUnlinkedPaymentsAsync(budget.Id);
             try
             {
                 goals = (await goalsRead).Goals;

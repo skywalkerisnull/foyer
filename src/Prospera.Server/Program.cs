@@ -41,6 +41,7 @@ builder.Services.AddScoped<ChangeRecorder>();
 builder.Services.AddScoped<AccountBalances>();
 builder.Services.AddScoped<ImportSecrets>();
 builder.Services.AddScoped<RecurringOccurrences>();
+builder.Services.AddScoped<PaymentLinker>();
 builder.Services.AddScoped<BudgetLines>();
 builder.Services.AddScoped<BudgetGrpcService>(); // goals read envelopes' figures from it
 builder.Services.AddScoped<PlanBuilder>();

@@ -116,13 +116,14 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         var due = (await GetAsync<ListOccurrencesResponse>($"/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=26&to.year={today.Year}&to.month={today.Month}&to.day={today.Day}")).Occurrences;
         Assert.All(due, o => Assert.True(o.State == OccurrenceState.Paid, $"{o.Name}, due {o.Due}, is {o.State}.\n{output}"));
 
-        // Two of a fortnight's shops are left to sort, and one transfer to confirm.
+        // Two of a fortnight's shops are left to sort. Regular transfers link by themselves as their files come in.
         var fortnights = days / 14;
         var unsorted = added.Count(t => t.CategoryId.Length == 0 && t.TransferAccountId.Length == 0 && !t.Description.Contains("TRANSFER", StringComparison.Ordinal));
         Assert.InRange(unsorted, fortnights * 2, (fortnights * 2) + (days % 14 == 0 ? 0 : 2));
-        var suggested = (await GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions.Where(s => !before.ContainsKey(s.Outgoing.Id) && !before.ContainsKey(s.Incoming.Id)).ToList();
-        Assert.InRange(suggested.Count, fortnights, fortnights + (days % 14 == 0 ? 0 : 1));
-        Assert.All(suggested, s => Assert.Equal("TRANSFER TO JOINT 4821", s.Outgoing.Description));
+        Assert.DoesNotContain((await GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions, s => !before.ContainsKey(s.Outgoing.Id) && !before.ContainsKey(s.Incoming.Id));
+        var contributions = added.Where(t => t is { Description: "TRANSFER TO JOINT 4821", LinkedBy: TransferLinker.Prospera }).ToList();
+        Assert.InRange(contributions.Count, fortnights, int.MaxValue);
+        Assert.All(contributions, t => Assert.StartsWith("pays ", t.LinkedReason, StringComparison.Ordinal));
 
         // $416,000 at 6.15% for the 31 days of December, and again for January's, each paid the day it is charged.
         var unit = added.Where(t => t.AccountId == accounts["Unit loan"].Id).ToList();
