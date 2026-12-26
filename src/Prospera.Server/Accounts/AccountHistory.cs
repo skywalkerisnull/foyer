@@ -1,10 +1,11 @@
 namespace Prospera.Server.Accounts;
 
 /// <summary>An account's balances up to a day, from one read of everything recorded on it.</summary>
-/// <param name="Valued">Whether its balance comes from recorded values instead of transactions.</param>
-/// <param name="OpeningCents">What it opened with; zero for one that is valued.</param>
+/// <param name="Valued">Whether its balance comes from recorded values, instead of from transactions or what it holds.</param>
+/// <param name="OpeningCents">What it opened with; zero for one that is valued or has holdings.</param>
 /// <param name="ClosedOn">The last day it has a balance on; null while it is open.</param>
-/// <param name="Days">Its balance at the end of each day with something recorded, in order. A valued account's are its values; the others begin on the opening date.</param>
+/// <param name="Days">Its balance at the end of each day with something recorded, in order. A valued account's are its values, and one with
+/// holdings has a day for each price too; the others begin on the opening date.</param>
 internal sealed record AccountHistory(bool Valued, long OpeningCents, DateOnly? ClosedOn, IReadOnlyList<(DateOnly Date, long Cents)> Days)
 {
     private const int PaceMonths = 3;
@@ -27,7 +28,7 @@ internal sealed record AccountHistory(bool Valued, long OpeningCents, DateOnly? 
     public long Lowest => Days.Aggregate(Valued ? long.MaxValue : OpeningCents, (low, day) => Math.Min(low, day.Cents)) is var lowest && lowest == long.MaxValue ? 0 : lowest;
 
     /// <summary>
-    /// What it gained lately and between which days. From transactions: over three months, or since the end of the first day with money
+    /// What it gained lately and between which days. From transactions or holdings: over three months, or since the end of the first day with money
     /// in it when that is later, because the first deposit isn't a pace. From values: between the latest and the last one at least
     /// three months before it. Null when that can't be told.
     /// </summary>

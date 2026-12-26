@@ -98,6 +98,15 @@ internal static class ExportEndpoints
             return book;
         });
 
+        app.MapExport("/export/shares", "/shares", "shares", async (context, api, today, ct) =>
+        {
+            var (names, records) = (ToldApart.LoadAsync(api, ct), ShareRecords.LoadAsync(api, ShareText.PeriodOf(context.Request.Query["period"]), ct));
+            await Task.WhenAll(names, records);
+            var book = new Workbook();
+            book.AddShares(await records, await names);
+            return book;
+        });
+
         app.MapExport("/export/everything", "/export", "everything", (_, api, today, ct) => EverythingAsync(api, today, ct));
     }
 
@@ -165,6 +174,7 @@ internal static class ExportEndpoints
         }
 
         var envelopes = await GoalEnvelopes.LoadAsync(api, today, ct);
+        var shares = await ShareRecords.LoadAsync(api, HoldingPeriod.All, ct);
         var book = new Workbook();
         var about = book.AddSheet("About", "Prospera, everything", [
             $"Exported on {DayText.Short(today)}.",
@@ -175,6 +185,7 @@ internal static class ExportEndpoints
         ], new("Sheet"), new("Rows"));
         book.AddAccounts(names, today);
         book.AddValues(values);
+        if (shares.All.Holdings.Count > 0) book.AddShares(shares, names);
         book.AddTransactions(await transactionsRead, names, new(), today);
         if (weeks.Count > 0)
         {

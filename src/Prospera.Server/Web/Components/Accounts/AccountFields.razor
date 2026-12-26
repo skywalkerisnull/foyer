@@ -60,7 +60,7 @@
     private long? Opening => Account is { Source: BalanceSource.Transactions } ? Account.OpeningBalanceCents : StartBalance;
 
     private IEnumerable<AccountKind> Kinds => Start is not null ? AccountText.Kinds.Where(k => k.Sources().Contains(BalanceSource.Transactions))
-        : SourceIsOpen ? AccountText.Kinds : AccountText.Kinds.Where(k => k.Sources().Contains(Account!.Source));
+        : SourceIsOpen ? AccountText.Kinds : AccountText.Kinds.Where(k => Account!.Source == BalanceSource.Holdings ? k.CanHaveHoldings() : k.Sources().Contains(Account.Source));
 
     private string? SourceError => Form.Refused?.Errors.GetValueOrDefault("source");
 

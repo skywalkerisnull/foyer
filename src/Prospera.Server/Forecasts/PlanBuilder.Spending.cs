@@ -164,7 +164,7 @@ public sealed partial class PlanBuilder
     /// <param name="spends">The envelopes with spending of their own, besides what is paid by itself.</param>
     /// <param name="averages">What lately went from a budget to an account that nothing recurring pays, a week.</param>
     private static List<SpendingLine> EnvelopeLines(IReadOnlyList<SpendingBudget> budgets, IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<PlanAccount> accounts,
-        Dictionary<(Guid Budget, Guid Account), long> averages, HashSet<Guid> spends, DateOnly start, DateOnly end, List<Gap> gaps)
+        Dictionary<(Guid Budget, Guid Account), long> averages, HashSet<Guid> spends, DateOnly start, List<Gap> gaps)
     {
         var lines = new List<SpendingLine>();
         // What a loan's or card's own terms repay is taken off as they say, so an item for it is not taken off as well.
@@ -255,12 +255,12 @@ public sealed partial class PlanBuilder
                     }
                 }
 
-                foreach (var (item, last) in own.Where(o => o.Last >= start && o.Last < end).OrderBy(o => o.Last))
+                foreach (var (item, last) in own.Where(o => o.Last >= start).OrderBy(o => o.Last))
                 {
                     if (amounts.LastOrDefault(a => a.FromWeek <= last) is not { } amount) continue;
                     var all = repays is null && into.Count == 0 && !spends.Contains(envelope.Id) && own.All(o => o.Last <= last);
                     var freed = Weekly(item, last!.Value) + (all ? Math.Max(0, amount.WeeklyCents - Bills(last.Value, amount.FromWeek)) : 0);
-                    gaps.Add(new(ForecastGapKind.EnvelopeFreed, envelope.Name, Freed(freed, $"{item.Name} ends", last.Value), ItemId: item.Id, WeeklyCents: freed));
+                    gaps.Add(new(ForecastGapKind.EnvelopeFreed, envelope.Name, Freed(freed, $"{item.Name} ends", last.Value), ItemId: item.Id, WeeklyCents: freed, Ends: last));
                 }
             }
 

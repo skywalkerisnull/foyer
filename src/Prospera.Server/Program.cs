@@ -9,6 +9,7 @@ using Prospera.Server.Data;
 using Prospera.Server.Flows;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Goals;
+using Prospera.Server.Holdings;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Loans;
@@ -42,6 +43,9 @@ builder.Services.AddScoped<BudgetLines>();
 builder.Services.AddScoped<BudgetGrpcService>(); // goals read envelopes' figures from it
 builder.Services.AddScoped<PlanBuilder>();
 builder.Services.AddScoped<ForecastRunner>();
+builder.Services.AddSingleton<HouseholdMemory>();
+builder.Services.AddScoped<HouseholdReading>();
+builder.Services.AddScoped<GoalGrpcService>(); // asked by the memory, in a scope of its own
 builder.Services.AddScoped<RecurringSuggestions>();
 // Adding a loan calls on all three, in one transaction.
 builder.Services.AddScoped<AccountGrpcService>();
@@ -127,6 +131,7 @@ app.MapGrpcService<BudgetGrpcService>();
 app.MapGrpcService<ChangeGrpcService>();
 app.MapGrpcService<ForecastGrpcService>();
 app.MapGrpcService<ScenarioGrpcService>();
+app.MapGrpcService<ShareGrpcService>();
 app.MapGrpcService<GoalGrpcService>();
 app.MapGrpcService<FlowGrpcService>();
 app.MapGrpcService<LoanInterestGrpcService>();

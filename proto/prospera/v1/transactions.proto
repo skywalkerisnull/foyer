@@ -114,8 +114,8 @@ service TransactionService {
     };
   }
 
-  // Marks one transaction as a transfer to or from an account whose balance comes from values, and takes its
-  // category off. That account's recorded value doesn't change. FAILED_PRECONDITION when the account's
+  // Marks one transaction as a transfer to or from an account whose balance comes from values or
+  // holdings, and takes its category off. That account's balance doesn't change. FAILED_PRECONDITION when the account's
   // balance comes from transactions, or this is a transfer already.
   rpc MarkTransferToAccount(MarkTransferToAccountRequest) returns (MarkTransferToAccountResponse) {
     option (google.api.http) = {

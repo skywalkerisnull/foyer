@@ -3,6 +3,7 @@
 @using Prospera.Server.Web.Components.Budgets
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Goals
+@using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
 @{
     // Rendered before everything is read, too.
@@ -48,6 +49,8 @@
         @Flow("Money out", now.Spending, then.Spending, now.SpendingCents, then.SpendingCents, now.UncategorisedOutCents, then.UncategorisedOutCents, -1)
     </div>
 </section>
+
+@if (shares is not null) { <SharesGlance All="shares" /> }
 
 <section class="panel" aria-labelledby="net-worth">
     <h2 class="networth-label" id="net-worth">Household net worth</h2>
@@ -138,7 +141,7 @@
     </div>
     @foreach (var account in worth.Accounts.Where(a => a.ValueIsOld))
     {
-        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a></p>
+        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. @if (accounts.FirstOrDefault(a => a.Id == account.AccountId)?.Source == BalanceSource.Holdings) { <a class="tap tap--after" href="/shares/prices">Enter new prices</a> } else { <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a> }</p>
     }
     @foreach (var account in accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents))
     {
@@ -162,6 +165,8 @@
     private readonly Dictionary<string, (GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> months = [];
     private List<string> names = [];
     private IReadOnlyList<GoalProgress> goals = [];
+    /// <summary>What is held; null when nothing is.</summary>
+    private ListHoldingsResponse? shares;
     private DateOnly today, monthStart, lastStart, lastEnd;
 
     private string NowShort => today.ToString("MMM", CultureInfo.InvariantCulture) + " so far";
@@ -183,6 +188,7 @@
         if (accounts.Count > 0)
         {
             var goalsRead = Api.ListGoalProgressAsync();
+            if (accounts.Any(a => a.ClosedOn is null && a.Source == BalanceSource.Holdings) && await Api.ListHoldingsAsync() is var held && held.Holdings.Any(h => h.UnitsE8 > 0)) shares = held;
             (now, then) = await MonthsAsync("");
             var owners = accounts.SelectMany(a => a.Owners).Select(o => o.PersonId).ToHashSet();
             budgets = await Task.WhenAll((await Api.ListBudgetsAsync()).Where(b => b.AccountIds.Count > 0)

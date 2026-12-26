@@ -212,4 +212,20 @@ public class ForecasterTests
         Assert.Empty(Forecaster.Run(Of(leapDay, D(2029, 3, 1), closed) with { People = [] }).Events);
         Assert.Empty(Forecaster.Run(Of(DateOnly.MaxValue, DateOnly.MaxValue, closed)).Events);
     }
+
+    /// <summary>
+    /// Why What if works out the period and the thirty years each by itself: what is said of a run goes by where it ends. The cash here
+    /// goes $10 further below zero each month.
+    /// </summary>
+    [Fact]
+    public void A_shorter_run_is_not_the_start_of_a_longer_one()
+    {
+        Plan Until(DateOnly end) => Of(D(2027, 1, 1), end, Account(Cash, AccountType.Cash, 0)) with { Flows = [Flow(FlowKind.Bill, 10_00, Monthly(D(2027, 1, 5)))] };
+
+        var (near, far) = (Forecaster.Run(Until(D(2027, 3, 31))), Forecaster.Run(Until(D(2027, 6, 30))));
+
+        Assert.Equal(near.Events, far.Events.Take(near.Events.Count));
+        Assert.Equal((-30_00L, D(2027, 1, 5)), near.Warnings.Where(w => w.Kind == WarningKind.Shortfall).Select(w => (w.Cents, w.Date)).Single());
+        Assert.Equal((-60_00L, D(2027, 1, 5)), far.Warnings.Where(w => w.Kind == WarningKind.Shortfall).Select(w => (w.Cents, w.Date)).Single());
+    }
 }

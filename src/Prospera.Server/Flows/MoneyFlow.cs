@@ -4,7 +4,7 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Flows;
 
 /// <summary>An account as money flows through it.</summary>
-/// <param name="Valued">Whether its balance comes from recorded values, so it has no transactions to balance.</param>
+/// <param name="Valued">Whether its balance comes from recorded values or from what it holds, so it has no transactions to balance.</param>
 /// <param name="BeforeCents">What it held before the period: what it was opened with, and every transaction since.</param>
 internal sealed record FlowingAccount(Guid Id, string Name, AccountKind Kind, bool Valued, DateOnly OpenedOn, DateOnly? ClosedOn, long BeforeCents);
 

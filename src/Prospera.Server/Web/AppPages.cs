@@ -29,6 +29,7 @@ internal static class AppPages
         new("/flow", "Money flow", "flow", NavPlace.MoreOnPhone),
         new("/goals", "Goals", "flag", NavPlace.MoreOnPhone),
         new("/loans", "Loans", "loan", NavPlace.MoreOnPhone),
+        new("/shares", "Shares", "shares", NavPlace.MoreOnPhone),
         new("/recurring", "Bills and income", "repeat", NavPlace.MoreOnPhone),
         new("/transfers", "Transfers", "transfer", NavPlace.MoreOnPhone),
         new("/import", "Import", "import", NavPlace.MoreOnPhone),

@@ -83,7 +83,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var account = (await db.LockAccountAsync(accountId!.Value, ct)).RequireOpen();
-        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance comes from recorded values, so it has no transactions.");
+        if (account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account's balance doesn't come from transactions, so it has none.");
         RequireSinceOpening(account, date!.Value);
         await RequireActiveCategoryAsync(categoryId, ct);
 

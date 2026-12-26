@@ -1,4 +1,3 @@
-using System.Data;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
@@ -34,9 +33,17 @@ public sealed partial class GoalGrpcService
 
     public override async Task<ListGoalProgressResponse> ListGoalProgress(ListGoalProgressRequest request, ServerCallContext context)
     {
-        var ct = context.CancellationToken;
-        await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var only = request.EnvelopeId.Length == 0 ? (Guid?)null : RpcErrors.ParseId("envelope_id", request.EnvelopeId);
+        return await memory.AskAsync<ListGoalProgressResponse>(db, ("goals", only), async (services, stopping) =>
+        {
+            var progress = await services.GetRequiredService<GoalGrpcService>().ProgressAsync(only, stopping);
+            return () => Task.FromResult(progress);
+        }, progress => progress.CalculateSize() * HouseholdMemory.BytesEach, context.CancellationToken);
+    }
+
+    /// <summary>The caller's transaction makes everything of one moment.</summary>
+    private async Task<ListGoalProgressResponse> ProgressAsync(Guid? only, CancellationToken ct)
+    {
         var goals = await db.Goals.AsNoTracking().Where(g => only == null || g.EnvelopeId == only).OrderBy(g => g.Position).ToListAsync(ct);
         var response = new ListGoalProgressResponse();
         if (goals.Count == 0) return response;

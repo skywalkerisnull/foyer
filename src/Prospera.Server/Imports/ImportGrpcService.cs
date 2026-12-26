@@ -664,7 +664,7 @@ public sealed class ImportGrpcService(
     /// <summary>FAILED_PRECONDITION when the account's balance comes from values, which it may do since a draft was uploaded.</summary>
     private static AccountEntity RequireTransactions(AccountEntity account) => account.Source == BalanceSource.Transactions
         ? account
-        : throw RpcErrors.Precondition("This account's balance comes from recorded values, so it has no transactions.");
+        : throw RpcErrors.Precondition("This account's balance doesn't come from transactions, so it has none.");
 
     /// <summary>FAILED_PRECONDITION unless this is a draft whose file may still be used, whether or not the cleaner has been by.</summary>
     private ImportEntity RequireDraft(ImportEntity import) => import.State switch

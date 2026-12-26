@@ -203,7 +203,7 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
         }
 
         var other = accounts.Values.FirstOrDefault(a => a.Id == due.OtherAccountId);
-        if (account is not null && other is null && everyAccount.FirstOrDefault(a => a.Id == due.OtherAccountId) is { Source: BalanceSource.Values } valued)
+        if (account is not null && other is null && everyAccount.FirstOrDefault(a => a.Id == due.OtherAccountId) is { Source: BalanceSource.Values or BalanceSource.Holdings } valued)
         {
             if (IsOpen(account, day)) rows.Add(new(account, day, due.PlannedCents, Wording(account, item, due.PlannedCents)) { TransferTo = valued });
             return;

@@ -96,6 +96,54 @@ public sealed class ProsperaApiClient(HttpClient http)
     public Task DeleteValueAsync(DeleteValueRequest request, CancellationToken ct = default) =>
         SendAsync<DeleteValueResponse>(HttpMethod.Delete, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/values{Query(Day("date", request.Date))}", null, ct);
 
+    public Task<ListHoldingsResponse> ListHoldingsAsync(HoldingPeriod period = HoldingPeriod.All, CancellationToken ct = default) =>
+        SendAsync<ListHoldingsResponse>(HttpMethod.Get, $"v1/holdings?period={(int)period}", null, ct);
+
+    public Task<GetHoldingResponse> GetHoldingAsync(string accountId, string securityId, HoldingPeriod period = HoldingPeriod.All, CancellationToken ct = default) =>
+        SendAsync<GetHoldingResponse>(HttpMethod.Get, $"v1/holdings/{Uri.EscapeDataString(accountId)}/{Uri.EscapeDataString(securityId)}?period={(int)period}", null, ct);
+
+    public Task<GetHoldingHistoryResponse> GetHoldingHistoryAsync(HoldingPeriod period, string accountId = "", string securityId = "", CancellationToken ct = default) =>
+        SendAsync<GetHoldingHistoryResponse>(HttpMethod.Get, $"v1/holdings/history{Query(("period", $"{(int)period}"), ("account_id", accountId), ("security_id", securityId))}", null, ct);
+
+    public Task<SecuritySplit> RecordSplitAsync(RecordSplitRequest request, CancellationToken ct = default) =>
+        SendAsync<SecuritySplit>(HttpMethod.Post, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/splits", request, ct);
+
+    public Task DeleteSplitAsync(DeleteSplitRequest request, CancellationToken ct = default) =>
+        SendAsync<DeleteSplitResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/splits{Query(Day("date", request.Date))}", null, ct);
+
+    public async Task<IReadOnlyList<HoldingEntry>> ListEntriesAsync(string accountId = "", string securityId = "", CancellationToken ct = default) =>
+        (await SendAsync<ListEntriesResponse>(HttpMethod.Get, $"v1/holdings/entries{Query(("account_id", accountId), ("security_id", securityId))}", null, ct)).Entries;
+
+    public Task<HoldingEntry> CreateEntryAsync(CreateEntryRequest request, CancellationToken ct = default) =>
+        SendAsync<HoldingEntry>(HttpMethod.Post, "v1/holdings/entries", request, ct);
+
+    public Task<HoldingEntry> UpdateEntryAsync(UpdateEntryRequest request, CancellationToken ct = default) =>
+        SendAsync<HoldingEntry>(HttpMethod.Put, $"v1/holdings/entries/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task DeleteEntryAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteEntryResponse>(HttpMethod.Delete, $"v1/holdings/entries/{Uri.EscapeDataString(id)}", null, ct);
+
+    public async Task<IReadOnlyList<Security>> ListSecuritiesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListSecuritiesResponse>(HttpMethod.Get, "v1/securities", null, ct)).Securities;
+
+    public Task<Security> UpdateSecurityAsync(UpdateSecurityRequest request, CancellationToken ct = default) =>
+        SendAsync<Security>(HttpMethod.Put, $"v1/securities/{Uri.EscapeDataString(request.Id)}", request, ct);
+
+    public Task DeleteSecurityAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DeleteSecurityResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(id)}", null, ct);
+
+    public async Task<IReadOnlyList<SecurityPrice>> ListPricesAsync(string securityId, CancellationToken ct = default) =>
+        (await SendAsync<ListPricesResponse>(HttpMethod.Get, $"v1/securities/{Uri.EscapeDataString(securityId)}/prices", null, ct)).Prices;
+
+    public Task<RecordPricesResponse> RecordPricesAsync(RecordPricesRequest request, CancellationToken ct = default) =>
+        SendAsync<RecordPricesResponse>(HttpMethod.Post, "v1/securities/prices:record", request, ct);
+
+    public async Task<IReadOnlyList<PriceCheck>> CheckPricesAsync(CheckPricesRequest request, CancellationToken ct = default) =>
+        (await SendAsync<CheckPricesResponse>(HttpMethod.Post, "v1/securities/prices:check", request, ct)).Checks;
+
+    public Task DeletePriceAsync(DeletePriceRequest request, CancellationToken ct = default) =>
+        SendAsync<DeletePriceResponse>(HttpMethod.Delete, $"v1/securities/{Uri.EscapeDataString(request.SecurityId)}/prices{Query(Day("date", request.Date))}", null, ct);
+
     public Task<SearchResponse> SearchAsync(SearchRequest request, CancellationToken ct = default) =>
         SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", request, ct);
 
