@@ -36,8 +36,8 @@ internal sealed class ReconcileStage(Ready ready, TextWriter output)
         Current = "looking at what is there";
         var accounts = (await api.GetAsync<ListReconcileAccountsResponse>("/v1/reconciliations", ct)).Accounts;
         if (accounts.Any(a => a.ReconciledTo is not null || a.OpenStatementDate is not null)) return [];
-        var (household, _, _) = await HouseholdAccounts.FindAsync(api, [AccountKey.Joint], ct);
-        var account = household[AccountKey.Joint];
+        // The joint account is always found, so nothing more is asked for.
+        var account = (await HouseholdAccounts.FindAsync(api, [], ct)).Accounts[AccountKey.Joint];
         var thisMonth = new DateOnly(ready.Today.Year, ready.Today.Month, 1);
         var (finished, underWay) = (thisMonth.AddMonths(-1).AddDays(-1), thisMonth.AddDays(-1));
         var opened = new DateOnly(account.OpeningDate.Year, account.OpeningDate.Month, account.OpeningDate.Day);
@@ -53,7 +53,7 @@ internal sealed class ReconcileStage(Ready ready, TextWriter output)
         Current = "starting the next statement";
         var second = await TickAllAsync(account.Id, underWay, ct);
         var view = await ReadAsync(account.Id, ct);
-        if (view.LineCount > view.PageSize) view = (await api.GetAsync<GetReconciliationResponse>($"/v1/accounts/{account.Id}/reconciliation?page={(view.LineCount - 1) / view.PageSize + 1}", ct)).Reconciliation;
+        if (view.LineCount > view.PageSize) view = await api.GetAsync<AccountReconciliation>($"/v1/accounts/{account.Id}/reconciliation?page={(view.LineCount - 1) / view.PageSize + 1}", ct);
         // The latest whose amount no other line shares, so that it is the only one the hint can mean.
         var odd = view.Lines.Reverse().FirstOrDefault(l => view.Lines.Count(o => Math.Abs(o.AmountCents) == Math.Abs(l.AmountCents)) == 1);
         await SetClosingAsync(account.Id, second, underWay, second.TickedCents - (odd?.AmountCents ?? 0), ct);
@@ -61,18 +61,18 @@ internal sealed class ReconcileStage(Ready ready, TextWriter output)
         return [];
     }
 
-    private async Task<AccountReconciliation> ReadAsync(string account, CancellationToken ct) =>
-        (await api.GetAsync<GetReconciliationResponse>($"/v1/accounts/{account}/reconciliation", ct)).Reconciliation;
+    private Task<AccountReconciliation> ReadAsync(string account, CancellationToken ct) =>
+        api.GetAsync<AccountReconciliation>($"/v1/accounts/{account}/reconciliation", ct);
 
     private async Task<Reconciliation> TickAllAsync(string account, DateOnly date, CancellationToken ct)
     {
-        var started = (await api.PostAsync<StartReconciliationResponse>($"/v1/accounts/{account}/reconciliation",
-            new StartReconciliationRequest { StatementDate = HistoryStage.ToDate(date) }, ct)).Reconciliation;
+        var started = await api.PostAsync<Reconciliation>($"/v1/accounts/{account}/reconciliation",
+            new StartReconciliationRequest { AccountId = account, StatementDate = HistoryStage.ToDate(date) }, ct);
         await api.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{started.Id}:tick", new TickTransactionsRequest { All = true, Ticked = true }, ct);
         return (await ReadAsync(account, ct)).Open;
     }
 
     private async Task SetClosingAsync(string account, Reconciliation open, DateOnly date, long cents, CancellationToken ct) =>
-        await api.PutAsync<UpdateReconciliationResponse>($"/v1/reconciliations/{open.Id}",
+        await api.PutAsync<Reconciliation>($"/v1/reconciliations/{open.Id}",
             new UpdateReconciliationRequest { Version = (await ReadAsync(account, ct)).Open.Version, StatementDate = HistoryStage.ToDate(date), ClosingCents = cents }, ct);
 }

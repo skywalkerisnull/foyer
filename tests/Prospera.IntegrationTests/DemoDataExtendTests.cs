@@ -96,7 +96,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.True(await ExtendAsync() == 0, output.ToString());
         // One account has a finished statement and one under way, with a difference that a hint explains.
         var account = (await GetAsync<ListReconcileAccountsResponse>("/v1/reconciliations")).Accounts.Single(a => a.ReconciledTo is not null);
-        var reconciliation = (await GetAsync<GetReconciliationResponse>($"/v1/accounts/{account.AccountId}/reconciliation")).Reconciliation;
+        var reconciliation = await GetAsync<AccountReconciliation>($"/v1/accounts/{account.AccountId}/reconciliation");
         Assert.Equal(0, Assert.Single(reconciliation.Finished).DifferenceCents);
         Assert.NotEqual(0, reconciliation.Open.DifferenceCents);
         Assert.Contains(reconciliation.Hints, h => h.Kind == HintKind.UntickExact);
