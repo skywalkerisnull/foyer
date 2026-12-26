@@ -1,0 +1,7 @@
+@* The line a chart draws something with, beside its name. *@
+<svg viewBox="0 0 26 8" aria-hidden="true"><line class="line @Class" x1="1" x2="25" y1="4" y2="4" /></svg>
+
+@code {
+    /// <summary>Its class in app.css, such as <c>s-1</c>.</summary>
+    [Parameter, EditorRequired] public string Class { get; set; } = "";
+}

@@ -478,12 +478,12 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .list-main:has(~ .evidence) { flex-basis: 12rem; }
 
 /* chart series. People keep their colours; the baseline is ink; scenarios and debts take s1 to s3 */
-.chart .line.s-base, .key .line.s-base { stroke: var(--c-ink); stroke-width: 2.5; }
+.chart .line.s-base, .key .line.s-base, .pick .line.s-base { stroke: var(--c-ink); stroke-width: 2.5; }
 .chart .line.s-p1, .key .line.s-p1 { stroke: var(--c-p1); }
 .chart .line.s-p2, .key .line.s-p2 { stroke: var(--c-p2); stroke-dasharray: 7 3; }
-.chart .line.s-1, .key .line.s-1 { stroke: var(--c-s1); }
-.chart .line.s-2, .key .line.s-2 { stroke: var(--c-s2); stroke-dasharray: 7 3; }
-.chart .line.s-3, .key .line.s-3 { stroke: var(--c-s3); stroke-dasharray: 2 3; }
+.chart .line.s-1, .key .line.s-1, .pick .line.s-1 { stroke: var(--c-s1); }
+.chart .line.s-2, .key .line.s-2, .pick .line.s-2 { stroke: var(--c-s2); stroke-dasharray: 7 3; }
+.chart .line.s-3, .key .line.s-3, .pick .line.s-3 { stroke: var(--c-s3); stroke-dasharray: 2 3; }
 .chart .dot.s-base { fill: var(--c-ink); }
 .chart .dot.s-p1 { fill: var(--c-p1); }
 .chart .dot.s-p2 { fill: var(--c-p2); }
@@ -517,15 +517,25 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .kinds { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .kinds a { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-3); border: 1px solid var(--c-line-strong); border-radius: var(--r-pill); font-size: var(--fs-s); text-decoration: none; color: var(--c-ink); }
 .kinds a[aria-current] { background: var(--c-accent-wash); border-color: var(--c-accent); color: var(--c-accent); font-weight: var(--fw-bold); }
-.pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-2) 0; border-bottom: 1px solid var(--c-line); }
-.pick .check { flex: 1 1 14rem; min-width: 0; }
+/* what-ifs to compare: a chip each, that wraps */
+.picks { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.pick { display: flex; align-items: center; gap: var(--s-2); min-width: 0; max-width: 100%; padding: 0 var(--s-3); border: 1px solid var(--c-line-strong); border-radius: var(--r-pill); font-size: var(--fs-s); }
+.pick .check { min-width: var(--tap); justify-content: center; }
+.pick svg { width: 1.625rem; height: .5rem; flex: none; }
+.pick svg .line { fill: none; stroke-width: 2; }
 .pick a, .list--starts a { display: inline-flex; align-items: center; min-height: var(--tap); }
-.pick small { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); }
+.pick a { min-width: var(--tap); overflow-wrap: anywhere; }
+/* a what-if's answer in a line, what to watch beside its name, and its words folded away */
+.headline strong { font-size: var(--fs-l); }
+.badges { display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: var(--s-1); }
+.fold > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; gap: var(--s-2); color: var(--c-accent); overflow-wrap: anywhere; }
+.fold > summary::before { content: "\25B8" / ""; }
+.fold[open] > summary::before { content: "\25BE" / ""; }
 
 @media (max-width: 47.99rem) { .table--stack td:empty { display: none; } }
 @media (min-width: 48rem) {
   .period-nav a, .env-name, .kinds a { min-height: var(--control); }
-  .pick a, .list--starts a { min-height: 0; }
+  .list--starts a { min-height: 0; }
   .steps > li { grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; }
   .steps .actions { grid-column: 3; }
 }

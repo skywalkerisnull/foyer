@@ -1,8 +1,7 @@
-@* What a scenario comes to, in words, before any chart: week-to-week money first, then goals, then loans and net worth. *@
-<section class="panel" aria-labelledby="answer">
-    <h2 class="networth-label" id="answer">Money to spend or save, against today's plan</h2>
-    <p><span class="safe-figure">@budget.Headline</span>@budget.When</p>
-    <LookAhead Years="budget.LookAhead" Address="y => (Ask with { Years = y }).Page" />
+@* Everything a scenario comes to, in words: week-to-week money first, then goals, then loans and net worth. Its page folds it away. *@
+<div class="stack stack--tight">
+    <h3 class="networth-label">Money to spend or save, against today's plan</h3>
+    <p><strong>@budget.Headline</strong><br />@budget.When</p>
     <ul class="stack stack--tight">
         <AnswerLines Lines="budget.Money()" />
         @if (budget.SharesOf(People) is { Length: > 0 } shares) { <li>@shares</li> }
@@ -10,14 +9,13 @@
         <li>@if (Outcome.Result.Summary.LowestCashCents < 0) { <span class="state state--maybe"><Icon Name="alert" />Runs short</span> @(" ") }@Outcome.CashInWords()</li>
         <ConcernList Outcome="Outcome" />
     </ul>
-    <LeftOutChanges Run="Outcome.Result.Forecast" />
     @if (Outcome.Goals.Count > 0)
     {
-        <h3>Your goals</h3>
+        <h4>Your goals</h4>
         <ul class="stack stack--tight"><AnswerLines Lines="budget.Goals()" /></ul>
         <p class="small soft">Goals look ten years ahead, whatever the period.@(Outcome.Result.Summary.BelowZero.Count > 0 ? " They go on filling while an account is below zero, because the forecast doesn't stop the transfers." : "")</p>
     }
-    <h3>Loans and net worth</h3>
+    <h4>Loans and net worth</h4>
     <ul class="stack stack--tight">
         @foreach (var loan in Outcome.LoanByLoan()) { <li>@loan.</li> }
         @foreach (var paidOff in Outcome.PaidOff()) { <li>@paidOff</li> }
@@ -26,8 +24,8 @@
         <li>By @ScenarioOutcome.Month(Outcome.End) your net worth would be <span class="money">@MoneyText.Dollars(Outcome.Result.Summary.EndNetWorthCents)</span>, not <span class="money">@MoneyText.Dollars(Outcome.Plan.Summary.EndNetWorthCents)</span>: @Outcome.NetWorthInWords() @string.Join(" ", Outcome.Spared())</li>
     </ul>
     <p class="small soft">Left over is money in less money out, loan repayments and spending included. To spend or save is that, less what an envelope gives up to a higher repayment. Money that moves once and tax time are told apart from it. Cash is what is in your everyday, offset and savings accounts together.</p>
-    <EstimateNote />
-</section>
+</div>
+
 
 @code {
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;

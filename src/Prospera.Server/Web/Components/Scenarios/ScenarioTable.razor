@@ -1,0 +1,51 @@
+@using Prospera.Server.Forecasts
+@* What-ifs beside today's plan, a line or so for each figure. What needs watching is a badge under the name, never only in words folded away. *@
+<StackedTable Columns="@([new("What if"), new("To spend or save"), new("Least cash", true), new("Below zero"), new(WorthName, true), new("Loan-free", true)])">
+    <tr>
+        <th scope="row"><span class="key"><LineKey Class="s-base" />Today's plan</span></th>
+        <Cell Label="To spend or save"><span class="money">@MoneyText.Dollars(Plan.Summary.WeekToWeek.Stretches[0].WeeklyLeftCents)</span> a week is left over, on average</Cell>
+        <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(Plan.Summary.LowestCashCents)</span><br /><span class="soft">on @DayText.Short(Plan.Summary.LowestCashOn)</span></Cell>
+        <Cell Label="Below zero">@Below(Plan)</Cell>
+        <Cell Label="@WorthName" Right="true"><span class="money">@MoneyText.Dollars(Plan.Summary.EndNetWorthCents)</span></Cell>
+        <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(Rows[0].Outcome.PlanLoans, Rows[0].Outcome.Horizon)</Cell>
+    </tr>
+    @foreach (var (name, line, outcome) in Rows)
+    {
+        var budget = new BudgetAnswer(outcome);
+        <tr>
+            <th scope="row">
+                <span class="key"><LineKey Class="@line" />@name</span>
+                @if (budget.Badges() is { Count: > 0 } badges)
+                {
+                    <ul class="badges">
+                        @foreach (var badge in badges) { <li class="state state--maybe state--long"><Icon Name="alert" />@badge</li> }
+                    </ul>
+                }
+            </th>
+            <Cell Label="To spend or save">
+                @budget.Headline<br /><span class="soft">@budget.When</span>@foreach (var also in budget.Also()) { <br /><span class="soft">@also</span> }
+                <LookAhead Years="budget.LookAhead" Address="Address" />
+            </Cell>
+            <Cell Label="Least cash" Right="true"><span class="money">@MoneyText.Dollars(outcome.Result.Summary.LowestCashCents)</span> <span class="soft">on @DayText.Short(outcome.Result.Summary.LowestCashOn)</span><br /><AgainstPlan Cents="outcome.LowestCash" /></Cell>
+            <Cell Label="Below zero">@Below(outcome.Result)</Cell>
+            <Cell Label="@WorthName" Right="true"><AgainstPlan Cents="outcome.NetWorth" Better="true" /></Cell>
+            <Cell Label="Loan-free" Right="true">@ScenarioOutcome.LoanFree(outcome.Loans, outcome.Horizon)</Cell>
+        </tr>
+    }
+</StackedTable>
+
+@code {
+    /// <param name="Line">The class of its line in the charts.</param>
+    public sealed record Row(string Name, string Line, ScenarioOutcome Outcome);
+
+    [Parameter, EditorRequired] public IReadOnlyList<Row> Rows { get; set; } = [];
+    /// <summary>This page over another number of years.</summary>
+    [Parameter, EditorRequired] public Func<int, string> Address { get; set; } = null!;
+
+    private ScenarioResult Plan => Rows[0].Outcome.Plan;
+    private string WorthName => $"Net worth, {ForecastShown.MonthName(Plan.Forecast.End.ToDay())}";
+
+    /// <summary>Which accounts go below zero, and when first.</summary>
+    private static string Below(ScenarioResult result) =>
+        result.Summary.BelowZero.Count == 0 ? "None" : string.Join(", ", result.Summary.BelowZero.Select(b => $"{b.Name} from {DayText.Short(b.From)}"));
+}
