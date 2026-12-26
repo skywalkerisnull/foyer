@@ -25,7 +25,8 @@ public sealed partial class PlanBuilder
 
     /// <summary>What the opening balances have in them, account by account.</summary>
     /// <param name="Of">For the accounts whose balance comes from transactions.</param>
-    /// <param name="ValuedOn">For the others, the day their value was recorded.</param>
+    /// <param name="ValuedOn">For those that go by recorded values, the day of the one used. An account that goes by what it holds is in neither: every entry up to the day before
+    /// the start is in its balance, however old the prices are.</param>
     private sealed record Records(DateOnly Start, IReadOnlyDictionary<Guid, AccountRecords> Of, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, Dictionary<Guid, AccountEntity> Open)
     {
         /// <summary>The last day an account's opening balance has in it.</summary>
@@ -58,7 +59,7 @@ public sealed partial class PlanBuilder
     }
 
     private async Task<Records> RecordsAsync(Dictionary<Guid, AccountEntity> open, IReadOnlyDictionary<Guid, AccountBalance> opening, DateOnly start, CancellationToken ct) =>
-        new(start, await db.AccountRecordsAsync([.. open.Keys], start, ct), opening.Where(b => b.Value.ValueDate is not null).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value), open);
+        new(start, await db.AccountRecordsAsync([.. open.Keys], start, ct), opening.Where(b => b.Value is { ValueDate: not null, FromHoldings: false }).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value), open);
 
     /// <param name="Flows">What the opening balances lack, all on the first day.</param>
     /// <param name="Known">For each account with terms for interest or repayments, how far its balance goes.</param>

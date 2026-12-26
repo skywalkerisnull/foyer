@@ -170,6 +170,9 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
                 .OrderBy(v => v.Date).ToListAsync(ct))
             .ToLookup(v => v.AccountId);
 
+        // Prices come between month ends, so these have a step for each day with one.
+        var holdings = await balances.HistoryAsync(db.Accounts.Where(a => a.Source == BalanceSource.Holdings), today, ct);
+
         var series = new List<AccountSeries>();
         foreach (var account in accounts)
         {
@@ -177,6 +180,10 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
             if (account.Source == BalanceSource.Values)
             {
                 steps = [.. values[account.Id].Select(v => new BalanceStep(v.Date, v.AmountCents))];
+            }
+            else if (holdings.TryGetValue(account.Id, out var history))
+            {
+                steps = [.. history.Days.Select(d => new BalanceStep(d.Date, d.Cents))];
             }
             else
             {

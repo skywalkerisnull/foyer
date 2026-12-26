@@ -78,13 +78,20 @@
 @if (marked is not null)
 {
     <Notice Icon="transfer">
-        <p>Marked as a transfer. The value of <strong>@marked.Name</strong> hasn't changed@(marked.ValueDate is { } asAt ? $" since {DayText.Short(asAt.ToDay())}" : "").</p>
-        <RevealForm Action="@($"/transactions/value/{marked.Id}")" Label="Record its new value" Submit="Record value" Swap="main">
-            <div class="form-grid">
-                <Field Name="amount_cents" Label="@(marked.IsDebt ? "Owed in total" : "Worth in total")" Money="true" autocomplete="off" />
-                <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(today)" />
-            </div>
-        </RevealForm>
+        @if (marked.Source == BalanceSource.Holdings)
+        {
+            <p>Marked as a transfer. What <strong>@marked.Name</strong> holds hasn't changed. <a class="tap tap--after" href="/shares/add?kind=buy&account=@marked.Id">Add the buy</a> or <a class="tap tap--after" href="/shares/add?kind=sell&account=@marked.Id">the sale</a></p>
+        }
+        else
+        {
+            <p>Marked as a transfer. The value of <strong>@marked.Name</strong> hasn't changed@(marked.ValueDate is { } asAt ? $" since {DayText.Short(asAt.ToDay())}" : "").</p>
+            <RevealForm Action="@($"/transactions/value/{marked.Id}")" Label="Record its new value" Submit="Record value" Swap="main">
+                <div class="form-grid">
+                    <Field Name="amount_cents" Label="@(marked.IsDebt ? "Owed in total" : "Worth in total")" Money="true" autocomplete="off" />
+                    <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(today)" />
+                </div>
+            </RevealForm>
+        }
     </Notice>
 }
 @if (offer is not null) { <RuleOffer Offer="offer" Named="true" /> }

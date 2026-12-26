@@ -23,7 +23,12 @@ internal static class AccountText
         _ => kind.ToString(),
     };
 
-    public static string Name(BalanceSource source) => source == BalanceSource.Values ? "values you record" : "its transactions";
+    public static string Name(BalanceSource source) => source switch
+    {
+        BalanceSource.Values => "values you record",
+        BalanceSource.Holdings => "what it holds",
+        _ => "its transactions",
+    };
 
     /// <summary>The heading an account is listed under.</summary>
     public static string Group(AccountKind kind) => kind switch

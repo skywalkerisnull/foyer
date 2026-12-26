@@ -68,6 +68,13 @@ internal static class AccountForms
             await api.CloseAccountAsync(request, ct);
         });
 
+        // Its recorded values stay either way, so this can be undone while nothing is entered.
+        app.MapForm("/accounts/{id:guid}/holdings", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+            SetSourceAsync(id, version, BalanceSource.Holdings, $"/shares/add?kind=already-own&account={id}", api, ct));
+
+        app.MapForm("/accounts/{id:guid}/holdings/undo", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+            SetSourceAsync(id, version, BalanceSource.Values, $"/accounts/{id}", api, ct));
+
         app.MapForm("/accounts/{id:guid}/reopen", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.ReopenAccountAsync(new() { Id = id.ToString(), Version = version }, ct));
 
@@ -76,6 +83,16 @@ internal static class AccountForms
             await api.DeleteAccountAsync(id.ToString(), ct);
             return Results.Redirect(ListPage);
         });
+    }
+
+    private static async Task<IResult> SetSourceAsync(Guid id, uint version, BalanceSource source, string next, ProsperaApiClient api, CancellationToken ct)
+    {
+        var account = await api.GetAccountAsync(id.ToString(), ct);
+        await api.UpdateAccountAsync(new()
+        {
+            Id = account.Id, Version = version, Name = account.Name, Institution = account.Institution, Kind = account.Kind, LastFour = account.LastFour, Source = source, Owners = { account.Owners },
+        }, ct);
+        return Results.LocalRedirect(next);
     }
 }
 
@@ -128,7 +145,9 @@ internal sealed class AccountFormReader(IFormCollection form)
         var (kind, source) = Kind();
         // Not asked when it can't change.
         if (source == BalanceSource.Unspecified && !form.ContainsKey("source")) source = account.Source;
-        var fromValues = source == BalanceSource.Values;
+        // Nor here: "Track what this holds" is what changes it.
+        if (account.Source == BalanceSource.Holdings && kind.CanHaveHoldings()) source = BalanceSource.Holdings;
+        var fromValues = source is BalanceSource.Values or BalanceSource.Holdings;
         return new()
         {
             Id = account.Id,

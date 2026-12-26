@@ -25,8 +25,11 @@ public sealed class HouseholdNames
     /// <summary>Open accounts that hold transactions.</summary>
     public IEnumerable<Account> TransactionAccounts => Accounts.Where(a => a.ClosedOn is null && a.Source == BalanceSource.Transactions);
 
-    /// <summary>Open accounts whose balance is a recorded value, so a transfer to or from one has a single transaction.</summary>
-    public IEnumerable<Account> ValueAccounts => Accounts.Where(a => a.ClosedOn is null && a.Source == BalanceSource.Values);
+    /// <summary>Open accounts whose balance is a recorded value or what they hold, so a transfer to or from one has a single transaction.</summary>
+    public IEnumerable<Account> ValueAccounts => Accounts.Where(a => a.ClosedOn is null && a.Source != BalanceSource.Transactions);
+
+    /// <summary>Open accounts whose balance comes from what they hold.</summary>
+    public IEnumerable<Account> HoldingAccounts => Accounts.Where(a => a.ClosedOn is null && a.Source == BalanceSource.Holdings);
 
     public static async Task<HouseholdNames> LoadAsync(ProsperaApiClient api, CancellationToken ct = default)
     {
@@ -45,6 +48,8 @@ public sealed class HouseholdNames
     public Account? Account(string id) => accounts.GetValueOrDefault(id);
 
     public string AccountName(string id) => Account(id)?.Name ?? "Another account";
+
+    public string PersonName(string id) => People.FirstOrDefault(p => p.Id == id)?.DisplayName ?? "Someone else";
 
     public Category? Category(string id) => categories.GetValueOrDefault(id);
 
