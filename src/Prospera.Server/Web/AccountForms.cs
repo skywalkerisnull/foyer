@@ -25,9 +25,11 @@ internal static class AccountForms
         app.MapForm("/accounts/{id:guid}/edit", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
-            var request = typed.Edit(await api.GetAccountAsync(id.ToString(), ct), version);
+            var before = await api.GetAccountAsync(id.ToString(), ct);
+            var request = typed.Edit(before, version);
             typed.ThrowIfInvalid();
             await api.UpdateAccountAsync(request, ct);
+            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/accounts/{id}?became=offset#offset" : $"/accounts/{id}");
         });
 
         app.MapForm("/accounts/{id:guid}/value", AccountPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>

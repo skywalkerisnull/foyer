@@ -162,17 +162,13 @@ public class OffsetDatesTests
         var ledger = Offset(null, held: 2_000_000) with { Entries = [.. Enumerable.Range(1, 12).Select(m => new Entry(D(2025, m, 22), 100_000))] };
         Suggests(InterestChecker.Check(Records(Charged(night => night >= from ? Held(night) : 0), ledger)), from, 6);
 
-        // By a bank that counts the night of the day it charges. Nothing here shows that, so the day comes out one early.
-        Assert.All(ByOwnNight(ledger, Held).Charges.Where(c => c.Reason == UnknownReason.OffsetStart), c => Assert.Equal(from.AddDays(-1), c.Cause!.From));
-        // With $10,000 put in on each 1st, the charges after it do.
-        long OnTheFirst(DateOnly night) => 2_000_000 + (night.Month * 1_000_000L);
-        var check = ByOwnNight(ledger with { Entries = [.. Enumerable.Range(1, 12).Select(m => new Entry(D(2025, m, 1), 1_000_000))] }, night => night.Year == 2025 ? OnTheFirst(night) : OnTheFirst(D(2025, 12, 1)));
-        Assert.True(check.OwnNight);
-        Assert.Equal([from], check.Charges.Where(c => c.Reason == UnknownReason.OffsetStart).Select(c => c.Cause!.From!.Value).Distinct());
-
-        InterestCheck ByOwnNight(Ledger offset, Func<DateOnly, long> held) => InterestChecker.Check(Records([.. Enumerable.Range(0, 12).Select(m => (long)Math.Round(
-            Enumerable.Range(1, Start.AddMonths(m + 1).DayNumber - Start.AddMonths(m).DayNumber).Select(n => Start.AddMonths(m).AddDays(n)).Sum(night => 50_000_000m - (night >= from ? held(night) : 0)) * 0.06m / 365,
-            MidpointRounding.AwayFromZero))], offset));
+        // By a bank that counts the night of the day it charges, when the repayment is in and the charge isn't yet: it is worked out
+        // on that much less, so c = i - c x 6% / 365, where i is the interest with nothing taken off.
+        var own = InterestChecker.Check(Records([.. Enumerable.Range(0, 12).Select(m => (long)Math.Round(
+            Enumerable.Range(1, Start.AddMonths(m + 1).DayNumber - Start.AddMonths(m).DayNumber).Select(n => Start.AddMonths(m).AddDays(n)).Sum(night => 50_000_000m - (night >= from ? Held(night) : 0)) * 0.06m / 365 / (1 + (0.06m / 365)),
+            MidpointRounding.AwayFromZero))], ledger));
+        Assert.True(own.CountsOwnNight);
+        Suggests(own, from, 6);
     }
 
     [Fact]

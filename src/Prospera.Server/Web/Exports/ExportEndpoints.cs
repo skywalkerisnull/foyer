@@ -182,7 +182,7 @@ internal static class ExportEndpoints
         }
 
         book.AddRecurring(await itemsRead, names);
-        if (loans.Count > 0) book.AddInterestSummary(loans);
+        if (loans.Count > 0) book.AddInterestSummary(loans, names.AccountName);
         if (run is not null) book.AddForecast(run, names, "", await api.ListTaxTablesAsync(ct));
         book.AddGoals((await goalsRead).Goals, names, envelopes, today);
         book.AddNetWorth(await pointsRead, names, today);
