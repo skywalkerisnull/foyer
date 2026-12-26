@@ -23,4 +23,18 @@ internal static class TransferCandidates
         ) free
         WHERE lowest < 0 AND highest > 0
         """).ToListAsync(ct);
+
+    /// <summary>
+    /// What has arrived for a side that is waiting for it and wasn't linked by itself, for a person to confirm. Never clear.
+    /// </summary>
+    public static Task<List<Suggestion>> WaitingAsync(ProsperaDbContext db, CancellationToken ct) => db.Database.SqlQuery<Suggestion>($"""
+        SELECT CASE WHEN w.amount_cents < 0 THEN w.id ELSE t.id END AS "OutId", CASE WHEN w.amount_cents < 0 THEN t.id ELSE w.id END AS "InId", false AS "Unambiguous"
+        FROM transactions w
+        JOIN transactions t ON t.account_id = w.transfer_account_id AND t.amount_cents = -w.amount_cents
+            AND t.date BETWEEN w.date - {PaymentLinker.WaitingDays} AND w.date + {PaymentLinker.WaitingDays}
+        JOIN accounts a ON a.id = t.account_id AND a.closed_on IS NULL
+        JOIN accounts own ON own.id = w.account_id AND own.closed_on IS NULL
+        WHERE t.transfer_id IS NULL AND t.transfer_account_id IS NULL AND NOT t.is_split AND w.amount_cents <> 0
+        ORDER BY w.date DESC, w.id, t.id
+        """).ToListAsync(ct);
 }

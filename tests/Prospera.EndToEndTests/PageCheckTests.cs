@@ -2,6 +2,8 @@ using System.Text;
 using Deque.AxeCore.Commons;
 using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
 
 namespace Prospera.EndToEndTests;
 
@@ -18,6 +20,19 @@ public sealed class PageCheckTests(E2eFixture fixture)
     {
         await using var scene = await Scene.StartAsync(fixture);
         var (envelope, scenario) = await scene.SetUpAsync();
+        // Payments between accounts: one Prospera linked, one waiting for its other side, and one nobody has linked.
+        var card = await scene.AddAccountAsync("Second card", AccountKind.CreditCard, -30_000);
+        await scene.Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = scene.Everyday.Id, OtherAccountId = card.Id, AmountCents = -21_247,
+            Frequency = Frequency.Weekly, FirstDue = Scene.Day(new(2026, 12, 11)), MatchText = "Card",
+        });
+        await scene.SpendAsync(new(2026, 12, 11), -21_247, "Card 4411", "");
+        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+            { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 11)), AmountCents = 21_247, Description = "Payment thank you" });
+        await scene.SpendAsync(new(2026, 12, 18), -21_247, "Card 9020", "");
+        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+            { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 18)), AmountCents = 9_900, Description = "Payment thank you" });
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
         await phone.GotoAsync(scene.Host.BaseUrl + "/import");
         await phone.GetByLabel("Account", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });

@@ -15,6 +15,8 @@ public sealed class CategoryEntity
     public CategoryKind Kind { get; set; }
     /// <summary>Whether it can no longer be chosen, though what already has it keeps it.</summary>
     public bool Archived { get; set; }
+    /// <summary>The budget spending in it is for; null for whoever's account it is.</summary>
+    public Guid? ForBudgetId { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -34,6 +36,8 @@ public sealed class CategoryRuleEntity
     public AccountEntity? Account { get; set; }
     public Guid CategoryId { get; set; }
     public CategoryEntity Category { get; set; } = null!;
+    /// <summary>The budget what it matches is for; null when the rule doesn't say.</summary>
+    public Guid? ForBudgetId { get; set; }
     public int Position { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
@@ -50,6 +54,7 @@ internal sealed class CategoryConfiguration : IEntityTypeConfiguration<CategoryE
         e.Property(c => c.Group).HasColumnName("group_name").HasMaxLength(CategoryEntity.NameMax);
         e.Property(c => c.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(20);
         e.Property(c => c.Archived).HasColumnName("archived");
+        e.Property(c => c.ForBudgetId).HasColumnName("for_budget_id");
         e.Property(c => c.Version).IsRowVersion();
     }
 }
@@ -66,6 +71,7 @@ internal sealed class CategoryRuleConfiguration : IEntityTypeConfiguration<Categ
         e.Property(r => r.AccountId).HasColumnName("account_id");
         e.Property(r => r.CategoryId).HasColumnName("category_id");
         e.Property(r => r.Position).HasColumnName("position");
+        e.Property(r => r.ForBudgetId).HasColumnName("for_budget_id");
         e.Property(r => r.Version).IsRowVersion();
         e.HasOne(r => r.Account).WithMany().HasForeignKey(r => r.AccountId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(r => r.Category).WithMany().HasForeignKey(r => r.CategoryId).OnDelete(DeleteBehavior.Restrict);

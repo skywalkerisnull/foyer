@@ -19,6 +19,10 @@ public sealed class BudgetEntity
     public PersonEntity? Person { get; set; }
     /// <summary>The Monday it starts on. Earlier transactions and moves are ignored.</summary>
     public DateOnly StartWeek { get; set; }
+    /// <summary>On the joint budget: the Monday shared spending started; null while it is off.</summary>
+    public DateOnly? SharedFrom { get; set; }
+    /// <summary>On a person's budget: what the household owed them on the day shared spending started; negative when they owed it.</summary>
+    public long OwedOpeningCents { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -44,6 +48,8 @@ internal sealed class BudgetConfiguration : IEntityTypeConfiguration<BudgetEntit
         e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
         e.Property(b => b.PersonId).HasColumnName("person_id");
         e.Property(b => b.StartWeek).HasColumnName("start_week");
+        e.Property(b => b.SharedFrom).HasColumnName("shared_from");
+        e.Property(b => b.OwedOpeningCents).HasColumnName("owed_opening_cents");
         e.Property(b => b.Version).IsRowVersion();
         // Someone who can be deleted owns no accounts, so their budget never spent anything.
         e.HasOne(b => b.Person).WithMany().HasForeignKey(b => b.PersonId).OnDelete(DeleteBehavior.Cascade);

@@ -29,7 +29,8 @@ internal static class ChangeText
             "person" => Person(change, fields, names),
             "transaction" => Transaction(change, fields),
             "rule" => Rule(change, fields),
-            "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer" : "linked a transfer", Lines(change)),
+            "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer"
+                : Value(fields, "by") is null ? "linked a transfer" : "had Prospera link a transfer", Lines(change, "by")),
             "import" => Import(change, fields),
             "recurring_item" => Recurring(change, fields, names),
             "scenario" => Scenario(change, fields),
@@ -107,6 +108,8 @@ internal static class ChangeText
         {
             "created" => new(account is null ? "added a transaction" : $"added a transaction to {account}", Lines(change, "account")),
             "deleted" => new(account is null ? "deleted a transaction" : $"deleted a transaction from {account}", Lines(change, "account")),
+            "marked" when Value(fields, "transfer_account") is { } other && Value(fields, "by") is not null =>
+                new($"had Prospera mark a transaction as a transfer to or from {other}", Value(fields, "reason") is { } why ? [new("Why", null, why)] : []),
             "marked" when Value(fields, "transfer_account") is { } other => new($"marked a transaction as a transfer to or from {other}", []),
             "unlinked" when Value(fields, "transfer_account") is { } other => new($"said a transaction isn't a transfer to or from {other} after all", []),
             _ => Changed(change, "a transaction"),
@@ -262,6 +265,7 @@ internal static class ChangeText
         "from_account" => "From",
         "to_account" => "To",
         "transfer_account" => "Other account",
+        "reason" => "Why",
         "moved_from" => "Offset account taken from the closed loan",
         "term_ends" => "End of the term",
         "first_repayment" => "A repayment date",

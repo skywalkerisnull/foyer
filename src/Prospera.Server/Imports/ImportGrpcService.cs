@@ -19,7 +19,7 @@ namespace Prospera.Server.Imports;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class ImportGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, HouseholdClock clock, TimeProvider time)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, HouseholdClock clock, TimeProvider time, PaymentLinker linker)
     : ImportService.ImportServiceBase
 {
     /// <summary>Room for the largest file as base64, and for one a little larger, which then gets a proper answer.</summary>
@@ -161,6 +161,7 @@ public sealed class ImportGrpcService(
         changes.Record(RecordTypes.Import, import.Id, "confirmed", FieldChange.Between([], Describe(import, account)));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        await linker.LinkAsync([.. db.Transactions.Local.Where(t => t.ImportId == id).Select(t => t.Id)], ct);
         return new() { Import = await ToMessageAsync(import, ct) };
     }
 
@@ -201,7 +202,7 @@ public sealed class ImportGrpcService(
         foreach (var other in accounts.Values) other.RequireOpen();
 
         await RestoreOpeningAsync(import, account, ct);
-        await TransferLinks.ClearAsync(db, changes, await linked.ToListAsync(ct), accounts, ct);
+        await TransferLinks.ClearAsync(db, changes, await linked.ToListAsync(ct), accounts, ct, leaving: id);
         import.State = ImportState.Undone;
         changes.Record(RecordTypes.Import, id, "undone", FieldChange.Between(Describe(import, account), []));
         await db.SaveChangesAsync(ct);
@@ -509,8 +510,14 @@ public sealed class ImportGrpcService(
         new("saved_count", import.SavedCount.ToString(System.Globalization.CultureInfo.InvariantCulture)),
     ];
 
-    private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct) =>
-        ToMessage(import, await db.Transactions.CountAsync(t => t.ImportId == import.Id && (t.CategoryId != null || t.IsSplit), ct));
+    private async Task<Import> ToMessageAsync(ImportEntity import, CancellationToken ct)
+    {
+        var message = ToMessage(import, await db.Transactions.CountAsync(t => t.ImportId == import.Id && (t.CategoryId != null || t.IsSplit), ct));
+        var rows = db.Transactions.Where(t => t.ImportId == import.Id);
+        message.LinkedCount = await rows.CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
+        message.WaitingCount = await rows.CountAsync(t => t.TransferAccountId != null && db.Accounts.Any(a => a.Id == t.TransferAccountId && a.Source == BalanceSource.Transactions), ct);
+        return message;
+    }
 
     private static Import ToMessage(ImportEntity import, int categorised) => new()
     {

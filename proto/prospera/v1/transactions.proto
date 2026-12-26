@@ -114,15 +114,22 @@ service TransactionService {
     };
   }
 
-  // Marks one transaction as a transfer to or from an account whose balance comes from values, and takes its
-  // category off. That account's recorded value doesn't change. FAILED_PRECONDITION when the account's
-  // balance comes from transactions, or this is a transfer already.
+  // Marks one transaction as a transfer to or from another account, and takes its category off. That account's
+  // balance doesn't change. For an account with transactions of its own, the other side is waited for: it is
+  // linked when it is there, or arrives within ten days of this one's date. FAILED_PRECONDITION when this is a
+  // transfer already.
   rpc MarkTransferToAccount(MarkTransferToAccountRequest) returns (MarkTransferToAccountResponse) {
     option (google.api.http) = {
       post: "/v1/transactions/{transaction_id}:markTransfer"
       body: "*"
       response_body: "transaction"
     };
+  }
+
+  // Says how much of a budget may be wrong because a payment between accounts isn't linked: money into a card or
+  // loan that isn't a transfer and that no person gave a category, and either side of a suggestion.
+  rpc GetUnlinkedPayments(GetUnlinkedPaymentsRequest) returns (GetUnlinkedPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/transfers:unlinked"};
   }
 
   // Undoes a transfer of either form, given any transaction in it. Categories don't come back.
@@ -165,6 +172,40 @@ message Transaction {
   string transfer_transaction_id = 12;
   // Its parts when it is split between categories, otherwise empty.
   repeated SplitPart parts = 13;
+  // Who made it a transfer; unspecified when it isn't one, or was made one before this was kept.
+  TransferLinker linked_by = 20;
+  // Why Prospera linked or marked it, in words to show; empty when a person did.
+  string linked_reason = 21;
+}
+
+// Who made a transaction a transfer.
+enum TransferLinker {
+  // Not said.
+  TRANSFER_LINKER_UNSPECIFIED = 0;
+  // A person.
+  TRANSFER_LINKER_PERSON = 1;
+  // Prospera, when it was certain.
+  TRANSFER_LINKER_PROSPERA = 2;
+}
+
+// Asks how much of a budget unlinked payments may have wrong.
+message GetUnlinkedPaymentsRequest {
+  // The budget's id.
+  string budget_id = 1;
+}
+
+// The payments that aren't linked and touch the budget's accounts, from the day it started. All zero when none do.
+message GetUnlinkedPaymentsResponse {
+  // How many payments.
+  int32 count = 1;
+  // What they come to, each counted once.
+  int64 total_cents = 2;
+  // How much of that the budget counts as spending now.
+  int64 spending_cents = 3;
+  // How much it counts as money back or money in now.
+  int64 money_in_cents = 4;
+  // How much is only not yet sorted.
+  int64 unsorted_cents = 5;
 }
 
 // One part of a transaction that is split between categories.
@@ -333,6 +374,8 @@ message CategoriseTransactionsResponse {
 message ListTransfersRequest {
   // Where to go on from: the last answer's next_page_token, or empty for the newest.
   string page_token = 1;
+  // Only those made by this; unspecified for all. Person also has those from before this was kept.
+  TransferLinker linked_by = 2;
 }
 
 // Money moved between two of the household's accounts.
@@ -413,7 +456,7 @@ message LinkUnambiguousTransfersResponse {
 message MarkTransferToAccountRequest {
   // The transaction's id.
   string transaction_id = 1;
-  // The id of the account at the other end. It may be closed.
+  // The id of the account at the other end, not the transaction's own. It may be closed.
   string account_id = 2;
 }
 

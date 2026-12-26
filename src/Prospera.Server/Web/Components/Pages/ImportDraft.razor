@@ -19,6 +19,14 @@
                 <a class="btn btn--primary" href="@($"/transactions?account_id={import.AccountId}&uncategorised=true")">Categorise them</a>
             }
         </Notice>
+        @if (import.LinkedCount + import.WaitingCount > 0)
+        {
+            <Notice Icon="transfer">
+                @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
+                @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") waiting for the other account's file.</p> }
+                <a class="btn" href="/transfers#linked">See them</a>
+            </Notice>
+        }
         <section class="panel">
             <h2>What happened to each row</h2>
             <dl class="sums">

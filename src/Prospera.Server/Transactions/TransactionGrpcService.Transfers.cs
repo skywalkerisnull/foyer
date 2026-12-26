@@ -22,6 +22,13 @@ public sealed partial class TransactionGrpcService
 
         // One transaction stands for each: the one that took money out, or the only one there is.
         var query = db.Transactions.AsNoTracking().Where(t => t.TransferAccountId != null || (t.TransferId != null && t.AmountCents < 0));
+        if (request.LinkedBy != TransferLinker.Unspecified)
+        {
+            // Either side says so.
+            var automatic = db.Transactions.Where(t => t.LinkedBy == LinkSource.Prospera);
+            var wanted = request.LinkedBy == TransferLinker.Prospera;
+            query = query.Where(t => (t.LinkedBy == LinkSource.Prospera || (t.TransferId != null && automatic.Any(a => a.TransferId == t.TransferId))) == wanted);
+        }
         var count = await query.CountAsync(ct);
         var (page, next) = await PageAsync(query, after, ct);
         var pairIds = page.Where(t => t.TransferId is not null).Select(t => t.TransferId).ToList();
@@ -43,13 +50,16 @@ public sealed partial class TransactionGrpcService
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("transaction_id", request.TransactionId);
         var row = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
-        if (row.IsTransfer) throw AlreadyTransfer();
+        // One that waits for an account with transactions of its own is still looking there.
+        var awaited = row.TransferAccountId is { } waitingFor && await db.Accounts.AnyAsync(a => a.Id == waitingFor && a.Source == BalanceSource.Transactions, ct) ? row.TransferAccountId : null;
+        if (row.IsTransfer && awaited is null) throw AlreadyTransfer();
         if (row.IsSplit) throw AlreadySplit();
         (await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == row.AccountId, ct)).RequireOpen();
 
         var (from, to) = (row.Date.AddDays(-OtherHalfDays), row.Date.AddDays(OtherHalfDays));
         var found = row.AmountCents == 0 ? [] : await db.Transactions.AsNoTracking()
-            .Where(t => t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId
+            .Where(t => t.TransferId == null && (t.TransferAccountId == null || t.TransferAccountId == row.AccountId) && !t.IsSplit
+                && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId && (awaited == null || t.AccountId == awaited)
                 && t.Date >= from && t.Date <= to && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null))
             .ToListAsync(ct);
         var nearest = found.OrderBy(t => Math.Abs(t.Date.DayNumber - row.Date.DayNumber)).ThenByDescending(t => t.Date).ThenBy(t => t.Id).Take(OtherHalvesMax).ToList();
@@ -59,7 +69,7 @@ public sealed partial class TransactionGrpcService
     public override async Task<ListTransferSuggestionsResponse> ListTransferSuggestions(ListTransferSuggestionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var suggestions = TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, ct));
+        List<Suggestion> suggestions = [.. TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, ct)), .. await TransferCandidates.WaitingAsync(db, ct)];
         var ids = suggestions.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToList();
         var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(ct);
         var messages = (await ToMessagesAsync(rows, ct)).ToDictionary(m => m.Id);
@@ -89,7 +99,13 @@ public sealed partial class TransactionGrpcService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (rows, accounts) = await LockAsync([outId!.Value, inId!.Value], ct);
         var (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
-        if (outgoing.IsTransfer || incoming.IsTransfer) throw AlreadyTransfer();
+        // One that waits for the other's account is what it was waiting for.
+        if (outgoing.TransferId is not null || incoming.TransferId is not null
+            || (outgoing.TransferAccountId is { } to && to != incoming.AccountId) || (incoming.TransferAccountId is { } source && source != outgoing.AccountId))
+        {
+            throw AlreadyTransfer();
+        }
+
         if (outgoing.IsSplit || incoming.IsSplit) throw AlreadySplit();
         if (outgoing.AccountId == incoming.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
         if (outgoing.AmountCents >= 0 || outgoing.AmountCents != -incoming.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
@@ -136,11 +152,18 @@ public sealed partial class TransactionGrpcService
         var row = await db.Transactions.SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
         if (row.IsTransfer) throw AlreadyTransfer();
         if (row.IsSplit) throw AlreadySplit();
-        if (target.Source != BalanceSource.Values) throw RpcErrors.Precondition("That account has transactions of its own. Link the matching one instead.");
+        if (target.Id == row.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
         changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name)]);
-        (row.TransferAccountId, row.CategoryId, row.CategorisedBy) = (target.Id, null, CategorySource.None);
+        (row.TransferAccountId, row.CategoryId, row.CategorisedBy, row.LinkedBy, row.LinkedReason) = (target.Id, null, CategorySource.None, LinkSource.Person, "");
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        // The other side may be here already.
+        if (target.Source == BalanceSource.Transactions)
+        {
+            await linker.LinkAsync([row.Id], ct);
+            row = await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == row.Id, ct);
+        }
+
         return new() { Transaction = await ToMessageAsync(row, ct) };
     }
 
@@ -155,14 +178,14 @@ public sealed partial class TransactionGrpcService
         var row = rows[0];
         if (row.TransferId is not null)
         {
-            await UnlinkPairsAsync(rows, accounts, ct);
+            await TransferLinks.ClearAsync(db, changes, rows, accounts, ct, undone: true);
         }
         else
         {
             if (row.TransferAccountId is not { } targetId) throw RpcErrors.Precondition("This isn't a transfer.");
             var name = await db.Accounts.Where(a => a.Id == targetId).Select(a => a.Name).SingleAsync(ct);
             changes.Record(RecordTypes.Transaction, row.Id, "unlinked", [new("transfer_account", name, null)]);
-            row.TransferAccountId = null;
+            (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (null, LinkSource.Undone, "");
         }
 
         await db.SaveChangesAsync(ct);
@@ -175,7 +198,10 @@ public sealed partial class TransactionGrpcService
     private void Link(TransactionEntity outgoing, TransactionEntity incoming, IReadOnlyDictionary<Guid, AccountEntity> accounts)
     {
         var id = Guid.CreateVersion7();
-        foreach (var row in new[] { outgoing, incoming }) (row.TransferId, row.CategoryId, row.CategorisedBy) = (id, null, CategorySource.None);
+        foreach (var row in new[] { outgoing, incoming })
+        {
+            (row.TransferId, row.TransferAccountId, row.CategoryId, row.CategorisedBy, row.LinkedBy, row.LinkedReason) = (id, null, null, CategorySource.None, LinkSource.Person, "");
+        }
         changes.Record(RecordTypes.Transfer, id, "linked", FieldChange.Between([], TransferLinks.Describe(outgoing, incoming, accounts)));
     }
 
@@ -190,8 +216,14 @@ internal static class TransferLinks
     /// Clears the links of these transactions, on both sides, and records it. The accounts of both sides must be locked and
     /// given; one that isn't there means the link was made after they were chosen, which is refused as stale.
     /// </summary>
+    /// <param name="undone">A person said it isn't a transfer, so Prospera never links these again.</param>
+    /// <param name="leaving">
+    /// The import that is being removed. A side that stays goes on waiting for the account the other was removed from, so it
+    /// counts as it did.
+    /// </param>
     public static async Task ClearAsync(
-        ProsperaDbContext db, ChangeRecorder changes, IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
+        ProsperaDbContext db, ChangeRecorder changes, IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct,
+        bool undone = false, Guid? leaving = null)
     {
         var transferIds = rows.Where(r => r.TransferId is not null).Select(r => r.TransferId).Distinct().ToList();
         if (transferIds.Count == 0) return;
@@ -201,7 +233,12 @@ internal static class TransferLinks
         {
             var (outgoing, incoming) = (pair.Single(r => r.AmountCents < 0), pair.Single(r => r.AmountCents > 0));
             changes.Record(RecordTypes.Transfer, pair.Key, "unlinked", FieldChange.Between(Describe(outgoing, incoming, accounts), []));
-            (outgoing.TransferId, incoming.TransferId) = (null, null);
+            foreach (var (row, other) in new[] { (outgoing, incoming), (incoming, outgoing) })
+            {
+                row.TransferId = null;
+                if (leaving is not null && row.ImportId != leaving && other.ImportId == leaving) row.TransferAccountId = other.AccountId;
+                else (row.LinkedBy, row.LinkedReason) = (undone ? LinkSource.Undone : LinkSource.None, "");
+            }
         }
     }
 

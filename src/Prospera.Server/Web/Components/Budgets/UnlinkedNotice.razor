@@ -1,0 +1,35 @@
+@* Payments between accounts that aren't linked, so the budget may count them wrongly. *@
+@if (Unlinked is { Count: > 0 } found)
+{
+    var what = found.Count == 1 ? "1 transfer between your accounts isn't linked" : $"{found.Count} transfers between your accounts aren't linked";
+    if (Short)
+    {
+        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@what, so this may be wrong. <a class="tap tap--after" href="/transfers">Link them</a></span></p>
+    }
+    else
+    {
+        <Notice Icon="alert" Tone="Notice.NoticeTone.Warn">
+            <p>@what (<Money Cents="found.TotalCents" />). @Effect(found)</p>
+            <a class="btn" href="/transfers">Link them</a>
+        </Notice>
+    }
+}
+
+@code {
+    [Parameter] public GetUnlinkedPaymentsResponse? Unlinked { get; set; }
+    /// <summary>The budget's name, for the long form.</summary>
+    [Parameter] public string Budget { get; set; } = "";
+    /// <summary>One line, for the overview.</summary>
+    [Parameter] public bool Short { get; set; }
+
+    private string Effect(GetUnlinkedPaymentsResponse found)
+    {
+        string?[] counted =
+        [
+            found.SpendingCents > 0 ? $"{MoneyText.Format(found.SpendingCents)} of it is counted as spending in {Budget}" : null,
+            found.MoneyInCents > 0 ? $"{MoneyText.Format(found.MoneyInCents)} is counted as money in or money back" : null,
+        ];
+        var said = string.Join(", and ", counted.OfType<string>());
+        return said.Length > 0 ? said + "." : "Nothing is counted twice yet: it is only not sorted.";
+    }
+}

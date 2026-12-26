@@ -11,6 +11,7 @@
         </p>
     }
     @if (SafeText.Doubts(Safe) is { Length: > 0 } doubts) { <p class="small"><span class="stale"><Icon Name="alert" />@doubts</span></p> }
+    <UnlinkedNotice Unlinked="Unlinked" Short="true" />
     @if (envelopes.Count > 0)
     {
         <ul aria-label="@At.Budget.Name envelopes this week">
@@ -36,6 +37,7 @@
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
     /// <summary>The figures of the week that holds today.</summary>
     [Parameter, EditorRequired] public BudgetPeriod Week { get; set; } = null!;
+    [Parameter] public GetUnlinkedPaymentsResponse? Unlinked { get; set; }
 
     private const int DaysAhead = 7;
     /// <summary>How many of the bills due are named.</summary>

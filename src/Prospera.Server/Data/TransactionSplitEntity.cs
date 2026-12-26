@@ -15,6 +15,8 @@ public sealed class TransactionSplitEntity
     public long AmountCents { get; set; }
     public Guid CategoryId { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>The budget a person said this part is for; null when they haven't.</summary>
+    public Guid? ForBudgetId { get; set; }
 }
 
 internal sealed class TransactionSplitConfiguration : IEntityTypeConfiguration<TransactionSplitEntity>
@@ -28,6 +30,7 @@ internal sealed class TransactionSplitConfiguration : IEntityTypeConfiguration<T
         e.Property(s => s.AmountCents).HasColumnName("amount_cents");
         e.Property(s => s.CategoryId).HasColumnName("category_id");
         e.Property(s => s.Note).HasColumnName("note").HasMaxLength(TransactionEntity.NoteMax);
+        e.Property(s => s.ForBudgetId).HasColumnName("for_budget_id");
         e.HasOne<TransactionEntity>().WithMany().HasForeignKey(s => s.TransactionId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<CategoryEntity>().WithMany().HasForeignKey(s => s.CategoryId).OnDelete(DeleteBehavior.Restrict);
     }

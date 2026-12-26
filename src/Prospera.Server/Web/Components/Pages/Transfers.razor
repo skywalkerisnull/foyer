@@ -41,27 +41,28 @@
         @Hidden(unclear.Count)
     </section>
 }
+@if (automatic.TotalCount > 0)
+{
+    <section class="panel" id="linked">
+        <h2>Linked by Prospera@(FormattableString.Invariant($", {automatic.TotalCount:N0} in all"))</h2>
+        <p class="small soft">Done by itself when certain. Undo one and Prospera never links it again.</p>
+        <ul class="list">@foreach (var transfer in automatic.Transfers) { @Item(transfer, true) }</ul>
+        @if (AutomaticToken.Length > 0 || automatic.NextPageToken.Length > 0)
+        {
+            <div class="pager">
+                <span></span>
+                <span class="actions">
+                    <a class="btn" href="@(AutomaticToken.Length > 0 ? "/transfers#linked" : null)" aria-disabled="@(AutomaticToken.Length == 0 ? "true" : null)">Newest</a>
+                    <a class="btn" href="@(automatic.NextPageToken.Length > 0 ? "/transfers?prospera_token=" + Uri.EscapeDataString(automatic.NextPageToken) + "#linked" : null)" aria-disabled="@(automatic.NextPageToken.Length == 0 ? "true" : null)">Older</a>
+                </span>
+            </div>
+        }
+    </section>
+}
 <section class="panel">
     <h2>Confirmed@(confirmed.TotalCount == 0 ? "" : FormattableString.Invariant($", {confirmed.TotalCount:N0} in all"))</h2>
     @if (confirmed.Transfers.Count == 0) { <p class="soft">None@(PageToken.Length > 0 ? " on this page" : " yet").</p> }
-    <ul class="list">
-        @foreach (var transfer in confirmed.Transfers)
-        {
-            var row = (transfer.Outgoing ?? transfer.Incoming)!;
-            var (from, to) = (transfer.Outgoing?.AccountId ?? row.TransferAccountId, transfer.Incoming?.AccountId ?? row.TransferAccountId);
-            <li>
-                <span class="list-main">@names.AccountName(from) to @names.AccountName(to)<small>@DayText.Short(row.Date.ToDay()), @row.Description</small></span>
-                <Money Cents="Math.Abs(row.AmountCents)" />
-                @if (new[] { transfer.Outgoing, transfer.Incoming }.All(t => t is null || names.IsOpen(t.AccountId)))
-                {
-                    <RevealForm Action="@($"/transfers/{row.Id}/unlink")" Label="Unlink" Submit="Unlink transfer" Danger="true" Swap="main">
-                        <p>@(row.TransferTransactionId.Length > 0 ? "Both transactions stay" : "The transaction stays"), without a category.</p>
-                    </RevealForm>
-                }
-                else { <small class="soft">Closed account</small> }
-            </li>
-        }
-    </ul>
+    <ul class="list">@foreach (var transfer in confirmed.Transfers) { @Item(transfer, false) }</ul>
     @if (PageToken.Length > 0 || confirmed.NextPageToken.Length > 0)
     {
         <div class="pager">
@@ -89,6 +90,12 @@
     private List<TransferSuggestion> clear = [];
     private List<TransferSuggestion> unclear = [];
     private ListTransfersResponse confirmed = new();
+    private ListTransfersResponse automatic = new();
+
+    /// <summary>The page of those Prospera linked; empty for the newest.</summary>
+    [SupplyParameterFromQuery(Name = "prospera_token")] private string? Automatic { get; set; }
+
+    private string AutomaticToken => Automatic ?? "";
 
     private string PageToken => Page ?? "";
     private string ConfirmAll => "/transfers/link-clear" + Context.Request.QueryString;
@@ -96,27 +103,51 @@
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
-        var (loading, suggesting, listing) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct), ListAsync());
-        await Task.WhenAll(loading, suggesting, listing);
+        var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct),
+            ListAsync(TransferLinker.Person, PageToken), ListAsync(TransferLinker.Prospera, AutomaticToken));
+        await Task.WhenAll(loading, suggesting, listing, linking);
         (clear, unclear) = ([.. (await suggesting).Where(s => s.Unambiguous)], [.. (await suggesting).Where(s => !s.Unambiguous)]);
-        confirmed = await listing;
+        (confirmed, automatic) = (await listing, await linking);
         names = await loading;
 
-        async Task<ListTransfersResponse> ListAsync()
+        async Task<ListTransfersResponse> ListAsync(TransferLinker by, string token)
         {
             try
             {
-                return await Api.ListTransfersAsync(new() { PageToken = PageToken }, ct);
+                return await Api.ListTransfersAsync(new() { LinkedBy = by, PageToken = token }, ct);
             }
             catch (ApiValidationException)
             {
-                return await Api.ListTransfersAsync(new(), ct); // An address changed by hand: start from the newest.
+                return await Api.ListTransfersAsync(new() { LinkedBy = by }, ct); // An address changed by hand: start from the newest.
             }
         }
     }
 
+    private RenderFragment Item(Transfer transfer, bool byProspera)
+    {
+        var row = (transfer.Outgoing ?? transfer.Incoming)!;
+        var (from, to) = (transfer.Outgoing?.AccountId ?? row.TransferAccountId, transfer.Incoming?.AccountId ?? row.TransferAccountId);
+        var why = TransferText.ByProspera(transfer.Outgoing) ?? TransferText.ByProspera(transfer.Incoming);
+        var open = new[] { transfer.Outgoing, transfer.Incoming }.All(t => t is null || names!.IsOpen(t.AccountId));
+        return @<li>
+            <span class="list-main">@(names!.AccountName(from)) to @names.AccountName(to)<small>@DayText.Short(row.Date.ToDay()), @row.Description</small>
+                @if (TransferText.IsWaiting(row, names)) { <small>Waiting for the other side</small> }
+                @if (why is not null) { <small>@why</small> }
+            </span>
+            <Money Cents="Math.Abs(row.AmountCents)" />
+            @if (open)
+            {
+                <RevealForm Action="@($"/transfers/{row.Id}/unlink")" Label="@(byProspera ? "Undo" : "Unlink")" Submit="Unlink transfer" Danger="true" Swap="main">
+                    <p>@(row.TransferTransactionId.Length > 0 ? "Both transactions stay" : "The transaction stays"), without a category.</p>
+                </RevealForm>
+            }
+            else { <small class="soft">Closed account</small> }
+        </li>;
+    }
+
     private string Why(TransferSuggestion pair)
     {
+        if (TransferText.IsWaiting(pair.Outgoing, names!) || TransferText.IsWaiting(pair.Incoming, names!)) return "One side was waiting for this account. Confirm it if it is what was waited for.";
         var (ins, outs) = (unclear.Count(p => p.Outgoing.Id == pair.Outgoing.Id) - 1, unclear.Count(p => p.Incoming.Id == pair.Incoming.Id) - 1);
         return (ins, outs) switch
         {

@@ -32,6 +32,12 @@
         @if (IsTransfer)
         {
             <p>Transfer @(Row.AmountCents < 0 ? "to" : "from") <strong>@Names.AccountName(Row.TransferAccountId)</strong>, so it has no category and isn't counted as money in or out.</p>
+            @if (TransferText.IsWaiting(Row, Names))
+            {
+                <p class="small soft">Its other side isn't here yet. Prospera links it when that account's file brings the same amount, within 10 days.</p>
+                <div><RowLink Row="Row" Filter="Filter" View="@RowView.Find" Css="btn"><Icon Name="transfer" />Find its other half</RowLink></div>
+            }
+            @if (TransferText.ByProspera(Row) is { } why) { <p class="small soft">@why</p> }
         }
         @if (!IsTransfer)
         {
@@ -70,28 +76,32 @@
         </PostForm>
         @if (IsTransfer)
         {
-            <RevealForm Action="@($"/transactions/{Row.Id}/unlink")" Label="Unlink transfer" Danger="true" Swap="main">
+            <RevealForm Action="@($"/transactions/{Row.Id}/unlink")" Label="@(Row.LinkedBy == TransferLinker.Prospera ? "Undo" : "Unlink transfer")" Submit="Unlink transfer" Danger="true" Swap="main">
                 <p>@(IsLinked ? "Both transactions stay, without a category." : "The transaction stays, without a category.")</p>
             </RevealForm>
         }
         else if (!IsSplit)
         {
             <div><RowLink Row="Row" Filter="Filter" View="@RowView.Find" Css="btn"><Icon Name="transfer" />Find its other half</RowLink></div>
-            <RevealForm Action="@($"/transactions/{Row.Id}/transfer")" Label="Mark as a transfer to super, property or similar" Submit="Mark as a transfer" Swap="main">
-                @if (Names.ValueAccounts.Any())
-                {
-                    <Field Name="account_id" Label="@(Row.AmountCents < 0 ? "Went to" : "Came from")" Hint="Super, shares, property, or a loan whose balance you record." Context="f">
-                        <select class="select" @attributes="f.Attributes">
-                            <option value="">Choose an account</option>
-                            @foreach (var account in Names.ValueAccounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
-                        </select>
-                    </Field>
-                }
-                else
-                {
-                    <p>This is for super, shares, property and other accounts whose value you record. There are none yet.</p>
-                }
-                <p class="small soft">It loses its category.</p>
+            <RevealForm Action="@($"/transactions/{Row.Id}/transfer")" Label="The other side isn't here, or has no transactions" Submit="Mark as a transfer" Swap="main">
+                <Field Name="account_id" Label="@(Row.AmountCents < 0 ? "Went to" : "Came from")" Hint="A card whose file you haven't imported yet, or super, property or a loan." Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">Choose an account</option>
+                        @if (Others.Any())
+                        {
+                            <optgroup label="Accounts with transactions">
+                                @foreach (var account in Others) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                            </optgroup>
+                        }
+                        @if (Names.ValueAccounts.Any())
+                        {
+                            <optgroup label="Accounts kept by their value">
+                                @foreach (var account in Names.ValueAccounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                            </optgroup>
+                        }
+                    </select>
+                </Field>
+                <p class="small soft">It loses its category, and counts as a transfer at once.</p>
             </RevealForm>
         }
         @if (!Row.Imported)
@@ -110,7 +120,8 @@
     [Parameter, EditorRequired] public RowView View { get; set; } = null!;
 
     /// <summary>Looking for the other half takes the place of the rest, so what is found is in view.</summary>
-    private bool IsFinding => View.Kind == RowView.Find && !IsTransfer && !IsSplit;
+    private bool IsFinding => View.Kind == RowView.Find && (!IsTransfer || TransferText.IsWaiting(Row, Names)) && !IsSplit;
+    private IEnumerable<Account> Others => Names.TransactionAccounts.Where(a => a.Id != Row.AccountId);
     private bool IsSplit => Row.Parts.Count > 0;
     private bool IsTransfer => Row.TransferAccountId.Length > 0;
     /// <summary>To or from another transaction, not an account's recorded value.</summary>

@@ -25,6 +25,8 @@ public sealed class AccountEntity
     public long OpeningBalanceCents { get; set; }
     /// <summary>The last day it was open; null while it is.</summary>
     public DateOnly? ClosedOn { get; set; }
+    /// <summary>The budget what is bought here is usually for; null for the one that owns the account.</summary>
+    public Guid? ForBudgetId { get; set; }
     /// <summary>Its owners, whose shares total 10000 basis points.</summary>
     public List<AccountShareEntity> Shares { get; set; } = [];
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
@@ -70,6 +72,7 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<AccountEnt
         e.Property(a => a.OpeningDate).HasColumnName("opening_date");
         e.Property(a => a.OpeningBalanceCents).HasColumnName("opening_balance_cents");
         e.Property(a => a.ClosedOn).HasColumnName("closed_on");
+        e.Property(a => a.ForBudgetId).HasColumnName("for_budget_id");
         e.Property(a => a.Version).IsRowVersion();
         e.HasMany(a => a.Shares).WithOne().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
     }

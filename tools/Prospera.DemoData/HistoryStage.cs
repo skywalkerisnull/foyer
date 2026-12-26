@@ -213,11 +213,16 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         var count = 0;
         foreach (var (entry, transaction) in stored.Where(s => s.Key.IsTransfer && !s.Key.LeaveUnlinked))
         {
-            if (entry.TransferTo is { } account)
+            if (transaction.TransferTransactionId.Length > 0)
+            {
+                // Its file's import linked it already; count the pair once.
+                if (entry.Cents > 0) continue;
+            }
+            else if (entry.TransferTo is { } account && transaction.TransferAccountId.Length == 0)
             {
                 await api.PostAsync<Transaction>($"/v1/transactions/{transaction.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = accountIds[account] }, ct);
             }
-            else if (entry.Cents < 0)
+            else if (entry.TransferTo is null && entry.Cents < 0)
             {
                 await api.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[entry.OtherHalf!].Id }, ct);
             }
