@@ -82,6 +82,8 @@ public sealed class ImportRecognisedEntity
     public DateOnly? AsDate { get; set; }
     public string? AsDescription { get; set; }
     public string? AsBankId { get; set; }
+    /// <summary>The file's amount, when it wrote another.</summary>
+    public long? AsAmountCents { get; set; }
 }
 
 internal sealed class ImportRecognisedConfiguration : IEntityTypeConfiguration<ImportRecognisedEntity>

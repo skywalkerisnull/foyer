@@ -1,3 +1,4 @@
+using System.Net;
 using Google.Protobuf;
 using Grpc.Core;
 using Prospera.Contracts.V1;
@@ -20,7 +21,7 @@ public class ImportRemovalTests(ProsperaFixture fixture)
     }
 
     private static Task<Import> RemoveAsync(Household home, Import import, bool shared = false, bool reopen = false) =>
-        home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { RemoveShared = shared, ReopenAccount = reopen });
+        home.RemoveImportAsync(import, shared, reopen);
 
     private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/v1/imports/{import.Id}");
 
@@ -101,7 +102,7 @@ public class ImportRemovalTests(ProsperaFixture fixture)
         await home.CloseAsync(await home.AccountAsync(account.Id));
 
         Assert.True((await ReadAsync(home, done)).Keeping.NeedsReopen);
-        await home.PostRawAsync($"/v1/imports/{done.Id}:undo", new UndoImportRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/v1/imports/{done.Id}:undo", await home.RemovalAsync(done)).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await RemoveAsync(home, done, reopen: true);
 
         var after = await home.AccountAsync(account.Id);
@@ -130,12 +131,16 @@ public class ImportRemovalTests(ProsperaFixture fixture)
         var first = await ImportAsync(home, account, First, "first.csv");
         var later = await ImportAsync(home, account, Overlap, "later.csv");
 
-        await Task.WhenAll(RemoveAsync(home, first), RemoveAsync(home, first), RemoveAsync(home, later));
+        var (removal, other) = (await home.RemovalAsync(first), await home.RemovalAsync(later));
+        Task<HttpResponseMessage> RawAsync(Import import, UndoImportRequest request) => home.PostRawAsync($"/v1/imports/{import.Id}:undo", request);
 
-        // In either order: kept for the later file and then removed with it, or never its to remove.
-        var left = await AmountsAsync(home, account);
-        Assert.True(left is [] or [-5_00], string.Join(',', left));
-        Assert.Single(await home.ChangesAsync(first.Id), c => c.Action == "undone");
+        var answers = await Task.WhenAll(RawAsync(first, removal), RawAsync(first, removal), RawAsync(later, other));
+
+        // The first to be let in is done. What was seen before it for the other import no longer holds.
+        Assert.All(answers, a => Assert.True(a.IsSuccessStatusCode || a.StatusCode == HttpStatusCode.Conflict, a.StatusCode.ToString()));
+        Assert.Equal(answers[0].IsSuccessStatusCode, answers[1].IsSuccessStatusCode);
+        Assert.NotEqual(answers[0].IsSuccessStatusCode, answers[2].IsSuccessStatusCode);
+        Assert.Single([.. await home.ChangesAsync(first.Id), .. await home.ChangesAsync(later.Id)], c => c.Action == "undone");
     }
 
     [Fact]

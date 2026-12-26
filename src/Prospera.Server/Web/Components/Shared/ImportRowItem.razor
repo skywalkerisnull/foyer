@@ -22,6 +22,10 @@
     {
         <span class="imp-why">@Row.Problem This row will not be imported.</span>
     }
+    else if (Row.Similar is { SameBankId: true } pointed)
+    {
+        <span class="imp-why">The bank gave this the same id as “@pointed.Description”, @MoneyText.Format(pointed.AmountCents, plus: true) on @ImportWords.Day(pointed.Date). This one is @MoneyText.Format(Row.AmountCents, plus: true) on @ImportWords.Day(Row.Date). If it is that one with its date or amount changed, leave it out. Tick it only if it is a different transaction.</span>
+    }
     else if (Row.Similar is { } similar)
     {
         <span class="imp-why">Looks like “@similar.Description” on @ImportWords.Day(similar.Date), for the same amount. Tick it only if it is a different transaction.</span>

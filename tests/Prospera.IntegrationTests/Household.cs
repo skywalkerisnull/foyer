@@ -88,6 +88,17 @@ internal sealed class Household : IDisposable
             AccountId = account.Id, Date = date, AmountCents = cents, Description = description, CategoryId = categoryId,
         });
 
+    /// <summary>The request that removes an import as it stands now.</summary>
+    public async Task<UndoImportRequest> RemovalAsync(Import import, bool shared = false, bool reopen = false)
+    {
+        var seen = await GetAsync<GetImportResponse>($"/v1/imports/{import.Id}");
+        var token = shared && seen.RemovingAllPlanToken.Length > 0 ? seen.RemovingAllPlanToken : seen.PlanToken;
+        return new() { RemoveShared = shared, ReopenAccount = reopen, PlanToken = token };
+    }
+
+    public async Task<Import> RemoveImportAsync(Import import, bool shared = false, bool reopen = false) =>
+        await PostAsync<Import>($"/v1/imports/{import.Id}:undo", await RemovalAsync(import, shared, reopen));
+
     public async Task<IReadOnlyList<Transaction>> TransactionsAsync(Account account) =>
         (await GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}")).Transactions;
 

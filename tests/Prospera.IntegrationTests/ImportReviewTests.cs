@@ -36,7 +36,7 @@ public class ImportReviewTests(ProsperaFixture fixture)
     private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/v1/imports/{import.Id}");
 
     private static Task<Import> RemoveAsync(Household home, Import import, string token = "") =>
-        home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { PlanToken = token });
+        token.Length == 0 ? home.RemoveImportAsync(import) : home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { PlanToken = token });
 
     [Fact]
     public async Task The_pages_list_what_was_left_out_let_it_be_ticked_and_refuse_a_stale_removal()
