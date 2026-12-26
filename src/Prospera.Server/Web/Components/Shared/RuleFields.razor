@@ -16,6 +16,9 @@
             <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
         </select>
     </Field>
+    <Field Name="for_budget_id" Label="And it is for" Value="@Rule?.ForBudgetId" Hint="Counts while shared spending is on." Context="f">
+        <select class="select" @attributes="f.Attributes"><ForOptions Names="Names" None="Go by the category and account" Selected="@f.Value" /></select>
+    </Field>
 </div>
 
 @code {

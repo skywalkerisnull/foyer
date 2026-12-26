@@ -31,6 +31,9 @@
         LineKind.Unsorted => "Open one to choose its category. Then it counts in that category's envelope.",
         LineKind.ContributionIn => "Transfers from another budget, less what went back.",
         LineKind.ContributionOut => "Transfers to another budget, less what came back.",
+        LineKind.PaidBy => "Bought for this budget on another one's accounts. The same purchases are in its spending, so these are the other way round.",
+        LineKind.PaidFor => "Bought on this budget's accounts for another one. They are that one's spending, not this one's.",
+        LineKind.PaidBack => "The part of each transfer that settled what was owed. The rest of it is a contribution.",
         _ => null,
     };
 

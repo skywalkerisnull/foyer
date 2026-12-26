@@ -1,0 +1,234 @@
+@page "/settle"
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@{
+    // Rendered before everything is read, too.
+    if (names is null) return;
+}
+<PageHead Title="Settling up" Subtitle="Who has paid for whom, whichever card or account it was." />
+@if (sharing.On)
+{
+    @foreach (var owed in sharing.Owed)
+    {
+        <section class="panel" aria-labelledby="@("owed-" + owed.BudgetId + owed.OtherBudgetId)">
+            <h2 id="@("owed-" + owed.BudgetId + owed.OtherBudgetId)">@(owed.Cents == 0 ? $"{names.BudgetName(owed.BudgetId)} and {Them(owed)} are square" : SharingText.Owes(owed.OtherBudgetId, owed.BudgetId, owed.Cents, names))</h2>
+            @if (owed.Cents != 0) { <p>Transfer it at your bank from @(SharingText.IsJoint(owed.OtherBudgetId) == owed.Cents > 0 ? "a joint account" : "an account of their own"). Once the transfer is linked, this goes back to nothing.</p> }
+            @if (owed.Months.Count > 0)
+            {
+                <StackedTable Columns="@([new("Month"), new($"Bought for {Them(owed)}", Right: true), new($"Bought for {names.BudgetName(owed.BudgetId)}", Right: true), new("Paid back", Right: true), new($"Owed to {names.BudgetName(owed.BudgetId)}", Right: true)])">
+                    @foreach (var month in owed.Months)
+                    {
+                        <tr>
+                            <th scope="row">@month.Month.ToDay().ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</th>
+                            <Cell Label="@($"Bought for {Them(owed)}")" Right="true"><a href="@Lines(owed, month, LineKind.PaidFor)"><Money Cents="month.BoughtCents" /></a></Cell>
+                            <Cell Label="@($"Bought for {names.BudgetName(owed.BudgetId)}")" Right="true"><a href="@Lines(owed, month, LineKind.PaidBy)"><Money Cents="month.BoughtForCents" /></a></Cell>
+                            <Cell Label="Paid back" Right="true"><a href="@Lines(owed, month, LineKind.PaidBack)"><Money Cents="month.PaidBackCents" /></a></Cell>
+                            <Cell Label="@($"Owed to {names.BudgetName(owed.BudgetId)}")" Right="true"><Money Cents="month.OwedCents" /></Cell>
+                        </tr>
+                    }
+                </StackedTable>
+            }
+            @if (owed.OpeningCents != 0) { <p class="small soft">@SharingText.Owes(owed.OtherBudgetId, owed.BudgetId, owed.OpeningCents, names) when this started, on @DayText.Short(sharing.From).</p> }
+        </section>
+    }
+    <section class="panel" aria-labelledby="usual">
+        <h2 id="usual">What is usually for whom</h2>
+        <p>A purchase goes by what you tapped on it, then its category, then its account. Tap a purchase under <a href="/transactions">Transactions</a> when it is different.</p>
+        <h3>Categories</h3>
+        @if (sharing.Categories.Count == 0) { <p>No category is for anyone in particular.</p> }
+        <ul class="list">
+            @foreach (var usual in sharing.Categories.Select(c => (c.Id, c.ForBudgetId, Name: names.Category(c.Id)?.Name ?? "A deleted category")).OrderBy(c => c.Name))
+            {
+                <li>
+                    <span class="list-main">@usual.Name<small>For @SharingText.For(usual.ForBudgetId, names)</small></span>
+                    <PostButton Action="@($"/settle/categories/{usual.Id}/clear")" Label="Remove" Says="@($"Stop {usual.Name} being for {SharingText.For(usual.ForBudgetId, names)}")" Quiet="true" />
+                </li>
+            }
+        </ul>
+        <RevealForm Action="/settle/category" Label="Add a category" Submit="Save" Icon="plus">
+            <Field Name="category_id" Label="Category" Context="f">
+                <select class="select" @attributes="f.Attributes"><option value="">Choose a category</option><CategoryOptions Categories="@([.. names.Categories.Where(c => c.Kind == CategoryKind.Spending)])" Selected="@f.Value" /></select>
+            </Field>
+            <Field Name="for_budget_id" Label="Is for" Value="@Joint" Context="f"><select class="select" @attributes="f.Attributes"><ForOptions Names="names" None="Whoever owns the account" Selected="@f.Value" /></select></Field>
+        </RevealForm>
+        <h3>Accounts</h3>
+        <ul class="list">
+            @foreach (var account in budgetAccounts)
+            {
+                var usual = sharing.Accounts.FirstOrDefault(a => a.Id == account.Id)?.ForBudgetId;
+                <li>
+                    <span class="list-main">@account.Name<small>@(usual is null ? "For whoever owns it" : $"For {SharingText.For(usual, names)}")</small></span>
+                    <RevealForm Action="@($"/settle/accounts/{account.Id}")" Label="Change" Title="@account.Name" Submit="Save">
+                        <Field Name="for_budget_id" Label="What is bought here is usually for" Value="@usual" Context="f"><select class="select" @attributes="f.Attributes"><ForOptions Names="names" None="Whoever owns it" Selected="@f.Value" /></select></Field>
+                    </RevealForm>
+                </li>
+            }
+        </ul>
+    </section>
+    <div><ExportLink Page="@SharingText.Page" /></div>
+    <div class="actions">
+        <RevealForm Action="/settle/change" Label="Change the start" Submit="Save the start">
+            <input type="hidden" name="version" value="@sharing.Version" />
+            <Field Name="from" Label="Starts on a Monday" Type="date" Value="@DayText.ForInput(sharing.From.ToDay())" Hint="Any day in its week. Earlier purchases stay as they were." />
+            @foreach (var owed in sharing.Owed.Where(o => SharingText.IsJoint(o.OtherBudgetId))) { @Opening(owed.BudgetId, owed.OpeningCents) }
+        </RevealForm>
+        <RevealForm Action="/settle/off" Label="Turn it off" Submit="Turn shared spending off" Danger="true">
+            <input type="hidden" name="version" value="@sharing.Version" />
+            <p>Every figure goes back to what it was before. What you tapped is kept, in case you turn it on again.</p>
+        </RevealForm>
+    </div>
+}
+else
+{
+    <section class="panel" aria-labelledby="about">
+        <h2 id="about">Buy on your own card, count it once, for the right person</h2>
+        <p>Today, what is bought on one person's card is that person's spending, even groceries for you both. With shared spending on:</p>
+        <ul class="list">
+            <li>What was for the household counts in the joint budget, whoever's card paid.</li>
+            <li>When the joint account pays the card, that pays the person back. It isn't spending again.</li>
+            <li>This page says who owes whom.</li>
+        </ul>
+        <p>Nothing changes until you have seen what would.</p>
+    </section>
+    <section class="panel" aria-labelledby="choose">
+        <h2 id="choose">Choose how it starts</h2>
+        <form class="form" method="get" action="@SharingText.Page">
+            <div class="field">
+                <label for="from">Starts on a Monday</label>
+                <input class="input" id="from" name="from" type="date" value="@fromText" min="@DayText.ForInput(sharing.Earliest.ToDay())" aria-describedby="from-hint" />
+                <span class="hint" id="from-hint">Any day in its week. The joint budget starts on @DayText.Short(sharing.Earliest).</span>
+            </div>
+            <fieldset class="checks">
+                <legend>Which categories are always for the household?</legend>
+                @if (offers.Count == 0) { <p class="small">None of the joint budget's categories was bought in on your own accounts. You can add some later.</p> }
+                @foreach (var offer in offers)
+                {
+                    <label class="check"><input type="checkbox" name="category" value="@offer.Id" checked="@offer.Ticked" /> @(names.Category(offer.Id)?.Name ?? "Another category")@if (offer.Cents > 0) { <span class="soft">@MoneyText.Format(offer.Cents) on your own accounts</span> }</label>
+                }
+            </fieldset>
+            @foreach (var account in budgetAccounts.Where(a => a.Owners.Count == 1 && a.Kind == AccountKind.CreditCard))
+            {
+                var chosen = choice?.Accounts.FirstOrDefault(a => a.Id == account.Id)?.ForBudgetId ?? sharing.Accounts.FirstOrDefault(a => a.Id == account.Id)?.ForBudgetId;
+                <div class="field">
+                    <label for="@("account-" + account.Id)">What is bought on @account.Name is usually for</label>
+                    <select class="select" id="@("account-" + account.Id)" name="@("account-" + account.Id)"><ForOptions Names="names" None="@names.PersonName(account.Owners[0].PersonId)" Selected="@chosen" /></select>
+                </div>
+            }
+            <div class="actions"><button class="btn btn--primary" type="submit">See what changes</button></div>
+        </form>
+    </section>
+    @if (wrong is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@wrong</p></Notice> }
+    @if (preview is not null && choice is not null)
+    {
+        <section class="panel" aria-labelledby="changes">
+            <h2 id="changes">What it changes</h2>
+            @if (preview.Changes.Count == 0) { <p>No figure so far would change.</p> }
+            else
+            {
+                <p>These are totals since each budget started. No transaction changes, and turning it off puts every figure back.</p>
+                @foreach (var budget in preview.Changes.GroupBy(c => c.BudgetId))
+                {
+                    <h3>@(SharingText.IsJoint(budget.Key) ? "The joint budget" : $"{names.BudgetName(budget.Key)}'s budget")</h3>
+                    <StackedTable Columns="@([new("Counts as"), new("Now", Right: true), new("After", Right: true)])">
+                        @foreach (var change in budget)
+                        {
+                            <tr>
+                                <th scope="row">@(change.Kind == LineKind.Envelope ? envelopes.GetValueOrDefault(change.EnvelopeId, "An envelope") : BudgetText.Name(change.Kind))@if (change.EnvelopeId.Length > 0) { <br /><small class="soft">Left now <Money Cents="change.LeftBeforeCents" />, after <Money Cents="change.LeftAfterCents" /></small> }</th>
+                                <Cell Label="Now" Right="true"><span class="money">@HoldingText.Amount(change.Kind, change.BeforeCents)</span></Cell>
+                                <Cell Label="After" Right="true"><span class="money">@HoldingText.Amount(change.Kind, change.AfterCents)</span></Cell>
+                            </tr>
+                        }
+                    </StackedTable>
+                }
+            }
+            <PostForm Action="/settle/on" Submit="Turn shared spending on">
+                <input type="hidden" name="version" value="@sharing.Version" />
+                <input type="hidden" name="from" value="@fromText" />
+                @foreach (var category in choice.Categories) { <input type="hidden" name="category" value="@category.Id" /> }
+                @foreach (var account in choice.Accounts) { <input type="hidden" name="@("account-" + account.Id)" value="@account.ForBudgetId" /> }
+                @if (preview.Opening.Count > 0)
+                {
+                    <h3>What was owed on that day already</h3>
+                    <p>Prospera worked these out from the newest purchases still unpaid on each card then. Change them if you know better.</p>
+                    @foreach (var opening in preview.Opening) { @Opening(opening.BudgetId, opening.Cents) }
+                }
+            </PostForm>
+        </section>
+    }
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private static readonly string Joint = Data.BudgetEntity.JointId.ToString();
+    private HouseholdNames? names;
+    private SharedSpending sharing = new();
+    private SharingChoice? choice;
+    private PreviewSharingResponse? preview;
+    private IReadOnlyList<(string Id, long Cents, bool Ticked)> offers = [];
+    private IReadOnlyList<Account> budgetAccounts = [];
+    private readonly Dictionary<string, string> envelopes = [];
+    private string fromText = "";
+    private string? wrong;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var (known, read) = (HouseholdNames.LoadAsync(Api, ct), Api.GetSharingAsync(ct));
+        await Task.WhenAll(known, read);
+        (var called, sharing) = (await known, await read);
+        var counted = called.Budgets.SelectMany(b => b.AccountIds).ToHashSet();
+        budgetAccounts = [.. called.Accounts.Where(a => a.ClosedOn is null && counted.Contains(a.Id))];
+        if (!sharing.On) await PreviewAsync(called, ct);
+        names = called;
+    }
+
+    /// <summary>What the address asks about, or what was offered before anything is asked.</summary>
+    private async Task PreviewAsync(HouseholdNames called, CancellationToken ct)
+    {
+        // A form that was refused has the same names as the address of its preview.
+        var posted = State.Refused is { Action: "/settle/on" } refused ? refused.Values : null;
+        var asked = Context.Request.Query.ContainsKey("from") || posted is not null;
+        var today = Clock.Today();
+        fromText = posted is not null ? posted["from"].ToString() : asked ? Context.Request.Query["from"].ToString() : DayText.ForInput(sharing.Earliest.ToDay());
+        try
+        {
+            var typed = new TypedFields();
+            var wanted = SharingForms.Read(posted ?? (IEnumerable<KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues>>)Context.Request.Query, typed);
+            if (!asked) wanted = new() { On = true, From = sharing.Earliest };
+            else typed.ThrowIfWrong();
+            // What was owed is worked out again, so what was typed for it isn't asked about here.
+            wanted.Opening.Clear();
+            var found = await Api.PreviewSharingAsync(wanted, ct);
+            // What is owed at the start counts in the figures too.
+            if (asked && found.Opening.Any(o => o.Cents != 0))
+            {
+                var full = wanted.Clone();
+                full.Opening.Add(found.Opening);
+                found = await Api.PreviewSharingAsync(full, ct);
+            }
+
+            offers = [.. found.Offers.Select(o => (o.CategoryId, o.SpentCents, !asked || wanted.Categories.Any(c => c.Id == o.CategoryId)))];
+            if (!asked) return;
+            (choice, preview) = (wanted, found);
+            foreach (var budget in called.Budgets)
+            {
+                foreach (var envelope in await Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct)) envelopes[envelope.Id] = envelope.Name;
+            }
+        }
+        catch (ApiValidationException ex)
+        {
+            wrong = ex.Fields.Values.FirstOrDefault() ?? ex.Message;
+        }
+    }
+
+    private string Them(Owed owed) => SharingText.IsJoint(owed.OtherBudgetId) ? "the household" : names!.BudgetName(owed.OtherBudgetId);
+
+    private string Lines(Owed owed, OwedMonth month, LineKind kind) =>
+        new BudgetAddress(names!.Budgets.First(b => b.Id == owed.BudgetId), BudgetView.Month, month.Month.ToDay(), Clock.Today()).Lines(kind);
+
+    private RenderFragment Opening(string budgetId, long cents) =>
+        @<Field Name="@("owed-" + budgetId)" Label="@($"The household owed {names!.BudgetName(budgetId)}")" Money="true" Value="@MoneyText.ForInput(cents)" Hint="Put a minus in front if it was the other way round." autocomplete="off" />;
+}

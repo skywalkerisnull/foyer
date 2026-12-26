@@ -38,6 +38,15 @@ internal static class ExportEndpoints
             return book;
         });
 
+        app.MapExport("/export/settle", SharingText.Page, "settling-up", async (context, api, today, ct) =>
+        {
+            var (names, sharing) = (ToldApart.LoadAsync(api, ct), api.GetSharingAsync(ct));
+            await Task.WhenAll(names, sharing);
+            var book = new Workbook();
+            book.AddSharing(await sharing, await names, today);
+            return book;
+        });
+
         app.MapExport("/export/forecast", "/forecast", "forecast", async (context, api, today, ct) =>
         {
             var names = await ToldApart.LoadAsync(api, ct);

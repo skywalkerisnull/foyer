@@ -62,6 +62,8 @@ internal static class ChangeText
                 return new($"{(change.Action == "created" ? "added" : "deleted")} the account {name}", [.. kept.Select(Line)]);
             case "closed":
                 return new(Value(fields, "closed_on") is { } day ? $"closed {name} on {Show("closed_on", day)}" : $"closed {name}", []);
+            case "usual_for":
+                return UsualFor(name, fields);
             case "reopened":
                 // A loan that lost offset accounts while it was closed. There is a field for each loan that took some.
                 var without = change.Fields.Where(f => f.Field == "without_offset").Select(f => f.NewValue).ToList();
@@ -130,9 +132,15 @@ internal static class ChangeText
             "category_cleared" when fields.GetValueOrDefault("category")?.OldValue is { } was => new($"took the category {was} off a transaction, which became a transfer", []),
             "category_restored" when Value(fields, "category") is { } back => new($"gave a transaction that is no longer a transfer its category {back} back", []),
             "unlinked" when Value(fields, "transfer_account") is { } other => new($"said a transaction isn't a transfer to or from {other} after all", []),
+            "for" => new(Value(fields, "for") is { } budget ? $"said a purchase was for {Whom(budget)}" : "let a purchase go by its category and account again", []),
             _ => Changed(change, "a transaction"),
         };
     }
+
+    private static ChangeSentence UsualFor(string what, Dictionary<string, ChangedField> fields) =>
+        new(Value(fields, "for") is { } budget ? $"said {what} is usually for {Whom(budget)}" : $"said {what} is for whoever owns the account", []);
+
+    private static string Whom(string budget) => budget == SharingText.Household ? "the household" : budget;
 
     private static ChangeSentence Import(Change change, Dictionary<string, ChangedField> fields)
     {
@@ -172,6 +180,16 @@ internal static class ChangeText
 
     private static ChangeSentence Budget(Change change, Dictionary<string, ChangedField> fields)
     {
+        switch (change.Action)
+        {
+            case "sharing" when fields.TryGetValue("shared_from", out var from):
+                return new(from.NewValue is null || !from.HasNewValue ? "turned shared spending off" : from.HasOldValue ? $"changed when shared spending starts to {Show("start_week", from.NewValue)}" : $"turned shared spending on from {Show("start_week", from.NewValue)}", []);
+            case "owed" when fields.TryGetValue("owed_opening_cents", out var owed):
+                return new($"changed what the household owed {Value(fields, "name")} when shared spending started from {Show("amount_cents", owed.OldValue)} to {Show("amount_cents", owed.NewValue)}", []);
+            case "usual_for":
+                return UsualFor(Value(fields, "name") ?? "a category", fields);
+        }
+
         var what = BudgetText.Budget(Value(fields, "name"));
         return fields.TryGetValue("start_week", out var start)
             ? new($"changed when {what} starts from {Show("start_week", start.OldValue)} to {Show("start_week", start.NewValue)}", [])

@@ -23,6 +23,7 @@
     return;
 }
 <UnlinkedNotice Unlinked="unlinked" Budget="@at.Budget.Name" />
+@if (Now is { SafeToSpend.Owed.Count: > 0 } owing) { <div><OwedLines Safe="owing.SafeToSpend" BudgetId="@at.Budget.Id" Budgets="budgets" /></div> }
 @if (period.UnsortedCount > 0)
 {
     <Notice Icon="question">

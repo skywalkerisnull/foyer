@@ -57,10 +57,18 @@ internal static class TransactionForms
         }).WithMetadata(new FormPageMetadata(Page));
 
         app.MapForm("/transactions/categorise", Page, async (HttpContext context, [FromForm] string[]? ids,
-            [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
+            [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             if (ids is not { Length: > 0 }) typed.Wrong("ids", "Tick at least one transaction.");
+            // One of the buttons that say whom they were for, which leaves the category alone.
+            if (!string.IsNullOrEmpty(budgetId))
+            {
+                typed.ThrowIfWrong();
+                var said = await api.SetForAsync(new() { Ids = { ids }, ForBudgetId = budgetId }, ct);
+                return Back(context, ("shared", Number(said.Count)), ("left", Number(said.LeftCount)));
+            }
+
             if (string.IsNullOrEmpty(categoryId)) typed.Wrong("category_id", "Choose a category.");
             typed.ThrowIfWrong();
             var count = await api.CategoriseTransactionsAsync(new() { Ids = { ids }, CategoryId = categoryId == TransactionFilter.NoCategory ? "" : categoryId }, ct);

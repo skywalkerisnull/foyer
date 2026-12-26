@@ -74,6 +74,9 @@ internal static class BudgetText
         LineKind.Envelope => "envelopes",
         LineKind.NoEnvelope => "no-envelope",
         LineKind.Unsorted => "unsorted",
+        LineKind.PaidBy => "paid-by",
+        LineKind.PaidFor => "paid-for",
+        LineKind.PaidBack => "paid-back",
         _ => "",
     };
 
@@ -87,6 +90,9 @@ internal static class BudgetText
         LineKind.Envelope => "Spent from envelopes",
         LineKind.NoEnvelope => "Not in an envelope",
         LineKind.Unsorted => "Not yet sorted",
+        LineKind.PaidBy => "Paid by another budget's accounts",
+        LineKind.PaidFor => "Paid for another budget",
+        LineKind.PaidBack => "Paid back",
         _ => "Everything counted",
     };
 
@@ -102,6 +108,7 @@ internal static class BudgetText
             (LineKind.ContributionOut, period.ContributionsOutPlannedCents, period.ContributionsOutActualCents),
             (LineKind.Envelope, period.Envelopes.Sum(e => e.BudgetCents), period.Envelopes.Sum(e => e.SpentCents)),
             (LineKind.NoEnvelope, null, period.NoEnvelopeCents), (LineKind.Unsorted, null, period.UnsortedCents),
+            (LineKind.PaidBy, null, period.Between.Sum(b => b.PaidByCents)), (LineKind.PaidFor, null, period.Between.Sum(b => b.PaidForCents)), (LineKind.PaidBack, null, period.Between.Sum(b => b.PaidBackCents)),
         }.Where(a => a.Cents != 0 || (a.Planned ?? 0) != 0 || a.Kind is LineKind.Income or LineKind.Envelope);
 
     public static string Name(EnvelopeKind kind) => kind == EnvelopeKind.SetAside ? "Set aside" : "Spending";

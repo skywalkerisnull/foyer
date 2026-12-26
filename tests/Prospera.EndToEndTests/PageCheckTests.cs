@@ -54,6 +54,17 @@ public sealed class PageCheckTests(E2eFixture fixture)
             .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
                 imported, imported + "?remove=true", asking]).ToList();
 
+        // What shared spending would change is seen before it is turned on, and every page then has it.
+        var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
+        var from = new DateOnly(sharing.Earliest.Year, sharing.Earliest.Month, sharing.Earliest.Day).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle?from={from}&category={scene.Category("Groceries")}"]);
+        var joint = Prospera.Server.Data.BudgetEntity.JointId.ToString();
+        await scene.Api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest
+        {
+            Version = sharing.Version,
+            Choice = new() { On = true, From = sharing.Earliest, Categories = { new UsualFor { Id = scene.Category("Groceries"), ForBudgetId = joint } } },
+        });
+
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);
         var problems = await Task.WhenAll(Enumerable.Range(0, 2 * Tabs).Select(async tab =>
@@ -62,7 +73,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
             return await CheckAsync(await page.Context.NewPageAsync(), on, addresses.Where((_, i) => i % Tabs == tab % Tabs));
         }));
 
-        var found = problems.SelectMany(p => p).Distinct().ToList();
+        var found = early.Concat(problems.SelectMany(p => p)).Distinct().ToList();
         Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
 
         async Task<List<string>> CheckAsync(IPage page, string on, IEnumerable<string> urls)

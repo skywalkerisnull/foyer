@@ -21,9 +21,11 @@ public static class HoldingText
         change.Kind == LineKind.Envelope ? envelopes.GetValueOrDefault(change.EnvelopeId, "An envelope") : BudgetText.Name(change.Kind);
 
     /// <summary>A figure as pages show it: spending is positive, and money back is said to be.</summary>
-    public static string Amount(LineKind kind, long cents) => (kind is LineKind.Income or LineKind.ContributionIn ? cents : -cents) switch
+    public static string Amount(LineKind kind, long cents) => kind == LineKind.PaidBack && cents != 0 ? $"{MoneyText.Format(Math.Abs(cents))} {(cents > 0 ? "received" : "paid")}" : (IsIn(kind) ? cents : -cents) switch
     {
         >= 0 and var shown => MoneyText.Format(shown),
-        var back => kind is LineKind.Income or LineKind.ContributionIn ? $"{MoneyText.Format(-back)} less" : $"{MoneyText.Format(-back)} back",
+        var back => IsIn(kind) ? $"{MoneyText.Format(-back)} less" : $"{MoneyText.Format(-back)} back",
     };
+
+    private static bool IsIn(LineKind kind) => kind is LineKind.Income or LineKind.ContributionIn or LineKind.PaidBy or LineKind.PaidBack;
 }

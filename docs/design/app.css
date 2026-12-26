@@ -458,7 +458,8 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 @media (min-width: 48rem) {
   .tx--ticks { grid-template-columns: 2rem minmax(0, 1fr) 15rem 8rem; grid-template-areas: "pick desc cat amount" "pick meta cat amount"; column-gap: var(--s-2); }
   .tx--ticks:has(> .tx-cat--open) { grid-template-areas: "pick desc . amount" "pick meta . amount" "pick cat cat cat"; }
-  .tx--ticks:has(> .tx-for) { grid-template-columns: 2rem minmax(0, 1fr) 15rem auto 8rem; grid-template-areas: "pick desc cat for amount" "pick meta cat for amount"; }
+  /* every row of a list that has them, so that the columns stay in line */
+  .tx-list:has(.tx-for) .tx--ticks:not(:has(> .tx-cat--open)) { grid-template-columns: 2rem minmax(0, 1fr) 13rem 10rem 7rem; grid-template-areas: "pick desc cat for amount" "pick meta cat for amount"; }
   .tx-cat-link { min-height: var(--control); }
   .tx-pick { display: block; align-self: baseline; min-height: 0; margin-top: 0; }
   .tx-pick input { position: relative; top: .2rem; }

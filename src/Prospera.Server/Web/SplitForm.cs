@@ -28,7 +28,7 @@ internal static class SplitForm
             rows.Add(i);
             var cents = typed.PositiveCents(Name(i, "amount_cents"), Typed("amount_cents"));
             if (Typed("category_id").Length == 0) typed.Wrong(Name(i, "category_id"), "Choose a category.");
-            request.Parts.Add(new SplitPart { AmountCents = total < 0 ? -cents : cents, CategoryId = Typed("category_id"), Note = Typed("note") });
+            request.Parts.Add(new SplitPart { AmountCents = total < 0 ? -cents : cents, CategoryId = Typed("category_id"), Note = Typed("note"), ForBudgetId = Typed("for_budget_id") });
         }
 
         typed.ThrowIfWrong();

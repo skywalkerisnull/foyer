@@ -63,6 +63,7 @@
             <div>
                 <dl class="sums">
                     @Accounts
+                    @foreach (var owed in Safe.Owed) { <dt>@(owed.Cents < 0 ? "Owed to" : "Owed by") @(SharingText.IsJoint(owed.BudgetId) ? "the household" : Names.BudgetName(owed.BudgetId))</dt><dd><a href="@SharingText.Page"><Money Cents="owed.Cents" /></a></dd> }
                     <dt>Lowest point, @BudgetText.Day(low)</dt><dd><Money Cents="Safe.LowPointCents" /></dd>
                     @foreach (var held in Safe.Held) { <dt>Held for @held.Name</dt><dd><a href="@At.Envelope(held.EnvelopeId)"><Money Cents="-held.HeldCents" /></a></dd> }
                     <dt class="sums-total">@(Safe.SafeCents < 0 ? "Short by" : Known ? "Safe to spend" : "Spare")</dt><dd class="sums-total"><Money Cents="Math.Abs(Safe.SafeCents)" /></dd>
