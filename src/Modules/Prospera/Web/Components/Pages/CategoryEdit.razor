@@ -1,0 +1,14 @@
+@page "/categories/{Id}/edit"
+@attribute [Panel]
+@inherits CategoryPanelBase
+@if (Category is null) { return; } @* still loading *@
+<PanelPage Title="@Category.Name" Back="/categories">
+    @if (Rules > 0) { <p><a class="tap" href="@($"{CategoryForms.Rules}&find={Uri.EscapeDataString(Category.Name)}")">@(Rules == 1 ? "See its rule" : $"See its {Rules} rules")</a></p> }
+    <PostForm Action="@(Self + "/edit")" Submit="Save category" Cancel="true" Said="Saved">
+        <input type="hidden" name="version" value="@Category.Version" />
+        <CategoryFields Category="Category" />
+        @if (Category.Archived) { <p class="soft">It is archived, so it can't be chosen.</p> }
+        else if (Category.InUse) { <p><PanelLink Href="@(Self + "/archive")" Class="more is-danger">Archive category</PanelLink></p> }
+        else { <p><PanelLink Href="@(Self + "/delete")" Class="more is-danger">Delete category</PanelLink></p> }
+    </PostForm>
+</PanelPage>

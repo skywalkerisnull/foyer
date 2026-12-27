@@ -1,0 +1,36 @@
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@* What a rented-out property earns and costs, for its owners' tax. /accounts/{id}/rental changes it. *@
+@if (items is null) { return; } @* still loading *@
+<section class="part" id="rental" aria-labelledby="rental-head">
+    <div class="part-head"><h2 id="rental-head">Rented out</h2>@if (rental is not null) { <PanelLink Href="@Form" aria-label="Change rental details">Change</PanelLink> }</div>
+    @if (rental is not null)
+    {
+        <dl class="acc-facts acc-facts--list">
+            <div><dt>Its loan</dt><dd>@(rental.LoanAccountId.Length == 0 ? "None" : Names.AccountName(rental.LoanAccountId))</dd></div>
+            <div><dt>Rent and costs</dt><dd>@(rental.ItemIds.Count == 0 ? "None chosen" : AccountText.List([.. rental.ItemIds.Select(id => items.FirstOrDefault(i => i.Id == id)?.Name ?? "Another item")]))</dd></div>
+            <div><dt>Capital works and depreciation, a year</dt><dd>@MoneyText.Format(rental.CapitalWorksYearlyCents)</dd></div>
+            <div><dt>A loss reduces other income</dt><dd>@(rental.LossesReduceOtherIncome ? "Yes" : "No, it waits for later rent")</dd></div>
+        </dl>
+    }
+    else { <p>If this property is rented out, say which loan, rent and costs are its own. The forecast can then work out what it does to your tax. A home you live in needs nothing here.</p><p><PanelLink Href="@Form" Class="btn">It is rented out</PanelLink></p> }
+</section>
+
+@code {
+    /// <summary>An open property.</summary>
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+
+    private string Form => $"/accounts/{Account.Id}/rental";
+
+    private RentalDetail? rental;
+    private IReadOnlyList<RecurringItem>? items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = Api.ListRecurringItemsAsync(includeEnded: true);
+        rental = await ForecastForms.OrNoneAsync(Api.GetRentalDetailAsync(Account.Id));
+        items = await all;
+    }
+}

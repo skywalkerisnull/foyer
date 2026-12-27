@@ -1,0 +1,30 @@
+@page "/transactions/value/{accountId:guid}"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@if (account is null) { return; } @* still loading *@
+@* After a transfer to or from an account whose balance no transaction changes. *@
+<PanelPage Title="@(account.Source == BalanceSource.Holdings ? "Marked as a transfer" : "Record its new value")" Subtitle="@account.Name" Back="/transactions" Foot="@(account.Source == BalanceSource.Holdings ? Shares : null)">
+    @if (account.Source == BalanceSource.Holdings)
+    {
+        <p>What <strong>@account.Name</strong> holds hasn't changed. Did the money buy shares, or come from a sale?</p>
+    }
+    else
+    {
+        <p>Marked as a transfer. The value of <strong>@account.Name</strong> hasn't changed@(account.ValueDate is { } asAt ? $" since {DayText.Short(asAt)}" : "").</p>
+        <PostForm Action="@($"/transactions/value/{account.Id}")" Submit="Record value" Keep="Not now" Said="Value recorded">
+            <Field Name="amount_cents" Label="@(account.IsDebt ? "Owed in total" : "Worth in total")" Money="true" autocomplete="off" />
+            <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Clock.Today())" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid AccountId { get; set; }
+
+    private Account? account;
+
+    private RenderFragment Shares => @<text><a class="btn btn--primary" href="/shares/add?kind=buy&account=@account!.Id">Add the buy</a><a class="btn" href="/shares/add?kind=sell&account=@account.Id">Add the sale</a></text>;
+
+    protected override async Task OnInitializedAsync() => account = await Api.GetAccountAsync(AccountId.ToString());
+}

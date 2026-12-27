@@ -1,0 +1,135 @@
+@page "/whatif/{id:guid}"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Scenarios
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (scenario is null) { return; } @* still loading *@
+<a class="back" href="@ScenarioForms.Page">Back to What if</a>
+<PageTitle>@scenario.Name · Prospera</PageTitle>
+<header class="lead">
+    <div class="lead-top"><h1 class="page-title">@scenario.Name</h1></div>
+    @if (scenario.Note.Length > 0) { <p class="small soft">@scenario.Note</p> }
+    @if (HasAnswer) { <PeriodSwitch Years="shownYears" Address="y => ScenarioForms.Url(scenario.Id, y, Showing)" /> }
+</header>
+<div class="cols cols--graph">
+@if (HasAnswer)
+{
+    <div class="sheet">
+        <LaterPart Id="answer" Waits="view is null">
+            <Shape>
+                <span class="shape shape--headline" aria-hidden="true"></span>
+                <ShapePanel Title="Against today's plan" Chart="lines" Keys="ScenarioCharts.Keys" />
+            </Shape>
+            <ChildContent>
+                @{ var outcome = view!.Outcome!; var budget = new BudgetAnswer(outcome); }
+                <ScenarioCharts Outcome="outcome" Show="@Show" Address="@(show => ScenarioForms.Url(scenario.Id, Period, ("show", show)))" />
+                <section class="part" aria-label="What it comes to">
+                    <p class="headline"><span class="soft">To spend or save</span> <strong>@budget.Headline</strong> <span>@budget.When</span></p>
+                    @if (budget.Badges() is { Count: > 0 } badges) { <ul class="badges">@foreach (var badge in badges) { <li class="state state--maybe state--long"><Icon Name="alert" />@badge</li> }</ul> }
+                    <LeftOutChanges Run="outcome.Result.Forecast" />
+                    <details class="fold">
+                        <summary>Show the figures</summary>
+                        <h2 id="answer">Against today's plan, by @ScenarioOutcome.Month(outcome.End)</h2>
+                        <ScenarioTable Rows="@([new("This what-if", "s-2", outcome)])" Address="y => ScenarioForms.Url(scenario.Id, y)" />
+                        <p class="small soft">Loan-free dates look 30 years ahead, whatever the period.</p>
+                        @if (outcome.Result.Forecast.Gaps.Count > 0) { <p class="small soft">Your forecast has <PanelLink Href="/forecast/details" Query="false">details missing</PanelLink>, which make both sides less exact.</p> }
+                        <details class="fold">
+                            <summary>More about @scenario.Name</summary>
+                            <ScenarioAnswer Ask="Ask" Outcome="outcome" People="view.Names.People" />
+                        </details>
+                    </details>
+                    <p><a class="more" href="@(ScenarioForms.Page + ScenarioForms.Query(("with", scenario.Id), ("years", $"{shownYears}")))">Compare with other what-ifs</a></p>
+                </section>
+            </ChildContent>
+        </LaterPart>
+    </div>
+}
+    <div class="sheet">
+        <LaterPart Id="changes" Waits="view is null">
+            <Shape><section class="part"><div class="part-head"><h2>Changes</h2></div><div class="shape-rows" aria-hidden="true">@foreach (var change in scenario.Changes) { <span class="shape shape--row"></span> }</div></section></Shape>
+            <ChildContent>
+                @if (view!.Refused is { } refused) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+                <section class="part" id="changes" aria-labelledby="changes-head">
+                    <div class="part-head"><h2 id="changes-head">Changes <Explain Label="What these change">@Summary</Explain></h2><PanelLink Href="@($"/whatif/{Id}/changes/add")">Add a change</PanelLink></div>
+                    @if (scenario.Changes.Count == 0) { <p class="soft">No changes yet. Add one to see where it leads.</p> }
+                    <ol class="rows change-rows">
+                        @foreach (var change in scenario.Changes)
+                        {
+                            var (what, when) = view.Of(change);
+                            <li id="@($"change-{change.Id}")">
+                                <span class="row-main"><PanelLink Href="@($"/whatif/{Id}/changes/{change.Id}/save")" Class="row-name">@what</PanelLink><span class="row-meta">@when</span></span>
+                                <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
+                            </li>
+                        }
+                    </ol>
+                </section>
+                @if (view.Outcome is { } outcome && scenario.Changes.Count > 0)
+                {
+                    var same = outcome.Concerns().Count == 0 && new BudgetAnswer(outcome).BelowZero().All(l => l.Mark is AnswerMark.Same or AnswerMark.None);
+                    <WorthALook IsKnown="same" Ask="Ask" Run="outcome.Result.Forecast" CapConfirmed="capConfirmed" About="This is everything to know about the forecast with this what-if in it.">
+                        <Note>@if (same) { <p class="small soft">Today's plan has the same.</p> }</Note>
+                    </WorthALook>
+                }
+            </ChildContent>
+        </LaterPart>
+    </div>
+</div>
+<div class="row">
+    <PanelLink Href="@($"/whatif/{Id}/rename")" Class="btn">Rename</PanelLink>
+    <PostButton Action="@($"/whatif/{Id}/copy")" Label="Make a copy" />
+    <PanelLink Href="@($"/whatif/{Id}/delete")" Class="btn btn--quiet">Delete</PanelLink>
+</div>
+@if (view is null) { <LaterWords /> }
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
+    /// <summary>The graph: see ScenarioCharts.</summary>
+    [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
+    /// <summary>The kind of change to add, and the change to edit, in older addresses. Each has a panel of its own now.</summary>
+    [SupplyParameterFromQuery(Name = "add")] private string? Add { get; set; }
+    [SupplyParameterFromQuery(Name = "edit")] private string? Edit { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private Scenario? scenario;
+    /// <summary>Null while the figures come after the page.</summary>
+    private ScenarioView? view;
+    private bool capConfirmed;
+    private int shownYears;
+
+    private ForecastAsk Ask => new(Period, "") { ScenarioId = Id.ToString() };
+    private int Period => ScenarioForms.PeriodOf(Years);
+    private (string, string) Showing => ("show", Show ?? "");
+    /// <summary>Whether there is anything to compare. Without a change there isn't, nor when there is no forecast.</summary>
+    private bool HasAnswer => scenario!.Changes.Count > 0 && (view is null || view.Outcome is not null);
+
+    private string Summary => (scenario!.Changes.Count switch { 0 => "No changes yet.", 1 => "One change on top of your real figures.", var n => $"{n} changes, made in order on top of your real figures." })
+        + " Nothing here changes your accounts or budget.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Edit is { Length: > 0 } || ScenarioKinds.Of(Add) is not null)
+        {
+            var form = Guid.TryParse(Edit, out var change) ? $"/whatif/{Id}/changes/{change}/save" : $"/whatif/{Id}/changes/add";
+            Context.Response.Redirect(form + ScenarioForms.Query(("years", Period == 0 ? "" : $"{Period}"), ("add", ScenarioKinds.Of(Add)?.Slug ?? "")));
+            return;
+        }
+
+        var ct = Context.RequestAborted;
+        var (names, tables, found) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTaxTablesAsync(ct), await Api.GetScenarioAsync(Id.ToString(), ct));
+        await Task.WhenAll(names, tables);
+        capConfirmed = (await tables) is [{ ConcessionalCapSource.Standing: FigureStanding.Confirmed }, ..];
+        Api.OnlyRemembered = Later.MayBe(Context.Request);
+        try
+        {
+            view = await ScenarioView.LoadAsync(Api, Clock, found, await names, Period, ct);
+            shownYears = Period == 0 ? view.Outcome?.Plan.Forecast.Assumptions.Years ?? 0 : Period;
+        }
+        catch (ApiNotReadyException)
+        {
+            shownYears = Period == 0 ? (await Api.GetAssumptionsAsync(ct)).Assumptions.Years : Period;
+        }
+
+        scenario = found;
+    }
+}

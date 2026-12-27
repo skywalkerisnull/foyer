@@ -1,0 +1,129 @@
+@page "/shares/add"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Holdings
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@inject PageState State
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="@Title" Back="/shares">
+    @if (accounts.Count == 0)
+    {
+        <p>Add the account your shares are in first, or start tracking what one you have holds.</p>
+        <div class="actions"><PanelLink Href="/shares/account/add" Query="false" Class="btn btn--primary">Add a shares account</PanelLink><a class="btn" href="/shares">Go to shares</a></div>
+        return;
+    }
+    <form class="kinds" method="get" action="/shares/add" aria-label="What happened">
+        @if (AccountId.Length > 0) { <input type="hidden" name="account" value="@AccountId" /> }
+        @if (SecurityId.Length > 0) { <input type="hidden" name="security" value="@SecurityId" /> }
+        @foreach (var each in ShareText.Kinds) { <button type="submit" name="kind" value="@each.Slug" aria-pressed="@(each.Kind == kind ? "true" : "false")">@each.Name</button> }
+    </form>
+    @if (!CanBeNew && choices.Count == 0)
+    {
+        <p>Nothing is held yet. Add what you already own, or a buy, first.</p>
+        return;
+    }
+    <PostForm Action="@($"/shares/add/{ShareText.Slug(kind)}")" Submit="@Submit" Said="Saved">
+        <p>@About</p>
+        <div class="form-grid">
+            @if (accounts.Count == 1) { <input type="hidden" name="account_id" value="@accounts[0].Id" /> }
+            else
+            {
+                <Field Name="account_id" Label="Account" Value="@(accounts.Any(a => a.Id == AccountId) ? AccountId : accounts[0].Id)" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        @foreach (var account in accounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                    </select>
+                </Field>
+            }
+            @if (choices.Count == 0) { <input type="hidden" name="security_id" value="@ShareForms.New" /> }
+            else
+            {
+                <Field Name="security_id" Label="What it is" Value="@(choices.Any(s => s.Id == SecurityId) ? SecurityId : CanBeNew ? ShareForms.New : "")" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        @if (CanBeNew) { <option value="@ShareForms.New" selected="@(f.Value == ShareForms.New)">One that isn't here yet</option> }
+                        else { <option value="">Choose one</option> }
+                        @foreach (var security in choices) { <option value="@security.Id" selected="@(security.Id == f.Value)">@security.Code, @security.Name</option> }
+                    </select>
+                </Field>
+            }
+        </div>
+        @if (kind == HoldingEntryKind.TransferOut)
+        {
+            <Field Name="other_account_id" Label="Where they went" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">An account that isn't here</option>
+                    @foreach (var account in accounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                </select>
+            </Field>
+        }
+        @if (CanBeNew) { <div class="for-new-security"><SecurityFields /></div> }
+        <EntryFields Kind="kind" Today="Clock.Today()" PriceHint="@LastPrice" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    /// <summary>What happened, as ShareText.Slug has it; a buy when it is left out.</summary>
+    [SupplyParameterFromQuery(Name = "kind")] private string? KindName { get; set; }
+    [SupplyParameterFromQuery] private string? Account { get; set; }
+    [SupplyParameterFromQuery] private string? Security { get; set; }
+
+    private HouseholdNames? names;
+    private HoldingEntryKind kind;
+    private IReadOnlyList<Account> accounts = [];
+    private IReadOnlyList<Security> choices = [];
+
+    // Into links again, so only what is an id.
+    private string AccountId => Guid.TryParse(Account, out var id) ? $"{id}" : "";
+    private string SecurityId => Guid.TryParse(Security, out var id) ? $"{id}" : "";
+
+    // Of what was chosen, by the link here or in the form when it was refused.
+    private string? LastPrice => choices.FirstOrDefault(s => s.Id == (State.Refused?.Values["security_id"].ToString() ?? SecurityId)) is { } chosen ? ShareText.LastPrice(chosen, Clock.Today()) : null;
+
+    /// <summary>Whether it can be something never held before.</summary>
+    private bool CanBeNew => kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.Buy or HoldingEntryKind.TransferIn;
+
+    private string Title => kind switch
+    {
+        HoldingEntryKind.AlreadyOwn => "Add what you already own",
+        HoldingEntryKind.Sell => "Add a sale",
+        HoldingEntryKind.Dividend => "Record a dividend",
+        HoldingEntryKind.Reinvested => "Record a reinvested dividend",
+        HoldingEntryKind.TransferIn => "Transfer in",
+        HoldingEntryKind.TransferOut => "Transfer out",
+        HoldingEntryKind.Correction => "Correct the units",
+        _ => "Add a buy",
+    };
+
+    private string Submit => kind switch
+    {
+        HoldingEntryKind.AlreadyOwn => "Add holding",
+        HoldingEntryKind.Sell => "Add sale",
+        HoldingEntryKind.Dividend or HoldingEntryKind.Reinvested => "Save dividend",
+        HoldingEntryKind.TransferIn or HoldingEntryKind.TransferOut => "Save transfer",
+        HoldingEntryKind.Correction => "Correct the units",
+        _ => "Add buy",
+    };
+
+    private string About => kind switch
+    {
+        HoldingEntryKind.AlreadyOwn => "The quickest start: how many you have now, and about what they cost.",
+        HoldingEntryKind.Sell => "What you received counts as taken out. The cost of the units goes with them, by average.",
+        HoldingEntryKind.Dividend => "Money paid to you. It counts as part of the gain and changes no units.",
+        HoldingEntryKind.Reinvested => "A dividend that bought more units instead of being paid out.",
+        HoldingEntryKind.TransferIn => "Units that came from an account that isn't here, or from someone else. For one of your own accounts here, enter a transfer out of it instead.",
+        HoldingEntryKind.TransferOut => "Units that went without being sold. Their cost goes with them.",
+        HoldingEntryKind.Correction => "For a small difference, such as rounding after a split. The units change and what was paid stays.",
+        _ => "One purchase, as the broker's note has it.",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        kind = ShareText.KindOf(KindName) is var asked && asked == HoldingEntryKind.Unspecified ? HoldingEntryKind.Buy : asked;
+        var (namesRead, securities) = (HouseholdNames.LoadAsync(Api), Api.ListSecuritiesAsync());
+        await Task.WhenAll(namesRead, securities);
+        var read = await namesRead;
+        accounts = [.. read.HoldingAccounts];
+        choices = [.. (await securities).Where(s => kind is not (HoldingEntryKind.Sell or HoldingEntryKind.TransferOut or HoldingEntryKind.Correction) || s.Held || s.Id == SecurityId)];
+        names = read;
+    }
+}

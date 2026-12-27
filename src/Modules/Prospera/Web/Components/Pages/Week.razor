@@ -1,0 +1,143 @@
+@page "/week"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@inject NavigationManager Navigation
+@{
+    // Rendered before everything is read, too.
+    if (read is null) return;
+    var (at, names, period) = (read.At, read.Names, read.Period);
+}
+<PageTitle>@BudgetText.Title(at) · Prospera</PageTitle>
+@if (!read.HasAccounts)
+{
+    <h1 class="visually-hidden">@BudgetText.Title(at)</h1>
+    <BudgetWhose At="at" Budgets="names.Budgets" />
+    <EmptyState Title="@($"No accounts in {BudgetText.Budget(at.Budget.Name)} yet")">
+        <p>@(at.Budget.PersonId.Length == 0
+            ? "The joint budget spends from everyday accounts and credit cards you own together."
+            : $"This budget spends from everyday accounts and credit cards that only {at.Budget.Name} owns.")</p>
+        <div class="actions"><a class="btn btn--primary" href="/accounts">Go to accounts</a><PanelLink Class="btn" Href="/week/settings">Budget settings</PanelLink></div>
+    </EmptyState>
+    return;
+}
+<header class="lead lead--two">
+    <div class="lead-top">
+        <BudgetWhose At="at" Budgets="names.Budgets" />
+        <div class="actions lead-acts">
+            @if (envelopes.Count > 0) { <PanelLink Class="btn" Href="/week/move"><Icon Name="move" />Move money</PanelLink> }
+            <PanelLink Class="btn btn--primary" Href="/week/add"><Icon Name="plus" />Add envelope</PanelLink>
+        </div>
+        <PanelLink Class="btn btn--icon lead-set" Href="/week/settings" aria-label="Budget settings"><Icon Name="gear" /></PanelLink>
+    </div>
+    <div class="lead-what">
+        @if (read.Now is { } now) { <SafeLead Safe="now.SafeToSpend" Title="@BudgetText.Title(at)" IsOwn="@(at.Budget.PersonId.Length > 0 && at.Budget.PersonId == State.Me?.Person?.Id)" /> }
+        else if (period.Envelopes.Count > 0)
+        {
+            <h1 class="lead-figure"><span class="visually-hidden">@BudgetText.Title(at). </span>@MoneyText.Format(period.Envelopes.Sum(e => e.LeftCents))</h1>
+            <p class="lead-says">left in the envelopes, @(at.IsMonth ? BudgetText.Title(at) : BudgetText.Title(at).ToLowerInvariant()[..1] + BudgetText.Title(at)[1..])</p>
+        }
+        else { <h1 class="page-title">@BudgetText.Title(at)</h1> }
+    </div>
+    <div class="lead-when">
+        <BudgetWhen At="at" />
+        @if (!at.IsMonth) { <WeekStrip At="at" Due="@([.. (read.Now?.SafeToSpend.Scheduled ?? []).Where(d => !d.Late)])" /> }
+    </div>
+</header>
+@Nudge
+<div class="cols">
+    <section class="sheet" aria-labelledby="envelopes">
+        <div class="part">
+            <div class="part-head">
+                <h2 id="envelopes">Envelopes</h2>
+                @if (read.Pace is not null && period.Envelopes.Count > 0) { <span class="bar-key">Today, day @(at.Today.DayNumber - at.From.DayNumber + 1) of @(at.To.DayNumber - at.From.DayNumber + 1)</span> }
+            </div>
+            @if (envelopes.Count == 0)
+            {
+                <p>An envelope is a weekly amount for one kind of spending, such as groceries. What you don't spend carries over, and so does going over.</p>
+                <div class="actions env-start"><PanelLink Class="btn" Href="/week/setup">Start from what you spend</PanelLink></div>
+            }
+            else if (period.Envelopes.Count == 0) { <p>No envelope was running then.</p> }
+            @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
+            {
+                var lines = period.Envelopes.Where(e => e.Kind == kind).ToList();
+                if (lines.Count == 0) continue;
+                <h3 class="group-head">@BudgetText.Name(kind)<span><Money Cents="lines.Sum(e => e.BudgetCents)" /> @(at.IsMonth ? $"for {BudgetText.MonthName(at.From)}" : "a week")</span></h3>
+                <ul class="rows envs">
+                    @foreach (var line in lines) { <EnvelopeRow Line="line" At="at" Pace="read.Pace" Goals="@([.. goals.Where(g => g.EnvelopeId == line.EnvelopeId)])" /> }
+                </ul>
+            }
+        </div>
+    </section>
+    <div class="sheet">
+        @if (read.Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Names="names" Today="at.Today" Called="envelopes.ToDictionary(e => e.Id, e => e.Name)" /> }
+        <section class="part" aria-labelledby="plan">
+            <div class="part-head"><h2 id="plan">The plan</h2><PanelLink Href="/week/plan">See it add up</PanelLink></div>
+            <PlanSums Plan="period.WeeklyPlan" />
+        </section>
+        <div class="part"><ExportLink Page="@at.Url" /></div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private BudgetRead? read;
+    /// <summary>Every envelope of the budget, stopped ones too.</summary>
+    private IReadOnlyList<Envelope> envelopes = [];
+    /// <summary>For this week only: a goal is about what is there now.</summary>
+    private IReadOnlyList<Goal> goals = [];
+    /// <summary>Accounts that money only passes through, for this budget and only about now.</summary>
+    private IReadOnlyList<BudgetAccountSuggestion> holding = [];
+    /// <summary>Accounts of this budget's owners that won't cover what is due from them.</summary>
+    private IReadOnlyList<AccountShortfall> shortfalls = [];
+
+    /// <summary>In an old address: the envelopes to start from, which have a panel now.</summary>
+    [SupplyParameterFromQuery(Name = "offers")] private string? Offers { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var found = await BudgetRead.OfAsync(Api, Context.Request, Clock.Today(), ct);
+        if (Offers is not null && HttpMethods.IsGet(Context.Request.Method))
+        {
+            Navigation.NavigateTo("/week/setup" + found.At.Query());
+            return;
+        }
+
+        if (found.HasAccounts)
+        {
+            var id = found.At.Budget.Id;
+            var envelopesRead = Api.ListEnvelopesAsync(id, includeArchived: true, ct);
+            if (found.At.IsNow)
+            {
+                // They get their money from a budget, whichever one would count them.
+                var (offering, asking) = (Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
+                await Task.WhenAll(offering, asking);
+                holding = [.. (await offering).Where(s => s.BudgetId == id)];
+                shortfalls = [.. (await asking).Where(s => s.BudgetId == id)];
+                if (!found.At.IsMonth) goals = await Api.ListGoalsAsync(ct);
+            }
+
+            envelopes = await envelopesRead;
+        }
+
+        read = found;
+    }
+
+    /// <summary>One line about this budget, the most pressing. Everything else that waits is in Needs a look.</summary>
+    private RenderFragment? Nudge => read switch
+    {
+        _ when shortfalls is [var one] => Line("alert", CoverText.Short(one, read!.Names.AccountName(one.AccountId)), @<PanelLink Href="/week/safe">See how</PanelLink>),
+        _ when shortfalls.Count > 1 => Line("alert", $"{shortfalls.Count} accounts don't hold enough for what is due.", @<PanelLink Href="/week/safe">See which</PanelLink>),
+        { Period.UnsortedCents: var cents, Period.UnsortedCount: > 0 and var count } => Line("question",
+            $"{(count == 1 ? "1 transaction isn't" : $"{count} transactions aren't")} sorted, {MoneyText.Format(Math.Abs(cents))}{(cents < 0 ? " more in than out" : "")}.", @<PanelLink Href="@read!.At.Lines(LineKind.Unsorted)">Sort @(count == 1 ? "it" : "them")</PanelLink>),
+        _ when holding is [var first, ..] => Line("flow", $"Money passes through {AccountText.List([.. holding.Select(h => read!.Names.AccountName(h.AccountId))])}. Count {(holding.Count == 1 ? "it" : "them")}?",
+            @<PanelLink Href="@(holding.Count == 1 ? HoldingText.Page(first.AccountId) : "/week/settings")">See what changes</PanelLink>),
+        _ => null,
+    };
+
+    private static RenderFragment Line(string icon, string words, RenderFragment link) => @<div class="nudge"><Icon Name="@icon" /><p>@words</p>@link</div>;
+}

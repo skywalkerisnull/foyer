@@ -1,0 +1,181 @@
+@page "/forecast/events"
+@using System.Globalization
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<a class="back" href="@asked.Ask.Page">@(scenario is null ? "Back to the forecast" : $"Back to {scenario.Name}")</a>
+<PageTitle>Behind the forecast · Prospera</PageTitle>
+<header class="lead">
+    <div class="lead-top">
+        <h1 class="page-title">Behind the forecast</h1>
+        <PanelLink Href="/forecast/events/choose" Class="btn">Filter</PanelLink>
+    </div>
+    <p class="lead-says">@(scenario is null ? "" : $"{scenario.Name}: ")@Whose, @EventWords.Of(asked.Figure).ToLowerInvariant()@(asked.Kind == default ? "" : $", {EventWords.Of(asked.Kind).ToLowerInvariant()}")@(names.Account(asked.Account) is { } one ? $" on {one.Name}" : "")@(Taxed is { } payer ? $", {payer.DisplayName}'s tax" : "")@Dates.@if (total is { } sum) { <text> They add up to <strong class="money">@MoneyText.Format(sum, plus: true)</strong>.</text> }</p>
+    @if (asked.IsNarrowed) { <p><a class="tap" href="@asked.Ask.Events()">Show every event</a></p> }
+</header>
+@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+else
+{
+    <section class="sheet" aria-label="Events" id="months">
+        @if (months.Count > 0)
+        {
+            <ul class="rows months">
+                @foreach (var month in months.Take(few))
+                {
+                    var open = month.Id == Opened;
+                    var href = open ? asked.With("months", $"{few}") : asked.With("months", $"{few}") + $"&month={month.Id}";
+                    <li id="in-@month.Id">
+                        <div class="month-row">
+                            <span class="row-main"><a class="row-name" id="open-@month.Id" href="@href" hx-get="@href" hx-target="#in-@month.Id" hx-select="#in-@month.Id" hx-swap="outerHTML" aria-expanded="@(open ? "true" : "false")">@month.From.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</a>
+                                @if (After(month) is { } after) { <span class="row-meta">@after</span> }</span>
+                            <span class="amount"><Money Cents="month.Cents" Flow="true" /></span>
+                            <Icon Name="down" />
+                        </div>
+                        @if (open)
+                        {
+                            @if (events.Count == 0) { <p class="soft">Nothing happens in it.</p> }
+                            <ul class="rows month-events">@foreach (var each in events) { @Row(each) }</ul>
+                            @if (More is { } more) { <p><a class="btn" id="more-@month.Id" href="@more" hx-get="@more" hx-target="#in-@month.Id" hx-select="#in-@month.Id" hx-swap="outerHTML">@MoreWords</a></p> }
+                        }
+                    </li>
+                }
+            </ul>
+            @if (months.Count > few)
+            {
+                var further = asked.With("months", $"{few + Months}");
+                <p><a class="btn" id="more-months" href="@further" hx-get="@further" hx-target="#months" hx-select="#months" hx-swap="outerHTML">Show @Math.Min(Months, months.Count - few) more months</a></p>
+            }
+        }
+        else if (events.Count == 0) { <p class="part soft">No events. Nothing in the forecast matches this.</p> }
+        else
+        {
+            @foreach (var month in events.GroupBy(e => (e.Date.Year, e.Date.Month)))
+            {
+                <section class="part"><div class="part-head"><h2>@month.First().Date.ToDay().ToString("MMMM yyyy", CultureInfo.InvariantCulture)</h2></div>
+                    <ul class="rows month-events">@foreach (var each in month) { @Row(each) }</ul></section>
+            }
+            @if (More is { } more) { <p><a class="btn" id="more-events" href="@more" @attributes="@(MoreWords == Later ? null : InPlace(more))">@MoreWords</a></p> }
+        }
+        @if (asked.Ask.PersonId.Length > 0) { <p class="small soft">Amounts are @(Whose)'s share of each account. The balance after is the whole account's.</p> }
+        <EstimateNote />
+    </section>
+}
+
+@code {
+    private const int Events = 50, Months = 12;
+    private const string Later = "Later events";
+
+    /// <summary>A month of the forecast, whose first and last may be cut short.</summary>
+    private sealed record MonthAhead(DateOnly From, DateOnly To, long Cents, long AfterCents)
+    {
+        public string Id => To.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The month that is open: 2027-03.</summary>
+    [SupplyParameterFromQuery(Name = "month")] private string? Opened { get; set; }
+    /// <summary>How many months are listed.</summary>
+    [SupplyParameterFromQuery(Name = "months")] private int? Listed { get; set; }
+    /// <summary>How many events are.</summary>
+    [SupplyParameterFromQuery(Name = "shown")] private int? Shown { get; set; }
+    /// <summary>Where the page of events before ended.</summary>
+    [SupplyParameterFromQuery(Name = "page")] private string? Page { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private Scenario? scenario;
+    private EventsAsk asked = null!;
+    private List<MonthAhead> months = [];
+    private int few;
+    private IReadOnlyList<ForecastEvent> events = [];
+    private long? total;
+    /// <summary>Whether there are more of them than are shown, on this page and after it.</summary>
+    private bool hasMore;
+    private string next = "";
+    private string? refused;
+
+    private Person? Taxed => names!.People.FirstOrDefault(p => p.Id == asked.TaxOf);
+
+    private string Whose => names!.People.FirstOrDefault(p => p.Id == asked.Ask.PersonId)?.DisplayName ?? "Household";
+
+    private string Dates => (asked.From, asked.To) switch
+    {
+        ({ } from, { } to) => from == to ? $", on {DayText.Short(from)}" : $", {DayText.Short(from)} to {DayText.Short(to)}",
+        ({ } from, null) => $", from {DayText.Short(from)}",
+        (null, { } to) => $", to {DayText.Short(to)}",
+        _ => "",
+    };
+
+    private int Most => Math.Max(Events, Shown ?? 0);
+
+    /// <summary>To the next of them: more of the same page while it has them, then the page after.</summary>
+    private string? More => hasMore ? asked.With("shown", $"{Most + Events}", Page ?? "") + (months.Count > 0 ? $"&months={few}&month={Opened}" : "")
+        : next.Length == 0 ? null
+        : months.FirstOrDefault(m => m.Id == Opened) is { } month ? asked.Ask.Events(asked.Account, asked.Figure, from: month.From, to: month.To, page: next)
+        : asked.Address(next);
+
+    private string MoreWords => hasMore ? $"Show {Events} more" : Later;
+
+    private static Dictionary<string, object> InPlace(string href) => new() { ["hx-get"] = href, ["hx-target"] = "#months", ["hx-select"] = "#months", ["hx-swap"] = "outerHTML" };
+
+    /// <summary>What there is once the month is over. A figure's events leave nothing behind to say.</summary>
+    private string? After(MonthAhead month) => asked.Figure != default ? null : asked.Account.Length > 0 ? $"{MoneyText.Dollars(month.AfterCents)} after" : $"Net worth {MoneyText.Dollars(month.AfterCents)} after";
+
+    private RenderFragment Row(ForecastEvent each) => @<li>
+        <span class="row-main"><span class="row-name">@(each.Label.Length > 0 ? each.Label : EventWords.Of(each.Kind))</span>
+            <span class="row-meta">@each.Date.ToDay().ToString("d MMM", CultureInfo.InvariantCulture), @(each.Label.Length > 0 ? $"{EventWords.Of(each.Kind).ToLowerInvariant()}, " : "")@(names!.Account(each.AccountId)?.Name ?? (scenario is null ? "Another account" : "Bought in this what-if"))</span></span>
+        <span class="row-end"><span class="amount"><Money Cents="each.AmountCents" Flow="true" /></span><span class="row-meta"><Money Cents="each.BalanceAfterCents" /> after</span></span>
+    </li>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        asked = EventsAsk.Of(Context.Request, known);
+        if (asked.Ask.ScenarioId.Length > 0) scenario = await Api.GetScenarioAsync(asked.Ask.ScenarioId, ct);
+        if (!asked.HasDates) refused = "Enter the dates as day, month and year.";
+        else
+        {
+            try
+            {
+                // An address with a page in it is from the middle of the events themselves.
+                if (asked.ByMonth && string.IsNullOrEmpty(Page)) await ReadMonthsAsync(known, ct);
+                else await ReadEventsAsync(asked.From, asked.To, ct);
+            }
+            catch (ApiValidationException e)
+            {
+                refused = string.Join(" ", e.Fields.Values.Distinct());
+            }
+            catch (ApiPreconditionException e)
+            {
+                refused = e.Message;
+            }
+        }
+
+        names = known;
+    }
+
+    private async Task ReadMonthsAsync(HouseholdNames known, CancellationToken ct)
+    {
+        var request = asked.Ask.ToRequest(known);
+        if (scenario is not null) request.ScenarioIds.Add(scenario.Id);
+        var run = await Api.RunForecastAsync(request, ct);
+        var at = run.Accounts.ToList().FindIndex(a => a.Id == asked.Account);
+        months = [.. run.Points.Zip(run.Points.Skip(1), (before, end) => new MonthAhead(
+            before == run.Points[0] ? run.Start.ToDay() : before.Date.ToDay().AddDays(1), end.Date.ToDay(), asked.Sum(run, before, end), at >= 0 ? end.BalancesCents[at] : end.NetWorthCents))];
+        var sum = months.Sum(m => m.Cents);
+        var open = months.FindIndex(m => m.Id == Opened);
+        few = Math.Max(Math.Max(Months, Listed ?? 0), open + 1);
+        if (open >= 0) await ReadEventsAsync(months[open].From, months[open].To, ct);
+        total = sum;
+    }
+
+    private async Task ReadEventsAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var found = await Api.ListForecastEventsAsync(new()
+        {
+            Years = asked.Ask.Years, PersonId = asked.Ask.PersonId, ScenarioIds = { scenario is null ? [] : new[] { scenario.Id } }, AccountId = asked.Account, Figure = asked.Figure, Kind = asked.Kind,
+            From = from?.ToProto(), To = to?.ToProto(), PageToken = Page ?? "", TaxPersonId = asked.TaxOf,
+        }, ct);
+        (events, hasMore, next, total) = ([.. found.Events.Take(Most)], found.Events.Count > Most, found.NextPageToken, found.TotalCents);
+    }
+}

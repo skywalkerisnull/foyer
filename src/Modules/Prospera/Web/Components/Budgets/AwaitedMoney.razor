@@ -1,0 +1,44 @@
+@* Says that money that was due isn't here, so that a figure without it isn't a surprise. *@
+<Notice Tone="Notice.NoticeTone.Warn">
+    @if (Due is [var one])
+    {
+        <p>@One(one), so it isn't counted. Import the latest files to bring this up to date.</p>
+    }
+    else
+    {
+        <div class="list-main">
+            <p>Money coming in isn't here yet, so it isn't counted:</p>
+            <ul>
+                @foreach (var each in Due.Take(Most)) { <li><PanelLink Class="tap" Href="@Item(each)">@each.Name</PanelLink>: @Line(each)</li> }
+                @if (Due.Count > Most) { <li>@(Due.Count - Most) more, listed under Not here yet</li> }
+            </ul>
+            <p>Import the latest files to bring this up to date.</p>
+        </div>
+    }
+    <a class="btn" href="/import">Import</a>
+    @if (Due is [var only]) { <PanelLink Class="btn" Href="@Item(only)">See @only.Name</PanelLink> }
+</Notice>
+
+@code {
+    private const int Most = 3;
+
+    /// <summary>At least one.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Due { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+
+    private static string Item(BudgetDue due) => RecurringForms.Item(due.ItemId);
+
+    private string One(BudgetDue due) => due.OtherAccountHasIt ? $"{MoneyText.Format(due.AmountCents)} from {From(due)} was sent, but isn't in {Names.AccountName(due.AccountId)} yet"
+        : due.OtherAccountId.Length > 0 ? $"{MoneyText.Format(due.AmountCents)} due from {From(due)} on {Day(due)} isn't here yet"
+        : $"{MoneyText.Format(due.AmountCents)} for {due.Name}, due on {Day(due)}, isn't here yet";
+
+    private string Line(BudgetDue due) => due.OtherAccountHasIt ? $"{MoneyText.Format(due.AmountCents)} from {From(due)}, sent but not in {Names.AccountName(due.AccountId)} yet"
+        : due.OtherAccountId.Length > 0 ? $"{MoneyText.Format(due.AmountCents)} due from {From(due)} on {Day(due)}"
+        : $"{MoneyText.Format(due.AmountCents)} due on {Day(due)}";
+
+    /// <summary>The person, when the account it comes from is one person's.</summary>
+    private string From(BudgetDue due) => Names.Account(due.OtherAccountId)?.Owners is [var owner] && Names.People.FirstOrDefault(p => p.Id == owner.PersonId) is { } person
+        ? person.DisplayName : Names.AccountName(due.OtherAccountId);
+
+    private static string Day(BudgetDue due) => due.Due.ToDay().ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture);
+}

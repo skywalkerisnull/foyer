@@ -1,0 +1,14 @@
+@* The five areas: a bar along the bottom of a phone, a rail down the side when wide. They are in AppPages. *@
+<nav class="nav" aria-label="Main">
+    <a class="brand" href="/" aria-label="Prospera, home"><BrandMark /></a>
+    <ul class="nav-list">
+        @foreach (var area in AppPages.Areas)
+        {
+            <li><a class="nav-link" href="@area.Href" aria-current="@(area.Has(Context.Request.Path) ? "page" : null)" data-ahead="@area.Ahead"><span class="nav-ico"><Icon Name="@area.Icon" /></span><span>@area.Label</span></a></li>
+        }
+    </ul>
+</nav>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+}

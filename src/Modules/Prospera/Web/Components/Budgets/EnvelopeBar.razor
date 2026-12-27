@@ -1,0 +1,16 @@
+@* How much of an envelope is spent, and how far through the period today is. The words beside it say the same. *@
+<div class="@($"bar env-bar {(Line.OverCents > 0 ? "bar--over" : "")}".TrimEnd())" aria-hidden="true">
+    <span class="bar-fill" style="width:@Width"></span>
+    @if (Pace is { } pace) { <span class="bar-today" style="left:@BudgetText.Percent(pace)"></span> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EnvelopeLine Line { get; set; } = null!;
+    /// <summary>How far through the period today is, from 0 to 1; null when today isn't in it.</summary>
+    [Parameter] public double? Pace { get; set; }
+
+    /// <summary>What there was to spend.</summary>
+    public static long Held(EnvelopeLine line) => line.CarriedInCents + line.BudgetCents + line.MovedCents;
+
+    private string Width => BudgetText.Percent(Line.OverCents > 0 ? 1 : Held(Line) <= 0 ? 0 : (double)Line.SpentCents / Held(Line));
+}

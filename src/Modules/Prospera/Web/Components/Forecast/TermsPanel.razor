@@ -1,0 +1,52 @@
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@using TermsKind = Prospera.Server.Data.TermsKind
+@inject ProsperaApiClient Api
+@* What the forecast goes by for one open account: what was entered, or what happens without it. /accounts/{id}/terms changes it. *@
+@if (terms is null || assumed is null) { return; } @* still loading *@
+<section class="part" id="forecast" aria-labelledby="forecast-head">
+    <div class="part-head">
+        <h2 id="forecast-head">For the forecast</h2>
+        @if (IsSet) { <PanelLink Href="@Form" aria-label="@TermsText.Title(Account, true)">Change</PanelLink> }
+    </div>
+    @if (!IsSet)
+    {
+        <p>@TermsText.Without(Account, assumed)</p>
+        <p><PanelLink Href="@Form" Class="@(Account.Kind.Terms() == TermsKind.Growth ? "tap" : "btn btn--primary")">@TermsText.Title(Account, false)</PanelLink></p>
+    }
+    else if (Account.Kind.Terms() == TermsKind.Loan) { <details class="data-table"><summary>What it goes by</summary>@Entered</details> }
+    else { @Entered }
+    @if (paidBp is { } paid) { <p class="small soft">Dividends in the last 12 months came to @ShareText.Percent(paid).TrimStart('+') of what it holds now. That changes nothing by itself.</p> }
+    <a class="more" href="@ForecastForms.AssumptionsPage">What it assumes</a>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private AccountTerms? terms;
+    private Assumptions? assumed;
+    /// <summary>The last twelve months' dividends as a part of what a shares account holds now, once it has held for that long.</summary>
+    private int? paidBp;
+
+    private bool IsSet => terms!.TermsCase != AccountTerms.TermsOneofCase.None;
+    private string Form => $"/accounts/{Account.Id}/terms";
+
+    private RenderFragment Entered => @<dl class="sums">@foreach (var (label, value) in TermsText.Lines(terms!, Names, Today)) { <dt>@label</dt><dd>@value</dd> }</dl>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (own, all) = (Api.GetAccountTermsAsync(Account.Id), Api.GetAssumptionsAsync());
+        await Task.WhenAll(own, all);
+        if (Account.Source == BalanceSource.Holdings)
+        {
+            var held = (await Api.ListHoldingsAsync()).Holdings.Where(h => h.AccountId == Account.Id).ToList();
+            var worth = held.Sum(h => h.Figures.WorthCents);
+            if (worth > 0 && held.Min(h => h.FirstEntry.ToDay()) <= Today.AddYears(-1)) paidBp = (int)Math.Min(int.MaxValue, Prospera.Server.Holdings.Whole.Divide((Int128)held.Sum(h => h.Figures.DividendsYearCents) * 10_000, worth));
+        }
+
+        assumed = (await all).Assumptions;
+        terms = await own;
+    }
+}

@@ -1,0 +1,19 @@
+@* A part of a page whose figures may come later. Until then there are grey shapes in it, as large as what replaces them. Its id is
+   the same both times: js/pages.js finds it by that. *@
+<div class="later" id="@($"later-{Id}")" data-later="@Waits" aria-busy="@(Waits ? "true" : null)">
+    @if (Waits)
+    {
+        @Shape
+        @* Should the script not come at all. app.css shows it only after a while. *@
+        <p class="later-slow"><a class="btn" href="@Later.WholeUrl(Context.Request)">Taking too long? Load it another way</a></p>
+    }
+    else { @ChildContent }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public bool Waits { get; set; }
+    [Parameter] public RenderFragment? Shape { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+}

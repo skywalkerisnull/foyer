@@ -1,0 +1,40 @@
+@page "/attention"
+@attribute [Panel]
+@inject Attention Attention
+@inject ProsperaApiClient Api
+@if (items is null) { return; } @* still loading *@
+<PanelPage Title="Needs a look" Back="/">
+    @if (items.Count == 0)
+    {
+        <p><strong>All clear.</strong> Late bills, overspent envelopes, unmatched transfers and the like show here.</p>
+    }
+    else { <AttentionRows Items="items" /> }
+    <section class="part" aria-labelledby="look-later">
+        <div class="part-head"><h2 id="look-later">Further ahead</h2></div>
+        <AttentionForecast Items="ahead" />
+    </section>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private IReadOnlyList<AttentionItem>? items;
+    private IReadOnlyList<AttentionItem>? ahead;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var found = await Attention.ListAsync(ct);
+        Api.OnlyRemembered = true;
+        try
+        {
+            ahead = await AttentionEndpoints.WarningsAsync(Api, ct);
+        }
+        catch (ApiNotReadyException)
+        {
+            // js asks for it once the panel is open
+        }
+
+        items = found;
+    }
+}

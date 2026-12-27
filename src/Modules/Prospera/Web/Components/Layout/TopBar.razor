@@ -1,0 +1,48 @@
+@inject PageState State
+@inject Attention Attention
+@* Over every page, scrolling away with it: the area's tabs, then search, what needs a look, and what is under your avatar. On a
+   phone the brand comes first, and search is a button. /search has a field of its own. *@
+<header class="@("topbar" + (Path == SearchEndpoints.Page ? " topbar--search" : ""))">
+    <a class="brand" href="/"><BrandMark />Prospera</a>
+    @if (AppPages.AreaOf(Path) is { Links.Count: > 1 } area)
+    {
+        <nav class="tabs" aria-label="@area.Label">
+            @foreach (var link in area.Links)
+            {
+                <a href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Path) ? "page" : null)">@(link.Tab ?? link.Label)</a>
+            }
+        </nav>
+    }
+    @* js/app.js takes this field's text to /search without it being in an address. *@
+    <form class="topbar-search" role="search" aria-label="Prospera" method="post" action="/search/show" data-finds>
+        <AntiforgeryToken />
+        <label class="visually-hidden" for="top-q">Search Prospera</label>
+        <Icon Name="search" />
+        <input id="top-q" name="q" type="search" maxlength="@Prospera.Server.Search.SearchTerms.TextMax" autocomplete="off" autocapitalize="off"
+               spellcheck="false" enterkeyhint="search" placeholder="Search accounts, bills and more" aria-keyshortcuts="/" required />
+    </form>
+    <div class="topbar-acts">
+        <a class="round-btn round-btn--search" href="@SearchEndpoints.Page" aria-current="@(Path == SearchEndpoints.Page ? "page" : null)">
+            <Icon Name="search" /><span class="visually-hidden">Search</span>
+        </a>
+        <PanelLink Href="@AttentionEndpoints.Page" Class="round-btn" Query="false">
+            <Icon Name="look" /><span class="visually-hidden">Needs a look</span>
+            <span id="look-count" hx-get="@AttentionEndpoints.Count" hx-trigger="load, prospera:written from:document" data-quiet><AttentionCount Count="@Attention.Known" /></span>
+        </PanelLink>
+        <button class="round-btn with-popover" type="button" popovertarget="you"><Avatar Name="@Name" Order="@State.MyOrder" /><span class="visually-hidden">@Name, your menu</span></button>
+        <a class="round-btn without-popover" href="/profile"><Avatar Name="@Name" Order="@State.MyOrder" /><span class="visually-hidden">@Name, your profile</span></a>
+        <div class="pop menu" id="you" popover>
+            @foreach (var link in AppPages.SetUp) { <a href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Path) ? "page" : null)"><Icon Name="@link.Icon" />@link.Label</a> }
+            <hr />
+            <SignOutForm Icon="true" />
+        </div>
+    </div>
+</header>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private PathString Path => Context.Request.Path;
+
+    private string Name => State.Me?.Person?.DisplayName ?? "You";
+}

@@ -1,0 +1,27 @@
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+
+namespace Prospera.Server.Transactions;
+
+/// <summary>
+/// Transfers whose other side should have been here by now. They count as transfers, so a purchase marked by mistake would
+/// be nobody's spending without a word: these are what the pages warn of.
+/// </summary>
+internal static class MissingSides
+{
+    /// <summary>
+    /// The transactions that wait for an account with transactions of its own, once that account has records from after the few days a transfer takes, is
+    /// closed, or ten days have gone by. One from before the account's opening date waits for nothing: its other side is in the opening balance.
+    /// </summary>
+    public static Task<List<TransactionEntity>> FindAsync(ProsperaDbContext db, DateOnly today, CancellationToken ct)
+    {
+        var late = today.AddDays(-PaymentLinker.WaitingDays);
+        return (from t in db.Transactions.AsNoTracking()
+                join a in db.Accounts on t.TransferAccountId equals a.Id
+                where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate
+                    && (t.Date < late || a.ClosedOn != null || db.Transactions.Any(o => o.AccountId == a.Id && o.Date > t.Date.AddDays(TransferMatcher.MaxDaysApart)))
+                orderby t.Date descending, t.Id
+                select t).ToListAsync(ct);
+    }
+}

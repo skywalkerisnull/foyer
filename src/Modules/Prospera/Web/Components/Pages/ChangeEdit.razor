@@ -1,0 +1,44 @@
+@page "/whatif/{id:guid}/changes/{change:guid}/save"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Scenarios
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (view is null) { return; } @* still loading *@
+<PanelPage Title="@view.Of(edited).What" Subtitle="@view.Scenario.Name" Back="@($"/whatif/{Id}")">
+    <div class="row">
+        @if (at > 0) { <PostButton Action="@(Action + "/up")" Label="Move up" Said="Moved" /> }
+        @if (at < view.Scenario.Changes.Count - 1) { <PostButton Action="@(Action + "/down")" Label="Move down" Said="Moved" /> }
+        <PanelLink Href="@(Action + "/remove")" Class="btn">Delete</PanelLink>
+    </div>
+    @if (view.Home is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@view.Refused</p></Notice> }
+    else
+    {
+        <PostForm Action="@(Action + "/save")" Submit="Save change" Cancel="true" Said="Saved">
+            <input type="hidden" name="version" value="@edited.Version" />
+            <ScenarioFields Kind="ScenarioKinds.Of(edited.ChangeCase)" Change="edited" Home="view.Home" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid Change { get; set; }
+    [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private ScenarioView? view;
+    private ScenarioChange edited = null!;
+    private int at;
+
+    private string Action => $"/whatif/{Id}/changes/{Change}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await ScenarioView.LoadAsync(Api, Clock, Id, Years, Context.RequestAborted);
+        at = found.Scenario.Changes.ToList().FindIndex(c => c.Id == Change.ToString());
+        if (at < 0) throw new ApiNotFoundException();
+        edited = found.Scenario.Changes[at];
+        view = found;
+    }
+}

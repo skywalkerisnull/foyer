@@ -1,0 +1,44 @@
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@* When an account is, was or will be a loan's offset. Shown for an offset account, and for any other that was one once. *@
+@if (all is null || ((Account.Kind != AccountKind.Offset || Account.ClosedOn is not null) && all.Times.Count == 0)) { return; }
+<section class="part" id="offset" aria-labelledby="offset-head">
+    <div class="part-head">
+        <h2 id="offset-head">As an offset</h2>
+        @if (all is { Times.Count: > 0, Open.Count: > 0 }) { <PanelLink Href="@Add" Query="false">Add another time</PanelLink> }
+    </div>
+    @if (all.Times.Count == 0)
+    {
+        <p>It isn't linked to a loan, so it doesn't reduce any interest here.</p>
+        @if (all.Open.Count > 0) { <p><PanelLink Href="@Add" Query="false" Class="btn btn--primary">Link it to a loan</PanelLink></p> }
+        else { <p>Add a loan's rate and term first, then link it here. <a class="tap tap--after" href="/loans">Go to loans</a></p> }
+    }
+    else
+    {
+        <ul class="rows">
+            @foreach (var time in all.Times)
+            {
+                <li>
+                    <span class="row-main">
+                        <span class="row-name">@(time.Period.IsOver(Today) ? "Was offset" : "Offset") for <a class="tap" href="/accounts/@time.Loan.Id">@time.Loan.Name</a> @OffsetText.When(time.Period, Today)</span>
+                        @if (time.Period.From is null) { <span class="row-meta">@(time.Period.To is null ? "Counted for as long as the records go." : "Counted from when the records begin.")</span> }
+                        @if (time.Loan.ClosedOn is not null) { <span class="row-meta">That loan is closed. Reopen it to change this.</span> }
+                    </span>
+                    @if (time.Loan.ClosedOn is null) { <PanelLink Href="@($"{time.Address}/change")" Query="false" Class="row-act">Change</PanelLink> }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private OffsetTimes? all;
+
+    private string Add => $"/accounts/{Account.Id}/offset/add";
+
+    protected override async Task OnInitializedAsync() => all = await OffsetTimes.LoadAsync(Api, Account.Id, Names.Accounts);
+}

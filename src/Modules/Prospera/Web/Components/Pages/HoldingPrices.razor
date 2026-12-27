@@ -1,0 +1,29 @@
+@page "/shares/{account:guid}/{security:guid}/prices"
+@attribute [Panel]
+@inherits HoldingPanelBase
+@using Prospera.Server.Infrastructure
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="Prices entered" Subtitle="@What" Back="@Page">
+    @if (IsOpen) { <div class="actions"><PanelLink Href="@(Page + "/price")" Class="btn"><Icon Name="plus" />Enter a price</PanelLink></div> }
+    @if (prices.Count == 0) { <p>There are none yet.</p> }
+    <ul class="rows">
+        @foreach (var each in prices.Take(Most))
+        {
+            <li>
+                <span class="row-main"><strong class="row-name">@UnitText.Price(each.PriceMicros)</strong><span class="row-meta">@DayText.Short(each.Date)</span></span>
+                @if (IsOpen) { <PanelLink Href="@($"{Page}/prices/{DayText.ForInput(each.Date.ToDay())}/delete")" Class="round-btn" aria-label="@($"Delete the price for {DayText.Short(each.Date)}")"><Icon Name="bin" /></PanelLink> }
+            </li>
+        }
+    </ul>
+    @if (prices.Count > Most) { <p class="small soft">The latest @Most of @prices.Count.</p> }
+</PanelPage>
+
+@code {
+    private const int Most = 50;
+
+    private IReadOnlyList<SecurityPrice> prices = [];
+
+    protected override bool ShowsClosed => true;
+
+    protected override async Task LoadAsync(GetHoldingResponse all, CancellationToken ct) => prices = await Api.ListPricesAsync($"{Security}", ct);
+}

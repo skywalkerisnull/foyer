@@ -1,0 +1,15 @@
+@* A goal on the overview. *@
+<li class="env">
+    <a class="env-name" href="@($"{GoalForms.Page}#goal-{Goal.Goal.Id}")">@Goal.Goal.Name</a>
+    <span class="env-left"><GoalStatusBadge Goal="Goal" Today="Today" /></span>
+    <div class="env-bar" aria-hidden="true"><span class="env-spent" style="width:@GoalFigures.Percent(Goal)"></span></div>
+    <div class="env-meta"><GoalFigures Goal="Goal" />
+        @if (Goal.Status != GoalStatus.Reached && GoalText.Expected(Goal, Today) is { } on) { <span>@(GoalText.IsEnvelope(Goal) ? "Plan" : "Forecast"): @on.ToDay().ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</span> }
+        @if (Goal.ExtraWeeklyCents > 0) { <span>@MoneyText.Dollars(GoalText.Up(Goal.ExtraWeeklyCents)) more a week to make it</span> }
+    </div>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public GoalProgress Goal { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+}

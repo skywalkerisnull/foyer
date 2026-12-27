@@ -1,0 +1,173 @@
+@page "/week/envelopes/{id:guid}"
+@attribute [Panel]
+@using Prospera.Server.Budgets
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@using Prospera.Server.Web.Components.Goals
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@{
+    // Rendered before everything is read, too.
+    if (read is null) return;
+    var (at, envelope, figures) = (read.At, read.Envelope, read.Found.Figures);
+    var held = EnvelopeBar.Held(figures);
+}
+<PanelPage Title="@envelope.Name" Subtitle="@($"{at.Budget.Name}, {MoneyText.Format(envelope.WeeklyCents)} a week{(at is { IsNow: true, IsMonth: false } ? "" : $". {BudgetText.Title(at)}")}")" Back="/week">
+    <ChildContent>
+        <div class="env-figure">
+            @if (figures.OverCents > 0) { <p class="big big--short"><Icon Name="alert" /> Over by @MoneyText.Format(figures.OverCents)</p> }
+            else { <p class="big">@MoneyText.Format(figures.LeftCents) <small>left</small></p> }
+            @if (DaysLeft is not null) { <p>@DaysLeft</p> }
+            @if (ahead.Shortfall is { } shortfall) { <p><span class="env-short"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span></p> }
+            @if (envelope.ArchivedFrom is { } stops) { <p>@(stops.ToDay() <= at.Today ? "It stopped" : "It stops") on @DayText.Short(stops). What it holds then goes back to @BudgetText.NoJob.ToLowerInvariant().</p> }
+        </div>
+        @if (envelope.Kind != EnvelopeKind.SetAside) { <EnvelopeBar Line="figures" Pace="Pace" /> }
+        <dl class="sums">
+            <dt>@(at.IsMonth ? "The month's budget" : at.IsNow ? "This week's budget" : "The week's budget")</dt><dd><Money Cents="figures.BudgetCents" /></dd>
+            @if (figures.CarriedInCents != 0) { <dt>Carried in</dt><dd><Money Cents="figures.CarriedInCents" /></dd> }
+            @if (figures.MovedCents != 0) { <dt>@Capital(BudgetText.Moved(figures, moves, called))</dt><dd><Money Cents="figures.MovedCents" /></dd> }
+            <dt>Spent</dt><dd><Money Cents="-figures.SpentCents" /></dd>
+            <dt class="sums-total">Left</dt><dd class="sums-total"><Money Cents="figures.LeftCents" /></dd>
+        </dl>
+        @if (ahead.NextBills.Count > 0)
+        {
+            <p class="small">Next: @foreach (var (index, bill) in ahead.NextBills.Take(MostBills).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="Math.Abs(bill.AmountCents)" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(ahead.NextBills.Count > MostBills ? $" and {ahead.NextBills.Count - MostBills} more" : "")</p>
+        }
+        <section aria-labelledby="transactions">
+            <div class="part-head"><h2 id="transactions">Spent @BudgetText.Within(at)</h2>
+                @if (read.Found.Lines.Count > MostLines) { <PanelLink Href="@(at.Lines(LineKind.Envelope) + "&envelope=" + envelope.Id)">All @read.Found.Lines.Count</PanelLink> }</div>
+            @if (read.Found.Lines.Count == 0) { <p class="soft">Nothing yet.</p> }
+            <BudgetLineList Lines="@([.. read.Found.Lines.Take(MostLines)])" Names="read.Names" Weekday="@(!at.IsMonth)" />
+        </section>
+        @if (goals.Count > 0)
+        {
+            <section aria-labelledby="goals">
+                <div class="part-head"><h2 id="goals">@(goals.Count == 1 ? "Goal" : "Goals")</h2><PanelLink Href="@GoalForms.AddFor(envelope.Id)" Query="false">Add another</PanelLink></div>
+                <ul>@foreach (var goal in goals) { <GoalGlance Goal="goal" Today="at.Today" /> }</ul>
+                <p class="small soft">By what is left this week and the weekly amounts going on, less known bills.</p>
+            </section>
+        }
+        <div class="folds">
+            @if (moves.Count > 0)
+            {
+                <details class="fold">
+                    <summary>Show moves<span class="soft">@moves.Count</span></summary>
+                    <ul class="rows">
+                        @foreach (var move in moves)
+                        {
+                            var into = move.ToEnvelopeId == envelope.Id;
+                            <li>
+                                <span class="row-main"><span class="row-name">@(into ? "In from" : "Out to") @Called(into ? move.FromEnvelopeId : move.ToEnvelopeId), <Money Cents="@(into ? move.AmountCents : -move.AmountCents)" Flow="true" /></span><span class="row-meta">@DayText.Short(move.Date)@(move.Note.Length > 0 ? $". {move.Note}" : "")</span></span>
+                                <PostButton Action="@($"{Address}/moves/{move.Id}/delete")" Label="Take back" Says="@($"Take back {MoneyText.Format(move.AmountCents)} moved on {DayText.Short(move.Date)}")" Said="Taken back" />
+                            </li>
+                        }
+                    </ul>
+                </details>
+            }
+            <details class="fold">
+                <summary>What it covers</summary>
+                @if (Covered.Count == 0) { <p>Nothing yet, so no spending comes out of it. <PanelLink Class="tap tap--after" Href="@($"{Address}/edit")">Choose its categories</PanelLink></p> }
+                else { <ul class="list">@foreach (var name in Covered) { <li>@name</li> }</ul> }
+            </details>
+            <details class="fold">
+                <summary>Amounts each week</summary>
+                <ul class="list">
+                    @foreach (var amount in envelope.Amounts.Reverse()) { <li><span class="list-main">From @DayText.Short(amount.FromWeek)</span><Money Cents="amount.WeeklyCents" /></li> }
+                </ul>
+            </details>
+            @if (read.Found.Weeks.Count > 0)
+            {
+                <details class="fold">
+                    <summary>Week by week</summary>
+                    @Weeks(read.Found.Weeks.Take(Recent))
+                    @if (read.Found.Weeks.Count > Recent) { <details class="data-table"><summary>Earlier weeks</summary>@Weeks(read.Found.Weeks.Skip(Recent))</details> }
+                </details>
+            }
+        </div>
+    </ChildContent>
+    <Foot>
+        @if (read.HasStopped)
+        {
+            <PostButton Action="@($"{Address}/restore")" Label="Bring it back" Said="@($"{envelope.Name} is back")"><input type="hidden" name="version" value="@envelope.Version" /></PostButton>
+            <PanelLink Class="btn" Href="@($"{Address}/edit")">Change</PanelLink>
+        }
+        else
+        {
+            <PanelLink Class="btn btn--primary" Href="@($"{Address}/move")">Move money</PanelLink>
+            <PanelLink Class="btn" Href="@($"{Address}/amount")">Change amount</PanelLink>
+        }
+        <RowMenu Label="@($"More for {envelope.Name}")">
+            @if (!read.HasStopped) { <PanelLink Href="@($"{Address}/edit")"><Icon Name="edit" />Change envelope</PanelLink> }
+            @if (goals.Count == 0 && envelope is { Kind: EnvelopeKind.SetAside } && !read.HasStopped) { <PanelLink Href="@GoalForms.AddFor(envelope.Id)" Query="false"><Icon Name="flag" />Set a goal</PanelLink> }
+            <a href="/changes?record_id=@envelope.Id"><Icon Name="history" />See its changes</a>
+            @if (envelope.ArchivedFrom is null)
+            {
+                <hr />
+                <PanelLink Href="@($"{Address}/stop")" Class="is-danger"><Icon Name="leave" />Stop envelope</PanelLink>
+            }
+            else if (!read.HasStopped)
+            {
+                <PostButton Action="@($"{Address}/restore")" Label="Don't stop it" Said="@($"{envelope.Name} goes on")"><input type="hidden" name="version" value="@envelope.Version" /></PostButton>
+            }
+        </RowMenu>
+    </Foot>
+</PanelPage>
+
+@code {
+    /// <summary>How many weeks show without asking for more.</summary>
+    private const int Recent = 8;
+    private const int MostLines = 5;
+    private const int MostBills = 3;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private EnvelopeRead? read;
+    /// <summary>The same envelope among all of its budget's, which is where its next bills are known.</summary>
+    private EnvelopeLine ahead = new();
+    private IReadOnlyList<EnvelopeMove> moves = [];
+    private IReadOnlyList<GoalProgress> goals = [];
+    private Dictionary<string, string> called = [];
+
+    private string Address => $"/week/envelopes/{Id}";
+
+    private double? Pace => read!.At.IsNow ? (double)(read.At.Today.DayNumber - read.At.From.DayNumber + 1) / (read.At.To.DayNumber - read.At.From.DayNumber + 1) : null;
+
+    private string? DaysLeft => !read!.At.IsNow ? null : (read.At.To.DayNumber - read.At.Today.DayNumber) switch { 0 => "on the last day", 1 => "with 1 day to go", var days => $"with {days} days to go" };
+
+    private IReadOnlyList<string> Covered =>
+        [.. read!.Envelope.CategoryIds.Select(id => read.Names.Category(id)?.Name).OfType<string>().Order(StringComparer.OrdinalIgnoreCase), .. read.Envelope.AccountIds.Select(id => $"Transfers to {read.Names.AccountName(id)}")];
+
+    private string Called(string id) => id.Length == 0 ? BudgetText.NoJob.ToLowerInvariant() : called.GetValueOrDefault(id, "another envelope");
+
+    private static string Capital(string words) => char.ToUpperInvariant(words[0]) + words[1..];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var found = await EnvelopeRead.OfAsync(Api, Context.Request, Id, Clock.Today(), ct);
+        var (movesRead, goalsRead) = (Api.ListMovesAsync(new() { BudgetId = found.At.Budget.Id, From = found.At.From.ToProto(), To = found.At.To.ToProto() }, ct), Api.ListGoalProgressAsync(found.Envelope.Id, ct));
+        var periodRead = Api.GetBudgetPeriodAsync(new() { BudgetId = found.At.Budget.Id, View = found.At.View, Date = found.At.Date.ToProto() }, ct);
+        await Task.WhenAll(movesRead, goalsRead, periodRead);
+        ahead = (await periodRead).Envelopes.FirstOrDefault(e => e.EnvelopeId == found.Envelope.Id) ?? ahead;
+        goals = (await goalsRead).Goals;
+        moves = [.. (await movesRead).Where(m => m.FromEnvelopeId == found.Envelope.Id || m.ToEnvelopeId == found.Envelope.Id)];
+        called = found.All.ToDictionary(e => e.Id, e => e.Name);
+        read = found;
+    }
+
+    private RenderFragment Weeks(IEnumerable<EnvelopeWeek> weeks) =>
+        @<StackedTable Columns="@([new("Week of"), new("Carried in", Right: true), new("Budget", Right: true), new("Spent", Right: true), new("Moved", Right: true), new("Left", Right: true)])">
+            @foreach (var week in weeks)
+            {
+                <tr>
+                    <th scope="row"><PanelLink Class="env-name" Href="@((read!.At with { View = BudgetView.Week, Date = week.Week.ToDay() }).Envelope(read.Envelope.Id))">@DayText.Short(week.Week)</PanelLink></th>
+                    <Cell Label="Carried in" Right="true"><Money Cents="week.Figures.CarriedInCents" /></Cell>
+                    <Cell Label="Budget" Right="true"><Money Cents="week.Figures.BudgetCents" /></Cell>
+                    <Cell Label="Spent" Right="true"><Money Cents="week.Figures.SpentCents" /></Cell>
+                    <Cell Label="Moved" Right="true"><Money Cents="week.Figures.MovedCents" /></Cell>
+                    <Cell Label="Left" Right="true">@if (week.Figures.OverCents > 0) { <EnvelopeLeft Line="week.Figures" /> } else { <Money Cents="week.Figures.LeftCents" /> }</Cell>
+                </tr>
+            }
+        </StackedTable>;
+}

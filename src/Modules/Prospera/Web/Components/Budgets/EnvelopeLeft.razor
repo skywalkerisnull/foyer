@@ -1,0 +1,7 @@
+@* What an envelope has left, or by how much it is over: a word and an icon, not colour alone. *@
+@if (Line.OverCents > 0) { <span class="state state--problem"><Icon Name="alert" />Over by @MoneyText.Format(Line.OverCents)</span> }
+else { <strong class="money">@MoneyText.Format(Line.LeftCents)</strong><span>&#32;left</span> }
+
+@code {
+    [Parameter, EditorRequired] public EnvelopeLine Line { get; set; } = null!;
+}

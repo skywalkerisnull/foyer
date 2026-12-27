@@ -1,0 +1,42 @@
+@using Prospera.Server.Web.Components.Budgets
+@* One date something recurring is due, and whether it happened. It opens what paid it; what can be done at once is in its menu. *@
+<li>
+    <DateMark Day="Day" />
+    <span class="row-main"><PanelLink Class="row-name" Href="@Address">@Due.Name</PanelLink><span class="row-meta">@About</span></span>
+    <span class="row-end">
+        <span class="@($"amount {(Cents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(Cents, plus: true)</span>
+        @if (Look is { } look) { <span class="@($"badge {look.Css}".TrimEnd())"><Icon Name="@look.Icon" />@look.Words</span> }
+    </span>
+    <span class="row-end--acts">
+        <RowMenu Label="@($"More for {Due.Name}, {DayText.Short(Day)}")">
+            <PanelLink Href="@Address"><Icon Name="check" />@(Due.State == OccurrenceState.Paid ? "See what paid it" : "Say what paid it")</PanelLink>
+            @if (Due.State is not (OccurrenceState.Paid or OccurrenceState.Skipped)) { <PostButton Action="@($"{Address}/skip")" Label="Skip this one" Says="@($"Skip {Due.Name}, {DayText.Short(Day)}")" /> }
+            <PanelLink Href="@RecurringForms.Item(Due.ItemId)"><Icon Name="repeat" />Open @Due.Name</PanelLink>
+        </RowMenu>
+    </span>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public Occurrence Due { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private DateOnly Day => Due.Due.ToDay();
+    private string Address => RecurringForms.OccurrencePage(Due.ItemId, Day);
+    private long Cents => Due.HasActualCents ? Due.ActualCents : Due.PlannedCents;
+
+    private string About => Due.Kind == RecurringKind.Transfer
+        ? $"{Names.AccountName(Due.PlannedCents < 0 ? Due.AccountId : Due.OtherAccountId)} to {Names.AccountName(Due.PlannedCents < 0 ? Due.OtherAccountId : Due.AccountId)}"
+        : $"{(Due.Kind == RecurringKind.Income ? "Into" : "From")} {Names.AccountName(Due.AccountId)}";
+
+    /// <summary>Its state, unless it is only still to come: its date says that.</summary>
+    private (string Css, string Icon, string Words)? Look => Due.State switch
+    {
+        OccurrenceState.Paid => ("badge--in", "check", $"Paid {BudgetText.Day(Due.PaidOn.ToDay())}"),
+        OccurrenceState.Late => ("badge--warn", "alert", Today.DayNumber - Day.DayNumber is var days && days == 1 ? "Late, 1 day" : $"Late, {days} days"),
+        OccurrenceState.Missed => ("badge--warn", "alert", "Missed"),
+        OccurrenceState.Skipped => ("", "equal", "Skipped"),
+        _ when Day == Today => ("", "clock", "Due today"),
+        _ => null,
+    };
+}

@@ -1,0 +1,18 @@
+@* A message in the page. A warning and an error always have words that say so. *@
+<div class="@($"notice {Tone switch { NoticeTone.Warn => "notice--warn", NoticeTone.Error => "notice--error", _ => "" }}".TrimEnd())"
+     role="@(Tone == NoticeTone.Error ? "alert" : "status")" tabindex="@(Focus ? "-1" : null)" autofocus="@Focus">
+    <Icon Name="@(Icon ?? (Tone == NoticeTone.Info ? "info" : "alert"))" />
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public NoticeTone Tone { get; set; }
+    /// <summary>Another icon than the tone's own.</summary>
+    [Parameter] public string? Icon { get; set; }
+    /// <summary>Moves the browser to this notice as the page opens, so a refusal far down the page is seen.</summary>
+    [Parameter] public bool Focus { get; set; }
+    /// <summary>A p, then any button or link.</summary>
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    public enum NoticeTone { Info, Warn, Error }
+}

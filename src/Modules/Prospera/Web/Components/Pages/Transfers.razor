@@ -1,0 +1,263 @@
+@page "/transfers"
+@inject ProsperaApiClient Api
+@inject PageState State
+@using System.Globalization
+@if (names is null) { return; } @* still loading *@
+@if (asked.Show.Length > 0) { <a class="back" href="@TransfersAsked.Page"><Icon Name="left" />Transfers</a> }
+<PageHead Title="@Title" Subtitle="@(asked.Show.Length > 0 ? null : "Money between your own accounts. It isn't spending or income.")" />
+@if (State.Refused is null && Linked is { } linked)
+{
+    <Notice Icon="check"><p>@(linked switch { 0 => "There was nothing clear left to confirm.", 1 => "1 transfer confirmed.", _ => $"{linked} transfers confirmed." })</p></Notice>
+}
+@if (asked.Show is TransfersAsked.Confirmed or TransfersAsked.Linked)
+{
+    <section class="sheet">
+        @if (linkedRows.Count == 0) { <p class="part">None yet.</p> }
+        @foreach (var month in linkedRows.GroupBy(t => (DateOf(t).Year, DateOf(t).Month)))
+        {
+            <section class="part">
+                <h2 class="tr-month">@DateOf(month.First()).ToDay().ToString("MMMM yyyy", CultureInfo.InvariantCulture)</h2>
+                <ul class="rows">@foreach (var transfer in month) { @Item(transfer) }</ul>
+            </section>
+        }
+    </section>
+    <div class="pager">
+        @if (asked.PageToken.Length > 0) { <a class="btn" href="@((asked with { PageToken = "", Shown = TransfersAsked.Step }).Url())">Newest</a> }
+        @if (more is not null) { <a class="btn" href="@more.Value.Href">@more.Value.Label</a> }
+    </div>
+}
+else
+{
+    <section class="sheet">
+        @if (Shows(TransfersAsked.Clear, clear.Count))
+        {
+            <section class="part" id="clear">
+                <div class="part-head">
+                    <h2>@(clear.Count == 1 ? "1 clear match" : $"{clear.Count} clear matches")<Explain Label="What a clear match is">Opposite amounts in two accounts, within 3 days of each other. Confirming takes their categories off. Unlinking gives them back.</Explain></h2>
+                    @if (clear.Count > 1)
+                    {
+                        <form method="post" action="@ConfirmAll" hx-post="@ConfirmAll" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                            <AntiforgeryToken />
+                            <button class="btn btn--primary" type="submit">Confirm all</button>
+                        </form>
+                    }
+                </div>
+                <ul class="rows tr-pairs">@foreach (var pair in Some(clear)) { <TransferPair Pair="pair" Names="names" /> }</ul>
+                @All(TransfersAsked.Clear, clear.Count)
+            </section>
+        }
+        @if (Shows(TransfersAsked.Unsure, unclear.Count))
+        {
+            <section class="part" id="unsure">
+                <div class="part-head"><h2>Check these yourself<Explain Label="Why these need you">Prospera isn't certain of these, so "Confirm all" leaves them out.</Explain></h2></div>
+                <ul class="rows tr-pairs">@foreach (var pair in Some(unclear)) { <TransferPair Pair="pair" Names="names" Why="@Why(pair)" /> }</ul>
+                @All(TransfersAsked.Unsure, unclear.Count)
+            </section>
+        }
+        @if (clear.Count + unclear.Count == 0 && asked.Show is "" or TransfersAsked.Clear or TransfersAsked.Unsure)
+        {
+            <section class="part">
+                <h2>Nothing to confirm</h2>
+                <p class="soft">Prospera looks for opposite amounts in two accounts, within 3 days of each other. New ones show here after an import.</p>
+            </section>
+        }
+        @if (Shows(TransfersAsked.Missing, missing.Count))
+        {
+            <section class="part" id="missing">
+                <div class="part-head"><h2>@TransferText.Missing(missing.Count)<Explain Label="What to do about these">They count as transfers, so not as spending. Import the other account's file, or undo one that wasn't a transfer.</Explain></h2></div>
+                <ul class="rows">
+                    @foreach (var side in Some(missing))
+                    {
+                        <li>
+                            <div class="row-main">
+                                <PanelLink Href="@($"/transactions/{side.TransactionId}")" Query="false" Class="row-name">@(side.AmountCents < 0 ? $"{side.AccountName} to {side.OtherAccountName}" : $"{side.OtherAccountName} to {side.AccountName}")</PanelLink>
+                                <span class="row-meta">@DayText.Short(side.Date), @side.Description. @side.OtherAccountName doesn't show it.</span>
+                            </div>
+                            <div class="row-end--acts">
+                                <span class="amount"><Money Cents="Math.Abs(side.AmountCents)" /></span>
+                                @if (names.IsOpen(side.AccountId))
+                                {
+                                    <RowMenu Label="@Unique($"More for {MoneyText.Format(Math.Abs(side.AmountCents))} {side.AccountName} doesn't match")"><PanelLink Href="@($"/transfers/{side.TransactionId}/undo-missing")" Class="is-danger"><Icon Name="close" />It wasn't a transfer</PanelLink></RowMenu>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+                @All(TransfersAsked.Missing, missing.Count)
+            </section>
+        }
+        @if (Shows(TransfersAsked.Joined, joined.Count))
+        {
+            <section class="part" id="joined">
+                <div class="part-head"><h2>@(joined.Count == 1 ? "1 payment marked on both accounts" : $"{joined.Count} payments marked on both accounts")<Explain Label="What these are">Each is taken for one payment, so it pays back what is owed once. If one of its transactions wasn't part of it, unlink that one.</Explain></h2></div>
+                <ul class="rows">
+                    @foreach (var payment in Some(joined))
+                    {
+                        <li>
+                            <div class="row-main">
+                                <span class="row-name">@TransferText.Joined(payment, names)</span>
+                                @foreach (var side in payment.Left.Concat(payment.Arrived)) { <PanelLink Href="@($"/transactions/{side.TransactionId}")" Query="false" Class="row-meta tr-side">@TransferText.Side(side, names)</PanelLink> }
+                                @if (TransferText.StillMissing(payment) is { } lost) { <span class="row-meta tr-why"><Icon Name="alert" /> @lost</span> }
+                            </div>
+                            <span class="amount"><Money Cents="payment.Left.Sum(s => -s.AmountCents)" /></span>
+                        </li>
+                    }
+                </ul>
+                @All(TransfersAsked.Joined, joined.Count)
+            </section>
+        }
+        @if (asked.Show.Length == 0)
+        {
+            <section class="part">
+                <ul class="rows tr-lists">
+                    @if (automatic.TotalCount > 0) { @List("linked", TransfersAsked.Linked, "Linked by Prospera", "By itself, when certain", automatic.TotalCount) }
+                    @List("confirmed", TransfersAsked.Confirmed, "Confirmed", "By one of you", confirmed.TotalCount)
+                </ul>
+            </section>
+        }
+    </section>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    /// <summary>How many were just confirmed.</summary>
+    [SupplyParameterFromQuery(Name = "linked")] private int? Linked { get; set; }
+
+    private TransfersAsked asked = new();
+    private HouseholdNames? names;
+    private List<TransferSuggestion> clear = [];
+    private List<TransferSuggestion> unclear = [];
+    private IReadOnlyList<MissingSide> missing = [];
+    private IReadOnlyList<JoinedPayment> joined = [];
+    /// <summary>Their transactions, which wait for no other side.</summary>
+    private HashSet<string> together = [];
+    private ListTransfersResponse confirmed = new();
+    private ListTransfersResponse automatic = new();
+    /// <summary>Those listed, when the page is one of the two lists.</summary>
+    private List<Transfer> linkedRows = [];
+    private (string Href, string Label)? more;
+    /// <summary>Those marked as a transfer already that are also in a suggestion.</summary>
+    private HashSet<string> waited = [];
+    private readonly Dictionary<string, int> menus = [];
+
+    private string ConfirmAll => "/transfers/link-clear" + Context.Request.QueryString;
+
+    private string Title => asked.Show switch
+    {
+        TransfersAsked.Confirmed => FormattableString.Invariant($"{confirmed.TotalCount:N0} confirmed"),
+        TransfersAsked.Linked => FormattableString.Invariant($"{automatic.TotalCount:N0} linked by Prospera"),
+        TransfersAsked.Clear => "Clear matches",
+        TransfersAsked.Unsure => "Matches to check",
+        TransfersAsked.Missing => "Missing sides",
+        TransfersAsked.Joined => "Marked on both accounts",
+        _ => "Transfers",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        asked = TransfersAsked.Of(Context.Request.Query);
+        var ct = Context.RequestAborted;
+        var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct), ListAsync(TransferLinker.Person, TransfersAsked.Confirmed), ListAsync(TransferLinker.Prospera, TransfersAsked.Linked));
+        var (lost, joining) = (Api.ListMissingSidesAsync(ct), Api.ListJoinedPaymentsAsync(ct));
+        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining);
+        joined = await joining;
+        together = joined.SelectMany(p => p.Left.Concat(p.Arrived)).Select(s => s.TransactionId).ToHashSet();
+        missing = [.. (await lost).Where(m => !together.Contains(m.TransactionId))];
+        (clear, unclear) = ([.. (await suggesting).Where(s => s.Unambiguous)], [.. (await suggesting).Where(s => !s.Unambiguous)]);
+        (confirmed, automatic) = (await listing, await linking);
+        waited = [.. unclear.SelectMany(p => new[] { p.Outgoing, p.Incoming }).Where(t => t.TransferAccountId.Length > 0).Select(t => t.Id)];
+        names = await loading;
+
+        async Task<ListTransfersResponse> ListAsync(TransferLinker by, string show)
+        {
+            if (asked.Show != show) return await Api.ListTransfersAsync(new() { LinkedBy = by }, ct);
+            ListTransfersResponse page;
+            try
+            {
+                page = await Api.ListTransfersAsync(new() { LinkedBy = by, PageToken = asked.PageToken }, ct);
+            }
+            catch (ApiValidationException)
+            {
+                asked = asked with { PageToken = "" }; // An address changed by hand: start from the newest.
+                page = await Api.ListTransfersAsync(new() { LinkedBy = by }, ct);
+            }
+
+            var (first, rows) = (page, page.Transfers.ToList());
+            while (rows.Count < asked.Shown && page.NextPageToken.Length > 0)
+            {
+                page = await Api.ListTransfersAsync(new() { LinkedBy = by, PageToken = page.NextPageToken }, ct);
+                rows.AddRange(page.Transfers);
+            }
+
+            linkedRows = [.. rows.Take(asked.Shown)];
+            more = rows.Count <= asked.Shown && page.NextPageToken.Length == 0 ? null
+                : asked.Shown < TransfersAsked.Most ? ((asked with { Shown = asked.Shown + TransfersAsked.Step }).Url() + "#transfer-" + RowOf(linkedRows[^1]).Id, $"Show {TransfersAsked.Step} more")
+                : ((asked with { PageToken = page.NextPageToken, Shown = TransfersAsked.Step }).Url(), "Older");
+            return first;
+        }
+    }
+
+    private static Transaction RowOf(Transfer transfer) => (transfer.Outgoing ?? transfer.Incoming)!;
+    private static Google.Type.Date DateOf(Transfer transfer) => RowOf(transfer).Date;
+
+    /// <summary>Whether the page has this part: the page itself has each that isn't empty.</summary>
+    private bool Shows(string kind, int count) => count > 0 && (asked.Show.Length == 0 || asked.Show == kind);
+
+    private IEnumerable<T> Some<T>(IReadOnlyList<T> all) => asked.Show.Length > 0 ? all.Take(TransfersAsked.Most) : all.Take(TransfersAsked.Few);
+
+    private RenderFragment? All(string kind, int count) =>
+        asked.Show.Length == 0 ? count <= TransfersAsked.Few ? null : @<a class="more" href="@(new TransfersAsked(kind).Url())">All @count</a>
+        : count <= TransfersAsked.Most ? null : @<p class="part-note">And @(count - TransfersAsked.Most) more. They show as you deal with these.</p>;
+
+    private static RenderFragment List(string id, string kind, string name, string by, int count) =>
+        @<li id="@id">
+            <div class="row-main"><a class="row-name" href="@(new TransfersAsked(kind).Url())">@name</a><span class="row-meta">@by</span></div>
+            <span class="row-end--acts"><span class="amount">@count.ToString("N0", CultureInfo.InvariantCulture)</span><Icon Name="right" /></span>
+        </li>;
+
+    /// <summary>A menu's name, which no other on the page may have: two transfers can be alike in every word.</summary>
+    private string Unique(string label) => (menus[label] = menus.GetValueOrDefault(label) + 1) is > 1 and var nth ? $"{label}, {nth}" : label;
+
+    private RenderFragment Item(Transfer transfer)
+    {
+        var row = RowOf(transfer);
+        var (from, to) = (names!.AccountName(transfer.Outgoing?.AccountId ?? row.TransferAccountId), names.AccountName(transfer.Incoming?.AccountId ?? row.TransferAccountId));
+        var why = TransferText.ByProspera(transfer.Outgoing) ?? TransferText.ByProspera(transfer.Incoming);
+        var open = new[] { transfer.Outgoing, transfer.Incoming }.All(t => t is null || names.IsOpen(t.AccountId));
+        return @<li id="@("transfer-" + row.Id)">
+            <div class="row-main">
+                <PanelLink Href="@($"/transactions/{row.Id}")" Query="false" Class="row-name">@from to @to</PanelLink>
+                <span class="row-meta">@DayText.Short(row.Date), @row.Description</span>
+                @if (together.Contains(row.Id)) { <span class="row-meta">Taken together with its other side</span> }
+                else if (TransferText.IsWaiting(row, names)) { <span class="row-meta">@(names.AccountName(row.TransferAccountId)), @TransferText.NotInRecords@(waited.Contains(row.Id) ? ". What may be its other side is in the matches to check." : "")</span> }
+                @if (why is not null) { <span class="row-meta">@why</span> }
+                @if (!open) { <span class="row-meta">Closed account</span> }
+            </div>
+            <div class="row-end--acts">
+                <span class="amount"><Money Cents="Math.Abs(row.AmountCents)" /></span>
+                @if (open)
+                {
+                    <RowMenu Label="@Unique($"More for {MoneyText.Format(Math.Abs(row.AmountCents))} from {from} to {to} on {DayText.Short(row.Date)}")">
+                        <PanelLink Href="@($"/transfers/{row.Id}/unlink")" Class="is-danger"><Icon Name="close" />Unlink</PanelLink>
+                    </RowMenu>
+                }
+            </div>
+        </li>;
+    }
+
+    private string Why(TransferSuggestion pair)
+    {
+        if (pair.Undone) return "You undid a link of one of these before, so Prospera leaves it to you.";
+        if (pair.Outgoing.TransferAccountId.Length + pair.Incoming.TransferAccountId.Length > 0) return "One side is marked as a transfer already, but this may not be its other side.";
+        var (ins, outs) = (unclear.Count(p => p.Outgoing.Id == pair.Outgoing.Id) - 1, unclear.Count(p => p.Incoming.Id == pair.Incoming.Id) - 1);
+        return (ins, outs) switch
+        {
+            (> 0, > 0) => $"The money out also fits {Others(ins, "deposit")}, and the money in also fits {Others(outs, "payment")}.",
+            (> 0, _) => $"The money out also fits {Others(ins, "deposit")}.",
+            _ => $"The money in also fits {Others(outs, "payment")}.",
+        };
+
+        static string Others(int count, string word) => count == 1 ? $"1 other {word}" : $"{count} other {word}s";
+    }
+}

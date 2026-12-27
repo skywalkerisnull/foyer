@@ -1,0 +1,21 @@
+@page "/week/settings/{budgetId:guid}/start"
+@attribute [Panel(Modal = true)]
+@inject ProsperaApiClient Api
+@if (budget is null) { return; } @* still loading *@
+<PanelPage Title="Change the start" Subtitle="@budget.Name" Back="/week/settings">
+    <PostForm Action="@($"/week/settings/{budget.Id}/start")" Submit="Save start" Cancel="true" Said="Start changed">
+        <input type="hidden" name="version" value="@budget.Version" />
+        <p>Transactions before then are ignored.</p>
+        <Field Name="start_week" Label="First week" Type="date" Value="@DayText.ForInput(budget.StartWeek.ToDay())" Hint="Any day in it. Weeks start on Monday." />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid BudgetId { get; set; }
+
+    private Budget? budget;
+
+    protected override async Task OnInitializedAsync() =>
+        budget = (await Api.ListBudgetsAsync(Context.RequestAborted)).FirstOrDefault(b => b.Id == BudgetId.ToString()) ?? throw new ApiNotFoundException();
+}

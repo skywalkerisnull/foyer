@@ -1,0 +1,462 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/frequency.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Income, bills and transfers that come again and again, and whether each has happened.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Amounts are in
+// whole cents, as the item's own account sees them: money in is positive and money out is negative.
+//
+// Each date an item is due on is an occurrence. It is paid by the nearest transaction in the item's account
+// that contains its text, from 4 days before to 6 days after, with the same sign and, unless the amount
+// varies, within 5% of it. That is worked out each time it is asked for. Only "skip this one" and "this
+// transaction paid it" are stored.
+service RecurringService {
+  // Lists recurring items by kind and name.
+  rpc ListRecurringItems(ListRecurringItemsRequest) returns (ListRecurringItemsResponse) {
+    option (google.api.http) = {get: "/v1/recurring"};
+  }
+
+  // Adds a recurring item.
+  rpc CreateRecurringItem(CreateRecurringItemRequest) returns (CreateRecurringItemResponse) {
+    option (google.api.http) = {
+      post: "/v1/recurring"
+      body: "*"
+      response_body: "item"
+    };
+  }
+
+  // Changes a recurring item, for its past occurrences too: end it and add another to keep them as they
+  // were. ABORTED when it changed since the version given.
+  rpc UpdateRecurringItem(UpdateRecurringItemRequest) returns (UpdateRecurringItemResponse) {
+    option (google.api.http) = {
+      put: "/v1/recurring/{id}"
+      body: "*"
+      response_body: "item"
+    };
+  }
+
+  // Ends a recurring item: nothing is due after its last date, and earlier occurrences stay. ABORTED when it
+  // changed since the version given.
+  rpc EndRecurringItem(EndRecurringItemRequest) returns (EndRecurringItemResponse) {
+    option (google.api.http) = {
+      post: "/v1/recurring/{id}:end"
+      body: "*"
+      response_body: "item"
+    };
+  }
+
+  // Removes a recurring item. FAILED_PRECONDITION once one of its occurrences is paid: end it instead.
+  rpc DeleteRecurringItem(DeleteRecurringItemRequest) returns (DeleteRecurringItemResponse) {
+    option (google.api.http) = {delete: "/v1/recurring/{id}"};
+  }
+
+  // Lists what is due in a period, by date, whether or not it has been paid.
+  rpc ListOccurrences(ListOccurrencesRequest) returns (ListOccurrencesResponse) {
+    option (google.api.http) = {get: "/v1/recurring/occurrences"};
+  }
+
+  // Says an occurrence won't happen. It replaces a transaction chosen for it.
+  rpc SkipOccurrence(SkipOccurrenceRequest) returns (SkipOccurrenceResponse) {
+    option (google.api.http) = {
+      post: "/v1/recurring/{id}:skip"
+      body: "*"
+      response_body: "occurrence"
+    };
+  }
+
+  // Says which transaction paid an occurrence, whatever its date, amount or description. FAILED_PRECONDITION
+  // when it was chosen for another one.
+  rpc MatchOccurrence(MatchOccurrenceRequest) returns (MatchOccurrenceResponse) {
+    option (google.api.http) = {
+      post: "/v1/recurring/{id}:match"
+      body: "*"
+      response_body: "occurrence"
+    };
+  }
+
+  // Takes back what SkipOccurrence or MatchOccurrence said, so the occurrence is matched by itself again.
+  rpc ClearOccurrence(ClearOccurrenceRequest) returns (ClearOccurrenceResponse) {
+    option (google.api.http) = {
+      post: "/v1/recurring/{id}:clear"
+      body: "*"
+      response_body: "occurrence"
+    };
+  }
+
+  // Lists what seems to recur in the last 13 months and isn't a recurring item yet: income, then bills, then
+  // transfers, with what comes to the most a week first. Transfers count only once they are confirmed.
+  rpc ListRecurringSuggestions(ListRecurringSuggestionsRequest) returns (ListRecurringSuggestionsResponse) {
+    option (google.api.http) = {get: "/v1/recurring/suggestions"};
+  }
+
+  // Says a suggestion isn't recurring, so it isn't made again for that account and key. Doing it again changes
+  // nothing.
+  rpc DismissRecurringSuggestion(DismissRecurringSuggestionRequest) returns (DismissRecurringSuggestionResponse) {
+    option (google.api.http) = {
+      post: "/v1/recurring/suggestions:dismiss"
+      body: "*"
+    };
+  }
+}
+
+// What a recurring item is.
+enum RecurringKind {
+  // Not given.
+  RECURRING_KIND_UNSPECIFIED = 0;
+  // Money earned, such as pay.
+  RECURRING_KIND_INCOME = 1;
+  // Money spent, such as electricity.
+  RECURRING_KIND_BILL = 2;
+  // Money moved between the household's accounts, such as a contribution or a loan repayment.
+  RECURRING_KIND_TRANSFER = 3;
+}
+
+// Whether something due has happened.
+enum OccurrenceState {
+  // Not given.
+  OCCURRENCE_STATE_UNSPECIFIED = 0;
+  // A transaction paid it.
+  OCCURRENCE_STATE_PAID = 1;
+  // Not paid, and due today or later.
+  OCCURRENCE_STATE_DUE = 2;
+  // Not paid, and up to 14 days past due. Still counted as owing.
+  OCCURRENCE_STATE_LATE = 3;
+  // Not paid, and more than 14 days past due. No longer counted.
+  OCCURRENCE_STATE_MISSED = 4;
+  // Someone said it won't happen.
+  OCCURRENCE_STATE_SKIPPED = 5;
+}
+
+// Something that comes again and again.
+message RecurringItem {
+  // The item's id, a UUID.
+  string id = 1;
+  // What it is called, 1 to 100 characters.
+  string name = 2;
+  // What it is.
+  RecurringKind kind = 3;
+  // The id of the account it is paid from or into.
+  string account_id = 4;
+  // The id of the account at the other end of a transfer; empty for the other kinds.
+  string other_account_id = 5;
+  // The category's id; empty for a transfer.
+  string category_id = 6;
+  // The id of the person who earns it; empty when it is nobody's in particular, or isn't income.
+  string person_id = 7;
+  // How much each time: positive into the account, negative out of it. The amount in force on next_unpaid, or
+  // today when there is none.
+  int64 amount_cents = 8;
+  // Whether that amount differs from one time to the next, so any amount can pay it.
+  bool varies = 9;
+  // How often it comes. Never FREQUENCY_ONCE.
+  Frequency frequency = 10;
+  // The first date it is due.
+  google.type.Date first_due = 11;
+  // No date after this one is due; not set while it goes on.
+  google.type.Date last_due = 12;
+  // The text its transactions contain, in upper case with single spaces.
+  string match_text = 13;
+  // The first date it is due from today on; not set when there is none.
+  google.type.Date next_due = 14;
+  // The amount as so much a week, never negative: rounded up for money out and down for money in.
+  int64 weekly_cents = 15;
+  // Changes each time the item is saved. Send it back when changing it.
+  uint32 version = 16;
+  // Its amounts, earliest first, each until the next one. The first covers any date before it too.
+  repeated RecurringAmount amounts = 17;
+  // Whether a transaction has paid any of its dates. Its frequency, first date and accounts can't change then.
+  bool has_payments = 18;
+  // The first date that is still waited for: one that is late, up to 14 days ago, otherwise the next one that isn't
+  // paid or skipped already. Not set when there is none.
+  google.type.Date next_unpaid = 19;
+}
+
+// What a recurring item comes to from a date on.
+message RecurringAmount {
+  // The date it is due that the amount is from.
+  google.type.Date from = 1;
+  // How much each time, with the sign of the item's other amounts.
+  int64 amount_cents = 2;
+  // Whether it differs from one time to the next.
+  bool varies = 3;
+}
+
+// One date a recurring item is due on.
+message Occurrence {
+  // The item's id.
+  string item_id = 1;
+  // The date it is due.
+  google.type.Date due = 2;
+  // What the item is called.
+  string name = 3;
+  // What the item is.
+  RecurringKind kind = 4;
+  // The id of the item's account, whose side the amounts are from.
+  string account_id = 5;
+  // The id of the account at the other end of a transfer; empty for the other kinds.
+  string other_account_id = 6;
+  // The category's id; empty for a transfer.
+  string category_id = 7;
+  // The item's amount.
+  int64 planned_cents = 8;
+  // Whether it has happened.
+  OccurrenceState state = 9;
+  // The id of the transaction that paid it; empty unless it is paid. A transfer is paid once either account has
+  // shown it: this is the item's account's transaction if there is one, otherwise the other account's.
+  string transaction_id = 10;
+  // That transaction's amount, from the side of the item's account; not set unless it is paid.
+  optional int64 actual_cents = 11;
+  // That transaction's date; not set unless it is paid.
+  google.type.Date paid_on = 12;
+  // Whether someone chose its transaction or skipped it, so ClearOccurrence would change it.
+  bool corrected = 13;
+  // Whether the item's account has shown it.
+  bool in_account = 14;
+  // Whether the account at the other end of a transfer has shown it.
+  bool in_other_account = 15;
+}
+
+// Asks for recurring items.
+message ListRecurringItemsRequest {
+  // Whether to include those whose last date has passed.
+  bool include_ended = 1;
+}
+
+// Recurring items.
+message ListRecurringItemsResponse {
+  // The items, by kind and name.
+  repeated RecurringItem items = 1;
+}
+
+// Adds a recurring item.
+message CreateRecurringItemRequest {
+  // What to call it, 1 to 100 characters.
+  string name = 1;
+  // What it is.
+  RecurringKind kind = 2;
+  // The account's id. It is open and its balance comes from transactions.
+  string account_id = 3;
+  // The id of the account at the other end, for a transfer only.
+  string other_account_id = 4;
+  // The category's id, except for a transfer: of the income kind for income, of the spending kind for a bill.
+  string category_id = 5;
+  // The id of the person who earns it, or empty. For income only.
+  string person_id = 6;
+  // How much each time, not zero: positive for income, negative for a bill, and for a transfer positive when
+  // it comes into the account.
+  int64 amount_cents = 7;
+  // Whether the amount differs from one time to the next.
+  bool varies = 8;
+  // How often it comes. FREQUENCY_ONCE is refused.
+  Frequency frequency = 9;
+  // The first date it is due, at most ten years from now.
+  google.type.Date first_due = 10;
+  // The last date it may be due, or not set.
+  google.type.Date last_due = 11;
+  // The text its transactions contain, 1 to 200 characters, ignoring case and repeated spaces.
+  string match_text = 12;
+}
+
+// The recurring item added.
+message CreateRecurringItemResponse {
+  // The new item.
+  RecurringItem item = 1;
+}
+
+// Changes a recurring item. Every field but amount_from is set, under the same limits as a new one. Once
+// something has paid it, its frequency, first date and accounts stay as they are.
+message UpdateRecurringItemRequest {
+  // The item's id.
+  string id = 1;
+  // The version of the item this change was made from.
+  uint32 version = 2;
+  // What to call it.
+  string name = 3;
+  // What it is.
+  RecurringKind kind = 4;
+  // The account's id. One it already has may be closed.
+  string account_id = 5;
+  // The id of the account at the other end, for a transfer only. One it already has may be closed.
+  string other_account_id = 6;
+  // The category's id, except for a transfer. One it already has may be archived.
+  string category_id = 7;
+  // The id of the person who earns it, or empty. For income only.
+  string person_id = 8;
+  // How much each time, from amount_from on. Money in can't become money out, or the other way round.
+  int64 amount_cents = 9;
+  // Whether the amount differs from one time to the next.
+  bool varies = 10;
+  // How often it comes.
+  Frequency frequency = 11;
+  // The first date it is due. Corrections to dates that are no longer due are forgotten.
+  google.type.Date first_due = 12;
+  // The last date it may be due, or not set.
+  google.type.Date last_due = 13;
+  // The text its transactions contain.
+  string match_text = 14;
+  // The date it is due, or that one of its amounts is from, that the amount, and whether it varies, are from;
+  // earlier dates keep what they had, and later amounts are replaced. Not set for next_unpaid, and then nothing
+  // changes when the amount is already in force on that date. A date that was paid stays paid.
+  google.type.Date amount_from = 15;
+}
+
+// The recurring item after the change.
+message UpdateRecurringItemResponse {
+  // The changed item.
+  RecurringItem item = 1;
+}
+
+// Ends a recurring item.
+message EndRecurringItemRequest {
+  // The item's id.
+  string id = 1;
+  // The last date it may be due, not before the first.
+  google.type.Date last_due = 2;
+  // The version of the item this change was made from.
+  uint32 version = 3;
+}
+
+// The recurring item after the change.
+message EndRecurringItemResponse {
+  // The ended item.
+  RecurringItem item = 1;
+}
+
+// Removes a recurring item.
+message DeleteRecurringItemRequest {
+  // The item's id.
+  string id = 1;
+}
+
+// The recurring item was removed.
+message DeleteRecurringItemResponse {}
+
+// Asks what is due in a period of at most two years.
+message ListOccurrencesRequest {
+  // The first date.
+  google.type.Date from = 1;
+  // The last date, at most ten years from now.
+  google.type.Date to = 2;
+  // Only those in or out of this account, at either end; empty for all.
+  string account_id = 3;
+  // Only those in or out of this budget's accounts, at either end; empty for all.
+  string budget_id = 4;
+}
+
+// What is due in a period.
+message ListOccurrencesResponse {
+  // The occurrences, by date.
+  repeated Occurrence occurrences = 1;
+}
+
+// Says an occurrence won't happen.
+message SkipOccurrenceRequest {
+  // The item's id.
+  string id = 1;
+  // The date it is due.
+  google.type.Date due = 2;
+}
+
+// The occurrence after the change.
+message SkipOccurrenceResponse {
+  // The skipped occurrence.
+  Occurrence occurrence = 1;
+}
+
+// Says which transaction paid an occurrence.
+message MatchOccurrenceRequest {
+  // The item's id.
+  string id = 1;
+  // The date it was due.
+  google.type.Date due = 2;
+  // The transaction's id. It is in the item's account and goes the same way, or for a transfer in the other account
+  // and goes the opposite way.
+  string transaction_id = 3;
+}
+
+// The occurrence after the change.
+message MatchOccurrenceResponse {
+  // The paid occurrence.
+  Occurrence occurrence = 1;
+}
+
+// Takes back a correction.
+message ClearOccurrenceRequest {
+  // The item's id.
+  string id = 1;
+  // The date it is due.
+  google.type.Date due = 2;
+}
+
+// The occurrence after the change.
+message ClearOccurrenceResponse {
+  // The occurrence, matched by itself.
+  Occurrence occurrence = 1;
+}
+
+// Something that seems to recur, with what an item for it would be given.
+message RecurringSuggestion {
+  // What it would be.
+  RecurringKind kind = 1;
+  // The account whose transactions show it.
+  string account_id = 2;
+  // The account at the other end of a transfer; empty otherwise.
+  string other_account_id = 3;
+  // What its transactions were grouped by. With the account, it says which suggestion this is.
+  string key = 4;
+  // Text that every one of its transactions contains. No other transaction in the account that goes the same way
+  // has it, unless the amount is fixed and tells them apart.
+  string match_text = 5;
+  // The category most of its transactions have; empty when none of them has a suitable one.
+  string category_id = 6;
+  // How often it comes.
+  Frequency frequency = 7;
+  // The latest amount, or the middle one when they vary. Negative when money leaves the account.
+  int64 amount_cents = 8;
+  // Whether the amounts vary by more than 5%.
+  bool varies = 9;
+  // When it should come next. Up to 14 days ago when it is late.
+  google.type.Date next_due = 10;
+  // The transactions it comes from, oldest first.
+  repeated SuggestionEvidence evidence = 11;
+  // How many the same the latest day has, such as 2 for two phone plans at one price. An item is paid by one of
+  // them, so this suggestion is for one, and the next is suggested once an item for this one is added.
+  int32 same_day_count = 12;
+}
+
+// A transaction that a suggestion comes from.
+message SuggestionEvidence {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The bank's date.
+  google.type.Date date = 2;
+  // Its amount.
+  int64 amount_cents = 3;
+}
+
+// Asks for suggestions.
+message ListRecurringSuggestionsRequest {}
+
+// The suggestions.
+message ListRecurringSuggestionsResponse {
+  // The suggestions, in the order to show them.
+  repeated RecurringSuggestion suggestions = 1;
+}
+
+// Says a suggestion isn't recurring.
+message DismissRecurringSuggestionRequest {
+  // The suggestion's account.
+  string account_id = 1;
+  // The suggestion's key.
+  string key = 2;
+}
+
+// The suggestion is dismissed.
+message DismissRecurringSuggestionResponse {}

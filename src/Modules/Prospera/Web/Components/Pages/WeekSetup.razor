@@ -1,0 +1,41 @@
+@page "/week/setup"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (at is null) { return; } @* still loading *@
+<PanelPage Title="Start from what you spend" Subtitle="@($"In {BudgetText.Budget(at.Budget.Name)}")" Back="/week">
+    @if (offers.Count > 0) { <EnvelopeOffers Budget="at.Budget" Offers="offers" From="from" To="to" /> }
+    else if (hasLooked) { <p>Everything this budget spent on in the last 13 weeks is in an envelope.</p> }
+    else { <p>There is no whole week of spending to go by yet. <PanelLink Class="tap tap--after" Href="/week/add">Add an envelope</PanelLink></p> }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private BudgetAddress? at;
+    private IReadOnlyList<OfferedEnvelope> offers = [];
+    private DateOnly from, to;
+    private bool hasLooked;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        var address = BudgetAddress.Of(Context.Request.Query, known.Budgets, Clock.Today());
+        if (address.Budget.AccountIds.Count > 0)
+        {
+            var suggested = await Api.SuggestEnvelopesAsync(address.Budget.Id, ct);
+            if (suggested is { From: { } first, To: { } last })
+            {
+                (hasLooked, from, to) = (true, first.ToDay(), last.ToDay());
+                offers = [.. suggested.Suggestions.Select(s => s.AccountId.Length > 0
+                    ? new OfferedEnvelope(s.AccountId, true, known.AccountName(s.AccountId), s.Kind, s.WeeklyCents, s.SpentCents, s.TransactionCount)
+                    : new OfferedEnvelope(s.CategoryId, false, known.Category(s.CategoryId)?.Name ?? "Another category", s.Kind, s.WeeklyCents, s.SpentCents, s.TransactionCount))];
+            }
+        }
+
+        at = address;
+    }
+}

@@ -1,0 +1,17 @@
+@* What the forecast warns of, in the panel under what needs a look. It comes after the rest unless it is remembered. *@
+<div id="look-ahead">
+    @if (Items is null)
+    {
+        <div hx-get="@AttentionEndpoints.Forecast" hx-trigger="load" hx-target="#look-ahead" hx-swap="outerHTML" data-quiet>
+            <ShapeLines Count="3" />
+            <p><a class="more" href="/forecast#look">See the forecast</a></p>
+        </div>
+    }
+    else if (Items.Count == 0) { <p class="soft">The forecast warns of nothing.</p> }
+    else { <AttentionRows Items="Items" /> <EstimateNote /> }
+</div>
+
+@code {
+    /// <summary>Null while it is still being worked out.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<AttentionItem>? Items { get; set; }
+}

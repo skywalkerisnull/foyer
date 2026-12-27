@@ -1,0 +1,71 @@
+@* One account on the way the money went: a line that opens to its period as a table that adds up. What it started with, each thing
+   that came in and went out, and what it ended with. *@
+<li class="@($"flow-line flow-depth-{Math.Min(Route.Depth, 4)}")">
+    <details id="@FlowPicture.CardId(Account.AccountId)">
+        <summary>
+            <span class="row-main"><span class="row-name">@Account.Name</span><span class="row-meta">@Words</span></span>
+            <span class="amount">@MoneyText.Format(Route.OnlyReceived ? Route.InCents : Route.OutCents)</span><Icon Name="down" />
+        </summary>
+        <div class="flow-inside" id="@(FlowPicture.CardId(Account.AccountId) + "-sums")">
+            @Figures
+            <p class="actions"><a class="btn" href="@FlowText.Transactions(Flow, Account.AccountId)">Transactions<span class="visually-hidden"> in @Account.Name</span></a><a class="btn" href="/accounts/@Account.AccountId">Open the account<span class="visually-hidden"> @Account.Name</span></a></p>
+        </div>
+    </details>
+</li>
+
+@code {
+    private RenderFragment Figures =>
+        @<table class="table flow-sums">
+        <caption class="visually-hidden">@Account.Name, @FlowText.Period(Flow)</caption>
+        <tbody>
+            <tr class="flow-sum"><th scope="row">@(Account.OpenedOn is { } opened ? $"Opened {DayText.Short(opened)} with" : "Started with")</th><td class="r"><Money Cents="Account.StartedCents" /></td></tr>
+            <tr class="flow-sum"><th scope="row">@(IsCard ? "Paid to the card" : "In")</th><td class="r"><Money Cents="Account.InCents" /></td></tr>
+            @foreach (var movement in into) { @Line(movement, movement.From, true) }
+            <tr class="flow-sum"><th scope="row">@(IsCard ? "Bought on the card" : "Out")</th><td class="r"><Money Cents="Account.OutCents" /></td></tr>
+            @foreach (var movement in outOf) { @Line(movement, movement.To, false) }
+            @if (Account.ChargedCents != 0) { <tr class="flow-sum"><th scope="row">@(Account.ChargedCents > 0 ? "Interest charged inside it" : "Interest given back inside it")</th><td class="r"><Money Cents="Math.Abs(Account.ChargedCents)" /></td></tr> }
+            <tr class="flow-sum flow-ended">
+                <th scope="row">@(Account.ClosedOn is { } closed ? $"Closed {DayText.Short(closed)} with" : Flow.Ongoing ? "Holds now" : "Ended with")</th>
+                <td class="r"><Money Cents="Account.EndedCents" />@if (change != 0) { <small class="soft money">@MoneyText.Format(change, plus: true)</small> }</td>
+            </tr>
+        </tbody>
+    </table>;
+
+    [Parameter, EditorRequired] public GetFlowResponse Flow { get; set; } = null!;
+    /// <summary>Its line of the route.</summary>
+    [Parameter, EditorRequired] public FlowRouteLine Route { get; set; } = null!;
+
+    private FlowAccount Account => Route.Account;
+    private string Words => (Route.OnlyReceived ? FlowRoute.Received(Account) : Route.OutCents == 0 ? "nothing left it" : FlowRoute.Words(Route)) + (Route.From.Count > 1 ? $", from {AccountText.List(Route.From)}" : "");
+    private bool IsCard => Account.Kind == AccountKind.CreditCard;
+    private List<FlowMovement> into = [], outOf = [];
+    private long change, most;
+
+    protected override void OnParametersSet()
+    {
+        into = [.. Flow.Movements.Where(m => IsThis(m.To))];
+        outOf = [.. Flow.Movements.Where(m => IsThis(m.From))];
+        change = Account.EndedCents - Account.StartedCents;
+        most = into.Concat(outOf).Select(m => m.AmountCents).DefaultIfEmpty(1).Max();
+    }
+
+    private bool IsThis(FlowEnd end) => end.Kind == FlowEndKind.Account && end.AccountId == Account.AccountId;
+
+    // An account leads to its own figures further on, and the rest to the transactions.
+    private string Href(FlowMovement movement, FlowEnd end) => end.Kind switch
+    {
+        FlowEndKind.Account => FlowPicture.CardLink(end.AccountId),
+        FlowEndKind.ValuedAccount or FlowEndKind.MissingSide or FlowEndKind.OnItsWay => "/accounts/" + end.AccountId,
+        _ => FlowText.Transactions(Flow, Account.AccountId, movement),
+    };
+
+    private RenderFragment Line(FlowMovement movement, FlowEnd end, bool from) =>
+        @<tr>
+            <th scope="row">
+                <a href="@Href(movement, end)"><span class="visually-hidden">@(from ? "from " : "to ")</span>@FlowText.End(end, from)</a>
+                <small class="soft">@FlowText.Count(Flow, movement), @FlowText.Days(movement.FirstDate.ToDay(), movement.LastDate.ToDay())</small>
+                <span class="@($"flow-bar {(from ? "flow-bar--in" : "flow-bar--out")}")" aria-hidden="true"><span style="@FormattableString.Invariant($"width:{movement.AmountCents * 100.0 / most:0.#}%")"></span></span>
+            </th>
+            <td class="r"><Money Cents="movement.AmountCents" /></td>
+        </tr>;
+}

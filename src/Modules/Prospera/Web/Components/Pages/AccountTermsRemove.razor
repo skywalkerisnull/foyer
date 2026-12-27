@@ -1,0 +1,22 @@
+@page "/accounts/{id:guid}/terms/remove"
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Delete these details?" Subtitle="@Account.Name" Back="@Page">
+    <PostForm Action="@($"{Page}/terms/remove")" Submit="Delete details" Danger="true" Keep="Keep them" Said="Deleted">
+        <input type="hidden" name="version" value="@terms!.Version" />
+        <p>@TermsText.Without(Account, assumed!)</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    private AccountTerms? terms;
+    private Assumptions? assumed;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        terms = await Api.GetAccountTermsAsync(account.Id, ct);
+        if (account.ClosedOn is not null || terms.TermsCase == AccountTerms.TermsOneofCase.None) throw new ApiNotFoundException();
+        assumed = (await Api.GetAssumptionsAsync(ct)).Assumptions;
+    }
+}

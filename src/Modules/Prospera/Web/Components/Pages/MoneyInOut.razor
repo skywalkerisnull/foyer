@@ -1,0 +1,106 @@
+@page "/in-and-out"
+@attribute [Panel]
+@using System.Globalization
+@inject ProsperaApiClient Api
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@if (now is null || then is null) { return; } @* still loading *@
+<PanelPage Title="Money in and out" Subtitle="@($"{(today.Day == 1 ? "1" : $"1 to {today.Day}")} {BudgetText.MonthName(today)} against all of {ThenName}")" Back="/">
+    @Flow("Money in", now.Income, then.Income, now.IncomeCents, then.IncomeCents, now.UncategorisedInCents, then.UncategorisedInCents, 1)
+    @Flow("Money out", now.Spending, then.Spending, now.SpendingCents, then.SpendingCents, now.UncategorisedOutCents, then.UncategorisedOutCents, -1)
+    @foreach (var (index, person, current, last) in people)
+    {
+        <table class="table flow">
+            <thead><tr><th scope="col"><span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName</span></th><th scope="col" class="r">@NowShort</th><th scope="col" class="r">@ThenName</th></tr></thead>
+            <tbody>
+                <tr><th scope="row">Money in</th>@Total(person.Id, current.IncomeCents, last.IncomeCents)</tr>
+                <tr><th scope="row">Money out</th>@Total(person.Id, -current.SpendingCents, -last.SpendingCents)</tr>
+                @if (Uncategorised(current) || Uncategorised(last)) { <tr class="flow-loose"><th scope="row" colspan="3"><a href="@Transactions(lastStart, today, person.Id, TransactionFilter.NoCategory)">Not counted: no category</a></th></tr> }
+            </tbody>
+        </table>
+    }
+    <p class="small soft">Transfers between your own accounts are left out. <a class="tap tap--after" href="@Transactions(lastStart, today)">See transactions</a></p>
+</PanelPage>
+
+@code {
+    public const string Address = "/in-and-out";
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private GetMoneyInOutResponse? now, then;
+    /// <summary>Everyone who owns an account, with their place in the order their colours go by.</summary>
+    private List<(int Index, Person Person, GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> people = [];
+    private DateOnly today, monthStart, lastStart, lastEnd;
+
+    private string NowShort => today.ToString("MMM", CultureInfo.InvariantCulture) + " so far";
+    private string ThenName => BudgetText.MonthName(lastStart);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        today = Clock.Today();
+        monthStart = today.AddDays(1 - today.Day);
+        (lastStart, lastEnd) = (monthStart.AddMonths(-1), monthStart.AddDays(-1));
+        var (accounts, everyone, household) = (Api.ListAccountsAsync(includeClosed: true, ct), Api.ListPeopleAsync(ct), MonthsAsync("", ct));
+        await Task.WhenAll(accounts, everyone, household);
+        var owners = (await accounts).SelectMany(a => a.Owners).Select(o => o.PersonId).ToHashSet();
+        foreach (var (index, person) in (await everyone).Index().Where(p => owners.Contains(p.Item.Id)))
+        {
+            var (current, last) = await MonthsAsync(person.Id, ct);
+            people.Add((index, person, current, last));
+        }
+
+        (now, then) = await household;
+    }
+
+    private async Task<(GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> MonthsAsync(string personId, CancellationToken ct)
+    {
+        var (current, last) = (Api.GetMoneyInOutAsync(today.Year, today.Month, personId, ct), Api.GetMoneyInOutAsync(lastStart.Year, lastStart.Month, personId, ct));
+        await Task.WhenAll(current, last);
+        return (await current, await last);
+    }
+
+    /// <summary>One person's total this month and last, each leading to its transactions.</summary>
+    private RenderFragment Total(string personId, long current, long last) =>
+        @<text><td class="r"><a href="@Transactions(monthStart, today, personId)"><Money Cents="current" /></a></td><td class="r"><a href="@Transactions(lastStart, lastEnd, personId)"><Money Cents="last" /></a></td></text>;
+
+    private static bool Uncategorised(GetMoneyInOutResponse month) => month.UncategorisedInCents != 0 || month.UncategorisedOutCents != 0;
+
+    private static string Transactions(DateOnly from, DateOnly to, string personId = "", string categoryId = "") => new TransactionFilter
+    {
+        From = DayText.ForInput(from), To = DayText.ForInput(to), PersonId = personId,
+        CategoryId = categoryId == TransactionFilter.NoCategory ? "" : categoryId, Uncategorised = categoryId == TransactionFilter.NoCategory,
+    }.Url();
+
+    /// <summary>A bar's width. Amounts are cents; only the width is a fraction.</summary>
+    private static string Width(long cents, long largest) => (100d * cents / largest).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+    /// <param name="sign">-1 shows money out as a plain amount; a refund larger than the spending is then below zero.</param>
+    private RenderFragment Flow(string title, IReadOnlyList<CategoryAmount> current, IReadOnlyList<CategoryAmount> last, long total, long lastTotal, long loose, long lastLoose, int sign)
+    {
+        // This month's order, then what only last month had.
+        var rows = current.Concat(last.Where(l => current.All(c => c.CategoryId != l.CategoryId)))
+            .Select(c => (c.CategoryId, c.Name, Now: AmountOf(current, c.CategoryId), Then: AmountOf(last, c.CategoryId))).ToList();
+        var largest = rows.SelectMany(r => new[] { r.Now, r.Then }).DefaultIfEmpty().Max();
+        long AmountOf(IReadOnlyList<CategoryAmount> month, string id) => sign * (month.FirstOrDefault(c => c.CategoryId == id)?.AmountCents ?? 0);
+        RenderFragment Amount(long cents, string bar) =>
+            @<td class="r"><Money Cents="cents" />@if (cents > 0) { <span class="bar @bar" style="width:@Width(cents, largest)" aria-hidden="true"></span> }</td>;
+
+        return @<table class="table flow">
+            <thead><tr><th scope="col">@title</th><th scope="col" class="r">@NowShort</th><th scope="col" class="r">@ThenName</th></tr></thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    <tr><th scope="row"><a href="@Transactions(lastStart, today, categoryId: row.CategoryId)">@row.Name</a></th>@Amount(row.Now, "bar--now")@Amount(row.Then, "bar--then")</tr>
+                }
+                @if (rows.Count == 0) { <tr><td colspan="3" class="soft">Nothing with a category yet.</td></tr> }
+            </tbody>
+            <tfoot>
+                <tr><th scope="row">Total @title.ToLowerInvariant()</th><td class="r"><Money Cents="sign * total" /></td><td class="r"><Money Cents="sign * lastTotal" /></td></tr>
+                @if (loose != 0 || lastLoose != 0)
+                {
+                    <tr class="flow-loose"><th scope="row"><a href="@Transactions(lastStart, today, categoryId: TransactionFilter.NoCategory)">Not counted: no category</a></th><td class="r"><Money Cents="sign * loose" /></td><td class="r"><Money Cents="sign * lastLoose" /></td></tr>
+                }
+            </tfoot>
+        </table>;
+    }
+}

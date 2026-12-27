@@ -1,0 +1,30 @@
+@* A link to a [Panel] page, which opens over this one. The address keeps this page's query, so that its filters are there on the way
+   back. To any other page it is an ordinary link, so a link may be a PanelLink before its panel is made. *@
+<a href="@Address" class="@Class" data-panel="@(Panel is not null)" data-kind="@Panel?.Kind" @attributes="Attributes">@ChildContent</a>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+    [Parameter] public string? Class { get; set; }
+    /// <summary>Whether this page's query goes with it. Not for a panel that has nothing to do with this page.</summary>
+    [Parameter] public bool Query { get; set; } = true;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private PanelAttribute? Panel => AppPages.PanelAt(Href.Split('?', '#')[0]);
+
+    private string Address => Query && Panel is not null ? With(Href, Context.Request.QueryString) : Href;
+
+    /// <summary>An address with what this query has besides what the address says itself.</summary>
+    internal static string With(string href, QueryString query)
+    {
+        if (!query.HasValue) return href;
+        if (href.IndexOf('#', StringComparison.Ordinal) is >= 0 and var hash) return With(href[..hash], query) + href[hash..];
+        var at = href.IndexOf('?', StringComparison.Ordinal);
+        if (at < 0) return href + query;
+        var own = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(href[at..]);
+        var rest = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(query.Value).Where(q => !own.ContainsKey(q.Key));
+        return href + QueryString.Create(rest).ToString().Replace('?', '&');
+    }
+}

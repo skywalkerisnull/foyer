@@ -1,0 +1,67 @@
+/* Plan: goals, forecast, what if. Only what no other area uses; what two use is in app.css. Tokens only: no colour values here. */
+
+/* A goal says two lines under its bar. */
+.gauge--told { min-height: 6rem; padding-block: var(--s-3); }
+.gauges + .estimate { margin-block: var(--s-2) var(--s-1); }
+/* In its panel: what there is, how it is going, and the way so far. */
+.goal-now { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-3); align-items: center; }
+.goal-now > .bar, .goal-now > .row-meta { grid-column: 1 / -1; }
+.goal-order { display: grid; gap: var(--s-2); justify-items: start; }
+
+/* The forecast: which graph, then what it says in a sentence, then the graph. */
+.ahead-views { margin-block: var(--s-3) 0; }
+.ahead-says { font-size: var(--fs-l); line-height: 1.35; text-wrap: balance; }
+.ahead-what { font-size: var(--fs-row); font-weight: var(--fw-medium); }
+.ahead-says .explain, .ahead-what .explain { vertical-align: middle; margin-block: -.75rem; }
+.sheet .safe-figure { font-size: var(--fs-hero); margin-block: 0; }
+
+/* Its events: a month a row, that opens under itself. */
+.months > li { display: block; padding: 0; }
+.month-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--s-3); min-height: 3.5rem; padding: var(--s-2) 0; }
+.month-row > .icon { width: 1rem; height: 1rem; color: var(--c-ink-soft); }
+.month-events { margin-bottom: var(--s-3); padding-left: var(--s-3); border-left: 3px solid var(--c-line); }
+.month-events .row-name { font-weight: var(--fw); }
+
+/* What-ifs: each is a tick to compare it, its line in the graph, its name, and what it comes to under that. */
+.compare > li { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr); align-items: center; padding-block: var(--s-1); }
+.compare > li + li { border-top: 1px solid var(--c-line); }
+.compare .check { justify-content: center; min-height: var(--tap); }
+.compare > li > :is(a, .compare-all) { display: flex; align-items: center; gap: var(--s-2); min-height: var(--tap); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.compare .later { grid-column: 2; margin-top: calc(-1 * var(--s-1)); padding-bottom: var(--s-1); }
+.compare .later > * + * { margin-top: var(--s-1); }
+.compare .later-slow { display: none; }   /* the graph's says it for all of them */
+.compare + .actions { margin-top: var(--s-3); }
+.sheet > .fold > h2 { margin-block: var(--s-2); }
+/* A what-if's changes are made in this order, so they are numbered. */
+.change-rows { counter-reset: change; }
+.change-rows > li { counter-increment: change; grid-template-columns: 1.75rem minmax(0, 1fr) auto; }
+.change-rows > li::before { content: counter(change); display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--r-round); background: var(--c-sunken); font-weight: var(--fw-bold); font-size: var(--fs-s); }
+
+/* What stands in a part of these pages has a little room between. */
+.sheet > .later > * + * { margin-top: 0; }
+:is(.whose, .sheet > .later) > .part > * + * { margin-top: var(--s-2); }
+:is(.whose, .sheet > .later) > .part > .rows { margin-top: 0; }
+.row-main > .data-table { position: relative; justify-self: start; margin: 0; }   /* above the row's link */
+.multiples .now { font-size: var(--fs-row); }
+@media (max-width: 47.99rem) { .sheet .multiples { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); } }
+.month-row:has([aria-expanded="true"]) > .icon { transform: rotate(180deg); }
+.sheet .safe-figure + p .explain { vertical-align: middle; margin-block: -.75rem; }
+@media (max-width: 47.99rem) {
+  :is(.whose, .sheet > .later) > .part, .cols > .sheet > .part { padding-block: var(--s-3) var(--s-2); }
+}
+.lead > .switch { justify-self: start; }
+/* An arrow only says that the row opens: the words beside it have the room. */
+.sheet .row-act[aria-hidden], .over-body .row-act[aria-hidden] { min-width: 1.25rem; }
+/* A graph beside its rows has more of the width, and words large enough to read at it. */
+@media (min-width: 62rem) { .cols--graph { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.cols--graph .chart--wide text { font-size: .875rem; }
+/* The shapes of a graph to come stand where the graph will. */
+.sheet .later .panel { padding-top: var(--s-4); }
+.later .sheet .part > .panel { padding: 0; }
+:is(.sheet .later, .later .sheet) .panel > h2 { min-height: 1.3rem; font-size: var(--fs-row); font-weight: var(--fw-medium); }
+:is(.sheet .later, .later .sheet) .panel > * + * { margin-top: var(--s-2); }
+@media (max-width: 47.99rem) { .sheet .later .panel { padding-top: var(--s-3); } }
+/* A long name wraps, rather than widening the page. */
+.lead-top > :is(.page-title, .switches) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+:is(.lead .switch, .row-name, .part-head, .month-row) .owner { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.sheet .table .key { min-width: 6rem; white-space: normal; overflow-wrap: anywhere; }

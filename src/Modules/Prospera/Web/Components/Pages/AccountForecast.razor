@@ -1,0 +1,96 @@
+@page "/accounts/{id:guid}/terms"
+@attribute [Panel]
+@inherits AccountPanelBase
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@using TermsKind = Prospera.Server.Data.TermsKind
+@if (Account is null || terms is null) { return; } @* still loading *@
+@* What the forecast needs to know about one open account. *@
+<PanelPage Title="@TermsText.Title(Account, IsSet)" Subtitle="@Account.Name" Back="@Page">
+    <PostForm Action="@($"{Page}/terms")" Submit="Save details" Said="Saved">
+        @if (!IsSet) { <p>@TermsText.Without(Account, assumed!)</p> }
+        <input type="hidden" name="version" value="@terms.Version" />
+        @switch (Kind)
+        {
+            case TermsKind.Loan:
+                <LoanFields Names="Names" Today="Today" Saved="terms.Loan" Found="found" />
+                break;
+            case TermsKind.Savings:
+                <RateFieldset Rates="@(terms.Savings?.Rates ?? [])" Today="Today">
+                    <Field Name="bonus_bp" Label="Bonus rate on top (optional)" Value="@(terms.Savings is { BonusBp: > 0 and var bonus } ? RateText.ForInput(bonus) : "")" Hint="Leave it out of the rate above." inputmode="decimal" autocomplete="off" />
+                    <Field Name="bonus_rule" Label="When the bonus is paid" Value="@($"{terms.Savings?.BonusRule}")" Context="f">
+                        <select class="select" @attributes="f.Attributes">
+                            <option value="">Choose, if there is a bonus</option>
+                            @foreach (var rule in new[] { BonusRule.Always, BonusRule.WhenBalanceGrew, BonusRule.Never }) { <option value="@rule" selected="@(rule.ToString() == f.Value)">@TermsText.Words(rule)</option> }
+                        </select>
+                    </Field>
+                </RateFieldset>
+                break;
+            case TermsKind.Card:
+                <div class="form-grid">
+                    <Field Name="paid_in_full" Label="Each month you pay" Value="@(terms.Card is { PaidInFull: false } ? "false" : "true")" Context="f">
+                        <select class="select" @attributes="f.Attributes">
+                            <option value="true" selected="@(f.Value != "false")">The whole statement</option>
+                            <option value="false" selected="@(f.Value == "false")">A set amount</option>
+                        </select>
+                    </Field>
+                    <Field Name="set_payment_cents" Label="The set amount" Money="true" Value="@(terms.Card is { SetPaymentCents: > 0 and var cents } ? MoneyText.ForInput(cents) : "")" Hint="Only if you don't pay the whole statement." autocomplete="off" />
+                    <Field Name="rate_bp" Label="Interest rate, % a year" Value="@(terms.Card is { RateBp: > 0 and var rate } ? RateText.ForInput(rate) : "")" Hint="Only counts if you don't pay the whole statement." inputmode="decimal" autocomplete="off" />
+                    <Field Name="statement_day" Label="Day of the month the statement closes" Value="@($"{terms.Card?.StatementDay}")" Hint="1 to 31." inputmode="numeric" autocomplete="off" />
+                    <Field Name="due_day" Label="Day of the month the payment is due" Value="@($"{terms.Card?.DueDay}")" Hint="1 to 31." inputmode="numeric" autocomplete="off" />
+                    <CashAccountField Name="paid_from_account_id" Label="Paid from" Names="Names" Value="@terms.Card?.PaidFromAccountId" />
+                </div>
+                break;
+            default:
+                <div class="form-grid">
+                    <Field Name="yearly_rate_bp" Label="Change in value, % a year" Value="@(terms.Growth is { } growth ? RateText.ForInput(growth.YearlyRateBp) : "")" Hint="@GrowthHint" autocomplete="off" />
+                    @if (Account.Kind == AccountKind.Shares)
+                    {
+                        <Field Name="income_yield_bp" Label="Dividends, % a year (optional)" Value="@(terms.Growth is { IncomeYieldBp: > 0 and var yield } ? RateText.ForInput(yield) : "")" Hint="On top of the change in value." inputmode="decimal" autocomplete="off" />
+                        <CashAccountField Name="income_paid_to_account_id" Label="Dividends are" Names="Names" Value="@terms.Growth?.IncomePaidToAccountId" None="Reinvested" Hint="Or choose the account they are paid into." />
+                    }
+                </div>
+                break;
+        }
+        @if (IsSet) { <p><PanelLink Href="@($"{Page}/terms/remove")" Class="tap">Delete these details</PanelLink></p> }
+    </PostForm>
+</PanelPage>
+
+@code {
+    private AccountTerms? terms;
+    private Assumptions? assumed;
+    private LoanTerms? found;
+
+    private TermsKind Kind => Account!.Kind.Terms() ?? TermsKind.Growth;
+    private bool IsSet => terms!.TermsCase != AccountTerms.TermsOneofCase.None;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        if (account.ClosedOn is not null || account.Kind.Terms() is not { } kind) throw new ApiNotFoundException();
+        var (own, all) = (Api.GetAccountTermsAsync(account.Id, ct), Api.GetAssumptionsAsync(ct));
+        await Task.WhenAll(own, all);
+        if (kind == TermsKind.Loan && (await own).TermsCase == AccountTerms.TermsOneofCase.None) found = await FindRepaymentsAsync(ct);
+        assumed = (await all).Assumptions;
+        terms = await own;
+    }
+
+    /// <summary>The regular repayments, from a recurring transfer or one that looks like it. Null when there is neither.</summary>
+    private async Task<LoanTerms?> FindRepaymentsAsync(CancellationToken ct)
+    {
+        var (items, suggestions) = (Api.ListRecurringItemsAsync(ct: ct), Api.ListRecurringSuggestionsAsync(ct));
+        await Task.WhenAll(items, suggestions);
+        return (await items).Select(i => Repaid(i.AccountId, i.OtherAccountId, i.AmountCents, i.Varies, i.Frequency, i.NextDue))
+            .Concat((await suggestions).Select(s => Repaid(s.AccountId, s.OtherAccountId, s.AmountCents, s.Varies, s.Frequency, s.NextDue))).FirstOrDefault(l => l is not null);
+    }
+
+    private LoanTerms? Repaid(string accountId, string otherId, long cents, bool varies, Frequency frequency, Google.Type.Date? next)
+    {
+        var (from, to) = cents < 0 ? (accountId, otherId) : (otherId, accountId);
+        if (to != $"{Id}" || Names.Account(from) is not { } source || !source.Kind.HoldsCash()) return null;
+        return new() { PaidFromAccountId = from, SetRepaymentCents = varies ? 0 : Math.Abs(cents), RepaymentFrequency = frequency, FirstRepayment = next };
+    }
+
+    private string GrowthHint => (Account!.Kind == AccountKind.Super ? "After fees and the fund's tax on earnings, but without contributions. " : "Use a minus if it loses value. ")
+        + (TermsText.Assumed(Account.Kind, assumed!) is { } rate ? $"The assumption is {RateText.Format(rate)}." : "");
+
+}
