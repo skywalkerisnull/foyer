@@ -1,5 +1,6 @@
 @page "/feeding/charts/{Name}"
 @using System.Globalization
+@inject FeedingClient Api
 @inject ChartMaker Maker
 @inject Household Home
 @inject Live Live
@@ -7,7 +8,7 @@
 <PageTitle>@(at?.Title ?? "Charts")</PageTitle>
 @if (at is not null && chart is not null)
 {
-    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><h1>@at.Title</h1></div>
         <div class="tl-bar">
             <nav class="seg tight" aria-label="How long">

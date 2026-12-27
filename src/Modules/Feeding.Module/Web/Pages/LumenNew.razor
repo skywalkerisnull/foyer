@@ -25,6 +25,7 @@
             <section>
                 <form method="post" action="/feeding/lumen/new" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
                     <AntiforgeryToken />
+                    <Whose />
                     @foreach (var name in (string[])["client_id", "label", "day"])
                     {
                         <input type="hidden" name="@name" value="@posted[name]" />

@@ -8,12 +8,45 @@ namespace Feeding.Module.Web;
 /// <summary>The record has changed since it was read.</summary>
 public sealed class ApiChangedException() : Exception("The record has changed since it was read.");
 
-/// <summary>The API, for Feeding's own pages: the same routes any other client uses.</summary>
-public sealed class FeedingClient(HttpClient http) : ApiClient(http)
+/// <summary>The API, for Feeding's own pages: the same routes any other client uses. Every call says the child <see cref="CurrentBaby"/> does.</summary>
+public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClient(http)
 {
     private const string At = "feeding/v1/";
     /// <summary>For files, which aren't messages.</summary>
     private readonly HttpClient files = http;
+
+    private new async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new() => await base.SendAsync<T>(method, await ForAsync(url, body), body, ct);
+
+    /// <summary>The address with the child in it. A request that's all body takes it there.</summary>
+    private async Task<string> ForAsync(string url, IMessage? body = null)
+    {
+        if (await whose.IdAsync(ListAsync) is not { } baby) return url;
+        if (body?.Descriptor.FindFieldByName("baby_id") is not { } field) return $"{url}{(url.Contains('?', StringComparison.Ordinal) ? '&' : '?')}baby_id={baby}";
+        field.Accessor.SetValue(body, baby);
+        return url;
+    }
+
+    private async Task<IReadOnlyList<Baby>> ListAsync() => (await base.SendAsync<ListBabiesResponse>(HttpMethod.Get, At + "babies", null, default)).Babies;
+
+    /// <summary>Every child, those put away too, in the order they're shown. Asked once for a request.</summary>
+    public Task<IReadOnlyList<Baby>> BabiesAsync() => whose.AllAsync(ListAsync);
+
+    /// <summary>For a form to carry. Sent without one and refused, it's the only child there is, or it stays without.</summary>
+    public async Task<int?> WhoseAsync() => await whose.IdAsync(ListAsync) ?? ((await BabiesAsync()).Where(b => !b.PutAway).Take(2).ToList() is [var one] ? one.Id : null);
+
+    /// <summary>For what goes child by child.</summary>
+    public IDisposable Only(Baby baby) => whose.Only(baby.Id);
+
+    /// <summary>The child a page is about, for its script to ask again about the same one. Null until something has been asked.</summary>
+    public int? Baby => whose.Known;
+
+    /// <summary>For the end of an address, when there's more than one child to tell apart.</summary>
+    public async Task<string> AddressAsync() => await WhoseAsync() is { } baby && (await BabiesAsync()).Count(b => !b.PutAway) > 1 ? $"{CurrentBaby.Field}={baby}" : "";
+
+    public async Task<IReadOnlyList<Baby>> BabiesWithDeletedAsync(CancellationToken ct) => (await base.SendAsync<ListBabiesResponse>(HttpMethod.Get, At + "babies?show_deleted=true", null, ct)).Babies;
+    public Task<Baby> AddAsync(Baby baby, CancellationToken ct) => base.SendAsync<Baby>(HttpMethod.Post, At + "babies", baby, ct);
+    public Task DeleteBabyAsync(int id, CancellationToken ct) => base.SendAsync<DeleteBabyResponse>(HttpMethod.Delete, $"{At}babies/{id}", null, ct);
+    public Task<Baby> RestoreBabyAsync(int id, CancellationToken ct) => base.SendAsync<Baby>(HttpMethod.Post, $"{At}babies/{id}:restore", null, ct);
 
     public Task<GetTodayResponse> TodayAsync(string zone, CancellationToken ct) => SendAsync<GetTodayResponse>(HttpMethod.Get, $"{At}today?time_zone={Uri.EscapeDataString(zone)}", null, ct);
     public async Task<IReadOnlyList<TimelineEntry>> TimelineAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
@@ -91,7 +124,7 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
         }
     }
 
-    /// <summary>There's one baby, so that has no number.</summary>
+    /// <summary>The child's own details have no number: they're of whichever child the call is about.</summary>
     private static string One(string kind, int id) => kind == "baby" ? At + "baby" : At + kind switch
     {
         "feed" => "feeds/", "nappy" => "nappies/", "sleep" => "sleeps/", "dose" => "doses/", "measurement" => "measurements/", "event" => "events/", "medicine" => "medicines/", "reaction" => "reactions/",
@@ -105,22 +138,23 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
 
     public async Task<(byte[] Data, string Type)> ExportAsync(FileKind kind, string first, string last, string zone, CancellationToken ct)
     {
-        var url = $"{At}files/export?kind={(int)kind}&first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}";
+        var url = await ForAsync($"{At}files/export?kind={(int)kind}&first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}");
         using var response = await files.GetAsync(url, ct);
         // What it refuses is said as for any other call.
-        if (!response.IsSuccessStatusCode) await SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Get, url, null, ct);
+        if (!response.IsSuccessStatusCode) await base.SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Get, url, null, ct);
         return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.MediaType ?? "");
     }
 
     public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, CancellationToken ct)
     {
         using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/json") } };
-        using var response = await files.PostAsync($"{At}files:import?save={(save ? "true" : "false")}", content, ct);
+        using var response = await files.PostAsync(await ForAsync($"{At}files:import?save={(save ? "true" : "false")}"), content, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();
             case HttpStatusCode.Forbidden: throw new ApiForbiddenException();
+            case HttpStatusCode.NotFound: throw new ApiNotFoundException();
             case HttpStatusCode.BadRequest: throw new ApiValidationException(System.Text.Json.Nodes.JsonNode.Parse(text)?["message"]?.GetValue<string>() ?? "That file can't be read.", new Dictionary<string, string>());
         }
 

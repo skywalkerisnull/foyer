@@ -6,7 +6,7 @@
 <PageTitle>Plan</PageTitle>
 @if (planned is not null)
 {
-    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><h1>Plan</h1></div>
         @if (Done == "saved")
         {

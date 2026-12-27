@@ -76,6 +76,11 @@
     event.stopPropagation();
     close();
   }, true);
+  // What opens over a page is for the child the page is about, whoever another tab has gone on to.
+  document.addEventListener('htmx:configRequest', event => {
+    const baby = document.querySelector('.fd[data-baby]')?.dataset.baby, { path, verb, parameters } = event.detail;
+    if (baby && verb === 'get' && /^\/feeding\/log\/(\w+\/)?panel/.test(path) && !/[?&]baby=/.test(path)) parameters.baby = baby;
+  });
   document.addEventListener('htmx:afterSwap', event => {
     if (event.detail.target?.id !== 'log' || !sheet() || !event.detail.target.firstElementChild) return;
     typed = event.detail.requestConfig?.verb === 'post';

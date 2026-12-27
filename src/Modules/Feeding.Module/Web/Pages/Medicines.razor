@@ -6,7 +6,7 @@
 <PageTitle>Medicines</PageTitle>
 @if (medicines is not null)
 {
-    <div class="wrap narrow fd" id="medicines" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+    <div class="wrap narrow fd" id="medicines" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><h1>Medicines</h1></div>
         @if (said is not null)
         {
@@ -84,5 +84,5 @@
         medicines = [.. all.OrderBy(m => m.Deleted).ThenByDescending(m => m.Active)];
     }
 
-    private static RenderFragment Restore(int id, string name) => @<form method="post" action="@($"/feeding/medicines/{id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
+    private static RenderFragment Restore(int id, string name) => @<form method="post" action="@($"/feeding/medicines/{id}/restore")"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
 }

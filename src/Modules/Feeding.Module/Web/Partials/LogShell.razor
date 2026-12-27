@@ -1,6 +1,6 @@
 @* What every logging form has round it. Its client id stays the same however often it's sent, so it's recorded once. *@
 <form method="post" action="@(Of.Action ?? $"/feeding/log/{Of.Kind}")" @formname="@Name" @onsubmit="Of.OnSave" novalidate hx-disabled-elt="find button" @attributes="piece">
-    <AntiforgeryToken />
+    <AntiforgeryToken /><Whose />
     @if (Of.Editing)
     {
         <input type="hidden" name="seen" value="@Of.Posted["seen"]" />
@@ -10,7 +10,7 @@
     {
         <input type="hidden" name="client_id" value="@(Of.Posted.Form == Name ? Of.Posted["client_id"] : Guid.NewGuid().ToString())" />
     }
-    @if (Of.Posted.Form == Name && Of.Error("") is { } wrong)
+    @if (Of.Posted.Form == Name && (Of.Error("") ?? Of.Error("baby_id")) is { } wrong)
     {
         <p class="wrong" role="alert">@wrong</p>
     }

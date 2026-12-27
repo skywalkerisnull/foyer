@@ -1,0 +1,11 @@
+@inject FeedingClient Api
+@* In every form that's sent: the child it's for. Also while there's only one, so that a form kept on a phone is still theirs once there's another. *@
+@if (baby is { } id)
+{
+    <input type="hidden" name="@CurrentBaby.Field" value="@id" />
+}
+
+@code {
+    private int? baby;
+    protected override async Task OnInitializedAsync() => baby = await Api.WhoseAsync();
+}

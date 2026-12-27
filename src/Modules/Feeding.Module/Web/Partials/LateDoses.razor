@@ -13,16 +13,22 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var babies = await Api.BabiesAsync();
         foreach (var id in Ids)
         {
-            try
+            // A dose is one child's, and the phone that sent it only knows which dose it was.
+            foreach (var baby in babies)
             {
-                var check = await Api.DoseCheckAsync(id, default);
-                if (!check.Fine) late.Add($"{check.Medicine.Name} at {Home.When(check.Time)} is recorded, but check it. {Home.Against(check)} If one dose was put in twice, delete one of them.");
-            }
-            catch (ApiNotFoundException)
-            {
-                // Deleted since, or never taken: the queue says that itself.
+                using var whose = Api.Only(baby);
+                try
+                {
+                    var check = await Api.DoseCheckAsync(id, default);
+                    if (!check.Fine) late.Add($"{(babies.Count > 1 && baby.Name.Length > 0 ? baby.Name + ": " : "")}{check.Medicine.Name} at {Home.When(check.Time)} is recorded, but check it. {Home.Against(check)} If one dose was put in twice, delete one of them.");
+                }
+                catch (ApiNotFoundException)
+                {
+                    // Another child's, deleted since, or never taken: the queue says that itself.
+                }
             }
         }
     }

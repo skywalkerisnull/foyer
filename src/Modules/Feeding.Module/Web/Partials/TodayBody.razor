@@ -5,7 +5,7 @@
 @* As today's app has its main screen. What changes by itself is in the regions marked data-fresh. *@
 @if (today is not null)
 {
-    <div class="wrap two fd" id="today" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+    <div class="wrap two fd" id="today" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <h1 class="unseen">Today</h1>
         <div class="head">
             <div class="nows" id="live-last" data-fresh>

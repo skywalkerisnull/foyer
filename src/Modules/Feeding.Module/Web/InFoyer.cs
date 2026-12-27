@@ -5,15 +5,25 @@ using Foyer;
 
 namespace Feeding.Module.Web;
 
-/// <summary>Feeding's part of "Needs a look": vitamin D is once a day, and easy to forget.</summary>
+/// <summary>Feeding's part of "Needs a look", for each child: vitamin D is once a day, and easy to forget. And details that couldn't be brought here.</summary>
 internal sealed class FeedingAttention(FeedingClient api, Household home) : IAttention
 {
     public string Module => "feeding";
 
-    [Rpc("GetToday")]
-    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        // Only for someone who can tick it.
-        !user.May(FeedingPolicies.Log) || (await api.TodayAsync(home.Zone.Id, ct)).VitaminD ? [] : [new("Vitamin D, not given yet", "Tick it when you log a feed", "/feeding/log/feed", "Log a feed")];
+    [Rpc("ListBabies", "GetToday")]
+    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        List<AttentionItem> items = [];
+        foreach (var (baby, name, address) in await EachChild.OfAsync(api))
+        {
+            using var whose = api.Only(baby);
+            if (baby.DetailsLost && user.May(FeedingPolicies.Baby)) items.Add(new($"The details {(name.Length > 0 ? $"of {name} " : "")}couldn't be brought here", "Enter the date of birth: ages, the formula guide and the growth curves need it", "/feeding/baby" + address, "Enter them"));
+            // Only for someone who can tick it.
+            if (user.May(FeedingPolicies.Log) && !(await api.TodayAsync(home.Zone.Id, ct)).VitaminD) items.Add(new($"Vitamin D{(name.Length > 0 ? $" for {name}" : "")}, not given yet", "Tick it when you log a feed", "/feeding/log/feed" + address, "Log a feed"));
+        }
+
+        return items;
+    }
 }
 
 /// <summary>Feeding's part of search. Medicines, events, foods and meals.</summary>
@@ -21,9 +31,22 @@ internal sealed class FeedingSearch(FeedingClient api, Household home) : ISearch
 {
     public string Module => "feeding";
 
-    [Rpc("ListMedicines", "ListEvents", "ListFoods", "ListMeals")]
-    public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        [.. await MedicinesAsync(words, user, ct), .. await EventsAsync(words, user, ct), .. await FoodsAsync(words, user, ct)];
+    [Rpc("ListBabies", "ListMedicines", "ListEvents", "ListFoods", "ListMeals")]
+    public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
+    {
+        List<SearchHit> hits = [];
+        foreach (var (baby, name, address) in await EachChild.OfAsync(api))
+        {
+            using var whose = api.Only(baby);
+            // When a medicine was last given and which foods were reacted to are one child's, so with several each says whose.
+            hits.AddRange(((IEnumerable<SearchHit>)[.. await MedicinesAsync(words, user, ct), .. await EventsAsync(words, user, ct), .. await FoodsAsync(words, user, ct)]).Select(h => name.Length == 0 ? h : h with
+            {
+                Detail = $"{name}: {h.Detail}", Path = h.Path.Contains('?', StringComparison.Ordinal) ? h.Path + "&" + address[1..] : h.Path + address,
+            }));
+        }
+
+        return hits;
+    }
 
     private async Task<IEnumerable<SearchHit>> FoodsAsync(string words, ClaimsPrincipal user, CancellationToken ct) => words.Trim() is not { Length: > 0 } wanted ? [] :
     [
@@ -38,4 +61,14 @@ internal sealed class FeedingSearch(FeedingClient api, Household home) : ISearch
         (await api.MedicinesAsync(ct)).Where(m => m.Name.Contains(words.Trim(), StringComparison.CurrentCultureIgnoreCase)).Select(m => m.Active
             ? new SearchHit(m.Name, m.Status.LastDoseTime is { } last ? $"Medicine, last given {home.When(last)}" : "Medicine, never given", user.May(FeedingPolicies.Log) ? $"/feeding/log/dose?medicine={m.Id}" : "/feeding/medicines")
             : new SearchHit(m.Name, "Medicine, no longer given", $"/feeding/timeline?view=list&kind={(int)EntryKind.Dose}"));
+}
+
+/// <summary>For what's asked of no page, and so is about every child that isn't put away. With one, neither a name nor an address says so.</summary>
+internal static class EachChild
+{
+    public static async Task<IReadOnlyList<(Baby Baby, string Name, string Address)>> OfAsync(FeedingClient api)
+    {
+        var all = (await api.BabiesAsync()).Where(b => !b.PutAway).ToList();
+        return [.. all.Select((b, n) => all.Count == 1 ? (b, "", "") : (b, b.Name.Length > 0 ? b.Name : $"child {n + 1}", $"?{CurrentBaby.Field}={b.Id}"))];
+    }
 }

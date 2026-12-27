@@ -24,7 +24,7 @@
         {
             <section>
                 <form method="post" action="/feeding/lumen/@Id" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
-                    <AntiforgeryToken /><input type="hidden" name="client_id" value="@(posted?["client_id"] ?? Guid.NewGuid().ToString())" />
+                    <AntiforgeryToken /><Whose /><input type="hidden" name="client_id" value="@(posted?["client_id"] ?? Guid.NewGuid().ToString())" />
                     <LumenAsk Label="Ask something else" Text="@(posted?["text"] ?? "")" Wrong="@wrong" />
                     <div class="btns"><button class="btn p">Ask</button></div>
                 </form>
@@ -34,8 +34,8 @@
         <div class="btns"><a class="btn" href="/feeding/lumen">All conversations</a>
             @if (Rights.Lumen)
             {
-                <form method="post" action="/feeding/lumen/@Id/pin"><AntiforgeryToken /><input type="hidden" name="_handler" value="pin" /><input type="hidden" name="pinned" value="@(all.Summary.Pinned ? "no" : "yes")" /><button class="btn">@(all.Summary.Pinned ? "Take the pin away" : "Pin it")</button></form>
-                <form method="post" action="/feeding/lumen/@Id/delete"><AntiforgeryToken /><input type="hidden" name="_handler" value="delete" /><button class="btn danger">Delete</button></form>
+                <form method="post" action="/feeding/lumen/@Id/pin"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="pin" /><input type="hidden" name="pinned" value="@(all.Summary.Pinned ? "no" : "yes")" /><button class="btn">@(all.Summary.Pinned ? "Take the pin away" : "Pin it")</button></form>
+                <form method="post" action="/feeding/lumen/@Id/delete"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="delete" /><button class="btn danger">Delete</button></form>
             }
         </div>
     </div>

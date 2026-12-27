@@ -1,4 +1,5 @@
 @inject Rights Rights
+@inject FeedingClient Api
 @* To the form for logging something: a page, or with JavaScript a panel here. *@
 @if (Rights.Log)
 {
@@ -13,5 +14,9 @@
     [Parameter] public string? Class { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
-    private string Asked => Medicine is { } id ? $"?medicine={id}" : Ate is { } ate ? $"?food={ate.Food}&date={ate.Date}" : "";
+    private string whose = "";
+    private string Asked => string.Join('&', new[] { Medicine is { } id ? $"medicine={id}" : Ate is { } ate ? $"food={ate.Food}&date={ate.Date}" : "", whose }.Where(s => s.Length > 0)) is { Length: > 0 } said ? "?" + said : "";
+
+    /// <summary>For the child this page is about, whoever is looked at in another tab.</summary>
+    protected override async Task OnInitializedAsync() => whose = await Api.AddressAsync();
 }

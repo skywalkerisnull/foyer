@@ -6,7 +6,7 @@
 <PageTitle>Observations</PageTitle>
 @if (rows is not null)
 {
-    <div class="wrap narrow fd" id="observations" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+    <div class="wrap narrow fd" id="observations" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><h1>Observations</h1><p class="n">The last @Days days</p></div>
         <nav class="seg" aria-label="Kind">
             @foreach (var (id, name) in Kinds)

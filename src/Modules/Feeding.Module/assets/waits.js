@@ -114,13 +114,16 @@
     } catch { /* asked again on the next page */ }
   };
 
+  // Whether something kept is for the child this part of the page is about. One kept before forms said so is for the only one there was.
+  const same = (change, part) => { const its = foyer.field(change, 'baby'), here = part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby; return !its || !here || its === here; };
+
   let unanswered = false;
   document.addEventListener('feeding:states', event => { unanswered = !event.detail.asked; waiting(); });
 
   // Asleep or awake as this phone has it, though the page was kept before that was pressed.
   const formOf = handler => document.querySelector(`.fd form:has(input[name=_handler][value=${handler}])`);
   const slept = () => {
-    const last = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'sleep' && /^log-(start|end)$/.test(foyer.field(change, '_handler'))).pop();
+    const last = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'sleep' && /^log-(start|end)$/.test(foyer.field(change, '_handler')) && [...document.querySelectorAll('.fd form [name=baby]')].every(box => same(change, box))).pop();
     if (!last) return;
     const start = foyer.field(last, '_handler') === 'log-start', want = start ? 'log-end' : 'log-start';
     if (!formOf(want)) {
@@ -153,11 +156,11 @@
     }
 
     const [date] = at(new Date()).split(' '), vitaminD = document.querySelector('[data-vitamin-d]');
-    if (vitaminD && mine.some(change => foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === date)) vitaminD.textContent = 'Given, not sent yet';
+    if (vitaminD && mine.some(change => same(change, vitaminD) && foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === date)) vitaminD.textContent = 'Given, not sent yet';
 
     for (const state of document.querySelectorAll('[data-medicine]')) {
       const dosed = state.parentElement.querySelector('.dosed');
-      const words = state.querySelector('span'), given = mine.filter(change => foyer.field(change, 'medicine_id') === state.dataset.medicine).pop();
+      const words = state.querySelector('span'), given = mine.filter(change => same(change, state) && foyer.field(change, 'medicine_id') === state.dataset.medicine).pop();
       if (given) {
         dosed?.remove();
         words.textContent = `Given at ${foyer.field(given, 'time')} on this phone. Check how long to wait before giving more.`;

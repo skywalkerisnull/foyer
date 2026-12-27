@@ -6,7 +6,7 @@
 <PageTitle>Foods and meals</PageTitle>
 @if (foods is not null)
 {
-    <div class="wrap narrow fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+    <div class="wrap narrow fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><h1>Foods and meals</h1></div>
         @if (said is not null)
         {
@@ -106,5 +106,5 @@
     private static string Inside(Meal m) => string.Join(", ", m.Foods.Select(f => f.Name));
     private static string Sentence(params string[] parts) => Words.List(parts) is { Length: > 0 } all ? char.ToUpperInvariant(all[0]) + all[1..] : "";
     private string Last(Food f) => f.LastGiven.Length == 0 ? "not given yet" : $"last given {(Home.Day(DateOnly.ParseExact(f.LastGiven, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today")}";
-    private static RenderFragment Restore(string kind, int id, string name) => @<form method="post" action="@($"/feeding/foods/{kind}/{id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
+    private static RenderFragment Restore(string kind, int id, string name) => @<form method="post" action="@($"/feeding/foods/{kind}/{id}/restore")"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
 }
