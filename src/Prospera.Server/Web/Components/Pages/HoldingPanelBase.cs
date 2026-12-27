@@ -4,7 +4,7 @@ using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web.Components.Pages;
 
-/// <summary>What each panel about one holding has: what is held, and the household's names. The account must be open.</summary>
+/// <summary>What each panel about one holding has: what is held, and the household's names. The account must be open, unless the panel only shows something.</summary>
 public abstract class HoldingPanelBase : ComponentBase
 {
     [Parameter] public Guid Account { get; set; }
@@ -22,6 +22,10 @@ public abstract class HoldingPanelBase : ComponentBase
     /// <summary>"VAS, in Index funds", under a panel's title.</summary>
     protected string What => $"{Holding.Security.Code}, in {Names.AccountName($"{Account}")}";
 
+    protected bool IsOpen => Names.IsOpen($"{Account}");
+    /// <summary>Whether it has something to show for a closed account too, with nothing that changes it.</summary>
+    protected virtual bool ShowsClosed => false;
+
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
@@ -29,7 +33,7 @@ public abstract class HoldingPanelBase : ComponentBase
         var (names, found) = (HouseholdNames.LoadAsync(Api, ct), Api.GetHoldingAsync($"{Account}", $"{Security}", HoldingPeriod.All, ct));
         await Task.WhenAll(names, found);
         Names = await names;
-        if (!Names.IsOpen($"{Account}")) throw new ApiNotFoundException();
+        if (!IsOpen && !ShowsClosed) throw new ApiNotFoundException();
         await LoadAsync(await found, ct);
         All = await found;
     }

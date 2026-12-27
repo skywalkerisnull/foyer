@@ -197,5 +197,5 @@ all = every;
         !account.HasBalanceCents ? null : person is null ? account.BalanceCents : AccountText.Parts(account, account.BalanceCents).GetValueOrDefault(person.Id);
 
     private RenderFragment Meta(Account account) =>
-        @<span class="row-meta acc-meta"><AccountOwners Account="account" People="people" Short="true" />@if (account.Kind != AccountKind.Transaction) { <span>@AccountText.Name(account.Kind)</span> }@if (AccountText.Where(account) is { Length: > 0 } where) { <span>@where</span> }</span>;
+        @<span class="row-meta acc-meta"><AccountOwners Account="account" People="people" Short="true" /><span>@AccountText.Name(account.Kind)</span>@if (AccountText.Where(account) is { Length: > 0 } where) { <span>@where</span> }</span>;
 }

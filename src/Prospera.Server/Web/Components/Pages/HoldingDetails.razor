@@ -110,7 +110,7 @@
                     </ul>
                 </details>
             }
-            @if (IsOpen) { <PanelLink Href="@($"{Address}/prices")" Query="false" Class="acc-group acc-group--link">Prices entered<Icon Name="right" /></PanelLink> }
+            <PanelLink Href="@($"{Address}/prices")" Query="false" Class="acc-group acc-group--link">Prices entered<Icon Name="right" /></PanelLink>
         </section>
         <section class="part" aria-label="Where it is">
             <p class="acc-meta"><AccountOwners Account="inAccount" People="names.People" /><a class="tap" href="/accounts/@holding.AccountId">@inAccount.Name</a><span>@ShareText.Name(holding.Security.Exchange)</span>@if (holding.Security.PastCodes.Count > 0) { <span>Was @string.Join(", ", holding.Security.PastCodes)</span> }</p>

@@ -26,7 +26,7 @@
             @if (HasTransactions) { <PanelLink Href="@($"{Address}/value")" Query="false"><Icon Name="equal" />Record a balance</PanelLink> }
         }
         else { <PanelLink Href="@($"{Address}/reopen")" Query="false"><Icon Name="history" />Reopen account</PanelLink> }
-        @if (HasTransactions) { <a href="@FlowText.Page#@FlowPicture.CardId(Account.Id)"><Icon Name="flow" />Money flow</a> }
+        @if (Account.Source != BalanceSource.Values) { <a href="@FlowText.Page#@FlowPicture.CardId(Account.Id)"><Icon Name="flow" />Money flow</a> }
         <a href="/changes?record_id=@Account.Id"><Icon Name="history" />Changes to this account</a>
         @if (Account.ClosedOn is null)
         {

@@ -57,6 +57,7 @@ else if (held.Count > 0)
                 var own = held.Where(h => h.AccountId == account.Id).ToList();
                 <section class="part" aria-labelledby="@($"in-{account.Id}")">
                     <div class="part-head"><h2 id="@($"in-{account.Id}")"><a href="/accounts/@account.Id">@account.Name</a></h2><strong><Money Cents="own.Sum(h => ShareText.For(h, who?.Id).Worth)" /></strong></div>
+                    <p class="row-meta acc-meta"><AccountOwners Account="account" People="names.People" /></p>
                     @if (own.Count == 0) { <p>Nothing is held here@(all.Holdings.Any(h => h.AccountId == account.Id) ? " now" : " yet"). <PanelLink Href="@ShareText.Add(HoldingEntryKind.AlreadyOwn, account.Id)" Query="false" Class="tap tap--after">Add what you already own</PanelLink></p> }
                     else { <HoldingsTable Holdings="own" PersonId="@who?.Id" Period="period" Today="all.Date.ToDay()" /> }
                 </section>

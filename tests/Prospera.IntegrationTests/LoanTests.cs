@@ -153,8 +153,10 @@ public sealed class LoanTests(ProsperaFixture fixture) : IAsyncLifetime
         (car.Name, car.Source) = ("Car", BalanceSource.Transactions);
         await home.AddAsync(car);
 
-        var page = Pages.Words(await browser.ReadPageAsync("/loans"));
+        var html = await browser.ReadPageAsync("/loans");
+        var page = Pages.Words(html);
 
+        Assert.Contains("href=\"/recurring/add?kind=transfer\"", html);
         foreach (var words in new[] { "Not entered yet.", "Not in Bills and income yet.", "Not worked out without its rate and term", "It has no rate yet." }) Assert.Contains(words, page);
         Assert.DoesNotContain("Offset", page[page.IndexOf("Total owed", StringComparison.Ordinal)..]);
     }

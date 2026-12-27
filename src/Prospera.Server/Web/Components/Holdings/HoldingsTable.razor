@@ -1,16 +1,18 @@
 @using Prospera.Server.Infrastructure
-@* What is held, a row for each: its units and price, how the price last moved, what it is worth and its gain. *@
+@* What is held, a row for each: its units and price, how the price last moved, what it is worth and its gain.
+   Its dividends, and the move in dollars, show where there is room; its own page has them on a phone. *@
 <ul class="rows acc-held">
     @foreach (var holding in Holdings)
     {
         var (worth, gain) = ShareText.For(holding, PersonId);
         <li>
             <span class="row-main">
-                <span class="acc-meta"><a class="row-name" href="@Link(holding)">@holding.Security.Code</a>@if (holding.Figures.DayChange is { ChangeBp: not 0 } day) { <span class="small delta @(day.ChangeBp > 0 ? "delta--up" : "delta--down")"><span class="visually-hidden">Last move </span>@ShareText.Percent(day.ChangeBp)</span> }</span>
+                <span class="acc-meta"><a class="row-name" href="@Link(holding)">@holding.Security.Code</a>@if (holding.Figures.DayChange is { } day) { <span class="small delta @(day.ChangeBp switch { > 0 => "delta--up", < 0 => "delta--down", _ => "" })"><span class="visually-hidden">Last move </span>@ShareText.Percent(day.ChangeBp)@if (PersonId is null) { <span class="acc-wide"> (@MoneyText.Format(day.ChangeCents))</span> }</span> }</span>
                 <span class="row-meta">@holding.Security.Name</span>
                 <span class="row-meta acc-meta">
                     <span>@UnitText.Units(holding.UnitsE8)@(holding.Price is { } price ? $" at {UnitText.Price(price.PriceMicros)}" : "")</span>
                     @if (holding.Price is not null) { <PriceDate Date="holding.Price.Date.ToDay()" Today="Today" IsOld="holding.PriceIsOld" /> }
+                    <span class="acc-wide">Dividends in 12 months <Money Cents="Dividends(holding)" /></span>
                 </span>
             </span>
             <span class="row-end"><span class="amount"><Money Cents="worth" /></span><span class="small"><GainText Cents="gain" Bp="@Rate(holding)" /></span></span>
@@ -30,4 +32,6 @@
 
     // A person's part grew at the same rate as the whole.
     private static int? Rate(Holding holding) => holding.Figures.HasReturnBp ? holding.Figures.ReturnBp : null;
+
+    private long Dividends(Holding holding) => PersonId is null ? holding.Figures.DividendsYearCents : holding.Parts.FirstOrDefault(p => p.PersonId == PersonId)?.DividendsYearCents ?? 0;
 }

@@ -20,7 +20,7 @@
         }
         @if (Loan.Repayments.Count == 0)
         {
-            <dd>Not in Bills and income yet. <a class="tap tap--after" href="/recurring?add=transfer">Add the repayment</a></dd>
+            <dd>Not in Bills and income yet. <PanelLink Href="/recurring/add?kind=transfer" Query="false" Class="tap tap--after">Add the repayment</PanelLink></dd>
             @if (Loan.Terms is { } terms)
             {
                 <dd class="row-meta">The forecast repays @(terms.SetRepaymentCents == 0 ? "the minimum" : MoneyText.Format(terms.SetRepaymentCents)) @terms.RepaymentFrequency.Words().ToLowerInvariant(), from @Names.AccountName(terms.PaidFromAccountId).</dd>

@@ -266,6 +266,17 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         await home.PostRawAsync($"/v1/accounts/{account.Id}:close", await CloseAsync()).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Correction, Day(2026, 12, 21), 0, 0));
         await home.CloseAsync(await home.AccountAsync(account.Id));
+
+        // The prices entered can still be read, but not changed.
+        var page = $"/shares/{account.Id}/{security}";
+        var holding = await browser.ReadPageAsync(page);
+        Assert.Contains($"href=\"{page}/prices\"", holding);
+        Assert.DoesNotContain("Enter a price", holding);
+        var prices = await browser.ReadPageAsync($"{page}/prices");
+        Assert.Contains("20 Dec 2026", prices);
+        Assert.DoesNotContain($"{page}/price", prices.Replace($"{page}/prices\"", "", StringComparison.Ordinal));
+        using var none = await browser.GetAsync($"{page}/price", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
     }
 
     [Fact]
@@ -477,7 +488,10 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         var html = await browser.GetStringAsync(page, TestContext.Current.CancellationToken);
         Assert.Contains("$10,070.55", html, StringComparison.Ordinal);
         Assert.Contains("an estimate", html, StringComparison.Ordinal);
-        Assert.Contains("TSAU1", await browser.GetStringAsync("/shares", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var shares = await browser.ReadPageAsync("/shares");
+        Assert.Contains("TSAU1", shares);
+        Assert.Contains("Dividends in 12 months", shares);
+        Assert.Contains("class=\"owner", shares);
 
         var entry = Assert.Single((await home.GetAsync<ListEntriesResponse>("/v1/holdings/entries")).Entries);
         using var edited = await browser.SendFormAsync($"{page}/entries/{entry.Id}/edit", $"{page}/entries/{entry.Id}/edit", ("date", "2026-12-28"), ("units_e8", "80"), ("amount_cents", "8000"));
