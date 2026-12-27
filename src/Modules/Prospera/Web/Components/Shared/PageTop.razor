@@ -36,11 +36,11 @@
         <button class="btn" type="button" data-panel-keep>Keep editing</button>
     </div>
 </template>
-@* app.js shows it when an htmx request fails. *@
+@* app.js shows it when an htmx request fails. Only a form with an id of its own (SentForms) is safe to send again. *@
 <template id="request-failed-template">
     <div class="notice notice--error" role="alert" id="request-failed" tabindex="-1">
         <Icon Name="alert" />
-        <p>That didn't work. Check whether it was saved before trying again.</p>
+        <p>That didn't work. <span data-unsure>Check whether it was saved before trying again.</span><span data-once hidden>Try again: it won't be saved twice.</span></p>
     </div>
 </template>
 

@@ -207,6 +207,32 @@ public class PanelTests(E2eFixture fixture)
         await Expect(page.Locator("#over [name=display_name]")).ToHaveValueAsync("Typed");
     }
 
+    /// <summary>The server did it, and the phone never heard: pressing Save again says so, and adds nothing.</summary>
+    [Fact]
+    public async Task Saved_again_after_its_answer_was_lost_it_is_saved_once()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/people");
+        await page.OpenPanelAsync("Add person");
+        await page.FillAsync("#over [name=display_name]", "Robin");
+        var sent = 0;
+        await page.RouteAsync("**/prospera/people/add", async r =>
+        {
+            if (r.Request.Method != "POST" || sent++ > 0) { await r.ContinueAsync(); return; }
+            await r.FetchAsync(new() { MaxRedirects = 0 });
+            await r.AbortAsync();
+        });
+        await page.ClickAsync("#over button[type=submit]");
+        await Expect(page.Locator("#over #request-failed")).ToHaveTextAsync("That didn't work. Try again: it won't be saved twice.");
+
+        await page.ClickAsync("#over button[type=submit]");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page.Locator("#prospera-said")).ToHaveTextAsync("Added Robin");
+        await Expect(page.Locator("main strong", new() { HasText = "Robin" })).ToHaveCountAsync(1);
+        Assert.Single((await scene.Api.CallAsync<ListPeopleResponse>(HttpMethod.Get, "/prospera/v1/people")).People, p => p.DisplayName == "Robin");
+    }
+
     /// <summary>The page under a panel is the one it was opened from, however late another comes: its answer goes by that.</summary>
     [Fact]
     public async Task A_tab_that_answers_late_doesnt_replace_the_page_under_a_panel()

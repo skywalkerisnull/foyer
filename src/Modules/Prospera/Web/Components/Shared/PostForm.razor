@@ -7,6 +7,7 @@
 {
     <form class="form" method="post" action="@Address" @attributes="All">
         <AntiforgeryToken />
+        @if (IsOnce) { <input type="hidden" name="@SentForms.Field" value="@Guid.NewGuid()" autocomplete="off" /> }
         @if (Title is not null) { <h2>@Title</h2> }
         @if (Refused is { Errors.Count: > 0 } refused)
         {
@@ -70,6 +71,9 @@
     private string Address => Action + Request.QueryString;
 
     private string Page => Request.Path + Request.QueryString;
+
+    // Sent twice, it is done once. Not one that changes nothing, or that has a file, which MapForm doesn't look at.
+    private bool IsOnce => !Asks && Attributes?.ContainsKey("enctype") != true;
 
     // Razor takes one @attributes on an element, and writes a second out as text.
     private Dictionary<string, object> All => new((Extra ?? []).Concat(Attributes ?? new Dictionary<string, object>()));

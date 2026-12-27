@@ -113,7 +113,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         var now = await home.AccountAsync(account.Id);
         Assert.Equal(("Everyday card", -7500), (now.Name, now.BalanceCents));
 
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, fields), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, fields), Ct);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         Assert.Contains("This changed since you opened it", await stale.ReadHtmlAsync());
     }
@@ -208,7 +208,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
 
         using var closed = await browser.SendAsync(Pages.FormRequest(old, $"{page}/close", ("closed_on", "2026-02-03")), Ct);
         Assert.Equal(page, closed.Headers.Location!.OriginalString);
-        using var twice = await browser.SendAsync(Pages.FormRequest(old, $"{page}/close", ("closed_on", "2026-02-03")), Ct);
+        using var twice = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), $"{page}/close", ("closed_on", "2026-02-03")), Ct);
         Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
 
         var html = await browser.ReadPageAsync(page);
@@ -219,7 +219,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
 
         var reopen = await browser.ReadPageAsync($"{page}/reopen");
         using var reopened = await browser.SendAsync(Pages.FormRequest(reopen, $"{page}/reopen"), Ct);
-        using var again = await browser.SendAsync(Pages.FormRequest(reopen, $"{page}/reopen"), Ct);
+        using var again = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(reopen), $"{page}/reopen"), Ct);
         Assert.Equal(page, reopened.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Null((await home.AccountAsync(used.Id)).ClosedOn);

@@ -51,7 +51,7 @@ public class TransferPageTests(ProsperaFixture fixture)
         using var linked = await browser.SendAsync(Pages.FormRequest(old, link), Ct);
         Assert.Equal("/prospera/transfers?linked=1", linked.Headers.Location!.OriginalString);
         Assert.Equal(incoming.Id, (await home.ReadAsync(outgoing)).TransferTransactionId);
-        using var twice = await browser.SendAsync(Pages.FormRequest(old, link), Ct);
+        using var twice = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), link), Ct);
         Assert.Contains("This is already a transfer.", await RefusedAsync(twice, HttpStatusCode.UnprocessableEntity));
 
         Assert.DoesNotContain(link, await browser.ReadPageAsync(Page));
@@ -64,7 +64,7 @@ public class TransferPageTests(ProsperaFixture fixture)
         using var unlinked = await browser.SendAsync(Pages.FormRequest(html, $"/prospera/transfers/{outgoing.Id}/unlink"), Ct);
         Assert.Equal(Page, unlinked.Headers.Location!.OriginalString);
         Assert.Equal("", (await home.ReadAsync(incoming)).TransferAccountId);
-        using var again = await browser.SendAsync(Pages.FormRequest(html, $"/prospera/transfers/{outgoing.Id}/unlink"), Ct);
+        using var again = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(html), $"/prospera/transfers/{outgoing.Id}/unlink"), Ct);
         Assert.Contains("This isn't a transfer.", await RefusedAsync(again, HttpStatusCode.UnprocessableEntity));
     }
 
@@ -114,7 +114,7 @@ public class TransferPageTests(ProsperaFixture fixture)
         using var marked = await browser.SendAsync(Pages.FormRequest(old, mark, ("account_id", super.Id)), Ct);
         Assert.Equal($"/prospera/transactions/value/{super.Id}?account_id={account.Id}", marked.Headers.Location!.OriginalString);
         Assert.Equal(1000, (await home.AccountAsync(super.Id)).BalanceCents);
-        using var twice = await browser.SendAsync(Pages.FormRequest(old, mark, ("account_id", super.Id)), Ct);
+        using var twice = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), mark, ("account_id", super.Id)), Ct);
         Assert.Contains("This is already a transfer.", await RefusedAsync(twice, HttpStatusCode.UnprocessableEntity));
 
         var html = await browser.ReadPageAsync(marked.Headers.Location!.OriginalString);

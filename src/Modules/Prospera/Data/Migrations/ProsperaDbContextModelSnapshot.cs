@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226210409_KeepOwedOpenings";
+    public override string LastMigrationId => "20261227131238_RememberSentForms";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2138,6 +2138,36 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_security_splits_ratio", "new_units > 0 AND old_units > 0 AND new_units <> old_units");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.SentFormEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("content");
+
+                b.Property<bool>("IsDone")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_done");
+
+                b.HasKey("PersonId", "Id");
+
+                b.HasIndex("At");
+
+                b.ToTable("sent_forms");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>
