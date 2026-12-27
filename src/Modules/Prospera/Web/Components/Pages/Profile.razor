@@ -31,7 +31,11 @@
         }
     </ul>
 </section>
-<p class="part-note"><a href="@StartAgainForms.Page">Start again</a>: clear everything in Prospera, or put back what was cleared in the last 7 days.</p>
+<section class="sheet" aria-label="Start again">
+    <ul class="rows">
+        <li><span class="row-ico row-ico--quiet"><Icon Name="history" /></span><span class="row-main"><a class="row-name" href="@StartAgainForms.Page">Start again</a><span class="row-meta">Clear everything in Prospera, or put back what was cleared in the last 7 days.</span></span><Icon Name="right" /></li>
+    </ul>
+</section>
 
 @code {
     private AssistantAccess? access;
