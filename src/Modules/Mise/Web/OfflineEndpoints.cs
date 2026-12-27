@@ -39,7 +39,7 @@ internal static class OfflineEndpoints
 
             var entries = weeks.SelectMany(w => w.Entries).ToList();
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
-                + Weeks.ToText(today) + SignedIn.Name(http.User) + PlanView.IsParent(http.User) + http.Request.Cookies["foyer.theme"]
+                + Weeks.ToText(today) + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + http.Request.Cookies["foyer.theme"]
                 + PlanRanges.Name(PlanRanges.FromRequest(http.Request));
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
             var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));
@@ -71,7 +71,7 @@ internal static class OfflineEndpoints
             Save("/mise/takeaway", Stamp(build, household, string.Join("|", (await api.ListTakeawayPlacesAsync(ct)).Select(i => i.ToString()))));
             Save("/mise/people", Stamp(build, household));
             Save("/mise/more", Stamp(build, household));
-            if (PlanView.IsParent(http.User)) Save("/mise/roasts", Stamp(build, household));
+            if (http.User.May(MisePolicies.Kitchen)) Save("/mise/roasts", Stamp(build, household));
 
             var data = new JsonObject
             {
@@ -79,7 +79,8 @@ internal static class OfflineEndpoints
                 ["zone"] = Weeks.Zone(configuration).Id,
                 ["user"] = SignInKey.Of(http.User),
                 ["me"] = people.FirstOrDefault(p => p.IsMe)?.Id,
-                ["parent"] = PlanView.IsParent(http.User),
+                ["canPlan"] = http.User.May(MisePolicies.Plan),
+                ["canMarkCooked"] = http.User.May(MisePolicies.Freezer),
                 ["people"] = Array(people),
                 ["profiles"] = Array(profiles),
                 ["entries"] = Array(entries),

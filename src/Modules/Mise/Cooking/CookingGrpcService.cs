@@ -26,7 +26,7 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock) : C
     public override async Task<GetRoastProfileResponse> GetRoastProfile(GetRoastProfileRequest request, ServerCallContext context) =>
         new() { Profile = ToContract(await LoadAsync(request.Id, tracking: false, context.CancellationToken)) };
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<CreateRoastProfileResponse> CreateRoastProfile(CreateRoastProfileRequest request, ServerCallContext context)
     {
         var input = request.Profile ?? throw RpcErrors.Invalid("profile", "A profile is required.");
@@ -38,7 +38,7 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock) : C
         return new CreateRoastProfileResponse { Profile = ToContract(entity) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<UpdateRoastProfileResponse> UpdateRoastProfile(UpdateRoastProfileRequest request, ServerCallContext context)
     {
         var input = request.Profile ?? throw RpcErrors.Invalid("profile", "A profile is required.");
@@ -51,7 +51,7 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock) : C
         return new UpdateRoastProfileResponse { Profile = ToContract(entity) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<DeleteRoastProfileResponse> DeleteRoastProfile(DeleteRoastProfileRequest request, ServerCallContext context)
     {
         var id = Guid.TryParse(request.Id, out var guid) ? guid : throw RpcErrors.NotFound("Roasting profile");

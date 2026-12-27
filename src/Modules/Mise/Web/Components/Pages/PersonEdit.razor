@@ -1,6 +1,6 @@
 @page "/mise/people/new"
 @page "/mise/people/{Id}/edit"
-@attribute [Authorize(Policy = MisePolicies.Parent)]
+@attribute [Authorize(Policy = MisePolicies.Kitchen)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
 
@@ -10,7 +10,7 @@
 
 @if (people is not null && person is not null)
 {
-    <PeopleView People="people" IsParent="true" EditingId="@Id" />
+    <PeopleView People="people" CanEdit="true" EditingId="@Id" />
     <div id="panel-host"><PersonEditPanel Person="person" Saved="saved" People="people" Errors="errors" Error="@Error" Open="true" /></div>
 }
 

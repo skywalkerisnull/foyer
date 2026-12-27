@@ -21,7 +21,7 @@
     <PageHeader Title="Cook" />
     @if (finished is not null)
     {
-        <Alert Tone="AlertTone.Success" id="cook-finished">@CookText.FinishedNotice(finished, Parent)</Alert>
+        <Alert Tone="AlertTone.Success" id="cook-finished">@CookText.FinishedNotice(finished, CanMarkCooked)</Alert>
     }
 
     <section class="tonight" aria-labelledby="tonight-h">
@@ -133,7 +133,7 @@
                 <summary>Done with this?</summary>
                 <form method="post" action="@EndUrl(session)" class="cook-now__end-actions">
                     <AntiforgeryToken />
-                    @if (Parent && session.MealEntryId.Length > 0)
+                    @if (CanMarkCooked && session.MealEntryId.Length > 0)
                     {
                         <Button Name="cooked" Value="on" Variant="ButtonVariant.Secondary" Block="true">We ate it: mark it cooked</Button>
                     }
@@ -301,5 +301,5 @@
 
     [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
 
-    private bool Parent => PlanView.IsParent(HttpContext.User);
+    private bool CanMarkCooked => HttpContext.User.May(MisePolicies.Freezer);
 }

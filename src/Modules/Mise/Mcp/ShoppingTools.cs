@@ -47,7 +47,7 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
 
     [Rpc("SendToColes")]
     [McpServerTool(Name = "send_to_coles", Title = "Send to Coles", Destructive = false, OpenWorld = false)]
-    [Description("Gives a link that adds what's still to buy to the Coles trolley of whoever opens it, and counts it as sent: give the person the link to open. Coles adds to what's in the trolley, so later calls give only what's new. get_shopping_list's colesTrolley says what would go. Parents only.")]
+    [Description("Gives a link that adds what's still to buy to the Coles trolley of whoever opens it, and counts it as sent: give the person the link to open. Coles adds to what's in the trolley, so later calls give only what's new. get_shopping_list's colesTrolley says what would go. Not everyone may.")]
     public async Task<string> SendToColes([Description(AnyDate)] string? date = null,
         [Description("True sends everything again, for when it never arrived. It doubles what did.")] bool again = false, CancellationToken ct = default) =>
         McpJson.Of(await api.SendToColesAsync(Start(date), again, ct));
@@ -78,7 +78,7 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
 
     [Rpc("SetProductNotSame")]
     [McpServerTool(Name = "set_product_not_same", Title = "Not the same ingredient", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Says an ingredient isn't the same as one a product is linked for, so list_unlinked_ingredients stops suggesting it; or takes that back. Parents only.")]
+    [Description("Says an ingredient isn't the same as one a product is linked for, so list_unlinked_ingredients stops suggesting it; or takes that back. Not everyone may.")]
     public async Task<string> NotSame([Description("The ingredient without a product.")] string ingredient, [Description("The suggested link, from similarLinkIds.")] string productLinkId,
         [Description("False suggests it again.")] bool notSame = true, CancellationToken ct = default)
     {

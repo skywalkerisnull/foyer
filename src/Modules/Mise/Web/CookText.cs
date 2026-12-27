@@ -291,7 +291,7 @@ public static class CookText
     public static string FinishedNotice(CookSession session, bool parent)
     {
         var plan = session.MarkedCooked ? " It's marked as cooked on the plan."
-            : session.MealEntryId.Length > 0 && !parent ? " Ask a parent to mark it cooked." : "";
+            : session.MealEntryId.Length > 0 && !parent ? " Ask an adult to mark it cooked." : "";
         return $"{session.Title} is finished.{plan}{(session.FrozenBatchId.Length > 0 ? " The extra is in the freezer." : "")}";
     }
 

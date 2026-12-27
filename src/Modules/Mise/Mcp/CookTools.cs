@@ -103,7 +103,7 @@ internal sealed class CookTools(MiseApiClient api)
 
     [Rpc("FinishCookSession")]
     [McpServerTool(Name = "finish_cooking", Title = "Finish cooking", Destructive = true, OpenWorld = false)]
-    [Description("Finishes a cook for everyone in it. Marking the meal as had and freezing portions need a parent.")]
+    [Description("Finishes a cook for everyone in it. Marking the meal as had and freezing portions need the freezer's permission.")]
     public async Task<string> Finish(
         [Description(Cook)] string cookId,
         [Description("Mark the planned meal as had.")] bool markHad = false,

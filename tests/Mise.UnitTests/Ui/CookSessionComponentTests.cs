@@ -131,7 +131,7 @@ public class CookSessionComponentTests
         session.Plan.Steps[8].DoneByPersonId = "mum";
         foreach (var parent in new[] { true, false })
         {
-            var done = await RenderModel(CookSessionModel.Create(session, FlowPeople(), CookView.Step, 9, FlowNow, Zone) with { IsParent = parent });
+            var done = await RenderModel(CookSessionModel.Create(session, FlowPeople(), CookView.Step, 9, FlowNow, Zone) with { CanMarkCooked = parent });
             var form = done.QuerySelector("#next")!.Closest("form")!;
             Assert.Equal("/mise/cook/sessions/s1/finish", form.GetAttribute("action"));
             Assert.Equal(parent, form.QuerySelector("input[name=cooked]") is not null);
@@ -325,7 +325,7 @@ public class CookSessionComponentTests
         UiRenderer.RenderAsync<CookLive>(new Dictionary<string, object?> { ["Model"] = model });
 
     private static CookSessionModel FinishModel(CookSession session, bool parent = true, MealSlot? slot = MealSlot.Dinner) =>
-        CookSessionModel.Create(session, FlowPeople(), CookView.Finish, null, FlowNow, Zone) with { IsParent = parent, Slot = slot };
+        CookSessionModel.Create(session, FlowPeople(), CookView.Finish, null, FlowNow, Zone) with { CanMarkCooked = parent, Slot = slot };
 
     [Fact]
     public async Task Finish_matches_m_cook_finished_for_a_parent()
@@ -379,7 +379,7 @@ public class CookSessionComponentTests
         Assert.Null(root.QuerySelector("input[name=cooked]"));
         Assert.Null(root.QuerySelector("input[name=freeze]"));
         Assert.Null(root.QuerySelector(".k-freezer"));
-        Assert.Contains("Ask a parent to mark it cooked.", root.QuerySelector("form.cook-finish p.muted")!.TextContent);
+        Assert.Contains("Ask an adult to mark it cooked.", root.QuerySelector("form.cook-finish p.muted")!.TextContent);
         Assert.NotNull(root.QuerySelector("textarea#note"));
         Assert.Equal("Finish", root.QuerySelector("form.cook-finish button.btn--primary")!.TextContent.Trim());
     }

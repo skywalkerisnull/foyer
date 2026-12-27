@@ -566,10 +566,10 @@
 
   function finishView() {
     var html = '<div class="cook-body cook-finish-body">' + progress() + '<section class="cook-finish__head"><h2 class="t-display">Ready to eat</h2><p class="muted">' + esc(doneCount(cook)) + '. ' + cook.servings + ' to eat' + (cook.extra > 0 ? ', ' + cook.extra + ' to freeze' : '') + '.</p></section><form id="oc-finish" class="cook-finish form-stack">';
-    if (data.parent) {
+    if (data.canMarkCooked) {
       if (cook.entryId) html += checkbox('cooked', 'Mark as cooked');
       if (cook.extra > 0) html += checkbox('freeze', 'Freeze ' + (cook.extra === 1 ? '1 portion' : cook.extra + ' portions'));
-    } else if (cook.entryId) html += '<p class="muted">Ask a parent to mark it cooked.</p>';
+    } else if (cook.entryId) html += '<p class="muted">Ask an adult to mark it cooked.</p>';
     if (cook.sessionId) html += '<div class="field"><label class="field__label" for="oc-note">How was it? <span class="muted">Optional</span></label><textarea class="textarea" id="oc-note" name="note" maxlength="500" rows="3"></textarea></div>';
     return html + '<button type="submit" class="btn btn--primary btn--lg btn--block" id="oc-done">Finish</button></form></div>' + single();
   }
@@ -652,7 +652,7 @@
       if (last && Date.now() - shownAt < 700) return; // the second tap of a double tap on "Next"
       if (cook.plan.steps.length > 0 && !cook.taken[step]) complete(step, true);
       keep();
-      if (last) { finish(!!(data.parent && cook.entryId), 0, ''); return; }
+      if (last) { finish(!!(data.canMarkCooked && cook.entryId), 0, ''); return; }
       if (step >= cook.plan.steps.length) show('finish', step); else show('step', step + 1);
     },
     undo: function (v) { complete(Number(v), false); keep(); cookDraw(); },
@@ -701,7 +701,7 @@
   function add(week) {
     var date = query('date') || week, slot = SLOTS[query('slot')] ? query('slot') : '3';
     document.title = 'Add a meal · Mise';
-    if (!data.parent) return missing('Only a parent can add to the plan.');
+    if (!data.canPlan) return missing("You can't add to the plan. Ask an adult.");
     function option(value, title, sub, name) {
       return '<div class="row oc-add"><span class="mag mag--sm">' + icon(name) + '</span><span class="row__body"><span class="row__title">' + esc(title) + '</span><span class="row__sub">' + esc(sub) + '</span></span>' + act('plan', value, 'Plan', 'btn--secondary btn--sm') + '</div>';
     }

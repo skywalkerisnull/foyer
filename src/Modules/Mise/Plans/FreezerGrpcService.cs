@@ -30,7 +30,7 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
         return response;
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Freezer)]
     public override async Task<CreateFreezerBatchResponse> CreateFreezerBatch(CreateFreezerBatchRequest request, ServerCallContext context)
     {
         var input = request.Batch ?? throw RpcErrors.Invalid("batch", "A batch is required.");
@@ -42,7 +42,7 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
         return new CreateFreezerBatchResponse { Batch = ToContract(entity, Weeks.Today(clock, configuration)) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Freezer)]
     public override async Task<UpdateFreezerBatchResponse> UpdateFreezerBatch(UpdateFreezerBatchRequest request, ServerCallContext context)
     {
         var input = request.Batch ?? throw RpcErrors.Invalid("batch", "A batch is required.");
@@ -54,7 +54,7 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
         return new UpdateFreezerBatchResponse { Batch = ToContract(entity, Weeks.Today(clock, configuration)) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Freezer)]
     public override async Task<DeleteFreezerBatchResponse> DeleteFreezerBatch(DeleteFreezerBatchRequest request, ServerCallContext context)
     {
         var id = Guid.TryParse(request.Id, out var guid) ? guid : throw RpcErrors.NotFound("Freezer batch");

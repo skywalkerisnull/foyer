@@ -1,10 +1,10 @@
 @* One planned meal on the board: the kind's magnet, title, detail line, "Had it" once had, at most one action, and
    (parents) a menu with the no-JS ways to move it. Parents can drag it to another cell (board.js). One of several in its
    cell that nobody is eating yet ("Curry · No one yet": the first meal took everyone) offers parents "Who's eating?". *@
-<div class="board__card" draggable="@(Model.IsParent ? "true" : null)" data-entry-id="@(Model.IsParent ? Entry.Id : null)">
+<div class="board__card" draggable="@(Model.CanPlan ? "true" : null)" data-entry-id="@(Model.CanPlan ? Entry.Id : null)">
     <div class="board__card-head">
         <Magnet Kind="MealText.Tone(Entry)" Icon="MealText.Icon(Entry)" Size="UiSize.Sm" />
-        @if (Model.IsParent)
+        @if (Model.CanPlan)
         {
             <Menu Label="@($"Actions for {Entry.RecipeTitle}")" class="board__menu">
                 <MenuItem Text="Move to…" Href="@PlanLinks.MoveTo(PlanModel.WeekOf(date), Entry.Id)"
@@ -36,7 +36,7 @@
     {
         <Chip Variant="ChipVariant.Warn" Icon="IconName.Freezer" class="leftovers-freeze">@LeftoversRules.FreezeWarning</Chip>
     }
-    @if (Model.IsParent && inSlot > 1 && Model.People.Count > 0 && Entry.EatingIds.Count == 0)
+    @if (Model.CanPlan && inSlot > 1 && Model.People.Count > 0 && Entry.EatingIds.Count == 0)
     {
         <a class="t-small board__eaters text-link" href="@PlanLinks.Eaters(PlanModel.WeekOf(date), Entry.Id)" aria-label="@($"Who's eating {Entry.RecipeTitle}?")"
            data-panel hx-get="@PlanLinks.EatersFragment(PlanModel.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML">Who's eating?</a>

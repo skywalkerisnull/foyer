@@ -41,7 +41,7 @@
         </div>
     }
 
-    @if (Model.IsParent)
+    @if (Model.CanPlan)
     {
         @* Filled in and posted by board.js on a drop: to /plan/entries/{id}/move for a card, /plan/{week}/entries for a shelf item. *@
         <form id="board-drop" method="post" action="/mise/plan/@Model.WeekStart/entries" hidden>
@@ -135,7 +135,7 @@
                 <span class="t-small muted">Skipped: @e.RecipeTitle</span>
             }
             @WhosHome(day.Date, slot)
-            @if (Model.IsParent)
+            @if (Model.CanPlan)
             {
                 @if (empty)
                 {

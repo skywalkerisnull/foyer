@@ -49,7 +49,7 @@ public class AppNavTests
         {
             var sidebar = AppNav.Sidebar(isParent).Select(i => i.Text).ToList();
             Assert.Equal(sidebar.IndexOf("Freezer") + 1, sidebar.IndexOf("Takeaway places"));
-            var more = AppNav.More(isParent).Select(i => i.Text).ToList();
+            var more = AppNav.More(isParent, isParent).Select(i => i.Text).ToList();
             Assert.Equal(more.IndexOf("Freezer") + 1, more.IndexOf("Takeaway places"));
         }
 
@@ -67,7 +67,7 @@ public class AppNavTests
         {
             var sidebar = AppNav.Sidebar(isParent).Select(i => i.Text).ToList();
             Assert.Equal(sidebar.IndexOf("Takeaway places") + 1, sidebar.IndexOf("People"));
-            var more = AppNav.More(isParent).Select(i => i.Text).ToList();
+            var more = AppNav.More(isParent, isParent).Select(i => i.Text).ToList();
             Assert.Equal(more.IndexOf("Takeaway places") + 1, more.IndexOf("People"));
         }
 
@@ -84,9 +84,9 @@ public class AppNavTests
     {
         Assert.Contains(AppNav.Sidebar(true), i => i.Text == "Roast guides");
         Assert.DoesNotContain(AppNav.Sidebar(false), i => i.Text == "Roast guides");
-        Assert.Contains(AppNav.More(true), i => i.Text == "Roast guides");
-        Assert.DoesNotContain(AppNav.More(false), i => i.Text == "Roast guides");
-        Assert.Equal(["Pantry", "Freezer", "Takeaway places", "People"], AppNav.More(false).Select(i => i.Text));
+        Assert.Contains(AppNav.More(true, true), i => i.Text == "Roast guides");
+        Assert.DoesNotContain(AppNav.More(false, false), i => i.Text == "Roast guides");
+        Assert.Equal(["Pantry", "Freezer", "Takeaway places", "People"], AppNav.More(false, false).Select(i => i.Text));
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using Mise.Server.Auth;
 using Microsoft.Extensions.FileProviders;
 using Mise.Server.Coles;
 using Mise.Server.Cooking;
@@ -31,7 +32,7 @@ public sealed class MiseModule : IModule, IHasCard
         [],
         Stylesheets: [Files + "css/mise.css"],
         Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
-        OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All);
+        OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
 

@@ -32,18 +32,18 @@
                 {
                     @EmptyDinner
                 }
-                else if (planned.Count == 0 && options.Count == 0 && skipped.Count == 0 && !Model.IsParent)
+                else if (planned.Count == 0 && options.Count == 0 && skipped.Count == 0 && !Model.CanPlan)
                 {
                     <p class="t-small muted">Nothing planned.</p>
                 }
-                @if (Model.IsParent && !emptyDinner)
+                @if (Model.CanPlan && !emptyDinner)
                 {
                     <Button Href="@PlanLinks.Add(Model.WeekStart, Model.Day.Date, slot)" Variant="ButtonVariant.Ghost" Block="true" Icon="IconName.Plus" class="day-panel__add"
                             data-panel hx-get="@PlanLinks.AddFragment(Model.WeekStart, Model.Day.Date, slot)" hx-target="#panel-host" hx-swap="innerHTML">@(planned.Count + options.Count > 0 ? "Add another " : "Add ")@name.ToLowerInvariant()</Button>
                 }
             </section>
         }
-        @if (Model.IsParent)
+        @if (Model.CanPlan)
         {
             <div class="form-actions">
                 @foreach (var (slot, name) in PlanView.Slots.Except(PlanView.Shown(Model.Day)))
@@ -82,7 +82,7 @@
                 <span><Icon Name="IconName.Cart" Size="16" />Shopping counts @serves</span>
             </div>
             <p class="t-small muted">@HomeText.PortionsLine(home)</p>
-            @if (Model.IsParent)
+            @if (Model.CanPlan)
             {
                 <Button Href="@PlanLinks.Add(Model.WeekStart, Model.Day.Date, MealSlot.Dinner)" Size="UiSize.Lg" Block="true" Icon="IconName.Plus"
                         data-panel hx-get="@PlanLinks.AddFragment(Model.WeekStart, Model.Day.Date, MealSlot.Dinner)" hx-target="#panel-host" hx-swap="innerHTML">Add dinner</Button>
@@ -135,15 +135,17 @@
                 <Button Href="@StartCookingModel.PrepUrl(e)" Icon="IconName.Flame" Size="UiSize.Lg" Block="true"
                         data-panel hx-get="@StartCookingModel.PrepUrl(e, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
             }
-            @if (Model.IsParent)
+            @if (Model.CanPlan || Model.Plan.CanMarkCooked)
             {
                 <div class="form-actions">
-                    @if (e.Kind is MealKind.Recipe or MealKind.Unspecified && !e.Cooked)
+                    @if (Model.Plan.CanMarkCooked && e.Kind is MealKind.Recipe or MealKind.Unspecified && !e.Cooked)
                     {
                         <PlanForm Action="@($"/mise/plan/entries/{e.Id}/cook")" Date="Model.Day.Date">
                             <Button Variant="ButtonVariant.Secondary" Icon="IconName.Check">@(e.ExtraToFreeze > 0 ? "Cooked & froze" : "Cooked")</Button>
                         </PlanForm>
                     }
+                    @if (Model.CanPlan)
+                    {
                     <Button Href="@PlanLinks.MoveTo(Model.WeekStart, e.Id)" Variant="ButtonVariant.Secondary" Icon="IconName.Calendar"
                             data-panel hx-get="@PlanLinks.MoveToFragment(Model.WeekStart, e.Id)" hx-target="#panel-host" hx-swap="innerHTML">Move</Button>
                     @if (!e.Cooked)
@@ -154,6 +156,7 @@
                     <PlanForm Action="@($"/mise/plan/entries/{e.Id}/delete")" Date="Model.Day.Date">
                         <Button Variant="ButtonVariant.Ghost" Icon="IconName.Trash">Remove</Button>
                     </PlanForm>
+                    }
                 </div>
             }
         </div>
@@ -163,7 +166,7 @@
     private RenderFragment Dishes(MealEntry meal) => __builder =>
     {
         var dishes = Model.Day.Dishes(meal);
-        var canAdd = Model.IsParent && !meal.FreezerCook && !meal.Cooked;
+        var canAdd = Model.CanPlan && !meal.FreezerCook && !meal.Cooked;
         if (dishes.Count == 0 && !canAdd) return;
         <div class="dishes">
             @foreach (var d in dishes)
@@ -185,7 +188,7 @@
                         <IconButton Icon="IconName.Flame" Small="true" Label="@($"Start cooking {d.RecipeTitle}")" Href="@StartCookingModel.PrepUrl(d)"
                                     data-panel hx-get="@StartCookingModel.PrepUrl(d, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML" />
                     }
-                    @if (Model.IsParent)
+                    @if (Model.CanPlan)
                     {
                         <PlanForm Action="@($"/mise/plan/entries/{d.Id}/delete")" Date="Model.Day.Date">
                             <IconButton Icon="IconName.Trash" Small="true" Label="@($"Remove {d.RecipeTitle}")" />
@@ -199,7 +202,7 @@
                         aria-label="@($"Add a dish to {meal.RecipeTitle}")"
                         data-panel hx-get="@Model.Plan.AddDishUrl(meal, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Add a dish</Button>
             }
-            @if (Model.IsParent && dishes.Count > 0)
+            @if (Model.CanPlan && dishes.Count > 0)
             {
                 <Button Href="@($"/mise/meals/new?from={meal.Id}&date={Weeks.ToText(Model.Day.Date)}")" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Recipe" class="dishes__add">Save this meal</Button>
             }
@@ -219,7 +222,7 @@
                         <Button Variant="@(e.VotedByMe ? ButtonVariant.Primary : ButtonVariant.Secondary)" Size="UiSize.Sm" aria-pressed="@(e.VotedByMe ? "true" : "false")"
                                 aria-label="@(e.VotedByMe ? $"Take back your vote for {e.RecipeTitle}" : $"Vote for {e.RecipeTitle}")">@(e.VotedByMe ? "Your vote" : "Vote")</Button>
                     </PlanForm>
-                    @if (Model.IsParent)
+                    @if (Model.CanPlan)
                     {
                         <PlanForm Action="@($"/mise/plan/entries/{e.Id}/choose")" Date="Model.Day.Date">
                             <Button Variant="ButtonVariant.Accent" Size="UiSize.Sm">Pick</Button>

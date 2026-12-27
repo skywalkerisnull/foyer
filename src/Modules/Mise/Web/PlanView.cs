@@ -34,11 +34,9 @@ public static class PlanView
 
     public static string SlotName(MealSlot slot) => Slots.First(s => s.Slot == slot).Name;
 
-    public static bool IsParent(ClaimsPrincipal user) => user.HasClaim(MiseRoles.ClaimType, MiseRoles.Parent);
-
-    public static async Task<PlanChoices> ChoicesAsync(MiseApiClient api, bool isParent, CancellationToken ct)
+    public static async Task<PlanChoices> ChoicesAsync(MiseApiClient api, bool canPlan, CancellationToken ct)
     {
-        if (!isParent) return PlanChoices.None;
+        if (!canPlan) return PlanChoices.None;
         var recipes = api.ListRecipesAsync(null, ct);
         var freezer = api.ListFreezerBatchesAsync(false, ct);
         return new PlanChoices(
@@ -51,14 +49,14 @@ public static class PlanView
     /// week only) is last night's first planned dinner not yet marked as had; on a Saturday it comes from
     /// <paramref name="previousWeek"/>. UseSoonFreezer lists the stale freezer batches.
     /// </summary>
-    public static PlanModel Build(Week week, Week? previousWeek, DateOnly today, bool isParent, IReadOnlyList<FreezerBatch> freezer, string? error)
+    public static PlanModel Build(Week week, Week? previousWeek, DateOnly today, bool canPlan, IReadOnlyList<FreezerBatch> freezer, string? error)
     {
         var start = Weeks.TryParse(week.WeekStart, out var s) ? Weeks.StartOf(s) : Weeks.StartOf(today);
         var days = Days(week, start);
         var tonight = days.FirstOrDefault(d => d.Date == today);
 
         MealEntry? askAbout = null;
-        if (isParent && tonight is not null)
+        if (canPlan && tonight is not null)
         {
             var lastNight = Weeks.ToText(today.AddDays(-1));
             var entries = today == start ? previousWeek?.Entries ?? [] : (IEnumerable<MealEntry>)week.Entries;
@@ -66,7 +64,7 @@ public static class PlanView
                 .FirstOrDefault(e => !e.Cooked);
         }
 
-        return new PlanModel(Weeks.ToText(start), today, isParent, days, tonight, askAbout,
+        return new PlanModel(Weeks.ToText(start), today, canPlan, days, tonight, askAbout,
             freezer.Where(b => b.Stale).ToList(), week.ShoppedTime?.ToDateTimeOffset(), error);
     }
 

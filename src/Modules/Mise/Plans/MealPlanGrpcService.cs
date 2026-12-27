@@ -57,7 +57,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new GetWeekResponse { Week = week };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<CreateMealEntryResponse> CreateMealEntry(CreateMealEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -233,7 +233,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new CreateMealEntryResponse { Entry = await ContractAsync(await LoadAsync(entity.Id, ct), Caller(context).Subject, ct) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<PlanMealAcrossDaysResponse> PlanMealAcrossDays(PlanMealAcrossDaysRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -362,7 +362,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return response;
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<PlanSavedMealResponse> PlanSavedMeal(PlanSavedMealRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -418,7 +418,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return response;
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<DeleteMealEntryResponse> DeleteMealEntry(DeleteMealEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -470,7 +470,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new VoteForMealEntryResponse { Entry = await ContractAsync(entry, caller.Subject, context.CancellationToken) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<ChooseMealEntryResponse> ChooseMealEntry(ChooseMealEntryRequest request, ServerCallContext context)
     {
         var entry = await LoadAsync(ParseId(request.Id), context.CancellationToken);
@@ -519,7 +519,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new ChooseMealEntryResponse { Entry = await ContractAsync(entry, Caller(context).Subject, context.CancellationToken) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Freezer)]
     public override async Task<CookMealEntryResponse> CookMealEntry(CookMealEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -539,7 +539,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
     public override async Task<GetShoppingListResponse> GetShoppingList(GetShoppingListRequest request, ServerCallContext context) =>
         new() { ShoppingList = await ShoppingListAsync(ParseWeek(request.WeekStart, "week_start"), context) };
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<SendToColesResponse> SendToColes(SendToColesRequest request, ServerCallContext context)
     {
         var start = ParseWeek(request.WeekStart, "week_start");
@@ -643,8 +643,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             list.Items.Add(item);
         }
 
-        // Parents push the list to Coles; children only look.
-        if (coles.Value.Enabled && context.GetHttpContext().User.HasClaim(MiseRoles.ClaimType, MiseRoles.Parent))
+        // Whoever does the shopping pushes the list to Coles; others only look.
+        if (coles.Value.Enabled && context.GetHttpContext().User.May(MisePolicies.Shopping))
         {
             var sent = await db.ColesSends.AsNoTracking().Where(s => s.WeekStart == start).OrderBy(s => s.Name).ThenBy(s => s.Stockcode)
                 .Select(s => new ColesTrolleyLine { Stockcode = s.Stockcode, Name = s.Name, Quantity = s.Quantity }).ToListAsync(ct);
@@ -673,7 +673,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new SetShoppingItemCheckedResponse();
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<SkipMealEntryResponse> SkipMealEntry(SkipMealEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -706,7 +706,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new SkipMealEntryResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<MoveMealEntryResponse> MoveMealEntry(MoveMealEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -835,7 +835,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<SetMealEntryEatersResponse> SetMealEntryEaters(SetMealEntryEatersRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -1011,7 +1011,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         : picks.Names.Any(n => n.Trim().Length > 200) ? "Each pick is a line's name, under 200 characters."
         : null;
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<SetMealEntryExtraToFreezeResponse> SetMealEntryExtraToFreeze(SetMealEntryExtraToFreezeRequest request,
         ServerCallContext context)
     {
@@ -1033,7 +1033,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new SetMealEntryExtraToFreezeResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<SetShoppingListShoppedResponse> SetShoppingListShopped(SetShoppingListShoppedRequest request, ServerCallContext context)
     {
         var start = ParseWeek(request.WeekStart, "week_start");

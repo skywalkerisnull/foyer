@@ -1,5 +1,5 @@
 @page "/mise/freezer/{Id}/finish"
-@attribute [Authorize(Policy = MisePolicies.Parent)]
+@attribute [Authorize(Policy = MisePolicies.Freezer)]
 @inject MiseApiClient Api
 
 @* What a freezer batch still needs: the recipe that finishes it ("Cook spaghetti" for a frozen ragu), a plain page reached from
@@ -36,7 +36,7 @@
     protected override async Task OnInitializedAsync()
     {
         batch = (await Api.ListFreezerBatchesAsync(true)).FirstOrDefault(b => b.Id == Id);
-        var recipes = (await PlanView.ChoicesAsync(Api, isParent: true, default)).Recipes;
+        var recipes = (await PlanView.ChoicesAsync(Api, canPlan: true, default)).Recipes;
         // "Nothing more" first; a linked recipe the list no longer has stays offered.
         options =
         [

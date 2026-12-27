@@ -5,7 +5,7 @@
     <div class="panel-body">
         @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
         <PersonForm Person="Person" StoredName="@Stored.Name" Errors="Errors" Open="Open" />
-        @if (IsParent && !IsNew)
+        @if (CanEdit && !IsNew)
         {
             <PersonSignIn Person="Stored" People="People" />
         }
@@ -23,7 +23,7 @@
     /// <summary>An error that belongs to no one field (a refused link, merge or remove).</summary>
     [Parameter] public string? Error { get; set; }
     [Parameter] public bool Open { get; set; }
-    [Parameter] public bool IsParent { get; set; } = true;
+    [Parameter] public bool CanEdit { get; set; } = true;
 
     private bool IsNew => string.IsNullOrEmpty(Person.Id);
 

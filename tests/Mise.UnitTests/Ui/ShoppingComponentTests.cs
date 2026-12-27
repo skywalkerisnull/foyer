@@ -34,7 +34,7 @@ public class ShoppingComponentTests
             ["Items"] = items,
             ["Meals"] = meals,
             ["People"] = (IReadOnlyList<Person>)PeopleTextTests.Household(),
-            ["IsParent"] = isParent,
+            ["CanPlan"] = isParent, ["CanShop"] = isParent,
         });
     }
 
@@ -136,7 +136,7 @@ public class ShoppingComponentTests
             ["Items"] = (IReadOnlyList<ShoppingItem>)[beef],
             ["Meals"] = (IReadOnlyList<ShoppingMeal>)[Curry("sat", "2026-12-19", 2), Curry("mon", "2026-12-21", 1)],
             ["People"] = (IReadOnlyList<Person>)PeopleTextTests.Household(),
-            ["IsParent"] = isParent,
+            ["CanPlan"] = isParent, ["CanShop"] = isParent,
         });
 
         var row = Assert.Single(root.QuerySelectorAll(".shopping-meal"));
@@ -203,7 +203,7 @@ public class ShoppingComponentTests
             ["Items"] = (IReadOnlyList<ShoppingItem>)[.. mince, .. items],
             ["Meals"] = meals,
             ["People"] = (IReadOnlyList<Person>)PeopleTextTests.Household(),
-            ["IsParent"] = false,
+            ["CanPlan"] = false, ["CanShop"] = false,
         });
     }
 
@@ -310,7 +310,7 @@ public class ShoppingComponentTests
             ["Items"] = (IReadOnlyList<ShoppingItem>)[.. items, onion],
             ["Meals"] = meals,
             ["People"] = (IReadOnlyList<Person>)PeopleTextTests.Household(),
-            ["IsParent"] = true,
+            ["CanPlan"] = true, ["CanShop"] = true,
             ["View"] = view,
         });
     }

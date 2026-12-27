@@ -10,7 +10,7 @@ namespace Mise.Server.Web;
 /// </summary>
 /// <param name="Absences">That day's absences.</param>
 public sealed record MarkOutModel(string WeekStart, DateOnly Date, MealSlot Slot, IReadOnlyList<Person> People, IReadOnlyList<Absence> Absences,
-    bool IsParent)
+    bool CanPlan)
 {
     /// <summary>The people switched out.</summary>
     public IReadOnlySet<string> Out { get; init; } = new HashSet<string>();
@@ -28,8 +28,8 @@ public sealed record MarkOutModel(string WeekStart, DateOnly Date, MealSlot Slot
 
     public string FragmentUrl => $"/mise/plan/{WeekStart}/_out";
 
-    /// <summary>Parents change anyone; a child only themselves (the API refuses the rest).</summary>
-    public bool CanChange(Person person) => IsParent || person.IsMe;
+    /// <summary>Someone who can change the plan changes anyone; others only themselves (the API refuses the rest).</summary>
+    public bool CanChange(Person person) => CanPlan || person.IsMe;
 
     /// <summary>The meal the summary describes: the opened one if ticked, else the first ticked.</summary>
     public MealSlot SummarySlot => Slots.Count == 0 || Slots.Contains(Slot) ? Slot : Slots.Order().First();
@@ -42,10 +42,10 @@ public sealed record MarkOutModel(string WeekStart, DateOnly Date, MealSlot Slot
 
     /// <summary>Opened on a day and meal: who's out for it now, that meal ticked, and their note (the first one given).</summary>
     public static MarkOutModel Start(string weekStart, DateOnly date, MealSlot slot, IReadOnlyList<Person> people, IReadOnlyList<Absence> absences,
-        bool isParent)
+        bool canPlan)
     {
         var away = HomeText.Away(people, absences, date, slot);
-        return new MarkOutModel(weekStart, date, slot, people, absences, isParent)
+        return new MarkOutModel(weekStart, date, slot, people, absences, canPlan)
         {
             Out = away.Select(a => a.Person.Id).ToHashSet(),
             Slots = [slot],
@@ -58,10 +58,10 @@ public sealed record MarkOutModel(string WeekStart, DateOnly Date, MealSlot Slot
     /// disabled switches show it (a disabled checkbox isn't posted).
     /// </summary>
     public static MarkOutModel Posted(string weekStart, DateOnly date, MealSlot slot, IReadOnlyList<Person> people, IReadOnlyList<Absence> absences,
-        bool isParent, IEnumerable<string> outIds, IEnumerable<int> slots, string? note, string? error)
+        bool canPlan, IEnumerable<string> outIds, IEnumerable<int> slots, string? note, string? error)
     {
         var posted = outIds.ToHashSet();
-        var model = new MarkOutModel(weekStart, date, slot, people, absences, isParent);
+        var model = new MarkOutModel(weekStart, date, slot, people, absences, canPlan);
         var away = HomeText.Away(people, absences, date, slot).Select(a => a.Person.Id).ToHashSet();
         return model with
         {
@@ -82,14 +82,14 @@ public static class MarkOutPanels
     /// <summary>The meal named by a ?slot= (1–3), else dinner.</summary>
     public static MealSlot SlotOf(int? slot) => slot is >= 1 and <= 3 ? (MealSlot)slot.Value : MealSlot.Dinner;
 
-    public static async Task<MarkOutModel> LoadAsync(MiseApiClient api, DateOnly date, int? slot, bool isParent, Posted? posted, CancellationToken ct)
+    public static async Task<MarkOutModel> LoadAsync(MiseApiClient api, DateOnly date, int? slot, bool canPlan, Posted? posted, CancellationToken ct)
     {
         var meal = SlotOf(slot);
         var weekStart = Weeks.ToText(Weeks.StartOf(date));
         var people = api.ListPeopleAsync(ct);
         var absences = api.ListAbsencesAsync(Weeks.ToText(date), Weeks.ToText(date), ct);
         return posted is null
-            ? MarkOutModel.Start(weekStart, date, meal, await people, await absences, isParent)
-            : MarkOutModel.Posted(weekStart, date, meal, await people, await absences, isParent, posted.Out, posted.Slots, posted.Note, posted.Error);
+            ? MarkOutModel.Start(weekStart, date, meal, await people, await absences, canPlan)
+            : MarkOutModel.Posted(weekStart, date, meal, await people, await absences, canPlan, posted.Out, posted.Slots, posted.Note, posted.Error);
     }
 }

@@ -7,7 +7,7 @@
 }
 else if (Model.CanFinishNow)
 {
-    <CookForm Action="@($"{Model.Base}/finish")" Back="@Model.BackUrl" Class="cook-next-form cook-finish-now">@if (Model.IsParent && Model.Session.MealEntryId.Length > 0){<input type="hidden" name="cooked" value="on" />}<Button Size="Size" id="@Id">Finish<Icon Name="Icon" Size="18" /></Button></CookForm>
+    <CookForm Action="@($"{Model.Base}/finish")" Back="@Model.BackUrl" Class="cook-next-form cook-finish-now">@if (Model.CanMarkCooked && Model.Session.MealEntryId.Length > 0){<input type="hidden" name="cooked" value="on" />}<Button Size="Size" id="@Id">Finish<Icon Name="Icon" Size="18" /></Button></CookForm>
 }
 else if (Model.Step > 0 && Model.CanComplete(Model.Step))
 {

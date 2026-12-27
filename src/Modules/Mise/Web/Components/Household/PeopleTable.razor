@@ -7,7 +7,7 @@
         <th scope="col">Portion</th>
         <th scope="col">Allergies</th>
         <th scope="col">Dislikes</th>
-        @if (IsParent) { <th scope="col"><span class="sr-only">Actions</span></th> }
+        @if (CanEdit) { <th scope="col"><span class="sr-only">Actions</span></th> }
     </Head>
     <Body>
         @foreach (var p in People)
@@ -19,7 +19,7 @@
                 <td><span class="t-num">@PeopleText.Portion(p.Portion)</span></td>
                 <td>@Foods(p.Allergies, true)</td>
                 <td>@Foods(p.Dislikes, false)</td>
-                @if (IsParent)
+                @if (CanEdit)
                 {
                     <td class="people-table__actions">
                         <Button Href="@PeopleList.EditHref(p)" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" aria-label="@($"Edit {p.Name}")"
@@ -30,13 +30,13 @@
         }
     </Body>
     <Foot>
-        <tr><td colspan="@(IsParent ? 6 : 5)" class="muted">@PeopleText.Summary(People)</td></tr>
+        <tr><td colspan="@(CanEdit ? 6 : 5)" class="muted">@PeopleText.Summary(People)</td></tr>
     </Foot>
 </Table>
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
-    [Parameter] public bool IsParent { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
     [Parameter] public string? EditingId { get; set; }
 
     private static RenderFragment Foods(IReadOnlyList<string> foods, bool allergy) =>

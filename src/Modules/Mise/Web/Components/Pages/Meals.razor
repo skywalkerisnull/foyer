@@ -5,7 +5,7 @@
 
 <PageHeader Title="Saved meals" BackHref="/mise/recipes" BackLabel="Back to recipes">
     <Actions>
-        <AuthorizeView Policy="@MisePolicies.Parent">
+        <AuthorizeView Policy="@MisePolicies.Plan">
             <Button Href="/mise/meals/new" Icon="IconName.Plus">Add a meal</Button>
         </AuthorizeView>
     </Actions>
@@ -25,7 +25,7 @@ else if (meals is not null)
             <li class="row">
                 <Magnet Kind="KindTone.Recipe" Icon="IconName.Recipe" />
                 <div class="row__body">
-                    <span class="row__title">@if (isParent) { <a href="/mise/meals/@m.Id/edit">@m.Name</a> } else { @m.Name }</span>
+                    <span class="row__title">@if (canPlan) { <a href="/mise/meals/@m.Id/edit">@m.Name</a> } else { @m.Name }</span>
                     <span class="row__sub">@SavedMealForm.Line(m)</span>
                 </div>
             </li>
@@ -38,11 +38,11 @@ else if (meals is not null)
     [SupplyParameterFromQuery] public string? Error { get; set; }
 
     private IReadOnlyList<SavedMeal>? meals;
-    private bool isParent;
+    private bool canPlan;
 
     protected override async Task OnInitializedAsync()
     {
-        isParent = SignedIn.IsParent(HttpContext.User);
+        canPlan = HttpContext.User.May(MisePolicies.Plan);
         meals = await Api.ListSavedMealsAsync();
     }
 }

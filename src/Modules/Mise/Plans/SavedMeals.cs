@@ -57,7 +57,7 @@ public sealed class SavedMealGrpcService(MiseDbContext db, TimeProvider clock) :
         return response;
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<CreateSavedMealResponse> CreateSavedMeal(CreateSavedMealRequest request, ServerCallContext context)
     {
         var entity = new SavedMealEntity { Id = Guid.CreateVersion7(), Name = "", NameKey = "", CreatedAt = clock.GetUtcNow() };
@@ -65,7 +65,7 @@ public sealed class SavedMealGrpcService(MiseDbContext db, TimeProvider clock) :
         return new CreateSavedMealResponse { SavedMeal = await ApplyAsync(entity, request.SavedMeal, context.CancellationToken) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<UpdateSavedMealResponse> UpdateSavedMeal(UpdateSavedMealRequest request, ServerCallContext context)
     {
         var id = Guid.TryParse(request.SavedMeal?.Id, out var guid) ? guid : throw RpcErrors.NotFound("Saved meal");
@@ -73,7 +73,7 @@ public sealed class SavedMealGrpcService(MiseDbContext db, TimeProvider clock) :
         return new UpdateSavedMealResponse { SavedMeal = await ApplyAsync(entity, request.SavedMeal, context.CancellationToken) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<DeleteSavedMealResponse> DeleteSavedMeal(DeleteSavedMealRequest request, ServerCallContext context)
     {
         var id = Guid.TryParse(request.Id, out var guid) ? guid : throw RpcErrors.NotFound("Saved meal");

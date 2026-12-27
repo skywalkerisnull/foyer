@@ -223,7 +223,7 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         var page = await OpenAsync(session, "/finish", javaScript, user: javaScript ? "child-finn" : "child-fern");
 
         await Expect(page.Locator("h2.t-display")).ToHaveTextAsync("Ready to eat");
-        await Expect(page.Locator(".cook-finish")).ToContainTextAsync("Ask a parent to mark it cooked.");
+        await Expect(page.Locator(".cook-finish")).ToContainTextAsync("Ask an adult to mark it cooked.");
         await Expect(page.Locator("input[name=cooked]")).ToHaveCountAsync(0);
         await Expect(page.Locator("input[name=freeze]")).ToHaveCountAsync(0);
         if (javaScript) await HtmxIdleAsync(page);

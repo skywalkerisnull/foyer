@@ -6,7 +6,7 @@
 <PageHeader Title="Recipes">
     <Actions>
         <Button Href="/mise/meals" Variant="ButtonVariant.Secondary">Saved meals</Button>
-        <AuthorizeView Policy="@MisePolicies.Parent">
+        <AuthorizeView Policy="@MisePolicies.Recipes">
             <Button Href="/mise/recipes/new" Icon="IconName.Plus">Add recipe</Button>
         </AuthorizeView>
     </Actions>

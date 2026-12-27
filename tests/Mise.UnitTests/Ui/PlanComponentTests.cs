@@ -10,9 +10,9 @@ namespace Mise.UnitTests.Ui;
 
 public class PlanComponentTests
 {
-    private static PlanModel Model(Week? week = null, DateOnly? today = null, bool isParent = true, string? myName = "Mum",
+    private static PlanModel Model(Week? week = null, DateOnly? today = null, bool canPlan = true, string? myName = "Mum",
         Week? previous = null, IReadOnlyList<FreezerBatch>? freezer = null) =>
-        PlanView.Build(week ?? Week(), previous, today ?? Saturday, isParent, freezer ?? [], null) with { MyName = myName };
+        PlanView.Build(week ?? Week(), previous, today ?? Saturday, canPlan, freezer ?? [], null) with { MyName = myName };
 
     private static Task<IElement> RenderAsync(PlanModel model) =>
         UiRenderer.RenderAsync<PlanBody>(new Dictionary<string, object?> { ["Model"] = model });
@@ -39,7 +39,7 @@ public class PlanComponentTests
         Assert.Equal("/mise/plan/2026-12-19/day/2026-12-19", change.GetAttribute("href"));
         Assert.Equal("/mise/plan/2026-12-19/_day/2026-12-19", change.GetAttribute("hx-get"));
 
-        var child = await RenderAsync(Model(isParent: false));
+        var child = await RenderAsync(Model(canPlan: false));
         Assert.DoesNotContain(child.QuerySelectorAll(".tonight a"), a => a.TextContent.Trim() == "Change");
         Assert.NotNull(child.QuerySelector(".tonight a[href='https://rossos.example/menu']"));
     }
@@ -80,7 +80,7 @@ public class PlanComponentTests
         Assert.Contains(("Add another dinner", "/mise/plan/2026-12-19/add?date=2026-12-22&slot=3"), adds);
         Assert.Contains(("Add lunch", "/mise/plan/2026-12-19/add?date=2026-12-22&slot=2"), adds);
 
-        var child = await RenderAsync(Model(isParent: false));
+        var child = await RenderAsync(Model(canPlan: false));
         Assert.Empty(child.QuerySelectorAll("a.tile-add, a.board__more"));
         Assert.DoesNotContain(child.QuerySelectorAll(".tonight a"), a => a.TextContent.Trim() == "Add another");
     }
@@ -128,7 +128,7 @@ public class PlanComponentTests
         Assert.True(add.HasAttribute("data-panel"));
         Assert.Equal("#panel-host", add.GetAttribute("hx-target"));
 
-        var child = await RenderAsync(Model(week, isParent: false));
+        var child = await RenderAsync(Model(week, canPlan: false));
         Assert.DoesNotContain(child.QuerySelectorAll(".tonight a"), a => a.TextContent.Trim() == "Add dinner");
     }
 
@@ -160,7 +160,7 @@ public class PlanComponentTests
         Assert.NotNull(friday.QuerySelector(".dayblock--empty"));
         Assert.NotNull(friday.QuerySelector(".btn-icon--primary[aria-hidden=true]"));
 
-        var child = await RenderAsync(Model(isParent: false));
+        var child = await RenderAsync(Model(canPlan: false));
         var childFriday = child.QuerySelector(".tile[data-date='2026-12-25']")!;
         Assert.Equal("div", childFriday.LocalName);
         Assert.Equal("Nothing planned", childFriday.QuerySelector(".tile__sub")!.TextContent);
@@ -201,7 +201,7 @@ public class PlanComponentTests
         Assert.Equal("Ella, Sam", other.QuerySelector("small")!.TextContent);
         Assert.Null(vote.QuerySelector(".vote-hint"));
 
-        var child = await RenderAsync(Model(isParent: false));
+        var child = await RenderAsync(Model(canPlan: false));
         var childVote = child.QuerySelector(".tile--vote")!;
         Assert.Equal("Your vote: Zucchini fritters", childVote.QuerySelector(".tile__title")!.TextContent);
         Assert.Null(childVote.QuerySelector("a[aria-label^=Pick]"));
@@ -257,7 +257,7 @@ public class PlanComponentTests
         Assert.Null(root.QuerySelector(".week-tiles"));
         Assert.Equal("Use soon: Chicken korma in the freezer is 4 months old (3 portions).", root.QuerySelector(".alert.alert--warn")!.TextContent.Trim());
 
-        var child = await RenderAsync(Model(new Week { WeekStart = "2026-12-26" }, isParent: false));
+        var child = await RenderAsync(Model(new Week { WeekStart = "2026-12-26" }, canPlan: false));
         Assert.DoesNotContain(child.QuerySelectorAll("a"), a => a.TextContent.Trim() == "Plan Saturday");
     }
 
@@ -376,7 +376,7 @@ public class PlanComponentTests
         var addLunch = dialog.QuerySelectorAll("a").Single(a => a.TextContent.Trim() == "Add lunch");
         Assert.Equal("/mise/plan/2026-12-19/add?date=2026-12-20&slot=2", addLunch.GetAttribute("href"));
 
-        var child = await RenderDayAsync(DayPanelModel.From(Model(isParent: false), new DateOnly(2026, 12, 20), new Dictionary<string, string>()));
+        var child = await RenderDayAsync(DayPanelModel.From(Model(canPlan: false), new DateOnly(2026, 12, 20), new Dictionary<string, string>()));
         // A child may only say when it's served (anyone in the household may).
         Assert.All(child.QuerySelectorAll("form[method=post]"), f => Assert.EndsWith("/serve-time", f.GetAttribute("action")));
         Assert.Empty(child.QuerySelectorAll("a[href*='/move-to'], a[href*='/didnt-happen']"));
@@ -513,9 +513,9 @@ public class PlanComponentTests
         // The shelf is for parents.
         var shelf = Shelf.Build(null, Saturday, [], [], [], [], [], []);
         Assert.NotNull((await RenderAsync(Model(week) with { Shelf = shelf })).QuerySelector(".only-desktop aside.d-aside"));
-        Assert.Null((await RenderAsync(Model(isParent: false) with { Shelf = shelf })).QuerySelector("aside.d-aside"));
+        Assert.Null((await RenderAsync(Model(canPlan: false) with { Shelf = shelf })).QuerySelector("aside.d-aside"));
 
-        var child = await RenderAsync(Model(isParent: false));
+        var child = await RenderAsync(Model(canPlan: false));
         var cards = child.QuerySelectorAll(".board__card");
         Assert.NotEmpty(cards);
         Assert.All(cards, c => Assert.Null(c.GetAttribute("draggable")));
@@ -556,11 +556,11 @@ public class PlanComponentTests
         Assert.Equal("/mise/recipes", aside.QuerySelectorAll("a.btn").Single(a => a.TextContent.Trim() == "Browse all recipes").GetAttribute("href"));
     }
 
-    private static PlanModel WhosHomeModel(bool isParent = true, string? me = "mum")
+    private static PlanModel WhosHomeModel(bool canPlan = true, string? me = "mum")
     {
         var people = PeopleTextTests.Household();
         foreach (var p in people) p.IsMe = p.Id == me;
-        return Model(isParent: isParent) with { People = people, Absences = [HomeTextTests.Out("ella", "Ella", note: "At Nan's")] };
+        return Model(canPlan: canPlan) with { People = people, Absences = [HomeTextTests.Out("ella", "Ella", note: "At Nan's")] };
     }
 
     [Fact]
@@ -604,7 +604,7 @@ public class PlanComponentTests
     public async Task A_child_can_only_toggle_themselves()
     {
         var friday = new DateOnly(2026, 12, 25);
-        var root = await RenderDayAsync(DayPanelModel.From(WhosHomeModel(isParent: false, me: "sam"), friday, new Dictionary<string, string>()));
+        var root = await RenderDayAsync(DayPanelModel.From(WhosHomeModel(canPlan: false, me: "sam"), friday, new Dictionary<string, string>()));
 
         Assert.Equal("3 of 4", root.QuerySelector(".whos-home__count")!.TextContent);
         var toggles = root.QuerySelectorAll("button.person-toggle--home");
@@ -624,7 +624,7 @@ public class PlanComponentTests
     public async Task Mark_out_panel_ticks_the_opened_slot_and_labels_the_button()
     {
         var plan = WhosHomeModel();
-        var model = MarkOutModel.Start(plan.WeekStart, new DateOnly(2026, 12, 25), MealSlot.Dinner, plan.People, plan.Absences, isParent: true);
+        var model = MarkOutModel.Start(plan.WeekStart, new DateOnly(2026, 12, 25), MealSlot.Dinner, plan.People, plan.Absences, canPlan: true);
         var root = await UiRenderer.RenderAsync<MarkOutPanel>(new Dictionary<string, object?> { ["Model"] = model, ["Open"] = true });
 
         var dialog = root.QuerySelector("dialog#mark-out-panel.panel-dialog[open]")!;
@@ -647,7 +647,7 @@ public class PlanComponentTests
             form.QuerySelector(".alert.alert--info")!.TextContent.Trim());
         Assert.Equal("Mark Ella out for dinner", form.QuerySelector("button[type=submit].btn--primary")!.TextContent.Trim());
 
-        var child = MarkOutModel.Start(plan.WeekStart, new DateOnly(2026, 12, 25), MealSlot.Dinner, WhosHomeModel(false, "sam").People, plan.Absences, isParent: false);
+        var child = MarkOutModel.Start(plan.WeekStart, new DateOnly(2026, 12, 25), MealSlot.Dinner, WhosHomeModel(false, "sam").People, plan.Absences, canPlan: false);
         var childRoot = await UiRenderer.RenderAsync<MarkOutPanel>(new Dictionary<string, object?> { ["Model"] = child, ["Open"] = false });
         Assert.Equal([true, true, true, false], childRoot.QuerySelectorAll("input[name=out]").Select(s => s.HasAttribute("disabled")));
     }
@@ -701,7 +701,7 @@ public class PlanComponentTests
     }
 
     /// <summary>Friday dinner split: Pasta for Ella and Sam (named), Curry for the rest (Mum and Dad).</summary>
-    private static PlanModel StackedModel(bool isParent = true, DateOnly? today = null)
+    private static PlanModel StackedModel(bool canPlan = true, DateOnly? today = null)
     {
         var week = new Week { WeekStart = WeekStart };
         var pasta = Entry("pasta", "2026-12-25", "Pasta", MealKind.Recipe, servings: 2);
@@ -718,7 +718,7 @@ public class PlanComponentTests
         curry.CreateTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(new DateTimeOffset(2026, 12, 18, 9, 5, 0, TimeSpan.Zero));
         week.Entries.Add(curry);
         week.Entries.Add(pasta);
-        return Model(week, today: today, isParent: isParent) with { People = PeopleTextTests.Household() };
+        return Model(week, today: today, canPlan: canPlan) with { People = PeopleTextTests.Household() };
     }
 
     [Fact]
@@ -762,7 +762,7 @@ public class PlanComponentTests
         Assert.Equal("No one yet", line.QuerySelector(".eaters-line__text")!.TextContent);
         Assert.Equal("Choose who's eating", line.QuerySelector("a")!.TextContent.Trim());
 
-        var childPlan = StackedModel(isParent: false);
+        var childPlan = StackedModel(canPlan: false);
         childPlan.Find("curry")!.EatingIds.Clear();
         Assert.Null((await RenderAsync(childPlan)).QuerySelector("a.board__eaters"));
     }
@@ -784,7 +784,7 @@ public class PlanComponentTests
         Assert.Equal("/mise/plan/entries/_eaters?id=pasta&week=2026-12-19", change.GetAttribute("hx-get"));
         Assert.Equal("#panel-host", change.GetAttribute("hx-target"));
 
-        var child = await RenderDayAsync(DayPanelModel.From(StackedModel(isParent: false), friday, new Dictionary<string, string>()));
+        var child = await RenderDayAsync(DayPanelModel.From(StackedModel(canPlan: false), friday, new Dictionary<string, string>()));
         Assert.Equal("Ella and Sam", child.QuerySelector(".eaters-line__text")!.TextContent);
         Assert.Null(child.QuerySelector(".eaters-line a"));
 
@@ -834,9 +834,9 @@ public class PlanComponentTests
     }
 
     /// <summary>Sunday's roast: Ella is allergic to peanuts in it, Sam doesn't like the mushrooms.</summary>
-    private static PlanModel WarnedModel(bool isParent = true, DateOnly? today = null)
+    private static PlanModel WarnedModel(bool canPlan = true, DateOnly? today = null)
     {
-        var model = Model(today: today, isParent: isParent) with { People = PeopleTextTests.Household() };
+        var model = Model(today: today, canPlan: canPlan) with { People = PeopleTextTests.Household() };
         var roast = model.Find("roast")!;
         foreach (var p in model.People) roast.EatingIds.Add(p.Id);
         roast.Warnings.Add(WarningTextTests.Allergy("Ella", "peanuts", "peanut butter", "crushed peanuts"));

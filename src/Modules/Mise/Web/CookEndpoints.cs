@@ -99,7 +99,7 @@ internal static class CookEndpoints
                     var session = await api.CompleteCookStepAsync(id, n, reopen, ct);
                     // "Finish" on the last step: checked again here, as another cook may have started a timer or undone a step since.
                     if (!finish || !CookSessionModel.ReadyToFinish(session, n, http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow())) return session;
-                    return await api.FinishCookSessionAsync(id, PlanView.IsParent(http.User) && session.MealEntryId.Length > 0, 0, 0, "", "", ct);
+                    return await api.FinishCookSessionAsync(id, http.User.May(MisePolicies.Freezer) && session.MealEntryId.Length > 0, 0, 0, "", "", ct);
                 },
                 next ? session => Onward(session, n) : null);
         }).CookAction();
@@ -148,7 +148,7 @@ internal static class CookEndpoints
             }
             catch (ApiForbiddenException)
             {
-                error = "Ask a parent to mark it cooked.";
+                error = "Ask an adult to mark it cooked.";
             }
             catch (ApiNotFoundException)
             {
@@ -163,7 +163,7 @@ internal static class CookEndpoints
         {
             var v = Enum.TryParse<CookView>(view, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : CookView.Step;
             int? n = int.TryParse(step, out var s) && s > 0 ? s : null;
-            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), Weeks.Zone(configuration), PlanView.IsParent(http.User), ct);
+            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), Weeks.Zone(configuration), http.User.May(MisePolicies.Freezer), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<CookLive>(new { Model = model });
         }).RequireAuthorization(MisePolicies.Member);
     }
@@ -228,7 +228,7 @@ internal static class CookEndpoints
         var services = http.RequestServices;
         var model = await CookSessionModel.LoadAsync(services.GetRequiredService<MiseApiClient>(), id, target.View, target.Step,
             services.GetRequiredService<TimeProvider>().GetUtcNow(), Weeks.Zone(services.GetRequiredService<IConfiguration>()),
-            PlanView.IsParent(http.User), http.RequestAborted);
+            http.User.May(MisePolicies.Freezer), http.RequestAborted);
         if (model is null) return Results.NotFound();
         if (target.Url != back.Url) http.Response.Headers["HX-Replace-Url"] = target.Url;
         return new RazorComponentResult<CookLive>(new { Model = model with { Error = error } });

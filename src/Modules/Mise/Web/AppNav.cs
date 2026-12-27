@@ -42,8 +42,7 @@ public static class AppNav
         new("More", "/mise/more", IconName.Menu, ["/mise/more", "/mise/more", "/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
     ];
 
-    private static readonly NavItem[] ParentMore = [Pantry, Products, Freezer, Takeaway, People, RoastGuides];
-    private static readonly NavItem[] ChildMore = [Pantry, Freezer, Takeaway, People];
+    private static readonly NavItem[] AllMore = [Pantry, Products, Freezer, Takeaway, People, RoastGuides];
 
     public static IReadOnlyList<NavItem> Sidebar(bool isParent) => isParent ? ParentSidebar : ChildSidebar;
 
@@ -67,7 +66,7 @@ public static class AppNav
         _ => null,
     };
 
-    public static IReadOnlyList<NavItem> More(bool isParent) => isParent ? ParentMore : ChildMore;
+    public static IReadOnlyList<NavItem> More(bool canShop, bool canSetUp) => [.. AllMore.Where(i => (canShop || i != Products) && (canSetUp || i != RoastGuides))];
 
     /// <summary>
     /// Whether <paramref name="path"/> ("/" + the base-relative path, no query or fragment) is within the item:
@@ -95,9 +94,6 @@ public static class SignedIn
     public static bool IsMember(ClaimsPrincipal user) =>
         user.Identity?.IsAuthenticated == true
         && (user.HasClaim(MiseRoles.ClaimType, MiseRoles.Parent) || user.HasClaim(MiseRoles.ClaimType, MiseRoles.Child));
-
-    public static bool IsParent(ClaimsPrincipal user) =>
-        user.Identity?.IsAuthenticated == true && user.HasClaim(MiseRoles.ClaimType, MiseRoles.Parent);
 
     /// <summary>The display name, or "You".</summary>
     public static string Name(ClaimsPrincipal user) =>

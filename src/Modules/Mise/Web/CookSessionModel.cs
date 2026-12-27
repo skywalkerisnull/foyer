@@ -21,7 +21,7 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     public string? Error { get; init; }
 
     /// <summary>The viewer is a parent: only parents mark the meal cooked or freeze portions on Finish (the API re-checks).</summary>
-    public bool IsParent { get; init; }
+    public bool CanMarkCooked { get; init; }
 
     /// <summary>The meal entry's slot, for "Dinner's ready"; null with no entry (or one no longer on the plan).</summary>
     public MealSlot? Slot { get; init; }
@@ -163,12 +163,12 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// <summary>Reads the session and the household, plus what the view needs: the meal's slot and the frozen batch to
     /// finish, the recipe and roast profile for the timeline. Null when there is no such session.</summary>
     public static async Task<CookSessionModel?> LoadAsync(MiseApiClient api, string id, CookView view, int? step, DateTimeOffset now,
-        TimeZoneInfo zone, bool isParent, CancellationToken ct)
+        TimeZoneInfo zone, bool canMarkCooked, CancellationToken ct)
     {
         var session = await api.GetCookSessionAsync(id, ct);
         if (session is null) return null;
         var people = await api.ListPeopleAsync(ct);
-        var model = Create(session, people, view, step, now, zone) with { IsParent = isParent };
+        var model = Create(session, people, view, step, now, zone) with { CanMarkCooked = canMarkCooked };
 
         if (model.Finished || view == CookView.Finish)
         {

@@ -1,6 +1,6 @@
 @page "/mise/takeaway/new"
 @page "/mise/takeaway/{Id}/edit"
-@attribute [Authorize(Policy = MisePolicies.Parent)]
+@attribute [Authorize(Policy = MisePolicies.Kitchen)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
 
@@ -10,7 +10,7 @@
 
 @if (places is not null && place is not null)
 {
-    <TakeawayPlaces Places="places" IsParent="true" />
+    <TakeawayPlaces Places="places" CanEdit="true" />
     <div id="panel-host"><TakeawayPlaceForm Place="place" Errors="errors" Error="@Error" Open="true" /></div>
 }
 
