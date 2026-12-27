@@ -41,6 +41,12 @@ public sealed class Arrangement : IAsyncDisposable
     /// <summary>Home Assistant and Microsoft Graph, as far as Foyer can tell.</summary>
     public Outside Outside { get; } = new();
 
+    /// <summary>The LiteLLM gateway, as far as Lumen can tell. It's asked only with <see cref="WithLumen"/>.</summary>
+    public MockGateway Gateway { get; } = new();
+
+    /// <summary>The settings that say there's a gateway.</summary>
+    public static readonly string[] WithLumen = ["--Lumen:LiteLlm:BaseUrl=http://gateway.example:4000", "--Lumen:LiteLlm:ApiKey=" + MockGateway.Key, "--Lumen:LiteLlm:DefaultModel=mock", "--Lumen:SentTo=Nobody Pty Ltd"];
+
     /// <summary>What would have gone to the push services.</summary>
     public Recorded Pushes { get; } = new();
 
@@ -73,6 +79,7 @@ public sealed class Arrangement : IAsyncDisposable
         {
             s.AddSingleton<IPushTransport>(Pushes);
             foreach (var client in (string[])["home-assistant", "microsoft-365", "web-calendars"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            s.AddHttpClient("lumen-gateway").ConfigurePrimaryHttpMessageHandler(() => Gateway).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             also?.Invoke(s);
         });
         await app.StartFoyerAsync();

@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using Foyer.Host.Data;
 using ModelContextProtocol;
@@ -126,10 +125,9 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
     /// <summary>What the person is asked, in the part's own words when it has some; null when it needn't ask. Never the assistant's.</summary>
     private async Task<string?> SaysAsync(ToolFacts tool, IDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
-        if (tool.AsksFirst!.Says is not { } method) return string.Join("\n", arguments.Select(a => $"{AsksFirstAttribute.Named(a.Key)}: {AsksFirstAttribute.Named(a.Value.ToString())}"));
-        var says = tool.Class.GetMethod(method, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) ?? throw new InvalidOperationException($"{tool.Class.Name} has no {method}.");
-        return await AsAllowedAsync(tool.Part, says.GetCustomAttribute<RpcAttribute>()?.Names ?? [],
-            () => (Task<string?>)says.Invoke(ActivatorUtilities.CreateInstance(Http.RequestServices, tool.Class), [arguments.AsReadOnly(), ct])!);
+        if (tool.AsksFirst!.Says is null) return string.Join("\n", arguments.Select(a => $"{AsksFirstAttribute.Named(a.Key)}: {AsksFirstAttribute.Named(a.Value.ToString())}"));
+        var (methods, ask) = ToolSet.Says(Http.RequestServices, tool, arguments.AsReadOnly(), ct);
+        return await AsAllowedAsync(tool.Part, methods, ask);
     }
 
     private async Task<T> AsAllowedAsync<T>(string part, IReadOnlyList<string> methods, Func<Task<T>> act)

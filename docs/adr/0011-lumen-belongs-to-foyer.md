@@ -1,6 +1,6 @@
 # ADR-0011: Lumen belongs to Foyer
 
-28 December 2026. Being built.
+28 December 2026. The shared side is built. Feeding's has still to move in.
 
 ## Context
 
@@ -12,17 +12,24 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 - **One Lumen, in the front.** Foyer holds the conversations, the page, the model connection, the switches and the limits. It's called Lumen everywhere.
 - **Only through LiteLLM.** Foyer knows one gateway address, one key and a model's name (`Lumen:LiteLlm`). Which company or machine answers is LiteLLM's configuration. Foyer has no
   provider's library or key.
-- **It uses the parts' own tools**, the ones outside assistants have. A part adds, if it likes, what `ILumen` has: a guide with its rules (Feeding's limits on medical advice), suggested questions, and what
-  to take out before anything is sent (the baby's name). A part that's off, missing or closed to someone takes only its own away.
+- **It uses the parts' own tools**, the ones outside assistants have. A part that's ready for Lumen says so with `ILumen`: a guide with its rules (Feeding's limits on medical advice), suggested questions, and what
+  to take out before anything is sent (the baby's name). All three can be left as they are, but without `ILumen` a part has no switch: turning Feeding on before it can keep the baby's name back would send it. A part that's off, missing or closed to someone takes only its own away.
 - **As the person asking, and never more.** A tool calls the API with their own token, so a child's Lumen knows nothing of a part they can't open. Conversations are their owner's alone.
 - **It looks; people change.** Only read-only tools run by themselves. Any other becomes a draft in the conversation, in the part's words, and is done when the person presses the button, once,
-  as them. A model that's been misled by something it read can't do more than suggest.
+  as them. A model that's been misled by something it read can't do more than suggest. Each call carries the same proof as an outside assistant's (ADR-0006), so a tool that says it only looks is
+  stopped by the part if it tries to change something.
+- **A draft says all it would do**, never in the model's words. Where a part has none of its own for a tool (`AsksFirst`), it's everything the tool would be given, with ids shown as the names the parts' own
+  answers gave them. A change to something not looked up in the same answer has no name to show, so it isn't suggested. A draft lasts a day, and isn't done if what it would do has changed since.
 - **Each part is its own switch, off to begin with.** An adult turns it on in Settings, where it says who receives what's looked up (`Lumen:SentTo`, set beside the gateway). Off, neither
-  its tools nor its guide are given to the model. Prospera's "everyone has agreed" holds here as well.
-- **Nothing it reads can carry anything out.** Tools that fetch an address someone gives are never offered to it. Its answers are shown as text and simple formatting: no pictures, and links only to Foyer's own pages.
+  its tools nor its guide are given to the model. Prospera's "everyone has agreed" holds here as well: it gives Foyer no tools yet, so it can't be
+  turned on, and what it has in search or "Needs a look" is left out of what Lumen finds. When it gives some, its `ILumen` has to ask. One switch over all of them turns Lumen off at once.
+- **Nothing it reads can carry anything out.** Tools that reach outside Foyer (`OpenWorld`, which is what a tool is unless it says otherwise) are never offered to it: a page someone gives the address of, or a
+  shop's search, which sends the words on. Its answers are shown as text and simple formatting: no pictures, and links only to Foyer's own pages.
 - **Limits**, each a setting: rounds of tools and length for an answer, and answers a day for each person. The page shows what's been used, as LiteLLM counts it.
 - **An answer goes on when its page is left**, and is in memory until it's finished. One cut short by a restart is a question without an answer, which can be asked again. The person's token is
-  held in memory only while it's being written.
+  held in memory only while it's being written. One that fails says why and can be asked again, and counts only if the model said something.
+- **Names go out as something else and come back.** A part gives what to hide as something that takes it out and puts it back (`IHiding`). Mise hides children's names: the model reads "child-1 can't have peanuts" and
+  the person reads the name. If a part can't say what to hide, it's left out of that answer.
 - **Logs and traces never hold what was asked, looked up or answered.** The record of what assistants did (ADR-0006) has Lumen's too: which tool, when and how it went.
 
 ## Moving Feeding's in
@@ -34,4 +41,6 @@ and shown to nobody until an adult says whose they are. Its own chat then goes, 
 
 - What Lumen should be able to do in a part is a tool of that part first, so outside assistants gain it too.
 - With 200 tools a model chooses badly and each question costs more. It's given the part it was asked from, and finds the rest by asking for them.
+- Conversations are kept as they are in the database, like the records they're about, until their owner deletes them. What's used each day is kept apart, so deleting one gives nothing back.
+- Lumen is offered up to 100 tools at once. Mise has 80.
 - LiteLLM needs over 1 GB of memory. Without a gateway there's no Lumen, no links to it, and everything else is as it was.

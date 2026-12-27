@@ -1,0 +1,116 @@
+@page "/lumen"
+@page "/lumen/{Id}"
+@inject HomeClient Api
+@inject IZones Zones
+@inject NavigationManager Nav
+<PageTitle>@(talk?.Title ?? "Lumen")</PageTitle>
+@if (about is not null)
+{
+    <div class="wrap narrow lumen" data-talk="@talk?.Id">
+        <div class="head"><h1>@(talk?.Title ?? "Lumen")</h1>@if (talk is null) { <p class="lead">Ask about what's in Foyer.</p> }</div>
+        @if (Said is { Length: > 0 }) { <p class="note wrong" role="alert">@(Said.Length > 300 ? Said[..300] : Said)</p> }
+        @if (talk is not null)
+        {
+            @foreach (var m in before) { <LumenSaid Of="m" In="@talk.Id" Pressed="@Draft" Land="@(Draft is null && m == before[^1])" /> }
+            <div aria-live="polite"><LumenAnswer Id="@talk.Id" Read="talk" Pressed="@Draft" /></div>
+        }
+        @if (about.Parts.Count == 0)
+        {
+            <section>
+                <h2>Lumen can't look anywhere for you yet</h2>
+                <p>It's off in every part until an adult turns it on, one part at a time@(Context.User.IsAdult() ? "" : ", in Settings").</p>
+                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/settings">Settings</a></div> }
+            </section>
+        }
+        else
+        {
+            <section>
+                <form method="post" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
+                    <AntiforgeryToken /><input type="hidden" name="from" value="@From" />
+                    <div class="field">
+                        <label for="text">@(talk is null ? "What would you like to know?" : "Ask something else")</label>
+                        <textarea class="box" id="text" name="text" rows="3" maxlength="2000" required aria-invalid="@(wrong is null ? null : "true")" aria-describedby="wrong">@(posted ?? "")</textarea>
+                        <p class="wrong" id="wrong" role="alert">@wrong</p>
+                    </div>
+                    <div class="btns"><button class="btn p">Ask</button></div>
+                </form>
+                @if (talk is null && questions.Count > 0)
+                {
+                    <h2 class="or">Or ask</h2>
+                    @foreach (var q in questions)
+                    {
+                        <form method="post" @formname="@($"ask-{questions.IndexOf(q)}")" @onsubmit="AskAsync" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="from" value="@From" /><button class="link" name="text" value="@q"><span class="grow">@q</span><Icon Name="right" /></button></form>
+                    }
+                }
+            </section>
+        }
+        @if (talk is null && conversations.Conversations.Count > 0)
+        {
+            <section>
+                <h2>Your conversations</h2>
+                @foreach (var c in conversations.Conversations) { <a class="li" href="/lumen/@c.Id"><span class="grow"><strong>@c.Title</strong><small>@When(c.AskedAt)</small></span><Icon Name="right" /></a> }
+                @if (conversations.NextPageToken.Length > 0) { <div class="btns"><a class="btn" href="/lumen?page=@conversations.NextPageToken">Earlier</a></div> }
+            </section>
+        }
+        <p class="n">Lumen looks in @(about.Parts.Count == 0 ? "no part yet" : string.Join(", ", about.Parts.Select(p => p.Name))). What you ask, and what it looks up to answer, is sent to @about.SentTo. It can be wrong, and it changes nothing unless you press the button.
+            Nobody else in the house can read your conversations. Today: @about.AnswersToday of @about.AnswersADay answers, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
+        @if (talk is not null)
+        {
+            <div class="btns"><a class="btn" href="/lumen">All conversations</a></div>
+            <details class="sure"><summary class="words">Delete this conversation</summary>
+                <form method="post" action="/lumen/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@talk.Id" /><p class="n">It can't be brought back.</p><div class="btns"><button class="btn danger">Delete it</button></div></form>
+            </details>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "from")] private string? Part { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] private string? Page { get; set; }
+    [SupplyParameterFromQuery(Name = "said")] private string? Said { get; set; }
+    [SupplyParameterFromQuery(Name = "draft")] private string? Draft { get; set; }
+    private GetLumenResponse? about;
+    private LumenConversation? talk;
+    private ListLumenConversationsResponse conversations = new();
+    private IReadOnlyList<LumenMessage> before = [];
+    private List<string> questions = [];
+    private string? posted, wrong;
+    private string From => about!.Parts.Any(p => p.Id == Part) ? Part! : "";
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        zone = await Zones.OfAsync(Context.User, ct);
+        if (Id is not null)
+        {
+            talk = await Api.LumenConversationAsync(Id, ct);
+            // What came of the last question is a piece of its own, as it can still be on its way.
+            before = talk.Messages.LastOrDefault() is { Question: false } ? [.. talk.Messages.SkipLast(1)] : talk.Messages;
+        }
+        else conversations = await Api.LumenConversationsAsync(Page, ct);
+
+        var now = await Api.LumenAsync(ct);
+        // The part they came from first.
+        questions = [.. now.Parts.OrderByDescending(p => p.Id == Part).SelectMany(p => p.Questions).Take(5)];
+        about = now;
+    }
+
+    private async Task AskAsync()
+    {
+        var form = await Context.Request.ReadFormAsync(Context.RequestAborted);
+        posted = form["text"].ToString();
+        try
+        {
+            Nav.NavigateTo("/lumen/" + await Api.AskLumenAsync(new() { ConversationId = Id ?? "", Text = posted, Part = form["from"].ToString() }, Context.RequestAborted));
+        }
+        catch (ApiValidationException e)
+        {
+            wrong = e.Message;
+        }
+    }
+
+    private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+}

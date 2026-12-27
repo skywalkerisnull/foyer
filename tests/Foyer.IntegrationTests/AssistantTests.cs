@@ -84,13 +84,13 @@ public class AssistantTests(Services services)
         Assert.True((await CallAsync(helper, "add_note", new() { ["text"] = "No" })).Failed);
 
         var acts = (await ReadAsync(person, "/v1/assistant-activity")).GetProperty("acts").EnumerateArray().Select(a => (a.GetProperty("tool").GetString(), a.GetProperty("outcome").GetString())).ToList();
-        Assert.Equal(("add_note", "ASSISTANT_OUTCOME_REFUSED"), acts[0]);
+        Assert.Equal(("Add a note", "ASSISTANT_OUTCOME_REFUSED"), acts[0]);
         // Looking a lot doesn't push what it changed off the page.
         Assert.DoesNotContain(acts, a => a.Item1 == "Search everything");
         var looks = await ReadAsync(person, "/v1/assistant-activity?looks=true&page_size=1");
         Assert.Equal("Search everything", looks.GetProperty("acts")[0].GetProperty("tool").GetString());
         Assert.NotEqual(looks.GetProperty("acts")[0].GetProperty("at").GetString(), (await ReadAsync(person, $"/v1/assistant-activity?looks=true&page_size=1&page_token={looks.GetProperty("nextPageToken").GetString()}")).GetProperty("acts")[0].GetProperty("at").GetString());
-        Assert.Contains(("add_note", "ASSISTANT_OUTCOME_DONE"), acts);
+        Assert.Contains(("Add a note", "ASSISTANT_OUTCOME_DONE"), acts);
         Assert.DoesNotContain("Buy eggs", (await ReadAsync(person, "/v1/assistant-activity")).GetRawText());
     }
 
