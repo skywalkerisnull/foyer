@@ -16,7 +16,6 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
     <PackageReference Include="AngleSharp" />
-    <PackageReference Include="Lib.Net.Http.WebPush" />
     <PackageReference Include="Grpc.StatusProto" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
   </ItemGroup>

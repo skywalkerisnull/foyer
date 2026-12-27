@@ -28,7 +28,7 @@ public class NotificationJourneyTests(E2eFixture fixture)
         return JsonNode.Parse(text)!;
     }
 
-    private static ILocator Kind(IPage page, string title) => page.Locator(".notification-kind", new() { HasText = title }).Locator("input[type=checkbox]");
+    private static ILocator Kind(IPage page, string title) => page.Locator("#notification-choices label.li", new() { HasText = title }).Locator("input[type=checkbox]");
 
     [Theory]
     [InlineData(true)]
@@ -40,27 +40,28 @@ public class NotificationJourneyTests(E2eFixture fixture)
 
         await page.GotoAsync($"{fixture.BaseUrl}/mise/more");
         await page.GetByRole(AriaRole.Link, new() { Name = "Notifications" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/notifications");
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "What to tell you" })).ToBeVisibleAsync();
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/notifications");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Mise" })).ToBeVisibleAsync();
         await Expect(Kind(page, "Plan changes")).ToBeCheckedAsync();
 
         await Kind(page, "Plan changes").UncheckAsync();
-        await page.Locator("select[name=thawDays]").SelectOptionAsync("2");
-        await page.Locator("input[name=thawTime]").FillAsync("07:30");
-        await page.Locator("#notification-settings").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
-        await Expect(page.Locator("#notification-settings")).ToContainTextAsync("Saved.");
+        await page.Locator("select[name='days:mise.thaw']").SelectOptionAsync("2");
+        await page.Locator("input[name='time:mise.thaw']").FillAsync("07:30");
+        if (!javaScript) await page.Locator("#notification-choices").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        else await page.Locator("input[name='time:mise.thaw']").BlurAsync();
+        await Expect(page.Locator("main").GetByText("Saved.")).ToBeVisibleAsync();
 
         await page.ReloadAsync();
         await Expect(Kind(page, "Plan changes")).Not.ToBeCheckedAsync();
         await Expect(Kind(page, "Time to start cooking")).ToBeCheckedAsync();
-        await Expect(page.Locator("select[name=thawDays]")).ToHaveValueAsync("2");
-        await Expect(page.Locator("input[name=thawTime]")).ToHaveValueAsync("07:30");
+        await Expect(page.Locator("select[name='days:mise.thaw']")).ToHaveValueAsync("2");
+        await Expect(page.Locator("input[name='time:mise.thaw']")).ToHaveValueAsync("07:30");
 
         if (javaScript)
         {
             // Under htmx a switch saves the moment it's flipped, no Save needed.
             await Kind(page, "Plan changes").CheckAsync();
-            await Expect(page.Locator("#notification-settings")).ToContainTextAsync("Saved.");
+            await Expect(page.Locator("#notification-choices")).ToContainTextAsync("Saved.");
             await page.ReloadAsync();
             await Expect(Kind(page, "Plan changes")).ToBeCheckedAsync();
         }
@@ -78,9 +79,9 @@ public class NotificationJourneyTests(E2eFixture fixture)
         // As Safari on an iPhone before Mise is on the Home Screen: no PushManager.
         await page.Context.AddInitScriptAsync("delete window.PushManager;");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/mise/notifications");
+        await page.GotoAsync($"{fixture.BaseUrl}/notifications");
 
-        var card = page.Locator("#push-this-device");
+        var card = page.Locator("#push-here");
         await Expect(card.Locator("[data-push-unsupported]")).ToBeVisibleAsync();
         await Expect(card.Locator("[data-push-unsupported]")).ToContainTextAsync("Add to Home Screen");
         await Expect(card.Locator("[data-push-status]")).ToContainTextAsync("can’t get notifications");
@@ -92,13 +93,13 @@ public class NotificationJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("theo", width: 390, height: 844);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/mise/notifications");
+        await page.GotoAsync($"{fixture.BaseUrl}/notifications");
 
-        var card = page.Locator("#push-this-device");
+        var card = page.Locator("#push-here");
         await Expect(card.Locator("[data-push-subscribe]")).ToBeVisibleAsync();
         await Expect(card.Locator("[data-push-subscribe]")).ToHaveTextAsync("Turn on notifications on this phone");
         await Expect(card.Locator("[data-push-unsupported]")).ToBeHiddenAsync();
-        var key = await card.GetAttributeAsync("data-vapid-key");
+        var key = await card.GetAttributeAsync("data-key");
         Assert.Equal(65, Base64Url.DecodeFromChars(key!).Length);
     }
 
@@ -109,7 +110,7 @@ public class NotificationJourneyTests(E2eFixture fixture)
     {
         var user = $"remy{(javaScript ? "js" : "plain")}";
         var page = await fixture.SignInAsync(user, javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/mise/notifications");
+        await page.GotoAsync($"{fixture.BaseUrl}/notifications");
         var endpoint = $"https://fcm.googleapis.com/fcm/send/{Guid.NewGuid():N}";
 
         // What notifications.js posts once the phone says yes (the remote browser can't subscribe for real).
@@ -125,21 +126,21 @@ public class NotificationJourneyTests(E2eFixture fixture)
         }
 
         await form.EvaluateAsync("f => f.submit()");
-        await Expect(page.Locator("#push-this-device")).ToContainTextAsync("Notifications are on for this phone.");
+        await Expect(page.Locator("main")).ToContainTextAsync("Notifications are on for this phone.");
         var device = page.Locator($".push-device[data-endpoint='{endpoint}']");
         await Expect(device).ToContainTextAsync("fcm.googleapis.com");
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Send a test" }).ClickAsync();
-        await Expect(page.Locator("#push-this-device")).ToContainTextAsync("Sent to 1 device");
-        Assert.Contains(fixture.Pushes.Sent, s => s.Endpoint == endpoint && s.Payload.Title == "Mise notifications are on");
+        await Expect(page.Locator("main")).ToContainTextAsync("Sent to 1 device");
+        Assert.Contains(fixture.Pushes.Sent, s => s.Endpoint == endpoint && s.Payload.Title == "Foyer notifications are on");
 
-        await device.GetByRole(AriaRole.Switch).ClickAsync();
-        await Expect(page.Locator("#push-this-device")).ToContainTextAsync("Turned off for that device.");
+        await device.GetByRole(AriaRole.Button, new() { NameRegex = new System.Text.RegularExpressions.Regex("^Turn off") }).ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Turned off for that device.");
         await Expect(device).ToContainTextAsync("turned off");
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Send a test" })).ToHaveCountAsync(0);
 
         await device.GetByRole(AriaRole.Button, new() { NameRegex = new System.Text.RegularExpressions.Regex("^Remove") }).ClickAsync();
-        await Expect(page.Locator("#push-this-device")).ToContainTextAsync("won't get notifications any more");
+        await Expect(page.Locator("main")).ToContainTextAsync("won't get notifications any more");
         await Expect(page.Locator($".push-device[data-endpoint='{endpoint}']")).ToHaveCountAsync(0);
     }
 

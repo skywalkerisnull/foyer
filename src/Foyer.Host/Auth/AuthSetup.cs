@@ -171,7 +171,7 @@ internal static class AuthSetup
             {
                 mcp.ResourceMetadata = new ProtectedResourceMetadata
                 {
-                    // The same provider as the pages. Which part's server it's for is worked out from the request.
+                    // The same provider as the pages. The address it's for is worked out from the request.
                     AuthorizationServers = { o.Authority }, ScopesSupported = { "openid", "profile" }, ResourceName = "Foyer",
                 };
                 // Foyer's own API scope (Entra ID's api://…/access_as_user): what an assistant must ask for to get a token that works here.
@@ -190,8 +190,8 @@ internal static class AuthSetup
     /// <summary>A part's notify-only hubs: pages connect with their session, other clients with a token.</summary>
     public static bool IsHubRequest(HttpRequest request) => IsUnderPart(request, "hubs");
 
-    /// <summary>A part's server for assistants: tokens only, like the API it calls.</summary>
-    private static bool IsMcpRequest(HttpRequest request) => IsUnderPart(request, "mcp");
+    /// <summary>The server for assistants: tokens only, like the API it calls.</summary>
+    private static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Assistants.McpSetup.Path);
 
     private static bool IsUnderPart(HttpRequest request, string name) =>
         (request.Path.Value ?? "").Split('/', 4) is [_, _, var second, ..] && second.Equals(name, StringComparison.OrdinalIgnoreCase);

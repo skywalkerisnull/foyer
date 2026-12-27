@@ -182,6 +182,7 @@
       stuck = !(await sendChanges());
       offline = false;
       bar();
+      later();
       // A part's page may have somewhere better to go, or something to finish.
       if (!document.dispatchEvent(new CustomEvent('foyer:back', { cancelable: true }))) return;
       // The saved copy makes way for the real page, but not while someone is typing or has a sheet open.
@@ -202,7 +203,7 @@
 
   // After a page load only every few minutes, but always after a change or an update. Never while someone is tapping about: on
   // an iPhone the worker's saving holds up the next page, so it waits for the screen to be left alone for a few seconds.
-  const SAVED_AT = 'foyer.saved', EVERY = 300000, QUIET = 4000;
+  const SAVED_AT = 'foyer.saved', EVERY = 300000, QUIET = 4000, AGAIN = 20000;
   let saving = null, pending = false;
   function save(loaded) {
     if (loaded && Date.now() - Number(sessionStorage.getItem(SAVED_AT) ?? 0) < EVERY) return;
@@ -232,7 +233,11 @@
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { /* no offline, nothing else changes */ });
     navigator.serviceWorker.addEventListener('controllerchange', () => save(false));
-    navigator.serviceWorker.addEventListener('message', event => { if (event.data?.version) foyer.newest(event.data.version); });
+    navigator.serviceWorker.addEventListener('message', event => {
+      if (event.data?.version) foyer.newest(event.data.version);
+      // Something was lost on the way: once more in a while, not in five minutes.
+      if (event.data?.unsaved) setTimeout(() => save(false), AGAIN);
+    });
   }
 
   // ---- Install ----

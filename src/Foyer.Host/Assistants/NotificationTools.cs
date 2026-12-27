@@ -1,0 +1,67 @@
+using System.ComponentModel;
+using Foyer.Contracts.Home.V1;
+using Foyer.Host.Home;
+using ModelContextProtocol.Server;
+
+namespace Foyer.Host.Assistants;
+
+/// <summary>The caller's own notifications: what they're told about, and the phones it goes to.</summary>
+[McpServerToolType]
+internal sealed class NotificationTools(HomeClient api)
+{
+    private const string DeviceId = "From list_my_devices.";
+
+    [Rpc("GetNotificationPreferences")]
+    [McpServerTool(Name = "get_notification_settings", Title = "My notifications", ReadOnly = true, OpenWorld = false)]
+    [Description("What the caller gets notifications about: every kind from every part they can open, each on or off, and how long before for the kinds that come ahead of time. Only the caller's own.")]
+    public async Task<string> Settings(CancellationToken ct) => Of(await api.KindsAsync(ct));
+
+    [Rpc("UpdateNotificationPreferences")]
+    [McpServerTool(Name = "set_notification", Title = "Change a notification", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Turns one kind of notification on or off for the caller, or sets how long before it comes. Only what's given changes.")]
+    public async Task<string> Set(
+        [Description("Its kind, from get_notification_settings, e.g. \"mise.start_by\".")] string kind,
+        bool? enabled = null,
+        [Description("How many days before, 0 to 7 (0: on the day). Only for a kind with a lead.")] int? daysBefore = null,
+        [Description("At this time of day, HH:mm (household time), e.g. 17:00. Only for a kind with a lead.")] string? time = null,
+        CancellationToken ct = default)
+    {
+        var now = (await api.KindsAsync(ct)).FirstOrDefault(k => k.Kind == kind) ?? throw new ModelContextProtocol.McpException("There's no such kind: check get_notification_settings.");
+        var change = new NotificationKindSetting { Kind = kind, Enabled = enabled ?? now.Enabled };
+        if (daysBefore is not null || time is not null) change.Lead = new() { DaysBefore = daysBefore ?? now.Lead?.DaysBefore ?? 0, Time = time ?? now.Lead?.Time ?? "" };
+        await api.ChooseAsync([change], ct);
+        return Of(await api.KindsAsync(ct));
+    }
+
+    [Rpc("ListPushDevices")]
+    [McpServerTool(Name = "list_my_devices", Title = "My devices", ReadOnly = true, OpenWorld = false)]
+    [Description("The phones and computers the caller gets notifications on, each on or off, with when one last reached it.")]
+    public async Task<string> Devices(CancellationToken ct) => Json.Of(new ListPushDevicesResponse { Devices = { await api.DevicesAsync(ct) } });
+
+    [Rpc("UpdatePushDevice")]
+    [McpServerTool(Name = "set_device_notifications", Title = "Turn a device on or off", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Turns notifications on or off for one of the caller's devices, or renames it. Only what's given changes.")]
+    public async Task<string> SetDevice([Description(DeviceId)] string deviceId, bool? enabled = null, [Description("A new name for it, e.g. \"Kitchen iPad\".")] string? name = null, CancellationToken ct = default) =>
+        Json.Of(await api.ChangeDeviceAsync(deviceId, enabled, name, ct));
+
+    [Rpc("DeletePushDevice")]
+    [McpServerTool(Name = "remove_device", Title = "Remove a device", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Removes one of the caller's devices: it gets no more notifications until it's turned on again from that phone. Ask first.")]
+    public async Task<string> Remove([Description(DeviceId)] string deviceId, CancellationToken ct)
+    {
+        await api.RemoveDeviceAsync(deviceId, ct);
+        return "Removed.";
+    }
+
+    [Rpc("SendTestNotification")]
+    [McpServerTool(Name = "send_test_notification", Title = "Send a test", Destructive = false, OpenWorld = true)]
+    [Description("Sends a test notification to each of the caller's devices that's on, and says how many it reached.")]
+    public async Task<string> Test(CancellationToken ct) => Json.Of(await api.TestAsync(ct));
+
+    [Rpc("GetVapidPublicKey", "CreatePushDevice")]
+    [McpServerTool(Name = "push_signup_help", Title = "Notifications on a phone", ReadOnly = true, OpenWorld = false)]
+    [Description("How a phone gets notifications. Signing one up is for its own browser, not an assistant: this says where.")]
+    public string Help() => "Open Foyer on the phone, tap your initial at the top, then Notifications, then \"Turn on notifications on this phone\". On an iPhone, add Foyer to the Home Screen first (iOS 16.4 or later).";
+
+    private static string Of(IEnumerable<NotificationKindSetting> kinds) => Json.Of(new NotificationPreferences { Kinds = { kinds } });
+}

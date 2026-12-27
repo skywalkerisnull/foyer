@@ -143,7 +143,7 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
             services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
                 .ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
             // Never a real push service from a test: pushes are recorded (NotificationApiTests reads them).
-            services.AddSingleton<Mise.Server.Notifications.IPushTransport>(Pushes);
+            services.AddSingleton<Foyer.Host.Notifications.IPushTransport>(Pushes);
         });
     }
 

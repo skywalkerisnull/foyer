@@ -1,16 +1,16 @@
 using System.Globalization;
-using Mise.Contracts.Notifications.V1;
+using PushDevice = Foyer.Contracts.Home.V1.PushDevice;
 
-namespace Mise.Server.Web;
+namespace Foyer.Host.Notifications;
 
 /// <summary>The words of the notifications page (/notifications). Pure.</summary>
-public static class NotificationText
+internal static class NotificationText
 {
     private static readonly CultureInfo Au = CultureInfo.GetCultureInfo("en-AU");
 
-    /// <summary>The thaw lead's choices: "On the day", "The day before", "2 days before" … up to 7.</summary>
+    /// <summary>How long before, for a kind that comes ahead of time: "On the day", "The day before", "2 days before" … up to 7.</summary>
     public static IReadOnlyList<(int Days, string Text)> LeadChoices { get; } =
-        [.. Enumerable.Range(0, Notifications.ThawLeadSetting.MaxDays + 1).Select(d => (d, DaysBefore(d)))];
+        [.. Enumerable.Range(0, NotificationLead.MaxDays + 1).Select(d => (d, DaysBefore(d)))];
 
     public static string DaysBefore(int days) => days switch
     {

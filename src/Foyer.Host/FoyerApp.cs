@@ -1,8 +1,10 @@
+using Foyer.Host.Assistants;
 using Foyer.Host.Auth;
 using Foyer.Host.Components;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -13,7 +15,8 @@ namespace Foyer.Host;
 /// <summary>The one program. Given the parts this build has, its settings say which run here and where the rest are (ADR-0001).</summary>
 public static class FoyerApp
 {
-    public static WebApplication Create(string[] args, IReadOnlyList<IModule> catalogue)
+    /// <param name="instead">For tests: what stands in for something outside, such as the push services.</param>
+    public static WebApplication Create(string[] args, IReadOnlyList<IModule> catalogue, Action<IServiceCollection>? instead = null)
     {
         var builder = WebApplication.CreateBuilder(args);
         var services = builder.Services;
@@ -38,6 +41,12 @@ public static class FoyerApp
         services.AddHostedService<Heartbeat>();
         services.AddScoped<PersonDirectory>();
         services.AddScoped<ShellData>();
+        // Every container sends its own parts' notifications; the devices, choices and key are home's.
+        services.AddSingleton<VapidKeys>();
+        services.AddScoped<Notifier>();
+        services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
+        services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
+        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>();
 
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();
@@ -53,6 +62,13 @@ public static class FoyerApp
         services.AddOurCompression();
         services.AddHealthChecks().AddCheck<DatabaseCheck>("database", tags: ["ready"]);
         foreach (var module in modules.Here) module.AddServices(services, builder.Configuration);
+        if (modules.IsFront)
+        {
+            foreach (var module in catalogue.Except(modules.Here)) module.AddClient(services, builder.Configuration);
+            services.AddAssistants(catalogue);
+        }
+
+        instead?.Invoke(services);
 
         var app = builder.Build();
         app.UseForwardedHeaders();
@@ -93,7 +109,10 @@ public static class FoyerApp
             app.MapGrpcService<PeopleGrpcService>();
             app.MapGrpcService<PartsGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
+            app.MapGrpcService<NotificationsGrpcService>();
+            app.MapMcp(McpSetup.Path).RequireAuthorization(Policies.Member);
             app.MapHomeEndpoints();
+            app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
         }
 

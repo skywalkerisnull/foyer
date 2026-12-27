@@ -26,6 +26,18 @@ public interface IModule
     /// <summary>Its API and form posts. <paramref name="routes"/> already starts with <c>/{id}</c>.</summary>
     void Map(IEndpointRouteBuilder routes);
 
+    /// <summary>
+    /// What an assistant can do in it: classes of MCP tools, offered at <c>/mcp</c> to people who can open the part. They run in the
+    /// front, wherever the part runs, so a tool uses only what <see cref="AddClient"/> adds: the part's API, called as the person asking.
+    /// </summary>
+    IReadOnlyList<Type> Tools => [];
+
+    /// <summary>What an assistant should know before using them.</summary>
+    string? ToolsGuide => null;
+
+    /// <summary>The client of its own API. Added where the part runs, and in the front.</summary>
+    void AddClient(IServiceCollection services, IConfiguration configuration) { }
+
     /// <summary>Brings its own schema up to date, and no other. Runs before the container answers.</summary>
     Task MigrateAsync(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
 }
@@ -41,10 +53,11 @@ public interface IModule
 /// <param name="PicturesFrom">Other sites its pages show pictures from: "productimages.example.com".</param>
 /// <param name="SharedTo">Where a page shared to the installed app goes, as <c>?title=&amp;text=&amp;url=</c>. A GET, so it saves nothing. One part can have it.</param>
 /// <param name="Worker">A script of its rules for being used without a connection, for the service worker (js/sw.js says what's in one).</param>
+/// <param name="Notifications">What it tells people's phones about, sent through <see cref="INotifier"/>. Each is a switch on the notifications page.</param>
 /// <param name="AdultsOnly">Who may open it until an adult says otherwise in Settings.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
-    IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null);
+    IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null);
 
 /// <param name="Covers">Other addresses the tab is lit for, besides its own and what's below it.</param>
 /// <param name="Badge">Where to fetch a small number for it, under <c>/{id}/_parts/</c>. The page doesn't wait for it.</param>

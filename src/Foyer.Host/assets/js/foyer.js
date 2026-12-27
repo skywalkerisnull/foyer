@@ -52,7 +52,7 @@
   // a tap within FRESH shows one at once; any other link is fetched from the moment a finger lands. Any change made here throws
   // them away, so a page from before it is never shown. Forms are htmx's (hx-boost on the body).
 
-  const NOT_PAGES = /^\/(signout|signin|v1|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|mcp|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
+  const NOT_PAGES = /^\/(signout|signin|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
   const FRESH = 30000, AHEAD_AFTER = 2000, whole = [];
   let ahead = {}, aheadTimer = null, taps = 0;
   foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell

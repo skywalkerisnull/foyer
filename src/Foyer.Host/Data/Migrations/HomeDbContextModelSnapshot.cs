@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227054301_Home";
+    public override string LastMigrationId => "20261227063401_Notifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,72 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("kind");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("enabled");
+
+                b.Property<short?>("LeadDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("lead_days");
+
+                b.Property<TimeOnly?>("LeadTime")
+                    .HasColumnType("time")
+                    .HasColumnName("lead_time");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("PersonId", "Kind");
+
+                b.ToTable("notification_choices", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_notification_choices_lead", "lead_days BETWEEN 0 AND 7");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.NotificationSentEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("About")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("DueAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("due_at");
+
+                b.Property<DateTimeOffset>("SentAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("sent_at");
+
+                b.HasKey("PersonId", "Kind", "About", "DueAt");
+
+                b.HasIndex("SentAt");
+
+                b.ToTable("notifications_sent", "home");
+            });
 
         modelBuilder.Entity("Foyer.Host.Data.PartEntity", b =>
             {
@@ -137,6 +203,71 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.PushDeviceEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Auth")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("auth");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<bool>("Enabled")
+                    .HasColumnType("boolean")
+                    .HasColumnName("enabled");
+
+                b.Property<string>("Endpoint")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("endpoint");
+
+                b.Property<int>("Failures")
+                    .HasColumnType("integer")
+                    .HasColumnName("failures");
+
+                b.Property<bool>("IsAdult")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_adult");
+
+                b.Property<string>("Label")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("label");
+
+                b.Property<DateTimeOffset?>("LastSentAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_sent_at");
+
+                b.Property<string>("P256dh")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("p256dh");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Endpoint")
+                    .IsUnique();
+
+                b.HasIndex("PersonId");
+
+                b.ToTable("push_devices", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.SentChangeEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -152,6 +283,63 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ReceivedAt");
 
                 b.ToTable("sent_changes", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.VapidKeyEntity", b =>
+            {
+                b.Property<short>("Id")
+                    .HasColumnType("smallint")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("PrivateKey")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("private_key");
+
+                b.Property<string>("PublicKey")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("public_key");
+
+                b.HasKey("Id");
+
+                b.ToTable("vapid_keys", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_vapid_keys_one", "id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.NotificationSentEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.PushDeviceEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

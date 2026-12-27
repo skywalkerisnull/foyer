@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Foyer;
 using Mise.Server.Notifications;
 
 namespace Mise.IntegrationTests;
@@ -52,12 +53,12 @@ public class NotificationApiTests(MiseFixture fixture)
     };
 
     private static async Task<JsonNode> SubscribeAsync(HttpClient client, string endpoint, string? label = null) =>
-        await ReadAsync(await client.PostAsJsonAsync("/mise/v1/push-devices", Subscription(endpoint, label), Ct));
+        await ReadAsync(await client.PostAsJsonAsync("/v1/push-devices", Subscription(endpoint, label), Ct));
 
     private static async Task<JsonArray> DevicesAsync(HttpClient client) =>
-        (await ReadAsync(await client.GetAsync("/mise/v1/push-devices", Ct)))["devices"]?.AsArray() ?? [];
+        (await ReadAsync(await client.GetAsync("/v1/push-devices", Ct)))["devices"]?.AsArray() ?? [];
 
-    private static Task<HttpResponseMessage> PreferAsync(HttpClient client, object body) => client.PostAsJsonAsync("/mise/v1/notification-preferences", body, Ct);
+    private static Task<HttpResponseMessage> PreferAsync(HttpClient client, object body) => client.PostAsJsonAsync("/v1/notification-preferences", body, Ct);
 
     private async Task<int> RunAsync(DateTimeOffset now)
     {
@@ -81,27 +82,27 @@ public class NotificationApiTests(MiseFixture fixture)
         return created["id"]!.GetValue<string>();
     }
 
-    private IReadOnlyList<PushPayload> To(string endpoint) => fixture.Pushes.To(endpoint);
+    private IReadOnlyList<Notice> To(string endpoint) => fixture.Pushes.To(endpoint);
 
     [Fact]
     public async Task Without_a_token_nothing_is_reachable()
     {
         using var anonymous = await fixture.ApiClientAsync(null);
-        foreach (var url in new[] { "/mise/v1/push-config", "/mise/v1/push-devices", "/mise/v1/notification-preferences" })
+        foreach (var url in new[] { "/v1/push-config", "/v1/push-devices", "/v1/notification-preferences" })
         {
             Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url, Ct)).StatusCode);
         }
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/mise/v1/push-devices", Subscription(Endpoint()), Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/mise/v1/push-devices:test", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/v1/push-devices", Subscription(Endpoint()), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/v1/push-devices:test", new { }, Ct)).StatusCode);
     }
 
     [Fact]
     public async Task The_signing_key_is_made_once_and_the_same_every_time()
     {
         var (client, _) = await PersonAsync("child", "Kira");
-        var first = (await ReadAsync(await client.GetAsync("/mise/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
-        var again = (await ReadAsync(await client.GetAsync("/mise/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
+        var first = (await ReadAsync(await client.GetAsync("/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
+        var again = (await ReadAsync(await client.GetAsync("/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
 
         Assert.Equal(first, again);
         var point = Base64Url.DecodeFromChars(first);
@@ -109,7 +110,7 @@ public class NotificationApiTests(MiseFixture fixture)
         Assert.Equal(0x04, point[0]);
         // Kept in the database, so another instance (or a restart) signs with the same key.
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<Mise.Server.Data.MiseDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<Foyer.Host.Data.HomeDbContext>();
         Assert.Equal(first, db.VapidKeys.Single().PublicKey);
     }
 
@@ -135,16 +136,16 @@ public class NotificationApiTests(MiseFixture fixture)
 
         // Another person: not theirs to see, change or remove.
         Assert.DoesNotContain(await DevicesAsync(parent), d => d!["id"]!.GetValue<string>() == id);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.PatchAsJsonAsync($"/mise/v1/push-devices/{id}", new { enabled = false }, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/mise/v1/push-devices/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PatchAsJsonAsync($"/v1/push-devices/{id}", new { enabled = false }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/v1/push-devices/{id}", Ct)).StatusCode);
 
-        var off = await ReadAsync(await child.PatchAsJsonAsync($"/mise/v1/push-devices/{id}", new { enabled = false }, Ct));
+        var off = await ReadAsync(await child.PatchAsJsonAsync($"/v1/push-devices/{id}", new { enabled = false }, Ct));
         Assert.False(off["enabled"]?.GetValue<bool>() ?? false);
         Assert.Equal("Milo's iPhone", off["label"]!.GetValue<string>());
         // Nothing on to send a test to.
-        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/mise/v1/push-devices:test", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/v1/push-devices:test", new { }, Ct)).StatusCode);
 
-        await ReadAsync(await child.DeleteAsync($"/mise/v1/push-devices/{id}", Ct));
+        await ReadAsync(await child.DeleteAsync($"/v1/push-devices/{id}", Ct));
         Assert.DoesNotContain(await DevicesAsync(child), d => d!["id"]!.GetValue<string>() == id);
     }
 
@@ -159,7 +160,7 @@ public class NotificationApiTests(MiseFixture fixture)
     {
         var (client, _) = await PersonAsync("parent", "Ivo");
 
-        var response = await client.PostAsJsonAsync("/mise/v1/push-devices", Subscription(endpoint), Ct);
+        var response = await client.PostAsJsonAsync("/v1/push-devices", Subscription(endpoint), Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("endpoint", await response.Content.ReadAsStringAsync(Ct));
@@ -174,11 +175,11 @@ public class NotificationApiTests(MiseFixture fixture)
         await SubscribeAsync(client, phone);
         await SubscribeAsync(client, gone);
 
-        var result = await ReadAsync(await client.PostAsJsonAsync("/mise/v1/push-devices:test", new { }, Ct));
+        var result = await ReadAsync(await client.PostAsJsonAsync("/v1/push-devices:test", new { }, Ct));
 
         Assert.Equal(1, result["delivered"]!.GetValue<int>());
         Assert.Equal(1, result["failed"]!.GetValue<int>());
-        Assert.Equal("Mise notifications are on", Assert.Single(To(phone)).Title);
+        Assert.Equal("Foyer notifications are on", Assert.Single(To(phone)).Title);
         var left = await DevicesAsync(client);
         Assert.Contains(left, d => d!["endpoint"]!.GetValue<string>() == phone && d["lastSentTime"] is not null);
         Assert.DoesNotContain(left, d => d!["endpoint"]!.GetValue<string>() == gone);
@@ -189,31 +190,28 @@ public class NotificationApiTests(MiseFixture fixture)
     {
         var (child, _) = await PersonAsync("child", "Juno");
 
-        var start = (await ReadAsync(await child.GetAsync("/mise/v1/notification-preferences", Ct)))["kinds"]!.AsArray();
-        Assert.Equal(NotificationKinds.All.Select(k => k.Id), start.Select(k => k!["kind"]!.GetValue<string>()));
-        Assert.All(start, k => Assert.Equal(NotificationKinds.Find(k!["kind"]!.GetValue<string>())!.DefaultOn, k["enabled"]?.GetValue<bool>() ?? false));
-        var defaultLead = (await ReadAsync(await child.GetAsync("/mise/v1/notification-preferences", Ct)))["thawLead"]!;
-        Assert.Equal(1, defaultLead["daysBefore"]!.GetValue<int>());
-        Assert.Equal("17:00", defaultLead["time"]!.GetValue<string>());
+        static JsonNode Of(JsonNode preferences, string kind) => preferences["kinds"]!.AsArray().Single(k => k!["kind"]!.GetValue<string>() == "mise." + kind)!;
+        static object Thaw(int daysBefore, string time) => new { kinds = new[] { new { kind = "mise.thaw", enabled = true, lead = new { daysBefore, time } } } };
 
-        var changed = await ReadAsync(await PreferAsync(child, new
-        {
-            kinds = new[] { new { kind = "plan_activity", enabled = false } },
-            thawLead = new { daysBefore = 3, time = "07:30" },
-        }));
-        var kinds = changed["kinds"]!.AsArray().ToDictionary(k => k!["kind"]!.GetValue<string>(), k => k!["enabled"]?.GetValue<bool>() ?? false);
-        Assert.False(kinds["plan_activity"]);
-        Assert.True(kinds["start_by"]);
-        Assert.Equal(3, changed["thawLead"]!["daysBefore"]!.GetValue<int>());
-        Assert.Equal("07:30", changed["thawLead"]!["time"]!.GetValue<string>());
+        var start = await ReadAsync(await child.GetAsync("/v1/notification-preferences", Ct));
+        Assert.Equal(NotificationKinds.All.Select(k => (true, "mise", "mise." + k.Id)),
+            start["kinds"]!.AsArray().Select(k => (k!["enabled"]!.GetValue<bool>(), k["part"]!.GetValue<string>(), k["kind"]!.GetValue<string>())));
+        Assert.Equal((1, "17:00"), (Of(start, "thaw")["lead"]!["daysBefore"]!.GetValue<int>(), Of(start, "thaw")["lead"]!["time"]!.GetValue<string>()));
+        Assert.Null(Of(start, "start_by")["lead"]);
+
+        var changed = await ReadAsync(await PreferAsync(child, new { kinds = new object[] { new { kind = "mise.plan_activity", enabled = false }, new { kind = "mise.thaw", enabled = true, lead = new { daysBefore = 3, time = "07:30" } } } }));
+        Assert.False(Of(changed, "plan_activity")["enabled"]?.GetValue<bool>() ?? false);
+        Assert.True(Of(changed, "start_by")["enabled"]!.GetValue<bool>());
+        Assert.Equal("07:30", Of(changed, "thaw")["lead"]!["time"]!.GetValue<string>());
 
         // Turning thaw off keeps its lead.
-        var thawOff = await ReadAsync(await PreferAsync(child, new { kinds = new[] { new { kind = "thaw", enabled = false } } }));
-        Assert.Equal(3, thawOff["thawLead"]!["daysBefore"]!.GetValue<int>());
+        var thawOff = await ReadAsync(await PreferAsync(child, new { kinds = new[] { new { kind = "mise.thaw", enabled = false } } }));
+        Assert.Equal(3, Of(thawOff, "thaw")["lead"]!["daysBefore"]!.GetValue<int>());
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await PreferAsync(child, new { kinds = new[] { new { kind = "everything", enabled = true } } })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await PreferAsync(child, new { thawLead = new { daysBefore = 8, time = "07:30" } })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await PreferAsync(child, new { thawLead = new { daysBefore = 1, time = "25:00" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PreferAsync(child, new { kinds = new[] { new { kind = "mise.everything", enabled = true } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PreferAsync(child, new { kinds = new[] { new { kind = "mise.start_by", enabled = true, lead = new { daysBefore = 1, time = "07:30" } } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PreferAsync(child, Thaw(8, "07:30"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PreferAsync(child, Thaw(1, "25:00"))).StatusCode);
     }
 
     [Fact]
@@ -277,7 +275,7 @@ public class NotificationApiTests(MiseFixture fixture)
         Assert.Equal($"Start {title} in 15 minutes", headsUp.Title);
         Assert.Contains("4:30 pm", headsUp.Body);
         Assert.Contains("6:30 pm", headsUp.Body);
-        Assert.Equal("/mise/cook", headsUp.Url);
+        Assert.Equal("/mise/cook", headsUp.Path);
 
         await RunAsync(Local(date, 16, 30));
         Assert.Equal($"Time to start {title}", To(cookPhone)[^1].Title);
@@ -333,7 +331,7 @@ public class NotificationApiTests(MiseFixture fixture)
         await SubscribeAsync(parent, phones.Parent);
         await SubscribeAsync(child, phones.Child);
         await SubscribeAsync(off, phones.Off);
-        await ReadAsync(await PreferAsync(off, new { kinds = new[] { new { kind = "start_by", enabled = false } } }));
+        await ReadAsync(await PreferAsync(off, new { kinds = new[] { new { kind = "mise.start_by", enabled = false } } }));
         var date = FreshDay();
         var title = Unique("Stew ");
         var recipeId = await RecipeAsync(parent, title, 60);
@@ -355,7 +353,7 @@ public class NotificationApiTests(MiseFixture fixture)
         var (myPhone, earlyPhone) = (Endpoint(), Endpoint());
         await SubscribeAsync(parent, myPhone);
         await SubscribeAsync(early, earlyPhone);
-        await ReadAsync(await PreferAsync(early, new { thawLead = new { daysBefore = 2, time = "08:00" } }));
+        await ReadAsync(await PreferAsync(early, new { kinds = new[] { new { kind = "mise.thaw", enabled = true, lead = new { daysBefore = 2, time = "08:00" } } } }));
         var date = FreshDay();
         var name = Unique("Lasagne ");
         var batch = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 6 }, Ct));
@@ -367,7 +365,7 @@ public class NotificationApiTests(MiseFixture fixture)
         var thaw = Assert.Single(To(earlyPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
         Assert.Equal($"Move the {NotificationRules.InSentence(name)} to the fridge", thaw.Title);
         Assert.Contains("dinner", thaw.Body);
-        Assert.Equal($"/mise/plan/{Mise.Server.Plans.Weeks.ToText(Mise.Server.Plans.Weeks.StartOf(date))}/day/{date:yyyy-MM-dd}", thaw.Url);
+        Assert.Equal($"/mise/plan/{Mise.Server.Plans.Weeks.ToText(Mise.Server.Plans.Weeks.StartOf(date))}/day/{date:yyyy-MM-dd}", thaw.Path);
         Assert.DoesNotContain(To(myPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
 
         // The day before at 5 (the default): me, once.
@@ -430,7 +428,7 @@ public class NotificationApiTests(MiseFixture fixture)
     }
 
     /// <summary>Plan activity is sent in the background after the change commits: waits for it to arrive.</summary>
-    private async Task<PushPayload> EventuallyAsync(string endpoint, string ending)
+    private async Task<Notice> EventuallyAsync(string endpoint, string ending)
     {
         for (var i = 0; i < 100; i++)
         {

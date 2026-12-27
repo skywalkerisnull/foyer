@@ -242,8 +242,8 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.WaitForURLAsync("**/recipes");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Recipes");
         await Expect(tab).ToHaveAttributeAsync("aria-current", "page");
-        // Swapped in: no new page, so no files and nothing through the worker.
-        Assert.Equal(["page /mise/recipes (swap)"], asked);
+        // Swapped in: no new page, so no files and nothing through the worker. The small numbers on the bell and tabs come after it.
+        Assert.Equal(["page /mise/recipes (swap)"], asked.Where(a => !a.Contains("/_parts/", StringComparison.Ordinal) && !a.Contains("/attention/count", StringComparison.Ordinal)));
         await page.Context.CloseAsync();
     }
 
@@ -396,6 +396,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await PostAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = vegId, withEntryId = meal, course = "COURSE_SIDE" });
         try
         {
+            await page.EvaluateAsync("sessionStorage.removeItem('foyer.saved')"); // the plan was changed behind this phone's back
             await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
             await SavedAsync(page, "/mise/offline/data", veg);
             await SavedAsync(page, "/mise/offline/recipes/" + beefId);
@@ -580,6 +581,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
             new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 6, weightGrams = 2900, doneness = "DONENESS_RARE" }, ct)))["id"]!.GetValue<string>();
         try
         {
+            await page.EvaluateAsync("sessionStorage.removeItem('foyer.saved')"); // the plan was changed behind this phone's back
             await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
             await SavedAsync(page, "/mise/offline/data", title);
             await SavedAsync(page, "/mise/offline/recipes/" + recipeId);

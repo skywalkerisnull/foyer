@@ -1,0 +1,122 @@
+using System.Buffers.Text;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using Foyer.StandIns;
+using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Foyer.IntegrationTests;
+
+/// <summary>A part says something is due, from wherever it runs, and the right phones hear it once.</summary>
+public class NotificationTests(Services services)
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+    public static TheoryData<bool> Both => [false, true];
+
+    private static async Task<string> SignUpAsync(HttpClient who)
+    {
+        var endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N");
+        using var answer = await who.PostAsJsonAsync("/v1/push-devices", new { endpoint, p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct);
+        Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Ct));
+        return endpoint;
+    }
+
+    private static async Task<string[]> KindsAsync(HttpClient who) =>
+        [.. (await who.GetFromJsonAsync<JsonNode>("/v1/notification-preferences", Ct))!["kinds"]?.AsArray().Select(k => k!["kind"]!.GetValue<string>()) ?? []];
+
+    /// <summary>As the part's own background work would: tells everyone listening.</summary>
+    private static async Task<int> TellAsync(Arrangement foyer, string part, NotificationKind kind, string about, DateTimeOffset due)
+    {
+        await using var scope = foyer.Of(part).Services.CreateAsyncScope();
+        var notifier = scope.ServiceProvider.GetRequiredService<INotifier>();
+        var sent = 0;
+        foreach (var to in await notifier.ListenersAsync(part, kind, Ct))
+        {
+            if (await notifier.SendOnceAsync(part, kind, to.Subject, about, due, new Notice(kind.Title, about, "/" + part, about), Ct)) sent++;
+        }
+
+        return sent;
+    }
+
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task What_a_part_says_goes_once_to_those_who_can_open_it(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var adult = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        var (adults, childs) = (await SignUpAsync(adult), await SignUpAsync(child));
+
+        // A child isn't told there's a part for adults only, not even by what it would say.
+        Assert.Equal(["alpha.dinner", "beta.bill"], await KindsAsync(adult));
+        Assert.Equal(["alpha.dinner"], await KindsAsync(child));
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "beta.bill", enabled = true } } }, Ct)).StatusCode);
+
+        var due = new DateTimeOffset(2026, 12, 27, 7, 0, 0, TimeSpan.Zero);
+        Assert.Equal(2, await TellAsync(foyer, "alpha", Alpha.Dinner, "chicken", due));
+        Assert.Equal(1, await TellAsync(foyer, "beta", Beta.Bill, "power", due));
+        Assert.Equal([adults], foyer.Pushes.Sent.Where(s => s.Notice.Body == "power").Select(s => s.Endpoint));
+
+        // Worked out again, it isn't said again; due at another time, it is.
+        Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, "chicken", due));
+        Assert.Equal(2, await TellAsync(foyer, "alpha", Alpha.Dinner, "chicken", due.AddDays(1)));
+
+        // Someone who turned it off hears nothing.
+        (await child.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "alpha.dinner", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, "soup", due));
+        Assert.DoesNotContain(foyer.Pushes.Sent, s => s.Endpoint == childs && s.Notice.Body == "soup");
+
+        // Turned off, a part says nothing and its choices leave the page. Back on, they're as they were.
+        (await adult.PutAsJsonAsync("/v1/parts/alpha", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, "pie", due));
+        Assert.Equal(["beta.bill"], await KindsAsync(adult));
+        (await adult.PutAsJsonAsync("/v1/parts/alpha", new { on = true }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, "pie", due));
+    }
+
+    [Fact]
+    public async Task The_page_shows_each_part_and_its_switches()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        using var alex = await foyer.SignInAsync("alex");
+        using var robin = await foyer.SignInAsync("child-robin");
+
+        var adults = await alex.GetStringAsync("/notifications", Ct);
+        Assert.Contains("Dinner is ready", adults);
+        Assert.Contains("A bill is due", adults);
+        Assert.Contains("name=\"time:alpha.dinner\" value=\"17:00\"", adults);
+        var childs = await robin.GetStringAsync("/notifications", Ct);
+        Assert.Contains("Dinner is ready", childs);
+        Assert.DoesNotContain("A bill is due", childs);
+        Assert.DoesNotContain("Beta", childs);
+    }
+
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task Every_request_is_traced_to_its_part_and_says_nothing_of_what_was_asked(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var alex = await foyer.SignInAsync("alex");
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s.Name == "Microsoft.AspNetCore", Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded, ActivityStopped = seen.Enqueue,
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        var mark = "words" + Guid.NewGuid().ToString("N");
+        (await alex.GetAsync("/alpha/plan?q=" + mark, Ct)).EnsureSuccessStatusCode();
+        (await alex.GetAsync("/", Ct)).EnsureSuccessStatusCode();
+        await Task.Delay(200, Ct);
+
+        string?[] Parts(string path) => [.. seen.Where(a => a.GetTagItem("url.path") as string == path).Select(a => a.GetTagItem(Telemetry.PartTag) as string).Distinct()];
+        Assert.Equal(["alpha"], Parts("/alpha/plan"));
+        Assert.Equal(["home"], Parts("/"));
+        Assert.DoesNotContain(seen.SelectMany(a => a.TagObjects), t => t.Value?.ToString()?.Contains(mark, StringComparison.Ordinal) == true);
+    }
+}

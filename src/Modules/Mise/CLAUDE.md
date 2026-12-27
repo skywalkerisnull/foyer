@@ -109,19 +109,14 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   stores what was picked for it and each dish at the start (`picks text[]`, null = the recipe's defaults). Cooking the whole meal, the start sheet
   shows each dish's groups too (`dpick` = `{dish entry id}:{name}`, `dpicks_posted`), sent as `dish_picks` (GetCookPlan's POST form, StartCookSession);
   starting saves a changed dish's picks back to it (`SetMealEntryPicks`; offline, queued). `:planAcross` copies its `picks` to each recipe day.
-- **Notifications** — Web Push (`NotificationGrpcService`, `notifications.proto`, page `/mise/notifications` from More). Each person manages only their own
-  devices (`push_subscriptions`; an endpoint must be https on a public host, sends go through `SafeHttp`, 404/410 removes it) and preferences
-  (`notification_preferences`: per kind, plus the thaw lead, 0–7 days at a time of day). **Kinds are `NotificationKinds.All`**: add one there, with
-  its default, and it is its own toggle everywhere. `NotificationWorker` runs `NotificationScheduler` every 30 s (start-by 15 min ahead and at the
-  time, worked back like the Cook tab, a freezer meal from its finishing recipe; thaw for planned freezer meals; cook-session and kitchen timers done; `NotificationRules.CookAlerts` heat
-  changes) and sends plan activity (suggest, vote, choose) posted to `NotificationQueue` after commit, never to whoever did it. Every send is claimed
-  first in `notifications_sent` (person, kind, subject, due), so it goes once across restarts and instances. Start-by and thaw go to a meal's
-  cooks (`cook_person_ids`, `:cooks`, the day sheet's `CooksForm`), else everyone with it on. VAPID keys are made on first use and kept in
-  `vapid_keys` unless `Push:VapidPublicKey`/`Push:VapidPrivateKey` are set; `Push:Subject` names the sender. Tests swap `IPushTransport` for a recorder:
-  never send to a real push service from a test.
-- **MCP** — ADR-0008. `/mise/mcp` (`Mcp/*Tools.cs`, streamable HTTP, stateless) is Mise for AI assistants: each tool calls `MiseApiClient` with the caller's
-  own bearer token (`AccessTokenHandler`), so roles and validation stay the API's; never give a tool the database. Its 401 carries RFC 9728 metadata
-  (`/.well-known/oauth-protected-resource/mcp`, deliberately public). Every RPC has a tool: name it in the tool's `[Rpc(...)]` and give its read-only or destructive hint (`McpTests` fails otherwise).
+- **Notifications** — sent by Foyer (`INotifier`; its guide says how): Mise has `NotificationKinds.All`, which Foyer's page lists with a switch each, and
+  says when one is due. `NotificationWorker` runs `NotificationScheduler` every 30 s (start-by 15 min ahead and at the time, worked back like the Cook
+  tab, a freezer meal from its finishing recipe; thaw by each person's lead; cook-session and kitchen timers done; `NotificationRules.CookAlerts` heat
+  changes) and sends plan activity (suggest, vote, choose) posted to `NotificationQueue` after commit, never to whoever did it. `Listeners` turns Foyer's
+  sign-ins into Mise's people. Start-by and thaw go to a meal's cooks (`cook_person_ids`, `:cooks`, the day sheet's `CooksForm`), else everyone with it on.
+- **MCP** — ADR-0008, at Foyer's one address `/mcp`. Mise's tools (`Mcp/*Tools.cs`, listed in `KitchenGuide`) run in the front and call `MiseApiClient` as
+  the person asking, so roles and validation stay the API's: never give a tool the database or a service only Mise's own container has. Every RPC has a tool:
+  name it in the tool's `[Rpc(...)]` and give its read-only or destructive hint (`McpTests` fails otherwise).
 - **Import** — `RecipeImporter` reads schema.org Recipe JSON-LD. Outbound fetches go through `SafeHttp`, which
   refuses private/loopback addresses at connect time (including redirects): Mise is internet-facing.
 

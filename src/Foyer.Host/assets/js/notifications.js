@@ -3,12 +3,12 @@
 // page's plain form, which comes back saying it's on. Also marks which device in the list is this one, and forgets the
 // subscription when this one is removed.
 //
-// Where the browser has no Push API (an iPhone's Safari until Mise is on the Home Screen) it says how to get it instead.
+// Where the browser has no Push API (an iPhone's Safari until Foyer is on the Home Screen) it says how to get it instead.
 // Without this file the button stays hidden; the settings form works on its own.
 (function () {
   'use strict';
 
-  var ROOT = '#push-this-device';
+  var ROOT = '#push-here';
 
   function supported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
 
@@ -61,7 +61,7 @@
         return null;
       }
       return navigator.serviceWorker.ready.then(function (registration) {
-        var options = { userVisibleOnly: true, applicationServerKey: bytes(root.getAttribute('data-vapid-key')) };
+        var options = { userVisibleOnly: true, applicationServerKey: bytes(root.getAttribute('data-key')) };
         return registration.pushManager.subscribe(options).catch(function () {
           // Subscribed before with another key: start again.
           return registration.pushManager.getSubscription().then(function (old) {
@@ -77,13 +77,13 @@
 
   function setUp() {
     var root = document.querySelector(ROOT);
-    if (!root || root.hasAttribute('data-push-ready')) return;
-    root.setAttribute('data-push-ready', '');
+    if (!root || root.hasAttribute('data-ready')) return;
+    root.setAttribute('data-ready', '');
     var button = root.querySelector('[data-push-subscribe]');
 
     if (!supported()) {
       root.querySelector('[data-push-unsupported]').hidden = false;
-      say(root, 'This browser can’t get notifications from Mise.');
+      say(root, 'This browser can’t get notifications from Foyer.');
       return;
     }
     if (Notification.permission === 'denied') root.querySelector('[data-push-denied]').hidden = false;

@@ -42,7 +42,7 @@ public class NotificationRulesTests
     [Fact]
     public void Thawing_comes_the_day_before_at_five_unless_said_otherwise()
     {
-        var due = NotificationRules.ThawAt(new DateOnly(2026, 12, 24), ThawLeadSetting.Default, Brisbane);
+        var due = NotificationRules.ThawAt(new DateOnly(2026, 12, 24), NotificationKinds.Thaw.Lead!, Brisbane);
 
         Assert.Equal(At(23, 17, 0), due);
     }
@@ -50,24 +50,11 @@ public class NotificationRulesTests
     [Fact]
     public void A_lead_can_be_more_than_a_day_and_at_any_time_of_day()
     {
-        var lead = new ThawLeadSetting(3, new TimeOnly(7, 30));
+        var lead = new NotificationLead(3, new TimeOnly(7, 30));
 
         Assert.Equal(At(21, 7, 30), NotificationRules.ThawAt(new DateOnly(2026, 12, 24), lead, Brisbane));
         // On the day itself, in the morning.
-        Assert.Equal(At(24, 8, 0), NotificationRules.ThawAt(new DateOnly(2026, 12, 24), new ThawLeadSetting(0, new TimeOnly(8, 0)), Brisbane));
-    }
-
-    [Fact]
-    public void A_kind_never_set_follows_its_own_default_even_one_added_later()
-    {
-        var later = new NotificationKind("shopping_reminder", "Shopping day", "", DefaultOn: false);
-        var noisy = new NotificationKind("everything", "Everything", "", DefaultOn: true);
-        var set = new Dictionary<string, bool> { [NotificationKinds.Thaw.Id] = false };
-
-        Assert.False(NotificationRules.IsOn(later, set));
-        Assert.True(NotificationRules.IsOn(noisy, set));
-        Assert.False(NotificationRules.IsOn(NotificationKinds.Thaw, set));
-        Assert.True(NotificationRules.IsOn(NotificationKinds.StartBy, set));
+        Assert.Equal(At(24, 8, 0), NotificationRules.ThawAt(new DateOnly(2026, 12, 24), new NotificationLead(0, new TimeOnly(8, 0)), Brisbane));
     }
 
     [Fact]
@@ -77,8 +64,6 @@ public class NotificationRulesTests
         Assert.All(NotificationKinds.All, k => Assert.Matches("^[a-z_]{1,40}$", k.Id));
         Assert.Equal(["start_by", "cook_timers", "plan_activity", "thaw"], NotificationKinds.All.Select(k => k.Id));
         Assert.All(NotificationKinds.All, k => Assert.True(k.DefaultOn));
-        Assert.Same(NotificationKinds.Thaw, NotificationKinds.Find("thaw"));
-        Assert.Null(NotificationKinds.Find("nope"));
     }
 
     [Fact]

@@ -26,17 +26,23 @@ public sealed class MiseModule : IModule, IHasCard
             new("/mise/recipes", "Recipes", "book", ["/mise/meals", "/mise/what-can-we-make"]),
             new("/mise/cook", "Cook", "flame", Badge: "/mise/_parts/timers"),
             new("/mise/shopping", "Shopping", "cart", Badge: "/mise/_parts/to-buy"),
-            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts", "/mise/notifications"]),
+            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
         ],
         [],
         Stylesheets: [Files + "css/mise.css"],
-        Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "board", "find-product", "notifications"]).Select(n => $"{Files}js/{n}.js")],
-        OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js");
+        Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
+        OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
 
     public Type Card => typeof(Web.Components.HomeCard);
     public bool Wide => true;
+
+    public IReadOnlyList<Type> Tools => KitchenGuide.Tools;
+    public string ToolsGuide => KitchenGuide.Text;
+
+    public void AddClient(IServiceCollection services, IConfiguration configuration) =>
+        services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
@@ -47,23 +53,19 @@ public sealed class MiseModule : IModule, IHasCard
         services.AddScoped<MealCooking>();
         services.AddScoped<CookSessionStore>();
         services.AddSingleton<CookSessionNotifier>();
-        // Web Push notifications: the timed ones every 30 s, plan activity as it happens, each sent once (notifications_sent).
-        services.AddSingleton<VapidKeys>();
+        // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as it happens.
         services.AddSingleton<NotificationQueue>();
-        services.AddScoped<NotificationSender>();
+        services.AddScoped<Listeners>();
         services.AddScoped<NotificationScheduler>();
         services.AddScoped<PlanActivityNotices>();
         services.AddHostedService<NotificationWorker>();
-        // The endpoint came from a browser: connect only to public addresses (SafeHttp), as for recipe imports.
-        services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
         services.AddSingleton<SearchToken>();
         services.AddScoped<ProductCache>();
         services.AddHttpClient<IProductSearch, ProductSearch>(c => c.Timeout = TimeSpan.FromSeconds(10)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
         services.AddHttpClient<RecipeImporter>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
         // Notify-only (Mise's ADR-0004): one hub tells open cook pages a session changed; it carries no state.
         services.AddSignalR();
-        services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
-        services.AddMiseMcp();
+        AddClient(services, configuration);
         services.AddScoped<ISearch, RecipeSearch>();
     }
 
@@ -80,13 +82,10 @@ public sealed class MiseModule : IModule, IHasCard
         routes.MapGrpcService<CookSessionGrpcService>();
         routes.MapGrpcService<KitchenTimerGrpcService>();
         routes.MapGrpcService<PeopleGrpcService>();
-        routes.MapGrpcService<NotificationGrpcService>();
         routes.MapHub<CookHub>("/hubs/cook").RequireAuthorization(Policies.Member);
-        routes.MapMcp("/mcp").RequireAuthorization(Policies.Member);
         routes.MapWebEndpoints();
         routes.MapCookEndpoints();
         routes.MapKitchenTimerEndpoints();
-        routes.MapNotificationEndpoints();
         routes.MapOfflineEndpoints();
         routes.MapShellParts();
     }

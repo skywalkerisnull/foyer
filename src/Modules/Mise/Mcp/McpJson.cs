@@ -41,13 +41,6 @@ public enum Place { Pantry, Fridge, Garden, Freezer }
 [JsonConverter(typeof(JsonStringEnumConverter<Done>))]
 public enum Done { Rare, MediumRare, Medium, MediumWell, WellDone }
 
-/// <summary>The API methods a tool covers. A test fails when one has no tool, so MCP can always do what the app can.</summary>
-[AttributeUsage(AttributeTargets.Method)]
-internal sealed class RpcAttribute(params string[] names) : Attribute
-{
-    public IReadOnlyList<string> Names { get; } = names;
-}
-
 internal static class McpEnums
 {
     public static Doneness ToDoneness(this Done? done) => done switch

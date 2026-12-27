@@ -6,4 +6,7 @@
     <ProjectReference Include="../../src/Foyer.Shared/Foyer.Shared.csproj" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="assets/**" /></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+  </ItemGroup>
 </Project>
