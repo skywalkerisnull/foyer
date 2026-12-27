@@ -17,7 +17,7 @@ authInternalUsers:
 
 webrtc: yes
 webrtcAddress: :8889
-# The port for a picture. 3478 is the usual one: a router may stop the same traffic on another.
+# The port for a picture, unless FEEDING_CAMERA_PORT says another. 3478 is the usual one: a router may stop the same traffic on another.
 webrtcLocalUDPAddress: :3478
 
 paths:
