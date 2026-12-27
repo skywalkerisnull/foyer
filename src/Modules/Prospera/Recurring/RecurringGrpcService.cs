@@ -79,7 +79,7 @@ public sealed class RecurringGrpcService(
         var item = new RecurringItemEntity { Id = Guid.CreateVersion7(), Name = "", MatchText = "" };
         await ApplyAsync(item, new(
             request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
-            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText), locked: false, ct);
+            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText, request.TimeZone), locked: false, ct);
         item.Amounts.Add(new() { ItemId = item.Id, From = item.FirstDue, AmountCents = request.AmountCents, Varies = request.Varies });
         db.RecurringItems.Add(item);
         changes.Record(RecordTypes.Recurring, item.Id, "created", FieldChange.Between([], Describe(item, item.Amounts[0])));
@@ -104,7 +104,7 @@ public sealed class RecurringGrpcService(
         var (before, text) = (Describe(item), item.MatchText);
         await ApplyAsync(item, new(
             request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
-            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText), paid, ct);
+            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText, request.TimeZone), paid, ct);
         // An amount can be from a date that has stopped being due, when the dates changed after it was set.
         if (from is { } asked && item.Amounts.All(a => a.From != asked) && item.Schedule.CountBetween(asked, asked) == 0) throw RpcErrors.Invalid("amount_from", "Choose a date it is due.");
         // Without a date it is from the first one that is still waited for, because a payment made keeps its amount.
@@ -288,7 +288,7 @@ public sealed class RecurringGrpcService(
     {
         var until = clock.Today().AddDays(OccurrenceMatcher.DaysBefore);
         if (item.FirstDue > until) return [];
-        return [.. (await occurrences.BetweenAsync(item.FirstDue, until, ct)).Where(o => o.Item.Id == item.Id).Select(o => o.Occurrence).Where(o => o is { State: OccurrenceState.Paid, Corrected: false })];
+        return [.. (await occurrences.EnteredBetweenAsync(item.FirstDue, until, ct)).Where(o => o.Item.Id == item.Id).Select(o => o.Occurrence).Where(o => o is { State: OccurrenceState.Paid, Corrected: false })];
     }
 
     /// <summary>
@@ -329,7 +329,7 @@ public sealed class RecurringGrpcService(
     /// <summary>What a create or update asks for, as it came.</summary>
     private sealed record Asked(
         string Name, RecurringKind Kind, string AccountId, string OtherAccountId, string CategoryId, string PersonId, long AmountCents,
-        bool Varies, Contracts.V1.Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText);
+        bool Varies, Contracts.V1.Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, string TimeZone);
 
     /// <summary>
     /// Checks everything asked for, then puts it in the item. What the item already refers to may be closed or archived since;
@@ -394,8 +394,12 @@ public sealed class RecurringGrpcService(
             else if (person is null) read.Wrong("person_id", "This person doesn't exist.");
         }
 
+        var zone = asked.TimeZone.Trim();
+        // One it already has stays, should a newer list of zones leave it out.
+        if (zone.Length > 0 && zone != item.TimeZone && !Foyer.Setting.TimeZones.Contains(zone)) read.Wrong("time_zone", "There is no such time zone. Choose one from the list.");
+
         read.ThrowIfInvalid();
-        (item.Name, item.Kind, item.MatchText) = (name, kind, text);
+        (item.Name, item.Kind, item.MatchText, item.TimeZone) = (name, kind, text, zone.Length > 0 ? zone : null);
         (item.AccountId, item.Account, item.OtherAccountId, item.OtherAccount) = (account!.Id, account, other?.Id, other);
         (item.CategoryId, item.Category, item.PersonId, item.Person) = (category?.Id, category, person?.Id, person);
         (item.Frequency, item.FirstDue, item.LastDue) = (frequency!.Value, firstDue!.Value, lastDue);
@@ -428,6 +432,7 @@ public sealed class RecurringGrpcService(
         RecordedField.Date("first_due", item.FirstDue),
         RecordedField.Date("last_due", item.LastDue),
         new("match_text", item.MatchText),
+        new("time_zone", item.TimeZone),
     ];
 
     private async Task<RecurringItem> ToMessageAsync(RecurringItemEntity item, CancellationToken ct) =>
@@ -457,6 +462,7 @@ public sealed class RecurringGrpcService(
             Amounts = { item.Amounts.OrderBy(a => a.From).Select(a => new RecurringAmount { From = a.From.ToProto(), AmountCents = a.AmountCents, Varies = a.Varies }) },
             HasPayments = paid,
             NextUnpaid = unpaid.ToProto(),
+            TimeZone = item.TimeZone ?? "",
         };
     }
 
@@ -499,6 +505,8 @@ public sealed class RecurringGrpcService(
             Corrected = occurrence.Corrected,
             InAccount = occurrence.InAccount,
             InOtherAccount = occurrence.Other is not null,
+            EnteredOn = occurrence.State == OccurrenceState.Paid ? null : occurrence.Ahead?.PaidOn.ToProto(),
+            TimeZone = item.TimeZone ?? "",
         };
         if (occurrence.ActualCents is { } actual) message.ActualCents = actual;
         return message;

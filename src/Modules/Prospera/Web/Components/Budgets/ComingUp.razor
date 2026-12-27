@@ -1,3 +1,5 @@
+@using Prospera.Server.Infrastructure
+@inject PersonClock Clock
 @* The first few of a budget's bills, pays and transfers that are late or due in the next five weeks, and the money in that isn't here
    yet. Each opens what can be done about it. *@
 <section class="part" aria-labelledby="due">
@@ -12,9 +14,10 @@
                 <span class="row-main"><PanelLink Class="row-name" Href="@RecurringForms.OccurrencePage(each.ItemId, day)">@each.Name</PanelLink><span class="row-meta">@About(each)</span></span>
                 <span class="row-end">
                     <span class="@($"amount {(each.AmountCents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(each.AmountCents, plus: true)</span>
-                    @if (each.OtherAccountHasIt) { <span class="badge badge--warn"><Icon Name="alert" />@(each.AmountCents > 0 ? "Not here yet" : "Not seen leaving")</span> }
-                    else if (each.Late) { <span class="badge badge--warn"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Not here yet, {Days(day)} late" : $"Late, {Days(day)}")</span> }
-                    else if (day == Today) { <span class="badge">Due today</span> }
+                    @if (DueText.Entered(each.EnteredOn, Clock) is { } entered) { <span class="badge"><Icon Name="clock" />@entered</span> }
+                    else if (each.OtherAccountHasIt) { <span class="badge badge--warn"><Icon Name="alert" />@(each.AmountCents > 0 ? "Not here yet" : "Not seen leaving")</span> }
+                    else if (each.Late) { <span class="badge badge--warn"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Not here yet, {DueText.DaysLate(each.Due, each.TimeZone, Clock)} late" : $"Late, {DueText.DaysLate(each.Due, each.TimeZone, Clock)}")</span> }
+                    else if (DueText.IsToday(each.Due, each.TimeZone, Clock)) { <span class="badge">Due today</span> }
                 </span>
             </li>
         }
@@ -27,16 +30,13 @@
     [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Due { get; set; } = [];
     /// <summary>Money in that is late, or was sent and isn't in this budget's account.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Awaited { get; set; } = [];
-    [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>What the budget's envelopes are called, by id.</summary>
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Called { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
 
     private List<BudgetDue> all = [];
 
-    protected override void OnParametersSet() => all = [.. Awaited.Concat(Due).OrderBy(d => d.Due.ToDay())];
-
-    private string Days(DateOnly due) => Today.DayNumber - due.DayNumber == 1 ? "1 day" : $"{Today.DayNumber - due.DayNumber} days";
+    protected override void OnParametersSet() => all = [.. Awaited.Concat(Due).OrderBy(d => d.Due.ToDay()).Select(d => d.For(Clock))];
 
     private string About(BudgetDue due) => due.OtherAccountHasIt
         ? due.AmountCents > 0 ? $"Sent from {Names.AccountName(due.OtherAccountId)}; not in {Names.AccountName(due.AccountId)} yet" : $"Arrived in {Names.AccountName(due.OtherAccountId)}; not seen leaving {Names.AccountName(due.AccountId)} yet"

@@ -6,6 +6,7 @@
 @using Prospera.Server.Web.Components.Goals
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PersonClock Mine
 @{
     // Rendered before everything is read, too.
     if (read is null) return;
@@ -31,7 +32,7 @@
         </dl>
         @if (ahead.NextBills.Count > 0)
         {
-            <p class="small">Next: @foreach (var (index, bill) in ahead.NextBills.Take(MostBills).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="Math.Abs(bill.AmountCents)" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(ahead.NextBills.Count > MostBills ? $" and {ahead.NextBills.Count - MostBills} more" : "")</p>
+            <p class="small">Next: @foreach (var (index, bill) in ahead.NextBills.Take(MostBills).Select(b => b.For(Mine)).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="Math.Abs(bill.AmountCents)" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(ahead.NextBills.Count > MostBills ? $" and {ahead.NextBills.Count - MostBills} more" : "")</p>
         }
         <section aria-labelledby="transactions">
             <div class="part-head"><h2 id="transactions">Spent @BudgetText.Within(at)</h2>

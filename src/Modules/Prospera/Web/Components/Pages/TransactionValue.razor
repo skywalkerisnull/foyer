@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @inject ProsperaApiClient Api
-@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@inject Prospera.Server.Infrastructure.PersonClock Clock
 @if (account is null) { return; } @* still loading *@
 @* After a transfer to or from an account whose balance no transaction changes. *@
 <PanelPage Title="@(account.Source == BalanceSource.Holdings ? "Marked as a transfer" : "Record its new value")" Subtitle="@account.Name" Back="/prospera/transactions" Foot="@(account.Source == BalanceSource.Holdings ? Shares : null)">
@@ -15,7 +15,7 @@
         <p>Marked as a transfer. The value of <strong>@account.Name</strong> hasn't changed@(account.ValueDate is { } asAt ? $" since {DayText.Short(asAt)}" : "").</p>
         <PostForm Action="@($"/prospera/transactions/value/{account.Id}")" Submit="Record value" Keep="Not now" Said="Value recorded">
             <Field Name="amount_cents" Label="@(account.IsDebt ? "Owed in total" : "Worth in total")" Money="true" autocomplete="off" />
-            <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Clock.Today())" />
+            <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Clock.Today)" />
         </PostForm>
     }
 </PanelPage>

@@ -48,13 +48,20 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     /// <summary>One for each amount the item has had or will have, for telling its transactions whatever their dates.</summary>
     public static IReadOnlyList<ItemDue> ToDues(RecurringItemEntity item) => [.. item.Amounts.Select(a => ToDue(item, a.From))];
 
+    /// <summary>
+    /// The same with what is entered already for a date the household hasn't reached, as if it had. For what is said and kept about the
+    /// transactions themselves, such as which are linked, and never for a figure.
+    /// </summary>
+    public async Task<IReadOnlyList<ItemOccurrence>> EnteredBetweenAsync(DateOnly from, DateOnly to, CancellationToken ct) =>
+        [.. (await BetweenAsync(from, to, ct)).Select(o => o with { Occurrence = o.Occurrence.Ahead ?? o.Occurrence })];
+
     /// <summary>The items something has paid, of those first due on a date or later. What is due in the next days may have been paid already.</summary>
     public async Task<IReadOnlySet<Guid>> PaidAsync(DateOnly firstDue, CancellationToken ct)
     {
         // A transaction chosen by hand may be for any date.
         var paid = (await db.RecurringExceptions.Where(x => x.Kind == ExceptionKind.PaidBy).Select(x => x.ItemId).ToListAsync(ct)).ToHashSet();
         var until = clock.Today().AddDays(OccurrenceMatcher.LoanDaysBefore);
-        if (firstDue <= until) paid.UnionWith((await BetweenAsync(firstDue, until, ct)).Where(o => o.Occurrence.State == OccurrenceState.Paid).Select(o => o.Item.Id));
+        if (firstDue <= until) paid.UnionWith((await EnteredBetweenAsync(firstDue, until, ct)).Where(o => o.Occurrence.State == OccurrenceState.Paid).Select(o => o.Item.Id));
         return paid;
     }
 

@@ -51,7 +51,7 @@ public sealed partial class BudgetGrpcService
 
         AccountDueLine ToMessage(AccountDue due) => new()
         {
-            ItemId = due.ItemId.ToString(), Name = due.Name, Due = due.Due.ToProto(), CountedOn = due.CountedOn(today).ToProto(), AmountCents = due.Cents, Late = due.Late, OtherAccountHasIt = due.OtherHasIt,
+            ItemId = due.ItemId.ToString(), Name = due.Name, Due = due.Due.ToProto(), CountedOn = due.CountedOn(today).ToProto(), AmountCents = due.Cents, Late = due.Late, OtherAccountHasIt = due.OtherHasIt, EnteredOn = due.EnteredOn.ToProto(),
         };
     }
 
@@ -65,6 +65,6 @@ public sealed partial class BudgetGrpcService
         var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today()) : occurrence.State;
         if (state is not (OccurrenceState.Due or OccurrenceState.Late)) return null;
         var cents = item.AmountOn(occurrence.Due).AmountCents;
-        return (accountId, new(item.Id, item.Name, occurrence.Due, own ? cents : -cents, state == OccurrenceState.Late, elsewhere));
+        return (accountId, new(item.Id, item.Name, occurrence.Due, own ? cents : -cents, state == OccurrenceState.Late, elsewhere) { EnteredOn = own ? occurrence.Ahead?.InAccountOn : occurrence.Ahead?.InOtherOn });
     }
 }

@@ -36,7 +36,7 @@ public sealed partial class ShareGrpcService
         var id = RpcErrors.ParseId("id", request.Id);
         var read = new Fields();
         var asked = ReadSecurity(read, new() { Exchange = request.Exchange, Code = request.Code, Name = request.Name, Kind = request.Kind });
-        var gone = read.PastDay("no_longer_trades_from", request.NoLongerTradesFrom, clock.Today());
+        var gone = read.PastDay("no_longer_trades_from", request.NoLongerTradesFrom, await theirs.LatestAsync(ct));
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
@@ -94,7 +94,7 @@ public sealed partial class ShareGrpcService
         var ct = context.CancellationToken;
         var read = new Fields();
         var id = read.Id("security_id", request.SecurityId);
-        var date = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        var date = read.PastDay("date", request.Date, await theirs.LatestAsync(ct), "Enter a date.");
         ReadPrice(read, request.PriceMicros);
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
@@ -115,7 +115,7 @@ public sealed partial class ShareGrpcService
     {
         var ct = context.CancellationToken;
         var read = new Fields();
-        var prices = ReadPrices(read, request.Prices).GroupBy(p => p.SecurityId, p => p.Price).OrderBy(g => g.Key).ToList();
+        var prices = ReadPrices(read, request.Prices, await theirs.LatestAsync(ct)).GroupBy(p => p.SecurityId, p => p.Price).OrderBy(g => g.Key).ToList();
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (changed, securities) = (0, new Dictionary<Guid, SecurityEntity>());
@@ -141,7 +141,7 @@ public sealed partial class ShareGrpcService
     public override async Task<CheckPricesResponse> CheckPrices(CheckPricesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var prices = ReadPrices(new(), request.Prices);
+        var prices = ReadPrices(new(), request.Prices, await theirs.LatestAsync(ct));
         var books = await db.SecurityBooksAsync([.. prices.Select(p => p.SecurityId).Distinct()], onlyOn: null, ct);
         var compared = prices.GroupBy(p => p.SecurityId, p => (p.Price.Date, p.Price.Micros, p.Price.IsRight)).ToDictionary(g => g.Key, g => books[g.Key].Compare([.. g]));
         return new()
@@ -184,7 +184,7 @@ public sealed partial class ShareGrpcService
         var ct = context.CancellationToken;
         var read = new Fields();
         var id = read.Id("security_id", request.SecurityId);
-        var date = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        var date = read.PastDay("date", request.Date, await theirs.LatestAsync(ct), "Enter a date.");
         if (request.NewUnits is < 1 or > SecuritySplitEntity.Most) read.Wrong("new_units", $"Enter a whole number, 1 to {SecuritySplitEntity.Most}.");
         if (request.OldUnits is < 1 or > SecuritySplitEntity.Most) read.Wrong("old_units", $"Enter a whole number, 1 to {SecuritySplitEntity.Most}.");
         else if (request.OldUnits == request.NewUnits) read.Wrong("old_units", "That would change nothing.");
@@ -250,13 +250,13 @@ public sealed partial class ShareGrpcService
     private sealed record AskedPrice(DateOnly Date, long Micros, bool IsRight, string Field);
 
     /// <summary>In the order asked. Refuses the request when anything can't be read.</summary>
-    private List<(Guid SecurityId, AskedPrice Price)> ReadPrices(Fields read, IReadOnlyCollection<RecordPriceRequest> asked)
+    private List<(Guid SecurityId, AskedPrice Price)> ReadPrices(Fields read, IReadOnlyCollection<RecordPriceRequest> asked, DateOnly latest)
     {
-        var (today, seen, prices) = (clock.Today(), new HashSet<(Guid, DateOnly)>(), new List<(Guid, AskedPrice)>());
+        var (seen, prices) = (new HashSet<(Guid, DateOnly)>(), new List<(Guid, AskedPrice)>());
         if (asked.Count is 0 or > MostPrices) read.Wrong("prices", asked.Count == 0 ? "Enter at least one price." : $"Enter at most {MostPrices} prices at once.");
         foreach (var (i, price) in asked.Take(MostPrices).Index())
         {
-            var (id, date) = (read.Id($"prices[{i}].security_id", price.SecurityId), read.PastDay($"prices[{i}].date", price.Date, today, "Enter a date."));
+            var (id, date) = (read.Id($"prices[{i}].security_id", price.SecurityId), read.PastDay($"prices[{i}].date", price.Date, latest, "Enter a date."));
             ReadPrice(read, price.PriceMicros, $"prices[{i}].price_micros");
             if (id is not { } security || date is not { } day) continue;
             if (!seen.Add((security, day))) read.Wrong($"prices[{i}].date", "There is another price for that day.");

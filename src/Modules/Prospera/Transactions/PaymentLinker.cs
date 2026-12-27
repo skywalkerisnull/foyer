@@ -193,7 +193,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
     {
         var found = new Dictionary<Guid, Paid>();
         var reach = OccurrenceMatcher.LoanDaysBefore + OccurrenceMatcher.DaysAfter;
-        foreach (var (item, occurrence) in await occurrences.BetweenAsync(first.AddDays(-reach), last.AddDays(reach), ct))
+        foreach (var (item, occurrence) in await occurrences.EnteredBetweenAsync(first.AddDays(-reach), last.AddDays(reach), ct))
         {
             if (item.Kind != RecurringKind.Transfer || item.OtherAccountId is not { } other || occurrence.State != OccurrenceState.Paid) continue;
             var (from, to) = item.AmountOn(occurrence.Due).AmountCents < 0 ? (item.AccountId, other) : (other, item.AccountId);

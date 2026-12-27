@@ -18,7 +18,7 @@
                         <summary>How this is worked out<span class="visually-hidden"> for @name</span></summary>
                         <dl class="sums">
                             <dt>In @name today</dt><dd><Money Cents="each.BalanceCents" /></dd>
-                            @foreach (var due in each.Counted) { <dt>@due.Name, @(due.Late ? "was due" : "due") @BudgetText.Day(due.Due.ToDay())</dt><dd><Money Cents="due.AmountCents" /></dd> }
+                            @foreach (var due in each.Counted) { <dt>@due.Name, due @BudgetText.Day(due.Due.ToDay())</dt><dd><Money Cents="due.AmountCents" /></dd> }
                             <dt class="sums-total">Short by, on @BudgetText.Day(each.LowestOn.ToDay())</dt><dd class="sums-total"><Money Cents="each.ShortCents" /></dd>
                         </dl>
                         <p><a class="tap" href="/prospera/recurring#due">Bills and income</a></p>

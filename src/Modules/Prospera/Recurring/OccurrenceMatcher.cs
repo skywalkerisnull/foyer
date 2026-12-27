@@ -28,6 +28,12 @@ public sealed record DueOccurrence(
     Guid ItemId, DateOnly Due, long PlannedCents, OccurrenceState State, Guid? TransactionId = null, long? ActualCents = null, DateOnly? PaidOn = null, bool Corrected = false,
     Candidate? Other = null)
 {
+    /// <summary>
+    /// What it will be once the household reaches the date of a transaction that is entered already, by someone whose day began earlier. Null
+    /// when there is none. Until then nothing counts it.
+    /// </summary>
+    public DueOccurrence? Ahead { get; init; }
+
     /// <summary>Whether the item's own account has shown it.</summary>
     public bool InAccount => TransactionId is not null && TransactionId != Other?.Id;
 
@@ -58,9 +64,21 @@ public static class OccurrenceMatcher
     /// <summary>
     /// What became of each due date, in the order given. The nearest pairs are matched first, and a transaction pays one
     /// occurrence at most. A tie goes to the earlier transaction, then the earlier due date. Each account of a transfer has a
-    /// transaction of its own for it: once one is known, the other is what it is linked to, or what mirrors it.
+    /// transaction of its own for it: once one is known, the other is what it is linked to, or what mirrors it. A transaction dated
+    /// after today pays nothing yet, as no balance has it either: <see cref="DueOccurrence.Ahead"/> says what it will.
     /// </summary>
     public static IReadOnlyList<DueOccurrence> Match(
+        IReadOnlyList<ItemDue> dues, IReadOnlyList<Candidate> transactions, IReadOnlyList<OccurrenceException> exceptions, DateOnly today)
+    {
+        var here = transactions.Where(t => t.Date <= today).ToList();
+        var now = MatchAll(dues, here, exceptions, today);
+        if (here.Count == transactions.Count) return now;
+        return [.. now.Zip(MatchAll(dues, transactions, exceptions, today), (one, then) =>
+            (one.TransactionId, one.Other?.Id) == (then.TransactionId, then.Other?.Id) || then.State != OccurrenceState.Paid ? one : one with { Ahead = then })];
+    }
+
+    /// <summary>The same with every transaction, whether or not the household has reached its date.</summary>
+    private static IReadOnlyList<DueOccurrence> MatchAll(
         IReadOnlyList<ItemDue> dues, IReadOnlyList<Candidate> transactions, IReadOnlyList<OccurrenceException> exceptions, DateOnly today)
     {
         var corrections = exceptions.ToDictionary(e => (e.ItemId, e.Due));

@@ -9,7 +9,7 @@ public sealed class PriceLinesTests
     private static readonly DateOnly Today = new(2026, 12, 28);
     private static readonly Security[] Known = [new() { Id = "a", Code = "TSAU1", PastCodes = { "OLD1" } }, new() { Id = "b", Code = "KSTR1" }];
 
-    private static PriceLine One(string text) => Assert.Single(PriceLines.Read(text, Known, Today));
+    private static PriceLine One(string text) => Assert.Single(PriceLines.Read(text, Known, Today, Today));
 
     [Theory]
     [InlineData("TSAU1, 24/12/2026, 98.765", "2026-12-24", 98_765_000)]
@@ -33,7 +33,7 @@ public sealed class PriceLinesTests
 
     [Fact]
     public void The_same_day_twice_is_taken_once() =>
-        Assert.Equal([true, false, true], PriceLines.Read("TSAU1,1\r\nTSAU1,2\r\n\r\nKSTR1,3", Known, Today).Select(l => l.Problem is null));
+        Assert.Equal([true, false, true], PriceLines.Read("TSAU1,1\r\nTSAU1,2\r\n\r\nKSTR1,3", Known, Today, Today).Select(l => l.Problem is null));
 
     [Fact]
     public void A_chart_has_days_then_weeks_then_months()

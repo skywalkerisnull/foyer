@@ -17,23 +17,31 @@ public enum AttentionAbout { Budget, Accounts, Plan, Activity }
 /// <param name="Action">What that is, in a word or two.</param>
 public sealed record AttentionItem(AttentionAbout About, bool Urgent, string Icon, string Title, string? More, string Href, string Action);
 
+/// <summary>What was found that is the same for everyone. Whether something due reads as late depends on where whoever looks is, so what is due is kept as the API gave it.</summary>
+/// <param name="Before">What goes before what wasn't seen.</param>
+/// <param name="Dues">What came due lately, or does in the next days.</param>
+/// <param name="After">What goes after it.</param>
+internal sealed record AttentionFound(IReadOnlyList<AttentionItem> Before, IReadOnlyList<Occurrence> Dues, IReadOnlyList<AttentionItem> After);
+
 /// <summary>What <see cref="Attention"/> found last, for everyone: both people see the same household.</summary>
 internal sealed class AttentionMemory
 {
     /// <summary>One at a time: after a change every open page asks at once.</summary>
     public SemaphoreSlim Turn { get; } = new(1);
 
-    public (HouseholdMoment Moment, IReadOnlyList<AttentionItem> Items)? Last { get; set; }
+    public (HouseholdMoment Moment, AttentionFound Found)? Last { get; set; }
 }
 
 /// <summary>
 /// "Needs a look": the one list of what waits for a person, from what the pages say already. It is worked out when somebody asks and kept
 /// until any record or the date changes. It never waits for a forecast: what that warns of is <c>AttentionForecast</c>, and isn't counted.
 /// </summary>
-internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, IHttpContextAccessor accessor)
+internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, PersonClock theirs, IHttpContextAccessor accessor)
 {
     /// <summary>How far back a payment that didn't come is still worth a look. /recurring has the older ones.</summary>
     private const int DaysBack = 35;
+    /// <summary>How many days ahead of the household's a person's date, or a bill's, can be: a day in one zone begins up to 26 hours before it does in another.</summary>
+    private const int DaysAhead = 2;
 
     /// <summary>Everything, what is urgent first. For someone who may not change records, only what is short or over: they can do nothing about the rest. For a child or an assistant, nothing.</summary>
     public async Task<IReadOnlyList<AttentionItem>> ListAsync(CancellationToken ct = default)
@@ -41,22 +49,24 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         // Before anything remembered: it may be from somebody else's visit.
         var user = accessor.HttpContext?.User;
         if (!Shell.ShellAsker.MayBeTold(user)) return [];
-        var all = await EverythingAsync(ct);
+        var found = await EverythingAsync(ct);
+        await theirs.FindAsync(ct);
+        IReadOnlyList<AttentionItem> all = [.. found.Before.Concat(NotSeen(found.Dues)).Concat(found.After).OrderByDescending(i => i.Urgent)];
         return !user!.May(ProsperaPolicies.Change) ? [.. all.Where(i => i.Urgent)] : all;
     }
 
-    private async Task<IReadOnlyList<AttentionItem>> EverythingAsync(CancellationToken ct)
+    private async Task<AttentionFound> EverythingAsync(CancellationToken ct)
     {
         var now = await moments.NowAsync(ct);
-        if (memory.Last is { } last && last.Moment == now) return last.Items;
+        if (memory.Last is { } last && last.Moment == now) return last.Found;
         await memory.Turn.WaitAsync(ct);
         try
         {
-            if (memory.Last is { } meanwhile && meanwhile.Moment == now) return meanwhile.Items;
-            var items = await FindAsync(now.Today, ct);
+            if (memory.Last is { } meanwhile && meanwhile.Moment == now) return meanwhile.Found;
+            var found = await FindAsync(now.Today, ct);
             // Kept with the version from before it was read: a change since then has it worked out again.
-            memory.Last = (now, items);
-            return items;
+            memory.Last = (now, found);
+            return found;
         }
         finally
         {
@@ -64,11 +74,11 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         }
     }
 
-    private async Task<IReadOnlyList<AttentionItem>> FindAsync(DateOnly today, CancellationToken ct)
+    private async Task<AttentionFound> FindAsync(DateOnly today, CancellationToken ct)
     {
         var names = await HouseholdNames.LoadAsync(api, ct);
         var periods = Task.WhenAll(names.Budgets.Select(b => api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }, ct)));
-        var occurrences = api.ListOccurrencesAsync(new() { From = today.AddDays(-DaysBack).ToProto(), To = today.ToProto() }, ct);
+        var occurrences = api.ListOccurrencesAsync(new() { From = today.AddDays(-DaysBack).ToProto(), To = today.AddDays(DaysAhead).ToProto() }, ct);
         var shortfalls = api.ListAccountShortfallsAsync(ct);
         var unlinked = api.ListTransferSuggestionsAsync(ct);
         var missing = api.ListMissingSidesAsync(ct);
@@ -100,14 +110,8 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
             }
         }
 
-        foreach (var late in (await occurrences).Where(o => o.State is OccurrenceState.Late or OccurrenceState.Missed).GroupBy(o => o.ItemId))
-        {
-            var (last, count) = (late.MaxBy(o => o.Due.ToDay())!, late.Count());
-            found.Add(new(AttentionAbout.Budget, false, "clock", count == 1 ? $"{last.Name} hasn't been seen" : $"{last.Name} hasn't been seen {count} times",
-                $"{(count == 1 ? "It was" : "The last was")} due on {BudgetText.Day(last.Due.ToDay())}, {MoneyText.Format(last.PlannedCents)}.",
-                RecurringForms.OccurrencePage(last.ItemId, last.Due.ToDay()), "Fix"));
-        }
-
+        var before = found;
+        found = [];
         if ((await payments).WaitingCount is > 0 and var waiting)
         {
             found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/prospera/settle", "Settle"));
@@ -140,7 +144,19 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)
             .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record")));
 
-        return [.. found.OrderByDescending(i => i.Urgent)];
+        return new(before, await occurrences, found);
+    }
+
+    /// <summary>What hasn't been seen on the day it was due, as that reads for whoever is looking.</summary>
+    private IEnumerable<AttentionItem> NotSeen(IReadOnlyList<Occurrence> dues)
+    {
+        foreach (var late in dues.Select(o => o.For(theirs)).Where(o => o.State is OccurrenceState.Late or OccurrenceState.Missed).GroupBy(o => o.ItemId))
+        {
+            var (last, count) = (late.MaxBy(o => o.Due.ToDay())!, late.Count());
+            yield return new(AttentionAbout.Budget, false, "clock", count == 1 ? $"{last.Name} hasn't been seen" : $"{last.Name} hasn't been seen {count} times",
+                $"{(count == 1 ? "It was" : "The last was")} due on {BudgetText.Day(last.Due.ToDay())}, {MoneyText.Format(last.PlannedCents)}.",
+                RecurringForms.OccurrencePage(last.ItemId, last.Due.ToDay()), "Fix");
+        }
     }
 
     private static string BudgetWords(HouseholdNames names, string budgetId) =>

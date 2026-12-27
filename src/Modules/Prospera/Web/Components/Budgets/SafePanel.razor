@@ -1,5 +1,7 @@
+@using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Charts
 @inject PageState State
+@inject PersonClock Clock
 @* How much can be spent until the next pay, worked out; or what it needs before it can say. For the panel /week/safe. *@
 @if (Safe.Awaited.Count > 0) { <AwaitedMoney Due="Safe.Awaited" Names="Names" /> }
 @if (view == SafeView.NotSetUp)
@@ -43,7 +45,7 @@ else
                     @foreach (var day in Safe.Days)
                     {
                         var on = day.Date.ToDay();
-                        var due = Safe.Scheduled.Where(d => d.CountedOn.ToDay() == on).ToList();
+                        var due = Safe.Scheduled.Where(d => d.CountedOn.ToDay() == on).Select(d => d.For(Clock)).ToList();
                         if (due.Count == 0 && on != low && on != today && on != last) continue;
                         <tr>
                             <th scope="row">@on.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)</th>
@@ -165,7 +167,7 @@ else
     protected override void OnParametersSet()
     {
         view = SafeText.View(Safe);
-        (old, payday) = (SafeText.Old(Safe), SafeText.Payday(Safe, At.Budget.PersonId.Length > 0 && At.Budget.PersonId == State.Me?.Person?.Id));
+        (old, payday) = (SafeText.Old(Safe), SafeText.Payday(Safe, At.Budget.PersonId.Length > 0 && At.Budget.PersonId == State.Me?.Person?.Id, Clock));
         paysBack = [.. Safe.Scheduled.Select(d => SafeText.PaysBack(d, Names)).OfType<string>()];
         spending = Week.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).ToDictionary(e => e.EnvelopeId, e => e.Name);
         (today, low, last) = (Safe.AsAt.ToDay(), Safe.LowPointOn.ToDay(), Safe.Days[^1].Date.ToDay());

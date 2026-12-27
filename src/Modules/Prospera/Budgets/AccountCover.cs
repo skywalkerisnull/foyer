@@ -6,6 +6,9 @@ namespace Prospera.Server.Budgets;
 /// <param name="OtherHasIt">Whether the account at the other end has shown it already.</param>
 public sealed record AccountDue(Guid ItemId, string Name, DateOnly Due, long Cents, bool Late = false, bool OtherHasIt = false)
 {
+    /// <summary>The date of what will pay it in this account, entered already and still to come here.</summary>
+    public DateOnly? EnteredOn { get; init; }
+
     /// <summary>Money in that can't be counted until it arrives: it is late, or was sent and isn't here yet.</summary>
     public bool IsAwaited => Cents > 0 && (Late || OtherHasIt);
 

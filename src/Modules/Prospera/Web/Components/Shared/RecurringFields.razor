@@ -47,6 +47,15 @@
 </div>
 @if (By is not null) { <RecognisedBy By="By" Account="@Names.AccountName(By.AccountId)" /> }
 <label class="check"><input type="checkbox" name="varies" value="true" checked="@Varies" /> The amount varies</label>
+<details class="fold" open="@HasMore">
+    <summary>More options</summary>
+    <Field Name="time_zone" Label="Time zone" Hint="For something due where the date is another one than at home. It changes when this reads as due or late, and no figure." Value="@Item?.TimeZone" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            <option value="">None, it goes by where you are</option>
+            @foreach (var zone in Foyer.Setting.TimeZones.Union(Item is { TimeZone.Length: > 0 } ? [Item.TimeZone] : []).Order(StringComparer.Ordinal)) { <option value="@zone" selected="@(zone == f.Value)">@zone.Replace('_', ' ')</option> }
+        </select>
+    </Field>
+</details>
 @if (Paid)
 {
     <dl class="form-grid fixed">
@@ -73,6 +82,8 @@
     private bool IsTransfer => Kind == RecurringKind.Transfer;
     /// <summary>Something has paid it, so when it is due and its accounts stay as they are.</summary>
     private bool Paid => !Adding && Item is { HasPayments: true };
+    /// <summary>Something in there is set, or was refused.</summary>
+    private bool HasMore => Item is { TimeZone.Length: > 0 } || Form.Refused is { } refused && (refused.Errors.ContainsKey("time_zone") || refused.Values.TryGetValue("time_zone", out var zone) && zone.ToString().Length > 0);
     private string AccountLabel => IsTransfer ? "From" : Kind == RecurringKind.Income ? "Paid into" : "Paid from";
     private string Name => Item?.Name ?? "";
     // An item that money comes into is kept from the account that gets it.

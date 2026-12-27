@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PersonClock Mine
 @if (securities is null) { return; } @* still loading *@
 <PanelPage Title="Enter prices" Subtitle="What one unit of each holding is worth" Back="/prospera/shares">
     @if (securities.Count == 0)
@@ -15,7 +16,7 @@
     <div class="actions"><PanelLink Href="/prospera/shares/prices/paste" Class="btn"><Icon Name="list" />Paste many at once</PanelLink></div>
     <PostForm Action="/prospera/shares/prices/record" Submit="Save prices">
         <p>Prices are entered by hand. Use each one's closing price on the date, from your broker or its fund's page. Leave out any you don't have.</p>
-        <Field Name="date" Label="Closing price on" Type="date" Value="@DayText.ForInput(today)" Hint="The same date again replaces what was entered for it." />
+        <Field Name="date" Label="Closing price on" Type="date" Value="@DayText.ForInput(Mine.Today)" Hint="The same date again replaces what was entered for it." />
         <div class="form-grid">
             @foreach (var security in securities)
             {

@@ -11,12 +11,14 @@ public abstract class HoldingPanelBase : ProsperaPage
     [Parameter] public Guid Security { get; set; }
     [Inject] protected ProsperaApiClient Api { get; set; } = null!;
     [Inject] protected HouseholdClock Clock { get; set; } = null!;
+    [Inject] protected PersonClock Mine { get; set; } = null!;
     [CascadingParameter] protected HttpContext Context { get; set; } = null!;
 
     /// <summary>Null until it is loaded.</summary>
     protected GetHoldingResponse? All { get; private set; }
     protected Holding Holding => All!.Holding;
     protected HouseholdNames Names { get; private set; } = null!;
+    /// <summary>The household's, for figures. The date a form starts with is <c>Mine.Today</c>.</summary>
     protected DateOnly Today { get; private set; }
     protected string Page => ShareText.Link($"{Account}", $"{Security}");
     /// <summary>"VAS, in Index funds", under a panel's title.</summary>

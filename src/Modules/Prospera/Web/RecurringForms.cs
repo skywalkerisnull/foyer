@@ -22,7 +22,7 @@ internal static class RecurringForms
             await typed.SaveAsync(async () => added = (await api.CreateRecurringItemAsync(new()
             {
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
-                AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
+                AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText, TimeZone = typed.TimeZone,
             }, ct)).Id);
             if (context.Request.IsFromPanel() && await api.ListRecurringItemsAsync(ct: ct) is var all && all.FirstOrDefault(i => i.Id == added) is { } item
                 && await RecurringRead.RecogniseAsync(api, item, clock.Today(), ct) is { IsDoubtful: true })
@@ -43,7 +43,7 @@ internal static class RecurringForms
             {
                 Id = id, Version = version,
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
-                AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
+                AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText, TimeZone = typed.TimeZone,
                 AmountFrom = typed.AmountFrom,
             }, ct));
             return Back(context, "saved");
@@ -59,7 +59,7 @@ internal static class RecurringForms
             {
                 Id = id, Version = version,
                 Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, CategoryId = item.CategoryId, PersonId = item.PersonId,
-                AmountCents = before.AmountCents, Varies = before.Varies, Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText,
+                AmountCents = before.AmountCents, Varies = before.Varies, Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText, TimeZone = item.TimeZone,
                 AmountFrom = change.From,
             }, ct);
             return Stay(context, "kept", Item(id));
@@ -199,7 +199,7 @@ internal sealed class RecurringInput(IFormCollection form)
             Typed("name"), kind, received ? to : from, received ? from : to, Typed("category_id"), Typed("person_id"),
             kind == RecurringKind.Income || received ? cents : -cents, Typed("varies") == "true",
             saved is not null && !form.ContainsKey("frequency") ? saved.Frequency : Enum.TryParse<Frequency>(Typed("frequency"), out var frequency) ? frequency : default,
-            first, last, Typed("match_text"), since, received);
+            first, last, Typed("match_text"), saved is not null && !form.ContainsKey("time_zone") ? saved.TimeZone : Typed("time_zone"), since, received);
 
         async Task<bool> HasTransactionsAsync(string id) => (await api.ListAccountsAsync(includeClosed: true, ct)).Any(a => a.Id == id && a.Source == BalanceSource.Transactions);
     }
@@ -217,7 +217,7 @@ internal sealed class RecurringInput(IFormCollection form)
     /// <param name="Received">The accounts were swapped, so errors about them are too.</param>
     internal sealed record Read(
         string Name, RecurringKind Kind, string AccountId, string OtherAccountId, string CategoryId, string PersonId, long AmountCents, bool Varies,
-        Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, Google.Type.Date? AmountFrom, bool Received)
+        Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, string TimeZone, Google.Type.Date? AmountFrom, bool Received)
     {
         public async Task SaveAsync(Func<Task> save)
         {

@@ -17,7 +17,7 @@ namespace Prospera.Server.Budgets;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class BudgetGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, BudgetLines lines, RecurringOccurrences occurrences, AccountBalances balances)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, BudgetLines lines, RecurringOccurrences occurrences, AccountBalances balances)
     : BudgetService.BudgetServiceBase
 {
     private const int PositionMax = 10_000;
@@ -216,7 +216,7 @@ public sealed partial class BudgetGrpcService(
         var read = new Fields();
         var budgetId = read.Id("budget_id", request.BudgetId);
         var today = clock.Today();
-        var date = read.PastDay("date", request.Date, today) ?? today;
+        var date = read.PastDay("date", request.Date, await theirs.LatestAsync(ct)) ?? today;
         var fromId = read.OptionalId("from_envelope_id", request.FromEnvelopeId);
         var toId = read.OptionalId("to_envelope_id", request.ToEnvelopeId);
         if (request.FromEnvelopeId.Length == 0 && request.ToEnvelopeId.Length == 0) read.Wrong("to_envelope_id", "Choose at least one envelope.");

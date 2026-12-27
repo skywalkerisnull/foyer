@@ -79,7 +79,7 @@ public sealed class CoverTests(ProsperaFixture fixture) : IAsyncLifetime
 
         var shortfall = (await scene.Api.ListAccountShortfallsAsync(Ct)).Single(s => s.AccountId == holding.Id);
         Assert.Equal((364_41, null, "Bills money"), (shortfall.ShortCents, shortfall.NextTopUp, Assert.Single(shortfall.Awaited).Name));
-        Assert.Contains("Bills money ($1,900.00) was due on 21 Dec and hasn't been seen, so it isn't counted. No top-up is planned in the next five weeks.", await browser.ReadPageAsync($"/prospera/accounts/{holding.Id}/cover"));
+        Assert.Contains("Bills money ($1,900.00), due on 21 Dec, hasn't been seen, so it isn't counted. No top-up is planned in the next five weeks.", await browser.ReadPageAsync($"/prospera/accounts/{holding.Id}/cover"));
 
         // Seen leaving the everyday account, it still isn't here. Then it is.
         await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 21), -1_900_00, "Bills money");

@@ -10,11 +10,13 @@ public abstract class AccountPanelBase : ProsperaPage
     [Parameter] public Guid Id { get; set; }
     [Inject] protected ProsperaApiClient Api { get; set; } = null!;
     [Inject] protected HouseholdClock Clock { get; set; } = null!;
+    [Inject] protected PersonClock Mine { get; set; } = null!;
     [CascadingParameter] protected HttpContext Context { get; set; } = null!;
 
     /// <summary>Null until it is loaded.</summary>
     protected Account? Account { get; private set; }
     protected HouseholdNames Names { get; private set; } = null!;
+    /// <summary>The household's, for figures. The date a form starts with is <c>Mine.Today</c>.</summary>
     protected DateOnly Today { get; private set; }
 
     protected string Page => $"/prospera/accounts/{Id}";

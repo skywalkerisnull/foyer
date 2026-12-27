@@ -1,5 +1,6 @@
 using System.Globalization;
 using Prospera.Contracts.V1;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
@@ -60,13 +61,21 @@ internal static class SafeText
     /// <summary>What comes in today and isn't here yet; null when nothing does. "Your pay" is for the person's own budget; any other goes by its name.</summary>
     /// <param name="safe">The budget's figures.</param>
     /// <param name="own">Whether it is the budget of whoever is looking.</param>
-    public static string? Payday(SafeToSpend safe, bool own) => DueInToday(safe) switch
+    /// <param name="clock">The date of whoever is looking. The figure is for the household's today whatever theirs is, so where the two differ this gives the date.</param>
+    public static string? Payday(SafeToSpend safe, bool own, PersonClock clock) => DueInToday(safe) switch
     {
         [] => null,
-        [{ Kind: RecurringKind.Income }] when own => "Your pay is due today. It counts once it's here.",
-        [var one] => $"{one.Name} is due today. It counts once it's here.",
-        var several => $"{AccountText.List(Named(several, d => d.Name))} are due today. They count once they're here.",
+        [{ Kind: RecurringKind.Income } pay] when own => $"Your pay {Pays(pay, clock)}",
+        [var one] => $"{one.Name} {Pays(one, clock)}",
+        var several => $"{AccountText.List(Named(several, d => d.Name))} are due {On(several, clock)}. They count once they're here.",
     };
+
+    private static string Pays(BudgetDue due, PersonClock clock) => due.EnteredOn is { } on
+        ? $"is entered, and counts from {DueText.CountsFrom(on, clock)}." : $"is due {On([due], clock)}. It counts once it's here.";
+
+    /// <summary>"today", or "on Thu 24 Dec" when that isn't their today.</summary>
+    private static string On(IReadOnlyList<BudgetDue> dues, PersonClock clock) =>
+        dues.All(d => DueText.IsToday(d.Due, d.TimeZone, clock)) ? "today" : $"on {ShortDay(dues[0].Due)}";
 
     /// <summary>The first few, and how many more there are.</summary>
     public static List<string> Named(IReadOnlyList<BudgetDue> dues, Func<BudgetDue, string> name) =>

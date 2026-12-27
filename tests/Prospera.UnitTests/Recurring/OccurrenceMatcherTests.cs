@@ -47,6 +47,19 @@ public class OccurrenceMatcherTests
         Assert.Equal(paid ? OccurrenceState.Paid : OccurrenceState.Late, MatchOne(Bill(varies: varies), Paid(12, cents)).State);
 
     [Fact]
+    public void What_is_dated_after_today_pays_nothing_yet_and_is_told_apart()
+    {
+        var (due, tomorrow) = (Today.AddDays(-1), Paid(26));
+
+        var found = MatchOne(Bill(due), tomorrow);
+
+        Assert.Equal((OccurrenceState.Late, null, tomorrow.Id, tomorrow.Date), (found.State, found.TransactionId, found.Ahead?.TransactionId, found.Ahead?.PaidOn));
+        // One that is here already goes first, however near the other is.
+        var here = Paid(21);
+        Assert.Equal((OccurrenceState.Paid, here.Id), MatchOne(Bill(due), tomorrow, here) is var paid ? (paid.State, paid.TransactionId) : default);
+    }
+
+    [Fact]
     public void Another_account_or_text_pays_nothing() =>
         Assert.Equal(OccurrenceState.Late, MatchOne(Bill(), Paid(12, account: Guid.NewGuid()), Paid(12, text: "INTER NET")).State);
 
@@ -169,7 +182,7 @@ public class OccurrenceMatcherTests
         arrived = arrived with { TransferAccountId = Account, PairId = left.Id };
         foreach (var chosen in new[] { left, arrived })
         {
-            var found = Assert.Single(OccurrenceMatcher.Match([Contribution()], [left, arrived], [new(Item, Due, ExceptionKind.PaidBy, chosen.Id)], Today));
+            var found = Assert.Single(OccurrenceMatcher.Match([Contribution()], [left, arrived], [new(Item, Due, ExceptionKind.PaidBy, chosen.Id)], new(2026, 12, 28)));
             Assert.Equal((left.Id, arrived.Id, true), (found.TransactionId, found.Other?.Id, found.Corrected));
         }
     }

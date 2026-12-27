@@ -362,8 +362,8 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
-        var homeZone = new ConfigurationBuilder().AddInMemoryCollection([new("Home:TimeZone", "Australia/Brisbane")]).Build();
-        var clock = new HouseholdClock(time, homeZone);
+        var homeZone = host.Services.GetRequiredService<IConfiguration>();
+        var clock = new HouseholdClock(time, host.Services.GetRequiredService<Foyer.IZones>());
         var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor());
         Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
 

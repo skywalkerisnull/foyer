@@ -22,7 +22,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
     {
         Id = item.Id, Version = item.Version, Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId,
         CategoryId = item.CategoryId, PersonId = item.PersonId, AmountCents = item.AmountCents, Varies = item.Varies, Frequency = item.Frequency,
-        FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText,
+        FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText, TimeZone = item.TimeZone,
     };
 
     private static Task<RecurringItem> AddAsync(Household home, CreateRecurringItemRequest request) => home.PostAsync<RecurringItem>("/prospera/v1/recurring", request);

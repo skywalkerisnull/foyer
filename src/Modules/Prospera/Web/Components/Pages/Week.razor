@@ -73,7 +73,7 @@
         </div>
     </section>
     <div class="sheet">
-        @if (read.Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Names="names" Today="at.Today" Called="envelopes.ToDictionary(e => e.Id, e => e.Name)" /> }
+        @if (read.Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Names="names" Called="envelopes.ToDictionary(e => e.Id, e => e.Name)" /> }
         <section class="part" aria-labelledby="plan">
             <div class="part-head"><h2 id="plan">The plan</h2><PanelLink Href="/prospera/week/plan">See it add up</PanelLink></div>
             <PlanSums Plan="period.WeeklyPlan" />

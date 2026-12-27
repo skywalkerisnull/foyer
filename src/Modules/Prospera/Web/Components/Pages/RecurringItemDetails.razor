@@ -42,6 +42,7 @@
             }
             @if (names.People.Any(p => p.Id == item.PersonId)) { <dt>Whose</dt><dd class="sums-words">@names.PersonName(item.PersonId)</dd> }
             @if (item.LastDue is { } last) { <dt>Last due</dt><dd>@DayText.Short(last)</dd> }
+            @if (item.TimeZone.Length > 0) { <dt>Time zone</dt><dd class="sums-words">@item.TimeZone.Replace('_', ' ')</dd> }
             <dt>Recognised by</dt><dd class="sums-words">@(item.MatchText.Length == 0 ? "Its amount" : item.MatchText)</dd>
         </dl>
         @if (item is { Kind: RecurringKind.Income, PersonId.Length: > 0 }) { <PayPanel Item="item" Names="names" /> }

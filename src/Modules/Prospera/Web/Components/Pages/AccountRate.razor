@@ -9,7 +9,7 @@
         <input type="hidden" name="version" value="@terms!.Version" />
         <div class="form-grid">
             <Field Name="rate" Label="New rate, % a year" Hint="Such as 6.09." inputmode="decimal" autocomplete="off" />
-            <Field Name="rate_from" Label="From" Type="date" Value="@DayText.ForInput(Today)" Hint="Any date. One already entered is replaced." />
+            <Field Name="rate_from" Label="From" Type="date" Value="@DayText.ForInput(Mine.Today)" Hint="Any date. One already entered is replaced." />
         </div>
         <p class="small soft">Entered so far: @string.Join(", ", terms.Loan.Rates.Select(r => $"{RateText.Format(r.RateBp)} from {DayText.Short(r.From)}")).</p>
     </PostForm>

@@ -12,7 +12,7 @@
         <PostForm Action="@($"{Page}/edit")" Submit="Save changes" Said="Saved">
             <input type="hidden" name="version" value="@Account.Version" />
             @if (values.Any(v => v.Reconciled)) { <p>Changing the opening balance will stop the reconciled statements agreeing.</p> }
-            <AccountFields Account="Account" People="Names.People" Today="Today" HasEntries="hasEntries" />
+            <AccountFields Account="Account" People="Names.People" Today="Mine.Today" HasEntries="hasEntries" />
             @if (Account.Kind == AccountKind.Offset) { <p class="small soft">If you change its kind, its loan counts it as an offset up to last night. Nothing else changes.</p> }
         </PostForm>
     }

@@ -18,12 +18,12 @@ internal static class PriceLines
     private const int Most = 1000;
     private static readonly string[] Dates = ["yyyy-M-d", "d/M/yyyy", "d-M-yyyy", "d MMM yyyy", "d MMMM yyyy", "d-MMM-yyyy", "d/M/yy", "d-MMM-yy", "d MMM yy"];
 
-    public static IReadOnlyList<PriceLine> Read(string? text, IReadOnlyList<Security> securities, DateOnly today)
+    public static IReadOnlyList<PriceLine> Read(string? text, IReadOnlyList<Security> securities, DateOnly today, DateOnly latest)
     {
         var (lines, seen) = (new List<PriceLine>(), new HashSet<(string, DateOnly)>());
         foreach (var raw in (text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            var line = ReadLine(raw, securities, today);
+            var line = ReadLine(raw, securities, today, latest);
             if (line.Problem is null && !seen.Add((line.Security!.Id, line.Date))) line = line with { Problem = "Another line has this code and date." };
             if (line.Problem is null && seen.Count > Most) line = line with { Problem = $"Only {Most} can be saved at once." };
             lines.Add(line);
@@ -32,7 +32,7 @@ internal static class PriceLines
         return lines;
     }
 
-    private static PriceLine ReadLine(string raw, IReadOnlyList<Security> securities, DateOnly today)
+    private static PriceLine ReadLine(string raw, IReadOnlyList<Security> securities, DateOnly today, DateOnly latest)
     {
         // A comma may be within a price, so a tab or a semicolon is looked for first.
         var parts = (raw.Contains('\t', StringComparison.Ordinal) ? raw.Split('\t') : raw.Contains(';', StringComparison.Ordinal) ? raw.Split(';') : raw.Split(','))
@@ -46,7 +46,7 @@ internal static class PriceLines
         if (known.Count != 1) return Wrong(known.Count == 0 ? "Nothing here has this code." : "More than one thing here has this code.");
         var date = today;
         if (parts[1].Length > 0 && !DateOnly.TryParseExact(parts[1], Dates, CultureInfo.InvariantCulture, DateTimeStyles.None, out date)) return Wrong("The date can't be read. Use one such as 24/12/2026.");
-        if (date > today) return Wrong("This date is still to come.");
+        if (date > latest) return Wrong("This date is still to come.");
         if (!UnitText.TryPrice(parts[2], out var micros) || micros > Holdings.Whole.MostPrice) return Wrong("The price can't be read. Use one such as 98.765.");
         return new(raw, known[0], date, micros, null);
 

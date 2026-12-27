@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Flows
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PersonClock Mine
 @if (flow is null || names is null) { return; } @* still loading *@
 <PageHead Title="Money flow" />
 @if (!names.Accounts.Any(a => a.Source == BalanceSource.Transactions))
@@ -47,7 +48,7 @@
                 @if (!flow.Ongoing) { <a class="more" href="@Url(flow.PayItemId, null)">@(ByPay ? "Latest pay" : "This month")</a> }
             </nav>
         </div>
-        @if (IsPlanned) { <PlannedPanel Flow="flow" Names="names" Today="Clock.Today()" /> }
+        @if (IsPlanned) { <PlannedPanel Flow="PlannedView.For(flow, Mine)" Names="names" /> }
         else if (IsByCategory) { <CategoryAmounts Flow="flow" Now="byCategory!" Then="before" ThenName="@beforeName" /> }
         else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <PanelLink Query="false" Words="true" Href="/prospera/import">import their files</PanelLink>.</p> }
         else

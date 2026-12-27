@@ -28,17 +28,22 @@
 
     private static string Item(BudgetDue due) => RecurringForms.Item(due.ItemId);
 
-    private string One(BudgetDue due) => due.OtherAccountHasIt ? $"{MoneyText.Format(due.AmountCents)} from {From(due)} was sent, but isn't in {Names.AccountName(due.AccountId)} yet"
+    private string One(BudgetDue due) => due.EnteredOn is not null ? $"{MoneyText.Format(due.AmountCents)} for {due.Name} is entered for {EnteredOn(due)}"
+        : due.OtherAccountHasIt ? $"{MoneyText.Format(due.AmountCents)} from {From(due)} was sent, but isn't in {Names.AccountName(due.AccountId)} yet"
         : due.OtherAccountId.Length > 0 ? $"{MoneyText.Format(due.AmountCents)} due from {From(due)} on {Day(due)} isn't here yet"
         : $"{MoneyText.Format(due.AmountCents)} for {due.Name}, due on {Day(due)}, isn't here yet";
 
-    private string Line(BudgetDue due) => due.OtherAccountHasIt ? $"{MoneyText.Format(due.AmountCents)} from {From(due)}, sent but not in {Names.AccountName(due.AccountId)} yet"
+    private string Line(BudgetDue due) => due.EnteredOn is not null ? $"{MoneyText.Format(due.AmountCents)}, entered for {EnteredOn(due)}"
+        : due.OtherAccountHasIt ? $"{MoneyText.Format(due.AmountCents)} from {From(due)}, sent but not in {Names.AccountName(due.AccountId)} yet"
         : due.OtherAccountId.Length > 0 ? $"{MoneyText.Format(due.AmountCents)} due from {From(due)} on {Day(due)}"
         : $"{MoneyText.Format(due.AmountCents)} due on {Day(due)}";
 
     /// <summary>The person, when the account it comes from is one person's.</summary>
     private string From(BudgetDue due) => Names.Account(due.OtherAccountId)?.Owners is [var owner] && Names.People.FirstOrDefault(p => p.Id == owner.PersonId) is { } person
         ? person.DisplayName : Names.AccountName(due.OtherAccountId);
+
+    /// <summary>A date the household hasn't reached.</summary>
+    private static string EnteredOn(BudgetDue due) => due.EnteredOn.ToDay().ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string Day(BudgetDue due) => due.Due.ToDay().ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture);
 }

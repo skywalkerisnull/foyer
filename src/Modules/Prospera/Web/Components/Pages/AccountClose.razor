@@ -24,7 +24,7 @@
         }
         <PostForm Action="@($"{Page}/close")" Submit="Close account" Keep="Keep it open" Said="Closed">
             <input type="hidden" name="version" value="@Account.Version" />
-            <Field Name="closed_on" Label="Last day it was open" Type="date" Value="@DayText.ForInput(Today)" Hint="Its balance must be zero on that day, with nothing after it." />
+            <Field Name="closed_on" Label="Last day it was open" Type="date" Value="@DayText.ForInput(Mine.Today)" Hint="Its balance must be zero on that day, with nothing after it." />
         </PostForm>
     }
 </PanelPage>

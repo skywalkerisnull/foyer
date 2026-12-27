@@ -60,6 +60,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.Configure<ForecastSettings>(configuration.GetSection(ForecastSettings.Section));
         services.AddSingleton<HouseholdClock>();
         services.AddScoped<CurrentPerson>();
+        services.AddScoped<PersonClock>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, MemberHandler>();
         services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Member, p => p.RequireAuthenticatedUser().AddRequirements(new MemberRequirement()));
 

@@ -3,6 +3,7 @@
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PersonClock Mine
 @inject PageState State
 @inject NavigationManager Navigation
 @if (names is null) { return; } @* still loading *@
@@ -60,13 +61,13 @@
         <div class="part">
             <h2 id="due" class="visually-hidden">@(view == Showing.Days ? "Due in the next 7 days" : "Due in the next five weeks")</h2>
             @if (due.Count == 0) { <p class="soft">Nothing is due @(view == Showing.Days ? "in the next 7 days" : "in the next five weeks"). @if (view == Showing.Days) { <a class="tap tap--after" href="@Address(Who, "weeks")">Look at 5 weeks</a> }</p> }
-            <ul class="rows due-rows">@foreach (var each in due) { <DueItem Due="each" Names="names" Today="today" /> }</ul>
+            <ul class="rows due-rows">@foreach (var each in due) { <DueItem Due="each" Names="names" /> }</ul>
             @if (missed.Count > 0)
             {
                 <details class="fold">
                     <summary>@(missed.Count == 1 ? "1 missed" : $"{missed.Count} missed")</summary>
                     <p class="small soft">More than 14 days late, so no longer counted. Each stays here until it is skipped or matched.</p>
-                    <ul class="rows due-rows">@foreach (var each in missed.Take(MostMissed)) { <DueItem Due="each" Names="names" Today="today" /> }</ul>
+                    <ul class="rows due-rows">@foreach (var each in missed.Take(MostMissed)) { <DueItem Due="each" Names="names" /> }</ul>
                     @if (missed.Count > MostMissed) { <p class="small soft">And @(missed.Count - MostMissed) before those. If its first date is wrong, change the item instead.</p> }
                 </details>
             }
@@ -169,12 +170,12 @@ else
         current = [.. items.Where(i => i.NextDue is not null && IsShown(i.AccountId, i.OtherAccountId, known))];
         ended = [.. items.Where(i => i.NextDue is null && IsShown(i.AccountId, i.OtherAccountId, known))];
 
-        var shown = (await dates).Where(o => IsShown(o.AccountId, o.OtherAccountId, known)).ToList();
+        var shown = (await dates).Where(o => IsShown(o.AccountId, o.OtherAccountId, known)).Select(o => o.For(Mine)).ToList();
         missed = [.. shown.Where(o => o.State == OccurrenceState.Missed).Reverse()];
         // What is late comes first, then the rest by date.
         due = [.. shown.Where(o => o.State == OccurrenceState.Late || (o.State != OccurrenceState.Missed && (view == Showing.Weeks
-                ? o.Due.ToDay() >= today.AddDays(-DaysSettled)
-                : o.Due.ToDay() >= today && o.Due.ToDay() < today.AddDays(7))))
+                ? o.Due.ToDay() >= Mine.TodayFor(o.TimeZone).AddDays(-DaysSettled)
+                : (o.Due.ToDay() >= Mine.TodayFor(o.TimeZone) || o.EnteredOn is not null) && o.Due.ToDay() < Mine.TodayFor(o.TimeZone).AddDays(7))))
             .OrderBy(o => o.State != OccurrenceState.Late)];
         added = State.Refused is null && Done == "added" ? items.FirstOrDefault(i => i.Id == New) : null;
         if (added is not null) by = await RecurringRead.RecogniseAsync(Api, added, today, ct);

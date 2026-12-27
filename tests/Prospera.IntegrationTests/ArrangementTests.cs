@@ -11,6 +11,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Npgsql;
 using Prospera.Contracts.V1;
+using Prospera.Server.Infrastructure;
 using Prospera.Server;
 using Prospera.Server.Data;
 
@@ -142,6 +143,46 @@ public class ArrangementTests(Services services)
         var home = await child.GetStringAsync("/", Ct);
         Assert.DoesNotContain(Card, home, StringComparison.Ordinal);
         Assert.DoesNotContain(Waiting, home, StringComparison.Ordinal);
+    }
+
+    /// <summary>Foyer knows where each person is, and tells a part in a server of its own too. It is always a later date in Kiritimati than in Pago Pago.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Each_person_reads_what_is_due_by_the_date_where_they_are(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var alex = await SetUpAsync(foyer);
+        using var robin = await foyer.SignInAsync("robin");
+        foreach (var (browser, zone) in new[] { (alex, "Pacific/Pago_Pago"), (robin, "Pacific/Kiritimati") })
+        {
+            using var linked = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync("/prospera/choose"), "/prospera/choose/link", ("person_id", "new"), ("new_display_name", zone[^6..])), Ct);
+            using var set = await browser.SendAsync(Pages.FormRequest(await browser.GetStringAsync("/time-zone", Ct), "/time-zone", ("zone", zone)), Ct);
+            Assert.Equal((HttpStatusCode.Redirect, HttpStatusCode.Redirect), (linked.StatusCode, set.StatusCode));
+        }
+
+        using (var api = await foyer.ApiAsync("parent"))
+        {
+            var home = await api.CallAsync<ListAccountsResponse>(HttpMethod.Get, "/prospera/v1/accounts");
+            var bills = await api.CallAsync<Category>(HttpMethod.Post, "/prospera/v1/categories", new CreateCategoryRequest { Name = "Phone", Group = "Bills", Kind = CategoryKind.Spending });
+            await api.CallAsync<RecurringItem>(HttpMethod.Post, "/prospera/v1/recurring", new CreateRecurringItemRequest
+            {
+                Name = "Phone", Kind = RecurringKind.Bill, AccountId = home.Accounts[0].Id, CategoryId = bills.Id, AmountCents = -10_00, Frequency = Frequency.Yearly, FirstDue = TodayIn("Pacific/Pago_Pago").ToProto(), MatchText = "PHONE",
+            });
+        }
+
+        await Arrangement.SettleAsync();
+
+        Assert.Contains("Due today", await alex.ReadPageAsync("/prospera/recurring"), StringComparison.Ordinal);
+        Assert.Contains("Late, ", await robin.ReadPageAsync("/prospera/recurring"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Phone hasn", await alex.ReadPageAsync("/prospera/attention"), StringComparison.Ordinal);
+        Assert.Contains("Phone hasn", await robin.ReadPageAsync("/prospera/attention"), StringComparison.Ordinal);
+        // Foyer's own Home asks the part for the same.
+        Assert.DoesNotContain("Phone hasn", await alex.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        Assert.Contains("Phone hasn", await robin.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        Assert.Contains($"value=\"{TodayIn("Pacific/Kiritimati"):yyyy-MM-dd}\"", await robin.ReadPageAsync("/prospera/transactions/add"), StringComparison.Ordinal);
+
+        static DateOnly TodayIn(string zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime);
     }
 
     /// <summary>What an adult's visit left in memory is for those who may see it: the right is asked before anything remembered is given.</summary>

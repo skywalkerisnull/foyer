@@ -33,10 +33,11 @@ public sealed partial class TransactionGrpcService
         }
 
         // Nobody remembers what an older one was for, and a household that shares for years has hundreds of them.
-        var since = clock.Today().AddDays(-WaitingDays);
-        var open = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking().Where(t => t.Date >= since && (t.Settling == Settling.None || t.Settling == Settling.Undone)), ct))
+        var today = clock.Today();
+        var since = today.AddDays(-WaitingDays);
+        var open = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking().Where(t => t.Date >= since && t.Date <= today && (t.Settling == Settling.None || t.Settling == Settling.Undone)), ct))
             .OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
-        var owing = open.Count == 0 ? Owing.Nothing : await budgets.OwingAsync(sharing, clock.Today(), ct);
+        var owing = open.Count == 0 ? Owing.Nothing : await budgets.OwingAsync(sharing, today, ct);
         var search = await settler.SearchAsync(sharing, [.. open.Take(SearchesMost)], older: false, ct);
         foreach (var (i, payment) in open.Index())
         {
@@ -94,6 +95,8 @@ public sealed partial class TransactionGrpcService
         var payment = await PaymentAsync(sharing, id.Value, ct);
         if (payment.Row.Version != request.Version) throw RpcErrors.Stale();
         if (payment.Row.Settling is Settling.Prospera or Settling.Person) throw RpcErrors.Precondition("What this payment was for is said already. Undo that first.");
+        // Entered by someone whose day began earlier: until then its purchases would count for the budget that paid, and the payment wouldn't.
+        if (payment.Row.Date > clock.Today()) throw RpcErrors.Precondition("This payment is dated tomorrow at home. You can say what it was for once it counts.");
         var purchases = (await settler.SearchAsync(sharing, [payment], older: true, ct))(payment).Candidates.Where(c => chosen.Contains(c.Row.Id)).ToList();
         if (purchases.Count != chosen.Count) throw RpcErrors.Precondition("One of these can't be settled by this payment any more. It may be settled by another one. Look again.");
         if (purchases.Sum(p => p.Fit.Cents) > payment.Row.AmountCents) throw RpcErrors.Invalid("transaction_ids", "These come to more than the payment. Leave some out.");

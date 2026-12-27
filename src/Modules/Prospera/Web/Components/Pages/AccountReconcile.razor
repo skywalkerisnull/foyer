@@ -5,6 +5,7 @@
 @inject PageState State
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PersonClock Mine
 @if (account is null) { return; } @* still loading *@
 <a class="back" href="/prospera/reconcile"><Icon Name="left" />Reconcile</a>
 <PageHead Title="@($"Reconcile {account.Name}")" Subtitle="@Since" />
@@ -24,7 +25,7 @@ else
             <p>Take the closing date and balance from your bank's statement. Then tick each transaction that is on it.</p>
             <PostForm Action="@($"{Address}/start")" Submit="Start">
                 <div class="form-grid">
-                    <Field Name="statement_date" Label="Statement closing date" Type="date" Value="@DayText.ForInput(today)" />
+                    <Field Name="statement_date" Label="Statement closing date" Type="date" Value="@DayText.ForInput(Mine.Today)" />
                     <div class="stack stack--tight"><BalanceField Name="closing_cents" Label="Closing balance" DebtLabel="Amount owed at closing" Debt="account.IsDebt" /></div>
                 </div>
             </PostForm>

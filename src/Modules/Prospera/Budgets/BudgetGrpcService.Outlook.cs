@@ -25,6 +25,9 @@ public sealed partial class BudgetGrpcService
         /// <summary>Whether there is too little to go by to say, for a payment out.</summary>
         public bool ExpectedBackUnknown { get; init; }
 
+        /// <summary>The date of what will pay it on this budget's account, entered already and still to come here.</summary>
+        public DateOnly? EnteredOn { get; init; }
+
         /// <summary>What it changes what can be spent by.</summary>
         public long CountedCents => Cents - Math.Sign(Cents) * (PaysBackCents + ExpectedBackCents);
 
@@ -79,7 +82,10 @@ public sealed partial class BudgetGrpcService
             var elsewhere = occurrence.State == OccurrenceState.Paid && !(own ? occurrence.InAccount : occurrence.Other is not null);
             var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today()) : occurrence.State;
             dues.Add(new(item, occurrence.Due, state, counted, cents, elsewhere ? null : own ? occurrence.ActualCents : occurrence.Other?.AmountCents, elsewhere,
-                elsewhere || state != OccurrenceState.Paid ? null : own ? occurrence.TransactionId : occurrence.Other?.Id, scheme.OtherBudgetOf(item)));
+                elsewhere || state != OccurrenceState.Paid ? null : own ? occurrence.TransactionId : occurrence.Other?.Id, scheme.OtherBudgetOf(item))
+            {
+                EnteredOn = state == OccurrenceState.Paid ? null : own ? occurrence.Ahead?.InAccountOn : occurrence.Ahead?.InOtherOn,
+            });
         }
 
         return dues;
@@ -269,6 +275,8 @@ public sealed partial class BudgetGrpcService
         OtherAccountHasIt = due.OtherHasIt,
         AccountId = Side(due, ours: true)?.ToString() ?? "",
         OtherAccountId = Side(due, ours: false)?.ToString() ?? "",
+        EnteredOn = due.EnteredOn.ToProto(),
+        TimeZone = due.Item.TimeZone ?? "",
     };
 
     /// <summary>The budget's account, or the one at the other end. The item's own is the budget's when both see the money go the same way.</summary>

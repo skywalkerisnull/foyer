@@ -13,7 +13,7 @@ namespace Prospera.Server.Accounts;
 
 /// <summary>Accounts, who owns them, and their recorded values. Every write locks the account's row first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, HouseholdClock clock)
+public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, HouseholdClock clock, PersonClock theirs)
     : AccountService.AccountServiceBase
 {
     [AssistantMayRead]
@@ -147,7 +147,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("id", request.Id);
         var read = new Fields();
-        var closedOn = read.PastDay("closed_on", request.ClosedOn, clock.Today()) ?? clock.Today();
+        var closedOn = read.PastDay("closed_on", request.ClosedOn, await theirs.LatestAsync(ct)) ?? clock.Today();
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
@@ -250,7 +250,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("account_id", request.AccountId);
         var read = new Fields();
-        var day = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        var day = read.PastDay("date", request.Date, await theirs.LatestAsync(ct), "Enter a date.");
         var cents = read.Cents("amount_cents", request.AmountCents);
         read.ThrowIfInvalid();
         var date = day!.Value;
@@ -366,7 +366,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         }
 
         var fromValues = source is BalanceSource.Values or BalanceSource.Holdings;
-        var opening = read.PastDay("opening_date", openingDate, clock.Today(), fromValues ? null : "Enter the opening date.");
+        var opening = read.PastDay("opening_date", openingDate, await theirs.LatestAsync(ct), fromValues ? null : "Enter the opening date.");
         read.Cents("opening_balance_cents", openingBalanceCents);
         if (fromValues && openingBalanceCents != 0) read.Wrong("opening_balance_cents", "This kind of account has no opening balance. Record a value instead.");
 

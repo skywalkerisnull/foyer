@@ -2,13 +2,13 @@
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @inject ProsperaApiClient Api
-@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@inject Prospera.Server.Infrastructure.PersonClock Clock
 @using Prospera.Server.Web.Components.Accounts
 @if (preview is null) { return; } @* still loading *@
 <PanelPage Title="Add the account" Subtitle="@($"For {preview.Import.FileName}")" Back="@($"/prospera/import/{Id}")">
     <PostForm Action="@($"/prospera/import/{Id}/new-account")" Submit="Add it and carry on" Said="Account added">
         <input type="hidden" name="draft_version" value="@preview.Import.Version" />
-        <AccountFields People="people" Today="Clock.Today()" Start="FromFile" StartBalance="@(preview.Summary.HasOpeningBalanceCents ? preview.Summary.OpeningBalanceCents : null)" />
+        <AccountFields People="people" Today="Clock.Today" Start="FromFile" StartBalance="@(preview.Summary.HasOpeningBalanceCents ? preview.Summary.OpeningBalanceCents : null)" />
     </PostForm>
 </PanelPage>
 
