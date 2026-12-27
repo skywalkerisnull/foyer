@@ -1,6 +1,59 @@
+using Microsoft.EntityFrameworkCore;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+
 namespace Prospera.Server.StartAgain;
 
-internal static class KeptCopyCleaner
+/// <summary>
+/// Deletes what was cleared once its 7 days are over. Runs at start-up and every ten minutes; what is past its time but still there can't be put
+/// back all the same.
+/// </summary>
+internal sealed class KeptCopyCleaner(IServiceProvider services, TimeProvider clock, ILogger<KeptCopyCleaner> logger) : BackgroundService
 {
-    public static Task RoundAsync(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), clock);
+        do
+        {
+            try
+            {
+                await RoundAsync(services, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Deleting what was cleared from Prospera failed.");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>Also while Prospera is turned off: people were told that it is gone for good after 7 days.</summary>
+    public static Task RoundAsync(IServiceProvider services, CancellationToken ct) => Telemetry.RoundAsync(ProsperaModule.Id, "delete what was cleared", () => CleanAsync(services, ct));
+
+    private static async Task CleanAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+        if (!await db.StartAgains.AnyAsync(s => s.GoneAt == null && s.KeptUntil <= now, ct)) return;
+        var copies = scope.ServiceProvider.GetRequiredService<KeptCopies>();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await copies.TakeTurnAsync(ct);
+        }
+        catch (ProsperaBusyException)
+        {
+            return; // The next round comes soon.
+        }
+
+        foreach (var past in await db.StartAgains.Where(s => s.GoneAt == null && s.KeptUntil <= now).ToListAsync(ct))
+        {
+            await copies.DropAsync(past.Id, ct);
+            past.GoneAt = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
 }

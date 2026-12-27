@@ -37,7 +37,7 @@ public class ArrangementTests(Services services)
     [
         "/prospera", "/prospera/overview", "/prospera/week", "/prospera/accounts", "/prospera/people", "/prospera/people/add", "/prospera/choose", "/prospera/search", "/prospera/attention",
         "/prospera/attention/count", "/prospera/export/everything", "/prospera/export/transactions", "/prospera/whole?page=/prospera/week",
-        "/prospera/profile/start-again", "/prospera/v1/start-again", "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/dates?first=2026-12-01&last=2026-12-31",
+        "/prospera/profile/start-again", "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/dates?first=2026-12-01&last=2026-12-31",
     ];
 
     private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
@@ -344,6 +344,50 @@ public class ArrangementTests(Services services)
             return await count.ExecuteScalarAsync(Ct);
         }
     }
+
+    /// <summary>Clearing touches nothing outside Prospera's own tables, and leaves nothing of what was there on any of Foyer's pages.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cleared_nothing_shows_and_nothing_else_goes_and_it_all_comes_back(bool split)
+    {
+        const string page = "/prospera/profile/start-again";
+        await using var foyer = await StartAsync(split);
+        using var browser = await SetUpAsync(foyer);
+        using var api = await foyer.ApiAsync("parent");
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        var me = (await ReadAsync(db, $"SELECT id::text FROM prospera.people WHERE display_name = '{Name}'"))[0];
+        using (var chosen = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync("/prospera/choose"), "/prospera/choose/link", ("person_id", me)), Ct)) Assert.Equal(HttpStatusCode.Redirect, chosen.StatusCode);
+        var others = await ReadAsync(db, OtherTables);
+        Assert.NotEmpty(others);
+        var home = await HomeAsync();
+        Assert.Contains("has no category", await browser.GetStringAsync("/", Ct), StringComparison.Ordinal);
+
+        using (var sent = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync(page), page + "/clear", ("phrase", "clear everything")), Ct)) Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
+
+        Assert.DoesNotContain("has no category", await browser.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        Assert.Equal(others, await ReadAsync(db, OtherTables));
+        Assert.Equal(home, await HomeAsync());
+        Assert.Equal(["0"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.accounts"));
+        Assert.Contains($"href=\"{page}\"", await browser.ReadPageAsync("/prospera/choose"), StringComparison.Ordinal);
+
+        // It is deleted when its time is over, also while Prospera is turned off.
+        var latest = (await api.CallAsync<StartAgainStatus>(HttpMethod.Get, "/prospera/v1/start-again")).LatestId;
+        using (var back = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync(page), $"{page}/{latest}/put-back"), Ct)) Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+        Assert.Contains("has no category", await browser.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        Assert.Equal(home, await HomeAsync());
+        await ReadAsync(db, "UPDATE prospera.start_agains SET kept_until = now() RETURNING ''");
+        (await api.PutAsJsonAsync("/v1/parts/prospera", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        await Server.StartAgain.KeptCopyCleaner.RoundAsync(foyer.Of("prospera").Services, Ct);
+        Assert.Empty(await ReadAsync(db, "SELECT nspname::text FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'"));
+        Assert.Equal(["1"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.accounts"));
+
+        // Who is let in, and what each may do.
+        async Task<List<string>> HomeAsync() => await ReadAsync(db, "SELECT to_jsonb(p)::text FROM home.person_access p ORDER BY 1");
+    }
+
+    private const string OtherTables = "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT LIKE 'prospera_kept_%' AND n.nspname NOT LIKE 'pg_%' ORDER BY 1";
 
     /// <param name="status">What each is answered; null for anything that isn't an answer.</param>
     private static async Task RefusedAsync(HttpClient child, HttpClient api, string when, HttpStatusCode? status)

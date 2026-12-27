@@ -8,6 +8,10 @@ namespace Prospera.Server.Web;
 [AttributeUsage(AttributeTargets.Class)]
 internal sealed class ChoosesPersonAttribute : Attribute;
 
+/// <summary>On a page, and its forms, that works before a sign-in has chosen its person as well as after: clearing Prospera takes that choice away from everybody.</summary>
+[AttributeUsage(AttributeTargets.Class)]
+internal sealed class WorksForAnyoneAttribute : Attribute;
+
 /// <summary>
 /// Finds who is signed in before a page, form or export runs (<see cref="PageState.Me"/>). A sign-in linked to nobody is sent to
 /// "Which of these is you?", and from there to the page it wanted. Their date is found too (<see cref="PersonClock"/>).
@@ -38,7 +42,7 @@ internal static class LinkedPerson
             return false;
         }
 
-        if (isLinked) return true;
+        if (isLinked || context.GetEndpoint()?.Metadata.GetMetadata<WorksForAnyoneAttribute>() is not null) return true;
         context.Response.GoTo("/prospera/choose?return=" + Uri.EscapeDataString(FormPage.Of(context)));
         return false;
     }

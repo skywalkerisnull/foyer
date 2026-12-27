@@ -60,7 +60,11 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Cleared_it_is_as_a_new_one_and_put_back_it_is_as_it_was()
     {
-        var before = await FillAsync();
+        await LinkAsync("Alex Example");
+        await LoadAsync();
+        // An uploaded file doesn't come back, which has a test of its own.
+        await RunAsync("UPDATE prospera.imports SET state = 'Discarded', content = NULL WHERE state = 'Draft'; DELETE FROM prospera.import_files");
+        var before = await AnswersAsync();
         var rows = await RowsAsync();
         // Whatever the invented household hasn't got is filled by the other tests, or is of no account here.
         Assert.True(Gone.Count(t => rows[t].Count > 0) > 35, string.Join(' ', Gone.Where(t => rows[t].Count == 0)));
@@ -70,7 +74,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
 
         var cleared = Assert.Single(status.Events);
         Assert.Equal((StartAgainKind.Cleared, "Alex Example", true, KeptCopyState.Kept), (cleared.Kind, cleared.ByName, cleared.ByCaller, cleared.Copy));
-        Assert.Equal(clock.Now.AddDays(7), cleared.KeptUntil.ToDateTimeOffset());
+        Assert.Equal(TimeSpan.FromDays(7), cleared.KeptUntil.ToDateTimeOffset() - cleared.At.ToDateTimeOffset());
         Assert.Equal((rows["accounts"].Count, rows["transactions"].Count), (cleared.Accounts, cleared.Transactions));
         Assert.True(await VersionAsync() > version);
         await AssertAsNewAsync();
@@ -147,7 +151,8 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
                 () => other.CallRawAsync(HttpMethod.Post, $"{Address}/{Guid.NewGuid()}:putBack", new PutBackRequest { RequestId = Guid.NewGuid().ToString() })])
             {
                 using var answer = await call();
-                Assert.Equal(role is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden, answer.StatusCode);
+                // Foyer says to some that there is no such part.
+                Assert.True(role is null ? answer.StatusCode == HttpStatusCode.Unauthorized : answer.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, $"{role}: {(int)answer.StatusCode}");
             }
         }
 
@@ -221,7 +226,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         await ClearAsync();
 
         await api.CallRawAsync(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Household.Day(2026, 12, 27), AmountCents = -1_00, Description = "Late" })
-            .AssertRefusedAsync(StatusCode.NotFound);
+            .AssertRefusedAsync(StatusCode.FailedPrecondition);
         (string, string)[] typed = [("account_id", account.Id), ("date", "2026-12-27"), ("amount", "12.34"), ("direction", "out"), ("description", "Late")];
         using (var sent = await browser.SendAsync(Pages.FormRequest(form, "/prospera/transactions/add", typed), Ct))
         {
@@ -229,6 +234,8 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         }
 
         var person = await LinkAsync("Alex");
+        await api.CallRawAsync(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Household.Day(2026, 12, 27), AmountCents = -1_00, Description = "Late" })
+            .AssertRefusedAsync(StatusCode.NotFound);
         using (var sent = await browser.SendAsync(Pages.FormRequest(form, "/prospera/transactions/add", typed), Ct)) Assert.True((int)sent.StatusCode is 409 or 422, $"{(int)sent.StatusCode}");
         var request = new CreateAccountRequest { Name = "Other", Kind = AccountKind.Transaction, OpeningDate = Household.Day(2026, 1, 1), Owners = { new AccountOwner { PersonId = person.Id, BasisPoints = 10000 } } };
         var other = await api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", request);
@@ -251,12 +258,12 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         var cleared = await ClearAsync();
         await LinkAsync("Alex");
         Assert.NotEqual(worth, await GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth"));
-        Assert.NotEqual(forecast, await ForecastAsync());
+        Assert.NotEqual(WithoutVersions(forecast), WithoutVersions(await ForecastAsync()));
         Assert.DoesNotContain("1,234", await browser.ReadPageAsync("/prospera/overview"), StringComparison.Ordinal);
 
         await PutBackAsync(cleared.LatestId);
         Assert.Equal(worth, await GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth"));
-        Assert.Equal(forecast, await ForecastAsync());
+        Assert.Equal(WithoutVersions(forecast), WithoutVersions(await ForecastAsync()));
         Assert.Contains("1,234", await browser.ReadPageAsync("/prospera/overview"), StringComparison.Ordinal);
     }
 
@@ -301,7 +308,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         {
             await ClearAsync();
             await LinkAsync("Alex");
-            clock.Now = clock.Now.AddDays(1);
+            await RunAsync("UPDATE prospera.start_agains SET kept_until = kept_until - interval '1 day'");
         }
 
         var status = await StatusAsync();
@@ -311,7 +318,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         status = await PutBackAsync(status.Events[0].Id);
         Assert.Equal(3L, await SchemasAsync());
 
-        clock.Now = clock.Now.AddDays(4).AddSeconds(1);
+        await RunAsync("UPDATE prospera.start_agains SET kept_until = kept_until - interval '4 days 1 second'");
         await SendPutBackAsync(oldest, status.LatestId).AssertRefusedAsync(StatusCode.NotFound);
         await KeptCopyCleaner.RoundAsync(host.Services, Ct);
 
@@ -381,26 +388,19 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         using var samApi = await fixture.ApiClientAsync(host, ProsperaRoles.Member, sam);
         await samApi.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Sam" });
         await LinkAsync("Alex Invented");
-        const string said = "Alex Invented started Prospera again";
+        const string said = "Alex Invented cleared everything in Prospera";
         Assert.Contains(said, await other.ReadPageAsync("/prospera/attention"), StringComparison.Ordinal);
         Assert.DoesNotContain(said, await browser.ReadPageAsync("/prospera/attention"), StringComparison.Ordinal);
 
         html = await other.ReadPageAsync(page);
-        using (var back = await other.SendAsync(Pages.FormRequest(html, page + "/put-back"), Ct)) Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+        using (var back = await other.SendAsync(Pages.FormRequest(html, $"{page}/{(await StatusAsync()).LatestId}/put-back"), Ct)) Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
         Assert.Equal(["Very private name"], await NamesAsync());
         Assert.Contains("Sam put back", Pages.Words(await browser.ReadPageAsync("/prospera/attention")), StringComparison.Ordinal);
 
         Assert.DoesNotContain(host.Logs.Lines, l => l.Contains("Very private name", StringComparison.Ordinal) || l.Contains("Alex Invented", StringComparison.Ordinal) || l.Contains("98765", StringComparison.Ordinal));
     }
 
-    /// <summary>The invented household, and what is worked out from it.</summary>
-    private async Task<string> FillAsync()
-    {
-        await LinkAsync("Alex Example");
-        await LoadAsync();
-        return await AnswersAsync();
-    }
-
+    /// <summary>The invented household.</summary>
     private async Task LoadAsync()
     {
         var folder = Directory.CreateTempSubdirectory("prospera-demo-");
@@ -427,11 +427,11 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         foreach (var name in file.Names.Where(n => n != "About")) said.Append(name).Append(file[name].Xml).Append('\n');
         foreach (var address in new[] { "/prospera/v1/net-worth", "/prospera/v1/goals", "/prospera/v1/accounts?include_closed=true" })
         {
-            said.Append(System.Text.RegularExpressions.Regex.Replace(await api.GetStringAsync(address, Ct), "\"version\": *[0-9]+", "")).Append('\n');
+            said.Append(await api.GetStringAsync(address, Ct)).Append('\n');
         }
 
         said.Append(await ForecastAsync());
-        return said.ToString();
+        return WithoutVersions(said.ToString());
     }
 
     private async Task AssertAsNewAsync()
@@ -475,6 +475,9 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         while (await each.ReadAsync(Ct)) found.Add(each.GetString(0));
         return found;
     }
+
+    // A record that was put back has a new version, so that a form from before isn't taken for today's.
+    private static string WithoutVersions(string json) => System.Text.RegularExpressions.Regex.Replace(json, "\"version\": *[0-9]+", "");
 
     private async Task<string> ForecastAsync() =>
         (await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/prospera/v1/forecast:run", new RunForecastRequest { Years = 10 })).ToString();
