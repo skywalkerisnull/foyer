@@ -39,6 +39,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.PrimitiveCollection(p => p.Features).HasColumnName("features").HasColumnType("text[]").HasDefaultValueSql("'{}'");
             e.Property(p => p.Instance).HasColumnName("instance");
             e.Property(p => p.SeenAt).HasColumnName("seen_at");
+            e.Property(p => p.StartedAt).HasColumnName("started_at");
+            e.Property(p => p.Files).HasColumnName("files").HasMaxLength(40).HasDefaultValue("");
         });
     }
 }
@@ -70,4 +72,8 @@ public sealed class PartEntity
     /// <summary>The container that last said it's running, and when. Cleared when it stops.</summary>
     public Guid? Instance { get; set; }
     public DateTimeOffset? SeenAt { get; set; }
+    /// <summary>When that container started, by the database's clock.</summary>
+    public DateTimeOffset? StartedAt { get; set; }
+    /// <summary>A hash of its stylesheets and scripts.</summary>
+    public string Files { get; set; } = "";
 }

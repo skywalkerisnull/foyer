@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227050729_Home";
+    public override string LastMigrationId => "20261227053342_Home";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -39,12 +39,20 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("adults_only");
 
-                b.Property<string[]>("Features")
+                b.PrimitiveCollection<string[]>("Features")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("text[]")
                     .HasColumnName("features")
                     .HasDefaultValueSql("'{}'");
+
+                b.Property<string>("Files")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasDefaultValue("")
+                    .HasColumnName("files");
 
                 b.Property<Guid?>("Instance")
                     .HasColumnType("uuid")
@@ -65,6 +73,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("SeenAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("seen_at");
+
+                b.Property<DateTimeOffset?>("StartedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_at");
 
                 b.HasKey("Id");
 

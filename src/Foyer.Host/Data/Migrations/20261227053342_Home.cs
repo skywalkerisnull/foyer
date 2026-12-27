@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227050729_Home : Migration
+public partial class _20261227053342_Home : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -25,7 +25,9 @@ public partial class _20261227050729_Home : Migration
                 adults_only = table.Column<bool>(type: "boolean", nullable: false),
                 features = table.Column<string[]>(type: "text[]", nullable: false, defaultValueSql: "'{}'"),
                 instance = table.Column<Guid>(type: "uuid", nullable: true),
-                seen_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
+                seen_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                started_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                files = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false, defaultValue: "")
             },
             constraints: table =>
             {

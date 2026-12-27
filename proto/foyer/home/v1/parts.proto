@@ -43,8 +43,10 @@ message ListPartsResponse {
 
 message UpdatePartRequest {
   string id = 1;
-  bool on = 2;
-  bool adults_only = 3;
+  // Left out, it stays as it is.
+  optional bool on = 2;
+  // Left out, it stays as it is: opening a part to children is always said.
+  optional bool adults_only = 3;
 }
 
 message UpdatePartResponse {

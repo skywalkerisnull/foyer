@@ -4,6 +4,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Foyer.IntegrationTests;
 
@@ -27,7 +30,7 @@ public partial class BoundaryTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split);
         var stranger = foyer.NewBrowser();
-        foreach (var path in new[] { "/", "/people", "/settings", "/alpha/plan", "/alpha/notes", "/beta/week", "/alpha/_parts/card", "/attention/count", "/nothing" })
+        foreach (var path in new[] { "/", "/people", "/settings", "/alpha/plan", "/alpha/notes", "/beta/week", "/beta/admin", "/alpha/_parts/card", "/attention/count", "/nothing" })
         {
             var r = await stranger.GetAsync(path, Ct);
             Assert.True(r.StatusCode == HttpStatusCode.Redirect && r.Headers.Location!.AbsoluteUri.StartsWith(new Uri(foyer.Address, "/").Scheme) && r.Headers.Location.AbsolutePath.EndsWith("/authorize"), $"{path}: {r.StatusCode}");
@@ -114,6 +117,7 @@ public partial class BoundaryTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split);
         var stranger = foyer.NewBrowser();
         stranger.DefaultRequestHeaders.Add("HX-Request", "true");
+        stranger.DefaultRequestHeaders.Add("HX-Boosted", "true");
         var r = await stranger.GetAsync("/alpha/plan?week=2", Ct);
         Assert.Equal("/alpha/plan?week=2", Assert.Single(r.Headers.GetValues("HX-Redirect")));
         Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
@@ -208,5 +212,169 @@ public partial class BoundaryTests(Services services)
         Assert.DoesNotContain("Remove Sam", await me.GetStringAsync($"/people/{id}", Ct));
         await PostAsync(me, "/people", "/people/remove", ("id", id));
         Assert.Contains(id, await api.GetStringAsync("/v1/people", Ct));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_session_ends_when_the_sign_in_does_however_busy(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, null, $"--Auth:Authority={services.ShortIssuer}");
+        var alex = await foyer.SignInAsync("alex");
+        var busy = Stopwatch.StartNew();
+        while (busy.Elapsed < TimeSpan.FromSeconds(9.5))
+        {
+            await alex.GetAsync("/attention", Ct);
+            await Task.Delay(500, Ct);
+        }
+
+        Assert.EndsWith("/authorize", (await alex.GetAsync("/attention", Ct)).Headers.Location!.AbsolutePath);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Signing_in_comes_back_to_a_page_of_ours(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var stranger = foyer.NewBrowser();
+        foreach (var path in new[] { "//evil.example/x", "/%5Cevil.example/x" })
+        {
+            var r = await stranger.GetAsync(new Uri(foyer.Address.GetLeftPart(UriPartial.Authority) + path), Ct);
+            Assert.True(r.StatusCode == HttpStatusCode.NotFound || !r.Headers.Location!.OriginalString.Contains("evil", StringComparison.Ordinal), $"{path}: {r.StatusCode} {r.Headers.Location}");
+        }
+
+        // The bell, or a form, that finds the session over: back to the page it's on.
+        async Task<string> BackFrom(HttpMethod method, string path, params (string, string)[] headers)
+        {
+            var request = new HttpRequestMessage(method, path) { Headers = { { "HX-Request", "true" } } };
+            foreach (var (name, value) in headers) request.Headers.Add(name, value);
+            return Assert.Single((await stranger.SendAsync(request, Ct)).Headers.GetValues("HX-Redirect"));
+        }
+
+        var plan = new Uri(foyer.Address, "/alpha/plan?week=2").AbsoluteUri;
+        Assert.Equal("/alpha/plan?week=2", await BackFrom(HttpMethod.Get, "/attention/count", ("HX-Current-URL", plan)));
+        Assert.Equal("/alpha/plan?week=2", await BackFrom(HttpMethod.Post, "/alpha/notes/add", ("Referer", plan)));
+        Assert.Equal("/", await BackFrom(HttpMethod.Post, "/alpha/notes/add", ("Referer", "https://evil.example/x")));
+        Assert.Equal("/alpha/notes", await BackFrom(HttpMethod.Get, "/alpha/notes", ("HX-Boosted", "true"), ("HX-Current-URL", plan)));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Someone_let_in_nowhere_gets_one_plain_page(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        // Refused by the provider: told so, not sent round again.
+        var stranger = foyer.NewBrowser();
+        var state = System.Web.HttpUtility.ParseQueryString((await stranger.GetAsync("/", Ct)).Headers.Location!.Query)["state"];
+        var refused = await stranger.GetAsync("/signin-oidc?error=access_denied&state=" + Uri.EscapeDataString(state!), Ct);
+        Assert.Equal("/denied", refused.Headers.Location!.OriginalString);
+        var broken = await foyer.NewBrowser().GetAsync("/signin-oidc", Ct);
+        Assert.Equal(HttpStatusCode.InternalServerError, broken.StatusCode);
+        Assert.Contains("Something went wrong", await broken.Content.ReadAsStringAsync(Ct));
+
+        // Signed in with no role: no bell to fetch this very page into itself, and a way to sign out.
+        var nobody = await foyer.SignInAsync("norole-x");
+        var page = await nobody.GetStringAsync("/denied", Ct);
+        Assert.DoesNotContain("/attention/count", page);
+        Assert.DoesNotContain("href=\"/people\"", page);
+        Assert.Contains("action=\"/signout\"", page);
+        Assert.Equal(HttpStatusCode.Forbidden, (await nobody.GetAsync("/attention/count", Ct)).StatusCode);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task The_api_takes_a_token_only_however_its_address_is_written(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        foreach (var path in new[] { "/v1/people", "/V1/people", "/alpha/V1/meals" }) Assert.Equal(HttpStatusCode.Unauthorized, (await alex.GetAsync(path, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await alex.PostAsJsonAsync("/V1/people", new { name = "X", role = 1 }, Ct)).StatusCode);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task An_adults_page_in_a_hidden_part_is_no_page_at_all(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        Assert.Equal(HttpStatusCode.OK, (await (await foyer.SignInAsync("alex")).GetAsync("/beta/admin", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await (await foyer.SignInAsync("child-robin")).GetAsync("/beta/admin", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Opening_a_part_to_children_is_always_said()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var api = await foyer.ApiAsync("parent");
+        var beta = JsonDocument.Parse(await (await api.PutAsJsonAsync("/v1/parts/beta", new { on = true }, Ct)).Content.ReadAsStringAsync(Ct)).RootElement;
+        Assert.True(beta.GetProperty("adultsOnly").GetBoolean());
+        Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(await foyer.SignInAsync("alex"), "/settings", "/settings/part", ("id", "beta"), ("on", "true"))).StatusCode);
+        await Arrangement.SettleAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await (await foyer.ApiAsync("child")).GetAsync("/beta/v1/costs", Ct)).StatusCode);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task While_the_database_is_out_pages_say_so_and_quickly(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        await alex.GetStringAsync("/alpha/plan", Ct);
+        await using var admin = new NpgsqlConnection(foyer.Database);
+        await admin.OpenAsync(Ct);
+        await using (var hold = new NpgsqlCommand("BEGIN; LOCK TABLE home.parts, home.people IN ACCESS EXCLUSIVE MODE", admin)) await hold.ExecuteNonQueryAsync(Ct);
+
+        // Answers late: what was last known does for a while, and nobody queues.
+        var took = Stopwatch.StartNew();
+        foreach (var r in await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => alex.GetAsync("/alpha/plan", Ct)))) Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.True(took.Elapsed < TimeSpan.FromSeconds(12), $"It took {took.Elapsed}");
+        await using (var free = new NpgsqlCommand("ROLLBACK; ALTER TABLE home.parts RENAME TO gone", admin)) await free.ExecuteNonQueryAsync(Ct);
+        try
+        {
+            // Not known at all, in a server that has just come up: a page of ours, whole.
+            var store = new Foyer.Host.Parts.PartsStore(foyer.Front.Services.GetRequiredService<NpgsqlDataSource>(), foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.ModuleSet>(),
+                foyer.Front.Services.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), TimeProvider.System);
+            await Assert.ThrowsAsync<Foyer.Host.Parts.PartsUnknownException>(() => store.AllAsync(Ct));
+        }
+        finally
+        {
+            await using var back = new NpgsqlCommand("ALTER TABLE home.gone RENAME TO parts", admin);
+            await back.ExecuteNonQueryAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task Containers_starting_together_share_one_key_and_people_signing_in_together_are_two()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        Assert.Single(Directory.GetFiles(foyer.Keys, "key-*.xml"));
+        await Task.WhenAll(foyer.SignInAsync("sam"), foyer.SignInAsync("sam jones"), foyer.SignInAsync("sam"));
+        var people = JsonDocument.Parse(await (await foyer.ApiAsync("parent")).GetStringAsync("/v1/people", Ct)).RootElement.GetProperty("people").EnumerateArray().ToList();
+        Assert.Equal(2, people.Count);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_cards_form_works_on_the_first_page_someone_opens(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        var card = Regex.Match(await alex.GetStringAsync("/", Ct), "action=\"/alpha/notes/add\".*?</form>", RegexOptions.Singleline).Value;
+        var saved = await alex.PostAsync("/alpha/notes/add", new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", TokenField().Match(card).Groups[1].Value), KeyValuePair.Create("text", "from the card")]), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_older_containers_word_never_replaces_a_newer_ones()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var here = foyer.Front.Services;
+        Foyer.Host.Parts.PartsStore New() => new(here.GetRequiredService<NpgsqlDataSource>(), here.GetRequiredService<Foyer.Host.Parts.ModuleSet>(), here.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), TimeProvider.System);
+        var (older, newer) = (New(), New());
+        await older.BeatAsync(Ct);
+        await newer.BeatAsync(Ct);
+        await older.BeatAsync(Ct);
+        await older.StopAsync(Ct);
+        Assert.NotNull((await New().AllAsync(Ct))["alpha"].SeenAt);
+    }
+
+    [Fact]
+    public async Task Every_v1_route_of_foyers_own_comes_from_a_proto()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, parts: []);
+        var routes = foyer.Front.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(e => e.RoutePattern.RawText!.TrimStart('/').StartsWith("v1/", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(routes);
+        Assert.All(routes, r => Assert.NotNull(r.Metadata.GetMetadata<Grpc.AspNetCore.Server.GrpcMethodMetadata>()));
     }
 }

@@ -27,6 +27,9 @@ public sealed class Arrangement : IAsyncDisposable
     public string[] BetaFeatures { get; set; } = [];
     public Uri Address => new($"http://localhost:{ports["foyer"]}/");
     public string Database => database;
+    public string Keys => keys;
+
+    public WebApplication Front => running["foyer"];
 
     private Arrangement(Services services, bool split, string database, string[] parts, string[] extra) => (this.services, this.split, this.database, this.parts, this.extra) = (services, split, database, parts, extra);
 
@@ -67,10 +70,10 @@ public sealed class Arrangement : IAsyncDisposable
     public static Task SettleAsync() => Task.Delay(TimeSpan.FromSeconds(1.2));
 
     /// <summary>A browser as far as cookies go, signed in through the provider. "child-robin" is a child, "norole-x" nobody.</summary>
-    public async Task<HttpClient> SignInAsync(string username)
+    public async Task<HttpClient> SignInAsync(string username, string from = "/")
     {
         var browser = NewBrowser();
-        var challenge = await browser.GetAsync("/");
+        var challenge = await browser.GetAsync(from);
         var authorize = challenge.Headers.Location ?? throw new InvalidOperationException($"No sign-in: {(int)challenge.StatusCode}");
         using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         var login = await provider.PostAsync(authorize, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = username }));

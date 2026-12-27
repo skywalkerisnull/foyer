@@ -13,14 +13,21 @@ public static class ModuleDatabase
     public static IServiceCollection AddModuleDatabase<TContext>(this IServiceCollection services, string schema) where TContext : DbContext =>
         services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable("__migrations", schema)));
 
-    public static async Task MigrateAsync<TContext>(IServiceProvider services, CancellationToken ct) where TContext : DbContext
+    public static Task MigrateAsync<TContext>(IServiceProvider services, CancellationToken ct) where TContext : DbContext => InTurnAsync(services, async () =>
     {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<TContext>().Database.MigrateAsync(ct);
+    }, ct);
+
+    /// <summary>One container at a time, for what must be made only once.</summary>
+    public static async Task InTurnAsync(IServiceProvider services, Func<Task> work, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(work);
         await using var turn = await services.GetRequiredService<NpgsqlDataSource>().OpenConnectionAsync(ct);
         await using (var take = new NpgsqlCommand($"SELECT pg_advisory_lock({MigrationLock})", turn) { CommandTimeout = 120 }) await take.ExecuteNonQueryAsync(ct);
         try
         {
-            await using var scope = services.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<TContext>().Database.MigrateAsync(ct);
+            await work();
         }
         finally
         {

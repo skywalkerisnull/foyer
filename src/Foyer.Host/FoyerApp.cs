@@ -27,7 +27,7 @@ public static class FoyerApp
         services.AddForwardedHeaders(builder.Configuration);
         services.AddSessionKeys(builder.Configuration);
         services.AddFoyerAuth(builder.Configuration);
-        services.AddAntiforgery(o => { o.Cookie.Name = "foyer.af"; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
+        services.AddAntiforgery(o => { o.Cookie.Name = PartsGateway.FormCookie; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 
         services.AddSingleton<Assets>();
         services.AddSingleton<PartsStore>();
@@ -73,8 +73,8 @@ public static class FoyerApp
 
         app.UseRouting();
         app.UseAuthentication();
-        app.UseAuthorization();
         app.UseMiddleware<PartGate>();
+        app.UseAuthorization();
         app.UseApiFailures();
         app.UseAntiforgery();
 
@@ -98,6 +98,7 @@ public static class FoyerApp
     public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
     {
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
+        await app.ShareSessionKeysAsync(ct);
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);
         var parts = app.Services.GetRequiredService<PartsStore>();

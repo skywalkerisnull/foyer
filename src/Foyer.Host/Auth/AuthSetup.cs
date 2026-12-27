@@ -33,7 +33,7 @@ internal static class AuthSetup
                 a.DefaultChallengeScheme = Smart;
             })
             .AddPolicyScheme(Smart, "Cookie or bearer", p => p.ForwardDefaultSelector = context =>
-                IsApiRequest(context.Request)
+                IsApiRequest(context.Request) || (ComeBack.IsFragment(context.Request.Path) && context.Request.Headers.Authorization.Count > 0)
                     ? JwtBearerDefaults.AuthenticationScheme
                     : CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, c =>
@@ -42,7 +42,16 @@ internal static class AuthSetup
                 c.Cookie.HttpOnly = true;
                 c.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 c.Cookie.SameSite = SameSiteMode.Lax;
+                // It ends when the sign-in does, however busy: the next one, usually without a word, picks up a role that was taken away.
+                c.SlidingExpiration = false;
                 c.AccessDeniedPath = "/denied";
+                c.Events.OnRedirectToAccessDenied = context =>
+                {
+                    // A page put into a piece of a page would ask for that piece again, for ever.
+                    if (ComeBack.IsFragment(context.Request.Path)) context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    else context.Response.Redirect(context.RedirectUri);
+                    return Task.CompletedTask;
+                };
                 c.ForwardChallenge = OpenIdConnectDefaults.AuthenticationScheme;
             })
             .AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, oidc =>
@@ -104,10 +113,10 @@ internal static class AuthSetup
                 // A page being swapped in can't follow a redirect to another site: tell htmx to go there as a page.
                 oidc.Events.OnRedirectToIdentityProvider = context =>
                 {
+                    var back = ComeBack.To(context.HttpContext);
+                    context.Properties.RedirectUri = back;
                     if (context.Request.Headers.ContainsKey("HX-Request"))
                     {
-                        var back = HttpMethods.IsGet(context.Request.Method) ? context.Request.PathBase + context.Request.Path + context.Request.QueryString
-                            : Uri.TryCreate(context.Request.Headers.Referer, UriKind.Absolute, out var from) ? from.PathAndQuery : "/";
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         context.Response.Headers["HX-Redirect"] = back;
                         // The answer is that header: no error page in its place.
@@ -115,6 +124,13 @@ internal static class AuthSetup
                         context.HandleResponse();
                     }
 
+                    return Task.CompletedTask;
+                };
+                // The provider knows them and won't let them in. Asking it again would go round and round.
+                oidc.Events.OnAccessDenied = context =>
+                {
+                    context.Response.Redirect("/denied");
+                    context.HandleResponse();
                     return Task.CompletedTask;
                 };
             })
@@ -145,7 +161,10 @@ internal static class AuthSetup
     public static bool IsApiRequest(HttpRequest request)
     {
         var pieces = (request.Path.Value ?? "").Split('/', 4);
-        return (pieces.Length > 1 && pieces[1] == "v1") || (pieces.Length > 2 && pieces[2] == "v1")
+        return (pieces.Length > 1 && IsV1(pieces[1])) || (pieces.Length > 2 && IsV1(pieces[2]))
             || (request.ContentType?.StartsWith("application/grpc", StringComparison.OrdinalIgnoreCase) ?? false);
+
+        // As routing reads it.
+        static bool IsV1(string piece) => piece.Equals("v1", StringComparison.OrdinalIgnoreCase);
     }
 }

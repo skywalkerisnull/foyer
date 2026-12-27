@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
@@ -13,13 +14,25 @@ public sealed class Services : IAsyncLifetime
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
-        .WithResourceMapping(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")), FilePath.Of("/config/mock-oidc.json"))
+        .WithResourceMapping(Provider(), FilePath.Of("/config/mock-oidc.json"))
         .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
         .Build();
 
     // "localhost", so a browser on this machine and the servers in this process both reach it by the one name.
     public string Issuer => $"http://localhost:{oidc.GetMappedPublicPort(8080)}/foyer";
+
+    /// <summary>The same provider, whose sign-ins last a few seconds.</summary>
+    public string ShortIssuer => Issuer + "-short";
+
+    private static byte[] Provider()
+    {
+        var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")))!;
+        var brief = config["tokenCallbacks"]![0]!.DeepClone();
+        (brief["issuerId"], brief["tokenExpiry"]) = ("foyer-short", 8);
+        config["tokenCallbacks"]!.AsArray().Add(brief);
+        return System.Text.Encoding.UTF8.GetBytes(config.ToJsonString());
+    }
 
     public async ValueTask InitializeAsync() => await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
 

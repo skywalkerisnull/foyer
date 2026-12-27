@@ -5,7 +5,7 @@
 {
     <a class="skip" href="#main" hx-boost="false">Skip to content</a>
     @* What js/foyer.js swaps for the next page's. *@
-    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => a.Info.Id))}")" data-failed="@(Failed is null ? null : "")">
+    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")">
         <header>
             @if (areas.Count == 1)
             {
@@ -31,13 +31,21 @@
                 </details>
             }
             <div class="tools">
+            @if (Context.User.IsMember())
+            {
             <a class="ib" href="/search" aria-label="Search"><Icon Name="search" /></a>
             <a class="ib" href="/attention" aria-label="Needs a look"><Icon Name="bell" /><span hx-get="/attention/count" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML transition:false"></span></a>
+            }
+            @if (Context.User.Identity is { IsAuthenticated: true })
+            {
             <details class="menu" id="me">
                 <summary class="av" style="--c:var(--p@(me.Colour))" aria-label="@me.Name: your menu">@me.Name[..1].ToUpperInvariant()</summary>
                 <div class="pop r">
                     <p class="who">@me.Name</p>
+                    @if (Context.User.IsMember())
+                    {
                     <a class="row" href="/people"><Icon Name="people" /><span>People</span></a>
+                    }
                     @if (Context.User.IsAdult())
                     {
                         <a class="row" href="/settings"><Icon Name="gear" /><span>Settings</span></a>
@@ -52,6 +60,7 @@
                     <form method="post" action="/signout" hx-boost="false"><AntiforgeryToken /><button class="row"><Icon Name="out" /><span>Sign out</span></button></form>
                 </div>
             </details>
+            }
             </div>
         </header>
         @if (here.Info.Tabs.Count > 1)

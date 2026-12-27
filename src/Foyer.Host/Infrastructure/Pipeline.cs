@@ -48,6 +48,13 @@ internal static class Pipeline
         if (configuration["DataProtection:KeysPath"] is { Length: > 0 } path) keys.PersistKeysToFileSystem(new DirectoryInfo(path));
     }
 
+    /// <summary>Makes the first key, or reads what's there. Called in turn: containers first starting together would each make their own, and refuse each other's sessions.</summary>
+    public static Task ShareSessionKeysAsync(this WebApplication app, CancellationToken ct) => ModuleDatabase.InTurnAsync(app.Services, () =>
+    {
+        app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("first").Protect([1]);
+        return Task.CompletedTask;
+    }, ct);
+
     public static NpgsqlDataSource DataSource(IConfiguration configuration)
     {
         var said = configuration.GetConnectionString("foyer") ?? throw new InvalidOperationException("ConnectionStrings:foyer is not configured.");
@@ -90,6 +97,13 @@ internal static class Pipeline
     /// <summary>Failures and missing pages are pages in the shell, with nothing of the failure in them. The API and health checks keep bare ones.</summary>
     public static void UseOurErrorPages(this WebApplication app)
     {
+        // No page of ours has such an address, and a browser would read it as another site's.
+        app.Use((context, next) =>
+        {
+            if (ComeBack.IsOurs(context.Request.Path.Value is { Length: > 0 } path ? path : "/")) return next(context);
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        });
         app.UseExceptionHandler("/error/500", createScopeForErrors: true);
         app.UseStatusCodePagesWithReExecute("/error/{0}", createScopeForStatusCodePages: true);
         app.Use((context, next) =>
@@ -97,10 +111,11 @@ internal static class Pipeline
             var failed = context.Features.Get<IExceptionHandlerPathFeature>()?.Path ?? context.Features.Get<IStatusCodeReExecuteFeature>()?.OriginalPath;
             if (failed is not null)
             {
+                if (ComeBack.IsFragment(failed)) return Task.CompletedTask;
                 context.Items[FailedPath] = new PathString(failed);
                 context.Request.Method = HttpMethods.Get;
             }
-            else if ((AuthSetup.IsApiRequest(context.Request) || context.Request.Path.StartsWithSegments("/health") || context.Request.Path.Value!.Contains("/_parts/"))
+            else if ((AuthSetup.IsApiRequest(context.Request) || context.Request.Path.StartsWithSegments("/health") || ComeBack.IsFragment(context.Request.Path))
                 && context.Features.Get<IStatusCodePagesFeature>() is { } pages)
             {
                 pages.Enabled = false;
@@ -120,7 +135,7 @@ internal static class Pipeline
         catch (ApiUnauthorizedException) when (!context.Response.HasStarted)
         {
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            await context.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = context.Request.Path + context.Request.QueryString });
+            await context.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme);
         }
         catch (ApiForbiddenException) when (!context.Response.HasStarted)
         {

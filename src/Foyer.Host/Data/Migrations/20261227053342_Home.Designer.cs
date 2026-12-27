@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261227050729_Home")]
-partial class _20261227050729_Home
+[Migration("20261227053342_Home")]
+partial class _20261227053342_Home
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -37,12 +37,20 @@ partial class _20261227050729_Home
                     .HasColumnType("boolean")
                     .HasColumnName("adults_only");
 
-                b.Property<string[]>("Features")
+                b.PrimitiveCollection<string[]>("Features")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("text[]")
                     .HasColumnName("features")
                     .HasDefaultValueSql("'{}'");
+
+                b.Property<string>("Files")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasDefaultValue("")
+                    .HasColumnName("files");
 
                 b.Property<Guid?>("Instance")
                     .HasColumnType("uuid")
@@ -63,6 +71,10 @@ partial class _20261227050729_Home
                 b.Property<DateTimeOffset?>("SeenAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("seen_at");
+
+                b.Property<DateTimeOffset?>("StartedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_at");
 
                 b.HasKey("Id");
 

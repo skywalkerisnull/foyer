@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Antiforgery;
 
 namespace Foyer.Host.Parts;
 
@@ -12,18 +13,24 @@ public sealed record FromPart<T>(ModuleInfo Part, T? Answer) where T : class;
 /// and as them, from this container or another, so the part's own rules decide what they see. All at once, a
 /// second at most, and one that fails takes only itself.
 /// </summary>
-public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, IConfiguration configuration, IHttpContextAccessor accessor, ILogger<PartsGateway> log)
+public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, ILogger<PartsGateway> log)
 {
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
+    public const string FormCookie = "foyer.af";
+    private string firstPage = "";
 
-    public Task<IReadOnlyList<FromPart<string>>> CardsAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "_parts/card", async (r, c) => await r.Content.ReadAsStringAsync(c), ct);
+    public Task<IReadOnlyList<FromPart<string>>> CardsAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        // A card's forms are for the cookie this page is about to set, if it's the first.
+        if (accessor.HttpContext is { } context && antiforgery.GetAndStoreTokens(context).CookieToken is { } first) firstPage = $"; {FormCookie}={first}";
+        return AskAsync(user, "_parts/card", async (r, c) => await r.Content.ReadAsStringAsync(c), ct);
+    }
 
     public Task<IReadOnlyList<FromPart<List<AttentionItem>>>> AttentionAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "v1/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct);
+        AskAsync(user, "_parts/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct);
 
     public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "v1/search?q=" + Uri.EscapeDataString(words), (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct);
+        AskAsync(user, "_parts/search?q=" + Uri.EscapeDataString(words), (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct);
 
     private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
     {
@@ -48,11 +55,11 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         {
             // Only ever to the addresses in our own settings: the session goes with it.
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(modules.Remote.GetValueOrDefault(part.Id) ?? configuration.SelfAddress(), $"/{part.Id}/{what}"));
-            // A fragment is asked for as the browser would, with the session; the API with the person's token, whether that came from
-            // the session or from an app.
-            if (what.StartsWith("_parts/", StringComparison.Ordinal))
+            // A card is asked for as the browser would, with the session, so its forms work. The rest with the person's token, whether that
+            // came from the session or from an app.
+            if (what == "_parts/card")
             {
-                if (accessor.HttpContext?.Request.Headers.Cookie.ToString() is { Length: > 0 } session) request.Headers.TryAddWithoutValidation("Cookie", session);
+                if (accessor.HttpContext?.Request.Headers.Cookie.ToString() is { Length: > 0 } session) request.Headers.TryAddWithoutValidation("Cookie", session + firstPage);
             }
             else if (accessor.HttpContext is { } context && await AccessTokenHandler.TokenAsync(context) is { } token)
             {

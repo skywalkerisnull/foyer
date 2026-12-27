@@ -23,7 +23,7 @@ public sealed class PartsGrpcService(PartsStore parts, ModuleSet modules, TimePr
     public override async Task<UpdatePartResponse> UpdatePart(UpdatePartRequest request, ServerCallContext context)
     {
         var info = modules.Known.FirstOrDefault(m => m.Id == request.Id);
-        if (info is null || !await parts.SetAsync(info.Id, request.On, request.AdultsOnly, context.CancellationToken)) throw RpcErrors.NotFound("Part");
+        if (info is null || !await parts.SetAsync(info.Id, request.HasOn ? request.On : null, request.HasAdultsOnly ? request.AdultsOnly : null, context.CancellationToken)) throw RpcErrors.NotFound("Part");
         return new UpdatePartResponse { Part = ToContract(info, (await parts.AllAsync(context.CancellationToken))[info.Id]) };
     }
 

@@ -23,7 +23,14 @@ public sealed class Assets(ModuleSet modules)
     public string Url(string path) => HashOf(path) is { } hash ? $"{path}?v={hash}" : path;
 
     /// <summary>Different when the shell's own files are: a page still open then loads the next one whole.</summary>
-    public string ShellHash => HashOf($"{ShellPath}/css/foyer.css") + HashOf($"{ShellPath}/js/foyer.js");
+    public string ShellHash => HashOf($"{ShellPath}/css/foyer.css") + HashOf($"{ShellPath}/js/foyer.js") + HashOf($"{ShellPath}/js/htmx.min.js");
+
+    /// <summary>The same for a part running here. It's recorded with the part, for whoever draws the page.</summary>
+    public string PartHash(ModuleInfo part)
+    {
+        string[] files = [.. part.Stylesheets ?? [], .. part.Scripts ?? []];
+        return files.Length == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join(' ', files.Select(Url)))))[..12];
+    }
 
     public string CacheControl(HttpRequest request) =>
         request.Path.StartsWithSegments(ShellPath + "/fonts") || (request.Query["v"] is [{ Length: > 0 } asked] && asked == HashOf(request.Path.Value!))

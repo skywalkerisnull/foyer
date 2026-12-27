@@ -1,9 +1,10 @@
 @page "/error/{Status:int}"
+@attribute [AllowAnonymous]
 <PageTitle>@words.Title</PageTitle>
 <div class="wrap narrow"><section class="empty"><h1>@words.Title</h1><p>@words.Text</p><div class="btns">
     @if (Status >= 500)
     {
-        <a class="btn p" href="@(Context.Items[Pipeline.FailedPath] is PathString p ? p.Value : "/")">Try again</a>
+        <a class="btn p" href="@(Context.Items[Pipeline.FailedPath] is PathString p && p != "/signin-oidc" ? p.Value : "/")">Try again</a>
     }
     <a class="btn @(Status >= 500 ? null : "p")" href="/">Go to Home</a></div></section></div>
 

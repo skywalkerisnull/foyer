@@ -1,3 +1,4 @@
+using Foyer.Host.Auth;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication;
@@ -22,7 +23,7 @@ internal static class HomeEndpoints
 
         app.MapPost("/settings/part", async ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, HomeClient api, CancellationToken ct) =>
         {
-            await api.SetPartAsync(id, on ?? false, who == "adults", ct);
+            await api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, ct);
             return Results.LocalRedirect("/settings");
         }).RequireAuthorization(Policies.Adult);
 
@@ -37,7 +38,7 @@ internal static class HomeEndpoints
                 http.Response.Cookies.Delete(ThemeCookie);
             }
 
-            return Results.LocalRedirect(Uri.TryCreate(http.Request.Headers.Referer, UriKind.Absolute, out var from) && from.Authority == http.Request.Host.Value ? from.PathAndQuery : "/");
+            return Results.LocalRedirect(ComeBack.To(http));
         });
 
         app.MapPost("/signout", async (HttpContext http) =>
