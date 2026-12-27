@@ -21,7 +21,16 @@ public sealed class FeedingApp : IAsyncDisposable
 
     /// <summary>The same, for a test's own SQL: Feeding's tables by their plain names.</summary>
     public string Tables => Containers.Plainly(Database);
-    public IServiceProvider Services => app.Services;
+
+    /// <summary>For a test that reaches behind the API, which is then about the first child until it says otherwise. The server's own work never takes that from it.</summary>
+    public IServiceProvider Services
+    {
+        get
+        {
+            if (Feeding.Data.WhoseRecords.BabyOrNull is null) Feeding.Data.WhoseRecords.Of(1);
+            return app.Services;
+        }
+    }
 
     private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);
 
@@ -54,7 +63,8 @@ public sealed class FeedingApp : IAsyncDisposable
             $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
         ], [new FeedingModule()]);
-        await server.StartFoyerAsync();
+        // What it starts goes on for as long as it runs, and must say itself which child it's about.
+        using (Feeding.Data.WhoseRecords.Nobody()) await server.StartFoyerAsync();
         return server;
     }
 

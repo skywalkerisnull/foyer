@@ -52,7 +52,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await using var db = new NpgsqlConnection(app.Tables);
         await db.OpenAsync(TestContext.Current.CancellationToken);
         await using var log = new NpgsqlCommand("""
-            INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);
+            INSERT INTO "FeedingEntries" ("BabyId", "DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (1, now(), false, false, true, '135', false, now(), false);
             NOTIFY feeding_changed;
             """, db);
         await log.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
@@ -110,7 +110,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await using var db = new NpgsqlConnection(app.Tables);
         await db.OpenAsync(TestContext.Current.CancellationToken);
         await using var log = new NpgsqlCommand("""
-            INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);
+            INSERT INTO "FeedingEntries" ("BabyId", "DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (1, now(), false, false, true, '135', false, now(), false);
             """, db);
         await log.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         await Expect(page.Locator("#today .head")).ToContainTextAsync("No feeds yet");

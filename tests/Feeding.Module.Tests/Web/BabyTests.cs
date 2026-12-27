@@ -17,7 +17,7 @@ public class BabyTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         // Nothing is made up before anything is said.
-        Assert.Equal(new Baby(), await api.GetAsync<Baby>("baby"));
+        Assert.Equal(new Baby { Id = 1, PutAway = false, SortOrder = 0 }, await api.GetAsync<Baby>("baby"));
         Assert.Equal(["birth_date", "birth_length_cm", "birth_weight_kg", "name", "notes"],
             (await api.RefusedAsync(HttpMethod.Put, "baby", new Baby { Name = new('a', 61), BirthDate = "2010-01-01", BirthWeightKg = 3400, BirthLengthCm = 5, Notes = new('a', 2001) })).Keys.Order());
         Assert.Equal(["birth_date"], (await api.RefusedAsync(HttpMethod.Put, "baby", new Baby { BirthDate = Born(-3) })).Keys);

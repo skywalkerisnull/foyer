@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Feeding.Data;
 using Feeding.Services;
 using Foyer;
 using Microsoft.Extensions.Configuration;
@@ -21,7 +22,7 @@ public class ChangeSignalTests(Containers containers)
         builder.Services.AddSingleton<IParts, AllOn>();
         new FeedingModule().AddServices(builder.Services, new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:foyer", database)]).Build());
         var host = builder.Build();
-        await host.StartAsync(Ct);
+        using (WhoseRecords.Nobody()) await host.StartAsync(Ct);
         await UntilAsync(() => host.Services.GetRequiredService<ChangeSignal>().IsListening);
         return host;
     }
@@ -54,6 +55,7 @@ public class ChangeSignalTests(Containers containers)
     [Fact]
     public async Task A_sleep_started_and_ended_in_one_program_shows_in_the_other()
     {
+        using var whose = WhoseRecords.Of(1);
         var database = await containers.NewDatabaseAsync();
         using var one = await ProgramAsync(database);
         using var other = await ProgramAsync(database);
@@ -64,6 +66,32 @@ public class ChangeSignalTests(Containers containers)
 
         await SleepAsync(other, s => s.EndCurrentSleepSessionAsync());
         await UntilAsync(() => !Kept(one).IsCurrentlySleeping, 2);
+    }
+
+    /// <summary>What's kept in memory is read again out of any request, for every child at once.</summary>
+    [Fact]
+    public async Task Two_children_asleep_at_once_are_each_kept_as_they_are()
+    {
+        var database = await containers.NewDatabaseAsync();
+        await using (var data = NpgsqlDataSource.Create(Containers.Plainly(database)))
+        await using (var c = data.CreateCommand("""INSERT INTO "Babies" ("Name", "Sex", "Notes", "SortOrder", "PutAway", "CreatedAt", "IsDeleted") VALUES ('B', '', '', 1, false, now(), false), ('C', '', '', 2, false, now(), false)""")) await c.ExecuteNonQueryAsync(Ct);
+        using var one = await ProgramAsync(database);
+        using var other = await ProgramAsync(database);
+        using (WhoseRecords.Of(1)) await SleepAsync(one, s => s.StartSleepSessionAsync(DateTime.UtcNow.AddMinutes(-50)));
+        using (WhoseRecords.Of(2)) await SleepAsync(one, s => s.StartSleepSessionAsync(DateTime.UtcNow.AddMinutes(-20)));
+        await UntilAsync(() => Since(1) is not null && Since(2) is not null);
+        Assert.Equal(30, (Since(2)!.Value - Since(1)!.Value).TotalMinutes, 1.0);
+        Assert.Null(Since(3));
+        using (WhoseRecords.Of(1)) await SleepAsync(other, s => s.EndCurrentSleepSessionAsync());
+        await UntilAsync(() => Since(1, one) is null);
+        Assert.NotNull(Since(2, one));
+        Assert.Throws<InvalidOperationException>(() => Kept(one).IsCurrentlySleeping);
+
+        DateTime? Since(int baby, IHost? program = null)
+        {
+            using var whose = WhoseRecords.Of(baby);
+            return Kept(program ?? other).CurrentStartTimeUtc;
+        }
     }
 
     [Fact]
@@ -86,11 +114,12 @@ public class ChangeSignalTests(Containers containers)
     [Fact]
     public async Task What_was_missed_while_cut_off_is_caught_up()
     {
+        using var whose = WhoseRecords.Of(1);
         var database = await containers.NewDatabaseAsync();
         using var one = await ProgramAsync(database);
         await using var admin = NpgsqlDataSource.Create(Containers.Plainly(database));
         // Written by something that says nothing, then the listening connection is cut.
-        await using (var c = admin.CreateCommand("""INSERT INTO "SleepSessions" ("StartTime", "CreatedAt", "IsDeleted") VALUES (now(), now(), false)""")) await c.ExecuteNonQueryAsync(Ct);
+        await using (var c = admin.CreateCommand("""INSERT INTO "SleepSessions" ("BabyId", "StartTime", "CreatedAt", "IsDeleted") VALUES (1, now(), now(), false)""")) await c.ExecuteNonQueryAsync(Ct);
         Assert.False(Kept(one).IsCurrentlySleeping);
         await using (var c = admin.CreateCommand("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND query ILIKE 'LISTEN%'")) Assert.Equal(1L, await c.ExecuteScalarAsync(Ct));
         await UntilAsync(() => Kept(one).IsCurrentlySleeping);
