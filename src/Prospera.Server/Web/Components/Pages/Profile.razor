@@ -1,28 +1,45 @@
 @page "/profile"
+@inject ProsperaApiClient Api
 @inject PageState State
 <PageHead Title="Your profile" />
-@if (State.Me?.Person is { } me)
-{
-    <section class="panel">
-        <ul class="list">
+<section class="sheet" aria-label="You and this browser">
+    @if (State.Me?.Person is { } me)
+    {
+        <ul class="part rows">
             <li>
                 <Avatar Name="@me.DisplayName" Order="State.MyOrder" />
-                <span class="list-main"><strong>@me.DisplayName</strong><small>Change your name or your sign-in under <a href="/people">People</a>.</small></span>
+                <span class="row-main"><strong class="row-name">@me.DisplayName</strong><span class="row-meta">Your sign-in is under <a href="/people">People</a>.</span></span>
+                <span class="row-end--acts"><PanelLink Href="@($"/people/{me.Id}/rename")" Class="row-act" aria-label="@($"Rename {me.DisplayName}")">Rename</PanelLink></span>
             </li>
         </ul>
-    </section>
-}
-<section class="panel" aria-labelledby="theme">
-    <h2 id="theme">Theme</h2>
-    <ThemeSwitch />
-    <p class="small soft">Auto follows your device. The choice is for this browser only.</p>
+    }
+    <div class="part profile-theme">
+        <h2 id="theme">Theme</h2>
+        <ThemeSwitch />
+        <p class="part-note">Auto follows your device. The choice is for this browser only.</p>
+    </div>
 </section>
-<AssistantPanel />
-@* The same links as the menu under your avatar, for a browser without popovers. *@
-<section class="panel" aria-labelledby="household">
-    <h2 id="household">The household</h2>
-    <ul class="list">
-        @foreach (var link in AppPages.SetUp.Where(l => l.Href != "/profile")) { <li><Icon Name="@link.Icon" /><span class="list-main"><a class="tap" href="@link.Href">@link.Label</a></span></li> }
+<section class="sheet" aria-label="The household">
+    @* The same links as the menu under your avatar, for a browser without popovers. *@
+    <ul class="rows">
+        @if (access is { Available: true })
+        {
+            <li id="assistant">
+                <span class="row-ico row-ico--quiet"><Icon Name="question" /></span>
+                <span class="row-main"><PanelLink Href="@AssistantForms.Page" Class="row-name">AI assistant</PanelLink><span class="row-meta">@(access.On ? "An assistant you connect can read the household's figures." : "No assistant can read anything.")</span></span>
+                <span class="state @(access.On ? "state--new" : "state--seen")"><Icon Name="@(access.On ? "check" : "info")" />@(access.On ? "On" : "Off")</span>
+            </li>
+        }
+        @foreach (var link in AppPages.SetUp.Where(l => l.Href != "/profile"))
+        {
+            <li><span class="row-ico row-ico--quiet"><Icon Name="@link.Icon" /></span><span class="row-main"><a class="row-name" href="@link.Href">@link.Label</a></span><Icon Name="right" /></li>
+        }
     </ul>
 </section>
 <SignOutForm />
+
+@code {
+    private AssistantAccess? access;
+
+    protected override async Task OnInitializedAsync() => access = await Api.GetAssistantAccessAsync();
+}

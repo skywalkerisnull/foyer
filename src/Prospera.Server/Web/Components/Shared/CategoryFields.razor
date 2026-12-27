@@ -1,4 +1,6 @@
-@* What a category is, in a PostForm. The page has the "category-groups" list that suggests groups. *@
+@inject ProsperaApiClient Api
+@* What a category is, in a PostForm. *@
+<datalist id="category-groups">@foreach (var group in groups) { <option value="@group"></option> }</datalist>
 <div class="form-grid">
     <Field Name="name" Label="Name" Value="@Category?.Name" autocomplete="off" />
     <Field Name="group" Label="Group" Value="@Category?.Group" autocomplete="off" list="category-groups" Hint="Pick one, or type a new one." />
@@ -13,6 +15,10 @@
 @code {
     /// <summary>The category as it is saved; null for a new one.</summary>
     [Parameter] public Category? Category { get; set; }
+
+    private List<string> groups = [];
+
+    protected override async Task OnInitializedAsync() => groups = [.. (await Api.ListCategoriesAsync(includeArchived: true)).Select(c => c.Group).Distinct()];
 
     private bool InUse => Category is { InUse: true };
 }

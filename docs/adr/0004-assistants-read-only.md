@@ -32,7 +32,7 @@ It uses the official `ModelContextProtocol.AspNetCore` package (Apache-2.0), as 
 ## Consequences
 
 - To let assistants see more: mark the method, write the field in `src/Prospera.Server/Mcp`, and change the pinned lists in
-  `AssistantAccessTests` and `AssistantToolTests`. The profile page and the spec say what is sent, so change them too.
+  `AssistantAccessTests` and `AssistantToolTests`. The panel `/profile/assistant` and the spec say what is sent, so change them too.
 - A method marked `[AssistantMayRead]` must change no row. A test compares the whole database before and after.
 - An assistant's forecasts leave out pay before tax, super contributions and all tax, decided in `PlanBuilder` by who asks. They differ from the pages', and say so.
   Anything new that a forecast works out from gross pay or taxable income must be left out there too: a test varies both and compares every answer. `HouseholdMemory`

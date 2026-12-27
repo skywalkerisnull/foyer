@@ -17,10 +17,10 @@ internal sealed record MenuLink(string Href, string Label, string Icon, string? 
 /// <param name="Links">Its pages in order. A single one shows no tabs.</param>
 /// <param name="Ahead">js/pages.js fetches it before it is asked for. Not for one that works out a forecast.</param>
 /// <param name="Also">Other addresses that belong to it.</param>
-internal sealed record AppArea(string Href, string Label, string Icon, IReadOnlyList<MenuLink> Links, bool Ahead = false, string? Also = null)
+internal sealed record AppArea(string Href, string Label, string Icon, IReadOnlyList<MenuLink> Links, bool Ahead = false, params string[] Also)
 {
     /// <summary>Whether the page shown is one of its, or belongs to one: /recurring and /week/settings are Budget's.</summary>
-    public bool Has(PathString path) => Links.Any(l => AppPages.IsCurrent(l, path)) || (Also is not null && path.StartsWithSegments(Also));
+    public bool Has(PathString path) => Links.Any(l => AppPages.IsCurrent(l, path)) || Also.Any(a => path.StartsWithSegments(a));
 }
 
 /// <summary>The pages there are, and the menu to them.</summary>
@@ -29,7 +29,7 @@ internal static class AppPages
     /// <summary>The menu, in order. A tab shows once a page with that <c>@page</c> address exists.</summary>
     public static readonly IReadOnlyList<AppArea> Areas = AreasThere(
     [
-        new("/", "Home", "home", [new("/", "Home", "home")], Ahead: true, Also: SearchEndpoints.Page),
+        new("/", "Home", "home", [new("/", "Home", "home")], Ahead: true, SearchEndpoints.Page, "/net-worth", "/in-and-out", "/attention"),
         new("/week", "Budget", "budget",
         [
             new("/week", "This week", "budget"),

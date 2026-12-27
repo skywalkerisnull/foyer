@@ -109,6 +109,9 @@ public partial class ShellTests(ProsperaFixture fixture)
     [InlineData("/forecast/assumptions", "Plan", "Forecast")]
     [InlineData("/import", "Activity", "Import")]
     [InlineData("/search", "Home", null)]
+    [InlineData("/net-worth", "Home", null)]
+    [InlineData("/in-and-out", "Home", null)]
+    [InlineData("/attention", "Home", null)]
     [InlineData("/people", null, null)]
     public async Task A_page_is_lit_in_the_menu_and_in_its_tabs(string page, string? area, string? tab)
     {
