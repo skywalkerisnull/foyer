@@ -392,6 +392,25 @@ public partial class SharedSpendingTests
             }
         }
 
+        // Two payments leave on Friday 27 November, one of them on the card by the 28th. Each settles something from before the 30th and something of that day.
+        foreach (var (arrives, before, after) in new[] { (Day(2026, 11, 30), 97_31L, 41_07L), (Day(2026, 11, 28), 63_19L, 28_53L) })
+        {
+            var (one, two) = (await home.SpendAsync(month.AlexCard, Day(2026, 11, 25), -before, "Hardware"), await home.SpendAsync(month.AlexCard, Day(2026, 11, 30), -after, "Garden"));
+            var (sent, got) = (await home.SpendAsync(scene.Everyday, Day(2026, 11, 27), -before - after, "Out"), await home.SpendAsync(month.AlexCard, arrives, before + after, "In"));
+            await month.Api.LinkTransferAsync(new() { OutId = sent.Id, InId = got.Id }, Ct);
+            await SettleAsync(month, got, one, two);
+        }
+
+        // What is owed now is the same wherever it starts, there and back again.
+        var asItWas = await OwedNowAsync();
+        foreach (var monday in new[] { Day(2026, 11, 30), Day(2026, 12, 7), Day(2026, 11, 2) })
+        {
+            await month.TurnOnAsync(new() { On = true, From = monday });
+            Assert.Equal(asItWas, await OwedNowAsync());
+        }
+
+        async Task<List<(string, string, long)>> OwedNowAsync() => [.. (await month.Api.GetSharingAsync(Ct)).Owed.Select(o => (o.BudgetId, o.OtherBudgetId, o.Cents)).Order()];
+
         var sharing = await month.Api.GetSharingAsync(Ct);
         var lines = new Dictionary<string, List<BudgetLine>>();
         foreach (var budget in new[] { BudgetScene.Joint, month.Alex, month.Sam }) lines[budget] = await LinesAsync(month, budget);
