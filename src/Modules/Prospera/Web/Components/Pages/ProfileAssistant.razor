@@ -1,3 +1,12 @@
 @page "/prospera/profile/assistant"
 @attribute [Panel]
+@inject ProsperaApiClient Api
 <PanelPage Title="AI assistant" Back="/prospera/profile"><AssistantPanel /></PanelPage>
+
+@code {
+    // Asked by the page, not only by its panel: Foyer then shows its own page for what isn't there.
+    protected override async Task OnInitializedAsync()
+    {
+        if (!(await Api.GetAssistantAccessAsync()).Available) throw new ApiNotFoundException();
+    }
+}

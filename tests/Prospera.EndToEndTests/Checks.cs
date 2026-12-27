@@ -2,7 +2,7 @@ using Microsoft.Playwright;
 
 namespace Prospera.EndToEndTests;
 
-/// <summary>Scripts that look at the page a browser has open. <see cref="TooWide"/> and <see cref="TooSmall"/> give what is wrong with it.</summary>
+/// <summary>Scripts that look at the page a browser has open. <see cref="TooWide"/> and <see cref="TooSmall"/> give what is wrong with it. Foyer's page scrolls within #main.</summary>
 internal static class Checks
 {
     /// <summary>Waits until every figure is there: a page may open before them.</summary>
@@ -45,7 +45,10 @@ internal static class Checks
     /// <summary>The page if it is wider than the window, and each control that sticks out of its column, form or panel.</summary>
     public const string TooWide = """
         () => {
-            const found = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide, with ${[...document.querySelectorAll('body *')]
+            const main = document.getElementById('main');
+            if (!main) return [`it isn't a page: ${document.body.innerText.slice(0, 200)}`];
+            const wide = Math.max(document.documentElement.scrollWidth, main.scrollWidth + innerWidth - main.clientWidth);
+            const found = wide > innerWidth ? [`the page is ${wide} wide, with ${[...document.querySelectorAll('body *')]
                 .filter(e => e.checkVisibility() && e.getBoundingClientRect().right > innerWidth).map(e => e.tagName + '.' + e.classList).slice(0, 5)}`] : [];
             for (const control of document.querySelectorAll(':is(main, #over) :is(input, select, textarea):not([type=hidden], .visually-hidden)')) {
                 if (!control.checkVisibility()) continue;
@@ -99,6 +102,7 @@ internal static class Checks
             const found = new Map();
             for (const target of document.querySelectorAll('a[href], button, summary, select, textarea, input:not([type=hidden])')) {
                 if (document.getElementById('over')?.open && !target.closest('#over')) continue; // the page behind can't be pressed
+                if (!target.closest('main, #over')) continue; // the frame is Foyer's
                 if (!target.checkVisibility({ visibilityProperty: true }) || target.closest('.visually-hidden, .skip')) continue;
                 // A tick box is pressed by its label.
                 const box = (target.matches('[type=checkbox], [type=radio]') ? target.closest('label') ?? target : target).getBoundingClientRect();

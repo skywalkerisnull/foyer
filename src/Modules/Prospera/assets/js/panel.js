@@ -29,7 +29,7 @@
 
   var SHAPES_AFTER = 150, SAID_FOR = 6000;
   var IS_PANEL = /<section id="panel" data-kind="(side|modal)"/;
-  var asked = 0, opener = null, titleUnder = null, clean = '', refused = false, after = null, saidUntil = null, closing = false;
+  var asked = 0, opener = null, title = '', clean = '', refused = false, after = null, saidUntil = null, closing = false;
 
   function pages() { return window.prosperaPages; }
   function here() { return pages().pathOf(location.href); }
@@ -48,7 +48,6 @@
 
   function shapes(kind) {
     quiet();
-    if (!over.open) titleUnder = document.title;
     over.replaceChildren(document.getElementById('over-waiting').content.cloneNode(true));
     panel().setAttribute('aria-busy', 'true');
     shape(kind);
@@ -59,8 +58,9 @@
 
   function show(html) {
     quiet();
-    if (!over.open) titleUnder = document.title;
     window.htmx.swap('#over', html, { swapStyle: 'innerHTML', settleDelay: 0 }, { select: '#panel' }); // sets the title too
+    title = document.title;
+    pages().title(title);
     shape(panel().dataset.kind);
     settle(false);
     focusOn(panel().querySelector('[autofocus]') || onlyForm() || panel().querySelector('h1'));
@@ -130,7 +130,7 @@
     quiet();
     if (over.open) {
       over.close();
-      document.title = titleUnder;
+      pages().title();
       over.replaceChildren();
       focusOn(found(opener) || document.getElementById('main'));
     }
@@ -221,7 +221,7 @@
     asked++;
     quiet();
     over.close();
-    document.title = titleUnder;
+    pages().title();
     over.replaceChildren();
     pages().go(new URL(href, location.href).href, 'push');
   }
@@ -240,7 +240,7 @@
       event.preventDefault();
       if (!keep()) ask(close);
     });
-    over.addEventListener('close', function () { if (over.childElementCount && !over.open) { document.title = titleUnder; over.replaceChildren(); close(); } });
+    over.addEventListener('close', function () { if (over.childElementCount && !over.open) { pages().title(); over.replaceChildren(); close(); } });
   }
 
   window.addEventListener('popstate', function (event) {
@@ -344,8 +344,7 @@
   }
   // The page under it is brought up to date while the panel stays, so the title stays the panel's.
   function under(refreshed) {
-    var title = document.title;
-    refreshed.then(function () { if (over.open) { titleUnder = document.title; document.title = title; } });
+    refreshed.then(function () { if (over.open) pages().title(title); });
   }
 
   // ---- What was done, said once ----

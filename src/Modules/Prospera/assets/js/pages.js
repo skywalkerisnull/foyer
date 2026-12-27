@@ -44,8 +44,12 @@
     // The browser moves within a page by itself.
     return url.origin !== location.origin || (url.hash && url.pathname + url.search === shown) ? null : a;
   }
-  // The shell leaves every link to a panel alone, but on a panel's own page there is nothing to open one over.
-  function isOwn(link) { return link.hasAttribute('data-panel') && isPage(new URL(link.href)) && document.querySelector('#app #panel') !== null; }
+  // The shell leaves every link to a panel alone, but on a panel's own page there is nothing to open one over. And it shows a page from its
+  // start: one with a place in it is asked for whole, so that the place is there.
+  function isOwn(link) {
+    var url = new URL(link.href);
+    return isPage(url) && (link.hasAttribute('data-panel') ? document.querySelector('#app #panel') !== null : url.hash !== '');
+  }
   function isPlain(event) { return !event.defaultPrevented && !(event.button > 0) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey; }
 
   // ---- Fetching ----
@@ -87,8 +91,18 @@
     if (old) old.removeAttribute('aria-current');
     link.setAttribute('aria-current', says);
   }
-  // The shell's page.
-  function told() { document.dispatchEvent(new CustomEvent('htmx:afterSwap', { detail: { boosted: true, target: document.getElementById('app') } })); }
+  // Another part's script may write its own words before the title, as Mise's timers do, over the one it found when the shell last put a page
+  // in place. So it is told whenever that changes here, and the title without those words is kept.
+  var title = document.title;
+  function titled() { document.dispatchEvent(new CustomEvent('foyer:page', { detail: { by: 'prospera' } })); }
+  function isMine(event) { return !!event.detail && event.detail.by === 'prospera'; }
+  window.addEventListener('foyer:page', function (event) { if (!isMine(event)) title = document.title; }, true); // before anyone else
+  // A page is in place: for the shell and the other parts, as when the shell does it.
+  function told() {
+    title = document.title;
+    titled();
+    document.dispatchEvent(new CustomEvent('htmx:afterSwap', { detail: { boosted: true, target: document.getElementById('app') } }));
+  }
   function unlight() {
     if (!lit) return;
     lit.link.removeAttribute('aria-current');
@@ -134,8 +148,8 @@
       shown = pathOf(href);
       lit = null;
       window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' });
-      busy(false);
       told();
+      busy(false);
       var at = place();
       if (how === 'back') scrollTo(to);
       else if (at) at.scrollIntoView({ behavior: 'instant' });
@@ -260,8 +274,11 @@
       var known = parts.every(function (part) { var its = page.getElementById(part.id); return its && !its.hasAttribute('data-later'); });
       if (!page.getElementById('app')) throw new Error('no page');
       done();
-      if (known) parts.forEach(function (part) { window.htmx.swap(part, html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#' + part.id }); });
-      else window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' }); // it has become another page
+      if (known) parts.forEach(function (part) { window.htmx.swap(part, html, { swapStyle: 'outerHTML', settleDelay: 0, ignoreTitle: true }, { select: '#' + part.id }); });
+      else {
+        window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' }); // it has become another page
+        told();
+      }
       var at = place();
       if (at && !had && Math.abs(top() - from) < 2) { at.scrollIntoView({ behavior: 'instant' }); focusOn(at); }
     }).catch(failed);
@@ -333,16 +350,21 @@
       delete kept[keyOf(page)];
       var to = top(), find = mark(document.activeElement);
       window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' });
+      told();
       scrollTo(to);
       if (find) focusOn(find() || document.getElementById('main'));
       going = '';
-      told();
       document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: true, same: true } }));
     }).catch(function () { if (mine === asked) location.replace(pathOf(location.href)); });
   }
   window.prosperaPages = {
     shown: function () { return shown; },
     top: top,
+    // The page's title goes back once a panel's is over.
+    title: function (own) {
+      document.title = own || title;
+      titled();
+    },
     pathOf: pathOf,
     isPage: function (href) { return isPage(new URL(href, location.href)); },
     isOurs: isOurs,
@@ -368,7 +390,8 @@
   }
   document.addEventListener('prospera:shown', start);
   // The shell has put a page in place: Prospera's or not, what was held for the one before it is no use now.
-  document.addEventListener('foyer:page', function () {
+  document.addEventListener('foyer:page', function (event) {
+    if (isMine(event)) return;
     asked++;
     going = '';
     lit = null;

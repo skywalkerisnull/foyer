@@ -14,7 +14,7 @@ public class JourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("alex-" + tag, choose: false);
         await page.GetByLabel("I'm new").CheckAsync();
         await page.ClickAsync("button:text-is('Continue')");
-        await page.WaitForURLAsync(fixture.BaseUrl + "/");
+        await page.WaitForURLAsync(fixture.BaseUrl + E2eHost.Overview);
 
         await AddAccountAsync(page, "Everyday " + tag, "1000.00");
         await AddAccountAsync(page, "Card " + tag, "250.00", "CreditCard");
@@ -55,10 +55,10 @@ public class JourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:text-is('Import ticked rows')");
 
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Imported");
-        await Assertions.Expect(page.Locator(".notice")).ToContainTextAsync($"1 transaction saved to Everyday {tag}.");
+        await Assertions.Expect(page.Locator("main .notice")).ToContainTextAsync($"1 transaction saved to Everyday {tag}.");
         await page.ClickAsync("a:text-is('Categorise them')");
         await Assertions.Expect(page.Locator(".tx-desc")).ToHaveTextAsync(["Corner Store " + tag]);
-        await page.GotoAsync(fixture.BaseUrl + "/accounts");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/accounts");
         await Assertions.Expect(page.Locator(".acc-cols li", new() { HasText = "Everyday " + tag })).ToContainTextAsync("$80.00");
     }
 
@@ -88,10 +88,10 @@ public class JourneyTests(E2eFixture fixture)
         await offer.GetByLabel("Run all rules now").CheckAsync();
         await offer.GetByRole(AriaRole.Button, new() { Name = "Add rule" }).ClickAsync();
 
-        await Assertions.Expect(page.Locator("#said")).ToContainTextAsync("Rule added. Your rules gave 1 transaction a category.");
+        await Assertions.Expect(page.Locator("#prospera-said")).ToContainTextAsync("Rule added. Your rules gave 1 transaction a category.");
         await Assertions.Expect(page.Locator(".tx", new() { HasText = $"{tag} South" }).Locator(".tx-cat")).ToContainTextAsync("Groceries by a rule");
         await Assertions.Expect(page.Locator(".tx", new() { HasText = "Bus Fares" }).Locator(".tx-cat")).ToContainTextAsync("Choose");
-        await page.GotoAsync(fixture.BaseUrl + "/categories?view=rules");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/categories?view=rules");
         await Assertions.Expect(page.Locator("#rules li", new() { HasText = $"Corner Store {tag}" })).ToContainTextAsync("Groceries");
     }
 
@@ -105,17 +105,17 @@ public class JourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync($"alex-{tag}", width: 390, height: 844);
         foreach (var name in new[] { "Maximiliana Featherstonehaugh ", "Bartholomewchristopherfeatherstonehaughs " })
         {
-            await page.GotoAsync(fixture.BaseUrl + "/people");
+            await page.GotoAsync(fixture.BaseUrl + "/prospera/people");
             await page.OpenPanelAsync("Add person");
-            await page.Locator("form[action='/people/add'] input[name=display_name]").FillAsync(name + tag);
-            await page.Locator("form[action='/people/add'] button").ClickAsync();
+            await page.Locator("form[action='/prospera/people/add'] input[name=display_name]").FillAsync(name + tag);
+            await page.Locator("form[action='/prospera/people/add'] button").ClickAsync();
             await Assertions.Expect(page.Locator(".rows strong", new() { HasText = name + tag })).ToBeVisibleAsync();
         }
 
         var person = (await page.GetAttributeAsync("main a[href$='/rename']", "href"))![..^"/rename".Length];
 
         var newcomer = await fixture.SignInAsync($"newcomer-{tag}", width: 390, height: 844, choose: false);
-        Assert.StartsWith(fixture.BaseUrl + "/choose", newcomer.Url, StringComparison.Ordinal);
+        Assert.StartsWith(fixture.BaseUrl + "/prospera/choose", newcomer.Url, StringComparison.Ordinal);
         Assert.Empty(await newcomer.EvaluateAsync<string[]>(Checks.TooWide));
 
         var account = $"Everyday spending and household bills {tag}";
@@ -127,17 +127,17 @@ public class JourneyTests(E2eFixture fixture)
         var imported = page.Url;
         await UploadAsync(page, account, file + "nonsense,Bad date,-1.00\n05/02/2026,Another,-7.00\n");
         var draft = page.Url;
-        await page.GotoAsync(fixture.BaseUrl + "/transactions?text=merchant");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/transactions?text=merchant");
         var transaction = (await page.GetAttributeAsync(".tx-desc", "href"))!.Split('?')[0];
-        await page.GotoAsync(fixture.BaseUrl + "/accounts");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/accounts");
         await page.Locator("main .row-name", new() { HasText = account }).First.ClickAsync();
         await page.WaitForURLAsync("**/accounts/*-*");
 
         var accountPage = page.Url;
-        await page.GotoAsync(fixture.BaseUrl + "/week");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/week");
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "alex-" + tag }).ClickAsync();
         await page.OpenPanelAsync("Add envelope");
-        var adding = page.Locator("form[action^='/week/add']");
+        var adding = page.Locator("form[action^='/prospera/week/add']");
         await adding.GetByLabel("Name", new() { Exact = true }).FillAsync("Householdgoodsandgroceriesandeverythingelse " + tag);
         await adding.GetByLabel("Each week").FillAsync("1234567.89");
         await adding.GetByLabel("Groceries", new() { Exact = true }).CheckAsync();
@@ -146,7 +146,7 @@ public class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync("**/week/envelopes/*");
         var envelopePage = page.Url;
 
-        await page.GotoAsync(fixture.BaseUrl + "/goals/add");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/goals/add");
         await page.GetByLabel("Account or envelope").SelectOptionAsync(new Uri(accountPage).Segments[^1]);
         await page.GetByLabel("What is it for?").FillAsync("Agoalwithalongunbrokennamethatgoeson " + tag);
         await page.GetByLabel("Amount").FillAsync("9999999.99");
@@ -155,8 +155,8 @@ public class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync("**/goals/*-*");
         var goal = page.Url;
 
-        await page.GotoAsync(fixture.BaseUrl + "/whatif/add");
-        await page.Locator("form[action^='/whatif/add'] input[name=name]").FillAsync(new string('w', 40) + tag);
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/whatif/add");
+        await page.Locator("form[action^='/prospera/whatif/add'] input[name=name]").FillAsync(new string('w', 40) + tag);
         await page.ClickAsync("button:text-is('Create what-if')");
         await page.WaitForURLAsync("**/whatif/*-*"); // not /whatif/add, where it is already
         var whatIf = page.Url;
@@ -173,10 +173,10 @@ public class JourneyTests(E2eFixture fixture)
 
         var change = await page.Locator(".change-rows a").First.GetAttributeAsync("href");
 
-        await page.GotoAsync(fixture.BaseUrl + "/shares");
-        await page.Locator("main a[href='/shares/account/add']").First.ClickAsync();
-        await page.Locator("form[action^='/shares/account/add']").GetByLabel("Name", new() { Exact = true }).FillAsync("Shareswithalongunbrokenname " + tag);
-        await page.Locator("form[action^='/shares/account/add'] label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/shares");
+        await page.Locator("main a[href='/prospera/shares/account/add']").First.ClickAsync();
+        await page.Locator("form[action^='/prospera/shares/account/add']").GetByLabel("Name", new() { Exact = true }).FillAsync("Shareswithalongunbrokenname " + tag);
+        await page.Locator("form[action^='/prospera/shares/account/add'] label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
         await page.ClickAsync("button:text-is('Add account')");
         await page.WaitForURLAsync("**/shares/add*");
         await page.GetByLabel("Units").FillAsync("99999.12345678");
@@ -187,7 +187,7 @@ public class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync("**/shares/*-*/*-*");
         var holding = page.Url;
 
-        await page.GotoAsync(fixture.BaseUrl + "/categories");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/categories");
         await page.OpenPanelAsync("Add category");
         await page.Locator("#panel").GetByLabel("Name", new() { Exact = true }).FillAsync(new string('c', 40) + tag);
         await page.Locator("#panel").GetByLabel("Group").FillAsync("Agroupwithalongunbrokennamethatgoeson" + tag[..8]);
@@ -195,17 +195,17 @@ public class JourneyTests(E2eFixture fixture)
         var added = page.Locator(".cat-names a", new() { HasText = tag });
         await Assertions.Expect(added).ToBeVisibleAsync();
         var category = (await added.GetAttributeAsync("href"))![..^"/edit".Length];
-        await page.GotoAsync(fixture.BaseUrl + "/categories?view=rules");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/categories?view=rules");
         await page.OpenPanelAsync("Add rule");
         await page.Locator("#panel").GetByLabel("Description contains").FillAsync("Unbroken" + new string('r', 60) + tag);
-        await page.Locator("#panel").GetByLabel("Use this category").SelectOptionAsync(category["/categories/".Length..]);
+        await page.Locator("#panel").GetByLabel("Use this category").SelectOptionAsync(category["/prospera/categories/".Length..]);
         await page.ClickAsync("#panel button:text-is('Add rule')");
         var ruled = page.Locator("#rules a.row-name", new() { HasText = tag });
         await Assertions.Expect(ruled.Last).ToBeVisibleAsync();
         var rule = (await ruled.Last.GetAttributeAsync("href"))!.Split("/edit")[0];
 
         // Shared spending is off here, so no card payment has a page. PageCheckTests looks at that one.
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person, goal, change![..change!.LastIndexOf('/')], transaction, new Uri(imported).AbsolutePath, category, rule).Append(imported).Append("/categories?view=rules").ToList();
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/prospera/settle", person, goal, change![..change!.LastIndexOf('/')], transaction, new Uri(imported).AbsolutePath, category, rule).Append(imported).Append("/prospera/categories?view=rules").ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));
@@ -230,9 +230,9 @@ public class JourneyTests(E2eFixture fixture)
     /// <summary>An everyday account of the person signed in alone, open since 1 January 2026.</summary>
     private async Task AddAccountAsync(IPage page, string name, string balance, string kind = "Transaction")
     {
-        await page.GotoAsync(fixture.BaseUrl + "/accounts");
-        await page.Locator("a[href='/accounts/add']").First.ClickAsync();
-        var form = page.Locator("form[action='/accounts/add']");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/accounts");
+        await page.Locator("a[href='/prospera/accounts/add']").First.ClickAsync();
+        var form = page.Locator("form[action='/prospera/accounts/add']");
         await form.Locator("input[name=name]").FillAsync(name);
         await form.Locator("select[name=kind]").SelectOptionAsync(kind);
         await form.Locator("input[name=opening_date]").FillAsync("2026-01-01");

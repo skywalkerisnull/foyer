@@ -8,14 +8,15 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
-using Prospera.Server.Auth;
+using Prospera.IntegrationTests;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.EndToEndTests;
 
-/// <summary>The real server on Kestrel, and browsers signed in to it through the provider's login page.</summary>
+/// <summary>Foyer on Kestrel, and browsers signed in to it through the provider's login page.</summary>
 public sealed class E2eHost : IAsyncDisposable
 {
+    public const string Overview = "/prospera/overview";
     private static readonly HashSet<int> Taken = [];
 
     private readonly E2eFixture fixture;
@@ -32,17 +33,18 @@ public sealed class E2eHost : IAsyncDisposable
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
-            b.UseSetting("ConnectionStrings:prospera", database);
+            b.UseSetting("ConnectionStrings:foyer", database);
             b.UseSetting("Auth:Authority", fixture.Issuer);
-            b.UseSetting("Auth:MockSignIn", "true");
-            b.UseSetting("Auth:InventedData", "true");
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
-            b.UseSetting("Auth:AssistantAudience", "prospera-assistant-api");
-            b.UseSetting("Auth:AssistantScope", "assistant_read");
-            b.UseSetting("Auth:AssistantClientId", "prospera-assistant");
-            b.UseSetting("Api:BaseUrl", baseUrl + "/");
+            b.UseSetting("Self:BaseUrl", baseUrl + "/");
             b.UseUrls(baseUrl);
-            if (today is { } day) b.ConfigureTestServices(s => s.AddSingleton(sp => new HouseholdClock(new Noon(day), sp.GetRequiredService<IConfiguration>())));
+            if (today is not { } day) return;
+            b.UseSetting("Modules", "foyer,prospera"); // a new database is ready sooner
+            b.ConfigureTestServices(s =>
+            {
+                s.AddSingleton(sp => new HouseholdClock(new Noon(day), sp.GetRequiredService<IConfiguration>()));
+                s.AddAssistantDoor(fixture.Issuer);
+            });
         });
         factory.UseKestrel();
         // Migrating a new database takes a while, and other tests are running.
@@ -68,30 +70,31 @@ public sealed class E2eHost : IAsyncDisposable
             ViewportSize = new() { Width = width, Height = height },
             ColorScheme = colorScheme,
             HasTouch = touch,
+            ServiceWorkers = ServiceWorkerPolicy.Block, // Playwright can't hold back what a service worker answers
         });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(BaseUrl + "/");
+        await page.GotoAsync(BaseUrl + Overview);
         await page.FillAsync("input[name=username]", username);
         await page.ClickAsync("input[type=submit]");
         await page.WaitForURLAsync(url => url.StartsWith(BaseUrl + "/", StringComparison.Ordinal) && !url.Contains("/signin-oidc", StringComparison.Ordinal));
-        if (choose && page.Url.StartsWith(BaseUrl + "/choose", StringComparison.Ordinal))
+        if (choose && page.Url.StartsWith(BaseUrl + "/prospera/choose", StringComparison.Ordinal))
         {
             await page.GetByLabel("I'm new").CheckAsync();
             await page.ClickAsync("button:text-is('Continue')");
-            await page.WaitForURLAsync(BaseUrl + "/");
+            await page.WaitForURLAsync(BaseUrl + Overview);
         }
 
         return page;
     }
 
     /// <summary>A client of the API for the same sign-in, to set a scene without a browser.</summary>
-    public Task<HttpClient> ApiAsync(string username) => ClientAsync(username, ProsperaRoles.Member);
+    public Task<HttpClient> ApiAsync(string username) => ClientAsync(username, "person");
 
-    /// <summary>Asks the MCP server as this person's assistant.</summary>
+    /// <summary>Asks the MCP server as this person's assistant, by <see cref="AssistantDoor"/>.</summary>
     public async Task AskAsAssistantAsync(string username, string tool, string arguments = "{}")
     {
         using var client = await ClientAsync(username, "assistant_read");
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/prospera/mcp")
         {
             Content = new StringContent($$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{ "name":"{{tool}}","arguments":{{arguments}} } }""", System.Text.Encoding.UTF8, "application/json"),
             Headers = { Accept = { new("application/json"), new("text/event-stream") } },

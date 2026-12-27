@@ -46,13 +46,13 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
         await AgreesAsync([faster], [rates], [faster, rates]);
 
         // A copy has the same changes, so the same answer.
-        await page.GotoAsync($"{scene.Host.BaseUrl}/whatif/{faster}");
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/whatif/{faster}");
         // The words folded away, which say nothing of the name.
         var answer = await page.Locator(More + " > div").TextContentAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Make a copy" }).ClickAsync();
         await ArrivedAsync("Copy of Pay $500 more a month", from: faster);
         Assert.Equal(answer, await page.Locator(More + " > div").TextContentAsync());
-        await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/whatif");
         await Assertions.Expect(page.Locator(".compare a")).ToHaveCountAsync(3);
 
         // Unticking everything compares nothing, unlike opening the page.
@@ -63,7 +63,7 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
 
         async Task StartAsync(string question, string name)
         {
-            await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
+            await page.GotoAsync(scene.Host.BaseUrl + "/prospera/whatif");
             if (await page.Locator(".compare").CountAsync() > 0) await page.OpenPanelAsync("New what-if", javaScript);
             await page.Locator("main a, #over a").Filter(new() { HasText = question }).Locator("visible=true").First.ClickAsync();
             await form.GetByLabel("What to call this what-if").FillAsync(name);
@@ -71,7 +71,7 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
 
         async Task<string> ArrivedAsync(string name, string from = "new")
         {
-            await page.WaitForURLAsync(url => new Uri(url).AbsolutePath.StartsWith("/whatif/", StringComparison.Ordinal) && !new Uri(url).AbsolutePath.EndsWith(from, StringComparison.Ordinal));
+            await page.WaitForURLAsync(url => new Uri(url).AbsolutePath.StartsWith("/prospera/whatif/", StringComparison.Ordinal) && !new Uri(url).AbsolutePath.EndsWith(from, StringComparison.Ordinal));
             await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync(name);
             await Assertions.Expect(page.Locator("section[aria-label='What it comes to']")).ToBeVisibleAsync();
             return new Uri(page.Url).Segments[^1];
@@ -82,7 +82,7 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
         {
             var said = page.Locator(More);
             await Assertions.Expect(said).ToHaveCountAsync(compared.Length);
-            var api = await scene.Api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare",
+            var api = await scene.Api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/prospera/v1/scenarios:compare",
                 new CompareScenariosRequest { Combinations = { compared.Select(ids => new Combination { ScenarioIds = { ids } }) } });
             var rows = page.Locator("details:has(> #against) > table > tbody > tr");
             await Assertions.Expect(rows.Nth(0)).ToContainTextAsync(Dollars(api.Baseline.Summary.EndNetWorthCents));

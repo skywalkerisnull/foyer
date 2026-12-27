@@ -18,7 +18,7 @@ public class DropTests(E2eFixture fixture)
     private async Task<IPage> ImportPageAsync()
     {
         var page = await fixture.SignInAsync("alex-drop");
-        await page.GotoAsync(fixture.BaseUrl + "/import");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/import");
         return page;
     }
 
@@ -50,7 +50,7 @@ public class DropTests(E2eFixture fixture)
         await SendAsync(page, "drop", "statement.pdf");
 
         await Assertions.Expect(page.Locator("[data-drop-error]")).ToContainTextAsync("Use CSV, OFX or QIF.");
-        Assert.EndsWith("/import", page.Url, StringComparison.Ordinal);
+        Assert.EndsWith("/prospera/import", page.Url, StringComparison.Ordinal);
     }
 
     [Fact]

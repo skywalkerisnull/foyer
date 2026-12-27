@@ -16,13 +16,13 @@ public sealed class ExportJourneyTests(E2eFixture fixture)
 
         foreach (var (address, link, file) in new[]
         {
-            ("/transactions?text=grocer", "Export to Excel", "transactions"), ($"/week?budget={scene.Alex.Id}&view=month", "Export to Excel", "budget"), ("/forecast", "Export to Excel", "forecast"), ("/goals", "Export to Excel", "goals"),
-            ("/net-worth", "Export to Excel", "net-worth"), ("/accounts", "Export to Excel", "accounts"), ($"/accounts/{scene.Loan.Id}/interest", "Export to Excel", "loan-interest"), ("/export", "Export everything", "everything"),
+            ("/prospera/transactions?text=grocer", "Export to Excel", "transactions"), ($"/prospera/week?budget={scene.Alex.Id}&view=month", "Export to Excel", "budget"), ("/prospera/forecast", "Export to Excel", "forecast"), ("/prospera/goals", "Export to Excel", "goals"),
+            ("/prospera/net-worth", "Export to Excel", "net-worth"), ("/prospera/accounts", "Export to Excel", "accounts"), ($"/prospera/accounts/{scene.Loan.Id}/interest", "Export to Excel", "loan-interest"), ("/prospera/export", "Export everything", "everything"),
         })
         {
             await page.GotoAsync(scene.Host.BaseUrl + address);
-            if (address.StartsWith("/transactions", StringComparison.Ordinal)) await page.GetByRole(AriaRole.Button, new() { Name = "More for these transactions" }).ClickAsync();
-            if (address.StartsWith("/accounts", StringComparison.Ordinal)) await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^More for (accounts|this check)$") }).ClickAsync();
+            if (address.StartsWith("/prospera/transactions", StringComparison.Ordinal)) await page.GetByRole(AriaRole.Button, new() { Name = "More for these transactions" }).ClickAsync();
+            if (address.StartsWith("/prospera/accounts", StringComparison.Ordinal)) await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^More for (accounts|this check)$") }).ClickAsync();
             var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Link, new() { Name = link }).ClickAsync());
 
             Assert.Equal($"prospera-{file}-2026-12-25.xlsx", download.SuggestedFilename);

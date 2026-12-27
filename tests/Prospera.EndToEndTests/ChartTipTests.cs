@@ -45,7 +45,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await Expect(page.Locator(".chart-at")).ToHaveCountAsync(0);
 
         // Columns are shaded instead.
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast");
         await page.FiguresAsync();
         var columns = page.Locator("svg:visible:has(.col-in)");
         var months = await WrittenAsync(columns);
@@ -61,7 +61,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         await ShareAsync(scene);
         var page = await scene.SignInAsync(colorScheme: ColorScheme.Dark);
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?people=1");
         await page.FiguresAsync();
         var cash = page.Locator("svg:visible:has(.col-in)");
         var written = (await WrittenAsync(cash))[3];
@@ -72,7 +72,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await Expect(Tip(page).Locator(".chart-tip-part")).ToHaveTextAsync(["Alex", "Sam", "Alex", "Sam"]);
 
         // Bands: the total, and a dot on the top of each part.
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1&show=debts");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?people=1&show=debts");
         await page.FiguresAsync();
         var owed = page.Locator("figure:has(#debts-wide) svg:visible, figure:has([aria-label*='owed at each']) svg:visible").First;
         written = (await WrittenAsync(owed))[9];
@@ -82,7 +82,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await Expect(owed.Locator(".chart-at .dot")).ToHaveCountAsync(2);
 
         // A small chart has the same.
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1&show=balances");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?people=1&show=balances");
         await page.FiguresAsync();
         await page.Locator(".multiples svg[role=img]:has(.band)").First.HoverAsync();
         await Expect(Tip(page).Locator(".chart-tip-value")).ToHaveCountAsync(3);
@@ -106,7 +106,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(phone: true, touch: true);
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/goals");
         // By a finger, which leaves no mouse behind.
         await page.Locator(".gauge--goal a", new() { HasText = "Emergency fund" }).TapAsync();
         await Expect(page.Locator("#over[open] #panel")).ToBeVisibleAsync();
@@ -160,7 +160,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/goals");
         await page.OpenPanelAsync("Emergency fund");
         await page.FiguresAsync();
         var chart = page.Locator("#over .chart svg[role=img]:visible").First;
@@ -196,7 +196,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(phone: true);
-        foreach (var url in new[] { await scene.GoalAsync("Emergency fund"), "/forecast", "/forecast?show=balances", "/forecast?show=worth", "/forecast?show=debts", $"/accounts/{shed}" })
+        foreach (var url in new[] { await scene.GoalAsync("Emergency fund"), "/prospera/forecast", "/prospera/forecast?show=balances", "/prospera/forecast?show=worth", "/prospera/forecast?show=debts", $"/prospera/accounts/{shed}" })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
             await page.FiguresAsync();
@@ -237,10 +237,11 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await MoveToAsync(page, Drawing(page), 3, .5);
         await Expect(Tip(page)).ToBeVisibleAsync();
 
-        await page.EvaluateAsync("document.querySelector('.tabs a[href=\"/forecast\"]').click()");
+        await page.EvaluateAsync("const a = document.createElement('a'); a.href = '/prospera/forecast'; document.querySelector('main').append(a); a.click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Forecast");
         await Expect(Tip(page)).ToBeHiddenAsync();
         await page.FiguresAsync();
+        await page.EvaluateAsync("Promise.allSettled(document.getAnimations().map(a => a.finished))"); // while one page fades into the next, no part of it hears the pointer
 
         var chart = Drawing(page);
         var written = await WrittenAsync(chart);
@@ -255,7 +256,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{shed}");
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{shed}");
         await MoveToAsync(page, Drawing(page), 0, .5);
 
         await Expect(Tip(page).Locator(".key")).ToHaveTextAsync(Awkward);
@@ -271,18 +272,18 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await scene.SetUpAsync();
         shed = (await scene.AddAccountAsync(Awkward, AccountKind.Property, 0)).Id;
         foreach (var (month, cents) in new[] { (3, 2_000_000), (9, 2_500_050) })
-            await scene.Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/v1/accounts/{shed}/values", new RecordValueRequest { Date = Scene.Day(new(2026, month, 30)), AmountCents = cents });
+            await scene.Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/prospera/v1/accounts/{shed}/values", new RecordValueRequest { Date = Scene.Day(new(2026, month, 30)), AmountCents = cents });
         return scene;
     }
 
     /// <summary>The everyday account and the loan become half Sam's.</summary>
     internal static async Task ShareAsync(Scene scene)
     {
-        var sam = await scene.Api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        var sam = await scene.Api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
         foreach (var id in new[] { scene.Everyday.Id, scene.Loan.Id })
         {
-            var now = await scene.Api.CallAsync<Account>(HttpMethod.Get, $"/v1/accounts/{id}");
-            await scene.Api.CallAsync<Account>(HttpMethod.Put, $"/v1/accounts/{id}", new UpdateAccountRequest
+            var now = await scene.Api.CallAsync<Account>(HttpMethod.Get, $"/prospera/v1/accounts/{id}");
+            await scene.Api.CallAsync<Account>(HttpMethod.Put, $"/prospera/v1/accounts/{id}", new UpdateAccountRequest
             {
                 Version = now.Version, Name = now.Name, Kind = now.Kind, Source = now.Source, OpeningDate = now.OpeningDate, OpeningBalanceCents = now.OpeningBalanceCents,
                 Owners = { new AccountOwner { PersonId = scene.Alex.Id, BasisPoints = 5000 }, new AccountOwner { PersonId = sam.Id, BasisPoints = 5000 } },

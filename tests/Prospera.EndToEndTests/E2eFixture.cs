@@ -2,6 +2,7 @@ using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Playwright;
 using Npgsql;
+using Prospera.IntegrationTests;
 using Testcontainers.PostgreSql;
 
 // One set of containers for the whole tier. Test classes run side by side, and the tests in a class one after another.
@@ -10,17 +11,17 @@ using Testcontainers.PostgreSql;
 namespace Prospera.EndToEndTests;
 
 /// <summary>
-/// The whole system as a browser sees it: Postgres, the mock OIDC provider and the browsers in containers, and the real server
-/// on Kestrel (<see cref="E2eHost"/>).
+/// The whole system as a browser sees it: Postgres, the mock OIDC provider and the browsers in containers, and Foyer with
+/// Prospera in it on Kestrel (<see cref="E2eHost"/>).
 /// </summary>
 public sealed class E2eFixture : IAsyncLifetime
 {
     // Each scene has a server with connections of its own, and test classes run side by side: more than the usual 100 between them.
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=400").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=400", "-c", "fsync=off").Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
-        .WithResourceMapping(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")), FilePath.Of("/config/mock-oidc.json"))
+        .WithResourceMapping(AssistantDoor.ProviderWithAssistants(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json"))), FilePath.Of("/config/mock-oidc.json"))
         .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
         .Build();
@@ -35,7 +36,7 @@ public sealed class E2eFixture : IAsyncLifetime
     public IBrowser WebKit { get; private set; } = null!;
     /// <summary>The server that tests share: other tests' people are in the same household.</summary>
     public string BaseUrl => shared.BaseUrl;
-    internal string Issuer => $"http://localhost:{oidc.GetMappedPublicPort(8080)}/prospera";
+    internal string Issuer => $"http://localhost:{oidc.GetMappedPublicPort(8080)}/foyer";
 
     public async ValueTask InitializeAsync()
     {
@@ -58,8 +59,17 @@ public sealed class E2eFixture : IAsyncLifetime
     }
 
     /// <summary>A server on a household of its own, where the date is always <paramref name="today"/>. Dispose it.</summary>
-    public Task<E2eHost> OwnHostAsync(DateOnly today) =>
-        E2eHost.StartAsync(this, new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" }.ConnectionString, today);
+    public async Task<E2eHost> OwnHostAsync(DateOnly today)
+    {
+        var name = $"own_{Guid.NewGuid():N}";
+        await using (var server = NpgsqlDataSource.Create(postgres.GetConnectionString()))
+        {
+            await using var create = server.CreateCommand($"CREATE DATABASE {name}");
+            await create.ExecuteNonQueryAsync();
+        }
+
+        return await E2eHost.StartAsync(this, new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name, MaxPoolSize = 20 }.ConnectionString, today);
+    }
 
     /// <inheritdoc cref="E2eHost.SignInAsync"/>
     public Task<IPage> SignInAsync(string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null, bool choose = true) =>

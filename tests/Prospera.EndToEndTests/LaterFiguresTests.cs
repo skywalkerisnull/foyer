@@ -31,7 +31,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
     public async Task A_page_opens_with_shapes_that_its_figures_replace_without_moving_what_is_above(bool phone)
     {
         var page = await scene.SignInAsync(phone: phone);
-        foreach (var address in new[] { "/whatif", whatIf, "/forecast", "/forecast?show=balances", "/forecast?show=worth", "/forecast?show=debts", "/goals", "/" })
+        foreach (var address in new[] { "/prospera/whatif", whatIf, "/prospera/forecast", "/prospera/forecast?show=balances", "/prospera/forecast?show=worth", "/prospera/forecast?show=debts", "/prospera/goals", E2eHost.Overview })
         {
             await ChangeAsync();
             var figures = await HoldAsync(page);
@@ -51,12 +51,12 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
             // The first panel is where its shape was, but for a line of text above it on a what-if's page. So is the graph in What if.
             var after = await TopsAsync(page);
             Assert.True(Math.Abs(before[0] - after[0]) <= (address == whatIf ? 26 : 2), $"{address}: {before[0]} became {after[0]}");
-            if (address == "/whatif") Assert.True(Math.Abs(before[1] - after[1]) <= 2, $"{address}: its graph went from {before[1]} to {after[1]}");
+            if (address == "/prospera/whatif") Assert.True(Math.Abs(before[1] - after[1]) <= 2, $"{address}: its graph went from {before[1]} to {after[1]}");
             await page.UnrouteAsync("**/*");
         }
 
         // The last one is remembered now.
-        await page.GotoAsync(scene.Host.BaseUrl + "/");
+        await page.GotoAsync(scene.Host.BaseUrl + E2eHost.Overview);
         Assert.Equal(0, await page.Locator(Later).CountAsync());
     }
 
@@ -66,16 +66,16 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
         var page = await scene.SignInAsync(phone: true);
         await ChangeAsync();
         var figures = await HoldAsync(page);
-        await Follow(page, "/whatif");
+        await Follow(page, "/prospera/whatif");
         await Expect(page.Locator(Later).First).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Compare Rates rise 0.5" }).UncheckAsync();
-        await page.EvaluateAsync("window.scrollTo(0, 60)");
+        await page.EvaluateAsync("document.getElementById('main').scrollTo(0, 60)");
 
         figures.SetResult();
 
         await Expect(page.Locator("#against-plan")).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Compare Rates rise 0.5" })).Not.ToBeCheckedAsync();
-        Assert.Equal(60, await page.EvaluateAsync<int>("Math.round(scrollY)"));
+        Assert.Equal(60, await page.EvaluateAsync<int>("Math.round(document.getElementById('main').scrollTop)"));
         Assert.Empty(await page.EvaluateAsync<string[]>(Checks.NoTooltip));
         Assert.NotEqual(0, await page.Locator("[data-plot]").CountAsync());
 
@@ -113,7 +113,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
         var page = await scene.SignInAsync();
         await ChangeAsync();
         var figures = await HoldAsync(page);
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast");
         await Expect(page.Locator(Later)).ToBeVisibleAsync();
         await page.Context.ClearCookiesAsync();
 
@@ -129,9 +129,9 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
         var page = await scene.SignInAsync();
         await ChangeAsync();
         var figures = await HoldAsync(page);
-        await Follow(page, "/forecast");
+        await Follow(page, "/prospera/forecast");
         await Expect(page.Locator(Later)).ToBeVisibleAsync();
-        await Follow(page, "/accounts");
+        await Follow(page, "/prospera/accounts");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
         figures.SetResult();
         await page.WaitForTimeoutAsync(500);
@@ -150,7 +150,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
 
         // Opened from the address bar it has shapes first, and then goes to its place.
         await ChangeAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/accounts");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/accounts");
         await page.GotoAsync(scene.Host.BaseUrl + whatIf + "#changes");
         await Expect(page.Locator("#changes")).ToBeFocusedAsync();
         await Expect(page.Locator("#changes")).ToBeInViewportAsync();
@@ -161,20 +161,20 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
     {
         var page = await scene.SignInAsync(javaScript: false);
         await ChangeAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?years=5");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?years=5");
         await Expect(page.Locator("#cash-ahead")).ToBeVisibleAsync();
 
-        await page.Context.AddCookiesAsync([new() { Name = "prospera.script", Value = "1", Url = scene.Host.BaseUrl }]);
+        await page.Context.AddCookiesAsync([new() { Name = "prospera.script", Value = "1", Domain = "localhost", Path = "/prospera" }]);
         await ChangeAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?years=5");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?years=5");
 
         await Expect(page.Locator("#cash-ahead")).ToBeVisibleAsync();
-        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/forecast?years=5");
+        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/forecast?years=5");
         Assert.DoesNotContain(await page.Context.CookiesAsync(), c => c.Name == "prospera.script");
 
         // What is compared can be changed on a phone too.
         await page.SetViewportSizeAsync(390, 844);
-        await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/whatif");
         await Expect(page.Locator(".compare input").First).ToBeVisibleAsync();
     }
 
@@ -184,7 +184,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
         var page = await scene.SignInAsync();
         await ChangeAsync();
         await HoldAsync(page);
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast");
         const string moves = "getComputedStyle(document.querySelector('.shape')).animationName";
         Assert.Equal("shape", await page.EvaluateAsync<string>(moves));
 
@@ -197,12 +197,12 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
     public async Task On_a_phone_what_if_leads_with_the_graph_and_the_choices_follow()
     {
         var page = await scene.SignInAsync(phone: true);
-        await page.GotoAsync(scene.Host.BaseUrl + "/whatif?years=5");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/whatif?years=5");
         await Expect(page.Locator(Later)).ToHaveCountAsync(0);
         await Expect(page.Locator(".compare input:checked")).ToHaveCountAsync(1);
         // More than half of the first graph is on the first screen, above the tabs.
         var graph = (await page.Locator("main figure.chart").First.BoundingBoxAsync())!;
-        var tabs = (await page.Locator(".nav").BoundingBoxAsync())!;
+        var tabs = (await page.Locator("nav.tabs").BoundingBoxAsync())!;
         Assert.True(graph.Y + graph.Height / 2 < tabs.Y, $"the graph is at {graph.Y}, {graph.Height} high, and the tabs at {tabs.Y}");
 
         await page.Locator(".compare input").First.UncheckAsync();
@@ -244,6 +244,6 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
     /// <summary>Where the first panel with late figures starts, and the first graph.</summary>
     private static Task<double[]> TopsAsync(IPage page) => page.EvaluateAsync<double[]>("""
         () => ['main :is(.later :is(.panel, .part), .panel > .later > *, .part > .later > *)', 'main .later figure.chart'].map(s => [...document.querySelectorAll(s)].find(e => e.checkVisibility()))
-            .map(e => e ? e.getBoundingClientRect().top + scrollY : -1)
+            .map(e => e ? e.getBoundingClientRect().top + document.getElementById('main').scrollTop : -1)
         """);
 }

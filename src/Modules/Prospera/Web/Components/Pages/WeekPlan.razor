@@ -10,7 +10,7 @@
     var (at, period) = (read.At, read.Period);
 }
 <PanelPage Title="The plan" Subtitle="@($"{at.Budget.Name}, {BudgetText.Title(at).ToLowerInvariant()[..1]}{BudgetText.Title(at)[1..]}")" Back="/prospera/week">
-    <PlanPanel Plan="period.WeeklyPlan" Budget="at.Budget" Names="read.Names" NoEnvelope="@([.. (read.Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
+    <PlanPanel Plan="@(period.WeeklyPlan ?? new())" Budget="at.Budget" Names="read.Names" NoEnvelope="@([.. (read.Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
     <section aria-labelledby="actual">
         <h2 id="actual">Planned against actual</h2>
         <table class="table flow">

@@ -15,7 +15,7 @@ public sealed class SettleJourneyTests(E2eFixture fixture)
         await scene.PayCardAsync(card, new(2026, 12, 12), 6_050);
         var page = await scene.SignInAsync(phone: true);
 
-        await page.GotoAsync(scene.Host.BaseUrl + "/attention");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/attention");
         await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Settle:") }).ClickAsync();
         await Assertions.Expect(page.Locator("[aria-labelledby=settled]")).ToContainTextAsync("Settled by Prospera: the only 3 purchases in 14 days that come to it.");
         await page.Locator("[aria-labelledby=waiting]").GetByRole(AriaRole.Link).ClickAsync();
@@ -46,7 +46,7 @@ public sealed class SettleJourneyTests(E2eFixture fixture)
         await scene.ShareAsync();
         var payment = await scene.PayCardAsync(card, new(2026, 12, 12), 6_050);
         var page = await scene.SignInAsync(javaScript: false);
-        await page.GotoAsync($"{scene.Host.BaseUrl}/settle/payments/{payment.Id}");
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/settle/payments/{payment.Id}");
 
         await page.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("Lunch bar") }).CheckAsync();
         await page.ClickAsync("button:text-is('Add up what is ticked')");

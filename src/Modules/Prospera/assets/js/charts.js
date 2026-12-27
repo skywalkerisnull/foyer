@@ -29,8 +29,11 @@
   }
   // These sit beside #app, which is what a page swap replaces, or in the panel that is open over it with the chart: only what is in
   // that can be seen and read out.
-  // Its styles stop at .prospera, so by the page it has one of its own.
-  var beside = make('div', 'prospera', document.body);
+  // Its styles stop at .prospera, so by the page it has one of its own, from the first page of Prospera's on.
+  var beside = make('div', 'prospera');
+  function join() { if (!beside.isConnected && document.querySelector('main.prospera')) document.body.append(beside); }
+  join();
+  document.addEventListener('foyer:page', join);
   var tip = make('div', 'chart-tip', beside);
   tip.hidden = true;
   tip.setAttribute('aria-hidden', 'true');

@@ -24,6 +24,9 @@ public class ArrangementTests(Services services)
 
     private const string Waiting = "1 transaction has no category";
 
+    /// <summary>On its card on Home.</summary>
+    private const string Card = "Net worth <strong>";
+
     /// <summary>What is searched for: a page repeats that, but not the rest of the name.</summary>
     private const string Part = "ZQGROC";
 
@@ -66,7 +69,7 @@ public class ArrangementTests(Services services)
         foreach (var page in (string[])["/prospera/overview", "/prospera/week", "/prospera/people"]) await adult.ReadPageAsync(page);
         Assert.Contains(Name, await adult.ReadPageAsync("/prospera/people"), StringComparison.Ordinal);
         var home = await adult.GetStringAsync("/", Ct);
-        Assert.Contains("<h2>Money</h2>", home, StringComparison.Ordinal);
+        Assert.Contains(Card, home, StringComparison.Ordinal);
         Assert.Contains(Waiting, home, StringComparison.Ordinal);
         Assert.Contains(Name, await FoundAsync(adult), StringComparison.Ordinal);
         foreach (var file in (string[])[.. new ProsperaModule().Info.Stylesheets!, .. new ProsperaModule().Info.Scripts!])
@@ -100,7 +103,7 @@ public class ArrangementTests(Services services)
         await RefusedAsync(child, api, "opened", null);
         Assert.DoesNotContain(Name, await FoundAsync(child), StringComparison.Ordinal);
         var home = await child.GetStringAsync("/", Ct);
-        Assert.DoesNotContain("<h2>Money</h2>", home, StringComparison.Ordinal);
+        Assert.DoesNotContain(Card, home, StringComparison.Ordinal);
         Assert.DoesNotContain(Waiting, home, StringComparison.Ordinal);
     }
 

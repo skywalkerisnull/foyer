@@ -11,7 +11,7 @@ internal static class Uploads
     /// <summary>Chooses a file on /import and waits for its page. With scripts it goes by itself.</summary>
     public static async Task ChooseFileAsync(this IPage page, string baseUrl, FilePayload file, bool javaScript = true)
     {
-        await page.GotoAsync(baseUrl + "/import");
+        await page.GotoAsync(baseUrl + "/prospera/import");
         await page.Locator("input[name=content]").SetInputFilesAsync(file);
         if (!javaScript) await page.ClickAsync("button:text-is('Upload')");
         await page.WaitForURLAsync("**/import/*-*");

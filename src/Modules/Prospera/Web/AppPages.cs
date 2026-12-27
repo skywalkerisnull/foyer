@@ -29,7 +29,7 @@ internal static class AppPages
     /// <summary>The menu, in order. A tab shows once a page with that <c>@page</c> address exists.</summary>
     public static readonly IReadOnlyList<AppArea> Areas = AreasThere(
     [
-        new(ProsperaAddress.Home, "Home", "home", [new(ProsperaAddress.Home, "Home", "home", "Overview")], Ahead: true, SearchEndpoints.Page, "/prospera/net-worth", "/prospera/in-and-out", "/prospera/attention"),
+        new(ProsperaAddress.Home, "Home", "home", [new(ProsperaAddress.Home, "Home", "home", "Overview"), new(SearchEndpoints.Page, "Search", "search")], Ahead: true, "/prospera/net-worth", "/prospera/in-and-out", "/prospera/attention"),
         new("/prospera/week", "Budget", "budget",
         [
             new("/prospera/week", "This week", "budget"),

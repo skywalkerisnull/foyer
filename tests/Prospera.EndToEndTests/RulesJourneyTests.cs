@@ -12,9 +12,9 @@ public sealed class RulesJourneyTests(E2eFixture fixture)
     public async Task Rules_change_places_by_keyboard_and_by_a_typed_place()
     {
         await using var scene = await Scene.StartAsync(fixture);
-        foreach (var text in new[] { "Second", "Third" }) await scene.Api.CallAsync<CategoryRule>(HttpMethod.Post, "/v1/rules", new CreateRuleRequest { Text = text, CategoryId = scene.Category("Groceries") });
+        foreach (var text in new[] { "Second", "Third" }) await scene.Api.CallAsync<CategoryRule>(HttpMethod.Post, "/prospera/v1/rules", new CreateRuleRequest { Text = text, CategoryId = scene.Category("Groceries") });
         var page = await scene.SignInAsync(phone: true);
-        await page.GotoAsync(scene.Host.BaseUrl + "/categories?view=rules");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/categories?view=rules");
         var names = page.Locator("#rules a.row-name");
         await Expect(names).ToHaveTextAsync(["Corner Grocer", "Second", "Third"]);
 

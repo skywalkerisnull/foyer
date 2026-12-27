@@ -64,7 +64,7 @@ internal static class SearchPlaces
     /// <summary>Every place there is now: the navigation's pages, then the things to do that don't repeat one.</summary>
     public static IReadOnlyList<SearchPlace> All { get; } =
     [
-        .. AppPages.Links.Select(l => new SearchPlace(l.Label, l.Href, l.Href, l.Icon, PageWords.GetValueOrDefault(l.Href, ""))),
+        .. AppPages.Links.Where(l => l.Href != SearchEndpoints.Page).Select(l => new SearchPlace(l.Label, l.Href, l.Href, l.Icon, PageWords.GetValueOrDefault(l.Href, ""))),
         .. Actions.Where(a => AppPages.Exists(a.Page) && !AppPages.Links.Any(l => l.Href == a.Href && l.Label == a.Label)),
     ];
 

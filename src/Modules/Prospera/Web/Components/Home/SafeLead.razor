@@ -57,8 +57,7 @@
     /// <summary>The working behind the figure: its panel, once Budget has one.</summary>
     private string Working => AppPages.PanelAt("/prospera/week/safe") is null ? At.Url : "/prospera/week/safe" + At.Query();
 
-    private string Says => $"{(IsShort ? "short" : view == SafeView.Safe ? "safe to spend" : "spare")} in {BudgetText.Budget(At.Budget.Name)} "
-        + (IsShort ? $"by {Day(Safe.LowPointOn)}" : view == SafeView.Spare ? "over five weeks, with no pay entered" : SafeText.DueInToday(Safe).Count > 0 ? "today" : $"until {Day(Safe.NextPay)}");
+    private string Says => $"{SafeText.Is(Safe)} in {BudgetText.Budget(At.Budget.Name)} {SafeText.When(Safe)}";
 
     protected override void OnParametersSet() => view = SafeText.View(Safe);
 
@@ -76,6 +75,4 @@
 
     /// <summary>From ten thousand dollars on without the cents, for three side by side on a phone. The leading figure has them.</summary>
     private static string Brief(long cents) => Math.Abs(cents) < 10_000_00 ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
-
-    private static string Day(Google.Type.Date day) => day.ToDay().ToString("ddd d MMM", CultureInfo.InvariantCulture);
 }

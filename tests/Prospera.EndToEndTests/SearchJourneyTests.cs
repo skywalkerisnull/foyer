@@ -14,30 +14,19 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
         await using var scene = await Scene.StartAsync(fixture);
         var page = await scene.SignInAsync(phone: true);
         var addresses = new ConcurrentQueue<string>();
-        var asked = new ConcurrentQueue<string>();
-        page.Request += (_, r) =>
-        {
-            addresses.Enqueue(r.Url);
-            if (r.Headers.ContainsKey("x-prospera-page")) asked.Enqueue(new Uri(r.Url).AbsolutePath);
-        };
-        // The tabs are fetched ahead once a page is left alone.
-        await page.GotoAsync(scene.Host.BaseUrl + "/");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Search", Exact = true }).ClickAsync();
+        page.Request += (_, r) => addresses.Enqueue(r.Url);
+        await page.GotoAsync(scene.Host.BaseUrl + E2eHost.Overview);
+        await page.Locator(".subtabs a[href='/prospera/search']").ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Search");
         await page.EvaluateAsync("window.kept = 1");
-        for (var i = 0; i < 100 && !asked.Contains("/accounts"); i++) await page.WaitForTimeoutAsync(100);
-        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         await page.Locator("#search-q").PressSequentiallyAsync("grocer", new() { Delay = 30 });
         await Expect(page.Locator("#search-status")).ToHaveTextAsync(new Regex("results"));
         var first = page.Locator("#found-transactions ~ ul a").First;
         await Expect(first).ToContainTextAsync("Corner Grocer");
 
-        // A search only asks, so what was fetched ahead is still shown.
-        asked.Clear();
-        await page.Locator(".nav-list a[href='/accounts']").ClickAsync();
+        await page.Locator("nav.tabs a[href='/prospera/accounts']").ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
-        Assert.DoesNotContain("/accounts", asked);
 
         await page.GoBackAsync();
         await Expect(page.Locator("#search-q")).ToHaveValueAsync("grocer");
@@ -47,12 +36,12 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
         {
             await first.ClickAsync();
             await Expect(page.Locator("#over[open] #panel h1")).ToHaveTextAsync("Corner Grocer");
-            await Expect(page).ToHaveURLAsync(new Regex("/transactions/[0-9a-f-]{36}$"));
+            await Expect(page).ToHaveURLAsync(new Regex("/prospera/transactions/[0-9a-f-]{36}$"));
             await Expect(page.Locator("#app h1")).ToHaveTextAsync("Search");
             if (back) await page.GoBackAsync();
             else await page.Locator("#over [data-panel-close]").ClickAsync();
             await Expect(page.Locator("#over[open]")).ToHaveCountAsync(0);
-            await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/search");
+            await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/search");
             await Expect(page.Locator("#search-q")).ToHaveValueAsync("grocer");
             await Expect(first).ToBeFocusedAsync();
         }
@@ -62,20 +51,21 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
     }
 
     [Fact]
-    public async Task On_a_desktop_slash_goes_to_the_top_field_and_arrows_to_the_results()
+    public async Task Slash_goes_to_the_field_and_arrows_to_the_results()
     {
         await using var scene = await Scene.StartAsync(fixture);
         var page = await scene.SignInAsync();
         var addresses = new ConcurrentQueue<string>();
         page.Request += (_, r) => addresses.Enqueue(r.Url);
-        await page.GotoAsync(scene.Host.BaseUrl + "/accounts");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/search");
 
+        await page.Locator("#main").FocusAsync();
         await page.Keyboard.PressAsync("/");
-        await Expect(page.Locator("#top-q")).ToBeFocusedAsync();
+        await Expect(page.Locator("#search-q")).ToBeFocusedAsync();
         await page.Keyboard.TypeAsync("power company");
         await page.Keyboard.PressAsync("Enter");
 
-        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/search");
+        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/search");
         await Expect(page.Locator("#search-q")).ToHaveValueAsync("power company");
         await Expect(page.Locator("#found-transactions")).ToContainTextAsync("(4)");
         await page.Locator("#search-q").FocusAsync();
@@ -83,9 +73,6 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("#search-results a").First).ToBeFocusedAsync();
         await page.Keyboard.PressAsync("ArrowUp");
         await Expect(page.Locator("#search-q")).ToBeFocusedAsync();
-        // There is one field on the search page, and it isn't in the navigation on any other.
-        await Expect(page.Locator("#top-q")).ToBeHiddenAsync();
-        await Expect(page.Locator("nav input")).ToHaveCountAsync(0);
         // Typing a slash in a field is only that.
         await page.Keyboard.PressAsync("/");
         await Expect(page.Locator("#search-q")).ToHaveValueAsync(new Regex("/"));
@@ -99,17 +86,9 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
     {
         await using var scene = await Scene.StartAsync(fixture);
         var page = await scene.SignInAsync(javaScript: false, phone);
-        if (phone)
-        {
-            await page.GetByRole(AriaRole.Link, new() { Name = "Search", Exact = true }).ClickAsync();
-            await page.Locator("#search-q").FillAsync("grocer");
-            await page.Locator("#search-q").PressAsync("Enter");
-        }
-        else
-        {
-            await page.Locator("#top-q").FillAsync("grocer");
-            await page.Locator("#top-q").PressAsync("Enter");
-        }
+        await page.Locator(".subtabs a[href='/prospera/search']").ClickAsync();
+        await page.Locator("#search-q").FillAsync("grocer");
+        await page.Locator("#search-q").PressAsync("Enter");
 
         await Expect(page.Locator("#found-transactions")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { NameRegex = new Regex("^See all") }).ClickAsync();

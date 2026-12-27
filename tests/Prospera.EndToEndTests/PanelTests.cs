@@ -17,13 +17,16 @@ public class PanelTests(E2eFixture fixture)
     [InlineData("Back")]
     public async Task It_opens_over_the_page_and_each_way_out_goes_back_to_it(string way)
     {
-        var page = await OpenAsync("/people?a=1", phone: way == "beside");
+        var page = await OpenAsync("/prospera/people?a=1", phone: way == "beside");
         await page.OpenPanelAsync("Add person");
 
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people/add?a=1");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people/add?a=1");
         await Expect(page).ToHaveTitleAsync(new Regex("^Add person"));
         await Expect(page.Locator("main h1")).ToHaveTextAsync("People");
         await Expect(page.Locator("#over [name=display_name]")).ToBeFocusedAsync();
+        // Mise's timers write in the title too, four times a second.
+        await page.WaitForTimeoutAsync(600);
+        await Expect(page).ToHaveTitleAsync(new Regex("^Add person"));
         // Everything behind it is out of reach.
         for (var i = 0; i < 8; i++)
         {
@@ -40,10 +43,12 @@ public class PanelTests(E2eFixture fixture)
         });
 
         await Expect(page.Locator("#over")).ToBeHiddenAsync();
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people?a=1");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people?a=1");
         await Expect(page).ToHaveTitleAsync(new Regex("^People"));
         await Expect(page.Locator("main a[data-panel]").First).ToBeFocusedAsync();
         Assert.True(await IsSameDocumentAsync(page));
+        await page.WaitForTimeoutAsync(600);
+        await Expect(page).ToHaveTitleAsync(new Regex("^People"));
 
         await page.GoForwardAsync();
         await Expect(page.Locator("#over[open] h1")).ToHaveTextAsync("Add person");
@@ -54,7 +59,7 @@ public class PanelTests(E2eFixture fixture)
     [Fact]
     public async Task Refused_it_stays_open_and_leaving_what_was_typed_asks_first()
     {
-        var page = await OpenAsync("/people");
+        var page = await OpenAsync("/prospera/people");
         await page.OpenPanelAsync("Add person");
         var typed = new string('x', 101);
         await page.FillAsync("#over [name=display_name]", typed);
@@ -74,14 +79,14 @@ public class PanelTests(E2eFixture fixture)
         await page.ClickAsync("#over button:text-is('Discard')");
 
         await Expect(page.Locator("#over")).ToBeHiddenAsync();
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people");
         Assert.True(await IsSameDocumentAsync(page));
     }
 
     [Fact]
     public async Task Saved_it_closes_says_so_and_the_page_under_it_is_new()
     {
-        var page = await OpenAsync("/people", phone: true);
+        var page = await OpenAsync("/prospera/people", phone: true);
         var name = $"Åsa {tag}";
         await page.OpenPanelAsync("Add person");
         await page.FillAsync("#over [name=display_name]", name);
@@ -89,8 +94,8 @@ public class PanelTests(E2eFixture fixture)
 
         await Expect(page.Locator("main strong", new() { HasText = name })).ToBeVisibleAsync();
         await Expect(page.Locator("#over")).ToBeHiddenAsync();
-        await Expect(page.Locator("#said")).ToHaveTextAsync($"Added {name}");
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        await Expect(page.Locator("#prospera-said")).ToHaveTextAsync($"Added {name}");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people");
         await Expect(page.Locator("main a[data-panel]").First).ToBeFocusedAsync();
 
         // From a menu, in the middle, by a button that says no and then one that says yes.
@@ -105,7 +110,7 @@ public class PanelTests(E2eFixture fixture)
         await page.ClickAsync("#over button:text-is('Delete person')");
 
         await Expect(page.Locator("main strong", new() { HasText = name })).ToHaveCountAsync(0);
-        await Expect(page.Locator("#said")).ToHaveTextAsync("Deleted");
+        await Expect(page.Locator("#prospera-said")).ToHaveTextAsync("Deleted");
         Assert.True(await IsSameDocumentAsync(page));
         // Closing one never leaves its address behind.
         await page.GoBackAsync();
@@ -115,14 +120,14 @@ public class PanelTests(E2eFixture fixture)
     [Fact]
     public async Task One_takes_the_place_of_another_and_a_plain_link_leaves()
     {
-        var page = await OpenAsync("/people");
+        var page = await OpenAsync("/prospera/people");
         await page.OpenPanelAsync("Add person");
         // No panel links to another yet, so this stands in for one, and for a link to a page.
         await page.EvaluateAsync("""
             const link = document.querySelector('main a[href$="/rename"]').cloneNode(true);
             link.textContent = 'Another';
             const plain = document.createElement('a');
-            plain.href = '/accounts';
+            plain.href = '/prospera/accounts';
             plain.textContent = 'Every account';
             document.querySelector('#over .over-body').prepend(link, plain);
             """);
@@ -138,17 +143,17 @@ public class PanelTests(E2eFixture fixture)
         // Close leaves both.
         await page.ClickAsync("#over .over-head [data-panel-close]");
         await Expect(page.Locator("#over")).ToBeHiddenAsync();
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people");
 
         await page.OpenPanelAsync("Add person");
-        await page.EvaluateAsync("document.querySelector('#over .over-body').insertAdjacentHTML('afterbegin', '<a href=\"/accounts\">Every account</a>')");
+        await page.EvaluateAsync("document.querySelector('#over .over-body').insertAdjacentHTML('afterbegin', '<a href=\"/prospera/accounts\">Every account</a>')");
         await page.ClickAsync("#over >> text=Every account");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
         await page.GoBackAsync();
         await Expect(page.Locator("#over[open] h1")).ToHaveTextAsync("Add person");
         await Expect(page.Locator("main h1")).ToHaveTextAsync("People");
         await page.GoBackAsync();
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people");
         await Expect(page.Locator("#over")).ToBeHiddenAsync();
         Assert.True(await IsSameDocumentAsync(page));
     }
@@ -156,7 +161,7 @@ public class PanelTests(E2eFixture fixture)
     [Fact]
     public async Task Reloaded_it_is_a_page_and_its_close_leads_back()
     {
-        var page = await OpenAsync("/people?a=1");
+        var page = await OpenAsync("/prospera/people?a=1");
         await page.OpenPanelAsync("Add person");
         await page.ReloadAsync();
 
@@ -165,18 +170,18 @@ public class PanelTests(E2eFixture fixture)
         await page.FillAsync("[name=display_name]", $"Paged {tag}");
         await page.ClickAsync("main button[type=submit]");
         await Expect(page.Locator("main strong", new() { HasText = $"Paged {tag}" })).ToBeVisibleAsync();
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people?a=1");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people?a=1");
 
-        await page.GotoAsync(fixture.BaseUrl + "/people/add?a=1");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/people/add?a=1");
         await page.ClickAsync("main [data-panel-close] >> nth=0");
         await Expect(page.Locator("h1")).ToHaveTextAsync("People");
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people?a=1");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people?a=1");
     }
 
     [Fact]
     public async Task What_the_panel_was_about_may_have_gone_and_a_failure_shows_in_it()
     {
-        var page = await OpenAsync("/people");
+        var page = await OpenAsync("/prospera/people");
         await page.OpenPanelAsync("Add person");
         await page.RouteAsync("**/people/add", r => r.Request.Method == "POST" ? r.AbortAsync() : r.ContinueAsync());
         await page.FillAsync("#over [name=display_name]", $"Gone {tag}");
@@ -203,7 +208,7 @@ public class PanelTests(E2eFixture fixture)
     [Fact]
     public async Task A_slow_one_shows_at_once_that_it_is_coming()
     {
-        var page = await OpenAsync("/people");
+        var page = await OpenAsync("/prospera/people");
         await page.RouteAsync("**/people/add", async r => { await Task.Delay(1500); await r.ContinueAsync(); });
         await page.ClickAsync("main a:has-text('Add person')");
 
@@ -218,32 +223,34 @@ public class PanelTests(E2eFixture fixture)
         await page.Keyboard.PressAsync("Escape");
         await page.WaitForTimeoutAsync(2000);
         await Expect(page.Locator("#over")).ToBeHiddenAsync();
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/prospera/people");
     }
 
     [Fact]
     public async Task Without_scripts_it_is_a_page()
     {
         var page = await fixture.SignInAsync("alex-" + tag, javaScript: false);
-        await page.GotoAsync(fixture.BaseUrl + "/people?a=1");
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/people?a=1");
         await page.OpenPanelAsync("Add person", javaScript: false);
-        Assert.Equal(fixture.BaseUrl + "/people/add?a=1", page.Url);
+        Assert.Equal(fixture.BaseUrl + "/prospera/people/add?a=1", page.Url);
         await page.ClickAsync("main [data-panel-close] >> nth=0");
-        Assert.Equal(fixture.BaseUrl + "/people?a=1", page.Url);
-        await page.ClickAsync("header a:has-text('Needs a look')");
-        await Expect(page.Locator("main #panel h1")).ToHaveTextAsync("Needs a look");
+        Assert.Equal(fixture.BaseUrl + "/prospera/people?a=1", page.Url);
     }
 
     [Fact]
-    public async Task Needs_a_look_opens_from_any_page_with_the_count_on_its_bell()
+    public async Task Needs_a_look_is_foyers_from_any_page_and_prosperas_own_looks_further_ahead()
     {
         await using var scene = await Scene.StartAsync(fixture);
         await scene.SpendAsync(new(2026, 12, 20), -500, "Nobody knows", "");
         var page = await scene.SignInAsync(phone: true);
-        await page.GotoAsync(scene.Host.BaseUrl + "/shares");
-        await Expect(page.Locator("#look-count .count")).ToContainTextAsync(new Regex("[1-9]"));
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/shares");
+        await Expect(page.Locator(".tools a[href='/attention'] b")).ToContainTextAsync(new Regex("[1-9]"));
 
-        await page.ClickAsync("header a[data-panel]");
+        await page.ClickAsync(".tools a[href='/attention']");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Needs a look");
+        await Expect(page.Locator("main")).ToContainTextAsync("no category");
+        await page.GotoAsync(scene.Host.BaseUrl + E2eHost.Overview);
+        await page.ClickAsync("section[aria-labelledby=look] a[data-panel]");
 
         await Expect(page.Locator("#over h1")).ToHaveTextAsync("Needs a look");
         await Expect(page.Locator("#over")).ToContainTextAsync("no category");

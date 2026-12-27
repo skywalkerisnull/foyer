@@ -26,6 +26,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Prospera.UnitTests" />
     <InternalsVisibleTo Include="Prospera.IntegrationTests" />
+    <InternalsVisibleTo Include="Prospera.EndToEndTests" />
   </ItemGroup>
   <ItemGroup>
     <!-- What a web project has without asking, and Foyer's own. -->

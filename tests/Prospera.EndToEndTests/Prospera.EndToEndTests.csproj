@@ -16,13 +16,17 @@
     <PackageReference Include="Deque.AxeCore.Playwright" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Prospera.Server/Prospera.Server.csproj" />
+    <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
+    <ProjectReference Include="../../src/Modules/Prospera/Prospera.Server.csproj" />
+    <ProjectReference Include="../Foyer.StandIns/Foyer.StandIns.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Support/*.cs" LinkBase="Support" />
     <Compile Include="../Prospera.IntegrationTests/Api.cs" Link="Api.cs" />
+    <Compile Include="../Prospera.IntegrationTests/AssistantDoor.cs" Link="AssistantDoor.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />

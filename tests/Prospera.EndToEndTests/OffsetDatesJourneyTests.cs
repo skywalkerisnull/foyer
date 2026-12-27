@@ -19,12 +19,12 @@ public sealed class OffsetDatesJourneyTests(E2eFixture fixture)
         foreach (var (month, cents) in new[] { (2, 148_800), (3, 134_400), (4, 137_280), (5, 124_800), (6, 128_960), (7, 124_800), (8, 128_960), (9, 128_960), (10, 124_800), (11, 128_960), (12, 124_800) })
         {
             foreach (var (moved, text) in new[] { (-cents, "Interest charged"), (cents, "Repayment") })
-                await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = scene.Loan.Id, Date = Scene.Day(new(2026, month, 1)), AmountCents = moved, Description = text });
+                await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = scene.Loan.Id, Date = Scene.Day(new(2026, month, 1)), AmountCents = moved, Description = text });
         }
 
         var page = await scene.SignInAsync(javaScript, phone, phone ? ColorScheme.Dark : null);
         var main = page.GetByRole(AriaRole.Main);
-        await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{savings.Id}");
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{savings.Id}");
         // The menu, or the same list where there are no scripts to need.
         await main.GetByText("Change", new() { Exact = true }).First.ClickAsync();
         await main.GetByRole(AriaRole.Link, new() { Name = "Change its details" }).First.ClickAsync();
@@ -46,8 +46,8 @@ public sealed class OffsetDatesJourneyTests(E2eFixture fixture)
         await over.GetByRole(AriaRole.Button, new() { Name = "Save days" }).ClickAsync();
         await Assertions.Expect(main.GetByText("charges that can be checked are right")).ToBeVisibleAsync();
 
-        await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{scene.Loan.Id}");
-        await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{scene.Loan.Id}/terms");
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{scene.Loan.Id}");
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{scene.Loan.Id}/terms");
         await Assertions.Expect(main.GetByLabel("First day as an offset (optional) of Rainy day")).ToHaveValueAsync("2026-03-14");
         // An account that isn't ticked asks for no days.
         await main.GetByRole(AriaRole.Checkbox, new() { Name = "Rainy day" }).UncheckAsync();

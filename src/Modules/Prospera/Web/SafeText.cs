@@ -26,6 +26,15 @@ internal static class SafeText
         _ => SafeView.NotSetUp,
     };
 
+    /// <summary>What the figure is, as it goes on after the amount: "safe to spend".</summary>
+    public static string Is(SafeToSpend safe) => safe.SafeCents < 0 ? "short" : View(safe) == SafeView.Safe ? "safe to spend" : "spare";
+
+    /// <summary>For how long, or by when: "until Thu 31 Dec".</summary>
+    public static string When(SafeToSpend safe) =>
+        safe.SafeCents < 0 ? $"by {ShortDay(safe.LowPointOn)}" : View(safe) == SafeView.Spare ? "over five weeks, with no pay entered" : DueInToday(safe).Count > 0 ? "today" : $"until {ShortDay(safe.NextPay)}";
+
+    private static string ShortDay(Google.Type.Date day) => day.ToDay().ToString("ddd d MMM", CultureInfo.InvariantCulture);
+
     /// <summary>The accounts whose latest transaction is older than is usual for them. None while there is no figure to doubt.</summary>
     public static IReadOnlyList<AccountCash> Old(SafeToSpend safe) => View(safe) == SafeView.NotSetUp ? [] : [.. safe.Accounts.Where(a => a.RecordsOld)];
 

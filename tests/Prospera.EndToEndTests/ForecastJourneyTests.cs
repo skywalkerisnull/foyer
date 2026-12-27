@@ -17,7 +17,7 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
         await using var scene = await Scene.StartAsync(fixture);
         await scene.AddPayAsync();
         var page = await scene.SignInAsync(javaScript, phone);
-        await page.Locator(".nav-link", new() { HasText = "Plan" }).ClickAsync();
+        await page.Locator("nav.tabs a", new() { HasText = "Plan" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Forecast", Exact = true }).Locator("visible=true").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Debts", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByText("No interest is shown for Home loan")).ToBeVisibleAsync();
@@ -34,7 +34,7 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
         await loan.GetByLabel("Next repayment").FillAsync("2027-01-01");
         await loan.GetByLabel("Repaid from").SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
         await loan.GetByRole(AriaRole.Button, new() { Name = "Save details" }).ClickAsync();
-        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast" + (javaScript ? "" : "#next"));
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/prospera/forecast" + (javaScript ? "" : "#next"));
         var withLoan = await WorthAsync();
         Assert.NotEqual(rough, withLoan);
         await page.GetByRole(AriaRole.Link, new() { Name = "Debts", Exact = true }).ClickAsync();
@@ -53,13 +53,13 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
         await pay.GetByLabel("Pay before tax, a year").FillAsync("104,000");
         await pay.GetByRole(AriaRole.Button, new() { Name = "Save pay details" }).ClickAsync();
         // Back to the graph it was opened over.
-        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast?show=debts" + (javaScript ? "" : "#next"));
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/prospera/forecast?show=debts" + (javaScript ? "" : "#next"));
         await Assertions.Expect(page.Locator("#over[open]")).ToHaveCountAsync(0);
         Assert.NotEqual(withLoan, await WorthAsync());
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?show=debts");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?show=debts");
         await page.Locator("#tax a").ClickAsync();
         await Assertions.Expect(next.GetByText("Tax year 2026\u201327")).ToBeVisibleAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?show=debts");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?show=debts");
 
         // The events behind a figure add up to it.
         var interest = debts.GetByRole(AriaRole.Link, new() { Name = "of interest" });
@@ -72,14 +72,14 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
 
         async Task<string> WorthAsync()
         {
-            await page.GotoAsync(scene.Host.BaseUrl + "/forecast?show=worth");
+            await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?show=worth");
             await page.FiguresAsync();
             return await page.Locator(".safe-figure").First.InnerTextAsync();
         }
 
         async Task AskedForAsync(string graph = "")
         {
-            await page.GotoAsync(scene.Host.BaseUrl + "/forecast" + graph);
+            await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast" + graph);
             await page.OpenPanelAsync("Make this more accurate", javaScript);
         }
     }
@@ -91,22 +91,22 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
     {
         await using var scene = await Scene.StartAsync(fixture);
         await scene.SetUpAsync();
-        var sam = await scene.Api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
-        await scene.Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+        var sam = await scene.Api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        await scene.Api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", new CreateAccountRequest
         {
             Name = "Joint savings", Kind = AccountKind.Savings, OpeningDate = Scene.Day(new(2026, 1, 1)), OpeningBalanceCents = 1_000_001, Source = BalanceSource.Transactions,
             Owners = { new AccountOwner { PersonId = scene.Alex.Id, BasisPoints = 7000 }, new AccountOwner { PersonId = sam.Id, BasisPoints = 3000 } },
         });
         var page = await scene.SignInAsync(javaScript, phone, phone ? ColorScheme.Dark : ColorScheme.Light);
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?years=1");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?years=1");
         var cash = page.Locator("section[aria-labelledby=cash-ahead]");
         await Assertions.Expect(cash.Locator(".legend .owner")).ToHaveCountAsync(0);
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Show each person" }).ClickAsync();
-        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast?years=1&people=1");
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/prospera/forecast?years=1&people=1");
         await Assertions.Expect(cash.Locator(".legend .owner")).ToHaveTextAsync(["Alex", "Sam"]);
         await page.GetByRole(AriaRole.Link, new() { Name = "5 years" }).ClickAsync();
-        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast?years=5&people=1");
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/prospera/forecast?years=5&people=1");
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Show each person", Pressed = true })).ToBeVisibleAsync();
         await Assertions.Expect(cash.Locator(".legend .owner")).ToHaveTextAsync(["Alex", "Sam"]);
 

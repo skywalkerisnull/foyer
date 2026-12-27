@@ -20,7 +20,7 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await scene.TransferAsync(holding, scene.Loan, new(2026, 12, 21), 200_000);
         var page = await scene.SignInAsync(javaScript, phone);
 
-        await page.Locator(".nav-link", new() { HasText = "Activity" }).ClickAsync();
+        await page.Locator("nav.tabs a", new() { HasText = "Activity" }).ClickAsync();
         await page.GetByRole(AriaRole.Navigation).GetByRole(AriaRole.Link, new() { Name = "Money flow" }).Locator("visible=true").ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "December 2026, so far" })).ToBeVisibleAsync();
         var picture = page.Locator(".flow-picture > svg");

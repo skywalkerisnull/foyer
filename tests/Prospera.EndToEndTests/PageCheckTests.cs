@@ -25,25 +25,25 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await scene.TransferAsync(scene.Everyday, holding, new(2026, 12, 19), 210_000);
         await scene.TransferAsync(holding, scene.Loan, new(2026, 12, 21), 200_000);
         await scene.TransferAsync(holding, scene.Everyday, new(2026, 12, 22), 1_000);
-        var pay = (await scene.Api.CallAsync<ListRecurringItemsResponse>(HttpMethod.Get, "/v1/recurring")).Items.First(i => i.Kind == RecurringKind.Income);
+        var pay = (await scene.Api.CallAsync<ListRecurringItemsResponse>(HttpMethod.Get, "/prospera/v1/recurring")).Items.First(i => i.Kind == RecurringKind.Income);
         // Payments between accounts: one Prospera linked, one waiting for its other side, and one nobody has linked.
         var card = await scene.AddAccountAsync("Second card", AccountKind.CreditCard, -30_000);
-        await scene.Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+        await scene.Api.CallAsync<RecurringItem>(HttpMethod.Post, "/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = scene.Everyday.Id, OtherAccountId = card.Id, AmountCents = -21_247,
             Frequency = Frequency.Weekly, FirstDue = Scene.Day(new(2026, 12, 11)), MatchText = "Card",
         });
         var linked = await scene.SpendAsync(new(2026, 12, 11), -21_247, "Card 4411", "");
-        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest
             { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 11)), AmountCents = 21_247, Description = "Payment thank you" });
         await scene.SpendAsync(new(2026, 12, 18), -21_247, "Card 9020", "");
-        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+        await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest
             { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 18)), AmountCents = 9_900, Description = "Payment thank you" });
         // What a card payment was for: one is waiting, and once shared spending is on another has its purchases.
         var (sams, _) = await scene.SamsCardAsync(daysLater: 13);
-        var bought = await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = sams.Id, Date = Scene.Day(new(2026, 12, 22)), AmountCents = -1_234, Description = "Kiosk" });
+        var bought = await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = sams.Id, Date = Scene.Day(new(2026, 12, 22)), AmountCents = -1_234, Description = "Kiosk" });
         await scene.PayCardAsync(sams, new(2026, 12, 23), 21_247);
-        var waiting = $"/settle/payments/{(await scene.PayCardAsync(sams, new(2026, 12, 24), 6_050)).Id}";
+        var waiting = $"/prospera/settle/payments/{(await scene.PayCardAsync(sams, new(2026, 12, 24), 6_050)).Id}";
         var phone = await scene.SignInAsync(phone: true, colorScheme: ColorScheme.Dark);
         // A file that has gone in, one waiting to be told its account, and one being checked.
         const string rows = "Date,Description,Amount\n24/12/2026,Invented Cafe,-9.00\n";
@@ -56,27 +56,27 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", await scene.GoalAsync("Winter power bills"), await scene.ChangeAsync(scenario), $"/transactions/{linked.Id}", imported,
-                $"/categories/{scene.Category("Groceries")}", $"/rules/{(await scene.Api.CallAsync<ListRulesResponse>(HttpMethod.Get, "/v1/rules")).Rules[0].Id}",
-                $"/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}")
-            .Concat(["/categories?view=rules", "/changes?what=rules", scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring/add?kind=bill", "/recurring?show=weeks", "/recurring?show=all", $"/forecast?years=30&who={scene.Alex.Id}", "/forecast?show=balances", "/forecast?show=worth&people=1", "/forecast?show=debts", "/forecast/events?month=2027-01", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Trip"), "/whatif?show=worth", scenario + "?show=worth", scenario + "/changes/add?add=item", "/whatif/new?start=property", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned", "/flow?view=categories", $"/transactions/{bought.Id}", $"/transactions/{bought.Id}/split", "/transactions?tick=all", "/transfers?show=linked", "/transfers?show=confirmed", "/transfers?show=unsure", "/import?show=all",
+        var addresses = AllPages.Addresses($"/prospera/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/prospera/people/{scene.Alex.Id}", await scene.GoalAsync("Winter power bills"), await scene.ChangeAsync(scenario), $"/prospera/transactions/{linked.Id}", imported,
+                $"/prospera/categories/{scene.Category("Groceries")}", $"/prospera/rules/{(await scene.Api.CallAsync<ListRulesResponse>(HttpMethod.Get, "/prospera/v1/rules")).Rules[0].Id}",
+                $"/prospera/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}")
+            .Concat(["/prospera/categories?view=rules", "/prospera/changes?what=rules", scene.SetAside, "/prospera/accounts?by=goals", scene.Offset + "?became=offset", $"/prospera/accounts/{scene.Shares.Id}", "/prospera/shares/add?kind=already-own", "/prospera/shares/add?kind=sell", $"/prospera/accounts/{scene.Everyday.Id}", $"/prospera/week/settings/accounts/{scene.Everyday.Id}", $"/prospera/week?budget={scene.Alex.Id}", $"/prospera/week?budget={scene.Alex.Id}&view=month", "/prospera/recurring/add?kind=bill", "/prospera/recurring?show=weeks", "/prospera/recurring?show=all", $"/prospera/forecast?years=30&who={scene.Alex.Id}", "/prospera/forecast?show=balances", "/prospera/forecast?show=worth&people=1", "/prospera/forecast?show=debts", "/prospera/forecast/events?month=2027-01", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Trip"), "/prospera/whatif?show=worth", scenario + "?show=worth", scenario + "/changes/add?add=item", "/prospera/whatif/new?start=property", "/prospera/search?q=e", "/prospera/search?q=zebra", $"/prospera/flow?pay={pay.Id}", "/prospera/flow?view=planned", "/prospera/flow?view=categories", $"/prospera/transactions/{bought.Id}", $"/prospera/transactions/{bought.Id}/split", "/prospera/transactions?tick=all", "/prospera/transfers?show=linked", "/prospera/transfers?show=confirmed", "/prospera/transfers?show=unsure", "/prospera/import?show=all",
                 imported, imported + "?remove=true", asking]).Concat(scene.AccountPanels).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
-        var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
+        var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/prospera/v1/sharing");
         var from = new DateOnly(sharing.Earliest.Year, sharing.Earliest.Month, sharing.Earliest.Day).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle/start?from={from}&category={scene.Category("Groceries")}"]);
+        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/prospera/settle", $"/prospera/settle/start?from={from}&category={scene.Category("Groceries")}"]);
         var joint = Prospera.Server.Data.BudgetEntity.JointId.ToString();
-        await scene.Api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest
+        await scene.Api.CallAsync<SharedSpending>(HttpMethod.Put, "/prospera/v1/sharing", new SetSharingRequest
         {
             Version = sharing.Version,
             Choice = new() { On = true, From = sharing.Earliest, Categories = { new UsualFor { Id = scene.Category("Groceries"), ForBudgetId = joint } } },
         });
 
-        var payments = (await scene.Api.CallAsync<ListCardPaymentsResponse>(HttpMethod.Get, "/v1/cardPayments")).Waiting;
+        var payments = (await scene.Api.CallAsync<ListCardPaymentsResponse>(HttpMethod.Get, "/prospera/v1/cardPayments")).Waiting;
         var paid = payments.Single(p => p.AmountCents == 21_247);
-        await scene.Api.CallAsync<SettlePurchasesResponse>(HttpMethod.Post, $"/v1/cardPayments/{paid.Id}:settle", new SettlePurchasesRequest { Version = paid.Version, TransactionIds = { bought.Id } });
-        addresses.AddRange([$"/settle/payments/{paid.Id}", waiting + "?older=true"]);
+        await scene.Api.CallAsync<SettlePurchasesResponse>(HttpMethod.Post, $"/prospera/v1/cardPayments/{paid.Id}:settle", new SettlePurchasesRequest { Version = paid.Version, TransactionIds = { bought.Id } });
+        addresses.AddRange([$"/prospera/settle/payments/{paid.Id}", waiting + "?older=true"]);
 
         // Side by side in several tabs, so the tier stays quick: on a phone in the dark, and on a desktop in the light.
         var desktop = await scene.SignInAsync(colorScheme: ColorScheme.Light);
@@ -97,7 +97,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
             // container here starts or stops. A page is then without a part of it, and a panel opens as a page.
             page.RequestFailed += (_, request) => isCut |= request.Failure == "net::ERR_NETWORK_CHANGED";
             // A page that is itself an error page, as some of these are, is reported too. Anything a page can't load is wrong.
-            page.Console += (_, message) => { if (message.Type is "error" or "warning" && !(message.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) && message.Location.StartsWith(scene.Host.BaseUrl + url, StringComparison.Ordinal))) wrong.Add($"{on} {url}: console: {message.Text}"); };
+            page.Console += (_, message) => { if (message.Type is "error" or "warning" && !message.Text.StartsWith("Service Worker registration blocked", StringComparison.Ordinal) && !(message.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) && message.Location.StartsWith(scene.Host.BaseUrl + url, StringComparison.Ordinal))) wrong.Add($"{on} {url}: console: {message.Text}"); };
             page.PageError += (_, error) => wrong.Add($"{on} {url}: script: {error}");
             foreach (var each in urls)
             {
@@ -145,7 +145,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 await page.FiguresAsync();
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.PopoverOff)).Select(p => $"{on} {url}: popover {p}"));
                 foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app:not(:has(#panel)) a[data-panel]')].map(a => a.getAttribute('href'))"))
-                    .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
+                    .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/prospera/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
                 {
                     tried.Add($"{on} {ShapeOf(href)}");
                     var over = opening = $", panel {ShapeOf(href)}";

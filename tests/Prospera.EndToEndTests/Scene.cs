@@ -26,13 +26,13 @@ public sealed class Scene : IAsyncDisposable
     {
         var host = await fixture.OwnHostAsync(Today);
         var api = await host.ApiAsync(Username);
-        var scene = new Scene { Host = host, Api = api, Alex = await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex" }) };
-        scene.categories = (await api.CallAsync<ListCategoriesResponse>(HttpMethod.Get, "/v1/categories")).Categories.ToDictionary(c => c.Name, c => c.Id);
+        var scene = new Scene { Host = host, Api = api, Alex = await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex" }) };
+        scene.categories = (await api.CallAsync<ListCategoriesResponse>(HttpMethod.Get, "/prospera/v1/categories")).Categories.ToDictionary(c => c.Name, c => c.Id);
         scene.Everyday = await scene.AddAccountAsync("Everyday", AccountKind.Transaction, 400_000);
         scene.Loan = await scene.AddAccountAsync("Home loan", AccountKind.Mortgage, -30_000_000);
         await Task.WhenAll(scene.History());
         // The rule sorts what is imported later.
-        await api.CallAsync<CategoryRule>(HttpMethod.Post, "/v1/rules", new CreateRuleRequest { Text = "Corner Grocer", CategoryId = scene.Category("Groceries") });
+        await api.CallAsync<CategoryRule>(HttpMethod.Post, "/prospera/v1/rules", new CreateRuleRequest { Text = "Corner Grocer", CategoryId = scene.Category("Groceries") });
         return scene;
     }
 
@@ -62,14 +62,14 @@ public sealed class Scene : IAsyncDisposable
     public static Date Day(DateOnly day) => new() { Year = day.Year, Month = day.Month, Day = day.Day };
 
     public Task<Account> AddAccountAsync(string name, AccountKind kind, long opening) =>
-        Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+        Api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", new CreateAccountRequest
         {
             Name = name, Kind = kind, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening,
             Source = kind is AccountKind.Property or AccountKind.Super ? BalanceSource.Values : kind is AccountKind.Shares ? BalanceSource.Holdings : BalanceSource.Transactions, Owners = { new AccountOwner { PersonId = Alex.Id, BasisPoints = 10000 } },
         });
 
     public Task<Transaction> SpendAsync(DateOnly day, long cents, string description, string category) =>
-        Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
+        Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest
         {
             AccountId = Everyday.Id, Date = Day(day), AmountCents = cents, Description = description, CategoryId = category.Length == 0 ? "" : Category(category),
         });
@@ -81,18 +81,18 @@ public sealed class Scene : IAsyncDisposable
     /// <param name="daysLater">How long after the first nine days of December.</param>
     public async Task<(Account Card, IReadOnlyList<Transaction> Bought)> SamsCardAsync(int daysLater = 0)
     {
-        var sam = await Api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        var sam = await Api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
         Joint = await AddAsync("Bills and food", AccountKind.Transaction, 900_000, new() { PersonId = Alex.Id, BasisPoints = 5000 }, new() { PersonId = sam.Id, BasisPoints = 5000 });
         var card = await AddAsync("Sam's card", AccountKind.CreditCard, 0, new AccountOwner { PersonId = sam.Id, BasisPoints = 10000 });
         var bought = new List<Transaction>();
         foreach (var (day, cents, what) in new[] { (1, 8_620, "Hardware Barn"), (3, 6_490, "Chemist"), (4, 6_137, "Fuel stop"), (5, 1_850, "Lunch bar"), (7, 4_200, "Bookshop"), (8, 4_195, "Garden centre"), (9, 1_855, "Bakery") })
         {
-            bought.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = card.Id, Date = Day(new(2026, 12, day + daysLater)), AmountCents = -cents, Description = what }));
+            bought.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = card.Id, Date = Day(new(2026, 12, day + daysLater)), AmountCents = -cents, Description = what }));
         }
 
         return (card, bought);
 
-        Task<Account> AddAsync(string name, AccountKind kind, long opening, params AccountOwner[] owners) => Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+        Task<Account> AddAsync(string name, AccountKind kind, long opening, params AccountOwner[] owners) => Api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", new CreateAccountRequest
         {
             Name = name, Kind = kind, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening, Source = BalanceSource.Transactions, Owners = { owners },
         });
@@ -102,20 +102,20 @@ public sealed class Scene : IAsyncDisposable
     public async Task<Transaction> PayCardAsync(Account card, DateOnly day, long cents)
     {
         await TransferAsync(Joint!, card, day, cents);
-        return (await Api.CallAsync<ListTransactionsResponse>(HttpMethod.Get, $"/v1/transactions?account_id={card.Id}")).Transactions.Single(t => t.AmountCents == cents);
+        return (await Api.CallAsync<ListTransactionsResponse>(HttpMethod.Get, $"/prospera/v1/transactions?account_id={card.Id}")).Transactions.Single(t => t.AmountCents == cents);
     }
 
     /// <summary>Turns shared spending on from 23 November, with nothing usually for anyone else.</summary>
     public async Task ShareAsync()
     {
         var from = Day(new(2026, 11, 23));
-        foreach (var budget in (await Api.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/v1/budgets")).Budgets)
+        foreach (var budget in (await Api.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/prospera/v1/budgets")).Budgets)
         {
-            await Api.CallAsync<Budget>(HttpMethod.Put, $"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = from });
+            await Api.CallAsync<Budget>(HttpMethod.Put, $"/prospera/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = from });
         }
 
-        var sharing = await Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
-        await Api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest { Version = sharing.Version, Choice = new() { On = true, From = from } });
+        var sharing = await Api.CallAsync<SharedSpending>(HttpMethod.Get, "/prospera/v1/sharing");
+        await Api.CallAsync<SharedSpending>(HttpMethod.Put, "/prospera/v1/sharing", new SetSharingRequest { Version = sharing.Version, Choice = new() { On = true, From = from } });
     }
 
     /// <summary>A linked transfer, on one day.</summary>
@@ -123,13 +123,13 @@ public sealed class Scene : IAsyncDisposable
     {
         var sides = new List<Transaction>();
         foreach (var (account, moved) in new[] { (from, -cents), (to, cents) })
-            sides.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(day), AmountCents = moved, Description = "Transfer" }));
-        await Api.CallAsync<LinkTransferResponse>(HttpMethod.Post, "/v1/transfers", new LinkTransferRequest { OutId = sides[0].Id, InId = sides[1].Id });
+            sides.Add(await Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(day), AmountCents = moved, Description = "Transfer" }));
+        await Api.CallAsync<LinkTransferResponse>(HttpMethod.Post, "/prospera/v1/transfers", new LinkTransferRequest { OutId = sides[0].Id, InId = sides[1].Id });
     }
 
     /// <summary>The pay as a recurring item, without what it is before tax.</summary>
     public Task<RecurringItem> AddPayAsync() =>
-        Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+        Api.CallAsync<RecurringItem>(HttpMethod.Post, "/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Employer Pay", Kind = RecurringKind.Income, AccountId = Everyday.Id, PersonId = Alex.Id, CategoryId = Category("Salary"), AmountCents = 300_000,
             Frequency = Frequency.Fortnightly, FirstDue = Day(new(2027, 1, 1)), MatchText = "EMPLOYER PAY",
@@ -144,7 +144,7 @@ public sealed class Scene : IAsyncDisposable
         loan.RepaymentFrequency = Frequency.Monthly;
         loan.FirstRepayment = Day(new(2027, 1, 1));
         loan.PaidFromAccountId = Everyday.Id;
-        return Api.CallAsync<AccountTerms>(HttpMethod.Put, $"/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest { Loan = loan });
+        return Api.CallAsync<AccountTerms>(HttpMethod.Put, $"/prospera/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest { Loan = loan });
     }
 
     /// <summary>Everything else set up too: every page then has all it can show.</summary>
@@ -154,15 +154,15 @@ public sealed class Scene : IAsyncDisposable
         var pay = await AddPayAsync();
         var (super, unit) = (await AddAccountAsync("Super", AccountKind.Super, 0), await AddAccountAsync("Unit", AccountKind.Property, 0));
         foreach (var (account, cents) in new[] { (super, 9_000_000), (unit, 50_000_000) })
-            await Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = new() { Year = 2026, Month = 6, Day = 30 }, AmountCents = cents });
+            await Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/prospera/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = new() { Year = 2026, Month = 6, Day = 30 }, AmountCents = cents });
         await AddAccountAsync("Card", AccountKind.CreditCard, -50_000);
         await AddItemAsync("Power Company", "Electricity and gas", -12_000);
         var rent = await AddItemAsync("Rent for the unit", "Other income", 200_000);
-        await Api.CallAsync<PayDetail>(HttpMethod.Put, $"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000, SuperAccountId = super.Id });
-        await Api.CallAsync<RentalDetail>(HttpMethod.Put, $"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } });
+        await Api.CallAsync<PayDetail>(HttpMethod.Put, $"/prospera/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000, SuperAccountId = super.Id });
+        await Api.CallAsync<RentalDetail>(HttpMethod.Put, $"/prospera/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } });
         // With nothing in it, so the loan's interest is what it was.
         var offset = await AddAccountAsync("Rainy day", AccountKind.Offset, 0);
-        Offset = $"/accounts/{offset.Id}";
+        Offset = $"/prospera/accounts/{offset.Id}";
         await EnterLoanAsync(new()
         {
             RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = Day(new(2028, 7, 1)),
@@ -172,46 +172,46 @@ public sealed class Scene : IAsyncDisposable
         foreach (var (month, cents) in new[] { (2, 148_800), (3, 134_400), (4, 153_800), (6, 148_800) })
         {
             foreach (var (moved, text) in new[] { (-cents, "Interest charged"), (cents, "Repayment") })
-                await Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = Loan.Id, Date = Day(new(2026, month, 1)), AmountCents = moved, Description = text });
+                await Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = Loan.Id, Date = Day(new(2026, month, 1)), AmountCents = moved, Description = text });
         }
 
         // One with no category, and a week that is over.
         await SpendAsync(Today, -4_550, "Bus Fares", "");
         await SpendAsync(Today, -40_000, "Corner Grocer", "Groceries");
-        var budget = (await Api.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/v1/budgets")).Budgets.Single(b => b.PersonId == Alex.Id);
-        await Api.CallAsync<Budget>(HttpMethod.Put, $"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = Day(new(2026, 12, 14)) });
+        var budget = (await Api.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/prospera/v1/budgets")).Budgets.Single(b => b.PersonId == Alex.Id);
+        await Api.CallAsync<Budget>(HttpMethod.Put, $"/prospera/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = Day(new(2026, 12, 14)) });
         var groceries = await AddEnvelopeAsync("Groceries", EnvelopeKind.Spending, "Groceries", 15_000);
         var bills = await AddEnvelopeAsync("Bills", EnvelopeKind.SetAside, "Electricity and gas", 3_000);
-        var scenario = await Api.CallAsync<Scenario>(HttpMethod.Post, "/v1/scenarios", new CreateScenarioRequest { Name = "Rates rise 0.5" });
-        await Api.CallAsync<Scenario>(HttpMethod.Post, $"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { ShiftRates = new() { Scope = RateScope.Both, From = Day(new(2027, 2, 1)), DeltaBp = 50 } } });
+        var scenario = await Api.CallAsync<Scenario>(HttpMethod.Post, "/prospera/v1/scenarios", new CreateScenarioRequest { Name = "Rates rise 0.5" });
+        await Api.CallAsync<Scenario>(HttpMethod.Post, $"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { ShiftRates = new() { Scope = RateScope.Both, From = Day(new(2027, 2, 1)), DeltaBp = 50 } } });
         // One that is behind and one that waits for it, and a debt.
         foreach (var (name, account, cents) in new[] { ("Emergency fund", Everyday, 90_000_000L), ("Trip", Everyday, 500_000L), ("Clear the loan", Loan, 0L) })
-            await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, AccountId = account.Id, TargetCents = cents, TargetDate = Day(new(2028, 6, 30)) });
+            await Api.CallAsync<Goal>(HttpMethod.Post, "/prospera/v1/goals", new CreateGoalRequest { Name = name, AccountId = account.Id, TargetCents = cents, TargetDate = Day(new(2028, 6, 30)) });
         // Two on one envelope, which its bill empties faster than it fills.
         foreach (var (name, cents) in new[] { ("Winter power bills", 60_000L), ("A new heater", 120_000L) })
-            await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, EnvelopeId = bills.Id, TargetCents = cents, TargetDate = Day(new(2027, 6, 30)) });
+            await Api.CallAsync<Goal>(HttpMethod.Post, "/prospera/v1/goals", new CreateGoalRequest { Name = name, EnvelopeId = bills.Id, TargetCents = cents, TargetDate = Day(new(2027, 6, 30)) });
         var entry = await AddSharesAsync();
         // An assistant that was refused, then allowed.
         await Host.AskAsAssistantAsync(Username, "list_accounts");
-        await Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
+        await Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest());
         await Host.AskAsAssistantAsync(Username, "get_spending", """{"from":"2026-10","to":"2026-11"}""");
-        SetAside = $"/week/envelopes/{bills.Id}";
+        SetAside = $"/prospera/week/envelopes/{bills.Id}";
         await ReconcileLoanAsync();
         var closed = await AddAccountAsync("Old savings", AccountKind.Savings, 0);
-        await Api.CallAsync<Account>(HttpMethod.Post, $"/v1/accounts/{closed.Id}:close", new CloseAccountRequest { Version = closed.Version, ClosedOn = Day(Today) });
-        AccountPanels = [$"/accounts/{closed.Id}", $"/accounts/{closed.Id}/reopen", $"/accounts/{unit.Id}", $"/accounts/{unit.Id}/rental", $"/accounts/{unit.Id}/rental/remove", $"/accounts/{unit.Id}/value", $"/accounts/{unit.Id}/values",
-            $"/accounts/{unit.Id}/values/2026-06-30/delete", $"{Offset}/offset/add?became=offset", $"{Offset}/offset/{Loan.Id}/0/change", $"{Offset}/offset/{Loan.Id}/0/remove", $"/accounts/{Everyday.Id}/reconcile", $"/accounts/{Everyday.Id}/cover",
-            $"/accounts/{Everyday.Id}/edit", $"{Holding}/entries/{entry}/edit", $"{Holding}/entries/{entry}/delete"];
-        return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
+        await Api.CallAsync<Account>(HttpMethod.Post, $"/prospera/v1/accounts/{closed.Id}:close", new CloseAccountRequest { Version = closed.Version, ClosedOn = Day(Today) });
+        AccountPanels = [$"/prospera/accounts/{closed.Id}", $"/prospera/accounts/{closed.Id}/reopen", $"/prospera/accounts/{unit.Id}", $"/prospera/accounts/{unit.Id}/rental", $"/prospera/accounts/{unit.Id}/rental/remove", $"/prospera/accounts/{unit.Id}/value", $"/prospera/accounts/{unit.Id}/values",
+            $"/prospera/accounts/{unit.Id}/values/2026-06-30/delete", $"{Offset}/offset/add?became=offset", $"{Offset}/offset/{Loan.Id}/0/change", $"{Offset}/offset/{Loan.Id}/0/remove", $"/prospera/accounts/{Everyday.Id}/reconcile", $"/prospera/accounts/{Everyday.Id}/cover",
+            $"/prospera/accounts/{Everyday.Id}/edit", $"{Holding}/entries/{entry}/edit", $"{Holding}/entries/{entry}/delete"];
+        return ($"/prospera/week/envelopes/{groceries.Id}", $"/prospera/whatif/{scenario.Id}");
 
         Task<RecurringItem> AddItemAsync(string name, string category, long cents) =>
-            Api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+            Api.CallAsync<RecurringItem>(HttpMethod.Post, "/prospera/v1/recurring", new CreateRecurringItemRequest
             {
                 Name = name, Kind = cents < 0 ? RecurringKind.Bill : RecurringKind.Income, AccountId = Everyday.Id, CategoryId = Category(category), AmountCents = cents,
                 Frequency = Frequency.Monthly, FirstDue = Day(new(2026, 12, 10)), MatchText = name,
             });
         Task<Envelope> AddEnvelopeAsync(string name, EnvelopeKind kind, string category, long weekly) =>
-            Api.CallAsync<Envelope>(HttpMethod.Post, $"/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
+            Api.CallAsync<Envelope>(HttpMethod.Post, $"/prospera/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
             {
                 BudgetId = budget.Id, Name = name, Kind = kind, WeeklyCents = weekly, StartWeek = Day(new(2026, 12, 14)), CategoryIds = { Category(category) },
             });
@@ -222,17 +222,17 @@ public sealed class Scene : IAsyncDisposable
     {
         var open = await StartAsync(new(2026, 3, 31), -30_000_000);
         await TickAsync(new() { All = true });
-        await Api.CallAsync<FinishReconciliationResponse>(HttpMethod.Post, $"/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = (await ReadAsync()).Open.Version });
+        await Api.CallAsync<FinishReconciliationResponse>(HttpMethod.Post, $"/prospera/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = (await ReadAsync()).Open.Version });
         open = await StartAsync(new(2026, 6, 30), -30_005_000);
         await TickAsync(new() { TransactionIds = { (await ReadAsync()).Lines.Take(3).Select(l => l.TransactionId) } });
 
-        Task<Reconciliation> StartAsync(DateOnly date, long cents) => Api.CallAsync<Reconciliation>(HttpMethod.Post, $"/v1/accounts/{Loan.Id}/reconciliation",
+        Task<Reconciliation> StartAsync(DateOnly date, long cents) => Api.CallAsync<Reconciliation>(HttpMethod.Post, $"/prospera/v1/accounts/{Loan.Id}/reconciliation",
             new StartReconciliationRequest { StatementDate = Day(date), ClosingCents = cents });
-        Task<AccountReconciliation> ReadAsync() => Api.CallAsync<AccountReconciliation>(HttpMethod.Get, $"/v1/accounts/{Loan.Id}/reconciliation");
+        Task<AccountReconciliation> ReadAsync() => Api.CallAsync<AccountReconciliation>(HttpMethod.Get, $"/prospera/v1/accounts/{Loan.Id}/reconciliation");
         Task TickAsync(TickTransactionsRequest request)
         {
             (request.Id, request.Ticked) = (open.Id, true);
-            return Api.CallAsync<TickTransactionsResponse>(HttpMethod.Post, $"/v1/reconciliations/{open.Id}:tick", request);
+            return Api.CallAsync<TickTransactionsResponse>(HttpMethod.Post, $"/prospera/v1/reconciliations/{open.Id}:tick", request);
         }
     }
 
@@ -246,8 +246,8 @@ public sealed class Scene : IAsyncDisposable
         await EnterAsync("KSTR1", "Kestrel Infrastructure", HoldingEntryKind.AlreadyOwn, new(2026, 3, 2), 2_000_00000000, 0, 3_450_000);
         await EnterAsync("TSWD1", "Tallow Street World Index", HoldingEntryKind.Buy, new(2026, 2, 2), 40_00000000, 2_000_00);
         await EnterAsync("TSWD1", "", HoldingEntryKind.Sell, new(2026, 8, 3), 40_00000000, 2_310_00);
-        await Api.CallAsync<SecurityPrice>(HttpMethod.Put, $"/v1/securities/{first.SecurityId}/prices", new RecordPriceRequest { Date = Day(new(2026, 12, 24)), PriceMicros = 101_250_000 });
-        Holding = $"/shares/{Shares.Id}/{first.SecurityId}";
+        await Api.CallAsync<SecurityPrice>(HttpMethod.Put, $"/prospera/v1/securities/{first.SecurityId}/prices", new RecordPriceRequest { Date = Day(new(2026, 12, 24)), PriceMicros = 101_250_000 });
+        Holding = $"/prospera/shares/{Shares.Id}/{first.SecurityId}";
         return first.Id;
 
         Task<HoldingEntry> EnterAsync(string code, string name, HoldingEntryKind kind, DateOnly on, long units, long cents, long? price = null)
@@ -257,7 +257,7 @@ public sealed class Scene : IAsyncDisposable
                 AccountId = Shares.Id, NewSecurity = new() { Code = code, Name = name.Length > 0 ? name : code, Exchange = SecurityExchange.NotListed, Kind = SecurityKind.Fund }, Kind = kind, Date = Day(on), UnitsE8 = units, AmountCents = cents,
             };
             if (price is { } micros) request.PriceMicros = micros;
-            return Api.CallAsync<HoldingEntry>(HttpMethod.Post, "/v1/holdings/entries", request);
+            return Api.CallAsync<HoldingEntry>(HttpMethod.Post, "/prospera/v1/holdings/entries", request);
         }
     }
 
@@ -269,8 +269,8 @@ public sealed class Scene : IAsyncDisposable
     }
 
     /// <summary>The address of a goal, by its name.</summary>
-    public async Task<string> GoalAsync(string name) => $"/goals/{(await Api.CallAsync<ListGoalsResponse>(HttpMethod.Get, "/v1/goals")).Goals.Single(g => g.Name == name).Id}";
+    public async Task<string> GoalAsync(string name) => $"/prospera/goals/{(await Api.CallAsync<ListGoalsResponse>(HttpMethod.Get, "/prospera/v1/goals")).Goals.Single(g => g.Name == name).Id}";
 
     /// <summary>The address that a what-if's first change is under.</summary>
-    public async Task<string> ChangeAsync(string scenario) => $"{scenario}/changes/{(await Api.CallAsync<Scenario>(HttpMethod.Get, "/v1/scenarios" + scenario["/whatif".Length..])).Changes[0].Id}";
+    public async Task<string> ChangeAsync(string scenario) => $"{scenario}/changes/{(await Api.CallAsync<Scenario>(HttpMethod.Get, "/prospera/v1/scenarios" + scenario["/prospera/whatif".Length..])).Changes[0].Id}";
 }

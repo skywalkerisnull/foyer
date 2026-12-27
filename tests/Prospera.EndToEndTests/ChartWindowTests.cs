@@ -23,7 +23,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         var page = await scene.SignInAsync(phone: phone);
         var found = new List<string>();
         var charts = 0;
-        foreach (var url in new[] { "/net-worth", "/?range=5-years", "/?range=all", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Boat"), await scene.GoalAsync("Trip"), "/forecast?show=balances", "/forecast?show=worth", "/forecast?show=debts", "/forecast?show=balances&people=1", "/forecast?show=worth&people=1", "/forecast?show=debts&people=1", "/forecast?show=worth&years=30", $"/week?budget={scene.Alex.Id}", "/shares", scene.Holding, "/whatif", "/whatif?show=worth", values, whatIf, whatIf + "?show=worth" })
+        foreach (var url in new[] { "/prospera/net-worth", "/prospera/overview?range=5-years", "/prospera/overview?range=all", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Boat"), await scene.GoalAsync("Trip"), "/prospera/forecast?show=balances", "/prospera/forecast?show=worth", "/prospera/forecast?show=debts", "/prospera/forecast?show=balances&people=1", "/prospera/forecast?show=worth&people=1", "/prospera/forecast?show=debts&people=1", "/prospera/forecast?show=worth&years=30", $"/prospera/week?budget={scene.Alex.Id}", "/prospera/shares", scene.Holding, "/prospera/whatif", "/prospera/whatif?show=worth", values, whatIf, whatIf + "?show=worth" })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
             await Expect(page.Locator("#app [data-later]")).ToHaveCountAsync(0);
@@ -75,7 +75,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/goals");
         await page.OpenPanelAsync("Boat");
         var chart = page.Locator("#over .chart");
         await chart.ScrollIntoViewIfNeededAsync();
@@ -119,7 +119,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/?range=5-years");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/overview?range=5-years");
         var window = page.Locator("#history-chart-window");
         var first = window.GetByRole(AriaRole.Slider, new() { Name = "First date shown" });
         var from = int.Parse((await first.GetAttributeAsync("aria-valuenow"))!, System.Globalization.CultureInfo.InvariantCulture);
@@ -148,7 +148,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(phone: true, touch: true);
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/goals");
         await page.Locator(".gauge--goal a", new() { HasText = "Emergency fund" }).TapAsync();
         await Expect(page.Locator("#over[open] #panel")).ToBeVisibleAsync();
         await page.EvaluateAsync("Promise.allSettled(document.getElementById('over').getAnimations({ subtree: true }).map(a => a.finished))");
@@ -197,7 +197,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?show=worth");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?show=worth");
         await page.EvaluateAsync("window.kept = 1");
         var (shown, later) = (page.Locator("#net-worth-window .window-shown"), page.Locator("#net-worth-window"));
         await later.GetByRole(AriaRole.Slider, new() { Name = "Last date shown" }).PressAsync("PageDown");
@@ -213,9 +213,9 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         await Expect(page.Locator(".chart-tip")).ToBeVisibleAsync();
 
         // Opened again, it begins again.
-        await page.EvaluateAsync("document.querySelector('.nav a[href=\"/goals\"]').click()");
+        await page.EvaluateAsync("document.querySelector('nav.tabs a[href=\"/prospera/goals\"]').click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Goals");
-        await page.EvaluateAsync("document.querySelector('.tabs a[href=\"/forecast\"]').click()");
+        await page.EvaluateAsync("document.querySelector('.subtabs a[href=\"/prospera/forecast\"]').click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Forecast");
         await page.GetByRole(AriaRole.Link, new() { Name = "Net worth", Exact = true }).Locator("visible=true").ClickAsync();
         await Expect(shown).Not.ToHaveTextAsync(place);
@@ -227,7 +227,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(javaScript: false);
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/goals");
         await page.OpenPanelAsync("Emergency fund", javaScript: false);
         await Expect(page.Locator(".chart svg[role=img]:visible").First).ToBeVisibleAsync();
         await Expect(page.Locator(".chart-window:visible")).ToHaveCountAsync(0);
@@ -246,15 +246,15 @@ public sealed class ChartWindowTests(E2eFixture fixture)
     {
         var savings = await AddAsync("Old savings", AccountKind.Savings, BalanceSource.Transactions, 100_000);
         for (var year = 2020; year <= 2026; year++)
-            await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = savings.Id, Date = Scene.Day(new(year, 1, 10)), AmountCents = 10_000, Description = "Deposit" });
-        await scene.Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = "Boat", AccountId = savings.Id, TargetCents = 500_000, TargetDate = Scene.Day(new(2028, 6, 30)) });
+            await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = savings.Id, Date = Scene.Day(new(year, 1, 10)), AmountCents = 10_000, Description = "Deposit" });
+        await scene.Api.CallAsync<Goal>(HttpMethod.Post, "/prospera/v1/goals", new CreateGoalRequest { Name = "Boat", AccountId = savings.Id, TargetCents = 500_000, TargetDate = Scene.Day(new(2028, 6, 30)) });
         var boat = await AddAsync("Old boat", AccountKind.Property, BalanceSource.Values, 0);
         for (var i = 0; i < 24; i++)
-            await scene.Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/v1/accounts/{boat.Id}/values", new RecordValueRequest { Date = Scene.Day(new DateOnly(2020, 2, 14).AddMonths(3 * i)), AmountCents = 9_000_000 - 110_050 * i });
-        return $"/accounts/{boat.Id}";
+            await scene.Api.CallAsync<RecordedValue>(HttpMethod.Put, $"/prospera/v1/accounts/{boat.Id}/values", new RecordValueRequest { Date = Scene.Day(new DateOnly(2020, 2, 14).AddMonths(3 * i)), AmountCents = 9_000_000 - 110_050 * i });
+        return $"/prospera/accounts/{boat.Id}";
 
         Task<Account> AddAsync(string name, AccountKind kind, BalanceSource source, long opening) =>
-            scene.Api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+            scene.Api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", new CreateAccountRequest
             {
                 Name = name, Kind = kind, OpeningDate = Scene.Day(new(2019, 3, 5)), OpeningBalanceCents = opening, Source = source,
                 Owners = { new AccountOwner { PersonId = scene.Alex.Id, BasisPoints = 10000 } },

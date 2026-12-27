@@ -11,10 +11,10 @@ public sealed class ReconcileJourneyTests(E2eFixture fixture)
     public async Task The_statement_can_be_changed_and_discarded_straight_after_a_tick()
     {
         await using var scene = await Scene.StartAsync(fixture);
-        await scene.Api.CallAsync<Reconciliation>(HttpMethod.Post, $"/v1/accounts/{scene.Everyday.Id}/reconciliation",
+        await scene.Api.CallAsync<Reconciliation>(HttpMethod.Post, $"/prospera/v1/accounts/{scene.Everyday.Id}/reconciliation",
             new StartReconciliationRequest { StatementDate = Scene.Day(Scene.Today), ClosingCents = 100 });
         var page = await scene.SignInAsync(phone: true);
-        await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{scene.Everyday.Id}/reconcile");
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{scene.Everyday.Id}/reconcile");
         var ticks = page.Locator(".rec-tick");
 
         await ticks.First.ClickAsync();

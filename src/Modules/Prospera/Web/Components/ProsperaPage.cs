@@ -19,7 +19,16 @@ public abstract class ProsperaPage : ComponentBase
         LeaveOutUnsaved(Accessor.HttpContext!.Request);
         if (!isReady && !await LinkedPerson.IsReadyAsync(Accessor.HttpContext!, isPage: true)) return;
         isReady = true;
-        await base.SetParametersAsync(ParameterView.Empty);
+        try
+        {
+            await base.SetParametersAsync(ParameterView.Empty);
+        }
+        catch (ApiNotFoundException) when (!Accessor.HttpContext!.Response.HasStarted)
+        {
+            // Foyer answers it with its page for what isn't there, but only while the answer has no type yet.
+            Accessor.HttpContext.Response.ContentType = null;
+            throw;
+        }
     }
 
     /// <summary>Foyer's frame has said it by now. A page's links and forms keep its query, and would have it said again of a change that was saved.</summary>
