@@ -38,9 +38,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     {
         var (person, ct) = (await WhoseAsync(request.Id, context), context.CancellationToken);
         if (await store.FindAsync(request.Id, person, ct) is { } connection) tokens.Forget(connection.Id);
-        await store.RemoveAsync(request.Id, person, ct);
-        // After it, so that nothing being read just then is kept. What was shared goes with it.
-        if (request.Id == ConnectionStore.Microsoft365) await db.Calendars.Where(c => c.PersonId == person).ExecuteDeleteAsync(ct);
+        await store.RemoveAsync(request.Id, person);
         return new();
     }
 

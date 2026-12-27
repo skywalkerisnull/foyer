@@ -60,7 +60,7 @@ public sealed class Outside : HttpMessageHandler
             }
 
             GraphAsked.Enqueue(Uri.UnescapeDataString(request.RequestUri.PathAndQuery));
-            if (request.Headers.Authorization is { Parameter.Length: > 20 } && Graph.ToList().FirstOrDefault(g => Uri.UnescapeDataString(request.RequestUri.PathAndQuery).Contains(g.Has, StringComparison.Ordinal)) is { Has: not null } given) return Say(HttpStatusCode.OK, given.Answer);
+            if (request.Headers.Authorization is { Parameter.Length: > 20 } && Graph.ToList().FirstOrDefault(g => Uri.UnescapeDataString(request.RequestUri.PathAndQuery).Contains(g.Has, StringComparison.Ordinal)) is { Has: not null } given) return given.Answer == "404" ? Say(HttpStatusCode.NotFound, "{}") : Say(HttpStatusCode.OK, given.Answer);
             return request.Headers.Authorization is not { Scheme: "Bearer", Parameter.Length: > 20 } ? Say(HttpStatusCode.Unauthorized, "{}")
                 : path == "/v1.0/me" ? Say(HttpStatusCode.OK, """{"displayName":"Sam","userPrincipalName":"sam@example.com"}""") : Say(HttpStatusCode.OK, """{"value":[]}""");
         }

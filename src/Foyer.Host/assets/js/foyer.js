@@ -153,7 +153,11 @@
     document.dispatchEvent(new CustomEvent('foyer:page'));
     const back = stay && document.getElementById(stay);
     stay = null;
-    if (back) back.focus(); else document.getElementById('main')?.focus({ preventScroll: true });
+    if (back) {
+      back.focus({ preventScroll: true });
+      // After htmx has gone to the top, which it does for a new page.
+      requestAnimationFrame(() => back.scrollIntoView({ block: 'center' }));
+    } else document.getElementById('main')?.focus({ preventScroll: true });
   });
 
   // ---- What fails ----

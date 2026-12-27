@@ -20,7 +20,7 @@ service CalendarService {
     option (google.api.http) = {get: "/v1/calendars"};
   }
 
-  // Changes how one of the caller's own is shared. What was kept of it is forgotten first, then it's read again.
+  // Changes how one of the caller's own is shared. Sharing less, what was kept of it is forgotten first. Then it's read again, now or within a few minutes.
   rpc UpdateCalendar(UpdateCalendarRequest) returns (UpdateCalendarResponse) {
     option (google.api.http) = {
       patch: "/v1/calendars/{id}"
@@ -36,7 +36,7 @@ enum CalendarSharing {
   CALENDAR_SHARING_NONE = 1;
   // Only when they're busy. What for and where are never asked for.
   CALENDAR_SHARING_BUSY = 2;
-  // What it is, when and where. One marked private stays only "busy".
+  // What it is, when and where. One marked private, personal or confidential stays only "busy".
   CALENDAR_SHARING_FULL = 3;
 }
 
@@ -67,9 +67,10 @@ message CalendarEntry {
   string path = 10;
 }
 
-// Someone whose calendars couldn't be read lately: what's shown of theirs is as it was then.
+// Someone with a calendar that hasn't been read lately: what's shown of theirs is as it was then, or isn't all there yet.
 message CalendarBehind {
   string person_name = 1;
+  // Left out when one hasn't been read at all as it's shared now.
   google.protobuf.Timestamp read_time = 2;
 }
 

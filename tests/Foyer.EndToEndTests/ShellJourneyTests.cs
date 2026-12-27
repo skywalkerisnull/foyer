@@ -120,7 +120,7 @@ public class ShellJourneyTests(Services services, Browser browser)
     public async Task The_calendar_shows_the_week_and_shares_by_choice(bool script)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
-        foyer.Outside.Graph.Add(("calendarView", $$$"""{"value":[{"subject":"Doctor","showAs":"busy","start":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T02:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T03:00:00.0000000","timeZone":"UTC"}}]}"""));
+        foyer.Outside.Graph.Add(("calendarView", $$$"""{"value":[{"subject":"Doctor","sensitivity":"normal","showAs":"busy","start":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T02:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T03:00:00.0000000","timeZone":"UTC"}}]}"""));
         foyer.Outside.Graph.Add(("me/calendars?", """{"value":[{"id":"main","name":"Calendar","isDefaultCalendar":true}]}"""));
         var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script });
         await page.GetByRole(AriaRole.Link, new() { Name = "Calendar", Exact = true }).ClickAsync();
@@ -144,6 +144,9 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Button, new() { Name = "Save Calendar" }).ClickAsync();
         await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToHaveValueAsync("3");
+        await Expect(page.GetByText("Saved.")).ToBeInViewportAsync();
+        // What's on the lit tab can be read: it isn't written in its own colour.
+        Assert.True(await page.Locator(".tab[aria-current]").EvaluateAsync<bool>("e => getComputedStyle(e).color !== getComputedStyle(e).backgroundColor"));
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"calendar-{(script ? "a" : "b")}.png"), FullPage = true });
         await page.GetByRole(AriaRole.Link, new() { Name = "Later" }).ClickAsync();
         await Expect(page.GetByText("Doctor")).ToHaveCountAsync(0);

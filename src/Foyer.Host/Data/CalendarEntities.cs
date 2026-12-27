@@ -13,6 +13,9 @@ public sealed class CalendarEntity
     /// <summary>The one they'd call theirs: listed first.</summary>
     public bool IsMain { get; set; }
     public short Sharing { get; set; }
+    /// <summary>Whether it was there when last asked. One that wasn't keeps its owner's choice, for when it's back, and nothing else.</summary>
+    public bool IsListed { get; set; }
+    /// <summary>Null until it has been read as it's shared now.</summary>
     public DateTimeOffset? ReadAt { get; set; }
 }
 

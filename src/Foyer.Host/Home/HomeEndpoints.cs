@@ -66,7 +66,7 @@ internal static class HomeEndpoints
             try
             {
                 await api.ShareCalendarAsync(id, (Contracts.Home.V1.CalendarSharing)sharing, ct);
-                return Results.LocalRedirect("/calendar?" + from);
+                return Results.LocalRedirect($"/calendar?{from}&saved={Uri.EscapeDataString(id)}#s-{Uri.EscapeDataString(id)}");
             }
             catch (ApiValidationException ex)
             {

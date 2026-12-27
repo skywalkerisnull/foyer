@@ -15,10 +15,13 @@ public sealed class CalendarTests(Services services)
     private static readonly DateOnly Sunday = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(14 - (int)DateTime.UtcNow.DayOfWeek);
     private static string Day(int after) => Sunday.AddDays(after).ToString("yyyy-MM-dd");
 
-    private const string Lists = """{"value":[{"id":"work=","name":"Work"},{"id":"main=","name":"Calendar","isDefaultCalendar":true}]}""";
+    private const string Lists = """
+        {"value":[{"id":"work=","name":"Work","owner":{"address":"Alex@example.com"}},{"id":"main=","name":"Calendar","isDefaultCalendar":true,"owner":{"address":"alex@example.com"}},
+        {"id":"blair=","name":"Blair","owner":{"address":"blair@example.com"}},{"id":"whose=","name":"Whose"}]}
+        """;
 
     private static string Event(string subject, string start, string end, string more = "") =>
-        $$"""{"subject":"{{subject}}","start":{"dateTime":"{{start}}.0000000","timeZone":"UTC"},"end":{"dateTime":"{{end}}.0000000","timeZone":"UTC"},"location":{"displayName":"Somewhere"}{{more}}}""";
+        $$"""{"subject":"{{subject}}","start":{"dateTime":"{{start}}.0000000","timeZone":"UTC"},"end":{"dateTime":"{{end}}.0000000","timeZone":"UTC"},"location":{"displayName":"Somewhere"}{{(more.Contains("sensitivity", StringComparison.Ordinal) ? "" : ",\"sensitivity\":\"normal\"")}}{{more}}}""";
 
     /// <summary>Brisbane is ten hours ahead: half past six in the morning UTC is half past four there.</summary>
     private static void Fill(Outside outside)
@@ -30,6 +33,8 @@ public sealed class CalendarTests(Services services)
             Event("Called off", $"{Day(1)}T03:00:00", $"{Day(1)}T04:00:00", ",\"isCancelled\":true"),
             Event("Late show", $"{Day(1)}T12:00:00", $"{Day(1)}T14:00:00", ",\"showAs\":\"busy\""))}}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/me/more?$skip=5"}"""));
         outside.Graph.Add(("me/more", $$"""{"value":[{{Event("Camping", $"{Day(3)}T00:00:00", $"{Day(5)}T00:00:00", ",\"isAllDay\":true,\"showAs\":\"oof\"")}}]}"""));
+        outside.Graph.Add(("me/calendars/blair=/calendarView", $$"""{"value":[{{Event("Oncology", $"{Day(2)}T01:00:00", $"{Day(2)}T02:00:00", ",\"showAs\":\"busy\"")}}]}"""));
+        outside.Graph.Add(("me/calendars/whose=/calendarView", $$"""{"value":[{{Event("Whose", $"{Day(2)}T01:00:00", $"{Day(2)}T02:00:00", ",\"showAs\":\"busy\"")}}]}"""));
         outside.Graph.Add(("me/calendars/work=/calendarView", """{"value":[]}"""));
         outside.Graph.Add(("me/calendars?", Lists));
     }
@@ -79,6 +84,9 @@ public sealed class CalendarTests(Services services)
         // To begin with, busy and no more: the rest isn't even asked for.
         Assert.DoesNotContain("Doctor", page);
         Assert.Contains("4:30 pm to 5:00 pm", page);
+        // What Blair shares with Alex in Outlook is Blair's to share here, and one that could be anyone's waits for a yes.
+        Assert.DoesNotContain(">Blair<", page);
+        Assert.DoesNotContain(foyer.Outside.GraphAsked, a => a.Contains("blair=", StringComparison.Ordinal) || a.Contains("whose=", StringComparison.Ordinal));
         Assert.DoesNotContain(foyer.Outside.GraphAsked, a => a.Contains("calendarView", StringComparison.Ordinal) && a.Contains("subject", StringComparison.Ordinal));
         Assert.Equal(["0:", "0:Roast chicken", "1:", "1:", "1:Leftovers", "3:"], Titles(await OnAsync(child)));
 
@@ -139,7 +147,7 @@ public sealed class CalendarTests(Services services)
         await alex.GetStringAsync("/calendar", Ct);
         var was = Titles(await OnAsync(child));
         Assert.Contains("0:", was);
-        foreach (var odd in new[] { "{}", "[]", """{"value":5}""", """{"value":[],"@odata.nextLink":"https://elsewhere.example/v1.0/me/more"}""", """{"value":[],"@odata.nextLink":"https://graph.microsoft.com.elsewhere.example/v1.0/me"}""" })
+        foreach (var odd in new[] { "{}", "[]", """{"value":5}""", """{"value":[],"@odata.nextLink":"https://graph.microsoft.com/v1.0/https://elsewhere.example/x"}""", """{"value":[],"@odata.nextLink":"https://elsewhere.example/v1.0/me/more"}""", """{"value":[],"@odata.nextLink":"https://graph.microsoft.com.elsewhere.example/v1.0/me"}""" })
         {
             foyer.Outside.Graph.Clear();
             foyer.Outside.Graph.AddRange([("calendarView", odd), ("me/calendars?", Lists)]);
@@ -149,5 +157,105 @@ public sealed class CalendarTests(Services services)
             Assert.False(await scope.ServiceProvider.GetRequiredService<Host.Calendar.CalendarReader>().ReadAsync((Guid)(await whose.ExecuteScalarAsync(Ct))!, Ct));
             Assert.Equal(was, Titles(await OnAsync(child)));
         }
+    }
+
+    private static async Task<bool> ReadAsync(Arrangement foyer)
+    {
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var whose = data.CreateCommand("SELECT person_id FROM home.connections");
+        return await scope.ServiceProvider.GetRequiredService<Host.Calendar.CalendarReader>().ReadAsync((Guid)(await whose.ExecuteScalarAsync(Ct))!, Ct);
+    }
+
+    /// <summary>One the service lists no more keeps its owner's choice, and a list that can't be one changes nothing.</summary>
+    [Fact]
+    public async Task A_calendar_that_comes_back_is_shared_as_it_was()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        Fill(foyer.Outside);
+        using var child = await foyer.ApiAsync("child");
+        var alex = await ConnectAsync(foyer);
+        await ShareAsync(alex, "Work", 1);
+        await ShareAsync(alex, "Calendar", 3);
+        var lists = foyer.Outside.Graph.FindIndex(g => g.Has == "me/calendars?");
+        foyer.Outside.Graph[lists] = ("me/calendars?", """{"value":[]}""");
+        Assert.False(await ReadAsync(foyer));
+        Assert.Contains("0:Doctor", Titles(await OnAsync(child)));
+        foyer.Outside.Graph[lists] = ("me/calendars?", """{"value":[{"id":"main=","name":"Calendar","isDefaultCalendar":true}]}""");
+        Assert.True(await ReadAsync(foyer));
+        Assert.DoesNotContain(">Work<", await alex.GetStringAsync("/calendar", Ct));
+        foyer.Outside.Graph[lists] = ("me/calendars?", Lists);
+        Assert.True(await ReadAsync(foyer));
+        Assert.DoesNotContain(foyer.Outside.GraphAsked, a => a.Contains("work=", StringComparison.Ordinal) && a.Contains("subject", StringComparison.Ordinal));
+        Assert.Matches("(?s)>Work<.*?value=\"1\" selected", await alex.GetStringAsync("/calendar", Ct));
+    }
+
+    /// <summary>Half an emoji or a zero in one title, or one calendar gone, takes neither the others nor the page.</summary>
+    [Fact]
+    public async Task One_bad_calendar_takes_only_itself()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        Fill(foyer.Outside);
+        using var child = await foyer.ApiAsync("child");
+        var alex = await ConnectAsync(foyer);
+        await alex.GetStringAsync("/calendar", Ct);
+        var work = foyer.Outside.Graph.FindIndex(g => g.Has.Contains("work=", StringComparison.Ordinal));
+        foyer.Outside.Graph[work] = (foyer.Outside.Graph[work].Has, $$"""{"value":[{{Event("Half \\ud83d", $"{Day(4)}T01:00:00", $"{Day(4)}T02:00:00")}},{{Event("Ze\\u0000ro", $"{Day(4)}T03:00:00", $"{Day(4)}T04:00:00")}}]}""");
+        await ShareAsync(alex, "Work", 3);
+        Assert.Equal(["3:", "4:No title", "4:Zero"], Titles(await OnAsync(child, 4, 4)).Order(StringComparer.Ordinal));
+
+        foyer.Outside.Graph[work] = (foyer.Outside.Graph[work].Has, "404");
+        Assert.False(await ReadAsync(foyer));
+        Assert.Contains("Working. Last used", await alex.GetStringAsync("/connections", Ct));
+        Assert.Contains("4:Zero", Titles(await OnAsync(child, 4, 4)));
+    }
+
+    /// <summary>Microsoft away as they choose: less takes effect at once, more keeps what there was, and nobody's told there's nothing on.</summary>
+    [Fact]
+    public async Task Choosing_while_microsoft_is_away_says_its_not_all_there()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        Fill(foyer.Outside);
+        using var child = await foyer.ApiAsync("child");
+        var alex = await ConnectAsync(foyer);
+        await alex.GetStringAsync("/calendar", Ct);
+        foyer.Outside.Answering = false;
+        await ShareAsync(alex, "Calendar", 3);
+        var on = await OnAsync(child);
+        Assert.Contains("0:", Titles(on));
+        Assert.False(on.GetProperty("behind")[0].TryGetProperty("readTime", out var read) && read.ValueKind != JsonValueKind.Null);
+        Assert.Contains("been read yet", await alex.GetStringAsync("/calendar", Ct));
+        foyer.Outside.Answering = true;
+        Assert.True(await ReadAsync(foyer));
+        foyer.Outside.Answering = false;
+        await ShareAsync(alex, "Calendar", 2);
+        Assert.DoesNotContain("Doctor", string.Join(' ', Titles(await OnAsync(child))));
+    }
+
+    /// <summary>All of it goes or none, and what's left without a connection is never on show.</summary>
+    [Fact]
+    public async Task Disconnecting_is_all_or_nothing()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        Fill(foyer.Outside);
+        using var child = await foyer.ApiAsync("child");
+        var alex = await ConnectAsync(foyer);
+        await ShareAsync(alex, "Calendar", 3);
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var stuck = data.CreateCommand("CREATE FUNCTION home.no() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$; CREATE TRIGGER no BEFORE DELETE ON home.calendars FOR EACH ROW EXECUTE FUNCTION home.no()")) await stuck.ExecuteNonQueryAsync(Ct);
+        Assert.Equal(HttpStatusCode.InternalServerError, (await ConnectionTests.PostAsync(alex, "/connections/disconnect", ("id", "microsoft-365"))).StatusCode);
+        Assert.Contains("Working. Last used", await alex.GetStringAsync("/connections", Ct));
+        await using (var bare = data.CreateCommand("DELETE FROM home.connections")) await bare.ExecuteNonQueryAsync(Ct);
+        Assert.Equal(["0:Roast chicken", "1:Leftovers"], Titles(await OnAsync(child)));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_part_is_never_asked_for_more_than_two_months(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var child = await foyer.ApiAsync("child");
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.GetAsync("/alpha/_parts/dates?first=0001-01-01&last=8000-01-01", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.GetAsync("/alpha/_parts/dates?first=2026-12-27&last=2026-12-26", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/alpha/_parts/dates?first=2026-12-27&last=2027-01-26", Ct)).StatusCode);
     }
 }

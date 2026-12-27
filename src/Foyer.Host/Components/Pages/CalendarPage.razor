@@ -23,7 +23,7 @@
         }
         @foreach (var b in what.Behind)
         {
-            <p class="note">@b.PersonName's calendar couldn't be read just now. This is how it was at @Local(b.ReadTime).ToString("h:mm tt, d MMMM", Words).</p>
+            <p class="note">@(b.ReadTime is null ? $"{b.PersonName}'s calendar hasn't all been read yet. Look again in a few minutes." : $"{b.PersonName}'s calendar couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", Words)}.")</p>
         }
         @for (var i = 0; i < 7; i++)
         {
@@ -53,7 +53,7 @@
                 }
                 @if (on.Count == 0)
                 {
-                    <p class="n">Nothing on.</p>
+                    <p class="n">@(day >= today.AddDays(-Host.Calendar.CalendarReader.Back) && day < today.AddDays(Host.Calendar.CalendarReader.Ahead) ? "Nothing on." : "Appointments aren't read this far away.")</p>
                 }
             </section>
         }
@@ -73,22 +73,22 @@
             }
             else if (mine.Calendars.Count == 0)
             {
-                <p class="n">They couldn't be read just now. <a href="/connections">Connections</a> says whether Microsoft 365 is working.</p>
+                <p class="n">They haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether Microsoft 365 is working.</p>
             }
             else
             {
-                <p class="n">Choose what everyone in the family sees of each, you included. What you don't share, Foyer doesn't keep. Anything marked private shows only as busy.</p>
+                <p class="n">Choose what everyone in the family sees of each, you included. What you don't share, Foyer doesn't keep. Anything marked private or personal shows only as busy. Calendars other people share with you aren't here: they connect their own.</p>
                 @foreach (var c in mine.Calendars)
                 {
                     <form class="li part" method="post" action="/calendar/sharing">
                         <AntiforgeryToken />
                         <input type="hidden" name="id" value="@c.Id" />
                         <input type="hidden" name="first" value="@Key(first)" />
-                        <span class="grow"><strong id="c-@c.Id">@c.Name</strong></span>
+                        <span class="grow"><strong id="c-@c.Id">@c.Name</strong><small id="m-@c.Id" role="status">@(Saved == c.Id ? "Saved." : "")</small></span>
                         <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id">
                             @foreach (var (value, name) in Choices) { <option value="@((int)value)" selected="@(value == c.Sharing)">@name</option> }
                         </select>
-                        <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name">Save</button>
+                        <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name" aria-describedby="m-@c.Id">Save</button>
                     </form>
                 }
             }
@@ -102,6 +102,7 @@
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? From { get; set; }
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private ListCalendarEntriesResponse? what;
     private ListCalendarsResponse? mine;

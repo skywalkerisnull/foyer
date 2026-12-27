@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261227095834_Calendar")]
-partial class _20261227095834_Calendar
+[Migration("20261227101537_Calendar")]
+partial class _20261227101537_Calendar
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -180,6 +180,10 @@ partial class _20261227095834_Calendar
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<bool>("IsListed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_listed");
 
                 b.Property<bool>("IsMain")
                     .HasColumnType("boolean")

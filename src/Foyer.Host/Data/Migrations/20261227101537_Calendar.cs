@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227095834_Calendar : Migration
+public partial class _20261227101537_Calendar : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -22,6 +22,7 @@ public partial class _20261227095834_Calendar : Migration
                 name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                 is_main = table.Column<bool>(type: "boolean", nullable: false),
                 sharing = table.Column<short>(type: "smallint", nullable: false),
+                is_listed = table.Column<bool>(type: "boolean", nullable: false),
                 read_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
             },
             constraints: table =>
