@@ -146,17 +146,44 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         Assert.All(run.Gaps, g => Assert.Contains(g.Message, next));
         // The loan is first, though the pay is asked for too.
         Assert.Matches("(?s)This one matters most.*?<h2>Home loan</h2>.*?btn--primary.*?Add its rate and term.*?Day job.*?Add pay details", next);
-        var link = $"/accounts/{loan.Id}?from=forecast";
-        Assert.Contains($"href=\"{link}#forecast\"", next);
+        var link = $"/accounts/{loan.Id}/terms?from=forecast";
+        Assert.Contains($"href=\"{link}\"", next);
         Assert.Contains("No tax is worked out yet.", await TaxAsync());
 
         // It leads to the form, and saving goes back for the next.
-        using var there = await browser.GetAsync(link, Ct);
+        using var there = await browser.GetAsync($"/accounts/{loan.Id}?from=forecast", Ct); // where it used to lead
         Assert.Equal($"/accounts/{loan.Id}/terms?from=forecast", new Uri(new Uri("http://localhost"), there.Headers.Location!).PathAndQuery);
         using var saved = await browser.SendFormAsync($"/accounts/{loan.Id}/terms?from=forecast", $"/accounts/{loan.Id}/terms", ("rates", "6"), ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2050-06-30"),
             ("repayment_frequency", "Monthly"), ("first_repayment", "2027-01-01"), ("paid_from_account_id", everyday.Id));
         Assert.Equal("/forecast#next", saved.Headers.Location!.OriginalString);
         Assert.Matches("(?s)This one matters most.*?<h2>Day job</h2>", await NextAsync());
+    }
+
+    [Fact]
+    public async Task What_a_rental_s_loan_lacks_is_asked_for_on_the_loan()
+    {
+        await ArrangeAsync();
+        var unit = await home.AddAsync(AccountKind.Property);
+        await home.RecordAsync(unit, Day(2026, 12, 1), 60_000_000);
+        var rent = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Rent", Kind = RecurringKind.Income, AccountId = everyday.Id, AmountCents = 200_000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
+            Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 10), MatchText = "RENT",
+        });
+        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id }, LoanAccountId = loan.Id });
+        Assert.Contains((await RunAsync(5)).Gaps, g => g.Kind == ForecastGapKind.RentalInterestLeftOut && g.AccountId == loan.Id);
+
+        var next = await NextAsync();
+
+        Assert.Matches($"(?s)Interest, Home loan.*?href=\"/accounts/{loan.Id}/terms\\?from=forecast\"[^>]*>See its details", next);
+        // Each account's link opens what it says, without being sent on.
+        var links = Regex.Matches(next, "href=\"(/accounts/[^\"]+)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).Distinct().ToList();
+        Assert.NotEmpty(links);
+        foreach (var link in links)
+        {
+            using var there = await browser.GetAsync(link, Ct);
+            Assert.True(there.StatusCode == HttpStatusCode.OK, $"{link}: {there.StatusCode}");
+        }
     }
 
     [Fact]

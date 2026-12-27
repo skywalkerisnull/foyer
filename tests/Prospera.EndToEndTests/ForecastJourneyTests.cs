@@ -28,13 +28,13 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
         // The loan comes first. Its form is open, and saving comes back for the next detail.
         await Assertions.Expect(next.Locator("h2").First).ToHaveTextAsync("Home loan");
         await next.GetByRole(AriaRole.Link, new() { Name = "Add its rate and term" }).ClickAsync();
-        var loan = page.Locator("#forecast form").First;
+        var loan = next.Locator("form").First;
         await loan.GetByLabel("Interest rate now").FillAsync("5.84%");
         await loan.GetByLabel("Must be paid off by").FillAsync("2050-06-30");
         await loan.GetByLabel("Next repayment").FillAsync("2027-01-01");
         await loan.GetByLabel("Repaid from").SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
         await loan.GetByRole(AriaRole.Button, new() { Name = "Save details" }).ClickAsync();
-        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast#next");
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast" + (javaScript ? "" : "#next"));
         var withLoan = await WorthAsync();
         Assert.NotEqual(rough, withLoan);
         await page.GetByRole(AriaRole.Link, new() { Name = "Debts", Exact = true }).ClickAsync();
