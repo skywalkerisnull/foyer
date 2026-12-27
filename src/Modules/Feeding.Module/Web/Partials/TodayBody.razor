@@ -133,7 +133,7 @@
                                 <span class="tags">@foreach (var t in together)
                                 {
                                     <a href="/feeding/timeline/@Marks.Id(t)/@t.Id">@Eaten(t)</a>
-                                }</span>
+                                }<a href="@Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}")">Change all</a></span>
                             }
                         }
                         else if (Rights.Log && Corrections.Kinds.Contains(Marks.Id(e)))

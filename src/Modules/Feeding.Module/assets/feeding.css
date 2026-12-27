@@ -103,3 +103,5 @@
 .fd .li > .grow > small { display: block; }
 .fd .grid{table-layout:fixed;margin-top:4px}.fd .grid th,.fd .grid td{padding:2px;vertical-align:middle;overflow-wrap:anywhere}.fd .grid th[scope=col]{text-align:center;font-variant-numeric:tabular-nums}.fd .grid thead th:first-child{width:30%;text-align:left}.fd .grid small{display:block;font-weight:400}.fd .grid thead small{font-size:12px}
 .fd .grid td>*{display:grid;place-items:center;min-height:44px;border-radius:10px;border:1.5px solid var(--line);color:var(--ink)}.fd .grid td>a:hover{background:var(--sunken)}.fd .grid td[data-given]>*{background:color-mix(in srgb,var(--k-solids) 26%,var(--surface));border-color:var(--k-solids)}
+/* A food that was eaten, with the bell that says it didn't agree with them. */
+.fd .tags:has(.ate){gap:0 10px}.fd .ate{display:inline-flex;align-items:center}.fd .ate a.ib{justify-content:center;color:var(--k-reaction)}.fd .ate .ib svg{width:20px;height:20px}.fd .li>.btn{flex:none}

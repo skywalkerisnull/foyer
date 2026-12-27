@@ -19,8 +19,9 @@
 @code {
     [Parameter] public string Kind { get; set; } = "";
     [SupplyParameterFromQuery] private int? Medicine { get; set; }
-    [SupplyParameterFromQuery] private int? Food { get; set; }
+    [SupplyParameterFromQuery] private int[]? Food { get; set; }
     [SupplyParameterFromQuery] private string? Date { get; set; }
+    [SupplyParameterFromQuery] private string? Time { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Posted? posted;
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
@@ -29,7 +30,7 @@
     {
         if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         Rights.Need(Kind);
-        posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date);
+        posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date, Time);
     }
 
     private async Task SaveAsync()
