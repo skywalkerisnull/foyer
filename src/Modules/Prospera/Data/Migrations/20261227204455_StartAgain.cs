@@ -1,12 +1,14 @@
 using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using Prospera.Server.StartAgain;
 
 #nullable disable
 
 namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
+[CopiesFit(true, because: "It adds only the record of clearing, which is in no copy.")]
 public partial class _20261227204455_StartAgain : Migration
 {
     /// <inheritdoc />

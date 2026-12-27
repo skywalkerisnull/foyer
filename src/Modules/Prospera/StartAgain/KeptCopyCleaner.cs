@@ -41,16 +41,15 @@ internal sealed class KeptCopyCleaner(IServiceProvider services, TimeProvider cl
         try
         {
             await copies.TakeTurnAsync(ct);
+            foreach (var past in await db.StartAgains.Where(s => s.GoneAt == null && s.KeptUntil <= now).ToListAsync(ct))
+            {
+                await copies.DropAsync(past.Id, ct);
+                past.GoneAt = now;
+            }
         }
         catch (ProsperaBusyException)
         {
-            return; // The next round comes soon.
-        }
-
-        foreach (var past in await db.StartAgains.Where(s => s.GoneAt == null && s.KeptUntil <= now).ToListAsync(ct))
-        {
-            await copies.DropAsync(past.Id, ct);
-            past.GoneAt = now;
+            return; // Such as while the nightly backup reads them. The next round comes soon, and does it all.
         }
 
         await db.SaveChangesAsync(ct);

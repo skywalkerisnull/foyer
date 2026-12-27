@@ -87,7 +87,7 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
         }
         catch (ProsperaBusyException)
         {
-            throw RpcErrors.Precondition("Someone is saving something in Prospera just now, so nothing was changed. Try again in a moment.");
+            throw RpcErrors.Precondition("Prospera is busy just now, so nothing was changed. Try again in a moment.");
         }
         catch (CopyDoesNotFitException)
         {

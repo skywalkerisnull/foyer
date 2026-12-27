@@ -21,7 +21,7 @@ service StartAgainService {
   }
 
   // Clears everything, all or nothing, and leaves Prospera as a new one. FAILED_PRECONDITION when the caller's sign-in is linked to nobody, when three
-  // copies are kept already, when somebody else is saving something just then, or when latest_id isn't the latest any more.
+  // copies are kept already, when Prospera is busy just then, or when latest_id isn't the latest any more.
   rpc StartAgain(StartAgainRequest) returns (StartAgainResponse) {
     option (google.api.http) = {
       post: "/v1/start-again"
@@ -31,7 +31,7 @@ service StartAgainService {
   }
 
   // Puts back what was kept, all or nothing. It works for a caller who hasn't chosen their person. NOT_FOUND when that isn't kept any more;
-  // FAILED_PRECONDITION when somebody else is saving something just then, when latest_id isn't the latest any more, or when what was kept doesn't fit
+  // FAILED_PRECONDITION when Prospera is busy just then, when latest_id isn't the latest any more, or when what was kept doesn't fit
   // Prospera as it is since an update.
   rpc PutBack(PutBackRequest) returns (PutBackResponse) {
     option (google.api.http) = {

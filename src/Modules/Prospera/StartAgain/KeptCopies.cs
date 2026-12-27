@@ -1,5 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Prospera.Server.Budgets;
@@ -12,7 +14,7 @@ namespace Prospera.Server.StartAgain;
 /// <summary>What a copy holds, to tell one from another.</summary>
 public readonly record struct KeptCounts(int Accounts, int Transactions);
 
-/// <summary>Someone else is saving, and hasn't finished in the time there is.</summary>
+/// <summary>Someone else holds what is needed, and hasn't let go in the time there is: a save, another clear, a backup, or the database's own housekeeping.</summary>
 internal sealed class ProsperaBusyException : Exception;
 
 /// <summary>What was kept can't go back into Prospera's tables as they are now.</summary>
@@ -21,8 +23,8 @@ internal sealed class CopyDoesNotFitException(Exception? inner = null) : Excepti
 /// <summary>
 /// Copies of all of Prospera's records, each in a schema of its own: made before everything is cleared or something is put back, and dropped by
 /// <see cref="KeptCopyCleaner"/>. The tables and their columns come from the database's own catalogue, so one that a migration adds is copied and
-/// cleared too. Everything here is part of the caller's transaction. A migration that gives a column another meaning under the same name has to
-/// change the copies as well.
+/// cleared too. Everything here is part of the caller's transaction. Each copy has the list of migrations it was made under, and goes back only
+/// when every one since has said that it can (<see cref="CopiesFitAttribute"/>).
 /// </summary>
 public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
 {
@@ -44,18 +46,14 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
 
     private const string Prefix = "prospera_kept_";
 
+    /// <summary>The list of migrations. A copy has its own, to compare: it never goes back.</summary>
+    private const string Migrations = "__EFMigrationsHistory";
+
     /// <summary>One at a time, and never while a copy is being dropped.</summary>
     public async Task TakeTurnAsync(CancellationToken ct)
     {
         await RunAsync($"SET LOCAL lock_timeout = '{(int)Wait.TotalMilliseconds}ms'", ct);
-        try
-        {
-            await RunAsync("LOCK TABLE start_agains IN SHARE ROW EXCLUSIVE MODE", ct);
-        }
-        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
-        {
-            throw new ProsperaBusyException();
-        }
+        await RunAsync("LOCK TABLE start_agains IN SHARE ROW EXCLUSIVE MODE", ct);
     }
 
     /// <summary>Keeps what is there as <paramref name="copy"/>, and leaves what a new Prospera starts with.</summary>
@@ -76,8 +74,9 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
         var tables = await TablesAsync(ct);
         var kept = await ColumnsAsync(SchemaOf(from), ct);
         var now = await ColumnsAsync(null, ct);
-        // Every record goes back whole, or none does.
-        if (kept.Count == 0 || kept.Any(t => !tables.Contains(t.Key) || t.Value.Any(c => !now[t.Key].TryGetValue(c.Key, out var type) || !Fits(c.Value, type))))
+        // Every record goes back whole and as it was meant, or none does.
+        if (!kept.Remove(Migrations) || !CopiesFitAttribute.Allows(await MigrationsAsync($"{Quoted(SchemaOf(from))}.", ct), await MigrationsAsync("", ct), db.GetService<IMigrationsAssembly>().Migrations)
+            || kept.Count == 0 || kept.Any(t => !tables.Contains(t.Key) || t.Value.Any(c => !now[t.Key].TryGetValue(c.Key, out var type) || !Fits(c.Value, type))))
         {
             throw new CopyDoesNotFitException();
         }
@@ -121,6 +120,7 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
         await RunAsync("DELETE FROM assistant_agreements", ct);
 
         await RunAsync($"CREATE SCHEMA {Quoted(SchemaOf(copy))}", ct);
+        await RunAsync($"CREATE TABLE {Quoted(SchemaOf(copy))}.{Quoted(Migrations)} AS SELECT * FROM {Quoted(Migrations)}", ct);
         var rows = new Dictionary<string, long>();
         foreach (var table in tables)
         {
@@ -148,10 +148,10 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
                 await RunAsync($"LOCK TABLE {string.Join(", ", tables.Select(Quoted))} IN EXCLUSIVE MODE NOWAIT", ct);
                 return;
             }
-            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+            catch (ProsperaBusyException)
             {
                 await RunAsync("ROLLBACK TO SAVEPOINT hold", ct);
-                if (until.Elapsed > Wait) throw new ProsperaBusyException();
+                if (until.Elapsed > Wait) throw;
                 await Task.Delay(100, ct);
             }
         }
@@ -203,6 +203,9 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
     private static bool Fits(string was, string now) =>
         was == now || (was, now) is ("smallint", "integer" or "bigint") or ("integer", "bigint") or ("character varying", "text");
 
+    private async Task<List<string>> MigrationsAsync(string schema, CancellationToken ct) =>
+        [.. (await ReadAsync($"SELECT \"MigrationId\"::text, '', '' FROM {schema}{Quoted(Migrations)}", ct)).Select(r => r.Item1)];
+
     private async Task<long> CountAsync(string table, CancellationToken ct)
     {
         await using var command = Command($"SELECT count(*) FROM {table}");
@@ -212,7 +215,14 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
     private async Task<int> RunAsync(string sql, CancellationToken ct)
     {
         await using var command = Command(sql);
-        return await command.ExecuteNonQueryAsync(ct);
+        try
+        {
+            return await command.ExecuteNonQueryAsync(ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected)
+        {
+            throw new ProsperaBusyException();
+        }
     }
 
     private async Task<List<(string, string, string)>> ReadAsync(string sql, CancellationToken ct)

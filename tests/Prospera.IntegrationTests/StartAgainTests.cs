@@ -197,13 +197,94 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
             await using var hold = new NpgsqlCommand("SELECT 1 FROM prospera.accounts FOR UPDATE", other, saving);
             await hold.ExecuteNonQueryAsync(Ct);
             var refused = await SendClearAsync("", Phrase).AssertRefusedAsync(StatusCode.FailedPrecondition);
-            Assert.Contains("saving something", refused.GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.Contains("busy", refused.GetProperty("message").GetString(), StringComparison.Ordinal);
         }
 
         var after = await RowsAsync();
         foreach (var table in rows.Keys) Assert.Equal(rows[table], after[table]);
         Assert.Equal(0L, await SchemasAsync());
         await ClearAsync();
+    }
+
+    /// <summary>As the nightly backup does, which reads the kept copies too.</summary>
+    [Fact]
+    public async Task While_a_copy_is_being_read_it_is_neither_put_back_nor_deleted()
+    {
+        await LinkAsync("Alex");
+        await AccountAsync("Everyday");
+        var cleared = (await ClearAsync()).LatestId;
+        await using (var other = await db.OpenConnectionAsync(Ct))
+        await using (var reading = await other.BeginTransactionAsync(Ct))
+        {
+            await using var hold = new NpgsqlCommand($"LOCK TABLE prospera_kept_{Guid.Parse(cleared):N}.accounts IN ACCESS SHARE MODE", other, reading);
+            await hold.ExecuteNonQueryAsync(Ct);
+            var refused = await SendPutBackAsync(cleared, cleared).AssertRefusedAsync(StatusCode.FailedPrecondition);
+            Assert.Contains("busy", refused.GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.Empty(await NamesAsync());
+
+            await RunAsync("UPDATE prospera.start_agains SET kept_until = now() - interval '1 second'");
+            await KeptCopyCleaner.RoundAsync(host.Services, Ct);
+            Assert.Equal((1L, 1L), (await SchemasAsync(), await ScalarAsync("SELECT count(*) FROM prospera.start_agains WHERE gone_at IS NULL")));
+            await RunAsync("UPDATE prospera.start_agains SET kept_until = now() + interval '1 day'");
+        }
+
+        await PutBackAsync(cleared);
+        Assert.Equal(["Everyday"], await NamesAsync());
+    }
+
+    /// <summary>As when the server or the database stops half way.</summary>
+    [Fact]
+    public async Task Cut_off_half_way_nothing_has_happened_and_it_can_be_done_again()
+    {
+        await LinkAsync("Alex");
+        await AccountAsync("Everyday");
+        await CutOffAsync("DELETE", () => SendClearAsync("", Phrase));
+        Assert.Equal(0L, await SchemasAsync());
+
+        var cleared = (await ClearAsync()).LatestId;
+        await LinkAsync("Alex");
+        await AccountAsync("Since");
+        await CutOffAsync("INSERT", () => SendPutBackAsync(cleared, cleared));
+        Assert.Equal(1L, await SchemasAsync());
+
+        await PutBackAsync(cleared);
+        Assert.Equal(["Everyday"], await NamesAsync());
+    }
+
+    /// <summary>Ends the connection while accounts are being written, when the copy is made and other tables are cleared already.</summary>
+    private async Task CutOffAsync(string write, Func<Task<HttpResponseMessage>> send)
+    {
+        var before = await RowsAsync();
+        await RunAsync($"""
+            CREATE FUNCTION public.linger() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(60); RETURN NULL; END';
+            CREATE TRIGGER linger AFTER {write} ON prospera.accounts FOR EACH STATEMENT EXECUTE FUNCTION public.linger();
+            """);
+        var sent = send();
+        for (var i = 0; i < 300 && !Equals(true, await ScalarAsync("SELECT bool_or(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'")); i++) await Task.Delay(100, Ct);
+        using (var answer = await sent) Assert.Equal(HttpStatusCode.InternalServerError, answer.StatusCode);
+        await RunAsync("DROP TRIGGER linger ON prospera.accounts; DROP FUNCTION public.linger()");
+        var after = await RowsAsync();
+        foreach (var table in before.Keys) Assert.Equal(before[table], after[table]);
+    }
+
+    /// <summary>The migration that made the record says that older copies fit, and the one before it says nothing.</summary>
+    [Fact]
+    public async Task A_copy_from_before_a_migration_goes_back_only_if_that_said_it_can()
+    {
+        await LinkAsync("Alex");
+        await AccountAsync("Everyday");
+        var cleared = (await ClearAsync()).LatestId;
+        var list = $"prospera_kept_{Guid.Parse(cleared):N}.\"__EFMigrationsHistory\"";
+
+        await RunAsync($"CREATE TABLE public.whole AS SELECT * FROM {list}; DELETE FROM {list} WHERE \"MigrationId\" LIKE '%_ZoneOfABill'");
+        var refused = await SendPutBackAsync(cleared, cleared).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Contains("update", refused.GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal(KeptCopyState.Kept, (await StatusAsync()).Events[0].Copy);
+        Assert.Equal(1L, await SchemasAsync());
+
+        await RunAsync($"DELETE FROM {list}; INSERT INTO {list} SELECT * FROM public.whole WHERE \"MigrationId\" NOT LIKE '%_StartAgain'");
+        await PutBackAsync(cleared);
+        Assert.Equal(["Everyday"], await NamesAsync());
     }
 
     [Fact]

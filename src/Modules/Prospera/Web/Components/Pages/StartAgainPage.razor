@@ -12,7 +12,8 @@
     <section class="sheet" aria-labelledby="kept">
         <div class="part stack">
             <h2 id="kept">What can be put back</h2>
-            <p>Putting something back swaps it with what is here now. That is then kept for 7 days in its turn. AI assistants stay off until everyone allows them again.</p>
+            <p>Putting something back swaps it with what is here now. That is then kept for 7 days in its turn. A bank file that is uploaded but not imported yet goes then, and can't come back. AI assistants stay off until everyone allows them again.</p>
+            <p>@OnRecord</p>
             @if (!State.MayChange) { <p>You can look at Prospera but not change it, so someone who can has to do this.</p> }
         </div>
         @foreach (var each in kept)
@@ -34,7 +35,7 @@
         <div class="part stack">
             <h2 id="clear">Clear everything</h2>
             <p><strong>What goes:</strong> every account, transaction, import, statement, category and rule, every budget, bill, goal, what-if and share, the forecast's settings, the list of changes, and everyone's names here. Prospera is then as it was on its first day.</p>
-            <p><strong>What stays:</strong> who can open Prospera, and everything in the rest of Foyer. Each of you chooses your name here again.</p>
+            <p><strong>What stays:</strong> who can open Prospera, and everything in the rest of Foyer. Each of you chooses your name here again. @OnRecord</p>
             <p><strong>How long it can be undone:</strong> 7 days. Until then, anyone who can change Prospera can put it all back from this page. After that it is deleted for good. Only a bank file that is uploaded but not imported yet can't come back.</p>
             <p><strong>Backups:</strong> Foyer's nightly backups aren't touched. Those made until it is deleted for good have what is here now, and some of them are kept for about a year.</p>
         </div>
@@ -81,6 +82,8 @@ else
 }
 
 @code {
+    private const string OnRecord = "Whoever clears Prospera or puts something back stays on record here, with their name and sign-in, though everyone's names are cleared.";
+
     private StartAgainStatus? status;
     private List<StartAgainEvent> kept = [];
     private List<StartAgainEvent> past = [];
