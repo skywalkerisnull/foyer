@@ -1,0 +1,50 @@
+@inject Household Home
+@* All of it in one list, by whichever column is pressed. *@
+<section>
+    <table class="foods">
+        <thead><tr>
+            @foreach (var (column, name) in Columns)
+            {
+                <th scope="col" aria-sort="@(At.Sort == column ? "ascending" : At.Sort == "-" + column ? "descending" : null)"><a href="@At.By(column).Url()">@name@if (At.Sort.TrimStart('-') == column)
+                {
+                    <Icon Name="@(At.Sort[0] == '-' ? "down" : "up")" />
+                }</a></th>
+            }
+            <th scope="col"><span class="unseen">Log</span></th>
+        </tr></thead>
+        <tbody>
+        @foreach (var i in At.Sorted(Items))
+        {
+            <tr data-name="@i.Finds">
+                <th scope="row"><FoodName Of="i" /><small><FoodMarks Of="i" Kinds="names" /></small>
+                    @if (i.Often.Length > 0)
+                    {
+                        <small>@(char.ToUpperInvariant(i.Often[0]) + i.Often[1..])</small>
+                    }
+                    @if (i.Meal is { } meal && meal.Foods.Any(f => f.Amount.Length > 0))
+                    {
+                        <details id="in-@i.Key"><summary>How much of each</summary><ul>@foreach (var f in meal.Foods)
+                        {
+                            <li>@f.Name<small> @(f.Amount.Length > 0 ? f.Amount : "not said")</small></li>
+                        }</ul></details>
+                    }
+                </th>
+                <td><FoodStateLine Is="i.State" /></td>
+                <td>@When(i)</td>
+                <td class="fig">×@i.Times</td>
+                <td><LogFood Of="i" /></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</section>
+
+@code {
+    private static readonly IReadOnlyList<(string Id, string Name)> Columns = [("name", "Name"), ("state", "State"), ("last", "Last"), ("times", "Times")];
+    [Parameter, EditorRequired] public IReadOnlyList<FoodItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<FoodKind> Kinds { get; set; } = [];
+    [Parameter, EditorRequired] public FoodsAt At { get; set; } = null!;
+    private Dictionary<int, string> names = [];
+    protected override void OnParametersSet() => names = Kinds.ToDictionary(k => k.Id, k => k.Name);
+    private string When(FoodItem i) => i.Last.Length == 0 ? "Never" : Home.Day(i.Last) is var day ? char.ToUpperInvariant(day[0]) + day[1..] : "";
+}

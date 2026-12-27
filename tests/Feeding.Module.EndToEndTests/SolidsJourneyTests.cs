@@ -97,7 +97,7 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
 
         await page.GotoAsync(app.Address + "feeding/foods");
         await visit.LooksRightAsync(Named("foods", script, width));
-        await page.GetByRole(AriaRole.Link, new() { Name = "Kiwi" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Kiwi", Exact = true }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Ask your doctor before giving it again");
         await visit.LooksRightAsync(Named("food", script, width));
     }
@@ -115,11 +115,11 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GotoAsync(app.Address + "feeding/foods");
         await visit.ListeningAsync();
         await Finder(page).FillAsync("pea");
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple" })).ToBeHiddenAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple", Exact = true })).ToBeHiddenAsync();
         using var api = await app.ApiAsync();
         await api.FoodAsync("Peach");
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Peach" })).ToBeVisibleAsync();
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple" })).ToBeHiddenAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Peach", Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple", Exact = true })).ToBeHiddenAsync();
     }
 
     [Theory, MemberData(nameof(Ways))]

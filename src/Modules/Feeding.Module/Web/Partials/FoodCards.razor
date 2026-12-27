@@ -1,0 +1,49 @@
+@inject Household Home
+@* Everything there is to give, by kind and the most given first. What has an allergen in it is with the allergens, whatever else it is. *@
+@foreach (var (id, title, colour, all) in groups)
+{
+    <details class="shelf" id="shelf-@id" open style="--k:var(--@colour)">
+        <summary><i class="swatch" aria-hidden="true"></i><strong>@title</strong><small>@all.Count, given @Words.Count(all.Sum(i => i.Times), "time", "times")</small></summary>
+        <div class="tiles">
+            @foreach (var i in all)
+            {
+                <div class="fc" data-state="@i.State.ToString().ToLowerInvariant()" data-name="@i.Finds">
+                    <span class="grow"><FoodName Of="i" />
+                        <small><FoodMarks Of="i" Kinds="names" /></small>
+                        @if (i.Times > 0 || i.Had.Length > 0 || i.Often.Length > 0)
+                        {
+                            <small class="had"><b>×@i.Times</b> @Words.List(i.When(Home), i.Often)</small>
+                        }
+                        @if (i.State != FoodState.Fine)
+                        {
+                            <FoodStateLine Is="i.State" />
+                        }
+                    </span><LogFood Of="i" />
+                </div>
+            }
+        </div>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FoodItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<FoodKind> Kinds { get; set; } = [];
+    private Dictionary<int, string> names = [];
+    private IReadOnlyList<(string Id, string Title, string Colour, IReadOnlyList<FoodItem> All)> groups = [];
+
+    protected override void OnParametersSet()
+    {
+        names = Kinds.ToDictionary(k => k.Id, k => k.Name);
+        groups =
+        [
+            .. Items.GroupBy(i => i.Meal is not null ? (Order: 0, Kind: 0) : i.Allergen ? (Order: 1, Kind: 0) : i.Kinds.FirstOrDefault(names.ContainsKey) is > 0 and var kind ? (Order: 2, Kind: kind) : (Order: 3, Kind: 0))
+                .OrderBy(g => g.Key.Order).ThenBy(g => names.GetValueOrDefault(g.Key.Kind), StringComparer.CurrentCultureIgnoreCase)
+                .Select(g => (g.Key.Order switch { 0 => "meals", 1 => "allergens", 2 => $"kind-{g.Key.Kind}", _ => "other" }, g.Key.Order switch { 0 => "Meals", 1 => "Allergens", 2 => names[g.Key.Kind], _ => "Other" },
+                    g.Key.Order switch { 0 => "k-feed", 1 => "red", 2 => Colour(names[g.Key.Kind]), _ => "soft" },
+                    (IReadOnlyList<FoodItem>)[.. g.OrderByDescending(i => i.Times).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase)])),
+        ];
+    }
+
+    /// <summary>As today's app has them. Beside the kind's name, never instead of it.</summary>
+    private static string Colour(string kind) => kind.ToLowerInvariant() switch { "vegetable" or "vegetables" or "veg" => "k-solids", "grain" or "grains" => "k-dose", "protein" => "k-nappy", "iron-rich" or "iron rich" => "k-sleep", "fruit" or "dairy" => "k-feed", _ => "k-event" };
+}

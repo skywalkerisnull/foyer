@@ -30,6 +30,9 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
     /// <summary>Nothing for today; "yesterday", "tomorrow", or "Sat 26 Dec".</summary>
     public string Day(DateOnly day) => (day.DayNumber - Today.DayNumber) switch { 0 => "", -1 => "yesterday", 1 => "tomorrow", _ => day.ToString(day.Year == Today.Year ? "ddd d MMM" : "dd/MM/yyyy", English) };
 
+    /// <summary>The same for a day as the API sends it, and "today" for today.</summary>
+    public string Day(string date) => Day(DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture)) is { Length: > 0 } day ? day : "today";
+
     public int MinutesSince(Timestamp at) => Math.Max(0, (int)(clock.GetUtcNow() - at.ToDateTimeOffset()).TotalMinutes);
 
     /// <summary>Whether a breastfeed nobody has said the length of may still be going: after three hours it was only never timed.</summary>

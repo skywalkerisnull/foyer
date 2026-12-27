@@ -4,9 +4,9 @@
 @inject Live Live
 @inject Rights Rights
 <PageTitle>Foods and meals</PageTitle>
-@if (foods is not null)
+@if (items is not null)
 {
-    <div class="wrap narrow fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+    <div class="wrap fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
         <div class="head"><h1>Foods and meals</h1></div>
         @if (said is not null)
         {
@@ -17,94 +17,128 @@
                 }
             </div>
         }
-        @if (Rights.Food)
-        {
-        <div class="btns"><a class="btn p" href="/feeding/foods/new"><Icon Name="plus" />Add a food</a><a class="btn" href="/feeding/meals/new"><Icon Name="plus" />Add a meal</a></div>
-        }
-        <div class="field sift" hidden><input class="box" type="search" aria-label="Find a food or a meal" placeholder="Find a food or a meal" autocomplete="off" /><p class="n" role="status"></p></div>
-        @if (meals.Count > 0)
-        {
-            <section id="live-meals" data-fresh="@(!Deleted)">
-                <div class="sh"><h2>Meals</h2></div>
-                @foreach (var m in meals)
+        <div class="tl-bar">
+            <nav class="seg tight" aria-label="View">
+                @foreach (var (id, name) in FoodsAt.Views)
                 {
-                    <div class="li @(m.Deleted ? "was" : null)" data-name="@m.Name @Inside(m)"><span class="grow">
-                        @if (m.Deleted)
+                    <a href="@((at with { View = id }).Url())" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
+                }
+            </nav>
+            @if (Rights.Food)
+            {
+                <div class="btns"><a class="btn p" href="/feeding/foods/new"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="/feeding/meals/new"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
+            }
+        </div>
+        <div class="field sift" hidden><input class="box" type="search" aria-label="Find a food or a meal" placeholder="Find a food or a meal" autocomplete="off" /><p class="n" role="status"></p></div>
+        <nav class="seg tight run" id="live-shows" data-fresh aria-label="Show">
+            @foreach (var (id, name, has) in FoodsAt.Shows)
+            {
+                var count = items.Count(i => at.Fits(i) && has(i));
+                if (count > 0 || id == at.Show || id.Length == 0)
+                {
+                    <a href="@((at with { Show = id }).Url())" aria-current="@(at.Show == id ? "page" : null)"><Icon Name="check" />@name <small>@count</small></a>
+                }
+            }
+        </nav>
+        <details class="sift-by" open="@(at.Filters > 0)">
+            <summary><Icon Name="search" />Filter@(at.Filters > 0 ? $": {at.Filters} on" : "")</summary>
+            <form method="get" action="/feeding/foods">
+                <input type="hidden" name="view" value="@at.View" />
+                <input type="hidden" name="show" value="@at.Show" />
+                <input type="hidden" name="sort" value="@at.Sort" />
+                <fieldset>
+                    <legend>What it is</legend>
+                    <div class="seg tight">
+                        @foreach (var (id, name) in FoodsAt.Types)
                         {
-                            <strong>@m.Name</strong>
+                            <label><input type="radio" name="type" value="@id" checked="@(at.Type == id)" /><span><Icon Name="check" />@name</span></label>
                         }
-                        else
-                        {
-                            <RowLink To="@(Rights.Food ? $"/feeding/meals/{m.Id}" : null)">@m.Name</RowLink>
-                        }
-                        <small>@(m.Deleted ? "Deleted. " : "")@Inside(m)</small>
-                        @if (m.Reacted)
-                        {
-                            <FoodStateLine Is="FoodState.Reacted" />
-                        }
-                    </span>@if (m.Deleted && Rights.Food)
+                    </div>
+                </fieldset>
+                @if (kinds.Count > 0)
+                {
+                    <fieldset>
+                        <legend>Any of these kinds. None ticked is every kind.</legend>
+                        <div class="seg tight">
+                            @foreach (var k in kinds)
+                            {
+                                <label><input type="checkbox" name="kind" value="@k.Id" checked="@at.Kinds.Contains(k.Id)" /><span><Icon Name="check" />@k.Name <small>@items.Count(i => i.Kinds.Contains(k.Id))</small></span></label>
+                            }
+                        </div>
+                    </fieldset>
+                }
+                <div class="field"><label for="every">Meant to be given at least every so many days</label><input class="box" id="every" name="every" inputmode="numeric" maxlength="3" value="@at.Every" autocomplete="off" /></div>
+                <div class="btns"><button class="btn p">Show</button>
+                    @if (at.Filters > 0)
                     {
-                        @Restore("recipe", m.Id, "Restore")
-                    }</div>
+                        <a class="btn" href="@((at with { Type = "", Kinds = [], Every = null }).Url())">Clear</a>
+                    }
+                </div>
+            </form>
+        </details>
+        <div class="col" id="live-foods" data-fresh>
+            @if (shown.Count == 0)
+            {
+                <section><p class="n">@(items.Count == 0 ? "There are none yet." : "Nothing fits that.")</p></section>
+            }
+            else if (at.View == "cards")
+            {
+                <FoodCards Items="shown" Kinds="kinds" />
+            }
+            else if (at.View == "list")
+            {
+                <FoodTable Items="shown" Kinds="kinds" At="at" />
+            }
+            else
+            {
+                <FoodTree Items="items" Foods="foods" Wanted="at.Has" />
+            }
+        </div>
+        @if (gone.Count > 0)
+        {
+            <section>
+                <h2>Deleted</h2>
+                @foreach (var (kind, id, name, inside) in gone)
+                {
+                    <div class="li was" data-name="@name @inside"><span class="grow"><strong>@name</strong><small>@Words.List(kind == "food" ? "Food" : "Meal", inside)</small></span>
+                        @if (Rights.Food)
+                        {
+                            @Restore(kind, id, "Restore")
+                        }
+                    </div>
                 }
             </section>
         }
-        <section id="live-foods" data-fresh="@(!Deleted)">
-            <div class="sh"><h2>Foods</h2></div>
-            @if (foods.Count == 0)
-            {
-                <p class="n">There are none yet.</p>
-            }
-            @foreach (var f in foods)
-            {
-                <div class="li @(f.Deleted ? "was" : null)" data-name="@f.Name"><span class="grow">
-                    @if (f.Deleted)
-                    {
-                        <strong>@f.Name</strong><small>Deleted</small>
-                    }
-                    else
-                    {
-                        <a class="over-row" href="/feeding/foods/@f.Id">@f.Name</a>
-                        <small>@Sentence([f.Allergen ? "Allergen" : "", .. f.KindIds.Select(id => kinds.GetValueOrDefault(id, "")), Last(f)])</small>
-                        @if (f.State is FoodState.Reacted or FoodState.Overdue or FoodState.Due or FoodState.DueSoon)
-                        {
-                            <FoodStateLine Is="f.State" />
-                        }
-                    }
-                </span>@if (f.Deleted && Rights.Food)
-                {
-                    @Restore("food", f.Id, "Restore")
-                }</div>
-            }
-        </section>
-        <div class="btns"><a class="btn" href="/feeding/foods@(Deleted ? "" : "?deleted=true")">@(Deleted ? "Hide" : "Show") what's been deleted</a></div>
+        <div class="btns"><a class="btn" href="@((at with { Deleted = !at.Deleted }).Url())">@(at.Deleted ? "Hide" : "Show") what's been deleted</a></div>
     </div>
 }
 
 @code {
     [SupplyParameterFromQuery] private string? Done { get; set; }
-    [SupplyParameterFromQuery(Name = "deleted")] private string? WithDeleted { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    private IReadOnlyList<Food>? foods;
-    private IReadOnlyList<Meal> meals = [];
-    private Dictionary<int, string> kinds = [];
+    private FoodsAt at = null!;
+    private IReadOnlyList<Food> foods = [];
+    private IReadOnlyList<FoodKind> kinds = [];
+    private IReadOnlyList<FoodItem>? items;
+    private IReadOnlyList<FoodItem> shown = [];
+    private IReadOnlyList<(string Kind, int Id, string Name, string Inside)> gone = [];
     private string version = "";
     private string? said;
     private (string? Kind, int Id) undo;
-    private bool Deleted => WithDeleted == "true";
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
-        if (Done?.Split('-') is ["deleted", ("food" or "recipe") and var kind, var id] && int.TryParse(id, out var gone)) (said, undo) = (kind == "food" ? "Food deleted" : "Meal deleted", (kind, gone));
+        (version, at) = (Live.Version, FoodsAt.Of(Context.Request.Query));
+        if (Done?.Split('-') is ["deleted", ("food" or "recipe") and var kind, var id] && int.TryParse(id, out var was)) (said, undo) = (kind == "food" ? "Food deleted" : "Meal deleted", (kind, was));
         else said = Done switch { "saved" => "Saved", "restored" => "Restored", "taken" => "There's another called that now. Rename it, then restore this one.", _ => null };
-        kinds = (await Api.FoodKindsAsync(Context.RequestAborted)).ToDictionary(k => k.Id, k => k.Name);
-        meals = [.. (await Api.MealsAsync(Context.RequestAborted, Deleted)).OrderBy(m => m.Deleted)];
-        foods = [.. (await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted, Deleted)).OrderBy(f => f.Deleted)];
+        kinds = await Api.FoodKindsAsync(Context.RequestAborted);
+        var meals = await Api.MealsAsync(Context.RequestAborted, at.Deleted);
+        var all = await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted, at.Deleted);
+        foods = [.. all.Where(f => !f.Deleted)];
+        gone = [.. meals.Where(m => m.Deleted).Select(m => ("recipe", m.Id, m.Name, string.Join(", ", m.Foods.Select(f => f.Name)))), .. all.Where(f => f.Deleted).Select(f => ("food", f.Id, f.Name, ""))];
+        items = FoodItem.Of(foods, [.. meals.Where(m => !m.Deleted)]);
+        shown = [.. items.Where(at.Has)];
     }
 
-    private static string Inside(Meal m) => string.Join(", ", m.Foods.Select(f => f.Name));
-    private static string Sentence(params string[] parts) => Words.List(parts) is { Length: > 0 } all ? char.ToUpperInvariant(all[0]) + all[1..] : "";
-    private string Last(Food f) => f.LastGiven.Length == 0 ? "not given yet" : $"last given {(Home.Day(DateOnly.ParseExact(f.LastGiven, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today")}";
     private static RenderFragment Restore(string kind, int id, string name) => @<form method="post" action="@($"/feeding/foods/{kind}/{id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
 }
