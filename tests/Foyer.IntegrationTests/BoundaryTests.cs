@@ -483,6 +483,17 @@ public partial class BoundaryTests(Services services)
         Assert.Equal(HttpStatusCode.Unauthorized, (await api.GetAsync("/v1/people", Ct)).StatusCode);
     }
 
+    /// <summary>The provider's token here lasts twelve hours.</summary>
+    [Fact]
+    public async Task A_session_has_a_longest_however_long_the_sign_ins_token()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Auth:LongestSession=00:00:03");
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/", Ct)).StatusCode);
+        await Task.Delay(TimeSpan.FromSeconds(3.5), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, (await alex.GetAsync("/", Ct)).StatusCode);
+    }
+
     [Fact]
     public async Task Signing_out_takes_the_forms_own_token()
     {
