@@ -12,7 +12,7 @@
                 <AntiforgeryToken />
                 <div class="field">
                     <label for="zone">Go by</label>
-                    <select id="zone" name="zone">
+                    <select class="box" id="zone" name="zone">
                         <option value="" selected="@(mine.Chosen.Length == 0)">Wherever I am@(mine.Device.Length > 0 ? $" ({Zones.Place(mine.Device)})" : "")</option>
                         @foreach (var id in Foyer.Setting.TimeZones.Order(StringComparer.Ordinal)) { <option value="@id" selected="@(id == mine.Chosen)">@id.Replace('_', ' ')</option> }
                     </select>
