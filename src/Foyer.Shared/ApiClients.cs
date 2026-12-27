@@ -16,17 +16,22 @@ public static class ApiClients
         services.AddHttpClient<TClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
 }
 
-/// <summary>Forwards the signed-in session's access token to the API as a bearer token.</summary>
+/// <summary>Calls the API as whoever is asking: the signed-in session's access token, or the one an app sent.</summary>
 public sealed class AccessTokenHandler(IHttpContextAccessor accessor) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (accessor.HttpContext is { } context
-            && await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token)
+        if (accessor.HttpContext is { } context && await TokenAsync(context) is { } token)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
         return await base.SendAsync(request, ct);
     }
+
+    /// <summary>The caller's own token. One that came with the request has already been checked by the time anything asks.</summary>
+    public static async Task<string?> TokenAsync(HttpContext context) =>
+        AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization, out var sent) && string.Equals(sent.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase)
+            ? sent.Parameter
+            : await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token ? token : null;
 }

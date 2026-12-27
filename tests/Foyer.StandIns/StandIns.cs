@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -20,16 +21,28 @@ public sealed class Alpha : IModule, IHasCard
     public Type Card => typeof(AlphaCard);
     public bool Wide => true;
 
-    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<ISearch, Finds>().AddSingleton<Costs>();
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<ISearch, Finds>().AddSingleton<Costs>().AddHttpClient<AlphaClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
 
     public void Map(IEndpointRouteBuilder routes)
     {
         routes.MapGet("/v1/meals", () => new[] { "Roast chicken" });
-        routes.MapPost("/notes/add", async ([FromForm] string text, NpgsqlDataSource data) =>
+        routes.MapGet("/v1/notes", async (NpgsqlDataSource data) =>
+        {
+            var notes = new List<string>();
+            await using var c = data.CreateCommand("SELECT text FROM alpha.notes ORDER BY id");
+            await using var r = await c.ExecuteReaderAsync();
+            while (await r.ReadAsync()) notes.Add(r.GetString(0));
+            return notes;
+        });
+        routes.MapPost("/v1/notes", async ([FromBody] string text, NpgsqlDataSource data) =>
         {
             await using var c = data.CreateCommand("INSERT INTO alpha.notes (text) VALUES ($1)");
             c.Parameters.Add(new NpgsqlParameter { Value = text });
             await c.ExecuteNonQueryAsync();
+        });
+        routes.MapPost("/notes/add", async ([FromForm] string text, AlphaClient api) =>
+        {
+            await api.AddAsync(text);
             return Results.LocalRedirect("/alpha/notes");
         });
         routes.MapGet("/fails", string () => throw new InvalidOperationException("secret detail"));
@@ -44,6 +57,13 @@ public sealed class Alpha : IModule, IHasCard
         public Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SearchHit>>("Roast chicken".Contains(words, StringComparison.OrdinalIgnoreCase) ? [new("Roast chicken", "Tonight", "/alpha/plan")] : []);
     }
+}
+
+/// <summary>Alpha's API, for its own pages.</summary>
+public sealed class AlphaClient(HttpClient http)
+{
+    public async Task<List<string>> NotesAsync() => await http.GetFromJsonAsync<List<string>>("alpha/v1/notes") ?? [];
+    public async Task AddAsync(string text) => (await http.PostAsJsonAsync("alpha/v1/notes", text)).EnsureSuccessStatusCode();
 }
 
 /// <summary>What Alpha's link to Beta reads: Beta's published view, on a connection of its own.</summary>

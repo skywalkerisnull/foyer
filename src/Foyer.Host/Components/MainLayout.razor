@@ -63,7 +63,7 @@
                 }
             </nav>
         }
-        <main id="main" tabindex="-1">@Body</main>
+        <main id="main" tabindex="-1" data-own="@(here.Info.OwnStyles && Failed is null ? "" : null)">@Body</main>
     </div>
 }
 

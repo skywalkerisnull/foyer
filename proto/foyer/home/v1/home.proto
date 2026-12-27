@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// What spans every part: who's asking, what needs a look, and search. Each part answers for itself with the caller's own token, so
+// they see only what that part would show them. A part that doesn't answer within a second is listed as unavailable, and the rest is whole.
+service HomeService {
+  // Who the caller is and what they may do.
+  rpc GetMe(GetMeRequest) returns (GetMeResponse) {
+    option (google.api.http) = {get: "/v1/me"};
+  }
+
+  // Lists what's waiting for the caller: bills, medicines, jobs.
+  rpc ListAttention(ListAttentionRequest) returns (ListAttentionResponse) {
+    option (google.api.http) = {get: "/v1/attention"};
+  }
+
+  // Searches every part the caller can open.
+  rpc Search(SearchRequest) returns (SearchResponse) {
+    option (google.api.http) = {get: "/v1/search"};
+  }
+}
+
+message GetMeRequest {}
+
+message GetMeResponse {
+  // Empty until a sign-in is linked to a person.
+  string person_id = 1;
+  string name = 2;
+  // 1 to 5, the shell's person colours.
+  int32 colour = 3;
+  // What the sign-in grants. The API checks it on every call, whatever an app shows.
+  bool is_adult = 4;
+}
+
+message ListAttentionRequest {}
+
+message ListAttentionResponse {
+  repeated Finding items = 1;
+  // The ids of parts that didn't answer.
+  repeated string unavailable_parts = 2;
+}
+
+message SearchRequest {
+  // 1 to 100 characters.
+  string q = 1;
+}
+
+message SearchResponse {
+  repeated Finding hits = 1;
+  // The ids of parts that didn't answer.
+  repeated string unavailable_parts = 2;
+}
+
+// Something in a part, and where it is.
+message Finding {
+  string part = 1;
+  string title = 2;
+  string detail = 3;
+  // Its page's address on the web, starting with the part's id.
+  string path = 4;
+  // What its link says, for something that needs a look: "Look", "How".
+  string action = 5;
+}

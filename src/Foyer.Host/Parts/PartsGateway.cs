@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 
@@ -8,7 +9,7 @@ public sealed record FromPart<T>(ModuleInfo Part, T? Answer) where T : class;
 
 /// <summary>
 /// Asks every part someone can open for its share of a page: a card, what needs a look, what a search finds. Always over HTTP
-/// and with their own session, from this container or another, so the part's own rules decide what they see. All at once, a
+/// and as them, from this container or another, so the part's own rules decide what they see. All at once, a
 /// second at most, and one that fails takes only itself.
 /// </summary>
 public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, IConfiguration configuration, IHttpContextAccessor accessor, ILogger<PartsGateway> log)
@@ -16,13 +17,13 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
 
     public Task<IReadOnlyList<FromPart<string>>> CardsAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "card", async (r, c) => await r.Content.ReadAsStringAsync(c), ct);
+        AskAsync(user, "_parts/card", async (r, c) => await r.Content.ReadAsStringAsync(c), ct);
 
     public Task<IReadOnlyList<FromPart<List<AttentionItem>>>> AttentionAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct);
+        AskAsync(user, "v1/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct);
 
     public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "search?q=" + Uri.EscapeDataString(words), (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct);
+        AskAsync(user, "v1/search?q=" + Uri.EscapeDataString(words), (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct);
 
     private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
     {
@@ -46,8 +47,18 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         try
         {
             // Only ever to the addresses in our own settings: the session goes with it.
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(modules.Remote.GetValueOrDefault(part.Id) ?? configuration.SelfAddress(), $"/{part.Id}/_parts/{what}"));
-            if (accessor.HttpContext?.Request.Headers.Cookie.ToString() is { Length: > 0 } session) request.Headers.TryAddWithoutValidation("Cookie", session);
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(modules.Remote.GetValueOrDefault(part.Id) ?? configuration.SelfAddress(), $"/{part.Id}/{what}"));
+            // A fragment is asked for as the browser would, with the session; the API with the person's token, whether that came from
+            // the session or from an app.
+            if (what.StartsWith("_parts/", StringComparison.Ordinal))
+            {
+                if (accessor.HttpContext?.Request.Headers.Cookie.ToString() is { Length: > 0 } session) request.Headers.TryAddWithoutValidation("Cookie", session);
+            }
+            else if (accessor.HttpContext is { } context && await AccessTokenHandler.TokenAsync(context) is { } token)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
             using var response = await http.SendAsync(request, limit.Token);
             response.EnsureSuccessStatusCode();
             return new FromPart<T>(part, await read(response, limit.Token));

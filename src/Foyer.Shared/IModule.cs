@@ -37,9 +37,10 @@ public interface IModule
 /// <param name="Colour">Its tile, as a CSS colour. Dark ink is written on it in both themes.</param>
 /// <param name="Tabs">Its own tabs. The first is where the switcher goes.</param>
 /// <param name="Features">What it publishes for other parts to link to, each with a version: "costs.v1".</param>
+/// <param name="OwnStyles">True while its pages still bring their own look: the shell's styles for page content then stop at its edge.</param>
 /// <param name="AdultsOnly">Who may open it until an adult says otherwise in Settings.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
-    IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null);
+    IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false);
 
 public sealed record Tab(string Path, string Name, string Icon);
 

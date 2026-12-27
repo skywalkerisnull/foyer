@@ -145,6 +145,35 @@ public partial class BoundaryTests(Services services)
     }
 
     [Fact]
+    public void Pages_have_only_the_api()
+    {
+        Assert.Empty(ApiOnly.Offenders(typeof(Foyer.Host.FoyerApp).Assembly));
+        Assert.Empty(ApiOnly.Offenders(typeof(Foyer.StandIns.Alpha).Assembly));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task An_app_with_only_a_token_gets_what_the_pages_show(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        async Task<JsonElement> Get(HttpClient who, string path) => JsonDocument.Parse(await who.GetStringAsync(path, Ct)).RootElement;
+        var (adult, child) = (await foyer.ApiAsync("parent"), await foyer.ApiAsync("child"));
+
+        Assert.True((await Get(adult, "/v1/me")).GetProperty("isAdult").GetBoolean());
+        Assert.False((await Get(child, "/v1/me")).GetProperty("isAdult").GetBoolean());
+        var bill = Assert.Single((await Get(adult, "/v1/attention")).GetProperty("items").EnumerateArray().ToList());
+        Assert.Equal(("beta", "Home insurance is due"), (bill.GetProperty("part").GetString(), bill.GetProperty("title").GetString()));
+        Assert.Empty((await Get(child, "/v1/attention")).GetProperty("items").EnumerateArray());
+        Assert.Equal("Roast chicken", Assert.Single((await Get(child, "/v1/search?q=chicken")).GetProperty("hits").EnumerateArray().ToList()).GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.GetAsync("/v1/search?q=", Ct)).StatusCode);
+        Assert.Equal(["alpha", "beta"], (await Get(adult, "/v1/parts")).GetProperty("parts").EnumerateArray().Select(p => p.GetProperty("id").GetString()));
+
+        if (!split) return;
+        await foyer.StopOneAsync("beta");
+        Assert.Equal("beta", Assert.Single((await Get(adult, "/v1/attention")).GetProperty("unavailableParts").EnumerateArray().ToList()).GetString());
+        Assert.DoesNotContain("beta", await child.GetStringAsync("/v1/attention", Ct));
+    }
+
+    [Fact]
     public async Task People_api_and_the_sign_in_that_claims_one()
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);

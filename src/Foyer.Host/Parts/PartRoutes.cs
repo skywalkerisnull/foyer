@@ -17,10 +17,11 @@ internal static class PartRoutes
 
             routes.MapGet("/", () => Results.LocalRedirect(module.Info.Tabs[0].Path));
             // Asked for by PartsGateway, wherever the front is. No card, nothing waiting and nothing found are all plain empty answers.
+            // What is waiting and what is found are part of the API; the card is for the web page only.
             routes.MapGet("/_parts/card", IResult () => module is IHasCard card ? new RazorComponentResult(card.Card) : Results.Content("", "text/html"));
-            routes.MapGet("/_parts/attention", async (HttpContext http, IEnumerable<IAttention> all, CancellationToken ct) =>
+            routes.MapGet("/v1/attention", async (HttpContext http, IEnumerable<IAttention> all, CancellationToken ct) =>
                 all.FirstOrDefault(a => a.Module == id) is { } attention ? await attention.GetAsync(http.User, ct) : []);
-            routes.MapGet("/_parts/search", async (string? q, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
+            routes.MapGet("/v1/search", async (string? q, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
                 all.FirstOrDefault(s => s.Module == id) is { } search && !string.IsNullOrWhiteSpace(q) ? await search.FindAsync(q.Trim(), http.User, ct) : []);
         }
     }

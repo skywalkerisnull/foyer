@@ -1,5 +1,5 @@
 @page "/alpha/notes"
-@inject Npgsql.NpgsqlDataSource Data
+@inject AlphaClient Api
 <PageTitle>Notes</PageTitle>
 <div class="wrap narrow"><div class="head"><h1>Notes</h1></div>
     <section class="alpha-note">
@@ -11,12 +11,7 @@
     </section></div>
 
 @code {
-    private readonly List<string> notes = [];
+    private IReadOnlyList<string> notes = [];
 
-    protected override async Task OnInitializedAsync()
-    {
-        await using var c = Data.CreateCommand("SELECT text FROM alpha.notes ORDER BY id");
-        await using var r = await c.ExecuteReaderAsync();
-        while (await r.ReadAsync()) notes.Add(r.GetString(0));
-    }
+    protected override async Task OnInitializedAsync() => notes = await Api.NotesAsync();
 }

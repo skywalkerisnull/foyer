@@ -86,6 +86,7 @@ public static class FoyerApp
         {
             app.MapGrpcService<PeopleGrpcService>();
             app.MapGrpcService<PartsGrpcService>();
+            app.MapGrpcService<HomeGrpcService>();
             app.MapHomeEndpoints();
             app.MapPartsElsewhere(modules);
         }
