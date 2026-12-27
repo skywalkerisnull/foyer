@@ -19,6 +19,9 @@ public sealed class Outside : HttpMessageHandler
     public string? OddState { get; set; }
     /// <summary>Graph refuses this many calls that have a token, as it does one taken back early.</summary>
     public int GraphRefuses { get; set; }
+    /// <summary>What Graph gives for an address, by what it has in it: the first that fits.</summary>
+    public List<(string Has, string Answer)> Graph { get; } = [];
+    public System.Collections.Concurrent.ConcurrentQueue<string> GraphAsked { get; } = new();
     /// <summary>What Microsoft answers a sign-in's code with, when it isn't a token.</summary>
     public string? CodeRefused { get; set; }
     /// <summary>What Microsoft says to a refresh token: null for yes.</summary>
@@ -56,6 +59,8 @@ public sealed class Outside : HttpMessageHandler
                 return Say(HttpStatusCode.Unauthorized, "{}");
             }
 
+            GraphAsked.Enqueue(Uri.UnescapeDataString(request.RequestUri.PathAndQuery));
+            if (request.Headers.Authorization is { Parameter.Length: > 20 } && Graph.ToList().FirstOrDefault(g => Uri.UnescapeDataString(request.RequestUri.PathAndQuery).Contains(g.Has, StringComparison.Ordinal)) is { Has: not null } given) return Say(HttpStatusCode.OK, given.Answer);
             return request.Headers.Authorization is not { Scheme: "Bearer", Parameter.Length: > 20 } ? Say(HttpStatusCode.Unauthorized, "{}")
                 : path == "/v1.0/me" ? Say(HttpStatusCode.OK, """{"displayName":"Sam","userPrincipalName":"sam@example.com"}""") : Say(HttpStatusCode.OK, """{"value":[]}""");
         }

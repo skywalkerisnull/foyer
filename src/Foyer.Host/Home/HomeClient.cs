@@ -37,6 +37,12 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task FinishMicrosoft365Async(string handshake, string state, string code, CancellationToken ct = default) =>
         SendAsync<Connection>(HttpMethod.Post, "v1/connections/microsoft-365/finish", new FinishMicrosoft365Request { Handshake = handshake, State = state, Code = code }, ct);
 
+    public Task<ListCalendarEntriesResponse> CalendarEntriesAsync(string first, string last, CancellationToken ct = default) =>
+        SendAsync<ListCalendarEntriesResponse>(HttpMethod.Get, $"v1/calendar?first_day={Uri.EscapeDataString(first)}&last_day={Uri.EscapeDataString(last)}", null, ct);
+    public Task<ListCalendarsResponse> CalendarsAsync(CancellationToken ct = default) => SendAsync<ListCalendarsResponse>(HttpMethod.Get, "v1/calendars", null, ct);
+    public Task ShareCalendarAsync(string id, CalendarSharing sharing, CancellationToken ct = default) =>
+        SendAsync<Contracts.Home.V1.Calendar>(HttpMethod.Patch, "v1/calendars/" + Uri.EscapeDataString(id), new UpdateCalendarRequest { Sharing = sharing }, ct);
+
     public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words }, ct);
     public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention", null, ct);
 

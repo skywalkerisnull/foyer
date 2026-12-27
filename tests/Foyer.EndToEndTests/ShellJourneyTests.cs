@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -112,6 +113,42 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("main")).Not.ToContainTextAsync("$38");
         await page.GotoAsync(foyer.Address + "beta/costs");
         await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+    }
+
+    /// <summary>ADR-0010: the week, what the parts have on it, and how much of their own someone shares.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task The_calendar_shows_the_week_and_shares_by_choice(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        foyer.Outside.Graph.Add(("calendarView", $$$"""{"value":[{"subject":"Doctor","showAs":"busy","start":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T02:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T03:00:00.0000000","timeZone":"UTC"}}]}"""));
+        foyer.Outside.Graph.Add(("me/calendars?", """{"value":[{"id":"main","name":"Calendar","isDefaultCalendar":true}]}"""));
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script });
+        await page.GetByRole(AriaRole.Link, new() { Name = "Calendar", Exact = true }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Calendar", Exact = true, Level = 1 })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Roast chicken")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Connections" })).ToBeVisibleAsync();
+
+        // Connected by the API: the way there and back through Microsoft has tests of its own.
+        await using (var scope = foyer.Front.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Host.Data.HomeDbContext>();
+            var alex = db.People.Single().Id;
+            await scope.ServiceProvider.GetRequiredService<Host.Connections.ConnectionStore>().SaveAsync("microsoft-365", alex, "alex@example.com", null, "refresh", TestContext.Current.CancellationToken);
+            scope.ServiceProvider.GetRequiredService<Host.Connections.AccessTokens>().Keep(db.Connections.Single().Id, new string('t', 40), DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow);
+        }
+
+        await page.ReloadAsync();
+        await Expect(page.GetByText("Busy", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Doctor")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" }).SelectOptionAsync("Everything");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save Calendar" }).ClickAsync();
+        await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToHaveValueAsync("3");
+        if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"calendar-{(script ? "a" : "b")}.png"), FullPage = true });
+        await page.GetByRole(AriaRole.Link, new() { Name = "Later" }).ClickAsync();
+        await Expect(page.GetByText("Doctor")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Today", Exact = true }).Last.ClickAsync();
+        await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
     }
 
     /// <summary>ADR-0008: with a script it's saved as it's changed; without, with a button, and an unticked switch is off.</summary>
@@ -263,7 +300,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");

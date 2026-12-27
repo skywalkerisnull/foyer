@@ -96,6 +96,11 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
         using var _ = await UseAsync(connection, Try, ct);
     }
 
+    private Uri Graph => new(configuration["Microsoft365:Graph"] ?? "https://graph.microsoft.com/v1.0/");
+
+    /// <summary>What's after Graph's own address in a link it gave, for <see cref="GetAsync"/>. Null for one that goes anywhere else: a token would go with it.</summary>
+    public string? PathOf(string link) => link.StartsWith(Graph.AbsoluteUri, StringComparison.Ordinal) && Uri.TryCreate(link, UriKind.Absolute, out var whole) && Graph.IsBaseOf(whole) ? link[Graph.AbsoluteUri.Length..] : null;
+
     /// <summary>Asks Graph as that person. One they have to connect again is left alone until they do.</summary>
     public Task<JsonDocument> GetAsync(ConnectionEntity connection, string path, CancellationToken ct) =>
         connection.State == ConnectionEntity.NeedsAgain ? throw new ConnectionException("It needs connecting again.", again: true) : UseAsync(connection, path, ct);
@@ -163,7 +168,7 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
 
     private Task<JsonDocument> GraphAsync(string access, string path, CancellationToken ct) => AskAsync(async http =>
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(configuration["Microsoft365:Graph"] ?? "https://graph.microsoft.com/v1.0/"), path));
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Graph, path));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
         using var response = await http.SendAsync(request, ct);
         return response.StatusCode switch

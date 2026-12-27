@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Everything with a date: what the parts have on, and the family's own calendars, which Foyer reads and never changes. Each person
+// chooses how much of each of their calendars the household sees. What isn't shared isn't kept, so it can't be asked for here either.
+service CalendarService {
+  // Lists what's on, a day after another: the calendars people share, and what each part the caller can open has.
+  rpc ListCalendarEntries(ListCalendarEntriesRequest) returns (ListCalendarEntriesResponse) {
+    option (google.api.http) = {get: "/v1/calendar"};
+  }
+
+  // Lists the caller's own calendars and how each is shared.
+  rpc ListCalendars(ListCalendarsRequest) returns (ListCalendarsResponse) {
+    option (google.api.http) = {get: "/v1/calendars"};
+  }
+
+  // Changes how one of the caller's own is shared. What was kept of it is forgotten first, then it's read again.
+  rpc UpdateCalendar(UpdateCalendarRequest) returns (UpdateCalendarResponse) {
+    option (google.api.http) = {
+      patch: "/v1/calendars/{id}"
+      body: "*"
+      response_body: "calendar"
+    };
+  }
+}
+
+enum CalendarSharing {
+  CALENDAR_SHARING_UNSPECIFIED = 0;
+  // Nothing of it is read.
+  CALENDAR_SHARING_NONE = 1;
+  // Only when they're busy. What for and where are never asked for.
+  CALENDAR_SHARING_BUSY = 2;
+  // What it is, when and where. One marked private stays only "busy".
+  CALENDAR_SHARING_FULL = 3;
+}
+
+message Calendar {
+  string id = 1;
+  string name = 2;
+  CalendarSharing sharing = 3;
+  // When it was last read. Left out until it has been.
+  google.protobuf.Timestamp read_time = 4;
+}
+
+message CalendarEntry {
+  // The days it's on, as YYYY-MM-DD in the household's time zone. The same when it's one day.
+  string first_day = 1;
+  string last_day = 2;
+  // When it starts and ends. Left out for something that lasts all day or has no time.
+  google.protobuf.Timestamp start_time = 3;
+  google.protobuf.Timestamp end_time = 4;
+  // Empty when all that's shared is that they're busy.
+  string title = 5;
+  // Where, or what a part says of it.
+  string detail = 6;
+  // Whose calendar it's from. Empty for a part's.
+  string person_id = 7;
+  string person_name = 8;
+  // The part it's from, and its page's address on the web. Empty for a calendar's.
+  string part = 9;
+  string path = 10;
+}
+
+// Someone whose calendars couldn't be read lately: what's shown of theirs is as it was then.
+message CalendarBehind {
+  string person_name = 1;
+  google.protobuf.Timestamp read_time = 2;
+}
+
+message ListCalendarEntriesRequest {
+  // The first and last day, as YYYY-MM-DD: 62 at most. Calendars are read from a week ago to three months ahead.
+  string first_day = 1;
+  string last_day = 2;
+}
+
+message ListCalendarEntriesResponse {
+  // By day; in a day, what lasts all day, then by time, then what has no time.
+  repeated CalendarEntry entries = 1;
+  // The ids of parts that didn't answer.
+  repeated string unavailable_parts = 2;
+  repeated CalendarBehind behind = 3;
+}
+
+message ListCalendarsRequest {}
+
+message ListCalendarsResponse {
+  repeated Calendar calendars = 1;
+  // Whether the caller has connected a service with calendars.
+  bool connected = 2;
+}
+
+message UpdateCalendarRequest {
+  string id = 1;
+  CalendarSharing sharing = 2;
+}
+
+message UpdateCalendarResponse {
+  Calendar calendar = 1;
+}

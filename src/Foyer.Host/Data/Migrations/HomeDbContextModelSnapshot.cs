@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227092612_Connections";
+    public override string LastMigrationId => "20261227095834_Calendar";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -175,6 +175,92 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("PersonId", "Assistant", "Part");
 
                 b.ToTable("assistant_grants", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.CalendarEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("IsMain")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_main");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateTimeOffset?>("ReadAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("read_at");
+
+                b.Property<short>("Sharing")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sharing");
+
+                b.Property<string>("SourceId")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("source_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId", "SourceId")
+                    .IsUnique();
+
+                b.ToTable("calendars", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_calendars_sharing", "sharing BETWEEN 1 AND 3");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.CalendarEventEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("AllDay")
+                    .HasColumnType("boolean")
+                    .HasColumnName("all_day");
+
+                b.Property<Guid>("CalendarId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("calendar_id");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ends_at");
+
+                b.Property<string>("Place")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("place");
+
+                b.Property<DateTimeOffset>("StartsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("starts_at");
+
+                b.Property<string>("Title")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("title");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CalendarId");
+
+                b.HasIndex("StartsAt");
+
+                b.ToTable("calendar_events", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
@@ -606,6 +692,24 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.CalendarEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.CalendarEventEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.CalendarEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CalendarId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

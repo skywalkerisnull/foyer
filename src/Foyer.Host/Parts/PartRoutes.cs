@@ -26,6 +26,12 @@ internal static class PartRoutes
                 LetRead(http, id, attention, nameof(IAttention.GetAsync));
                 return await attention.GetAsync(http.User, ct);
             });
+            routes.MapGet("/_parts/dates", async (DateOnly first, DateOnly last, HttpContext http, IEnumerable<IDates> all, CancellationToken ct) =>
+            {
+                if (all.FirstOrDefault(d => d.Module == id) is not { } dates) return [];
+                LetRead(http, id, dates, nameof(IDates.GetAsync));
+                return await dates.GetAsync(first, last, http.User, ct);
+            });
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];
