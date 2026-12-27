@@ -11,7 +11,7 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet modules, HomeDbContext db) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet modules, HomeDbContext db, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
@@ -31,7 +31,8 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet 
         return new() { Setting = ToContract(found.Part, setting, (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)) };
     }
 
-    private IEnumerable<(string Part, Foyer.Setting Setting)> Installed => modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part));
+    // Where Lumen isn't set up there's nothing to decide about it.
+    private IEnumerable<(string Part, Foyer.Setting Setting)> Installed => modules.Settings.Where(s => (s.Part == ModuleSet.Home || modules.IsInstalled(s.Part)) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)));
 
     private static Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
     {

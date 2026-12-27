@@ -72,6 +72,13 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<Week> GetWeekAsync(string weekStart, CancellationToken ct = default) =>
         SendAsync<Week>(HttpMethod.Get, $"mise/v1/weeks/{Uri.EscapeDataString(weekStart)}", null, ct);
 
+    /// <summary>A meal and what's served with it.</summary>
+    public async Task<IReadOnlyList<MealEntry>> ListMealEntriesAsync(string id, CancellationToken ct = default) =>
+        (await SendAsync<ListMealEntriesResponse>(HttpMethod.Get, $"mise/v1/meal-entries?id={Uri.EscapeDataString(id)}", null, ct)).Entries;
+
+    public async Task<IReadOnlyList<MealEntry>> ListMealEntriesOfRecipeAsync(string recipeId, CancellationToken ct = default) =>
+        (await SendAsync<ListMealEntriesResponse>(HttpMethod.Get, $"mise/v1/meal-entries?recipe_id={Uri.EscapeDataString(recipeId)}", null, ct)).Entries;
+
     public Task<MealEntry> CreateMealEntryAsync(MealEntry entry, CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, "mise/v1/meal-entries", entry, ct);
 

@@ -158,7 +158,8 @@ public partial class ShellTests(Services services)
         {
             var held = await CallAsync(tool, with);
             Assert.StartsWith("Held:", held);
-            Assert.Equal(says, await YesAsync());
+            // With all it was given underneath.
+            Assert.StartsWith(says + "\n", await YesAsync());
             Assert.Equal("Removed.", await CallAsync("check_on_call", new() { ["callId"] = CallId().Match(held).Groups[1].Value }));
         }
     }

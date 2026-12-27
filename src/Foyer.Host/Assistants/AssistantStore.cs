@@ -29,7 +29,10 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     /// <summary>Those that may connect, by client id.</summary>
     public IReadOnlyDictionary<string, string> Names => names;
 
-    public string NameOf(string assistant) => names.GetValueOrDefault(assistant, "An assistant no longer set up");
+    /// <summary>What Lumen's own looks and changes are recorded under. No client id has a space in it.</summary>
+    public const string Lumen = "our lumen";
+
+    public string NameOf(string assistant) => assistant == Lumen ? "Lumen" : names.GetValueOrDefault(assistant, "An assistant no longer set up");
     public string PartName(string part) => part == AssistantProof.Home ? "Notifications" : modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part;
 
     /// <summary>Whose assistant it is. One whose sign-in isn't a person's here has nobody to ask, and gets nothing.</summary>
@@ -172,6 +175,10 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         await db.AssistantActs.Where(a => a.At < acts).ExecuteDeleteAsync(ct);
         await db.AssistantAsks.Where(a => a.RunsOutAt < asks).ExecuteDeleteAsync(ct);
         await db.AssistantGrants.Where(g => g.Until < now).ExecuteDeleteAsync(ct);
+        // Lumen's: what was used on a day long past, and what a draft that waited too long would have been called with.
+        var day = DateOnly.FromDateTime(acts.UtcDateTime);
+        await db.LumenUse.Where(u => u.Day < day).ExecuteDeleteAsync(ct);
+        await db.LumenDrafts.Where(d => d.RunsOutAt < asks && d.Arguments != null).ExecuteUpdateAsync(d => d.SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null).SetProperty(x => x.State, x => x.State == LumenDraftEntity.Waiting ? LumenDraftEntity.OutOfDate : x.State), ct);
     }
 
     private string? Open(string? closed)

@@ -47,7 +47,7 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
     }
 
     [Rpc("SendToColes")]
-    [AsksFirst(Says = nameof(SaysSend))]
+    [AsksFirst(Says = nameof(SaysSend)), ForItsAnswer]
     [McpServerTool(Name = "send_to_coles", Title = "Send to Coles", Destructive = false, OpenWorld = false)]
     [Description("Gives a link that adds what's still to buy to the Coles trolley of whoever opens it, and counts it as sent: give the person the link to open. Coles adds to what's in the trolley, so later calls give only what's new. get_shopping_list's colesTrolley says what would go. Not everyone may.")]
     public async Task<string> SendToColes([Description(AnyDate)] string? date = null,
