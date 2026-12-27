@@ -231,6 +231,12 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
     private static List<AccountRateStepEntity> Read(Fields read, IReadOnlyCollection<RateStep> rates, Guid accountId)
     {
         if (rates.Count == 0) read.Wrong("rates", "Enter the rate.");
+        if (rates.Count > AccountRateStepEntity.MaxSteps)
+        {
+            read.Wrong("rates", $"There can be at most {AccountRateStepEntity.MaxSteps} rates.");
+            return [];
+        }
+
         var days = new List<DateOnly?>();
         foreach (var (i, step) in rates.Index())
         {

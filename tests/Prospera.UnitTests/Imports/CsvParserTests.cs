@@ -207,4 +207,62 @@ public class CsvParserTests
     [Fact]
     public void A_mapping_that_does_not_fit_gives_problems_not_a_crash() =>
         Assert.Single(Parse("25/12/2026,1.00,X", new CsvMapping(false, 9, -1, null, null, null, 99, "", false)).Problems);
+
+    private static ParsedFile ReadGuessed(string text)
+    {
+        var content = Encoding.UTF8.GetBytes(text);
+        return ImportReader.Read(ImportFormat.Csv, content, CsvMappingGuesser.Guess(content), new(2026, 12, 28));
+    }
+
+    [Theory]
+    [InlineData("Date,Description,Amount,Currency\n01/12/2026,Coffee,-4.50,USD\n02/12/2026,Tea,-3.00,usd\n")]
+    [InlineData("Date,Description,Amount (USD),Balance (USD)\n01/12/2026,Coffee,-4.50,10.00\n")]
+    [InlineData("Date,Description,Debit USD,Credit USD\n01/12/2026,Coffee,4.50,\n02/12/2026,Pay,,5.00\n")]
+    [InlineData("Account Number,12345678\nCurrency,USD\nDate,Description,Amount\n01/12/2026,Coffee,-4.50\n")]
+    [InlineData("Currency: USD\nDate,Description,Amount\n01/12/2026,Coffee,-4.50\n")]
+    public void A_file_that_says_another_currency_is_refused(string text) =>
+        Assert.Equal("This file is in USD. Prospera only keeps Australian dollars.", Assert.Throws<ImportFileException>(() => ReadGuessed(text)).Message);
+
+    [Theory]
+    [InlineData("Date,Description,Amount,Currency\n01/12/2026,Coffee,-4.50,AUD\n02/12/2026,Tea,-3.00,\n")]
+    [InlineData("Date,Description,Amount (AUD),Original amount (USD),Original currency\n01/12/2026,Coffee,-4.50,-3.00,USD\n02/12/2026,Tea,-3.00,-2.00,USD\n")]
+    [InlineData("Currency,AUD\nDate,Description,Amount\n01/12/2026,Coffee,-4.50\n02/12/2026,USD CASH,-3.00\n")]
+    [InlineData("Date,Description,Amount inc\n01/12/2026,Coffee,-4.50\n02/12/2026,Tea,-3.00\n")]
+    public void One_in_Australian_dollars_is_read(string text)
+    {
+        var file = ReadGuessed(text);
+        Assert.Equal((2, 0), (file.Rows.Count, file.Problems.Count));
+        Assert.Equal(-750, file.Rows.Sum(r => r.AmountCents));
+    }
+
+    [Fact]
+    public void A_row_in_another_currency_among_others_is_a_problem()
+    {
+        var file = ReadGuessed("Date,Description,Amount,Currency\n01/12/2026,Coffee,-4.50,USD\n02/12/2026,Tea,-3.00,AUD\n03/12/2026,Cake,-2.00,US dollars\n");
+        Assert.Equal(-300, Assert.Single(file.Rows).AmountCents);
+        Assert.Equal([(2, "The amount is in USD, not Australian dollars."), (4, "The amount is in a currency other than Australian dollars.")], file.Problems.Select(p => (p.Line, p.Reason)));
+    }
+
+    /// <summary>Spaces and then a letter, and then nothing but quotes: each quote once looked through all the spaces again.</summary>
+    [Fact]
+    public void Quotes_after_many_spaces_are_read_in_one_pass()
+    {
+        var line = new string(' ', 5_000) + "x" + new string('"', 4_900) + "\n";
+        var text = string.Concat(Enumerable.Repeat(line, 500));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(500, CsvReader.Read(text).Count());
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"{clock.Elapsed}");
+    }
+
+    /// <summary>Finding the account looks at every row, so it is what has to stop.</summary>
+    [Fact]
+    public void Finding_the_account_stops_at_the_limit()
+    {
+        const string Head = "Date,Amount,Description\n", Row = "25/12/2026,1.00,X\n";
+        Assert.Single(CsvAccount.ReadAll(Encoding.UTF8.GetBytes(Head + string.Concat(Enumerable.Repeat(Row, 20_000)))));
+        var many = Encoding.UTF8.GetBytes(Head + string.Concat(Enumerable.Repeat(Row, 200_000)));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal("The file has more than 20,000 rows. Export a shorter period.", Assert.Throws<ImportFileException>(() => CsvAccount.ReadAll(many)).Message);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 40_000_000);
+    }
 }

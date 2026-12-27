@@ -163,7 +163,7 @@ enum RepaymentType {
 // The terms of a mortgage, car loan or other loan. The account's balance is what is owed today, with any interest already
 // charged in it.
 message LoanTerms {
-  // The rates, one or more, each from a different date. Kept and returned in date order.
+  // The rates, from 1 to 500, each from a different date. Kept and returned in date order.
   repeated RateStep rates = 1;
   // What each repayment covers.
   RepaymentType repayment_type = 2;
@@ -197,7 +197,7 @@ message LoanTerms {
 
 // The times that accounts are offsets of a loan. For one account they never overlap, on this loan or another.
 message OffsetPeriods {
-  // One for each time. An account that stopped and started again has two.
+  // One for each time, at most 500. An account that stopped and started again has two.
   repeated OffsetPeriod periods = 1;
 }
 
@@ -226,7 +226,7 @@ enum BonusRule {
 
 // The terms of a savings account.
 message SavingsTerms {
-  // The base rates, one or more, each from a different date. Kept and returned in date order.
+  // The base rates, from 1 to 500, each from a different date. Kept and returned in date order.
   repeated RateStep rates = 1;
   // The bonus rate on top, in basis points, 0 to 5000.
   int32 bonus_bp = 2;

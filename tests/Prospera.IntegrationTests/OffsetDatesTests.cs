@@ -345,4 +345,44 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         var id = sent.Headers.Location.OriginalString.Split('/', '?')[3];
         Assert.Equal([Time(offset, Day(2026, 3, 14))], (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{id}/terms")).Loan.OffsetPeriods.Periods);
     }
+
+    /// <summary>No real loan has as many, and each is looked at beside every other.</summary>
+    [Fact]
+    public async Task A_loan_has_at_most_500_rates_and_500_offset_periods()
+    {
+        const string Rates = "There can be at most 500 rates.", Periods = "A loan can have at most 500 offset periods.";
+        static Google.Type.Date On(int day) => new DateOnly(2010, 1, 1).AddDays(day) is var on ? Day(on.Year, on.Month, on.Day) : null!;
+        LoanTerms WithRates(int count)
+        {
+            var terms = Loan([]);
+            terms.Rates.Clear();
+            terms.Rates.Add(Enumerable.Range(0, count).Select(i => new RateStep { From = On(i * 10), RateBp = 600 }));
+            return terms;
+        }
+
+        LoanTerms WithTimes(int count) => Loan([.. Enumerable.Range(0, count).Select(i => Time(offset, On(i * 10), On((i * 10) + 5)))]);
+
+        Assert.Equal(["rates"], await RefusedAsync(loan, WithRates(501)));
+        Assert.Equal(["offset_periods.periods"], await RefusedAsync(loan, WithTimes(501)));
+        // Far too many are refused before any is looked at beside another.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(["rates"], await RefusedAsync(loan, WithRates(30_000)));
+        Assert.Equal(["offset_periods.periods"], await RefusedAsync(loan, WithTimes(30_000)));
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(loan, Loan(null, [.. Enumerable.Repeat(offset, 501)])));
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+
+        // As many as that are fine, and one more is refused in words where it is typed.
+        Assert.Equal(500, (await SetAsync(loan, WithRates(500))).Rates.Count);
+        var page = $"/prospera/accounts/{loan.Id}";
+        using var rate = await browser.SendFormAsync(page, $"{page}/rate", ("rate", "6.09"), ("rate_from", "2026-12-01"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rate.StatusCode);
+        Assert.Matches($"id=\"[^\"]*-rate-err\"[^>]*>(?s:(?!</p>).)*{Rates}", await rate.ReadHtmlAsync());
+
+        Assert.Equal(500, (await SetAsync(loan, WithTimes(500))).OffsetPeriods.Periods.Count);
+        var add = $"/prospera/accounts/{offset.Id}/offset/add";
+        var version = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
+        using var period = await browser.SendFormAsync($"/prospera/accounts/{offset.Id}", add, ("loan", $"{loan.Id}:{version}"), ("first_day", "2026-12-01"), ("last_day", ""));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, period.StatusCode);
+        Assert.Matches($"id=\"[^\"]*-first_day-err\"[^>]*>(?s:(?!</p>).)*{Periods}", await period.ReadHtmlAsync());
+    }
 }

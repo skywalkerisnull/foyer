@@ -12,7 +12,7 @@ namespace Prospera.Server.Forecasts;
 /// </summary>
 internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
 {
-    private const string Ids = "offset_account_ids";
+    private const string Ids = "offset_account_ids", Periods = "offset_periods.periods";
 
     /// <param name="Field">The field of the request it is from, whose parts have errors of their own. Null for an account that is only named.</param>
     private sealed record Asked(string? Field, Guid OffsetId, DateOnly? From, DateOnly? To)
@@ -31,8 +31,11 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
     /// <param name="others">What each open account but the loan is.</param>
     public async Task<List<AccountOffsetEntity>> ReadAsync(Fields read, LoanTerms loan, Guid loanId, Dictionary<Guid, AccountKind> others, CancellationToken ct)
     {
+        if (IsTooMany(loan.OffsetPeriods?.Periods.Count ?? loan.OffsetAccountIds.Count)) return [];
         var stored = await db.AccountOffsets.AsNoTracking().Where(o => o.LoanId == loanId).ToListAsync(ct);
         var asked = loan.OffsetPeriods is { } given ? Read(read, given) : Read(read, loan.OffsetAccountIds, stored);
+        // Accounts that are only named are added to those that are over.
+        if (IsTooMany(asked.Count)) return [];
         var ids = asked.Select(a => a.OffsetId).ToHashSet();
         var kinds = await db.Accounts.Where(a => ids.Contains(a.Id) && a.Id != loanId).ToDictionaryAsync(a => a.Id, a => a.Kind, ct);
         var elsewhere = await (from o in db.AccountOffsets.AsNoTracking()
@@ -64,6 +67,13 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
         }
 
         return [.. wanted.Select(w => new AccountOffsetEntity { Id = Guid.CreateVersion7(), LoanId = loanId, OffsetId = w.OffsetId, From = w.From, To = w.To })];
+
+        bool IsTooMany(int count)
+        {
+            if (count <= AccountOffsetEntity.MaxPeriods) return false;
+            read.Wrong(loan.OffsetPeriods is null ? Ids : Periods, $"A loan can have at most {AccountOffsetEntity.MaxPeriods} offset periods.");
+            return true;
+        }
     }
 
     private static List<Asked> Read(Fields read, OffsetPeriods given)
@@ -71,7 +81,7 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
         var asked = new List<Asked>();
         foreach (var (i, period) in given.Periods.Index())
         {
-            var one = new Asked($"offset_periods.periods[{i}]", IdOf(period.AccountId), null, null);
+            var one = new Asked($"{Periods}[{i}]", IdOf(period.AccountId), null, null);
             one = one with { From = read.Day(one.At("from"), period.From), To = read.Day(one.At("to"), period.To) };
             // The day after the last must be a day too.
             if (one.To == DateOnly.MaxValue) read.Wrong(one.At("to"), "Leave this empty when it has no end.");

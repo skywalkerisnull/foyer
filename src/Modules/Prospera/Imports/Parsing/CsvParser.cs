@@ -17,13 +17,15 @@ public static class CsvParser
         var balances = new List<long?>();
         var problems = new List<ProblemRow>();
         var text = ImportText.Decode(content);
+        var foreign = new List<string>();
+        int? currencyColumn = null;
         // Lines above the names, such as the account's number, are not rows.
         var toSkip = mapping.HasHeader ? Math.Max(0, CsvAccount.HeaderIndex([.. CsvReader.Read(text).Take(20)])) + 1 : 0;
         foreach (var record in CsvReader.Read(text))
         {
             if (toSkip > 0)
             {
-                toSkip--;
+                if (--toSkip == 0) currencyColumn = CsvAccount.CurrencyColumn(record, mapping);
                 continue;
             }
 
@@ -37,11 +39,19 @@ public static class CsvParser
                 continue;
             }
 
+            if (FileCurrency.Other(record.Cell(currencyColumn)) is { } other)
+            {
+                foreign.Add(other);
+                problems.Add(new ProblemRow(record.Line, FileCurrency.Problem(other)));
+                continue;
+            }
+
             rows.Add(row!);
             balances.Add(MoneyText.Read(record.Cell(mapping.BalanceColumn), out var balance) is null ? balance : null);
         }
 
         if (rows.Count + problems.Count == 0) throw ImportText.NoRows();
+        if (rows.Count == 0 && foreign.Count > 0) throw FileCurrency.Refused(foreign.Distinct().Count() == 1 ? foreign[0] : FileCurrency.Several);
 
         // Where amounts are flipped the balance usually is too (a card's debt shown as positive), but not always.
         var ends = mapping.FlipSigns ? BalanceChain.Ends(rows, [.. balances.Select(b => -b)]) ?? BalanceChain.Ends(rows, balances) : BalanceChain.Ends(rows, balances);
