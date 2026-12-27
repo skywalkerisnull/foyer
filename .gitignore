@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+*.user
+.env
+.claude/
+.claude-offload/
+.ci-trx/
