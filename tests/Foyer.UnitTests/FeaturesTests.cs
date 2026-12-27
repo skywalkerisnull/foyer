@@ -1,0 +1,349 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Foyer.Chores;
+using Foyer.StandIns;
+using Foyer.Tests;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Foyer.UnitTests;
+
+/// <summary>ADR-0012, as the household meets it: chosen in one place, and so wherever the part runs. These start PostgreSQL and a sign-in provider.</summary>
+public sealed partial class FeaturesTests(Services services) : IClassFixture<Services>
+{
+    private const string Rota = ChoresPart.Rota, Stars = ChoresPart.Stars, Page = "/chores/rota", Turns = "/chores/v1/turns";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    public static TheoryData<bool> Both => [false, true];
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"")]
+    private static partial Regex TokenField();
+
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new ChoresPart()], null);
+
+    private static async Task<HttpStatusCode> SetAsync(HttpClient http, string feature, object change) => (await http.PutAsJsonAsync("/v1/features/" + feature, change, Ct)).StatusCode;
+
+    private static async Task<JsonElement> ReadAsync(HttpClient http, string id) =>
+        (await http.GetFromJsonAsync<JsonElement>("/v1/features", Ct)).GetProperty("features").EnumerateArray().Single(f => f.GetProperty("id").GetString() == id);
+
+    private static bool Is(JsonElement of, string name) => of.TryGetProperty(name, out var value) && value.GetBoolean();
+
+    private static async Task UntilAsync(HttpClient http, string path, string right)
+    {
+        var last = "";
+        for (var i = 0; i < 40; i++)
+        {
+            if ((last = await http.GetStringAsync(path, Ct)) == right) return;
+            await Task.Delay(150, Ct);
+        }
+
+        Assert.Fail($"{path} still says {last}");
+    }
+
+    /// <summary>As the settings page does, its form's token and all.</summary>
+    private static async Task<string> TickAsync(HttpClient browser, string feature, bool on, string? child = null)
+    {
+        var fields = new List<KeyValuePair<string, string>> { new("__RequestVerificationToken", TokenField().Match(await browser.GetStringAsync("/settings", Ct)).Groups[1].Value), new("id", feature), new("on", "false") };
+        if (on) fields.Add(new("on", "true"));
+        if (child is not null) fields.Add(new("subject", child));
+        var answer = await browser.PostAsync("/settings/feature", new FormUrlEncodedContent(fields), Ct);
+        return answer.Headers.Location?.ToString() ?? answer.StatusCode.ToString();
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_change_holds_wherever_the_part_runs_without_a_restart(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        var (all, robin, juno) = ("/chores/v1/on?feature=" + Rota, $"/chores/v1/on?feature={Rota}&child=1", $"/chores/v1/on?feature={Rota}&child=2");
+        await UntilAsync(parent, robin, "true");
+
+        Assert.Equal(HttpStatusCode.OK, await SetAsync(parent, Rota, new { subject = "1", on = false }));
+        await UntilAsync(parent, robin, "false");
+        Assert.Equal(("true", "true"), (await parent.GetStringAsync(all, Ct), await parent.GetStringAsync(juno, Ct)));
+
+        // The household's off beats a child's on.
+        await SetAsync(parent, Rota, new { subject = "2", on = true });
+        await SetAsync(parent, Rota, new { on = false });
+        await UntilAsync(parent, juno, "false");
+        await UntilAsync(parent, all, "false");
+        var off = await ReadAsync(parent, Rota);
+        Assert.False(Is(off, "on"));
+        Assert.True(Is(off, "usuallyOn"));
+        Assert.All(off.GetProperty("subjects").EnumerateArray(), s => Assert.False(Is(s, "on")));
+
+        // Left out, the household has what's usual again, and what was chosen for Robin alone still holds.
+        await SetAsync(parent, Rota, new { });
+        await UntilAsync(parent, juno, "true");
+        Assert.Equal("false", await parent.GetStringAsync(robin, Ct));
+        // And left out for Robin, he follows the household.
+        await SetAsync(parent, Rota, new { subject = "1" });
+        await UntilAsync(parent, robin, "true");
+        Assert.False((await ReadAsync(parent, Rota)).GetProperty("subjects")[0].TryGetProperty("chosen", out _));
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var kept = data.CreateCommand("SELECT (SELECT value IS NULL FROM home.settings WHERE id = 'chores.rota') AND (SELECT string_agg(subject || on_, ',') = '2true' FROM home.feature_choices)");
+        Assert.Equal(true, await kept.ExecuteScalarAsync(Ct));
+    }
+
+    /// <summary>An older version is still running where the part is: nothing is claimed of a feature it hasn't said.</summary>
+    [Fact]
+    public async Task A_feature_its_part_hasnt_started_with_waits_for_it()
+    {
+        await using var foyer = await StartAsync(split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var older = data.CreateCommand("DELETE FROM home.settings WHERE id = 'chores.rota'")) await older.ExecuteNonQueryAsync(Ct);
+        Assert.DoesNotContain(Rota, await parent.GetStringAsync("/v1/features", Ct));
+        Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, Rota, new { on = false }));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Only_an_adult_reads_or_changes_them_and_no_assistant(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var child = await foyer.ApiAsync("child");
+        using var helper = await foyer.AssistantAsync("parent");
+        using var parent = await foyer.ApiAsync("parent");
+        foreach (var (who, refused) in new[] { (child, HttpStatusCode.Forbidden), (helper, HttpStatusCode.Unauthorized) })
+        {
+            Assert.Equal(refused, (await who.GetAsync("/v1/features", Ct)).StatusCode);
+            Assert.Equal(refused, await SetAsync(who, Rota, new { on = false }));
+            Assert.Equal(refused, await SetAsync(who, Rota, new { subject = "1", on = false }));
+            // Nor are the children's names had from the part itself.
+            Assert.Equal(refused, (await who.GetAsync("/chores/_parts/feature-subjects", Ct)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.Redirect, (await foyer.NewBrowser().GetAsync("/chores/_parts/feature-subjects", Ct)).StatusCode);
+        Assert.True(Is(await ReadAsync(parent, Rota), "on"));
+        // Said, not guessed at.
+        Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, "chores.rotas", new { on = false }));
+        Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, "alpha.specials", new { on = true }));
+        Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, Rota, new { subject = "3", on = false }));
+        Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, Rota, new { subject = "", on = false }));
+        Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, Stars, new { subject = "1", on = false }));
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync("/v1/settings/" + Rota, new { value = "false" }, Ct)).StatusCode);
+        Assert.DoesNotContain(Rota, await parent.GetStringAsync("/v1/settings", Ct));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Off_its_tab_pages_and_api_are_gone_and_nothing_else(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        Assert.Contains("href=\"/chores/rota\"", await alex.GetStringAsync("/chores/jobs", Ct));
+        Assert.Contains("Whose turn", await alex.GetStringAsync(Page, Ct));
+        Assert.Equal(HttpStatusCode.OK, (await parent.PostAsJsonAsync(Turns, new { text = "Juno: bins" }, Ct)).StatusCode);
+
+        await SetAsync(parent, Rota, new { on = false });
+        await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "false");
+        Assert.DoesNotContain("href=\"/chores/rota\"", await alex.GetStringAsync("/chores/jobs", Ct));
+        Assert.Equal(HttpStatusCode.NotFound, (await alex.GetAsync(Page, Ct)).StatusCode);
+        foreach (var answer in new[] { await parent.GetAsync(Turns, Ct), await parent.PostAsJsonAsync(Turns, new { text = "Juno: hall" }, Ct), await child.GetAsync(Turns, Ct), await parent.GetAsync("/chores/v1/stars", Ct) })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+            var said = await answer.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            Assert.Equal(9, said.GetProperty("code").GetInt32()); // FAILED_PRECONDITION
+            Assert.Matches("^(Rota|Stars) is turned off in Foyer's settings.$", said.GetProperty("message").GetString());
+        }
+
+        // Signed out, closed or not permitted come first, and say nothing of it.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await new HttpClient { BaseAddress = foyer.Address }.GetAsync(Turns, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await foyer.NewBrowser().GetAsync(Page, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync(Turns, new { text = "Mine" }, Ct)).StatusCode);
+        await parent.PutAsJsonAsync("/v1/parts/chores", new { on = true, adultsOnly = true }, Ct);
+        await Arrangement.SettleAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await child.GetAsync(Turns, Ct)).StatusCode);
+
+        // On again, all of it is there, but for what was refused.
+        await SetAsync(parent, Rota, new { on = true });
+        await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "true");
+        Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync(Page, Ct)).StatusCode);
+        Assert.Equal("""{"turns":["Robin: dishes","Juno: bins"]}""", Regex.Replace(await parent.GetStringAsync(Turns, Ct), @"\s*([\[\]{}:,""])\s*(?=[\[\]{}""])|^\s+|\s+$", "$1"));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Off_it_says_nothing_on_a_phone_or_the_calendar(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        await parent.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://fcm.googleapis.com/fcm/send/one", p256dh = Convert.ToBase64String([4, .. new byte[64]]).TrimEnd('=').Replace('+', '-').Replace('/', '_'), auth = Convert.ToBase64String(new byte[16]).TrimEnd('=') }, Ct);
+        async Task<(int Listeners, bool Sent, bool Listed, string Days)> NowAsync(string about)
+        {
+            await using var scope = foyer.Of("chores").Services.CreateAsyncScope();
+            var notifier = scope.ServiceProvider.GetRequiredService<INotifier>();
+            return ((await notifier.ListenersAsync("chores", ChoresPart.Turn, Ct)).Count, await notifier.SendOnceAsync("chores", ChoresPart.Turn, "test-parent", about, DateTimeOffset.UtcNow, new("Your turn", "", Page, about), Ct),
+                (await parent.GetStringAsync("/v1/notification-preferences", Ct)).Contains("chores.turn"), await parent.GetStringAsync("/v1/calendar?first_day=2026-12-28&last_day=2026-12-28", Ct));
+        }
+
+        var on = await NowAsync("one");
+        Assert.Equal((1, true, true), (on.Listeners, on.Sent, on.Listed));
+        Assert.Contains("Robin's turn", Regex.Unescape(on.Days));
+        await SetAsync(parent, Rota, new { on = false });
+        await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "false");
+        var off = await NowAsync("two");
+        Assert.Equal((0, false, false), (off.Listeners, off.Sent, off.Listed));
+        Assert.DoesNotContain("turn", off.Days);
+        Assert.Contains("Bin night", off.Days);
+        Assert.Single(foyer.Pushes.Sent);
+    }
+
+    /// <summary>Two adults with the page open: neither undoes the other's, as each switch sends only itself.</summary>
+    [Fact]
+    public async Task Two_adults_changing_at_once_both_hold()
+    {
+        await using var foyer = await StartAsync(split: false);
+        var (alex, sam) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("sam"));
+        using var parent = await foyer.ApiAsync("parent");
+        // Each has their page open, and with it the cookie their forms are for.
+        foreach (var browser in new[] { alex, sam }) await browser.GetStringAsync("/settings", Ct);
+        for (var round = 0; round < 5; round++)
+        {
+            var on = round % 2 == 1;
+            var said = await Task.WhenAll(TickAsync(alex, Rota, on, "1"), TickAsync(sam, Rota, !on, "2"), TickAsync(sam, Stars, on), TickAsync(alex, Rota, true));
+            Assert.All(said, to => Assert.Equal("/settings", to));
+            var rota = await ReadAsync(parent, Rota);
+            Assert.Equal((true, on, !on, on), (Is(rota, "on"), Is(rota.GetProperty("subjects")[0], "on"), Is(rota.GetProperty("subjects")[1], "on"), Is(await ReadAsync(parent, Stars), "on")));
+        }
+
+        // The same one at the same moment: one of the two answers stands, and neither is an error.
+        Assert.All(await Task.WhenAll(TickAsync(alex, Rota, true, "1"), TickAsync(sam, Rota, false, "1"), TickAsync(alex, Stars, true), TickAsync(sam, Stars, false)), to => Assert.Equal("/settings", to));
+        var last = (await ReadAsync(parent, Rota)).GetProperty("subjects")[0];
+        Assert.Equal(Is(last, "on") ? "alex" : "sam", last.GetProperty("changedBy").GetString());
+        Assert.Contains("Off. Changed by sam", await AfterAsync(TickAsync(sam, Rota, false, "1"), () => alex.GetStringAsync("/settings", Ct)));
+
+        static async Task<T> AfterAsync<T>(Task first, Func<Task<T>> then)
+        {
+            await first;
+            return await then();
+        }
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Names_are_only_for_someone_the_part_is_open_to(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        await SetAsync(parent, Rota, new { subject = "1", on = false });
+        Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings", Ct));
+
+        // Closed to this adult alone.
+        await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", TokenField().Match(await alex.GetStringAsync("/settings", Ct)).Groups[1].Value), new("id", "me"), new("shown", "chores"), new("was", "chores")]), Ct);
+        await Arrangement.SettleAsync();
+        var page = await alex.GetStringAsync("/settings", Ct);
+        Assert.DoesNotContain("Robin", page);
+        Assert.Contains("while Chores is running and open to you", page);
+        // The household's own is still theirs to change; a child's isn't, whether or not there is one.
+        Assert.Equal("/settings", await TickAsync(alex, Rota, true));
+        var (there, not) = (await TickAsync(alex, Rota, true, "1"), await TickAsync(alex, Rota, true, "9"));
+        Assert.Contains("isn%27t%20open%20to%20you", there);
+        Assert.Equal(there, not);
+        var subjects = (await ReadAsync(parent, Rota)).GetProperty("subjects");
+        Assert.Equal(("Robin", false), (subjects[0].GetProperty("name").GetString(), Is(subjects[0], "on")));
+    }
+
+    [Fact]
+    public async Task With_the_part_down_the_households_ticks_are_there_alone()
+    {
+        await using var foyer = await StartAsync(split: true);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        await foyer.StopOneAsync("chores");
+        var rota = await ReadAsync(parent, Rota);
+        Assert.True(Is(rota, "subjectsUnavailable"));
+        Assert.False(rota.TryGetProperty("subjects", out var none) && none.GetArrayLength() > 0);
+        Assert.Contains("while Chores is running", await alex.GetStringAsync("/settings", Ct));
+        Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, Rota, new { subject = "1", on = false }));
+        Assert.Equal(HttpStatusCode.OK, await SetAsync(parent, Rota, new { on = false }));
+
+        // Taken up as it starts.
+        await foyer.StartOneAsync("chores");
+        await Arrangement.SettleAsync();
+        Assert.Equal("false", await parent.GetStringAsync("/chores/v1/on?feature=" + Rota, Ct));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_child_whos_gone_takes_what_was_chosen_along(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        foreach (var child in new[] { "1", "2" }) await SetAsync(parent, Rota, new { subject = child, on = false });
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var other = data.CreateCommand("INSERT INTO home.feature_choices (feature, subject, on_, changed_at) VALUES ('alpha.thing', '1', false, now())")) await other.ExecuteNonQueryAsync(Ct);
+        (await parent.PostAsync("/chores/v1/gone?child=1", null, Ct)).EnsureSuccessStatusCode();
+        await using var left = data.CreateCommand("SELECT string_agg(feature || ' ' || subject, ', ' ORDER BY feature) FROM home.feature_choices");
+        Assert.Equal("alpha.thing 1, chores.rota 2", await left.ExecuteScalarAsync(Ct));
+        Assert.Equal("true", await parent.GetStringAsync($"/chores/v1/on?feature={Rota}&child=1", Ct));
+        Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, Rota, new { subject = "1", on = false }));
+    }
+
+    /// <summary>Logged on a phone with no connection, and sent once it's off: refused in a way the phone's queue keeps it, and taken when it's on again.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Something_waiting_on_a_phone_is_refused_so_that_its_kept(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        await SetAsync(parent, Rota, new { on = false });
+        await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "false");
+        var token = TokenField().Match(await alex.GetStringAsync("/settings", Ct)).Groups[1].Value;
+        var id = Guid.NewGuid().ToString();
+        async Task<HttpResponseMessage> SendAsync(bool queued)
+        {
+            using var sent = new HttpRequestMessage(HttpMethod.Post, "/chores/rota/add") { Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("text", "Robin: bath")]) };
+            if (queued) sent.Headers.Add("X-Foyer-Change", id);
+            return await alex.SendAsync(sent, Ct);
+        }
+
+        Assert.Equal("/?error=Rota%20is%20turned%20off%20in%20Foyer%27s%20settings.&keep=1", (await SendAsync(queued: true)).Headers.Location!.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await SendAsync(queued: false)).StatusCode);
+        await SetAsync(parent, Rota, new { on = true });
+        await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "true");
+        Assert.Equal("/chores/jobs", (await SendAsync(queued: true)).Headers.Location!.ToString());
+        Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(queued: true)).StatusCode);
+        Assert.Single(Regex.Matches(await parent.GetStringAsync(Turns, Ct), "bath"));
+    }
+
+    [Fact]
+    public async Task A_part_with_no_features_sees_no_change()
+    {
+        await using var foyer = await StartAsync(split: false);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        var before = await alex.GetStringAsync("/alpha/plan", Ct);
+        await SetAsync(parent, Rota, new { on = false });
+        Assert.Equal(Without(before), Without(await alex.GetStringAsync("/alpha/plan", Ct)));
+        Assert.DoesNotContain("What's used in Alpha", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        Assert.DoesNotContain("alpha.", await parent.GetStringAsync("/v1/features", Ct));
+
+        static string Without(string page) => TokenField().Replace(page, "");
+    }
+
+    /// <summary>A name mistyped where an address asks for it, or features for each of nothing: found as it starts, before the database.</summary>
+    [Theory]
+    [InlineData(true, "needs a feature called 'mistake.typo'")]
+    [InlineData(false, "registers one IFeatureSubjects")]
+    public async Task A_mistake_stops_the_container_starting(bool typo, string said)
+    {
+        var app = Host.FoyerApp.Create(["--environment=Testing", "--Auth:Authority=http://localhost:1/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None"], [new Mistaken(typo)]);
+        await using var _ = app;
+        Assert.Contains(said, (await Assert.ThrowsAsync<InvalidOperationException>(() => Host.FoyerApp.StartFoyerAsync(app, Ct))).Message);
+    }
+
+    private sealed class Mistaken(bool typo) : IModule
+    {
+        public ModuleInfo Info => new("mistake", "Mistake", "", "list", "#fff", [new("/mistake/one", "One", "list")], [], Switches: [new("mistake.thing", "Thing", "", ForEach: !typo)]);
+        public System.Reflection.Assembly Pages => typeof(Feature).Assembly;
+        public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+        public void Map(IEndpointRouteBuilder routes)
+        {
+            if (typo) routes.MapGet("/v1/thing", [NeedsFeature("mistake.typo")] () => "");
+        }
+    }
+}

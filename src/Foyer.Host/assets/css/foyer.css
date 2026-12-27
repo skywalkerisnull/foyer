@@ -70,7 +70,7 @@ form.find{display:flex;gap:10px;margin-bottom:8px}.find .box{flex:1}
 .pick{display:flex;align-items:center;gap:12px;min-height:44px;font-weight:400}.pick input{width:22px;height:22px;accent-color:var(--ink);margin:0}
 .dots{display:flex;flex-wrap:wrap;gap:12px}.dots label{position:relative;display:block}.dots input{position:absolute;inset:0;width:44px;height:44px;opacity:0;margin:0;cursor:pointer}.dots .av{width:44px;height:44px}.dots svg{visibility:hidden}.dots input:checked+.av svg{visibility:visible}.dots input:checked+.av{outline:3px solid var(--ink);outline-offset:2px}.dots input:focus-visible+.av{outline:3px dashed var(--ink);outline-offset:3px}
 .btn.danger{color:var(--bad);border-color:var(--bad)}
-.part{flex-wrap:wrap}.part .grow{flex:1 1 120px}.part select{min-height:44px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);padding:0 10px;font-size:16px}:scope.js .part.now .save{display:none}.setting .box{max-width:100%}.setting select{max-width:min(100%,280px)}.setting input[type=number]{width:96px}
+.part{flex-wrap:wrap}.part .grow{flex:1 1 120px}.part select{min-height:44px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);padding:0 10px;font-size:16px}:scope.js .part.now .save{display:none}.each{padding-left:24px}.setting .box{max-width:100%}.setting select{max-width:min(100%,280px)}.setting input[type=number]{width:96px}
 @container app (max-width:799px){.part .onoff{order:1}.part .only,.part .save{order:2}.part .only{flex:1 0 calc(100% - 50px);margin-left:50px}.part .only select{width:100%}}
 section>.n+form{margin-top:16px}.field .n{margin:6px 0 0}
 .cal+.cal{border-top:1px solid var(--line)}.cal>form+form{margin:0 0 14px}

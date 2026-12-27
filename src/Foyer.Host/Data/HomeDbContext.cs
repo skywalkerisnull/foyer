@@ -129,6 +129,17 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.ChangedAt).HasColumnName("changed_at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.ChangedBy).OnDelete(DeleteBehavior.SetNull);
         });
+        model.Entity<FeatureChoiceEntity>(e =>
+        {
+            e.ToTable("feature_choices");
+            e.HasKey(c => new { c.Feature, c.Subject });
+            e.Property(c => c.Feature).HasColumnName("feature").HasMaxLength(80);
+            e.Property(c => c.Subject).HasColumnName("subject").HasMaxLength(80);
+            e.Property(c => c.On).HasColumnName("on_");
+            e.Property(c => c.ChangedBy).HasColumnName("changed_by");
+            e.Property(c => c.ChangedAt).HasColumnName("changed_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.ChangedBy).OnDelete(DeleteBehavior.SetNull);
+        });
         model.Entity<LumenConversationEntity>(e =>
         {
             e.ToTable("lumen_conversations");
