@@ -15,7 +15,7 @@ using Prospera.Server.Mcp;
 
 namespace Prospera.IntegrationTests;
 
-/// <summary>Who would get into <c>/prospera/mcp</c>, and how little an assistant's token opens anywhere else (ADR-0004).</summary>
+/// <summary>How little an assistant's token opens in Prospera's API (ADR-0004), and what its tools may not do. Signing one in is Foyer's.</summary>
 [Collection(ProsperaCollection.Name)]
 public class AssistantAccessTests(ProsperaFixture fixture)
 {
@@ -71,93 +71,47 @@ public class AssistantAccessTests(ProsperaFixture fixture)
         Headers = { Accept = { new("application/json"), new("text/event-stream") } },
     };
 
-    private async Task<HttpStatusCode> ToolsAsync(string? scope)
+    [Fact]
+    public async Task An_assistants_token_opens_nothing_in_the_api_by_itself()
     {
         using var client = fixture.WithAssistants.CreateClient();
-        if (scope is not null) client.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AccessTokenAsync(scope, ProsperaFixture.NewSubject()));
-        using var answer = await client.SendAsync(ListTools(), Ct);
-        return answer.StatusCode;
+        client.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
+
+        Assert.True(Methods.Count > 80, $"{Methods.Count} methods");
+        foreach (var make in new Func<MethodDescriptor, HttpRequestMessage>[] { Rest, Grpc })
+        {
+            Assert.Empty(await AnswersAsync(client, make, HttpStatusCode.Unauthorized));
+        }
     }
 
+    /// <summary>What Foyer lets a tool call is what the tool names. Prospera's own rule stands behind that, for every method there is.</summary>
     [Fact]
-    public async Task A_cookie_never_opens_it()
+    public async Task Whatever_its_tool_was_allowed_only_marked_methods_answer_an_assistant_and_only_while_everyone_agrees()
     {
-        using var browser = await ProsperaFixture.PageClientAsync(fixture.WithAssistants, ProsperaFixture.NewSubject());
-
-        using var post = await browser.SendAsync(ListTools(), Ct);
-        using var get = await browser.GetAsync("/prospera/mcp", Ct);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, post.StatusCode);
-        Assert.False(get.IsSuccessStatusCode);
-        Assert.Null(get.Headers.Location);
+        await using var scene = await AssistantScene.EmptyAsync(fixture);
+        using var client = await scene.AssistantAsync(fixture);
+        foreach (var make in new Func<MethodDescriptor, HttpRequestMessage>[] { Rest, Grpc })
+        {
+            Assert.Empty(await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            await scene.BothAllowAsync();
+            Assert.Equal(Marked, await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
+            Assert.Empty(await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+        }
     }
 
-    [Theory]
-    [InlineData("assistant_read", HttpStatusCode.OK)]
-    [InlineData(null, HttpStatusCode.Unauthorized)]
-    [InlineData("person", HttpStatusCode.Unauthorized)] // the pages' own
-    [InlineData("assistant_no_scope", HttpStatusCode.Unauthorized)]
-    [InlineData("assistant_other_client", HttpStatusCode.Unauthorized)]
-    [InlineData("assistant_no_role", HttpStatusCode.Unauthorized)]
-    public async Task Only_an_assistants_own_token_opens_it(string? scope, HttpStatusCode expected) => Assert.Equal(expected, await ToolsAsync(scope));
-
-    [Fact]
-    public async Task Without_a_token_it_says_where_to_sign_in()
+    /// <summary>The methods answered with anything but this refusal.</summary>
+    private static async Task<IReadOnlyList<string>> AnswersAsync(HttpClient client, Func<MethodDescriptor, HttpRequestMessage> make, HttpStatusCode refusal)
     {
-        using var client = fixture.WithAssistants.CreateClient();
-
-        using var refused = await client.SendAsync(ListTools(), Ct);
-        using var metadata = JsonDocument.Parse(await client.GetStringAsync("/.well-known/oauth-protected-resource/prospera/mcp", Ct));
-
-        Assert.Contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/prospera/mcp\"", refused.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
-        Assert.Equal(fixture.Issuer, metadata.RootElement.GetProperty("authorization_servers")[0].GetString());
-        Assert.Equal(["assistant_read"], metadata.RootElement.GetProperty("scopes_supported").EnumerateArray().Select(s => s.GetString()!));
-    }
-
-    [Fact]
-    public async Task An_assistants_token_opens_nothing_in_the_api_with_or_without_a_guessed_secret()
-    {
-        var token = new AuthenticationHeaderValue("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
-        using var client = fixture.WithAssistants.CreateClient();
         var opened = new List<string>();
         foreach (var method in Methods)
         {
-            foreach (var secret in new[] { null, "", new string('0', 64), "true" })
-            {
-                foreach (var request in new[] { Rest(method), Grpc(method) })
-                {
-                    request.Headers.Authorization = token;
-                    if (secret is not null) request.Headers.TryAddWithoutValidation(AssistantLoopback.Header, secret);
-                    using var answer = await client.SendAsync(request, Ct);
-                    if (answer.StatusCode != HttpStatusCode.Unauthorized) opened.Add($"{request.RequestUri} {(int)answer.StatusCode}");
-                }
-            }
+            using var request = make(method);
+            using var answer = await client.SendAsync(request, Ct);
+            if (answer.StatusCode != refusal) opened.Add(NameOf(method));
         }
 
-        Assert.True(Methods.Count > 80, $"{Methods.Count} methods");
-        Assert.Empty(opened);
-    }
-
-    [Fact]
-    public async Task Even_with_the_real_secret_only_marked_methods_answer_an_assistant()
-    {
-        var token = new AuthenticationHeaderValue("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
-        using var client = fixture.WithAssistants.CreateClient();
-        client.DefaultRequestHeaders.Add(AssistantLoopback.Header, AssistantScene.SecretOf(fixture.WithAssistants.Services));
-        foreach (var make in new Func<MethodDescriptor, HttpRequestMessage>[] { Rest, Grpc })
-        {
-            var opened = new List<string>();
-            foreach (var method in Methods)
-            {
-                using var request = make(method);
-                request.Headers.Authorization = token;
-                using var answer = await client.SendAsync(request, Ct);
-                if (answer.StatusCode != HttpStatusCode.Forbidden) opened.Add(NameOf(method));
-                Assert.NotEqual(HttpStatusCode.Unauthorized, answer.StatusCode);
-            }
-
-            Assert.Equal(Marked, opened.Order(StringComparer.Ordinal));
-        }
+        return [.. opened.Order(StringComparer.Ordinal)];
     }
 
     [Fact]
@@ -171,25 +125,15 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     }
 
     [Fact]
-    public async Task The_secret_gives_a_persons_own_token_nothing_and_is_not_logged()
-    {
-        var secret = AssistantScene.SecretOf(fixture.WithAssistants.Services);
-        using var client = await fixture.ApiClientAsync(fixture.WithAssistants, ProsperaRoles.Member, ProsperaFixture.NewSubject());
-        client.DefaultRequestHeaders.Add(AssistantLoopback.Header, secret);
-
-        using var answer = await client.GetAsync("/prospera/v1/people", Ct);
-
-        Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
-        Assert.DoesNotContain(fixture.WithAssistants.Logs.Lines, l => l.Contains(secret, StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task No_marked_method_changes_a_row()
     {
         await using var scene = await AssistantScene.CreateAsync(fixture);
         // One whose budget would once have been made by reading it.
-        await scene.Home.PostAsync<Person>("/prospera/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
-        using var assistant = await scene.AssistantAsync(fixture, scene.Secret);
+        using var kim = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, ProsperaFixture.NewSubject("kim"));
+        await kim.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
+        await scene.BothAllowAsync();
+        await scene.AllowAsync(kim);
+        using var assistant = await scene.AssistantAsync(fixture);
         var budgets = (await assistant.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/prospera/v1/budgets")).Budgets;
         var before = await RowsAsync(scene);
 

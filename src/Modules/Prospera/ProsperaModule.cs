@@ -57,7 +57,6 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.Configure<ForecastSettings>(configuration.GetSection(ForecastSettings.Section));
         services.AddSingleton<HouseholdClock>();
         services.AddScoped<CurrentPerson>();
-        services.AddSingleton<AssistantLoopback>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, MemberHandler>();
         services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Member, p => p.RequireAuthenticatedUser().AddRequirements(new MemberRequirement()));
 
@@ -118,16 +117,14 @@ public sealed class ProsperaModule : IModule, IHasCard
 
     public void AddClient(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddTransient<ProsperaTokenHandler>();
         services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri(configuration.SelfAddress(), Id + "/"))
             // Straight to this same process: a token never goes by way of a proxy, or on to another address.
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-            .AddHttpMessageHandler<ProsperaTokenHandler>();
+            .AddHttpMessageHandler<AccessTokenHandler>();
     }
 
     /// <summary>
-    /// The MCP server for AI assistants (<c>Mcp/</c>) is left out on purpose, and Foyer's own is given no tools (<see cref="IModule.Tools"/>):
-    /// an assistant there has an ordinary member's token, and Prospera's needs one of its own and everyone's agreement (Prospera's ADR-0004).
+    /// Prospera's tools for AI assistants (<c>Mcp/</c>) are left out on purpose: Foyer's one server has none of them yet (<see cref="IModule.Tools"/>).
     /// </summary>
     public void Map(IEndpointRouteBuilder routes)
     {

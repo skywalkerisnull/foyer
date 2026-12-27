@@ -14,7 +14,7 @@ internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvid
         {
             try
             {
-                await CleanAsync(services, stoppingToken);
+                await RoundAsync(services, stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -22,6 +22,16 @@ internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvid
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>Not while Prospera is turned off. What is past its time then goes in the first round after.</summary>
+    public static async Task RoundAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        if (await scope.ServiceProvider.GetRequiredService<IParts>().IsOnAsync(ProsperaModule.Id, ct))
+        {
+            await Telemetry.RoundAsync(ProsperaModule.Id, "forget old assistant calls", () => CleanAsync(services, ct));
+        }
     }
 
     public static async Task CleanAsync(IServiceProvider services, CancellationToken ct)

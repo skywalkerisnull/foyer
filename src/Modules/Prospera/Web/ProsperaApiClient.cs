@@ -672,25 +672,3 @@ public sealed partial class ProsperaApiClient(HttpClient http)
         };
     }
 }
-
-/// <summary>
-/// Calls the API as whoever is asking, as <see cref="AccessTokenHandler"/> does. For an assistant's tool it is the request's own token,
-/// with the secret that says so; never the cookie.
-/// </summary>
-internal sealed class ProsperaTokenHandler(IHttpContextAccessor accessor, AssistantLoopback loopback) : DelegatingHandler
-{
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-    {
-        if (accessor.HttpContext is { } context)
-        {
-            var isAssistants = context.Request.Path.StartsWithSegments(AssistantAuth.Path);
-            if ((!isAssistants || context.User.IsAssistant()) && await AccessTokenHandler.TokenAsync(context) is { } token)
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                if (isAssistants) loopback.Sign(request);
-            }
-        }
-
-        return await base.SendAsync(request, ct);
-    }
-}

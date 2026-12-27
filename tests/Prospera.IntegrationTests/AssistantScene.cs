@@ -70,22 +70,13 @@ internal sealed class AssistantScene : IAsyncDisposable
         await AllowAsync(Sam);
     }
 
-    /// <summary>The header that only a tool of this process can send.</summary>
-    public string Secret => SecretOf(Host.Services);
-
-    public static string SecretOf(IServiceProvider services)
+    /// <summary>A plain client that calls the API as an assistant's tool would, with the front's word for every method.</summary>
+    public async Task<HttpClient> AssistantAsync(ProsperaFixture fixture)
     {
-        using var request = new HttpRequestMessage();
-        services.GetRequiredService<AssistantLoopback>().Sign(request);
-        return request.Headers.GetValues(AssistantLoopback.Header).Single();
-    }
-
-    /// <summary>A plain client with an assistant's token, and with the header when there is one.</summary>
-    public async Task<HttpClient> AssistantAsync(ProsperaFixture fixture, string? secret = null)
-    {
+        var token = await fixture.AssistantTokenAsync(AlexSubject);
         var client = Host.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await fixture.AssistantTokenAsync(AlexSubject));
-        if (secret is not null) client.DefaultRequestHeaders.Add(AssistantLoopback.Header, secret);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        client.DefaultRequestHeaders.Add(Foyer.AssistantCall.Header, AssistantDoor.Proof(Host.Services, token));
         return client;
     }
 

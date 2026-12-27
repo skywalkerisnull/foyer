@@ -107,6 +107,81 @@ public class ArrangementTests(Services services)
         Assert.DoesNotContain(Waiting, home, StringComparison.Ordinal);
     }
 
+    /// <summary>What an adult's visit left in memory is for those who may see it: the right is asked before anything remembered is given.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_an_adult_was_told_is_not_remembered_for_a_child(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var adult = await SetUpAsync(foyer);
+        using var child = await foyer.SignInAsync("child-robin");
+        await using (var db = NpgsqlDataSource.Create(foyer.Database))
+        {
+            await using var open = db.CreateCommand("UPDATE home.parts SET adults_only = false WHERE id = 'prospera'");
+            await open.ExecuteNonQueryAsync(Ct);
+        }
+
+        await Arrangement.SettleAsync();
+        Assert.Contains(Waiting, await adult.GetStringAsync("/", Ct), StringComparison.Ordinal);
+
+        var home = await child.GetStringAsync("/", Ct);
+        Assert.DoesNotContain("1 thing", home, StringComparison.Ordinal);
+        Assert.DoesNotContain(Waiting, home, StringComparison.Ordinal);
+        foreach (var (role, assistant, told) in new[] { (Foyer.Roles.Child, false, false), (Foyer.Roles.Adult, true, false), (Foyer.Roles.Adult, false, true) })
+        {
+            await using var scope = foyer.Of("prospera").Services.CreateAsyncScope();
+            var who = new System.Security.Claims.ClaimsIdentity([new(Foyer.Roles.ClaimType, role)], "test");
+            if (assistant) who.AddClaim(new(Foyer.Roles.AssistantClaim, "helper"));
+            scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext =
+                new Microsoft.AspNetCore.Http.DefaultHttpContext { User = new([who, new Foyer.Allowed(new HashSet<string> { Server.Auth.ProsperaPolicies.Change })]) };
+            Assert.Equal((role, assistant, told), (role, assistant, (await scope.ServiceProvider.GetRequiredService<Server.Web.Attention>().ListAsync(Ct)).Count > 0));
+        }
+    }
+
+    /// <summary>A bank's file is promised to be gone after a day, whether or not the part is in use. The rest waits until it's on again.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Turned_off_it_still_drops_uploaded_files_and_does_nothing_else(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var api = await foyer.ApiAsync("parent");
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex" });
+        await using (var fill = db.CreateCommand("INSERT INTO prospera.assistant_calls (at, person_name, tool, rows, refused) VALUES (now() - interval '91 days', 'Alex', 'list_goals', 0, false)")) await fill.ExecuteNonQueryAsync(Ct);
+        var draft = Guid.NewGuid();
+        await using (var scope = foyer.Of("prospera").Services.CreateAsyncScope())
+        {
+            var data = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+            data.Imports.Add(new() { Id = draft, FileName = "invented.csv", Format = Server.Imports.ImportFormat.Csv, State = Prospera.Contracts.V1.ImportState.Draft, CreatedBy = Guid.Parse(alex.Id), CreatedAt = DateTimeOffset.UtcNow.AddHours(-25), Content = [1] });
+            await data.SaveChangesAsync(Ct);
+        }
+
+        await SetOnAsync(false);
+
+        await Server.Imports.ImportDraftCleaner.RoundAsync(foyer.Of("prospera").Services, Ct);
+        await Server.Assistant.AssistantCallCleaner.RoundAsync(foyer.Of("prospera").Services, Ct);
+        Assert.Equal(1L, await CountAsync($"SELECT count(*) FROM prospera.imports WHERE id = '{draft}' AND state = 'Discarded' AND content IS NULL"));
+        Assert.Equal(1L, await CountAsync("SELECT count(*) FROM prospera.assistant_calls"));
+
+        await SetOnAsync(true);
+        await Server.Assistant.AssistantCallCleaner.RoundAsync(foyer.Of("prospera").Services, Ct);
+        Assert.Equal(0L, await CountAsync("SELECT count(*) FROM prospera.assistant_calls"));
+
+        async Task SetOnAsync(bool on)
+        {
+            (await api.PutAsJsonAsync("/v1/parts/prospera", new { on }, Ct)).EnsureSuccessStatusCode();
+            await Arrangement.SettleAsync();
+        }
+
+        async Task<object?> CountAsync(string sql)
+        {
+            await using var count = db.CreateCommand(sql);
+            return await count.ExecuteScalarAsync(Ct);
+        }
+    }
+
     /// <param name="status">What each is answered; null for anything that isn't an answer.</param>
     private static async Task RefusedAsync(HttpClient child, HttpClient api, string when, HttpStatusCode? status)
     {
@@ -151,14 +226,13 @@ public class ArrangementTests(Services services)
         foreach (var page in (string[])[await child.GetStringAsync("/", Ct), await FoundAsync(child)]) Assert.DoesNotContain("/prospera/", page.Replace("/prospera/_assets/", "", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
-    /// <summary>Prospera's own server for AI assistants has no address here, whatever the settings say.</summary>
+    /// <summary>Prospera's own tools for AI assistants have no address here, and nobody is asked to agree to anything.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Its_own_mcp_server_is_not_there(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null,
-            "--Auth:AssistantAudience=prospera-assistant-api", "--Auth:AssistantScope=assistant_read", "--Auth:AssistantClientId=prospera-assistant", "--Auth:MockSignIn=true", "--Auth:InventedData=true");
+        await using var foyer = await StartAsync(split);
         using var api = await foyer.ApiAsync("parent");
         using var adult = await foyer.SignInAsync("alex");
         using var asked = await adult.GetAsync("/prospera/mcp", Ct);
@@ -216,35 +290,6 @@ public class ArrangementTests(Services services)
         Assert.Contains(lines, l => l.Contains("Microsoft.EntityFrameworkCore.Update", StringComparison.Ordinal) && l.Contains("It failed.", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains("Npgsql.PostgresException", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains(Part, StringComparison.Ordinal) || l.Contains("quoted:", StringComparison.Ordinal));
-    }
-
-    /// <summary>Foyer's own server for assistants has nothing of Prospera's: no tool, no guide, and nothing by way of the tools that span the parts.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Foyers_assistants_are_told_nothing(bool split)
-    {
-        Assert.Empty(((Foyer.IModule)new ProsperaModule()).Tools);
-        Assert.Null(((Foyer.IModule)new ProsperaModule()).ToolsGuide);
-
-        await using var foyer = await StartAsync(split);
-        using var adult = await SetUpAsync(foyer);
-        await using var assistant = await McpClient.CreateAsync(new HttpClientTransport(
-            new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.ApiAsync("assistant"), ownsHttpClient: true), cancellationToken: Ct);
-
-        Assert.DoesNotContain("Prospera", assistant.ServerInstructions, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(await assistant.ListToolsAsync(cancellationToken: Ct), t => (t.Name + t.Description).Contains("prospera", StringComparison.OrdinalIgnoreCase));
-        foreach (var (tool, with) in new (string, Dictionary<string, object?>?)[] { ("search_foyer", new() { ["words"] = Part }), ("needs_a_look", null) })
-        {
-            var said = await assistant.CallToolAsync(tool, with, cancellationToken: Ct);
-            var text = string.Concat(said.Content.OfType<TextContentBlock>().Select(c => c.Text));
-            Assert.False(said.IsError == true, text);
-            Assert.DoesNotContain("/prospera/", text, StringComparison.Ordinal);
-            Assert.DoesNotContain(Name, text, StringComparison.Ordinal);
-        }
-
-        // The same person's own pages have both.
-        Assert.Contains(Name, await FoundAsync(adult), StringComparison.Ordinal);
     }
 
     [Theory]

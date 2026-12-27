@@ -4,35 +4,32 @@ using Prospera.Server.Auth;
 namespace Prospera.Server.Web.Shell;
 
 /// <summary>
-/// Foyer's own tools for AI assistants search every part and list what needs a look, with the person's ordinary rights. Prospera tells an
-/// assistant nothing without everyone's agreement, so it answers only a token of Foyer's own pages, and not one issued to another client.
+/// Whom Prospera answers when Foyer asks every part. Never a child, whatever Settings says, and never an assistant: what is found has single transactions and
+/// shares in it, which people were told aren't sent. So neither class has an <see cref="RpcAttribute"/>.
 /// </summary>
 internal static class ShellAsker
 {
-    public static bool MayBeTold(ClaimsPrincipal user, IConfiguration configuration)
-    {
-        var pages = configuration["Auth:ClientId"] is { Length: > 0 } id ? id : "foyer-web";
-        // By the names providers give it. The mock one for development says nothing.
-        return user.IsAdult() && user.Claims.Where(c => c.Type is "azp" or "appid" or "client_id").All(c => c.Value == pages);
-    }
+    public static bool MayBeTold(ClaimsPrincipal? user) => user is not null && user.IsAdult() && !user.IsAssistant();
 }
 
-/// <summary>What needs a look, in Foyer's list. Foyer asks only for people who may open Prospera; this never answers a child, whatever Settings says.</summary>
-internal sealed class ShellAttention(Attention attention, IConfiguration configuration) : IAttention
+/// <summary>What needs a look, in Foyer's list.</summary>
+internal sealed class ShellAttention(Attention attention) : IAttention
 {
     public string Module => ProsperaModule.Id;
 
     public async Task<IReadOnlyList<Foyer.AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        ShellAsker.MayBeTold(user, configuration) ? [.. (await attention.ListAsync(ct)).Select(i => new Foyer.AttentionItem(i.Title, i.More ?? "", i.Href, i.Action))] : [];
+        ShellAsker.MayBeTold(user) ? [.. (await attention.ListAsync(ct)).Select(i => new Foyer.AttentionItem(i.Title, i.More ?? "", i.Href, i.Action))] : [];
 }
 
 /// <summary>The household's own records, from Foyer's search.</summary>
-internal sealed class ShellSearch(ProsperaApiClient api, IConfiguration configuration) : ISearch
+internal sealed class ShellSearch(ProsperaApiClient api) : ISearch
 {
     private const int FewOfEach = 4;
 
     public string Module => ProsperaModule.Id;
 
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        ShellAsker.MayBeTold(user, configuration) ? [.. (await SearchView.ForAsync(api, words, user.May(ProsperaPolicies.Change), ct)).Sections.SelectMany(s => s.Rows.Take(FewOfEach).Select(r => new SearchHit(r.Title, r.What.Length > 0 ? r.What : s.Title, r.Href)))] : [];
+        ShellAsker.MayBeTold(user)
+            ? [.. (await SearchView.ForAsync(api, words, user.May(ProsperaPolicies.Change), ct)).Sections.SelectMany(s => s.Rows.Take(FewOfEach).Select(r => new SearchHit(r.Title, r.What.Length > 0 ? r.What : s.Title, r.Href)))]
+            : [];
 }

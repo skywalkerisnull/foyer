@@ -502,7 +502,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
     }
 
     private static DefaultHttpContext By(bool assistant) =>
-        new() { User = new(new ClaimsIdentity([new(assistant ? AssistantAuth.ClaimType : ProsperaRoles.ClaimType, assistant ? ProsperaRoles.Assistant : ProsperaRoles.Member)], "test")) };
+        new() { User = new(new ClaimsIdentity(assistant ? [new(Foyer.Roles.ClaimType, Foyer.Roles.Adult), new(Foyer.Roles.AssistantClaim, "helper")] : [new(Foyer.Roles.ClaimType, Foyer.Roles.Adult)], "test")) };
 
     private sealed class SetTime : TimeProvider
     {

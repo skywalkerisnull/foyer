@@ -5,9 +5,6 @@ using System.Text.Json.Serialization.Metadata;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Options;
-using ModelContextProtocol.AspNetCore.Authentication;
-using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using Prospera.Server.Auth;
 using Prospera.Server.Web;
@@ -54,17 +51,16 @@ internal static class McpSetup
         TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
+    /// <summary>Where the tools are asked.</summary>
+    public const string Path = "/prospera/mcp";
+
     /// <summary>
-    /// Adds it where <c>Auth:AssistantAudience</c> is set. False where it isn't: then there is no such address. Nothing in Foyer calls this or
-    /// <see cref="MapAssistants"/>. Whoever turns it on has to let its token past Foyer's own rules for who may open a part, too: the tests'
-    /// <c>AssistantDoor</c> shows what that takes.
+    /// Nothing in Foyer calls this or <see cref="MapAssistants"/> yet: the tools wait to be given to Foyer's own server, which signs assistants in and lets
+    /// each in part by part (Foyer's ADR-0006). The tests' <c>AssistantDoor</c> does, so that what they say stays tested.
     /// </summary>
-    public static bool AddAssistants(this IServiceCollection services, IConfiguration configuration)
+    public static void AddAssistants(this IServiceCollection services)
     {
-        var o = configuration.GetSection(ProsperaAuthOptions.Section).Get<ProsperaAuthOptions>() ?? new();
-        AssistantAuth.Check(o, configuration.SelfAddress().ToString());
-        if (!o.HasAssistant) return false;
-        services.Configure<ProsperaAuthOptions>(configuration.GetSection(ProsperaAuthOptions.Section));
+        services.Configure<AssistantOptions>(o => o.Offered = true);
         // The SDK logs names and errors as the assistant wrote them. AssistantGate logs what goes wrong, without that.
         services.AddLogging(l => l.AddFilter("ModelContextProtocol", LogLevel.None));
         services.AddScoped<AssistantNote>();
@@ -83,19 +79,7 @@ internal static class McpSetup
             .WithTools<WorthTools>(Json)
             .WithTools<ForecastTools>(Json);
 
-        services.AddAuthentication().AddAssistantBearer(o).AddMcp(AssistantAuth.SignInScheme, "Prospera for assistants", _ => { });
-        // Names its scheme, so that no cookie and no other token ever counts.
-        services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Assistant, p => p.AddAuthenticationSchemes(AssistantAuth.Scheme)
-            .RequireAuthenticatedUser().RequireClaim(AssistantAuth.ClaimType, ProsperaRoles.Assistant));
-        services.AddOptions<McpAuthenticationOptions>(AssistantAuth.SignInScheme).Configure<IOptions<ProsperaAuthOptions>>((mcp, auth) =>
-            mcp.ResourceMetadata = new ProtectedResourceMetadata
-            {
-                // Where to sign in: the same provider as the pages. The resource itself is worked out from the request.
-                AuthorizationServers = { auth.Value.Authority },
-                ScopesSupported = { auth.Value.AssistantScope.Trim() },
-                ResourceName = "Prospera, for reading",
-            });
-
+        services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Assistant, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsAdult() && c.User.IsAssistant()));
         services.AddSingleton(new AssistantLimit());
         services.AddRateLimiter(_ => { });
         services.AddOptions<RateLimiterOptions>().Configure<AssistantLimit>((o, limit) =>
@@ -103,9 +87,8 @@ internal static class McpSetup
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddFixedWindowLimiter(Limit, w => (w.PermitLimit, w.Window, w.QueueLimit) = (limit.PerMinute, TimeSpan.FromMinutes(1), 0));
         });
-        return true;
     }
 
     public static void MapAssistants(this IEndpointRouteBuilder app) =>
-        app.MapMcp(ProsperaAddress.Within(AssistantAuth.Path)).RequireAuthorization(ProsperaPolicies.Assistant).RequireRateLimiting(Limit).WithMetadata(new RequestSizeLimitAttribute(LargestRequestBytes));
+        app.MapMcp(ProsperaAddress.Within(Path)).RequireAuthorization(ProsperaPolicies.Assistant).RequireRateLimiting(Limit).WithMetadata(new RequestSizeLimitAttribute(LargestRequestBytes));
 }

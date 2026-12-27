@@ -28,10 +28,6 @@ public sealed class Services : IAsyncLifetime
     private static byte[] Provider()
     {
         var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")))!;
-        // An adult's token that was issued to an assistant, and says so.
-        config["tokenCallbacks"]![0]!["requestMappings"]!.AsArray().Insert(0, JsonNode.Parse("""
-            { "requestParam": "scope", "match": "(?i).*\\bassistant\\b.*", "claims": { "aud": ["foyer-api"], "azp": "an-assistant", "roles": ["parent"], "sub": "test-parent", "name": "Test Parent" } }
-            """));
         var brief = config["tokenCallbacks"]![0]!.DeepClone();
         (brief["issuerId"], brief["tokenExpiry"]) = ("foyer-short", 8);
         config["tokenCallbacks"]!.AsArray().Add(brief);

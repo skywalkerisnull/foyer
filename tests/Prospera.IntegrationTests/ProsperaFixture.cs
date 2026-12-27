@@ -103,7 +103,7 @@ public sealed class ProsperaFixture : IAsyncLifetime
     public Task<string> AccessTokenAsync(string scope, string subject) => TokenAsync(scope, subject);
 
     /// <summary>The token an assistant of this person's gets. They are linked by the same name as with <see cref="ApiClientAsync(string?, string)"/>.</summary>
-    public Task<string> AssistantTokenAsync(string subject) => TokenAsync("assistant_read", subject);
+    public Task<string> AssistantTokenAsync(string subject) => TokenAsync(AssistantDoor.TokenScope, subject);
 
     /// <summary>A sign-in no other test uses.</summary>
     public static string NewSubject(string name = "alex") => $"{name}-{Guid.NewGuid():N}";
@@ -204,6 +204,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        foreach (var (key, value) in AssistantDoor.Settings) builder.UseSetting(key, value);
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
@@ -211,7 +212,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
             services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/prospera/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
-            if (assistants) services.AddAssistantDoor(issuer);
+            if (assistants) services.AddAssistantDoor();
             if (today is { } day)
             {
                 services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(new Noon(day), sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));

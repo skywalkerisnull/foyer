@@ -22,7 +22,7 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
         {
             try
             {
-                await CleanAsync(services, stoppingToken);
+                await RoundAsync(services, stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -32,6 +32,9 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+
+    /// <summary>Also while Prospera is turned off: people were told that an uploaded file is gone after a day.</summary>
+    public static Task RoundAsync(IServiceProvider services, CancellationToken ct) => Telemetry.RoundAsync(ProsperaModule.Id, "drop old drafts", () => CleanAsync(services, ct));
 
     public static async Task CleanAsync(IServiceProvider services, CancellationToken ct)
     {

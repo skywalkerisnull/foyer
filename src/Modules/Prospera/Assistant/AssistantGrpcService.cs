@@ -8,13 +8,14 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using AssistantCall = Prospera.Contracts.V1.AssistantCall;
 
 namespace Prospera.Server.Assistant;
 
 /// <summary>Whether AI assistants may read, and what they asked for (ADR-0004). For people only: no method here is open to an assistant.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class AssistantGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<ProsperaAuthOptions> auth) : AssistantService.AssistantServiceBase
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<AssistantOptions> options) : AssistantService.AssistantServiceBase
 {
     private const int PageSize = 50;
 
@@ -24,7 +25,7 @@ public sealed class AssistantGrpcService(
     public override async Task<AllowAssistantResponse> AllowAssistant(AllowAssistantRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        if (!auth.Value.HasAssistant) throw RpcErrors.Precondition("This Prospera isn't set up for AI assistants.");
+        if (!options.Value.Offered) throw RpcErrors.Precondition("This Prospera isn't set up for AI assistants.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.LockPeopleAsync(ct);
         // Read once the rows are held: someone unlinked a moment ago has no say any more.
@@ -97,8 +98,8 @@ public sealed class AssistantGrpcService(
         var agreements = await db.AgreementsAsync(ct);
         return new()
         {
-            Available = auth.Value.HasAssistant,
-            On = auth.Value.HasAssistant && agreements.Allow(now),
+            Available = options.Value.Offered,
+            On = options.Value.Offered && agreements.Allow(now),
             People =
             {
                 agreements.Select(a => new AssistantAgreement

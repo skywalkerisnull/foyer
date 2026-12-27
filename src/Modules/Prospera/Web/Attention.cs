@@ -35,14 +35,14 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
     /// <summary>How far back a payment that didn't come is still worth a look. /recurring has the older ones.</summary>
     private const int DaysBack = 35;
 
-    /// <summary>How many there were when last asked, for a page to show at once. Null when nobody has asked yet.</summary>
-    public int? Known => memory.Last?.Items.Count;
-
-    /// <summary>Everything, what is urgent first. For someone who may not change records, only what is short or over: they can do nothing about the rest.</summary>
+    /// <summary>Everything, what is urgent first. For someone who may not change records, only what is short or over: they can do nothing about the rest. For a child or an assistant, nothing.</summary>
     public async Task<IReadOnlyList<AttentionItem>> ListAsync(CancellationToken ct = default)
     {
+        // Before anything remembered: it may be from somebody else's visit.
+        var user = accessor.HttpContext?.User;
+        if (!Shell.ShellAsker.MayBeTold(user)) return [];
         var all = await EverythingAsync(ct);
-        return accessor.HttpContext?.User.May(ProsperaPolicies.Change) == false ? [.. all.Where(i => i.Urgent)] : all;
+        return !user!.May(ProsperaPolicies.Change) ? [.. all.Where(i => i.Urgent)] : all;
     }
 
     private async Task<IReadOnlyList<AttentionItem>> EverythingAsync(CancellationToken ct)

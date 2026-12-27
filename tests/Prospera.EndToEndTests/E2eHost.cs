@@ -40,10 +40,11 @@ public sealed class E2eHost : IAsyncDisposable
             b.UseUrls(baseUrl);
             if (today is not { } day) return;
             b.UseSetting("Modules", "foyer,prospera"); // a new database is ready sooner
+            foreach (var (key, value) in AssistantDoor.Settings) b.UseSetting(key, value);
             b.ConfigureTestServices(s =>
             {
                 s.AddSingleton(sp => new HouseholdClock(new Noon(day), sp.GetRequiredService<IConfiguration>()));
-                s.AddAssistantDoor(fixture.Issuer);
+                s.AddAssistantDoor();
             });
         });
         factory.UseKestrel();
@@ -95,7 +96,7 @@ public sealed class E2eHost : IAsyncDisposable
     /// <summary>Asks the MCP server as this person's assistant, by <see cref="AssistantDoor"/>.</summary>
     public async Task AskAsAssistantAsync(string username, string tool, string arguments = "{}")
     {
-        using var client = await ClientAsync(username, "assistant_read");
+        using var client = await ClientAsync(username, AssistantDoor.TokenScope);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/prospera/mcp")
         {
             Content = new StringContent($$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{ "name":"{{tool}}","arguments":{{arguments}} } }""", System.Text.Encoding.UTF8, "application/json"),
@@ -106,7 +107,7 @@ public sealed class E2eHost : IAsyncDisposable
     }
 
     /// <summary>A client with the token of this person's assistant.</summary>
-    public Task<HttpClient> AssistantAsync(string username) => ClientAsync(username, "assistant_read");
+    public Task<HttpClient> AssistantAsync(string username) => ClientAsync(username, AssistantDoor.TokenScope);
 
     private async Task<HttpClient> ClientAsync(string username, string scope)
     {

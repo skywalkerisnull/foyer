@@ -21,14 +21,4 @@ public class AuthTests
         Assert.Null(SignIn.From(User(("sub", "the-sub"))));
         Assert.Null(SignIn.From(User(("iss", "https://issuer"), ("oid", " "))));
     }
-
-    [Theory]
-    [InlineData(true, "access_as_user")]
-    [InlineData(true, "other access_as_user")]
-    [InlineData(true, "other", "access_as_user")]
-    [InlineData(false)]
-    [InlineData(false, "")]
-    [InlineData(false, "access_as_user_too Access_As_User")]
-    public void A_scope_is_one_of_those_the_token_has(bool expected, params string[] scp) =>
-        Assert.Equal(expected, AssistantAuth.HasScope(User([.. scp.Select(s => ("scp", s))]), "access_as_user"));
 }

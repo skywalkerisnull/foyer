@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using AssistantCall = Prospera.Contracts.V1.AssistantCall;
 
 namespace Prospera.Server.Web;
 

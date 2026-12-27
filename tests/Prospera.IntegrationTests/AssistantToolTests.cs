@@ -76,7 +76,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.Equal(["2027-12-31", "2028-12-31", "2029-12-31", "2030-12-31", "2031-12-31"], forecast["by_year"]!.AsArray().Select(y => (string)y!["date"]!));
 
         // Another run without tax and super gives the same.
-        using var tool = await scene.AssistantAsync(fixture, scene.Secret);
+        using var tool = await scene.AssistantAsync(fixture);
         var compared = await ReadAsync(client, "compare_what_ifs", new() { ["ids"] = new[] { scene.Rates.Id }, ["years"] = 5 });
         var told = await tool.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/prospera/v1/scenarios:compare", new CompareScenariosRequest { Years = 5, Combinations = { new Combination { ScenarioIds = { scene.Rates.Id } } } });
         Assert.Equal(told.Combinations[0].Summary.NetWorthDifferenceCents, (long)compared["what_ifs"]![0]!["net_worth_difference"]!["cents"]!);
@@ -337,7 +337,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await using var scene = await CreateAsync(fixture);
         await scene.BothAllowAsync();
         await using var client = await scene.ConnectAsync(fixture);
-        using var tool = await scene.AssistantAsync(fixture, scene.Secret);
+        using var tool = await scene.AssistantAsync(fixture);
         var day = Household.Day(2027, 2, 1);
         ScenarioChange[] changes =
         [
@@ -570,7 +570,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await scene.AllowAsync(scene.Home.Client);
         var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/prospera/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
 
-        await scene.Home.PostAsync<Person>($"/prospera/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
+        await scene.Sam.CallAsync<Person>(HttpMethod.Post, $"/prospera/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
 
         var access = await scene.Home.GetAsync<AssistantAccess>("/prospera/v1/assistant");
         Assert.False(access.On);
@@ -588,7 +588,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
     {
         await using var scene = await EmptyAsync(fixture);
         var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/prospera/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
-        await scene.Home.PostAsync<Person>($"/prospera/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
+        await scene.Sam.CallAsync<Person>(HttpMethod.Post, $"/prospera/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
 
         await scene.Home.Client.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
 
@@ -627,7 +627,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         {
             scene.Host.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
             {
-                User = new(new System.Security.Claims.ClaimsIdentity([new(Server.Auth.AssistantAuth.ClaimType, Server.Auth.ProsperaRoles.Assistant)], "test")),
+                User = new(new System.Security.Claims.ClaimsIdentity([new(Foyer.Roles.ClaimType, Foyer.Roles.Adult), new(Foyer.Roles.AssistantClaim, "helper")], "test")),
             };
             return fixture.WithDatabaseAsync(db => memory.AskAsync<string>(db, new object(), async (_, _) =>
             {
@@ -698,7 +698,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
     public async Task Every_call_can_be_paged_to_and_is_counted_by_day()
     {
         await using var scene = await EmptyAsync(fixture);
-        // 13:30 in Sydney on the 1st is still the 1st; 13:30 UTC is after midnight there, on the 2nd.
+        // Midday in Brisbane on the 1st, and past midnight there on the 2nd, when it is still the 1st by UTC.
         var (first, second) = (new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 2, 30, 0, TimeSpan.Zero).AddMonths(-1), new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 14, 30, 0, TimeSpan.Zero).AddMonths(-1));
         await fixture.WithDatabaseAsync(async db =>
         {

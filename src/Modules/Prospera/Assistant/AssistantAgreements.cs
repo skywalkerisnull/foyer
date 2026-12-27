@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 
 namespace Prospera.Server.Assistant;
@@ -28,4 +30,9 @@ internal static class AssistantAgreements
     /// <summary>Whether assistants may read: everyone agrees now. Joint figures can't be divided, so one missing stops it for all, and so does
     /// one with no sign-in: unlinking someone must not take away their say.</summary>
     public static bool Allow(this IReadOnlyList<Agreement> agreements, DateTimeOffset now) => agreements.Count > 0 && agreements.All(a => a.Holds(now));
+
+    /// <summary>Whether assistants may read in the household this request is for. Read again each time, so it counts from the next call. Never while people have nowhere to agree or stop (<see cref="AssistantOptions"/>).</summary>
+    public static async Task<bool> AssistantsMayReadAsync(this HttpContext context) =>
+        context.RequestServices.GetRequiredService<IOptions<AssistantOptions>>().Value.Offered
+        && (await context.RequestServices.GetRequiredService<ProsperaDbContext>().AgreementsAsync(context.RequestAborted)).Allow(context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow());
 }
