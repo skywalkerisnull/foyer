@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using System.ComponentModel;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -72,6 +73,7 @@ public sealed class Alpha : IModule, IHasCard
         }).RequireAuthorization("alpha.notes").WithName("AddNote");
         routes.MapPost("/notes/add", async ([FromForm] string text, AlphaClient api) =>
         {
+            if (text == "short") return new RazorComponentResult<AlphaShort> { StatusCode = StatusCodes.Status400BadRequest };
             if (text == "refuse") return Results.LocalRedirect("/alpha/notes?week=1&error=Too%20long");
             await api.AddAsync(text);
             return Results.LocalRedirect("/alpha/notes");
