@@ -28,7 +28,9 @@
                         <summary><Icon Name="down" />Record a repair or a visit</summary>
                         <form method="post" @onsubmit="RecordAsync" @formname="work" novalidate>
                             <AntiforgeryToken />
-                            <TextField Label="What was done" Name="Record.What" Value="@Record!.What" Max="80" Error="@workErrors.GetValueOrDefault("what")" />
+                            <input type="hidden" name="Record.Id" value="@Record!.Id" />
+                            @if (workErrors.GetValueOrDefault("id") is { } again) { <p class="wrong" role="alert">@again</p> }
+                            <TextField Label="What was done" Name="Record.What" Value="@Record.What" Max="80" Error="@workErrors.GetValueOrDefault("what")" />
                             <DoneFields Prefix="Record" Said="Record" Errors="workErrors" Who="who" Costs="MayCosts" Today="today" />
                             <button class="btn p">Save</button>
                         </form>
@@ -53,13 +55,15 @@
                         <summary><Icon Name="down" />Add a paper</summary>
                         <form method="post" enctype="multipart/form-data" @onsubmit="AddPaperAsync" @formname="paper" novalidate>
                             <AntiforgeryToken />
+                            <input type="hidden" name="Paper.Id" value="@Paper!.Id" />
+                            @if (paperErrors.GetValueOrDefault("id") is { } again) { <p class="wrong" role="alert">@again Choose the file again first.</p> }
                             <div class="field">
                                 <label for="paper-file">File</label>
-                                <input class="box" id="paper-file" type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="paper-hint paper-error" />
+                                <input class="box" id="paper-file" type="file" name="file" data-most="@PaperFiles.MaxBytes" data-too-big="@TooBig" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="paper-hint paper-error" />
                                 <p class="n" id="paper-hint">A PDF or a photo, up to 10 MB.</p>
                                 <p class="wrong" id="paper-error">@paperErrors.GetValueOrDefault("content")</p>
                             </div>
-                            <ChoiceField Label="What it is" Name="Paper.Kind" Value="@Paper!.Kind.ToString(CultureInfo.InvariantCulture)" Error="@paperErrors.GetValueOrDefault("kind")" Options="PaperKinds" />
+                            <ChoiceField Label="What it is" Name="Paper.Kind" Value="@Paper.Kind.ToString(CultureInfo.InvariantCulture)" Error="@paperErrors.GetValueOrDefault("kind")" Options="PaperKinds" />
                             <TextField Label="Name, if it needs one" Name="Paper.Name" Value="@Paper.Name" Max="120" Error="@paperErrors.GetValueOrDefault("name")" />
                             <button class="btn p">Add</button>
                         </form>
@@ -82,7 +86,11 @@
     {
         public int Kind { get; set; } = (int)PaperKind.Manual;
         public string? Name { get; set; }
+        /// <summary>So one sent twice is kept once.</summary>
+        public string? Id { get; set; }
     }
+
+    private const string TooBig = "That file is bigger than 10 MB.";
 
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
@@ -116,6 +124,8 @@
         today = Clock.Today;
         Record ??= new DoneInput();
         Paper ??= new PaperInput();
+        Record.Id ??= NewId();
+        Paper.Id ??= NewId();
         var id = Id.ToString();
         var found = await Api.ThingAsync(id, ct);
         jobs = await Api.JobsAsync(ct, id);
@@ -124,11 +134,14 @@
         thing = found;
     }
 
+    private static string NewId() => Guid.CreateVersion7().ToString();
+
     private async Task RecordAsync()
     {
         try
         {
             var said = Record!.Read(MayCosts);
+            said.Id = Record.Id ?? "";
             said.What = Record.What ?? "";
             said.ThingId = thing!.Id;
             await Api.RecordAsync(said, Context.RequestAborted);
@@ -136,6 +149,7 @@
         catch (ApiValidationException ex)
         {
             workErrors = ex.Fields;
+            if (workErrors.ContainsKey("id")) Record!.Id = NewId();
             return;
         }
 
@@ -145,21 +159,22 @@
     private async Task AddPaperAsync()
     {
         var file = Context.Request.Form.Files["file"];
-        // Before it's read into memory. What it is, the API says.
+        // Before it's sent on. What it is, the API says.
         if (file?.Length > PaperFiles.MaxBytes)
         {
-            paperErrors = new Dictionary<string, string> { ["content"] = "That file is bigger than 10 MB." };
+            paperErrors = new Dictionary<string, string> { ["content"] = TooBig };
             return;
         }
 
         try
         {
             await using var from = file?.OpenReadStream() ?? Stream.Null;
-            await Api.AddPaperAsync(new AddPaperRequest { ThingId = thing!.Id, Kind = (PaperKind)Paper!.Kind, Name = Paper.Name ?? "", Content = await Google.Protobuf.ByteString.FromStreamAsync(from, Context.RequestAborted) }, Context.RequestAborted);
+            await Api.AddPaperAsync(new AddPaperRequest { Id = Paper!.Id ?? "", ThingId = thing!.Id, Kind = (PaperKind)Paper.Kind, Name = Paper.Name ?? "" }, from, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
             paperErrors = ex.Fields;
+            if (paperErrors.ContainsKey("id")) Paper!.Id = NewId();
             return;
         }
 

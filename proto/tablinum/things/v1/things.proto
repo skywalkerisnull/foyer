@@ -79,6 +79,9 @@ message Thing {
   string notes = 11;
   // Newest first, and only from GetThing. Set by the server.
   repeated Paper papers = 12;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 13;
 }
 
 enum PaperKind {

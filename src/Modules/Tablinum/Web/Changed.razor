@@ -1,0 +1,16 @@
+@* Somebody else saved it first. What was typed stays in the form; this says what theirs is where the two differ. *@
+@if (Error is not null)
+{
+    <div role="alert">
+        <p class="wrong">@Error</p>
+        @if (Now is not null)
+        {
+            @foreach (var (label, now, _) in Now.Where(n => n.Now != (n.Typed ?? "").ReplaceLineEndings("\n"))) { <p class="n">@label is now: @(now.Length == 0 ? "empty" : now)</p> }
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public IEnumerable<(string Label, string Now, string? Typed)>? Now { get; set; }
+}

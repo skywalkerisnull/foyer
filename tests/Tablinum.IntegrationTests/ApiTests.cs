@@ -25,7 +25,7 @@ public class ApiTests(Services services)
         Assert.Equal(House.In(0), job.Say("nextDue"));
 
         // Two people at the same moment: one finishes it, the other hears so.
-        var both = await Task.WhenAll(new[] { adult, child }.Select(who => who.PostAsJsonAsync($"/tablinum/v1/jobs/{job.Id()}:finish", new { due = House.In(0) }, Ct)));
+        var both = await Task.WhenAll(new[] { adult, child }.Select(who => who.PostAsJsonAsync($"/tablinum/v1/jobs/{job.Id()}:finish", new { round = "0" }, Ct)));
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], both.Select(b => b.StatusCode).Order());
         var after = await adult.GetItAsync($"jobs/{job.Id()}");
         Assert.Equal((House.Iso(House.Today.AddMonths(3)), House.In(0)), (after.Say("nextDue"), after.Say("lastDone")));
@@ -40,10 +40,10 @@ public class ApiTests(Services services)
         Assert.Equal("1", (await adult.GetItAsync("consumables")).All("consumables")[0].Say("left"));
 
         // Said to have been done days ago, by somebody else.
-        var done = await adult.PostItAsync($"jobs/{job.Id()}:finish", new { due = House.In(0), doneOn = House.In(-4), personId = me, note = "It was filthy", costCents = 1250 });
+        var done = await adult.PostItAsync($"jobs/{job.Id()}:finish", new { round = after.Say("round"), doneOn = House.In(-4), personId = me, note = "It was filthy", costCents = 1250 });
         Assert.Equal(House.Iso(House.Today.AddDays(-4).AddMonths(3)), done.GetProperty("job").Say("nextDue"));
         Assert.Equal(("It was filthy", "1250", me), (done.GetProperty("work").Say("note"), done.GetProperty("work").Say("costCents"), done.GetProperty("work").Say("personId")));
-        Assert.NotEmpty((await adult.PostItAsync($"jobs/{job.Id()}:finish", new { doneOn = House.In(1) }, 400)).Wrong("doneOn"));
+        Assert.NotEmpty((await adult.PostItAsync($"jobs/{job.Id()}:finish", new { round = done.GetProperty("job").Say("round"), doneOn = House.In(1) }, 400)).Wrong("doneOn"));
     }
 
     [Theory, MemberData(nameof(Both))]
@@ -89,7 +89,7 @@ public class ApiTests(Services services)
 
         await child.PostItAsync($"consumables/{filter}:count", new { bought = 2 });
         Assert.NotEmpty((await child.PostItAsync("work", new { thingId = thing, what = "Glued it", costCents = 5 }, 400)).Wrong("costCents"));
-        var own = (await child.PostItAsync($"jobs/{job.Id()}:finish", new { due = House.In(0) })).GetProperty("work");
+        var own = (await child.PostItAsync($"jobs/{job.Id()}:finish", new { round = "0" })).GetProperty("work");
         Assert.Equal("True", own.Say("canUndo"));
         await child.DeleteItAsync($"work/{own.Id()}");
 
@@ -214,7 +214,8 @@ public class ApiTests(Services services)
         var thing = await adult.ThingAsync();
         var job = await adult.JobAsync(thing, person: id);
         Assert.Equal("Gran", job.Say("personName"));
-        await adult.PostItAsync($"jobs/{job.Id()}:finish", new { personId = id });
+        await adult.PostItAsync($"jobs/{job.Id()}:finish", new { round = job.Say("round"), personId = id });
+        Assert.NotEmpty((await adult.PostItAsync($"jobs/{job.Id()}:finish", new { }, 400)).Wrong("round"));
         await using var db = Npgsql.NpgsqlDataSource.Create(foyer.Database);
         await using (var gone = db.CreateCommand("DELETE FROM home.people WHERE name = 'Gran'")) Assert.Equal(1, await gone.ExecuteNonQueryAsync(Ct));
         Assert.Equal("", (await adult.GetItAsync($"jobs/{job.Id()}")).Say("personId"));

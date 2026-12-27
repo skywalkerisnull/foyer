@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -27,9 +28,13 @@ public sealed class TradeGrpcService(TablinumDbContext db) : TradeService.TradeS
     public override async Task<UpdateTradeResponse> UpdateTrade(UpdateTradeRequest request, ServerCallContext context)
     {
         var id = Checks.Known(request.Trade?.Id, "Trade");
-        var trade = await db.Trades.FirstOrDefaultAsync(t => t.Id == id, context.CancellationToken) ?? throw Checks.NotFound("Trade");
+        await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var trade = await db.Trades.FromSql($"SELECT * FROM tablinum.trades WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(context.CancellationToken) ?? throw Checks.NotFound("Trade");
+        Checks.Unchanged(request.Trade!.Revision, trade.Revision);
         Apply(trade, request.Trade);
+        trade.Revision++;
         await db.SaveChangesAsync(context.CancellationToken);
+        await transaction.CommitAsync(context.CancellationToken);
         return new UpdateTradeResponse { Trade = await OneAsync(id, context) };
     }
 
@@ -55,7 +60,7 @@ public sealed class TradeGrpcService(TablinumDbContext db) : TradeService.TradeS
         [
             .. trades.Select(t => new Trade
             {
-                Id = t.Trade.Id.ToString(), Name = t.Trade.Name, Does = t.Trade.Does, Phone = t.Trade.Phone, Note = t.Trade.Note,
+                Id = t.Trade.Id.ToString(), Name = t.Trade.Name, Does = t.Trade.Does, Phone = t.Trade.Phone, Note = t.Trade.Note, Revision = t.Trade.Revision.ToString(CultureInfo.InvariantCulture),
                 LastWork = t.Last?.What ?? "", LastThing = t.Last?.Thing ?? "", LastOn = (t.Last?.DoneOn).Iso(), LastCostCents = costs ? t.Last?.CostCents ?? 0 : 0,
             }),
         ];

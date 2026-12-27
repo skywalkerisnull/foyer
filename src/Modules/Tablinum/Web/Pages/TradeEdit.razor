@@ -12,6 +12,8 @@
         <section>
             <form method="post" @onsubmit="SaveAsync" @formname="trade" novalidate>
                 <AntiforgeryToken />
+                <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <Changed Error="@Wrong("revision")" Now="@(one is null ? null : [("Name", one.Name, Form.Name), ("What they do", one.Does, Form.Does), ("Phone", one.Phone, Form.Phone), ("Note", one.Note, Form.Note)])" />
                 <TextField Label="Name" Name="Form.Name" Value="@Form.Name" Max="80" Error="@Wrong("name")" />
                 <TextField Label="What they do" Name="Form.Does" Value="@Form.Does" Max="60" Error="@Wrong("does")" />
                 <TextField Label="Phone" Name="Form.Phone" Type="tel" Value="@Form.Phone" Max="30" Error="@Wrong("phone")" />
@@ -38,6 +40,8 @@
 @code {
     public sealed class Input
     {
+        /// <summary>Which state of it the form was filled in from.</summary>
+        public string? Revision { get; set; }
         public string? Name { get; set; }
         public string? Does { get; set; }
         public string? Phone { get; set; }
@@ -62,18 +66,19 @@
             title = one.Name;
         }
 
-        Form ??= one is null ? new Input() : new Input { Name = one.Name, Does = one.Does, Phone = one.Phone, Note = one.Note };
+        Form ??= one is null ? new Input() : new Input { Revision = one.Revision, Name = one.Name, Does = one.Does, Phone = one.Phone, Note = one.Note };
     }
 
     private async Task SaveAsync()
     {
         try
         {
-            await Api.SaveAsync(new Trade { Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Does = Form.Does ?? "", Phone = Form.Phone ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+            await Api.SaveAsync(new Trade { Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", Does = Form.Does ?? "", Phone = Form.Phone ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
+            if (errors.ContainsKey("revision")) Form!.Revision = (one = (await Api.TradesAsync(Context.RequestAborted)).FirstOrDefault(t => t.Id == one!.Id) ?? throw new ApiNotFoundException()).Revision;
             return;
         }
 

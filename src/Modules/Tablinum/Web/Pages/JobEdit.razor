@@ -17,6 +17,9 @@
             <section>
                 <form method="post" @onsubmit="SaveAsync" @formname="job" novalidate>
                     <AntiforgeryToken />
+                    <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                    <input type="hidden" name="Form.NextDueWas" value="@Form.NextDueWas" />
+                    <Changed Error="@Wrong("revision")" Now="@Now" />
                     <TextField Label="Job" Name="Form.Name" Value="@Form.Name" Max="80" Hint="Such as: Clean the filter" Error="@Wrong("name")" />
                     @if (job is null) { <ChoiceField Label="What it's for" Name="Form.Thing" Value="@Form.Thing" Options="things" Error="@Wrong("thingId")" /> }
                     <fieldset aria-describedby="often-error">
@@ -61,6 +64,8 @@
 @code {
     public sealed class Input
     {
+        /// <summary>Which state of it the form was filled in from.</summary>
+        public string? Revision { get; set; }
         public string? Name { get; set; }
         public string? Thing { get; set; }
         public string? How { get; set; } = "every";
@@ -69,6 +74,8 @@
         public string? Day { get; set; } = "1";
         public int Month { get; set; } = 1;
         public string? NextDue { get; set; }
+        /// <summary>The date the form began with. Left alone, a newer one is taken up rather than put back.</summary>
+        public string? NextDueWas { get; set; }
         public string? Person { get; set; }
         public string? Steps { get; set; }
         public string? Tools { get; set; }
@@ -85,6 +92,15 @@
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add a job";
     private string Back => Id is not null ? $"/tablinum/upkeep/{Id}" : Guid.TryParse(For, out var t) ? $"/tablinum/things/{t}" : "/tablinum/upkeep";
+    private IEnumerable<(string, string, string?)>? Now => job is null ? null : From(job) is var now ?
+    [
+        ("Job", job.Name, Form!.Name), ("How often", Text.Often(job.Schedule), Text.Often(Often(Form))), ("Next due", Text.Full(job.NextDue), Text.Full(Form.NextDue ?? "")), ("Whose job", Whose(job.PersonId), Whose(Form.Person ?? "")),
+        ("Steps", now.Steps ?? "", Form.Steps), ("Tools", job.Tools, Form.Tools), ("Minutes it takes", now.Minutes ?? "", Form.Minutes), ("Page of the manual", now.Page ?? "", Form.Page),
+    ] : null;
+    private string Whose(string id) => people.FirstOrDefault(p => p.Item1 == id).Item2 ?? "";
+    // What isn't a number is one the API refuses, with its own words for it. Nothing is none.
+    private static int Number(string? typed) => string.IsNullOrWhiteSpace(typed) ? 0 : int.TryParse(typed, CultureInfo.InvariantCulture, out var n) ? n : -1;
+    private static Schedule Often(Input form) => form.How == "yearly" ? new() { Yearly = new Yearly { Month = form.Month, Day = Number(form.Day) } } : new() { Every = new Every { Count = Number(form.Count), Unit = form.Unit == "weeks" ? Unit.Weeks : Unit.Months } };
     private string? Wrong(string field) => errors.GetValueOrDefault(field);
 
     protected override async Task OnInitializedAsync()
@@ -105,7 +121,7 @@
     {
         var form = new Input
         {
-            Name = job.Name, NextDue = job.NextDue, Person = job.PersonId, Steps = string.Join('\n', job.Steps), Tools = job.Tools,
+            Revision = job.Revision, Name = job.Name, NextDue = job.NextDue, NextDueWas = job.NextDue, Person = job.PersonId, Steps = string.Join('\n', job.Steps), Tools = job.Tools,
             Minutes = job.Minutes > 0 ? job.Minutes.ToString(CultureInfo.InvariantCulture) : "", Page = job.ManualPage > 0 ? job.ManualPage.ToString(CultureInfo.InvariantCulture) : "",
         };
         if (job.Schedule.Yearly is { } y) (form.How, form.Day, form.Month) = ("yearly", y.Day.ToString(CultureInfo.InvariantCulture), y.Month);
@@ -115,15 +131,14 @@
 
     private async Task SaveAsync()
     {
-        // What isn't a number is one the API refuses, with its own words for it. Nothing is none.
-        static int Number(string? typed) => string.IsNullOrWhiteSpace(typed) ? 0 : int.TryParse(typed, CultureInfo.InvariantCulture, out var n) ? n : -1;
         Job saved;
         try
         {
             // The rest of it, what it uses, stays.
             var said = job?.Clone() ?? new Job { ThingId = Form!.Thing ?? "" };
-            said.Name = Form!.Name ?? "";
-            said.Schedule = Form.How == "yearly" ? new Schedule { Yearly = new Yearly { Month = Form.Month, Day = Number(Form.Day) } } : new Schedule { Every = new Every { Count = Number(Form.Count), Unit = Form.Unit == "weeks" ? Unit.Weeks : Unit.Months } };
+            said.Revision = Form!.Revision ?? "";
+            said.Name = Form.Name ?? "";
+            said.Schedule = Often(Form);
             said.NextDue = Form.NextDue ?? "";
             said.PersonId = Form.Person ?? "";
             said.Steps.Clear();
@@ -136,6 +151,10 @@
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
+            if (!errors.ContainsKey("revision")) return;
+            job = await Api.JobAsync(job!.Id, Context.RequestAborted);
+            if (Form!.NextDue == Form.NextDueWas) Form.NextDue = job.NextDue;
+            (Form.Revision, Form.NextDueWas) = (job.Revision, job.NextDue);
             return;
         }
 

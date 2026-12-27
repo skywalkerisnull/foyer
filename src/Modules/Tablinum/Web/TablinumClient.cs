@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using Google.Protobuf;
 using Tablinum.Contracts.Things.V1;
 using Tablinum.Contracts.Upkeep.V1;
@@ -21,7 +22,12 @@ public sealed class TablinumClient(HttpClient http) : ApiClient(http)
     public Task DeleteThingAsync(string id, CancellationToken ct) => SendAsync<DeleteThingResponse>(HttpMethod.Delete, $"{Root}things/{Of(id)}", null, ct);
 
     public async Task<IReadOnlyList<Paper>> PapersAsync(CancellationToken ct) => (await GetAsync<ListPapersResponse>("papers", ct)).Papers;
-    public Task<Paper> AddPaperAsync(AddPaperRequest paper, CancellationToken ct) => SendAsync<Paper>(HttpMethod.Post, $"{Root}things/{Of(paper.ThingId)}/papers", paper, ct);
+    /// <summary>Sends the file as it's read, so none of it is held here.</summary>
+    public async Task<Paper> AddPaperAsync(AddPaperRequest paper, Stream file, CancellationToken ct)
+    {
+        using var body = new PaperBody(paper, file);
+        return await SendContentAsync<Paper>(HttpMethod.Post, $"{Root}things/{Of(paper.ThingId)}/papers", body, ct);
+    }
     public Task DeletePaperAsync(string id, CancellationToken ct) => SendAsync<DeletePaperResponse>(HttpMethod.Delete, $"{Root}papers/{Of(id)}", null, ct);
 
     public async Task<PaperFile> PaperFileAsync(string id, CancellationToken ct)
@@ -67,4 +73,34 @@ public sealed class TablinumClient(HttpClient http) : ApiClient(http)
     private Task<T> GetAsync<T>(string path, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, Root + path, null, ct);
     /// <summary>Added without an id, replaced with one.</summary>
     private Task<T> SaveAsync<T>(string path, string id, T one, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(id.Length == 0 ? HttpMethod.Post : HttpMethod.Put, Root + path + (id.Length == 0 ? "" : "/" + Of(id)), one, ct);
+}
+
+/// <summary>An AddPaperRequest as JSON, with its content written from the file a little at a time.</summary>
+internal sealed class PaperBody : HttpContent
+{
+    private readonly Stream file;
+    private readonly byte[] start;
+
+    public PaperBody(AddPaperRequest paper, Stream file)
+    {
+        this.file = file;
+        // The rest of it, and then the content in place of its closing brace.
+        var said = JsonFormatter.Default.Format(paper).TrimEnd('}', ' ');
+        start = System.Text.Encoding.UTF8.GetBytes(said + ", \"content\": \"");
+        Headers.ContentType = new("application/json");
+    }
+
+    protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+    {
+        await stream.WriteAsync(start);
+        using var toText = new ToBase64Transform();
+        await using (var text = new CryptoStream(stream, toText, CryptoStreamMode.Write, leaveOpen: true)) await file.CopyToAsync(text);
+        await stream.WriteAsync("\"}"u8.ToArray());
+    }
+
+    protected override bool TryComputeLength(out long length)
+    {
+        length = 0;
+        return false;
+    }
 }

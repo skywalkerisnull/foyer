@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Upkeep;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class ConsumableGrpcService(TablinumDbContext db) : ConsumableService.ConsumableServiceBase
+public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock) : ConsumableService.ConsumableServiceBase
 {
     public const int Most = 9999;
 
@@ -30,9 +31,13 @@ public sealed class ConsumableGrpcService(TablinumDbContext db) : ConsumableServ
     public override async Task<UpdateConsumableResponse> UpdateConsumable(UpdateConsumableRequest request, ServerCallContext context)
     {
         var id = Checks.Known(request.Consumable?.Id, "Consumable");
-        var one = await db.Consumables.FirstOrDefaultAsync(c => c.Id == id, context.CancellationToken) ?? throw Checks.NotFound("Consumable");
+        await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var one = await LockAsync(id, context.CancellationToken);
+        Checks.Unchanged(request.Consumable!.Revision, one.Revision);
         Apply(one, request.Consumable);
+        one.Revision++;
         await SaveAsync(context.CancellationToken);
+        await transaction.CommitAsync(context.CancellationToken);
         return new UpdateConsumableResponse { Consumable = await OneAsync(id, context.CancellationToken) };
     }
 
@@ -40,38 +45,51 @@ public sealed class ConsumableGrpcService(TablinumDbContext db) : ConsumableServ
     public override async Task<CountConsumableResponse> CountConsumable(CountConsumableRequest request, ServerCallContext context)
     {
         var id = Checks.Known(request.Id, "Consumable");
-        var check = new Checks();
         var ct = context.CancellationToken;
-        // Each in one statement, so two people counting at once don't lose either.
-        var counted = 0;
-        switch (request.ChangeCase)
+        var check = new Checks();
+        var buying = request.ChangeCase == CountConsumableRequest.ChangeOneofCase.Bought;
+        if (!buying && request.ChangeCase != CountConsumableRequest.ChangeOneofCase.Left) throw Checks.Invalid("left", "Say how many are left, or how many were bought.");
+        var count = buying ? check.Number("bought", request.Bought, 1, Most) : check.Number("left", request.Left, 0, Most);
+        check.Done();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Held, so two people counting at once don't lose either.
+        var one = await LockAsync(id, ct);
+        if (buying)
         {
-            case CountConsumableRequest.ChangeOneofCase.Left:
-                var left = check.Number("left", request.Left, 0, Most);
-                check.Done();
-                counted = await db.Consumables.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Remaining, left), ct);
-                break;
-            case CountConsumableRequest.ChangeOneofCase.Bought:
-                var bought = check.Number("bought", request.Bought, 1, Most);
-                check.Done();
-                counted = await db.Consumables.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.Remaining, c => c.Remaining + bought > Most ? Most : c.Remaining + bought), ct);
-                break;
-            default:
-                throw Checks.Invalid("left", "Say how many are left, or how many were bought.");
+            var purchase = Checks.Own("purchaseId", request.PurchaseId);
+            await db.InTurnAsync(purchase, ct);
+            if (await db.Purchases.AsNoTracking().FirstOrDefaultAsync(p => p.Id == purchase, ct) is { } there)
+            {
+                return (there.ConsumableId, there.Amount) == (id, count) ? new CountConsumableResponse { Consumable = await OneAsync(id, ct) } : throw Checks.Invalid("purchaseId", Checks.Saved);
+            }
+
+            db.Purchases.Add(new PurchaseEntity { Id = purchase, ConsumableId = id, Amount = count, At = clock.Now });
         }
 
-        return counted == 0 ? throw Checks.NotFound("Consumable") : new CountConsumableResponse { Consumable = await OneAsync(id, ct) };
+        one.Remaining = buying ? Math.Min(Most, one.Remaining + count) : count;
+        one.Revision++;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new CountConsumableResponse { Consumable = await OneAsync(id, ct) };
     }
 
     [Authorize(Policy = TablinumPermissions.Upkeep)]
     public override async Task<DeleteConsumableResponse> DeleteConsumable(DeleteConsumableRequest request, ServerCallContext context)
     {
         var id = Checks.Known(request.Id, "Consumable");
-        if (await db.Consumables.Where(c => c.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Checks.NotFound("Consumable");
+        var ct = context.CancellationToken;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Deleting a thing takes away what its jobs use, and so does this. One waits for the other from the start.
+        await db.Things.FromSql($"SELECT * FROM tablinum.things ORDER BY id FOR KEY SHARE").AsNoTracking().ToListAsync(ct);
+        if (await db.Consumables.Where(c => c.Id == id).ExecuteDeleteAsync(ct) == 0) throw Checks.NotFound("Consumable");
+        await transaction.CommitAsync(ct);
         return new DeleteConsumableResponse();
     }
 
     private IQueryable<ConsumableEntity> All => db.Consumables.AsNoTracking().Include(c => c.Uses).ThenInclude(u => u.Job);
+
+    private async Task<ConsumableEntity> LockAsync(Guid id, CancellationToken ct) =>
+        await db.Consumables.FromSql($"SELECT * FROM tablinum.consumables WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Consumable");
 
     private async Task<Consumable> OneAsync(Guid id, CancellationToken ct) => ToContract(await All.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw Checks.NotFound("Consumable"));
 
@@ -105,7 +123,7 @@ public sealed class ConsumableGrpcService(TablinumDbContext db) : ConsumableServ
         var shortage = Shortages.Of(c.Remaining, needs);
         return new Consumable
         {
-            Id = c.Id.ToString(), Name = c.Name, Size = c.Size, Left = c.Remaining, Note = c.Note, UsedFor = { needs.Select(n => n.Job) },
+            Id = c.Id.ToString(), Name = c.Name, Size = c.Size, Left = c.Remaining, Note = c.Note, Revision = c.Revision.ToString(CultureInfo.InvariantCulture), UsedFor = { needs.Select(n => n.Job) },
             ShortBy = shortage?.ShortBy ?? 0, NeededBy = (shortage?.By).Iso(), NeededFor = shortage?.For ?? "",
         };
     }

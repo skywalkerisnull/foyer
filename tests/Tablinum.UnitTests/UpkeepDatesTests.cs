@@ -82,4 +82,56 @@ public class UpkeepDatesTests
             }
         }
     }
+
+    private static DateOnly On(int month, int day) => new(2026, month, day);
+
+    [Fact]
+    public void Writing_down_an_older_time_moves_nothing()
+    {
+        var christmas = new Rhythm.Yearly(12, 25);
+        var once = UpkeepDates.Finish(christmas, new(On(12, 25), null), On(12, 26));
+        Assert.Equal(new JobDates(new(2027, 12, 25), On(12, 26)), once);
+        Assert.Equal(once, UpkeepDates.Finish(christmas, once, On(3, 1)));
+        // The same day written down twice is still this year's.
+        Assert.Equal(once, UpkeepDates.Finish(christmas, once, On(12, 26)));
+    }
+
+    [Fact]
+    public void Without_one_of_its_records_a_job_is_as_if_it_had_never_been()
+    {
+        var rhythm = new Rhythm.Months(1);
+        List<Finished> all = [];
+        var dates = new JobDates(On(1, 1), null);
+        foreach (var on in (DateOnly[])[On(1, 5), On(2, 10), On(1, 20), On(3, 15)])
+        {
+            var after = UpkeepDates.Finish(rhythm, dates, on);
+            all.Add(new(Guid.CreateVersion7(), on, dates, after.Due));
+            dates = after;
+        }
+
+        // Whichever goes, and whatever order they all go in.
+        for (var first = 0; first < 4; first++)
+        {
+            for (var second = 0; second < 3; second++)
+            {
+                var (rest, now) = UpkeepDates.Without(rhythm, all, all[first].Id, dates.Due);
+                Assert.Equal((rest.Max(r => r.DoneOn), rest.Max(r => r.DoneOn).AddMonths(1)), (now.Done, now.Due));
+                (rest, now) = UpkeepDates.Without(rhythm, rest, rest[second].Id, now.Due);
+                Assert.Equal((rest.Max(r => r.DoneOn), rest.Max(r => r.DoneOn).AddMonths(1)), (now.Done, now.Due));
+                while (rest.Count > 0) (rest, now) = UpkeepDates.Without(rhythm, rest, rest[0].Id, now.Due);
+                Assert.Equal(new JobDates(On(1, 1), null), now);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_date_somebody_chose_between_two_times_stays()
+    {
+        var rhythm = new Rhythm.Months(1);
+        // Done on 5 January, put off from 5 February to 1 June, and done then.
+        Finished first = new(Guid.CreateVersion7(), On(1, 5), new(On(1, 1), null), On(2, 5)), second = new(Guid.CreateVersion7(), On(6, 1), new(On(6, 1), On(1, 5)), On(7, 1));
+        var (rest, now) = UpkeepDates.Without(rhythm, [first, second], first.Id, On(7, 1));
+        Assert.Equal(new JobDates(On(7, 1), On(6, 1)), now);
+        Assert.Equal(new JobDates(On(6, 1), null), UpkeepDates.Without(rhythm, rest, second.Id, now.Due).Dates);
+    }
 }

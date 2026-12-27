@@ -1,8 +1,10 @@
+using System.Security.Cryptography;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
+using Npgsql;
 using Tablinum.Contracts.Things.V1;
 using Tablinum.Data;
 using Tablinum.Infrastructure;
@@ -27,7 +29,11 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock) : Pa
     {
         var ct = context.CancellationToken;
         var id = Checks.Known(request.ThingId, "Thing");
-        var thing = await db.Things.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw Checks.NotFound("Thing");
+        var own = Checks.Own("id", request.Id);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.InTurnAsync(own, ct);
+        if (!await db.HoldThingAsync(id, ct)) throw Checks.NotFound("Thing");
+        var thing = await db.Things.AsNoTracking().FirstAsync(t => t.Id == id, ct);
         var check = new Checks();
         var kind = request.Kind == PaperKind.Unspecified ? PaperKind.Other : request.Kind;
         if (!Enum.IsDefined(kind)) check.Wrong("kind", "Choose one of the kinds.");
@@ -39,15 +45,25 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock) : Pa
         else if (request.Content.Length > PaperFiles.MaxBytes) check.Wrong("content", "That file is bigger than 10 MB.");
         else if (type is null) check.Wrong("content", "Choose a PDF, or a JPEG, PNG or WebP photo.");
         check.Done();
+        if (name.Length == 0) name = kind == PaperKind.Other ? "Paper" : kind.ToString();
+        var hash = SHA256.HashData(request.Content.Span);
+        if (await db.Papers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == own, ct) is { } there)
+        {
+            // Sent twice: it's kept, as this.
+            return (there.ThingId, there.Kind, there.Name) == (id, (short)kind, name) && hash.AsSpan().SequenceEqual(there.Sha256) ? new AddPaperResponse { Paper = ToContract(there, thing.Name, clock) } : throw Checks.Invalid("id", Checks.Saved);
+        }
+
         if (await db.Papers.CountAsync(p => p.ThingId == id, ct) >= PaperFiles.MaxPerThing) throw Checks.Invalid("content", $"This already has {PaperFiles.MaxPerThing} papers. Remove one first.");
 
         var paper = new PaperEntity
         {
-            Id = Guid.CreateVersion7(), ThingId = id, Kind = (short)kind, Name = name.Length > 0 ? name : kind == PaperKind.Other ? "Paper" : kind.ToString(), ContentType = type!, SizeBytes = request.Content.Length, AddedAt = clock.Now,
+            Id = own, ThingId = id, Kind = (short)kind, Name = name, ContentType = type!, SizeBytes = request.Content.Length, Sha256 = hash, AddedAt = clock.Now,
         };
         db.Papers.Add(paper);
-        db.PaperFiles.Add(new PaperFileEntity { PaperId = paper.Id, Content = request.Content.ToByteArray() });
         await db.SaveChangesAsync(ct);
+        // As it came, without a copy: they're big.
+        await db.Database.ExecuteSqlAsync($"INSERT INTO tablinum.paper_files (paper_id, content) VALUES ({paper.Id}, {new NpgsqlParameter<ReadOnlyMemory<byte>> { TypedValue = request.Content.Memory }})", ct);
+        await transaction.CommitAsync(ct);
         return new AddPaperResponse { Paper = ToContract(paper, thing.Name, clock) };
     }
 

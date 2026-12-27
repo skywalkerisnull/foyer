@@ -13,6 +13,7 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     public DbSet<JobEntity> Jobs => Set<JobEntity>();
     public DbSet<JobUseEntity> JobUses => Set<JobUseEntity>();
     public DbSet<ConsumableEntity> Consumables => Set<ConsumableEntity>();
+    public DbSet<PurchaseEntity> Purchases => Set<PurchaseEntity>();
     public DbSet<WorkEntity> Work => Set<WorkEntity>();
     public DbSet<WorkUseEntity> WorkUses => Set<WorkUseEntity>();
     public DbSet<TradeEntity> Trades => Set<TradeEntity>();
@@ -68,6 +69,11 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.Property(c => c.Note).HasMaxLength(300);
             e.HasIndex(c => c.NameKey).IsUnique();
         });
+        model.Entity<PurchaseEntity>(e =>
+        {
+            e.ToTable("purchases");
+            e.HasOne<ConsumableEntity>().WithMany().HasForeignKey(p => p.ConsumableId);
+        });
         model.Entity<WorkEntity>(e =>
         {
             e.ToTable("work", t => t.HasCheckConstraint("ck_work_cost", "cost_cents >= 0"));
@@ -99,6 +105,15 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
         });
         foreach (var property in model.Model.GetEntityTypes().SelectMany(e => e.GetProperties())) property.SetColumnName(Humps().Replace(property.Name, "$1_$2").ToLowerInvariant());
     }
+
+    /// <summary>
+    /// Keeps a thing from being deleted until this transaction is done; false when it has been. Always taken before its jobs and work,
+    /// as deleting it does, or the two would each wait for the other.
+    /// </summary>
+    public async Task<bool> HoldThingAsync(Guid id, CancellationToken ct) => await Things.FromSql($"SELECT * FROM tablinum.things WHERE id = {id} FOR KEY SHARE").AsNoTracking().FirstOrDefaultAsync(ct) is not null;
+
+    /// <summary>Until this transaction is done, another adding something by the same id waits: a form sent twice at once.</summary>
+    public Task InTurnAsync(Guid id, CancellationToken ct) => Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({id.ToString()}, 0))", ct);
 
     [GeneratedRegex("([a-z])([A-Z])")]
     private static partial Regex Humps();

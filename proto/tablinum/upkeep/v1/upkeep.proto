@@ -74,8 +74,8 @@ service UpkeepService {
     };
   }
 
-  // Takes a record back: what it used is put back, and if it was the job's latest, so is the date it was due. For whoever recorded
-  // it, or anyone with the permission tablinum.upkeep.
+  // Takes a record back: what it used is put back, and the job's dates are what the records that stay make them. A date somebody chose
+  // stays. For whoever recorded it, or anyone with the permission tablinum.upkeep.
   rpc DeleteWork(DeleteWorkRequest) returns (DeleteWorkResponse) {
     option (google.api.http) = {delete: "/v1/work/{id}"};
   }
@@ -153,11 +153,16 @@ message Job {
   // When it was last done. Set by the server.
   string last_done = 15;
   repeated Use uses = 16;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 17;
+  // Another each time it's finished, even when its dates stay the same. Set by the server.
+  string round = 18;
 }
 
 // Something done to a thing: a job finished, or a repair.
 message Work {
-  // Set by the server.
+  // A UUID. Empty on create, or the client's own, so that sending the same record twice keeps it once.
   string id = 1;
   string thing_id = 2;
   // Set by the server.
@@ -264,8 +269,8 @@ message DeleteJobResponse {}
 
 message FinishJobRequest {
   string id = 1;
-  // The next_due the caller saw. When the job has another by now, somebody has finished it since and nothing is done. Empty doesn't check.
-  string due = 2;
+  // Required: the job's round as the caller saw it. When it's another by now, somebody has finished it since and nothing is done.
+  string round = 2;
   // As in Work.
   string done_on = 3;
   string person_id = 4;

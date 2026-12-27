@@ -132,12 +132,51 @@ public class JourneyTests(Services services, Browser browser)
         Assert.Empty(problems);
     }
 
-    /// <summary>Not a check: pictures of a lived-in house to look at. TABLINUM_SHOTS says which folder.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_file_too_big_is_said_so(bool javascript)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"]);
+        using var api = await foyer.ApiAsync("parent");
+        using var made = await api.PostAsJsonAsync("/tablinum/v1/things", new { name = "Dishwasher" }, Ct);
+        var thing = JsonDocument.Parse(await made.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("id").GetString();
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = javascript });
+        await page.GotoAsync(new Uri(foyer.Address, $"tablinum/things/{thing}").ToString());
+        var sent = 0;
+        page.Request += (_, r) => { if (r.Method == "POST") sent++; };
+        async Task ChooseAsync(int bytes)
+        {
+            if (!await page.GetByLabel("File").IsVisibleAsync()) await page.GetByText("Add a paper").ClickAsync();
+            var file = new byte[bytes];
+            Manual.CopyTo(file, 0);
+            await page.GetByLabel("File").SetInputFilesAsync(new FilePayload { Name = "manual.pdf", MimeType = "application/pdf", Buffer = file });
+        }
+
+        await ChooseAsync(11 * 1024 * 1024);
+        if (javascript) await Expect(page.Locator("#paper-error")).ToHaveTextAsync("That file is bigger than 10 MB.");
+        await Press(page.Locator("#papers"), "Add").ClickAsync();
+        await Expect(page.Locator("#paper-error")).ToHaveTextAsync("That file is bigger than 10 MB.");
+        if (javascript)
+        {
+            Assert.Equal(0, sent);
+            await ChooseAsync(1000);
+            await Expect(page.Locator("#paper-error")).ToBeEmptyAsync();
+            await Press(page.Locator("#papers"), "Add").ClickAsync();
+            await Expect(page.Locator("#papers a", new() { HasText = "Manual" })).ToBeVisibleAsync();
+            return;
+        }
+
+        // More than the server takes at all: still a page.
+        await ChooseAsync(35 * 1024 * 1024);
+        await Press(page.Locator("#papers"), "Add").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("That file is too big");
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+    }
+
+    /// <summary>A lived-in house on a small phone, a phone and a computer. With TABLINUM_SHOTS set to a folder it also takes pictures, light and dark.</summary>
     [Fact]
-    public async Task Pictures()
+    public async Task No_page_is_wider_than_its_screen()
     {
         var folder = Environment.GetEnvironmentVariable("TABLINUM_SHOTS");
-        Assert.SkipWhen(string.IsNullOrEmpty(folder), "Set TABLINUM_SHOTS to a folder to take them.");
         await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"]);
         using var api = await foyer.ApiAsync("parent");
         async Task<string> Add(string path, object what)
@@ -174,18 +213,21 @@ public class JourneyTests(Services services, Browser browser)
         string[] names = ["home", "attention", "things", "thing", "thing-new", "papers", "upkeep", "job", "job-edit", "consumables", "trades", "trade"];
         foreach (var (size, width) in new[] { ("narrow", 320), ("phone", 390), ("desktop", 1280) })
         {
-            foreach (var theme in new[] { ColorScheme.Light, ColorScheme.Dark })
+            foreach (var theme in string.IsNullOrEmpty(folder) ? [ColorScheme.Light] : new[] { ColorScheme.Light, ColorScheme.Dark })
             {
                 var page = await SignInAsync(foyer, "alex", new() { ColorScheme = theme, ViewportSize = new() { Width = width, Height = width > 1000 ? 1000 : 1500 } });
                 foreach (var (path, name) in pages.Zip(names))
                 {
                     await page.GotoAsync(new Uri(foyer.Address, path).ToString());
-                    var wide = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");
-                    Assert.True(wide <= width, $"{name} is {wide} wide on {size}");
-                    await File.WriteAllBytesAsync(Path.Combine(folder!, $"{size}-{theme.ToString().ToLowerInvariant()}-{name}.png"), await page.ScreenshotAsync(new() { FullPage = true }), Ct);
+                    Assert.True(await WideAsync() <= width, $"{name} is {await WideAsync()} wide on {size}");
+                    if (!string.IsNullOrEmpty(folder)) await File.WriteAllBytesAsync(Path.Combine(folder, $"{size}-{theme.ToString().ToLowerInvariant()}-{name}.png"), await page.ScreenshotAsync(new() { FullPage = true }), Ct);
+                    // And with everything on it opened.
+                    await page.EvaluateAsync("document.querySelectorAll('#app details').forEach(d => d.open = true)");
+                    Assert.True(await WideAsync() <= width, $"{name}, opened, is {await WideAsync()} wide on {size}");
                 }
 
                 await page.Context.CloseAsync();
+                Task<int> WideAsync() => page.EvaluateAsync<int>("document.documentElement.scrollWidth");
             }
         }
     }

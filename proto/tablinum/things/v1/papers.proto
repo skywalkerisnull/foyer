@@ -53,6 +53,8 @@ message AddPaperRequest {
   string name = 3;
   // Base64 in JSON.
   bytes content = 4;
+  // Empty, or a UUID of the client's own, so that sending the same paper twice keeps it once.
+  string id = 5;
 }
 
 message AddPaperResponse {

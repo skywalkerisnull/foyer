@@ -18,13 +18,13 @@
                 }
                 @if (MayDone)
                 {
-                    @if (errors.ContainsKey("due")) { <p class="wrong" role="alert">Somebody has already said this is done. This is how things are now.</p> }
+                    @if (errors.ContainsKey("round")) { <p class="wrong" role="alert">Somebody has already said this is done. This is how things are now.</p> }
                     <div class="btns"><DoneButton Job="job" Main="true" /></div>
-                    <details class="more" open="@(errors.Count > 0 && !errors.ContainsKey("due"))">
+                    <details class="more" open="@(errors.Count > 0 && !errors.ContainsKey("round"))">
                         <summary><Icon Name="down" />Done another day, by somebody else, or with a cost</summary>
                         <form method="post" @onsubmit="FinishAsync" @formname="finish" novalidate>
                             <AntiforgeryToken />
-                            <input type="hidden" name="Finish.Due" value="@job.NextDue" />
+                            <input type="hidden" name="Finish.Round" value="@job.Round" />
                             <DoneFields Prefix="Finish" Said="Finish!" Errors="errors" Who="who" Costs="MayCosts" Today="today" />
                             <button class="btn p">Save as done</button>
                         </form>
@@ -61,6 +61,7 @@
                         <summary><Icon Name="down" />Add something it uses</summary>
                         <form method="post" @onsubmit="UseAsync" @formname="use" novalidate>
                             <AntiforgeryToken />
+                            <Changed Error="@useErrors.GetValueOrDefault("revision")" />
                             @if (others.Count > 0)
                             {
                                 <ChoiceField Label="One you keep already" Name="Uses.Id" Value="@Uses!.Id" Options="others" />
@@ -123,7 +124,7 @@
         try
         {
             var said = Finish!.Read(MayCosts);
-            var done = await Api.FinishAsync(new FinishJobRequest { Id = job!.Id, Due = Finish.Due ?? "", DoneOn = said.DoneOn, PersonId = said.PersonId, TradeId = said.TradeId, Note = said.Note, CostCents = said.CostCents }, Context.RequestAborted);
+            var done = await Api.FinishAsync(new FinishJobRequest { Id = job!.Id, Round = Finish.Round ?? "", DoneOn = said.DoneOn, PersonId = said.PersonId, TradeId = said.TradeId, Note = said.Note, CostCents = said.CostCents }, Context.RequestAborted);
             Nav.NavigateTo($"/tablinum/upkeep?done={done.Work.Id}");
         }
         catch (ApiValidationException ex)

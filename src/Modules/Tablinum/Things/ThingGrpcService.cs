@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -36,9 +37,14 @@ public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock) : Th
     [Authorize(Policy = TablinumPermissions.Things)]
     public override async Task<UpdateThingResponse> UpdateThing(UpdateThingRequest request, ServerCallContext context)
     {
-        var thing = await FindAsync(request.Thing?.Id, context.CancellationToken);
+        var id = Checks.Known(request.Thing?.Id, "Thing");
+        await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var thing = await db.Things.FromSql($"SELECT * FROM tablinum.things WHERE id = {id} FOR NO KEY UPDATE").FirstOrDefaultAsync(context.CancellationToken) ?? throw Checks.NotFound("Thing");
+        Checks.Unchanged(request.Thing!.Revision, thing.Revision);
         Apply(thing, request.Thing);
+        thing.Revision++;
         await db.SaveChangesAsync(context.CancellationToken);
+        await transaction.CommitAsync(context.CancellationToken);
         return new UpdateThingResponse { Thing = ToContract(thing) };
     }
 
@@ -79,6 +85,6 @@ public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock) : Th
     private static Thing ToContract(ThingEntity t) => new()
     {
         Id = t.Id.ToString(), Name = t.Name, Place = t.Place, Kind = (ThingKind)t.Kind, Make = t.Make, Model = t.Model, Serial = t.Serial,
-        BoughtOn = t.BoughtOn.Iso(), BoughtFrom = t.BoughtFrom, WarrantyUntil = t.WarrantyUntil.Iso(), Notes = t.Notes,
+        BoughtOn = t.BoughtOn.Iso(), BoughtFrom = t.BoughtFrom, WarrantyUntil = t.WarrantyUntil.Iso(), Notes = t.Notes, Revision = t.Revision.ToString(CultureInfo.InvariantCulture),
     };
 }

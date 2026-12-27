@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 using OpenTelemetry;
@@ -139,6 +140,32 @@ internal static class Pipeline
             return next(context);
         });
     }
+
+    /// <summary>
+    /// A form with a file too big to take is answered with a page. Left to itself the server hangs up part way, and a browser still
+    /// sending shows nothing at all: so what's sent is read, up to a point, and thrown away. Only from someone signed in.
+    /// </summary>
+    public static void UseTooBig(this WebApplication app) => app.Use(async (context, next) =>
+    {
+        const long MostRead = 200 * 1024 * 1024;
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is not { IsReadOnly: false, MaxRequestBodySize: { } most } limit || !(context.Request.ContentLength > most)
+            || context.User.Identity?.IsAuthenticated != true || AuthSetup.IsApiRequest(context.Request) || AuthSetup.IsHubRequest(context.Request))
+        {
+            await next(context);
+            return;
+        }
+
+        limit.MaxRequestBodySize = null;
+        var read = 0L;
+        while (read < MostRead && await context.Request.BodyReader.ReadAsync(context.RequestAborted) is var part)
+        {
+            read += part.Buffer.Length;
+            context.Request.BodyReader.AdvanceTo(part.Buffer.End);
+            if (part.IsCompleted) break;
+        }
+
+        context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+    });
 
     /// <summary>When the API refuses a page's token, sign in again; when it forbids the call, say so.</summary>
     public static void UseApiFailures(this WebApplication app) => app.Use(async (context, next) =>

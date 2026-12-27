@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Tablinum.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227101500_Tablinum : Migration
+public partial class _20261227110904_Tablinum : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -25,7 +25,8 @@ public partial class _20261227101500_Tablinum : Migration
                 size = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: false),
                 name_key = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                 remaining = table.Column<int>(type: "integer", nullable: false),
-                note = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false)
+                note = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
+                revision = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -50,7 +51,8 @@ public partial class _20261227101500_Tablinum : Migration
                 warranty_until = table.Column<DateOnly>(type: "date", nullable: true),
                 notes = table.Column<string>(type: "character varying(2000)", maxLength: 2000, nullable: false),
                 created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                revision = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -66,11 +68,34 @@ public partial class _20261227101500_Tablinum : Migration
                 name = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: false),
                 does = table.Column<string>(type: "character varying(60)", maxLength: 60, nullable: false),
                 phone = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
-                note = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: false)
+                note = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: false),
+                revision = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_trades", x => x.id);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "purchases",
+            schema: "tablinum",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                consumable_id = table.Column<Guid>(type: "uuid", nullable: false),
+                amount = table.Column<int>(type: "integer", nullable: false),
+                at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_purchases", x => x.id);
+                table.ForeignKey(
+                    name: "FK_purchases_consumables_consumable_id",
+                    column: x => x.consumable_id,
+                    principalSchema: "tablinum",
+                    principalTable: "consumables",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
             });
 
         migrationBuilder.CreateTable(
@@ -93,7 +118,9 @@ public partial class _20261227101500_Tablinum : Migration
                 next_due = table.Column<DateOnly>(type: "date", nullable: false),
                 last_done = table.Column<DateOnly>(type: "date", nullable: true),
                 created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                revision = table.Column<int>(type: "integer", nullable: false),
+                round = table.Column<int>(type: "integer", nullable: false)
             },
             constraints: table =>
             {
@@ -119,6 +146,7 @@ public partial class _20261227101500_Tablinum : Migration
                 name = table.Column<string>(type: "character varying(120)", maxLength: 120, nullable: false),
                 content_type = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                 size_bytes = table.Column<int>(type: "integer", nullable: false),
+                sha256 = table.Column<byte[]>(type: "bytea", nullable: true),
                 added_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
             },
             constraints: table =>
@@ -297,6 +325,12 @@ public partial class _20261227101500_Tablinum : Migration
             column: "thing_id");
 
         migrationBuilder.CreateIndex(
+            name: "IX_purchases_consumable_id",
+            schema: "tablinum",
+            table: "purchases",
+            column: "consumable_id");
+
+        migrationBuilder.CreateIndex(
             name: "IX_work_done_on",
             schema: "tablinum",
             table: "work",
@@ -354,6 +388,10 @@ public partial class _20261227101500_Tablinum : Migration
 
         migrationBuilder.DropTable(
             name: "paper_files",
+            schema: "tablinum");
+
+        migrationBuilder.DropTable(
+            name: "purchases",
             schema: "tablinum");
 
         migrationBuilder.DropTable(

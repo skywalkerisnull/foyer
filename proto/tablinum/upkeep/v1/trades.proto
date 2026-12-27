@@ -55,6 +55,9 @@ message Trade {
   string last_on = 8;
   // In cents; 0 when it isn't known or isn't yours to see.
   int32 last_cost_cents = 9;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 10;
 }
 
 message ListTradesRequest {}

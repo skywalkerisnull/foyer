@@ -18,6 +18,8 @@ public sealed class ThingEntity
     public string Notes { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    /// <summary>One more with every change, so an old page can't undo one. So on the others that have it.</summary>
+    public int Revision { get; set; }
     public List<PaperEntity> Papers { get; } = [];
     public List<JobEntity> Jobs { get; } = [];
 }
@@ -32,6 +34,8 @@ public sealed class PaperEntity
     public string Name { get; set; } = "";
     public string ContentType { get; set; } = "";
     public int SizeBytes { get; set; }
+    /// <summary>To tell the same file sent twice.</summary>
+    public byte[]? Sha256 { get; set; }
     public DateTimeOffset AddedAt { get; set; }
 }
 
@@ -61,6 +65,9 @@ public sealed class JobEntity
     public DateOnly? LastDone { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    public int Revision { get; set; }
+    /// <summary>One more each time it's finished: its dates can stay as they were.</summary>
+    public int Round { get; set; }
     public List<JobUseEntity> Uses { get; } = [];
     public List<WorkEntity> Work { get; } = [];
 
@@ -95,7 +102,17 @@ public sealed class ConsumableEntity
     public string NameKey { get; set; } = "";
     public int Remaining { get; set; }
     public string Note { get; set; } = "";
+    public int Revision { get; set; }
     public List<JobUseEntity> Uses { get; } = [];
+}
+
+/// <summary>Something bought, by the id its form had, so a button pressed twice adds it once.</summary>
+public sealed class PurchaseEntity
+{
+    public Guid Id { get; set; }
+    public Guid ConsumableId { get; set; }
+    public int Amount { get; set; }
+    public DateTimeOffset At { get; set; }
 }
 
 public sealed class WorkEntity
@@ -138,5 +155,6 @@ public sealed class TradeEntity
     public string Does { get; set; } = "";
     public string Phone { get; set; } = "";
     public string Note { get; set; } = "";
+    public int Revision { get; set; }
     public List<WorkEntity> Work { get; } = [];
 }

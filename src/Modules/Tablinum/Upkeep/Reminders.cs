@@ -21,6 +21,16 @@ public static class Reminders
 
     public static bool IsTime(DateOnly due, NotificationLead lead, TimeZoneInfo zone, DateTimeOffset now) => At(due, lead, zone) is var at && at <= now && now < at + Grace;
 
+    /// <summary>
+    /// Whether to say what to buy. Stock can run short long after its moment, and it's worth saying until the day it's needed: then in the
+    /// daytime, whatever hour that was found out.
+    /// </summary>
+    public static bool IsTimeToBuy(DateOnly needed, NotificationLead lead, TimeZoneInfo zone, DateTimeOffset now)
+    {
+        var (at, here) = (At(needed, lead, zone), TimeZoneInfo.ConvertTime(now, zone));
+        return at <= now && DateOnly.FromDateTime(here.DateTime) <= needed && (now < at.AddHours(1) || here.Hour is >= 8 and < 20);
+    }
+
     /// <summary>The moment, by the clock on the household's wall. A time the clocks skip is the one after.</summary>
     public static DateTimeOffset At(DateOnly due, NotificationLead lead, TimeZoneInfo zone)
     {
@@ -70,7 +80,7 @@ public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, Home
 
         // Remembered by the day it's for, so choosing another lead doesn't say it twice.
         async Task<bool> SendAsync(NotificationKind kind, Listener to, string about, DateOnly due, Notice notice) =>
-            Reminders.IsTime(due, to.Lead ?? kind.Lead!, zone, now)
+            (kind == Reminders.BuyFirst ? Reminders.IsTimeToBuy(due, to.Lead ?? kind.Lead!, zone, now) : Reminders.IsTime(due, to.Lead ?? kind.Lead!, zone, now))
             && await notifier.SendOnceAsync(TablinumModule.Id, kind, to.Subject, about, new DateTimeOffset(due, TimeOnly.MinValue, TimeSpan.Zero), notice, ct);
     }
 }

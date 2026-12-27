@@ -59,6 +59,18 @@ internal sealed class Checks
     }
 
     public static RpcException Invalid(string field, string message) => Invalid(new Dictionary<string, string> { [field] = message });
+    public const string Changed = "Someone changed this while you had it open. Look at it as it is now, then save again if yours is still right.";
+    public const string Saved = "That one's already saved. Save again to record this as well.";
+
+    /// <summary>Refuses an update made from a state that has since gone. Asked with the row held.</summary>
+    public static void Unchanged(string read, int now)
+    {
+        if (read.Length > 0 && read != now.ToString(CultureInfo.InvariantCulture)) throw Invalid("revision", Changed);
+    }
+
+    /// <summary>The client's own id for what it's adding, or a new one.</summary>
+    public static Guid Own(string field, string said) => said.Length == 0 ? Guid.CreateVersion7() : Guid.TryParse(said, out var id) && id != Guid.Empty ? id : throw Invalid(field, "That isn't an id.");
+
     public static RpcException NotFound(string what) => new(new Status(StatusCode.NotFound, $"{what} not found."));
     public static RpcException NotYours() => new(new Status(StatusCode.PermissionDenied, "That isn't yours to change."));
 

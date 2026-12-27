@@ -65,6 +65,9 @@ message Consumable {
   // When there first won't be enough, and the job then; empty when there are enough.
   string needed_by = 8;
   string needed_for = 9;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 10;
 }
 
 message ListConsumablesRequest {}
@@ -97,6 +100,8 @@ message CountConsumableRequest {
     // How many to add to what's there.
     int32 bought = 3;
   }
+  // With bought: a UUID of the client's own, so that sending the same purchase twice adds it once.
+  string purchase_id = 4;
 }
 
 message CountConsumableResponse {

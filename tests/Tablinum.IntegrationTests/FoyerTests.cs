@@ -77,13 +77,13 @@ public class FoyerTests(Services services)
         foreach (var page in (string[])[$"things/{Guid.NewGuid()}", $"upkeep/{Guid.NewGuid()}", $"trades/{Guid.NewGuid()}", $"consumables/{Guid.NewGuid()}", $"papers/{Guid.NewGuid()}/file"]) (await alex.GetAsync("/tablinum/" + page, Ct)).Is(HttpStatusCode.NotFound);
 
         // Done with one press, once, and undone.
-        var done = await robin.SendFormAsync("/tablinum/upkeep", $"/tablinum/upkeep/{job.Id()}/done", ("due", House.In(0)));
+        var done = await robin.SendFormAsync("/tablinum/upkeep", $"/tablinum/upkeep/{job.Id()}/done", ("round", "0"));
         done.Is(HttpStatusCode.Redirect);
         Assert.Contains("?done=", done.Headers.Location!.OriginalString);
         var after = await robin.GetStringAsync(done.Headers.Location.OriginalString, Ct);
         Assert.Contains("/undo", after);
         Assert.DoesNotContain("already said", after);
-        var twice = await alex.SendFormAsync("/tablinum/upkeep/new", $"/tablinum/upkeep/{job.Id()}/done", ("due", House.In(0)));
+        var twice = await alex.SendFormAsync("/tablinum/upkeep/new", $"/tablinum/upkeep/{job.Id()}/done", ("round", "0"));
         Assert.Contains("already said", await alex.GetStringAsync(twice.Headers.Location!.OriginalString, Ct));
         var work = (await adult.GetItAsync("work")).All("work").Single().Id();
         for (var i = 0; i < 2; i++) (await robin.SendFormAsync("/tablinum/upkeep", $"/tablinum/work/{work}/undo", ("job", job.Id()))).Is(HttpStatusCode.Redirect);
@@ -112,7 +112,7 @@ public class FoyerTests(Services services)
         await adult.JobAsync(thing, "Anyone's", 3);
         await adult.JobAsync(thing, "Robin's", 3, robin);
         var filter = (await adult.PostItAsync("consumables", new { name = "Filter", size = "20 cm" })).Id();
-        await adult.JobAsync(thing, "Change it", 8, uses: [new { consumableId = filter, amount = 1 }]);
+        await adult.JobAsync(thing, "Change it", 12, uses: [new { consumableId = filter, amount = 1 }]);
 
         // 5 pm in Brisbane, the day before.
         var due = House.Today.AddDays(3);
@@ -123,8 +123,25 @@ public class FoyerTests(Services services)
         var said = foyer.Pushes.Sent.Select(s => (s.Endpoint, s.Notice.Title)).ToList();
         Assert.Equal(2, said.Count(s => s.Title == "Anyone's: due tomorrow"));
         Assert.Equal([childs], said.Where(s => s.Title.StartsWith("Robin", StringComparison.Ordinal)).Select(s => s.Endpoint));
-        Assert.Equal(2, await RoundAsync(foyer, Reminders.At(House.Today.AddDays(8), Reminders.BuyFirst.Lead!, Brisbane)));
+        Assert.Equal(2, await RoundAsync(foyer, Reminders.At(House.Today.AddDays(12), Reminders.BuyFirst.Lead!, Brisbane)));
         Assert.Contains(foyer.Pushes.Sent, s => s.Endpoint == adults && s.Notice.Title == "Buy 1 × filter, 20 cm");
+    }
+
+    [Fact]
+    public async Task Whats_run_short_late_is_still_said()
+    {
+        await using var foyer = await House.StartAsync(services, split: false);
+        using var adult = await foyer.ApiAsync("parent");
+        await adult.MeAsync();
+        await SignUpAsync(adult);
+        var filter = (await adult.PostItAsync("consumables", new { name = "Filter", left = 1 })).Id();
+        await adult.JobAsync(await adult.ThingAsync(), "Change it", 3, uses: [new { consumableId = filter, amount = 1 }]);
+        // Four days after the moment for it, the last one is used for something else.
+        var noon = new DateTimeOffset(House.Today.ToDateTime(new TimeOnly(2, 0)), TimeSpan.Zero);
+        Assert.Equal(0, await RoundAsync(foyer, noon));
+        await adult.PostItAsync($"consumables/{filter}:count", new { left = 0 });
+        Assert.Equal(1, await RoundAsync(foyer, noon));
+        Assert.Equal(0, await RoundAsync(foyer, noon.AddHours(1)));
     }
 
     private static readonly TimeZoneInfo Brisbane = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
@@ -179,7 +196,7 @@ public class FoyerTests(Services services)
         Assert.Contains("Test them", added);
         var job = (await adult.GetItAsync("jobs")).All("jobs").Single();
         Assert.Contains("Test them", await CallAsync("house_overview", []));
-        await CallAsync("finish_upkeep_job", new() { ["jobId"] = job.Id(), ["due"] = House.In(0) });
+        await CallAsync("finish_upkeep_job", new() { ["jobId"] = job.Id(), ["round"] = "0" });
         Assert.Equal(House.In(0), (await adult.GetItAsync($"jobs/{job.Id()}")).Say("lastDone"));
 
         var held = System.Text.RegularExpressions.Regex.Match(await CallAsync("delete_thing", new() { ["thingId"] = thing }), "callId \"([^\"]+)\"").Groups[1].Value;

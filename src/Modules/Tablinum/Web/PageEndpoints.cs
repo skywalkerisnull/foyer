@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using System.Globalization;
 using Tablinum.Contracts.Upkeep.V1;
 
 namespace Tablinum.Web;
@@ -30,12 +31,12 @@ internal static class PageEndpoints
         }).RequireAuthorization(TablinumPermissions.Things);
 
         // "Done", with nothing more to say. From wherever it was pressed, back to there.
-        routes.MapPost("/upkeep/{id:guid}/done", async (Guid id, [FromForm] string? due, [FromForm] Guid? thing, TablinumClient api, CancellationToken ct) =>
+        routes.MapPost("/upkeep/{id:guid}/done", async (Guid id, [FromForm] string? round, [FromForm] Guid? thing, TablinumClient api, CancellationToken ct) =>
         {
             var page = thing is null ? "/tablinum/upkeep" : $"/tablinum/things/{thing}";
             try
             {
-                return Results.LocalRedirect($"{page}?done={(await api.FinishAsync(new FinishJobRequest { Id = id.ToString(), Due = due ?? "" }, ct)).Work.Id}");
+                return Results.LocalRedirect($"{page}?done={(await api.FinishAsync(new FinishJobRequest { Id = id.ToString(), Round = round ?? "" }, ct)).Work.Id}");
             }
             catch (ApiValidationException)
             {
@@ -51,14 +52,24 @@ internal static class PageEndpoints
 
         routes.MapPost("/upkeep/{id:guid}/uses/{consumable:guid}/remove", async (Guid id, Guid consumable, [FromForm(Name = "__RequestVerificationToken")] string? _, TablinumClient api, CancellationToken ct) =>
         {
-            var job = await api.JobAsync(id.ToString(), ct);
-            if (job.Uses.FirstOrDefault(u => u.ConsumableId == consumable.ToString()) is { } use)
+            // Only this goes. When somebody saves the job in between, it's read again as they left it.
+            for (var tries = 3; ; tries--)
             {
-                job.Uses.Remove(use);
-                await api.SaveAsync(job, ct);
-            }
+                var job = await api.JobAsync(id.ToString(), ct);
+                try
+                {
+                    if (job.Uses.FirstOrDefault(u => u.ConsumableId == consumable.ToString()) is { } use)
+                    {
+                        job.Uses.Remove(use);
+                        await api.SaveAsync(job, ct);
+                    }
 
-            return Results.LocalRedirect($"/tablinum/upkeep/{id}#uses");
+                    return Results.LocalRedirect($"/tablinum/upkeep/{id}#uses");
+                }
+                catch (ApiValidationException e) when (tries > 0 && e.Fields.ContainsKey("revision"))
+                {
+                }
+            }
         }).RequireAuthorization(TablinumPermissions.Upkeep);
 
         routes.MapPost("/work/{id:guid}/undo", async (Guid id, [FromForm] Guid? thing, [FromForm] Guid? job, TablinumClient api, CancellationToken ct) =>
@@ -75,10 +86,12 @@ internal static class PageEndpoints
             return Results.LocalRedirect(job is not null ? $"/tablinum/upkeep/{job}" : thing is not null ? $"/tablinum/things/{thing}" : "/tablinum/upkeep");
         }).RequireAuthorization(TablinumPermissions.Done);
 
-        routes.MapPost("/consumables/{id:guid}/count", async (Guid id, [FromForm] int? left, [FromForm] int? bought, TablinumClient api, CancellationToken ct) =>
+        routes.MapPost("/consumables/{id:guid}/count", async (Guid id, [FromForm] string? left, [FromForm] string? bought, [FromForm] string? purchase, TablinumClient api, CancellationToken ct) =>
         {
+            // As typed: "1,500" and "1e3" are answered on the page, like any other that isn't a count.
+            var number = int.TryParse((bought ?? left)?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : -1;
             var count = new CountConsumableRequest { Id = id.ToString() };
-            if (bought is { } more) count.Bought = more; else count.Left = left ?? -1;
+            if (bought is not null) (count.Bought, count.PurchaseId) = (number, purchase ?? ""); else count.Left = number;
             try
             {
                 await api.CountAsync(count, ct);

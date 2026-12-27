@@ -53,6 +53,12 @@ public class RulesTests
     [InlineData("38.5", 3850)]
     [InlineData("38.505", null)]
     [InlineData("-5", null)]
+    [InlineData("38,50", null)] // some write cents so; $3,850 it isn't
+    [InlineData("1,14,900", null)]
+    [InlineData("12,345,6", null)]
+    [InlineData("1149,000", null)]
+    [InlineData("12,345.60", 1234560)]
+    [InlineData("$", null)]
     [InlineData("lots", null)]
     public void Money_as_typed(string typed, int? cents) => Assert.Equal(cents, Text.Cents(typed));
 
@@ -96,6 +102,17 @@ public class RulesTests
     [InlineData("2026-12-26T19:00:00Z", false)] // too late to be worth saying
     public void A_reminder_has_its_moment(string now, bool time) =>
         Assert.Equal(time, Reminders.IsTime(Today, new NotificationLead(1, new TimeOnly(17, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"), DateTimeOffset.Parse(now, CultureInfo.InvariantCulture)));
+
+    [Theory]
+    [InlineData("2026-12-19T22:59:00Z", false)]
+    [InlineData("2026-12-19T23:00:00Z", true)] // 9 am in Brisbane, a week before
+    [InlineData("2026-12-23T03:00:00Z", true)] // ran short days after that
+    [InlineData("2026-12-23T12:00:00Z", false)] // 10 pm: in the morning
+    [InlineData("2026-12-23T22:00:00Z", true)]
+    [InlineData("2026-12-27T09:59:00Z", true)] // the day itself
+    [InlineData("2026-12-27T22:00:00Z", false)] // gone
+    public void Whats_to_buy_is_said_whenever_its_found_out(string now, bool time) =>
+        Assert.Equal(time, Reminders.IsTimeToBuy(Today, new NotificationLead(7, new TimeOnly(9, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"), DateTimeOffset.Parse(now, CultureInfo.InvariantCulture)));
 
     [Fact]
     public void A_reminder_at_a_time_the_clocks_skip_comes_after() =>

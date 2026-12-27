@@ -6,8 +6,10 @@ namespace Tablinum.Web;
 public sealed class DoneInput
 {
     public string? What { get; set; }
-    /// <summary>The next due date the page showed, for a job.</summary>
-    public string? Due { get; set; }
+    /// <summary>The job's round when the page was shown, for a job.</summary>
+    public string? Round { get; set; }
+    /// <summary>A repair's own id, so one sent twice is recorded once.</summary>
+    public string? Id { get; set; }
     public string? On { get; set; }
     /// <summary>"person:" or "trade:" and an id; empty is whoever is asking.</summary>
     public string? Who { get; set; }
@@ -18,7 +20,7 @@ public sealed class DoneInput
     public Work Read(bool costs)
     {
         var cents = costs ? Text.Cents(Cost) : 0;
-        if (cents is null) throw new ApiValidationException("Check the cost.", new Dictionary<string, string> { ["costCents"] = "Enter an amount, such as 240 or 38.50." });
+        if (cents is null) throw new ApiValidationException("Check the cost.", new Dictionary<string, string> { ["costCents"] = "Enter dollars, with a point before any cents: 240, 38.50 or 1,149." });
         return new Work { DoneOn = On ?? "", Note = Note ?? "", CostCents = cents.Value, PersonId = After("person:"), TradeId = After("trade:") };
     }
 

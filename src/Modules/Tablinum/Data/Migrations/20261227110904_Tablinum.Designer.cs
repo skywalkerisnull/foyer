@@ -13,8 +13,8 @@ using Tablinum.Data;
 namespace Tablinum.Data.Migrations;
 
 [DbContext(typeof(TablinumDbContext))]
-[Migration("20261227101500_Tablinum")]
-partial class _20261227101500_Tablinum
+[Migration("20261227110904_Tablinum")]
+partial class _20261227110904_Tablinum
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -55,6 +55,10 @@ partial class _20261227101500_Tablinum
                 b.Property<int>("Remaining")
                     .HasColumnType("integer")
                     .HasColumnName("remaining");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
 
                 b.Property<string>("Size")
                     .IsRequired()
@@ -117,6 +121,14 @@ partial class _20261227101500_Tablinum
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
+                b.Property<int>("Round")
+                    .HasColumnType("integer")
+                    .HasColumnName("round");
 
                 b.PrimitiveCollection<List<string>>("Steps")
                     .IsRequired()
@@ -210,6 +222,10 @@ partial class _20261227101500_Tablinum
                     .HasColumnType("character varying(120)")
                     .HasColumnName("name");
 
+                b.Property<byte[]>("Sha256")
+                    .HasColumnType("bytea")
+                    .HasColumnName("sha256");
+
                 b.Property<int>("SizeBytes")
                     .HasColumnType("integer")
                     .HasColumnName("size_bytes");
@@ -239,6 +255,32 @@ partial class _20261227101500_Tablinum
                 b.HasKey("PaperId");
 
                 b.ToTable("paper_files", "tablinum");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.PurchaseEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Amount")
+                    .HasColumnType("integer")
+                    .HasColumnName("amount");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid>("ConsumableId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("consumable_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ConsumableId");
+
+                b.ToTable("purchases", "tablinum");
             });
 
         modelBuilder.Entity("Tablinum.Data.ThingEntity", b =>
@@ -296,6 +338,10 @@ partial class _20261227101500_Tablinum
                     .HasColumnType("character varying(60)")
                     .HasColumnName("place");
 
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
                 b.Property<string>("Serial")
                     .IsRequired()
                     .HasMaxLength(80)
@@ -345,6 +391,10 @@ partial class _20261227101500_Tablinum
                     .HasMaxLength(30)
                     .HasColumnType("character varying(30)")
                     .HasColumnName("phone");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
 
                 b.HasKey("Id");
 
@@ -513,6 +563,15 @@ partial class _20261227101500_Tablinum
                 b.HasOne("Tablinum.Data.PaperEntity", null)
                     .WithOne()
                     .HasForeignKey("Tablinum.Data.PaperFileEntity", "PaperId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Tablinum.Data.PurchaseEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.ConsumableEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ConsumableId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

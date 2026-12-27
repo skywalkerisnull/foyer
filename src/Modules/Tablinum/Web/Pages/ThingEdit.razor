@@ -11,6 +11,8 @@
         <section>
             <form method="post" @onsubmit="SaveAsync" @formname="thing" novalidate>
                 <AntiforgeryToken />
+                <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <Changed Error="@Wrong("revision")" Now="@Now" />
                 <TextField Label="Name" Name="Form.Name" Value="@Form.Name" Max="80" Error="@Wrong("name")" />
                 <div class="pair">
                     <TextField Label="Room or place" Name="Form.Place" Value="@Form.Place" Max="60" List="places" Error="@Wrong("place")" />
@@ -48,6 +50,8 @@
 @code {
     public sealed class Input
     {
+        /// <summary>Which state of it the form was filled in from.</summary>
+        public string? Revision { get; set; }
         public string? Name { get; set; }
         public string? Place { get; set; }
         public int Kind { get; set; }
@@ -70,6 +74,11 @@
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add a thing";
     private string Back => Id is null ? "/tablinum/things" : $"/tablinum/things/{Id}";
+    private IEnumerable<(string, string, string?)>? Now => thing is null ? null :
+    [
+        ("Name", thing.Name, Form!.Name), ("Room or place", thing.Place, Form.Place), ("Kind", Text.Of(thing.Kind), Text.Of((ThingKind)Form.Kind)), ("Make", thing.Make, Form.Make), ("Model", thing.Model, Form.Model),
+        ("Serial number", thing.Serial, Form.Serial), ("Bought on", Text.Full(thing.BoughtOn), Text.Full(Form.BoughtOn ?? "")), ("Bought from", thing.BoughtFrom, Form.BoughtFrom), ("Warranty until", Text.Full(thing.WarrantyUntil), Text.Full(Form.WarrantyUntil ?? "")), ("Notes", thing.Notes, Form.Notes),
+    ];
     private string? Wrong(string field) => errors.GetValueOrDefault(field);
 
     protected override async Task OnInitializedAsync()
@@ -83,7 +92,7 @@
 
         Form ??= thing is null ? new Input { Kind = 1 } : new Input
         {
-            Name = thing.Name, Place = thing.Place, Kind = (int)thing.Kind, Make = thing.Make, Model = thing.Model, Serial = thing.Serial, BoughtOn = thing.BoughtOn, BoughtFrom = thing.BoughtFrom, WarrantyUntil = thing.WarrantyUntil, Notes = thing.Notes,
+            Revision = thing.Revision, Name = thing.Name, Place = thing.Place, Kind = (int)thing.Kind, Make = thing.Make, Model = thing.Model, Serial = thing.Serial, BoughtOn = thing.BoughtOn, BoughtFrom = thing.BoughtFrom, WarrantyUntil = thing.WarrantyUntil, Notes = thing.Notes,
         };
     }
 
@@ -94,13 +103,14 @@
         {
             saved = await Api.SaveAsync(new Thing
             {
-                Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Place = Form.Place ?? "", Kind = (ThingKind)Form.Kind, Make = Form.Make ?? "", Model = Form.Model ?? "", Serial = Form.Serial ?? "",
+                Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", Place = Form.Place ?? "", Kind = (ThingKind)Form.Kind, Make = Form.Make ?? "", Model = Form.Model ?? "", Serial = Form.Serial ?? "",
                 BoughtOn = Form.BoughtOn ?? "", BoughtFrom = Form.BoughtFrom ?? "", WarrantyUntil = Form.WarrantyUntil ?? "", Notes = Form.Notes ?? "",
             }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
+            if (errors.ContainsKey("revision")) Form!.Revision = (thing = await Api.ThingAsync(Id!.Value.ToString(), Context.RequestAborted)).Revision;
             return;
         }
 

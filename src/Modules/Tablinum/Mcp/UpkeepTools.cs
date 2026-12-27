@@ -64,11 +64,11 @@ internal sealed class UpkeepTools(TablinumClient api)
     [Rpc("GetJob", "FinishJob")]
     [McpServerTool(Name = "finish_upkeep_job", Title = "A job is done", Destructive = false, OpenWorld = false)]
     [Description("Records that a job was done, uses up its consumables and sets when it's next due. Only when the person says it's been done.")]
-    public async Task<string> Finish([Description(FromList)] string jobId, [Description("The nextDue you saw, so it isn't finished twice.")] string due, [Description("YYYY-MM-DD; leave out for today.")] string? doneOn = null,
+    public async Task<string> Finish([Description(FromList)] string jobId, [Description("The job's round you saw, so it isn't finished twice.")] string round, [Description("YYYY-MM-DD; leave out for today.")] string? doneOn = null,
         [Description("From list_household, when it wasn't the person asking.")] string? personId = null, [Description("From list_trades, when a trade did it.")] string? tradeId = null, string? note = null, int costCents = 0, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(due)) throw new McpException("Give the job's nextDue from list_upkeep_jobs.");
-        return HouseGuide.Json(await api.FinishAsync(new FinishJobRequest { Id = (await api.JobAsync(jobId, ct)).Id, Due = due, DoneOn = doneOn ?? "", PersonId = personId ?? "", TradeId = tradeId ?? "", Note = note ?? "", CostCents = costCents }, ct));
+        if (string.IsNullOrWhiteSpace(round)) throw new McpException("Give the job's round from list_upkeep_jobs.");
+        return HouseGuide.Json(await api.FinishAsync(new FinishJobRequest { Id = (await api.JobAsync(jobId, ct)).Id, Round = round, DoneOn = doneOn ?? "", PersonId = personId ?? "", TradeId = tradeId ?? "", Note = note ?? "", CostCents = costCents }, ct));
     }
 
     [Rpc("ListWork")]
