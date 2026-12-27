@@ -181,6 +181,7 @@ small { font-size: var(--fs-s); }
 .switch--figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 34rem; }
 .switch--figures a { padding: var(--s-2) var(--s-3); gap: 0; text-align: left; }
 .switch--figures b { font-size: var(--fs-row); color: var(--c-ink); }
+.switch :is(.who, .num) { white-space: normal; } /* a long name or sum wraps in its choice, rather than widening the page */
 .period { display: inline-flex; align-items: center; gap: var(--s-1); font-weight: var(--fw-medium); }
 @media (min-width: 48rem) { .switch a { min-height: calc(var(--control) - 4px); } }
 
