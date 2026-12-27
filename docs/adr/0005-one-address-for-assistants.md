@@ -1,6 +1,6 @@
 # ADR-0005: One address for assistants
 
-27 December 2026. Accepted.
+27 December 2026. Accepted. What an assistant may do, and with what token, is ADR-0006.
 
 ## Context
 
