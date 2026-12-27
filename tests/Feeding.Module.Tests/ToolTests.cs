@@ -252,6 +252,28 @@ public class ToolTests(Containers containers)
     }
 
     [Fact]
+    public async Task What_was_eaten_together_is_put_right_by_name_of_any_of_it()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=" + Sydney);
+        await using var helper = await ConnectAsync(app);
+        using var api = await app.ApiAsync();
+        var (pear, ham) = ((await api.FoodAsync("Pear")).Id, (await api.FoodAsync("Ham")).Id);
+        var past = $"{DateTime.UtcNow.Year - 1}-05-01 12:00";
+        var id = (string)(await helper.ReadAsync("log_solids", new { foodIds = new[] { pear }, notes = "Half", time = past }))["servings"]![0]!["id"]!;
+        static IEnumerable<string> Names(JsonNode of) => of["servings"]!.AsArray().Select(s => (string)s!["name"]!).Order();
+        var now = await helper.ReadAsync("change_sitting", new { id, addFoodIds = new[] { ham }, newFoods = new[] { new { name = "Kiwi", allergen = false } }, takeOffFoodIds = new[] { pear } });
+        Assert.Equal(["Ham", "Kiwi"], Names(now));
+        // Only what's given changes.
+        Assert.Equal(("Half", "MEAL_OF_DAY_LUNCH"), ((string)now["notes"]!, (string)now["mealOfDay"]!));
+        Assert.Null(now["version"]);
+        Assert.Contains("wasn't eaten then", (await helper.TryAsync("change_sitting", new { id, takeOffFoodIds = new[] { pear } })).Text);
+        Assert.Equal(["Ham", "Kiwi", "Pear"], Names(await helper.ReadAsync("restore_sitting", new { id })));
+        Assert.Contains("Deleted", (await helper.TryAsync("delete_sitting", new { id })).Text);
+        Assert.Equal(["Ham", "Kiwi", "Pear"], Names(await helper.ReadAsync("restore_sitting", new { id })));
+        Assert.Equal(["Ham", "Kiwi", "Pear"], Names(await helper.ReadAsync("get_sitting", new { id })));
+    }
+
+    [Fact]
     public async Task Foods_meals_and_the_plan_are_looked_after()
     {
         await using var app = await FeedingApp.StartAsync(containers);

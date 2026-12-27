@@ -228,7 +228,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
 
     [Rpc("GetServing", "UpdateServing")]
     [McpServerTool(Name = "change_solids", Title = "Change solids", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Changes when solids were given, which meal of the day it was, or the notes. What was eaten can't be changed: delete it and log it again. Only what's given changes.")]
+    [Description("Changes when solids were given, which meal of the day it was, or the notes. change_sitting changes what was eaten, or everything eaten then at once. Only what's given changes.")]
     public async Task<string> ChangeSolids([Description("As list_entries gives it, such as food-12 or meal-7.")] string id, DayMeal? meal = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, CancellationToken ct = default)
     {
         var (kind, number) = id.Split('-') switch
