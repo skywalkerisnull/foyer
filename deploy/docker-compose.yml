@@ -68,13 +68,15 @@ services:
     environment:
       MTX_PATHS_NURSERY_SOURCE: ${FEEDING_CAMERA_SOURCE:-}
       MTX_AUTHINTERNALUSERS_0_PASS: ${FEEDING_CAMERA_PASSWORD:-sha256:unset}
-      # What a browser is told to ask for the picture: a container's own address is no use to it.
+      # What a browser is told to ask for the picture: a container's own address is no use to it. Home's own first, then after a comma
+      # the one it has from outside, where the router lets the port below through.
       MTX_WEBRTCADDITIONALHOSTS: ${FEEDING_CAMERA_HOST:-192.168.1.10}
+      MTX_WEBRTCLOCALUDPADDRESS: ":${FEEDING_CAMERA_PORT:-3478}"
     volumes:
       - ./feeding/mediamtx.yml:/mediamtx.yml:ro
     ports:
       # The picture itself, encrypted for whoever Foyer let ask. The signalling (8889) isn't published.
-      - "0.0.0.0:3478:3478/udp"
+      - "0.0.0.0:${FEEDING_CAMERA_PORT:-3478}:${FEEDING_CAMERA_PORT:-3478}/udp"
     networks:
       - feeding
 
