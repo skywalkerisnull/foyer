@@ -13,8 +13,8 @@ application, made of parts, that runs as a single container or as a container fo
 | Tablinum (working name) | Things in the house, their manuals, receipts, warranties and upkeep | not started | |
 | Potager (working name) | The garden | not started | |
 
-**Status: a proposal.** There is no code yet.
+**Status:** the shared base is built and tested with two stand-in parts. Mise moves in next.
 
-- [The proposed design](docs/design/README.md) and a [clickable mock-up](docs/design/mockup/index.html): what to build, in what order, and what's still to decide
+- [The design](docs/design/README.md) and a [clickable mock-up](docs/design/mockup/index.html): what is being built, and in what order
 - [ADR-0001](docs/adr/0001-modules-run-whole-or-split.md): how one build runs whole or split
 - [Research](docs/research/README.md): what was found, with sources
