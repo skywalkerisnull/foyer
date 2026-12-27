@@ -13,8 +13,8 @@ using Tablinum.Data;
 namespace Tablinum.Data.Migrations;
 
 [DbContext(typeof(TablinumDbContext))]
-[Migration("20261227134905_DueChosen")]
-partial class _20261227134905_DueChosen
+[Migration("20261227135834_DueBy")]
+partial class _20261227135834_DueBy
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -88,9 +88,9 @@ partial class _20261227134905_DueChosen
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
-                b.Property<bool>("DueChosen")
-                    .HasColumnType("boolean")
-                    .HasColumnName("due_chosen");
+                b.Property<int>("DueBy")
+                    .HasColumnType("integer")
+                    .HasColumnName("due_by");
 
                 b.Property<int?>("EveryMonths")
                     .HasColumnType("integer")
@@ -432,9 +432,9 @@ partial class _20261227134905_DueChosen
                     .HasColumnType("date")
                     .HasColumnName("due_before");
 
-                b.Property<bool>("DueChosenBefore")
-                    .HasColumnType("boolean")
-                    .HasColumnName("due_chosen_before");
+                b.Property<int>("DueByBefore")
+                    .HasColumnType("integer")
+                    .HasColumnName("due_by_before");
 
                 b.Property<Guid?>("JobId")
                     .HasColumnType("uuid")

@@ -5,38 +5,38 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Tablinum.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227134905_DueChosen : Migration
+public partial class _20261227135834_DueBy : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AddColumn<bool>(
-            name: "due_chosen_before",
+        migrationBuilder.AddColumn<int>(
+            name: "due_by_before",
             schema: "tablinum",
             table: "work",
-            type: "boolean",
+            type: "integer",
             nullable: false,
-            defaultValue: false);
+            defaultValue: 0);
 
-        migrationBuilder.AddColumn<bool>(
-            name: "due_chosen",
+        migrationBuilder.AddColumn<int>(
+            name: "due_by",
             schema: "tablinum",
             table: "jobs",
-            type: "boolean",
+            type: "integer",
             nullable: false,
-            defaultValue: false);
+            defaultValue: 0);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropColumn(
-            name: "due_chosen_before",
+            name: "due_by_before",
             schema: "tablinum",
             table: "work");
 
         migrationBuilder.DropColumn(
-            name: "due_chosen",
+            name: "due_by",
             schema: "tablinum",
             table: "jobs");
     }

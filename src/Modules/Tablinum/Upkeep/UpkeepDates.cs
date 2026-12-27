@@ -10,9 +10,16 @@ public abstract record Rhythm
     public sealed record Yearly(int Month, int Day) : Rhythm;
 }
 
-/// <summary>When a job is due and when it was last done.</summary>
-/// <param name="Chosen">Somebody said when it's due. Otherwise it was worked out, and can be again.</param>
-public sealed record JobDates(DateOnly Due, DateOnly? Done, bool Chosen = false);
+/// <summary>What made a job due when it is: being done, a schedule that's new or changed, or somebody saying so.</summary>
+public enum DueBy
+{
+    Done = 0,
+    Schedule = 1,
+    Person = 2,
+}
+
+/// <summary>When a job is due, when it was last done, and what made it due then.</summary>
+public sealed record JobDates(DateOnly Due, DateOnly? Done, DueBy By = DueBy.Done);
 
 /// <summary>One time a job was finished: its dates before, and when that made it due.</summary>
 public sealed record Finished(Guid Id, DateOnly DoneOn, JobDates Before, DateOnly DueAfter);
@@ -63,11 +70,10 @@ public static class UpkeepDates
     public static (IReadOnlyList<Finished> Records, JobDates Dates) Without(Rhythm rhythm, IReadOnlyList<Finished> inOrder, Guid gone, JobDates now)
     {
         var at = inOrder.TakeWhile(f => f.Id != gone).Count();
-        var (rest, dates, moved) = (inOrder.Take(at).ToList(), inOrder[at].Before, inOrder[at].DueAfter);
+        var (rest, dates) = (inOrder.Take(at).ToList(), inOrder[at].Before);
         foreach (var next in inOrder.Skip(at + 1))
         {
             var before = Carry(next.Before);
-            moved = next.DueAfter;
             // Unchanged, it keeps what it did then: the schedule may have been another.
             dates = before != next.Before ? Finish(rhythm, before, next.DoneOn)
                 : before.Done >= next.DoneOn && next.DueAfter == before.Due ? before
@@ -79,11 +85,11 @@ public static class UpkeepDates
 
         // What a date becomes that came after the one that's gone. It never depends on the day it's taken back, or what's overdue would be put off.
         JobDates Carry(JobDates was) =>
-            was.Chosen ? was with { Done = dates.Done }
-            : was.Due == moved ? dates
+            was.By == DueBy.Person ? was with { Done = dates.Done }
+            : was.By == DueBy.Done ? dates
             : was.Done == dates.Done ? was
-            : dates.Chosen ? dates
-            : new(Rescheduled(rhythm, was, dates.Done), dates.Done);
+            : dates.By == DueBy.Person ? dates
+            : new(Rescheduled(rhythm, was, dates.Done), dates.Done, DueBy.Schedule);
     }
 
     /// <summary>

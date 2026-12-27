@@ -62,8 +62,8 @@ public sealed class JobEntity
     /// <summary>In <c>home.people</c>; null for anyone.</summary>
     public Guid? PersonId { get; set; }
     public DateOnly NextDue { get; set; }
-    /// <summary>Somebody said when, rather than the schedule.</summary>
-    public bool DueChosen { get; set; }
+    /// <summary>What made it due then.</summary>
+    public DueBy DueBy { get; set; }
     public DateOnly? LastDone { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
@@ -137,7 +137,7 @@ public sealed class WorkEntity
     public DateTimeOffset RecordedAt { get; set; }
     /// <summary>For a job: when it was due and last done before this, and when this made it due, to take it back.</summary>
     public DateOnly? DueBefore { get; set; }
-    public bool DueChosenBefore { get; set; }
+    public DueBy DueByBefore { get; set; }
     public DateOnly? DoneBefore { get; set; }
     public DateOnly? DueAfter { get; set; }
     public List<WorkUseEntity> Uses { get; } = [];

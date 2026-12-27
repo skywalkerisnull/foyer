@@ -60,7 +60,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (there) job.ThingId = thing;
         else check.Wrong("thingId", "Choose a thing.");
         check.Done();
-        (job.NextDue, job.DueChosen) = (due ?? UpkeepDates.First(job.Rhythm, null, clock.Today), due is not null);
+        (job.NextDue, job.DueBy) = (due ?? UpkeepDates.First(job.Rhythm, null, clock.Today), due is null ? DueBy.Schedule : DueBy.Person);
         db.Jobs.Add(job);
         await db.SaveChangesAsync(ct);
         var answer = new CreateJobResponse { Job = await OneAsync(job.Id, context) };
@@ -80,8 +80,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var (rhythm, was) = (job.Rhythm, job.NextDue);
         var (check, due) = await ApplyAsync(job, request.Job, ct);
         check.Done();
-        if (due is not { } said || (said == was && job.Rhythm != rhythm)) (job.NextDue, job.DueChosen) = (UpkeepDates.First(job.Rhythm, job.LastDone, clock.Today), false);
-        else if (said != was) (job.NextDue, job.DueChosen) = (said, true);
+        if (due is not { } said || (said == was && job.Rhythm != rhythm)) (job.NextDue, job.DueBy) = (UpkeepDates.First(job.Rhythm, job.LastDone, clock.Today), DueBy.Schedule);
+        else if (said != was) (job.NextDue, job.DueBy) = (said, DueBy.Person);
         job.UpdatedAt = clock.Now;
         job.Revision++;
         await db.SaveChangesAsync(ct);
@@ -113,8 +113,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (request.Round != job.Round.ToString(CultureInfo.InvariantCulture)) throw Checks.Invalid("round", "Somebody has already said this is done.");
         var said = new Work { What = job.Name, DoneOn = request.DoneOn, PersonId = request.PersonId, TradeId = request.TradeId, Note = request.Note, CostCents = request.CostCents };
         var work = await RecordAsync(said, Guid.CreateVersion7(), job.ThingId, context, ct);
-        (work.JobId, work.DueBefore, work.DueChosenBefore, work.DoneBefore) = (job.Id, job.NextDue, job.DueChosen, job.LastDone);
-        (job.NextDue, job.LastDone, job.DueChosen) = UpkeepDates.Finish(job.Rhythm, new(job.NextDue, job.LastDone, job.DueChosen), work.DoneOn);
+        (work.JobId, work.DueBefore, work.DueByBefore, work.DoneBefore) = (job.Id, job.NextDue, job.DueBy, job.LastDone);
+        (job.NextDue, job.LastDone, job.DueBy) = UpkeepDates.Finish(job.Rhythm, new(job.NextDue, job.LastDone, job.DueBy), work.DoneOn);
         work.DueAfter = job.NextDue;
         job.Revision++;
         job.Round++;
@@ -195,14 +195,14 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (job is not null)
         {
             var all = await db.Work.Where(w => w.JobId == job.Id).OrderBy(w => w.RecordedAt).ThenBy(w => w.Id).ToListAsync(ct);
-            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore, w.DueChosenBefore), w.DueAfter!.Value))], id, new(job.NextDue, job.LastDone, job.DueChosen));
+            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore, w.DueByBefore), w.DueAfter!.Value))], id, new(job.NextDue, job.LastDone, job.DueBy));
             foreach (var stays in rest)
             {
                 var record = all.Single(w => w.Id == stays.Id);
-                (record.DueBefore, record.DoneBefore, record.DueChosenBefore, record.DueAfter) = (stays.Before.Due, stays.Before.Done, stays.Before.Chosen, stays.DueAfter);
+                (record.DueBefore, record.DoneBefore, record.DueByBefore, record.DueAfter) = (stays.Before.Due, stays.Before.Done, stays.Before.By, stays.DueAfter);
             }
 
-            (job.NextDue, job.LastDone, job.DueChosen) = now;
+            (job.NextDue, job.LastDone, job.DueBy) = now;
             job.Revision++;
         }
 
