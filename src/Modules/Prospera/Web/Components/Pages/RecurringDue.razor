@@ -1,10 +1,10 @@
-@page "/recurring/{id:guid}/{due}"
+@page "/prospera/recurring/{id:guid}/{due}"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (names is null || choosing is null) { return; } @* still loading *@
-<PanelPage Title="@choosing.Name" Subtitle="@($"Due {DayText.Short(choosing.Due)}")" Back="/recurring">
+<PanelPage Title="@choosing.Name" Subtitle="@($"Due {DayText.Short(choosing.Due)}")" Back="/prospera/recurring">
     <ChildContent>
         @if (choosing.State == OccurrenceState.Paid) { <p>Paid by the transaction of @DayText.Short(choosing.PaidOn), <Money Cents="choosing.ActualCents" Flow="true" />.@if (OneSided is { } oneSided) { @($" {oneSided}") }</p> }
         else if (choosing.State == OccurrenceState.Skipped) { <p>It was skipped, so it isn't counted as due.</p> }
@@ -12,7 +12,7 @@
         <section aria-labelledby="paid">
             <h2 id="paid">@(choosing.State == OccurrenceState.Paid ? "Something else paid it?" : "What paid it?")</h2>
             <p class="small soft">From @names.AccountName(choosing.AccountId)@(choosing.OtherAccountId.Length > 0 ? $" and {names.AccountName(choosing.OtherAccountId)}" : ""), around that date. The closest amounts are first.</p>
-            @if (payments.Count == 0) { <p>There are none. The account's file may not be <a href="/import">imported</a> yet.</p> }
+            @if (payments.Count == 0) { <p>There are none. The account's file may not be <a href="/prospera/import">imported</a> yet.</p> }
             else
             {
                 <ul class="rows">@foreach (var payment in payments.Take(AtOnce)) { @Payment(payment) }</ul>
@@ -42,7 +42,7 @@
     private Occurrence? choosing;
     private List<Transaction> payments = [];
 
-    private string Address => $"/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
+    private string Address => $"/prospera/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
 
     /// <summary>Where a transfer has been seen, when that is only one of its two accounts.</summary>
     private string? OneSided => choosing is not { OtherAccountId.Length: > 0 } || choosing.InAccount == choosing.InOtherAccount ? null

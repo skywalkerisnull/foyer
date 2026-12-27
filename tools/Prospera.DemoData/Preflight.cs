@@ -25,13 +25,13 @@ internal static class Preflight
 
         var api = new ProsperaApi(server, await TokenAsync(options, provider, await DiscoverAsync(options, provider, ct), options.As, ct)
             ?? throw new RefusedException("The sign-in gave no token for that name."));
-        var me = (await api.GetAsync<GetMeResponse>("/v1/me", ct)).Person
+        var me = (await api.GetAsync<GetMeResponse>("/prospera/v1/me", ct)).Person
             ?? throw new RefusedException($"The sign-in \"{options.As}\" isn't linked to a person: sign in to Prospera in a browser once and choose who you are, then run this again.");
         output.WriteLine($"Prospera at {options.Server.AbsoluteUri.TrimEnd('/')}, as {me.DisplayName}.");
 
-        var people = (await api.GetAsync<ListPeopleResponse>("/v1/people", ct)).People;
-        var categories = (await api.GetAsync<ListCategoriesResponse>("/v1/categories?include_archived=true", ct)).Categories;
-        var date = (await api.GetAsync<GetNetWorthResponse>("/v1/net-worth", ct)).Date;
+        var people = (await api.GetAsync<ListPeopleResponse>("/prospera/v1/people", ct)).People;
+        var categories = (await api.GetAsync<ListCategoriesResponse>("/prospera/v1/categories?include_archived=true", ct)).Categories;
+        var date = (await api.GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth", ct)).Date;
         return new Ready(api, me, people, categories, HistoryStage.FromDate(date));
     }
 
@@ -39,7 +39,7 @@ internal static class Preflight
     public static async Task<Ready> CheckAsync(Options options, HttpClient provider, HttpClient server, TextWriter output, CancellationToken ct)
     {
         var ready = await SignInAsync(options, provider, server, output, ct);
-        if ((await ready.Api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts.Count > 0)
+        if ((await ready.Api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true", ct)).Accounts.Count > 0)
         {
             throw new RefusedException("This Prospera already has accounts, so nothing was added: the invented household needs an empty one.");
         }
@@ -79,7 +79,7 @@ internal static class Preflight
         var token = await TokenAsync(options, provider, endpoint, $"demo-check-{Guid.NewGuid():N}", ct)
             ?? throw new RefusedException("That sign-in refused a client it doesn't know, so it isn't the mock one, and this tool only works with the mock one.");
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/me");
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/prospera/v1/me");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await SendAsync(server, request, options.Server, ct);
         var text = await response.Content.ReadAsStringAsync(ct);

@@ -24,21 +24,21 @@ public class PaymentLinkTests(ProsperaFixture fixture)
             text.Append(CultureInfo.InvariantCulture, $"{day:00}/{month:00}/2026,{cents / 100m:0.00},{description}\n");
         }
 
-        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "bank.csv", Content = ByteString.CopyFromUtf8(text.ToString()) });
-        return await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "bank.csv", Content = ByteString.CopyFromUtf8(text.ToString()) });
+        return await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
     }
 
     private static async Task<Transaction> OneAsync(Household home, Account account, long cents) =>
         Assert.Single(await home.TransactionsAsync(account), t => t.AmountCents == cents);
 
     private static Task<Transaction> UnlinkAsync(Household home, Transaction row) =>
-        home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:unlinkTransfer", new UnlinkTransferRequest());
+        home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:unlinkTransfer", new UnlinkTransferRequest());
 
     private static async Task<(Account Joint, Account Card)> AccountsAsync(Household home) =>
         (await home.AddAsync(home.NewJointAccount()), await home.AddAsync(AccountKind.CreditCard));
 
     private static Task<RecurringItem> CardPaymentAsync(Household home, Account from, Account to, long cents) =>
-        home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = from.Id, OtherAccountId = to.Id, AmountCents = -cents,
             Frequency = Frequency.Monthly, FirstDue = Day(2026, 1, 14), MatchText = "Visa",
@@ -55,7 +55,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         Assert.Equal(0, done.LinkedCount);
         var (paid, received) = (await OneAsync(home, joint, -first), await OneAsync(home, card, first));
         Assert.Empty(paid.TransferAccountId);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
 
         await ImportAsync(home, joint, (2, 12, -second, "Transfer to Visa 9999"));
         var next = await ImportAsync(home, card, (2, 12, second, "Payment thank you 12"));
@@ -63,7 +63,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         Assert.Equal(1, next.LinkedCount);
         var linked = await OneAsync(home, joint, -second);
         Assert.Equal((card.Id, TransferLinker.Prospera, "as on 12 Jan"), (linked.TransferAccountId, linked.LinkedBy, linked.LinkedReason));
-        var automatic = await home.GetAsync<ListTransfersResponse>("/v1/transfers?linked_by=TRANSFER_LINKER_PROSPERA");
+        var automatic = await home.GetAsync<ListTransfersResponse>("/prospera/v1/transfers?linked_by=TRANSFER_LINKER_PROSPERA");
         Assert.Contains(automatic.Transfers, t => t.Outgoing?.Id == linked.Id);
         Assert.Contains(await home.ChangesAsync(await TransferIdAsync(linked)), c => c.Fields.Any(f => f.Field == "by" && f.NewValue == "Prospera"));
 
@@ -106,10 +106,10 @@ public class PaymentLinkTests(ProsperaFixture fixture)
 
         Assert.Equal((1, 0), (statement.LinkedCount, statement.WaitingCount));
         // Its page reads it again, and says the same: a transfer needs no category.
-        var read = (await home.GetAsync<GetImportResponse>($"/v1/imports/{statement.Id}")).Import;
+        var read = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{statement.Id}")).Import;
         Assert.Equal((1, 0, 1), (read.LinkedCount, read.WaitingCount, read.TransferCount));
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var page = await browser.ReadPageAsync($"/import/{statement.Id}");
+        var page = await browser.ReadPageAsync($"/prospera/import/{statement.Id}");
         Assert.Contains("1 transfer linked", page);
         Assert.DoesNotContain("no category yet", page);
         var arrived = await OneAsync(home, card, cents);
@@ -140,7 +140,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var second = await home.SpendAsync(joint, Day(2026, 3, 2), -far, "Card");
         foreach (var row in new[] { first, second })
         {
-            var marked = await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+            var marked = await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
             Assert.Equal((card.Id, "", TransferLinker.Person), (marked.TransferAccountId, marked.TransferTransactionId, marked.LinkedBy));
         }
 
@@ -151,9 +151,9 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         Assert.Empty((await home.ReadAsync(second)).TransferTransactionId);
         // The one too far off is left for a person, who is offered nothing that doesn't fit.
         Assert.Empty((await OneAsync(home, card, far)).TransferAccountId);
-        var halves = await home.GetAsync<ListOtherHalvesResponse>($"/v1/transactions/{second.Id}/otherHalves");
+        var halves = await home.GetAsync<ListOtherHalvesResponse>($"/prospera/v1/transactions/{second.Id}/otherHalves");
         var half = Assert.Single(halves.Transactions);
-        var linked = await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = second.Id, InId = half.Id });
+        var linked = await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = second.Id, InId = half.Id });
         Assert.Equal(card.Id, linked.Outgoing.TransferAccountId);
     }
 
@@ -166,7 +166,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         async Task<Transaction> WaitAsync(int day, long cents)
         {
             var row = await home.SpendAsync(joint, Day(2026, 5, day), -cents, "Card");
-            return await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+            return await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
         }
 
         var one = await WaitAsync(4, twoArrive);
@@ -177,7 +177,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
 
         Assert.Equal(0, done.LinkedCount);
         foreach (var row in new[] { one, early, late }) Assert.Empty((await home.ReadAsync(row)).TransferTransactionId);
-        var suggested = (await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions.Where(s => new[] { one.Id, early.Id, late.Id }.Contains(s.Outgoing.Id)).ToList();
+        var suggested = (await home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest")).Suggestions.Where(s => new[] { one.Id, early.Id, late.Id }.Contains(s.Outgoing.Id)).ToList();
         Assert.Equal(4, suggested.Count);
         Assert.All(suggested, s => Assert.False(s.Unambiguous));
     }
@@ -188,7 +188,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var (joint, card) = await AccountsAsync(home);
         var cents = NewAmount();
-        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = joint.Id, OtherAccountId = card.Id, AmountCents = -cents,
             Frequency = Frequency.Weekly, FirstDue = Day(2026, 9, 3), MatchText = "Visa",
@@ -212,9 +212,9 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         // A person linked savings to the card with these words, which would be evidence enough.
         var sent = await home.SpendAsync(savings, Day(2026, 6, 1), -before, "To card");
         var got = await home.SpendAsync(card, Day(2026, 6, 1), before, "Payment");
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = sent.Id, InId = got.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = sent.Id, InId = got.Id });
         var waiting = await home.SpendAsync(joint, Day(2026, 7, 1), -cents, "Card");
-        await home.PostAsync<Transaction>($"/v1/transactions/{waiting.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{waiting.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
         await home.SpendAsync(savings, Day(2026, 7, 2), -cents, "To card");
 
         var arrived = await home.SpendAsync(card, Day(2026, 7, 2), cents, "Payment");
@@ -254,12 +254,12 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var received = await home.SpendAsync(savings, Day(2026, 1, 15), cents, "From joint");
         var refund = await home.SpendAsync(card, Day(2026, 1, 20), cents, "Payment");
         Assert.Equal(("", ""), (received.TransferAccountId, refund.TransferAccountId));
-        var suggested = (await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions.Where(s => s.Outgoing.Id == paid.Id).Select(s => s.Incoming.Id);
+        var suggested = (await home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest")).Suggestions.Where(s => s.Outgoing.Id == paid.Id).Select(s => s.Incoming.Id);
         Assert.Equal(new[] { received.Id, refund.Id }.Order(), suggested.Order());
-        var halves = await home.GetAsync<ListOtherHalvesResponse>($"/v1/transactions/{received.Id}/otherHalves");
+        var halves = await home.GetAsync<ListOtherHalvesResponse>($"/prospera/v1/transactions/{received.Id}/otherHalves");
         Assert.Contains(halves.Transactions, t => t.Id == paid.Id);
 
-        var linked = await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        var linked = await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
         Assert.Equal((savings.Id, TransferLinker.Person), (linked.Outgoing.TransferAccountId, linked.Outgoing.LinkedBy));
     }
 
@@ -269,18 +269,18 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var card = await home.AddAsync(AccountKind.CreditCard);
         var everyday = await home.AddAsync();
-        var mine = (await home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId == home.Alex.Id);
+        var mine = (await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets.Single(b => b.PersonId == home.Alex.Id);
         var today = await TodayAsync(home, mine);
         var cents = NewAmount();
         var paid = await home.SpendAsync(everyday, today, -cents, "Card");
         var received = await home.SpendAsync(card, today, cents, "Payment");
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
         await UnlinkAsync(home, paid);
 
-        var suggestion = Assert.Single((await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions, s => s.Outgoing.Id == paid.Id);
+        var suggestion = Assert.Single((await home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest")).Suggestions, s => s.Outgoing.Id == paid.Id);
         Assert.Equal((false, true), (suggestion.Unambiguous, suggestion.Undone));
-        Assert.Equal(0, (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}")).Count);
-        await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
+        Assert.Equal(0, (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/prospera/v1/transfers:unlinked?budget_id={mine.Id}")).Count);
+        await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         Assert.Empty((await home.ReadAsync(paid)).TransferAccountId);
     }
 
@@ -293,7 +293,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var bank = await ImportAsync(home, joint, (8, 3, -cents, "Card"));
         await ImportAsync(home, card, (8, 3, cents, "Payment"));
         var (paid, received) = (await OneAsync(home, joint, -cents), await OneAsync(home, card, cents));
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
 
         await home.RemoveImportAsync(bank);
 
@@ -343,7 +343,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var card = await home.AddAsync(AccountKind.CreditCard);
         var everyday = await home.AddAsync();
         var category = await home.AddCategoryAsync();
-        var budgets = await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        var budgets = await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
         var mine = budgets.Budgets.Single(b => b.PersonId == home.Alex.Id);
         var today = await TodayAsync(home, mine);
         var cents = NewAmount();
@@ -351,15 +351,15 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var paid = await home.SpendAsync(everyday, today, -cents, "Card", "");
         await home.SpendAsync(card, today, cents, "Payment");
 
-        var found = await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}");
+        var found = await home.GetAsync<GetUnlinkedPaymentsResponse>($"/prospera/v1/transfers:unlinked?budget_id={mine.Id}");
 
         Assert.Equal((1, cents, 0L, 2 * cents), (found.Count, found.TotalCents, found.SpendingCents, found.UnsortedCents));
-        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id }, CategoryId = category.Id });
-        found = await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}");
+        await home.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id }, CategoryId = category.Id });
+        found = await home.GetAsync<GetUnlinkedPaymentsResponse>($"/prospera/v1/transfers:unlinked?budget_id={mine.Id}");
         Assert.Equal((cents, cents), (found.SpendingCents, found.UnsortedCents));
         var incoming = await OneAsync(home, card, cents);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = incoming.Id });
-        Assert.Equal(0, (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}")).Count);
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = incoming.Id });
+        Assert.Equal(0, (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/prospera/v1/transfers:unlinked?budget_id={mine.Id}")).Count);
     }
 
     [Theory]
@@ -398,7 +398,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
 
         Assert.Equal(links, (await OneAsync(home, card, cents)).TransferAccountId.Length > 0);
         // A refund is still offered, for a person to say.
-        if (!links) Assert.Contains((await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions, s => s.Incoming.AmountCents == cents);
+        if (!links) Assert.Contains((await home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest")).Suggestions, s => s.Incoming.AmountCents == cents);
     }
 
     [Fact]
@@ -408,7 +408,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var (joint, card) = await AccountsAsync(home);
         var cents = NewAmount();
         var row = await home.SpendAsync(joint, Day(2026, 5, 5), -cents, "Card");
-        await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
 
         // One a day later and one five days later: the nearer isn't the payment for being nearer.
         Assert.Equal(0, (await ImportAsync(home, card, (5, 6, cents, "Shop"), (5, 10, cents, "Payment"))).LinkedCount);
@@ -423,7 +423,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var (joint, card) = await AccountsAsync(home);
         var cents = NewAmount();
         var category = await home.AddCategoryAsync();
-        await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = "Zebra crossing", AccountId = card.Id, CategoryId = category.Id });
+        await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = "Zebra crossing", AccountId = card.Id, CategoryId = category.Id });
         await CardPaymentAsync(home, joint, card, cents);
         await ImportAsync(home, joint, (1, 14, -cents, "Visa autopay"));
 
@@ -439,13 +439,13 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var (joint, card) = await AccountsAsync(home);
         var (cents, marked) = (NewAmount(), NewAmount());
         var category = await home.AddCategoryAsync();
-        await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = "Zebra crossing", AccountId = card.Id, CategoryId = category.Id });
+        await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = "Zebra crossing", AccountId = card.Id, CategoryId = category.Id });
         var paid = await home.SpendAsync(joint, Day(2026, 3, 2), -cents, "Card", category.Id);
         await ImportAsync(home, card, (3, 2, cents, "Zebra crossing"));
         var received = await OneAsync(home, card, cents);
         for (var again = 0; again < 2; again++)
         {
-            var link = await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+            var link = await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
             Assert.Equal(("", ""), (link.Outgoing.CategoryId, link.Incoming.CategoryId));
             await UnlinkAsync(home, link.Incoming);
             var (left, right) = (await home.ReadAsync(paid), await home.ReadAsync(received));
@@ -453,13 +453,13 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         }
 
         // Without one when it was linked last, it has none afterwards, whatever it had before.
-        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id } });
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id } });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
         await UnlinkAsync(home, paid);
         Assert.Empty((await home.ReadAsync(paid)).CategoryId);
 
         var row = await home.SpendAsync(joint, Day(2026, 3, 9), -marked, "Card", category.Id);
-        await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
         Assert.Equal(category.Id, (await UnlinkAsync(home, row)).CategoryId);
     }
 
@@ -469,12 +469,12 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var (joint, card) = await AccountsAsync(home);
         var (on, after) = (await home.SpendAsync(joint, Day(2026, 3, 2), -NewAmount(), "Card"), await home.SpendAsync(joint, Day(2026, 3, 3), -NewAmount(), "Card"));
-        await home.PostAsync<Account>($"/v1/accounts/{card.Id}:close", new CloseAccountRequest { Version = card.Version, ClosedOn = Day(2026, 3, 2) });
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{card.Id}:close", new CloseAccountRequest { Version = card.Version, ClosedOn = Day(2026, 3, 2) });
 
-        await home.PostRawAsync($"/v1/transactions/{after.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync($"/prospera/v1/transactions/{after.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
 
         // Its last day still counts: what was left in it may have moved that day.
-        Assert.Equal(card.Id, (await home.PostAsync<Transaction>($"/v1/transactions/{on.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id })).TransferAccountId);
+        Assert.Equal(card.Id, (await home.PostAsync<Transaction>($"/prospera/v1/transactions/{on.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id })).TransferAccountId);
     }
 
     [Fact]
@@ -484,7 +484,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var (joint, card) = await AccountsAsync(home);
         var cents = NewAmount();
         var (bank, statement) = (await ImportAsync(home, joint, (4, 6, -cents, "To card")), await ImportAsync(home, card, (4, 6, cents, "Payment")));
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = (await OneAsync(home, joint, -cents)).Id, InId = (await OneAsync(home, card, cents)).Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = (await OneAsync(home, joint, -cents)).Id, InId = (await OneAsync(home, card, cents)).Id });
         await UnlinkAsync(home, await OneAsync(home, joint, -cents));
         await home.RemoveImportAsync(bank);
         await home.RemoveImportAsync(statement);
@@ -499,20 +499,20 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var card = await home.AddAsync(AccountKind.CreditCard);
         var everyday = await home.AddAsync();
-        var mine = (await home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId == home.Alex.Id);
+        var mine = (await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets.Single(b => b.PersonId == home.Alex.Id);
         // A day either way changes nothing here.
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         Google.Type.Date On(int days) => Day(today.AddDays(days).Year, today.AddDays(days).Month, today.AddDays(days).Day);
         var monday = today.AddDays(-28 - today.DayNumber % 7);
-        await home.PutAsync<Budget>($"/v1/budgets/{mine.Id}", new UpdateBudgetRequest { Version = mine.Version, StartWeek = Day(monday.Year, monday.Month, monday.Day) });
+        await home.PutAsync<Budget>($"/prospera/v1/budgets/{mine.Id}", new UpdateBudgetRequest { Version = mine.Version, StartWeek = Day(monday.Year, monday.Month, monday.Day) });
         async Task<Transaction> MarkAsync(int day)
         {
             var row = await home.SpendAsync(everyday, On(day), -NewAmount(), "Shoes");
-            return await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
+            return await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = card.Id });
         }
 
         async Task<string[]> MissingAsync() =>
-            [.. (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/v1/transfers:unlinked?budget_id={mine.Id}")).Missing.Select(m => m.TransactionId)];
+            [.. (await home.GetAsync<GetUnlinkedPaymentsResponse>($"/prospera/v1/transfers:unlinked?budget_id={mine.Id}")).Missing.Select(m => m.TransactionId)];
 
         // More than ten days old; and six days old, which is nothing to say until the card has records from more than three days after it.
         var (old, recent) = (await MarkAsync(-20), await MarkAsync(-6));
@@ -522,11 +522,11 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         await home.SpendAsync(card, On(-2), -NewAmount(), "Lunch");
         Assert.Equal([recent.Id, old.Id], await MissingAsync());
 
-        var listed = (await home.GetAsync<ListMissingSidesResponse>("/v1/transfers:missing")).Missing.Single(m => m.TransactionId == old.Id);
+        var listed = (await home.GetAsync<ListMissingSidesResponse>("/prospera/v1/transfers:missing")).Missing.Single(m => m.TransactionId == old.Id);
         Assert.Equal((old.AmountCents, everyday.Name, card.Name), (listed.AmountCents, listed.AccountName, listed.OtherAccountName));
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        Assert.Contains($"and {card.Name} doesn't show it", System.Net.WebUtility.HtmlDecode(await browser.ReadPageAsync($"/week/safe?budget={mine.Id}")));
-        Assert.Contains($"/transfers/{old.Id}/undo-missing", await browser.ReadPageAsync("/transfers"));
+        Assert.Contains($"and {card.Name} doesn't show it", System.Net.WebUtility.HtmlDecode(await browser.ReadPageAsync($"/prospera/week/safe?budget={mine.Id}")));
+        Assert.Contains($"/prospera/transfers/{old.Id}/undo-missing", await browser.ReadPageAsync("/prospera/transfers"));
 
         foreach (var row in new[] { old, recent }) await UnlinkAsync(home, row);
         Assert.Empty(await MissingAsync());
@@ -534,7 +534,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
 
     /// <summary>The budget's own start, which is this week's Monday for one just made.</summary>
     private static async Task<Google.Type.Date> TodayAsync(Household home, Budget budget) =>
-        (await home.GetAsync<BudgetPeriod>($"/v1/budgets/{budget.Id}/period")).From;
+        (await home.GetAsync<BudgetPeriod>($"/prospera/v1/budgets/{budget.Id}/period")).From;
 
     /// <summary>A fee has the word "payment" in it, which says nothing about whom a payment is from.</summary>
     [Fact]

@@ -104,10 +104,10 @@ internal static class ShareText
 
     public static string Link(Holding holding) => Link(holding.AccountId, holding.Security.Id);
 
-    public static string Link(string accountId, string securityId) => $"/shares/{accountId}/{securityId}";
+    public static string Link(string accountId, string securityId) => $"/prospera/shares/{accountId}/{securityId}";
 
     public static string Add(HoldingEntryKind kind, string accountId = "", string securityId = "") =>
-        $"/shares/add?kind={Slug(kind)}{(accountId.Length == 0 ? "" : $"&account={accountId}")}{(securityId.Length == 0 ? "" : $"&security={securityId}")}";
+        $"/prospera/shares/add?kind={Slug(kind)}{(accountId.Length == 0 ? "" : $"&account={accountId}")}{(securityId.Length == 0 ? "" : $"&security={securityId}")}";
 
     /// <summary>Whether a price is the last trading day's, as near as can be told without a calendar of holidays: today's, or the weekday's before it.</summary>
     public static bool IsLatest(DateOnly price, DateOnly today)

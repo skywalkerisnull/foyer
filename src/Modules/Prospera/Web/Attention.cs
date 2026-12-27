@@ -76,20 +76,20 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
         {
-            found.Add(new(AttentionAbout.Budget, true, "alert", CoverText.Short(each, names.AccountName(each.AccountId)).TrimEnd('.'), CoverText.TopUp(each), "/recurring#due", "See what is due"));
+            found.Add(new(AttentionAbout.Budget, true, "alert", CoverText.Short(each, names.AccountName(each.AccountId)).TrimEnd('.'), CoverText.TopUp(each), "/prospera/recurring#due", "See what is due"));
         }
 
         foreach (var period in await periods)
         {
             foreach (var line in period.Envelopes.Where(e => e.OverCents > 0))
             {
-                found.Add(new(AttentionAbout.Budget, true, "alert", $"{line.Name} is over by {MoneyText.Format(line.OverCents)}", $"In {BudgetWords(names, period.BudgetId)}, this week.", $"/week/envelopes/{line.EnvelopeId}", "Open it"));
+                found.Add(new(AttentionAbout.Budget, true, "alert", $"{line.Name} is over by {MoneyText.Format(line.OverCents)}", $"In {BudgetWords(names, period.BudgetId)}, this week.", $"/prospera/week/envelopes/{line.EnvelopeId}", "Open it"));
             }
 
             foreach (var line in period.Envelopes.Where(e => e.OverCents == 0 && e.Shortfall is not null))
             {
                 found.Add(new(AttentionAbout.Budget, true, "alert", $"{line.Name} will be short by {MoneyText.Format(line.Shortfall.Cents)}",
-                    $"For {line.Shortfall.Bill.Name} on {BudgetText.Day(line.Shortfall.Bill.Due.ToDay())}.", $"/week/envelopes/{line.EnvelopeId}", "Open it"));
+                    $"For {line.Shortfall.Bill.Name} on {BudgetText.Day(line.Shortfall.Bill.Due.ToDay())}.", $"/prospera/week/envelopes/{line.EnvelopeId}", "Open it"));
             }
         }
 
@@ -103,35 +103,35 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
 
         if ((await payments).WaitingCount is > 0 and var waiting)
         {
-            found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/settle", "Settle"));
+            found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/prospera/settle", "Settle"));
         }
 
         if ((await recurring).Count is > 0 and var likely)
         {
-            found.Add(new(AttentionAbout.Budget, false, "repeat", likely == 1 ? "1 likely bill or pay found in your transactions" : $"{likely} likely bills and pays found in your transactions", null, "/recurring/found", "Look"));
+            found.Add(new(AttentionAbout.Budget, false, "repeat", likely == 1 ? "1 likely bill or pay found in your transactions" : $"{likely} likely bills and pays found in your transactions", null, "/prospera/recurring/found", "Look"));
         }
 
         if ((await unlinked).Count is > 0 and var pairs)
         {
-            found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Unlinked(pairs), "Until they are, a budget may count them as spending.", "/transfers", "Check"));
+            found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Unlinked(pairs), "Until they are, a budget may count them as spending.", "/prospera/transfers", "Check"));
         }
 
-        if ((await missing).Count is > 0 and var sides) found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Missing(sides), null, "/transfers#missing", "Check"));
+        if ((await missing).Count is > 0 and var sides) found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Missing(sides), null, "/prospera/transfers#missing", "Check"));
 
         if ((await uncategorised).UncategorisedCount is > 0 and var without)
         {
-            found.Add(new(AttentionAbout.Activity, false, "tag", FormattableString.Invariant($"{without:N0} {(without == 1 ? "transaction has" : "transactions have")} no category"), null, "/transactions?uncategorised=true", "Choose"));
+            found.Add(new(AttentionAbout.Activity, false, "tag", FormattableString.Invariant($"{without:N0} {(without == 1 ? "transaction has" : "transactions have")} no category"), null, "/prospera/transactions?uncategorised=true", "Choose"));
         }
 
         found.AddRange((await imports).Where(i => i.State == ImportState.Draft)
-            .Select(i => new AttentionItem(AttentionAbout.Activity, false, "import", $"{i.FileName} isn't imported yet", "It waits for you to check it.", $"/import/{i.Id}", "Check")));
+            .Select(i => new AttentionItem(AttentionAbout.Activity, false, "import", $"{i.FileName} isn't imported yet", "It waits for you to check it.", $"/prospera/import/{i.Id}", "Check")));
 
         found.AddRange((await statements).Where(s => s.DisagreesOn is not null)
             .Select(s => new AttentionItem(AttentionAbout.Accounts, false, "equal", $"{names.AccountName(s.AccountId)} no longer agrees with its statement of {DayText.Short(s.DisagreesOn)}",
-                $"It is out by {MoneyText.Format(Math.Abs(s.DisagreesCents))}.", $"/accounts/{s.AccountId}/reconcile", "Reconcile")));
+                $"It is out by {MoneyText.Format(Math.Abs(s.DisagreesCents))}.", $"/prospera/accounts/{s.AccountId}/reconcile", "Reconcile")));
 
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)
-            .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/accounts/{a.AccountId}", "Record")));
+            .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record")));
 
         return [.. found.OrderByDescending(i => i.Urgent)];
     }

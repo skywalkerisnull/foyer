@@ -31,7 +31,7 @@
     private int? paidBp;
 
     private bool IsSet => terms!.TermsCase != AccountTerms.TermsOneofCase.None;
-    private string Form => $"/accounts/{Account.Id}/terms";
+    private string Form => $"/prospera/accounts/{Account.Id}/terms";
 
     private RenderFragment Entered => @<dl class="sums">@foreach (var (label, value) in TermsText.Lines(terms!, Names, Today)) { <dt>@label</dt><dd>@value</dd> }</dl>;
 

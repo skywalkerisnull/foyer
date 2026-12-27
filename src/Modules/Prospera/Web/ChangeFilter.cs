@@ -69,7 +69,7 @@ internal sealed record ChangeFilter
             ("record_id", RecordId), ("who", PersonId), ("what", Kind?.Slug ?? ""), ("page_token", PageToken),
             ("show", Show == PageSize ? "" : Show.ToString(CultureInfo.InvariantCulture)),
         ];
-        return "/changes" + new QueryBuilder(own.Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value))).ToQueryString();
+        return "/prospera/changes" + new QueryBuilder(own.Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value))).ToQueryString();
     }
 
     private bool Has(Change change) => (PersonId.Length == 0 || change.PersonId == PersonId) && (Kind is null || Kind.Types.Contains(change.RecordType));

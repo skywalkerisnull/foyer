@@ -1,18 +1,18 @@
-@page "/changes"
+@page "/prospera/changes"
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @inject PageState State
 @if (list is null) { return; } @* still loading *@
-@if (account is not null) { <a class="back" href="/accounts/@account.Id"><Icon Name="left" />@account.Name</a> }
+@if (account is not null) { <a class="back" href="/prospera/accounts/@account.Id"><Icon Name="left" />@account.Name</a> }
 <PageHead Title="@(account is null ? "Changes" : $"Changes to {account.Name}")" Subtitle="Who changed what, newest first. This record can't be edited.">
-    <PanelLink Href="/changes/filter" Class="btn"><Icon Name="list" />Filter</PanelLink>
+    <PanelLink Href="/prospera/changes/filter" Class="btn"><Icon Name="list" />Filter</PanelLink>
 </PageHead>
 @if (filter.IsSet)
 {
     <p class="only"><span>Showing only: @string.Join(", ", new[] { filter.Kind?.Label, filter.PersonId.Length > 0 ? "by " + NameOf(filter.PersonId) : null }.OfType<string>())</span><a class="tap" href="@(new ChangeFilter { RecordId = filter.RecordId }.Url())">Clear</a></p>
 }
-else if (filter.RecordId.Length > 0) { <p><a class="tap" href="/changes">Show every change</a></p> }
+else if (filter.RecordId.Length > 0) { <p><a class="tap" href="/prospera/changes">Show every change</a></p> }
 @if (list.Changes.Count > 0)
 {
     <section class="sheet change-list" aria-label="Changes">

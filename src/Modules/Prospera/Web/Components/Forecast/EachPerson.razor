@@ -1,6 +1,6 @@
 @* Whether the household's graphs show each person. A post, because it is remembered: opening a page changes nothing. *@
 @if (!Ask.CanShowEach(Names)) { return; }
-<form method="post" action="@("/forecast/people" + Context.Request.QueryString)">
+<form method="post" action="@("/prospera/forecast/people" + Context.Request.QueryString)">
     <AntiforgeryToken />
     <button class="@(isOn ? "btn btn--primary" : "btn")" type="submit" name="people" value="@(isOn ? "0" : "1")" aria-pressed="@(isOn ? "true" : "false")">@if (isOn) { <Icon Name="check" /> }Show each person</button>
 </form>

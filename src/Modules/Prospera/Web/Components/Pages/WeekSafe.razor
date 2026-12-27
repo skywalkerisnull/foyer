@@ -1,11 +1,11 @@
-@page "/week/safe"
+@page "/prospera/week/safe"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (read is null) { return; } @* still loading *@
-<PanelPage Title="How safe to spend is worked out" Subtitle="@read.At.Budget.Name" Back="/week">
+<PanelPage Title="How safe to spend is worked out" Subtitle="@read.At.Budget.Name" Back="/prospera/week">
     @if (read.Now is not { } week) { <p>It is worked out for the week that today is in. <a class="tap tap--after" href="@((read.At with { Date = read.At.Today }).Url)">Go to this week</a></p> }
     else
     {

@@ -7,16 +7,16 @@ namespace Prospera.Server.Web;
 internal static class BudgetForms
 {
     private const string WeekPage = BudgetAddress.Page;
-    private const string EnvelopePage = "/week/envelopes/{id:guid}";
-    private const string SettingsPage = "/week/settings";
-    private const string AccountPage = "/week/settings/accounts/{id:guid}";
+    private const string EnvelopePage = "/prospera/week/envelopes/{id:guid}";
+    private const string SettingsPage = "/prospera/week/settings";
+    private const string AccountPage = "/prospera/week/settings/accounts/{id:guid}";
 
     /// <summary>The choice, in a move, of money that isn't in an envelope. An empty choice is one not made yet.</summary>
     public const string NoJob = "none";
 
-    public static void MapBudgetForms(this WebApplication app)
+    public static void MapBudgetForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/week/add", WeekPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/add", WeekPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var request = new CreateEnvelopeRequest
@@ -34,7 +34,7 @@ internal static class BudgetForms
             await api.CreateEnvelopeAsync(request, ct);
         });
 
-        app.MapForm("/week/setup", WeekPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/setup", WeekPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             foreach (var (row, request) in EnvelopeSetup.Read(form))
             {
@@ -55,15 +55,15 @@ internal static class BudgetForms
             }
         });
 
-        app.MapForm("/week/move", WeekPage, MoveAsync);
+        app.MapForm("/prospera/week/move", WeekPage, MoveAsync);
         // Where the form on each row was.
-        app.MapGet("/week/move/{envelopeId:guid}", (Guid envelopeId, HttpContext context) => Results.Redirect($"/week/envelopes/{envelopeId}/move{context.Request.QueryString}"));
-        app.MapForm("/week/envelopes/{id:guid}/move", EnvelopePage, MoveAsync);
+        app.MapGet(ProsperaAddress.Within("/prospera/week/move/{envelopeId:guid}"), (Guid envelopeId, HttpContext context) => Results.Redirect($"/prospera/week/envelopes/{envelopeId}/move{context.Request.QueryString}"));
+        app.MapForm("/prospera/week/envelopes/{id:guid}/move", EnvelopePage, MoveAsync);
 
-        app.MapForm("/week/envelopes/{id:guid}/moves/{moveId:guid}/delete", EnvelopePage, (Guid id, Guid moveId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/envelopes/{id:guid}/moves/{moveId:guid}/delete", EnvelopePage, (Guid id, Guid moveId, ProsperaApiClient api, CancellationToken ct) =>
             api.DeleteMoveAsync(moveId.ToString(), ct));
 
-        app.MapForm("/week/envelopes/{id:guid}/amount", EnvelopePage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/envelopes/{id:guid}/amount", EnvelopePage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var request = new SetEnvelopeAmountRequest
@@ -76,7 +76,7 @@ internal static class BudgetForms
             await api.SetEnvelopeAmountAsync(request, ct);
         });
 
-        app.MapForm("/week/envelopes/{id:guid}/edit", EnvelopePage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/envelopes/{id:guid}/edit", EnvelopePage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             if (!int.TryParse(form["position"], out var position)) typed.Wrong("position", "Enter a whole number, such as 1 for the first.");
@@ -94,7 +94,7 @@ internal static class BudgetForms
             await api.UpdateEnvelopeAsync(request, ct);
         });
 
-        app.MapForm("/week/envelopes/{id:guid}/stop", EnvelopePage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/envelopes/{id:guid}/stop", EnvelopePage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var request = new ArchiveEnvelopeRequest { Id = id.ToString(), Version = version, FromWeek = typed.Day("from_week", form["from_week"]) };
@@ -102,10 +102,10 @@ internal static class BudgetForms
             await api.ArchiveEnvelopeAsync(request, ct);
         });
 
-        app.MapForm("/week/envelopes/{id:guid}/restore", EnvelopePage, (Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/envelopes/{id:guid}/restore", EnvelopePage, (Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.RestoreEnvelopeAsync(new() { Id = id.ToString(), Version = version }, ct));
 
-        app.MapForm("/week/settings/{budgetId:guid}/start", SettingsPage, async (Guid budgetId, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/week/settings/{budgetId:guid}/start", SettingsPage, async (Guid budgetId, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var request = new UpdateBudgetRequest { Id = budgetId.ToString(), Version = version, StartWeek = typed.Day("start_week", form["start_week"]) };
@@ -115,7 +115,7 @@ internal static class BudgetForms
 
         foreach (var (act, inBudget) in new[] { ("count", true), ("leave", false) })
         {
-            app.MapForm($"/week/settings/accounts/{{id:guid}}/{act}", AccountPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
+            app.MapForm($"/prospera/week/settings/accounts/{{id:guid}}/{act}", AccountPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
             {
                 await api.SetBudgetAccountAsync(new() { AccountId = id.ToString(), InBudget = inBudget }, ct);
                 return Results.Redirect(SettingsPage);

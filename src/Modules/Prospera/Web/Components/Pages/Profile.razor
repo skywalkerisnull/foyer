@@ -1,26 +1,21 @@
-@page "/profile"
+@page "/prospera/profile"
 @inject ProsperaApiClient Api
 @inject PageState State
 <PageHead Title="Your profile" />
-<section class="sheet" aria-label="You and this browser">
+<section class="sheet" aria-label="You">
     @if (State.Me?.Person is { } me)
     {
         <ul class="part rows">
             <li>
                 <Avatar Name="@me.DisplayName" Order="State.MyOrder" />
-                <span class="row-main"><strong class="row-name">@me.DisplayName</strong><span class="row-meta">Your sign-in is under <a href="/people">People</a>.</span></span>
-                <span class="row-end--acts"><PanelLink Href="@($"/people/{me.Id}/rename")" Class="row-act" aria-label="@($"Rename {me.DisplayName}")">Rename</PanelLink></span>
+                <span class="row-main"><strong class="row-name">@me.DisplayName</strong><span class="row-meta">Your sign-in is under <a href="/prospera/people">People</a>.</span></span>
+                <span class="row-end--acts"><PanelLink Href="@($"/prospera/people/{me.Id}/rename")" Class="row-act" aria-label="@($"Rename {me.DisplayName}")">Rename</PanelLink></span>
             </li>
         </ul>
     }
-    <div class="part profile-theme">
-        <h2 id="theme">Theme</h2>
-        <ThemeSwitch />
-        <p class="part-note">Auto follows your device. The choice is for this browser only.</p>
-    </div>
 </section>
 <section class="sheet" aria-label="The household">
-    @* The same links as the menu under your avatar, for a browser without popovers. *@
+    @* The same links as beside Overview. *@
     <ul class="rows">
         @if (access is { Available: true })
         {
@@ -30,13 +25,12 @@
                 <span class="state @(access.On ? "state--new" : "state--seen")"><Icon Name="@(access.On ? "check" : "info")" />@(access.On ? "On" : "Off")</span>
             </li>
         }
-        @foreach (var link in AppPages.SetUp.Where(l => l.Href != "/profile"))
+        @foreach (var link in AppPages.SetUp.Where(l => l.Href != "/prospera/profile"))
         {
             <li><span class="row-ico row-ico--quiet"><Icon Name="@link.Icon" /></span><span class="row-main"><a class="row-name" href="@link.Href">@link.Label</a></span><Icon Name="right" /></li>
         }
     </ul>
 </section>
-<SignOutForm />
 
 @code {
     private AssistantAccess? access;

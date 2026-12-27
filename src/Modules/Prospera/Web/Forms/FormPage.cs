@@ -35,17 +35,18 @@ internal static partial class FormPage
             }
         }
 
-        return "/";
+        return ProsperaAddress.Home;
     }
 
-    /// <summary>"/accounts/{id}" with the id in its place.</summary>
+    /// <summary>"/prospera/accounts/{id}" with the id in its place.</summary>
     public static string PathOf(string page, RouteValueDictionary values) =>
         Parameter().Replace(page, m => Uri.EscapeDataString(values[m.Groups[1].Value]?.ToString() ?? ""));
 
     /// <summary>The names of the parameters in a page's address.</summary>
     public static IEnumerable<string> ParametersOf(string page) => Parameter().Matches(page).Select(m => m.Groups[1].Value);
 
-    public static bool IsHtmx(this HttpRequest request) => request.Headers.ContainsKey("HX-Request");
+    /// <summary>Whether htmx asked for a piece of a page. The shell's own fetching of a whole page says that it is boosted as well.</summary>
+    public static bool IsHtmx(this HttpRequest request) => request.Headers.ContainsKey("HX-Request") && !request.Headers.ContainsKey("HX-Boosted");
 
     /// <summary>
     /// A page that js/pages.js fetches to swap in, or only in case it is wanted next. It may never be looked at, so nothing that is

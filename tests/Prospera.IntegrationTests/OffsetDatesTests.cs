@@ -54,7 +54,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         OffsetAccountIds = { named.Select(a => a.Id) }, OffsetPeriods = periods is null ? null : new() { Periods = { periods } },
     };
 
-    private static string Url(Account account) => $"/v1/accounts/{account.Id}/terms";
+    private static string Url(Account account) => $"/prospera/v1/accounts/{account.Id}/terms";
 
     private async Task<HttpResponseMessage> SendAsync(Account to, LoanTerms terms) =>
         await home.PutRawAsync(Url(to), new SetAccountTermsRequest { Version = (await home.GetAsync<AccountTerms>(Url(to))).Version, Loan = terms });
@@ -191,10 +191,10 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task Becoming_something_else_ends_it_and_becoming_an_offset_asks_since_when()
     {
         var saved = await SetAsync(loan, Loan([Time(offset, Day(2026, 3, 14))]));
-        var edit = Edit(await home.GetAsync<Account>($"/v1/accounts/{offset.Id}"));
+        var edit = Edit(await home.GetAsync<Account>($"/prospera/v1/accounts/{offset.Id}"));
         edit.Kind = AccountKind.Savings;
         var before = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
-        await home.PutAsync<Account>($"/v1/accounts/{offset.Id}", edit);
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{offset.Id}", edit);
 
         var now = await home.GetAsync<AccountTerms>(Url(loan));
         Assert.Equal([Time(offset, Day(2026, 3, 14), Day(2026, 12, 4))], now.Loan.OffsetPeriods.Periods);
@@ -204,10 +204,10 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         // A savings account's rate is there again if it goes back, and its time as an offset stays.
         var rate = new SavingsTerms { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 450 } } };
         await home.PutAsync<AccountTerms>(Url(offset), new SetAccountTermsRequest { Version = (await home.GetAsync<AccountTerms>(Url(offset))).Version, Savings = rate });
-        var page = $"/accounts/{offset.Id}";
+        var page = $"/prospera/accounts/{offset.Id}";
         async Task<string?> BecomeAsync(AccountKind kind)
         {
-            var account = await home.GetAsync<Account>($"/v1/accounts/{offset.Id}");
+            var account = await home.GetAsync<Account>($"/prospera/v1/accounts/{offset.Id}");
             using var sent = await browser.SendFormAsync(page, $"{page}/edit", ("name", account.Name), ("kind", $"{kind}"), ("opening_date", "2026-01-01"), ("opening_balance_cents", "40,000"), ("owners", account.Owners[0].PersonId));
             return sent.Headers.Location?.OriginalString;
         }
@@ -228,7 +228,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         async Task<long> InterestAsync(params OffsetPeriod[] periods)
         {
             await SetAsync(loan, Loan(periods));
-            var run = await home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1 });
+            var run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
             var at = run.Accounts.Select(a => a.Id).ToList().IndexOf(loan.Id);
             return run.Points[^1].BalancesCents[at];
         }
@@ -261,31 +261,31 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         await ChargeAsync();
         await SetAsync(loan, Loan(null, offset));
 
-        var check = await home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+        var check = await home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{loan.Id}/interestCheck");
         var waiting = check.Charges.Where(c => c.UnknownReason == InterestUnknownReason.OffsetStart).ToList();
         Assert.Equal([1, 2, 3], waiting.Select(c => c.ChargedOn.Month - 1));
         Assert.All(waiting, c => Assert.Equal((InterestCauseKind.OffsetStart, Day(2026, 3, 14), offset.Id), (c.Cause.Kind, c.Cause.From, c.Cause.AccountIds.Single())));
         Assert.False(check.HasTotal && check.OverchargedCents != 0);
 
-        var html = await browser.ReadPageAsync($"/accounts/{loan.Id}/interest");
+        var html = await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest");
         Assert.Contains("3 charges fit if Rainy day became an offset on 14 March 2026.", html);
-        var asked = $"/accounts/{offset.Id}?offset_loan={loan.Id}&offset_from=2026-03-14";
-        Assert.Contains($"/accounts/{offset.Id}/offset/{loan.Id}/change?offset_loan={loan.Id}&offset_from=2026-03-14", html);
+        var asked = $"/prospera/accounts/{offset.Id}?offset_loan={loan.Id}&offset_from=2026-03-14";
+        Assert.Contains($"/prospera/accounts/{offset.Id}/offset/{loan.Id}/change?offset_loan={loan.Id}&offset_from=2026-03-14", html);
 
         // Opening the form saves nothing.
         var version = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
         using var older = await browser.GetAsync(asked, TestContext.Current.CancellationToken);
-        var form = $"/accounts/{offset.Id}/offset/{loan.Id}/change?offset_loan={loan.Id}&offset_from=2026-03-14";
+        var form = $"/prospera/accounts/{offset.Id}/offset/{loan.Id}/change?offset_loan={loan.Id}&offset_from=2026-03-14";
         Assert.Equal(form, new Uri(new Uri("http://localhost"), older.Headers.Location!).PathAndQuery);
         Assert.Contains("value=\"2026-03-14\"", await browser.ReadPageAsync(form));
         Assert.Equal(version, (await home.GetAsync<AccountTerms>(Url(loan))).Version);
-        using var saved = await browser.SendFormAsync(form, $"/accounts/{offset.Id}/offset/{loan.Id}/0/change", ("first_day", "2026-03-14"));
-        Assert.Equal($"/accounts/{loan.Id}/interest", saved.Headers.Location!.OriginalString);
+        using var saved = await browser.SendFormAsync(form, $"/prospera/accounts/{offset.Id}/offset/{loan.Id}/0/change", ("first_day", "2026-03-14"));
+        Assert.Equal($"/prospera/accounts/{loan.Id}/interest", saved.Headers.Location!.OriginalString);
 
-        check = await home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+        check = await home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{loan.Id}/interestCheck");
         Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0), (c.State, c.DifferenceCents)));
         Assert.Equal([Time(offset, Day(2026, 3, 14))], check.OffsetPeriods);
-        Assert.Contains("Only the nights it was an offset count: Rainy day since 14 March 2026.", await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains("Only the nights it was an offset count: Rainy day since 14 March 2026.", await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
     }
 
     [Fact]
@@ -294,11 +294,11 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         await ChargeAsync();
         await SetAsync(loan, Loan([Time(offset, Day(2026, 3, 14), Day(2026, 11, 30))]));
         await SetAsync(other, Loan([Time(offset, Day(2026, 12, 1))]));
-        var edit = Edit(await home.GetAsync<Account>($"/v1/accounts/{offset.Id}"));
+        var edit = Edit(await home.GetAsync<Account>($"/prospera/v1/accounts/{offset.Id}"));
         edit.Kind = AccountKind.Transaction;
-        await home.PutAsync<Account>($"/v1/accounts/{offset.Id}", edit);
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{offset.Id}", edit);
 
-        var check = await home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+        var check = await home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{loan.Id}/interestCheck");
 
         Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0), (c.State, c.DifferenceCents)));
     }
@@ -307,7 +307,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task Days_are_entered_on_the_loans_form_and_on_the_accounts_page()
     {
         await SetAsync(loan, Loan([Time(offset, null, Day(2026, 1, 31)), Time(offset, Day(2026, 3, 1))]));
-        var (page, action) = ($"/accounts/{loan.Id}", $"/accounts/{loan.Id}/terms");
+        var (page, action) = ($"/prospera/accounts/{loan.Id}", $"/prospera/accounts/{loan.Id}/terms");
         (string, string)[] Fields(params (string, string)[] more) => [("rates", "6"), ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2053-01-01"), ("repayment_frequency", "Monthly"), ("first_repayment", "2026-02-01"),
             ("paid_from_account_id", everyday.Id), .. more];
 
@@ -322,7 +322,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
 
         // From the account's own page: another time, for the other loan, and one removed.
         await SetAsync(other, Loan([]));
-        var (own, add) = ($"/accounts/{offset.Id}", $"/accounts/{offset.Id}/offset/add");
+        var (own, add) = ($"/prospera/accounts/{offset.Id}", $"/prospera/accounts/{offset.Id}/offset/add");
         var version = (await home.GetAsync<AccountTerms>(Url(other))).Version;
         using (var none = await browser.SendFormAsync(own, add, ("loan", ""), ("first_day", "2026-12-01"))) Assert.Contains("Choose a loan.", await none.ReadHtmlAsync());
         using (var overlaps = await browser.SendFormAsync(own, add, ("loan", $"{other.Id}:{version}"), ("first_day", "2026-11-30"))) Assert.Contains("It was another loan's offset on some of these days. Change that first.", await overlaps.ReadHtmlAsync());
@@ -335,14 +335,14 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task A_loan_can_be_added_with_the_day_of_its_offset()
     {
-        var page = "/loans/new";
-        var owner = (await home.GetAsync<Account>($"/v1/accounts/{loan.Id}")).Owners[0].PersonId;
-        using var sent = await browser.SendFormAsync(page, "/loans/add", ("purpose", "home"), ("name", "New loan"), ("owners", owner), ("owed_cents", "400,000"), ("owed_on", "2026-01-01"), ("rates", "6"), ("rate_type", "variable"),
+        var page = "/prospera/loans/new";
+        var owner = (await home.GetAsync<Account>($"/prospera/v1/accounts/{loan.Id}")).Owners[0].PersonId;
+        using var sent = await browser.SendFormAsync(page, "/prospera/loans/add", ("purpose", "home"), ("name", "New loan"), ("owners", owner), ("owed_cents", "400,000"), ("owed_on", "2026-01-01"), ("rates", "6"), ("rate_type", "variable"),
             ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2053-01-01"), ("repayment_frequency", "Monthly"), ("first_repayment", "2027-01-01"), ("paid_from_account_id", everyday.Id),
             ("offset_account_ids", offset.Id), ($"offset_from_{offset.Id}", "2026-03-14"));
 
         Assert.True(sent.Headers.Location is not null, await sent.ReadHtmlAsync());
         var id = sent.Headers.Location.OriginalString.Split('/', '?')[2];
-        Assert.Equal([Time(offset, Day(2026, 3, 14))], (await home.GetAsync<AccountTerms>($"/v1/accounts/{id}/terms")).Loan.OffsetPeriods.Periods);
+        Assert.Equal([Time(offset, Day(2026, 3, 14))], (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{id}/terms")).Loan.OffsetPeriods.Periods);
     }
 }

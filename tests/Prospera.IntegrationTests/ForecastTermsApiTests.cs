@@ -11,7 +11,7 @@ namespace Prospera.IntegrationTests;
 [Collection(ProsperaCollection.Name)]
 public class ForecastTermsApiTests(ProsperaFixture fixture)
 {
-    private const string AssumptionsUrl = "/v1/forecast/assumptions";
+    private const string AssumptionsUrl = "/prospera/v1/forecast/assumptions";
 
     private static string[] WrongFields(JsonElement refusal) =>
         [.. refusal.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()!)];
@@ -41,10 +41,10 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     }
 
     private static Task<AccountTerms> SetAsync(Household home, Account account, SetAccountTermsRequest request) =>
-        home.PutAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms", request);
+        home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{account.Id}/terms", request);
 
     private static async Task<string[]> RefusedAsync(Household home, Account account, SetAccountTermsRequest request) =>
-        WrongFields(await home.PutRawAsync($"/v1/accounts/{account.Id}/terms", request).AssertRefusedAsync(StatusCode.InvalidArgument));
+        WrongFields(await home.PutRawAsync($"/prospera/v1/accounts/{account.Id}/terms", request).AssertRefusedAsync(StatusCode.InvalidArgument));
 
     [Fact]
     public async Task Every_kind_of_terms_round_trips()
@@ -67,7 +67,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         foreach (var (kind, request) in all)
         {
             var account = await AddAsync(home, kind);
-            var url = $"/v1/accounts/{account.Id}/terms";
+            var url = $"/prospera/v1/accounts/{account.Id}/terms";
             Assert.Equal(new AccountTerms { AccountId = account.Id }, await home.GetAsync<AccountTerms>(url));
 
             var saved = await SetAsync(home, account, request);
@@ -127,7 +127,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         terms.Rates.Add(new RateStep { From = Day(2028, 7, 1), RateBp = 700 });
         var changed = await SetAsync(home, loan, new() { Version = saved.Version, Loan = terms });
         Assert.NotEqual(saved.Version, changed.Version);
-        Assert.Equal([675, 700], (await home.GetAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms")).Loan.Rates.Select(r => r.RateBp));
+        Assert.Equal([675, 700], (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms")).Loan.Rates.Select(r => r.RateBp));
     }
 
     [Theory]
@@ -167,9 +167,9 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         var saved = await SetAsync(home, account, new() { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 475 } } } });
         var edit = Edit(account);
         edit.Kind = AccountKind.CreditCard;
-        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
 
-        var now = await home.GetAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms");
+        var now = await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{account.Id}/terms");
         Assert.Equal((AccountTerms.TermsOneofCase.None, saved.Version), (now.TermsCase, now.Version));
 
         var card = new CardTerms { StatementDay = 1, DueDay = 15, PaidInFull = true, PaidFromAccountId = (await home.AddAsync()).Id };
@@ -183,14 +183,14 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         var (everyday, loan) = (await home.AddAsync(), await AddAsync(home, AccountKind.Mortgage));
         var saved = await SetAsync(home, loan, new() { Loan = Loan(everyday) });
 
-        await home.DeleteRawAsync($"/v1/accounts/{everyday.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.DeleteRawAsync($"/prospera/v1/accounts/{everyday.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
         var closed = await home.CloseAsync(loan);
-        await home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Version = saved.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PutRawAsync($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Version = saved.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
 
         // Its own terms go with it.
-        await home.PostAsync<Account>($"/v1/accounts/{loan.Id}:reopen", new ReopenAccountRequest { Version = closed.Version });
-        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{loan.Id}");
-        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{everyday.Id}");
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{loan.Id}:reopen", new ReopenAccountRequest { Version = closed.Version });
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/prospera/v1/accounts/{loan.Id}");
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/prospera/v1/accounts/{everyday.Id}");
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         {
             var (offset, one, other) = (await home.AddAsync(AccountKind.Offset), await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
             var saves = await Task.WhenAll(new[] { one, other }.Select(loan =>
-                home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, offset) })));
+                home.PutRawAsync($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, offset) })));
 
             // Whichever is second is told on the field, whether the check or the unique index finds it.
             Assert.Single(saves, s => s.IsSuccessStatusCode);
@@ -247,25 +247,25 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
 
         var closed = await home.CloseAsync(old);
         Assert.Equal([offset.Id], (await SetAsync(home, next, new() { Loan = Loan(everyday, offset) })).Loan.OffsetAccountIds);
-        Assert.Equal([kept.Id], (await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms")).Loan.OffsetAccountIds);
+        Assert.Equal([kept.Id], (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{old.Id}/terms")).Loan.OffsetAccountIds);
         Assert.Contains((await home.ChangesAsync(next.Id))[0].Fields, f => f.Field == "moved_from");
         Assert.Equal("offset_moved", (await home.ChangesAsync(old.Id))[0].Action);
 
-        await home.PostAsync<Account>($"/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = closed.Version });
-        var terms = await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms");
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = closed.Version });
+        var terms = await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{old.Id}/terms");
         Assert.Equal([kept.Id], terms.Loan.OffsetAccountIds);
         await SetAsync(home, old, new() { Version = terms.Version, Loan = Loan(everyday, kept) });
         // Open again, it has no more claim to it than any other loan.
-        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, old, new() { Version = (await home.GetAsync<AccountTerms>($"/v1/accounts/{old.Id}/terms")).Version, Loan = Loan(everyday, kept, offset) }));
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, old, new() { Version = (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{old.Id}/terms")).Version, Loan = Loan(everyday, kept, offset) }));
 
-        var page = await browser.ReadPageAsync($"/changes?record_id={old.Id}");
+        var page = await browser.ReadPageAsync($"/prospera/changes?record_id={old.Id}");
         Assert.Contains("moved the offset account Test account from Test account, which is closed, to Test account", page);
         Assert.Contains("reopened Test account without its offset account Test account, now with Test account", page);
-        Assert.Contains("Offset account taken from the closed loan", await browser.ReadPageAsync($"/changes?record_id={next.Id}"));
+        Assert.Contains("Offset account taken from the closed loan", await browser.ReadPageAsync($"/prospera/changes?record_id={next.Id}"));
 
         // Closed and opened again with nothing moved, it says nothing about offsets.
-        var again = await home.CloseAsync((await home.GetAsync<Account>($"/v1/accounts/{old.Id}")));
-        await home.PostAsync<Account>($"/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = again.Version });
+        var again = await home.CloseAsync((await home.GetAsync<Account>($"/prospera/v1/accounts/{old.Id}")));
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = again.Version });
         Assert.Equal(["closed_on"], (await home.ChangesAsync(old.Id))[0].Fields.Select(f => f.Field));
     }
 
@@ -287,8 +287,8 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
             // Two loans that want both, named in opposite orders.
             var (three, four) = (await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
             var saves = await Task.WhenAll(
-                home.PutRawAsync($"/v1/accounts/{three.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, a, b) }),
-                home.PutRawAsync($"/v1/accounts/{four.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, b, a) }));
+                home.PutRawAsync($"/prospera/v1/accounts/{three.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, a, b) }),
+                home.PutRawAsync($"/prospera/v1/accounts/{four.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday, b, a) }));
 
             Assert.Single(saves, s => s.IsSuccessStatusCode);
             Assert.Equal(["offset_account_ids"], WrongFields(await Task.FromResult(saves.Single(s => !s.IsSuccessStatusCode)).AssertRefusedAsync(StatusCode.InvalidArgument)));
@@ -301,13 +301,13 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var (everyday, loan, property) = (await home.AddAsync(), await AddAsync(home, AccountKind.Mortgage), await home.AddAsync(AccountKind.Property));
         await SetAsync(home, loan, new() { Loan = Loan(everyday) });
-        await home.PutRawAsync($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday) }).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PutRawAsync($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = Loan(everyday) }).AssertRefusedAsync(StatusCode.Aborted);
 
-        await home.PutAsync<RentalDetail>($"/v1/accounts/{property.Id}/rental", new SetRentalDetailRequest());
-        await home.PutRawAsync($"/v1/accounts/{property.Id}/rental", new SetRentalDetailRequest()).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{property.Id}/rental", new SetRentalDetailRequest());
+        await home.PutRawAsync($"/prospera/v1/accounts/{property.Id}/rental", new SetRentalDetailRequest()).AssertRefusedAsync(StatusCode.Aborted);
 
-        await home.PutAsync<PersonTax>($"/v1/people/{home.Alex.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = 1 });
-        await home.PutRawAsync($"/v1/people/{home.Alex.Id}/tax", new SetPersonTaxRequest()).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PutAsync<PersonTax>($"/prospera/v1/people/{home.Alex.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = 1 });
+        await home.PutRawAsync($"/prospera/v1/people/{home.Alex.Id}/tax", new SetPersonTaxRequest()).AssertRefusedAsync(StatusCode.Aborted);
 
         var assumptions = await ResetAsync(home);
         await home.PutAsync<Assumptions>(AssumptionsUrl, new SetAssumptionsRequest { Assumptions = assumptions });
@@ -321,7 +321,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var (unit, other, loan, everyday) = (await home.AddAsync(AccountKind.Property), await home.AddAsync(AccountKind.Property), await AddAsync(home, AccountKind.Mortgage), await home.AddAsync());
-        var url = $"/v1/accounts/{unit.Id}/rental";
+        var url = $"/prospera/v1/accounts/{unit.Id}/rental";
         await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
 
         var saved = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { LoanAccountId = loan.Id, CapitalWorksYearlyCents = 520000 });
@@ -331,9 +331,9 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         saved = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { Version = saved.Version, LoanAccountId = loan.Id, CapitalWorksYearlyCents = 520000, LossesReduceOtherIncome = false });
         Assert.False(saved.LossesReduceOtherIncome);
 
-        await home.PutRawAsync($"/v1/accounts/{everyday.Id}/rental", new SetRentalDetailRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        Assert.Equal(["loan_account_id"], WrongFields(await home.PutRawAsync($"/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { LoanAccountId = loan.Id }).AssertRefusedAsync(StatusCode.InvalidArgument)));
-        Assert.Equal(["capital_works_yearly_cents", "item_ids", "loan_account_id"], WrongFields(await home.PutRawAsync($"/v1/accounts/{other.Id}/rental",
+        await home.PutRawAsync($"/prospera/v1/accounts/{everyday.Id}/rental", new SetRentalDetailRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Equal(["loan_account_id"], WrongFields(await home.PutRawAsync($"/prospera/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { LoanAccountId = loan.Id }).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal(["capital_works_yearly_cents", "item_ids", "loan_account_id"], WrongFields(await home.PutRawAsync($"/prospera/v1/accounts/{other.Id}/rental",
             new SetRentalDetailRequest { LoanAccountId = everyday.Id, CapitalWorksYearlyCents = -1, ItemIds = { Guid.NewGuid().ToString() } }).AssertRefusedAsync(StatusCode.InvalidArgument)).Order());
 
         await home.DeleteRawAsync(url).AssertRefusedAsync(StatusCode.Aborted);
@@ -344,7 +344,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     }
 
     private static async Task<RecurringItem> AddItemAsync(Household home, Account account, RecurringKind kind = RecurringKind.Income, Person? earner = null, string name = "Salary") =>
-        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = name, Kind = kind, AccountId = account.Id, PersonId = earner?.Id ?? "", AmountCents = kind == RecurringKind.Income ? 345077 : -4312,
             CategoryId = (await home.AddCategoryAsync(kind: kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending)).Id,
@@ -357,7 +357,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var (everyday, super) = (await home.AddAsync(), await home.AddAsync(AccountKind.Super));
         var salary = await AddItemAsync(home, everyday, earner: home.Alex);
-        var url = $"/v1/recurring/{salary.Id}/pay";
+        var url = $"/prospera/v1/recurring/{salary.Id}/pay";
         await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
 
         var saved = await home.PutAsync<PayDetail>(url, new SetPayDetailRequest { GrossYearlyCents = 11800000, NetPerPayCents = 345077, SacrificePerPayCents = 5000, SuperAccountId = super.Id });
@@ -382,7 +382,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var everyday = await home.AddAsync();
-        var url = $"/v1/recurring/{(await AddItemAsync(home, everyday, earner: home.Alex)).Id}/pay";
+        var url = $"/prospera/v1/recurring/{(await AddItemAsync(home, everyday, earner: home.Alex)).Id}/pay";
 
         async Task RefusedAsync(string[] fields, SetPayDetailRequest request) =>
             Assert.Equal(fields, WrongFields(await home.PutRawAsync(url, request).AssertRefusedAsync(StatusCode.InvalidArgument)).Order());
@@ -394,9 +394,9 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         await RefusedAsync(["net_per_pay_cents"], new() { GrossYearlyCents = 11800000, NetPerPayCents = 453000, SacrificePerPayCents = 1000 });
         await RefusedAsync(["sacrifice_per_pay_cents"], new() { GrossYearlyCents = 11800000, SacrificePerPayCents = 453847 });
 
-        await home.PutRawAsync($"/v1/recurring/{Guid.NewGuid()}/pay", new SetPayDetailRequest { GrossYearlyCents = 1 }).AssertRefusedAsync(StatusCode.NotFound);
+        await home.PutRawAsync($"/prospera/v1/recurring/{Guid.NewGuid()}/pay", new SetPayDetailRequest { GrossYearlyCents = 1 }).AssertRefusedAsync(StatusCode.NotFound);
         foreach (var other in new[] { await AddItemAsync(home, everyday), await AddItemAsync(home, everyday, RecurringKind.Bill) })
-            await home.PutRawAsync($"/v1/recurring/{other.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11800000 }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+            await home.PutRawAsync($"/prospera/v1/recurring/{other.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11800000 }).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -405,8 +405,8 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var (unit, other, everyday) = (await home.AddAsync(AccountKind.Property), await home.AddAsync(AccountKind.Property), await home.AddAsync());
         var (rent, fees, salary) = (await AddItemAsync(home, everyday, name: "Rent"), await AddItemAsync(home, everyday, RecurringKind.Bill, name: "Agent"), await AddItemAsync(home, everyday, earner: home.Alex));
-        await home.PutAsync<PayDetail>($"/v1/recurring/{salary.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11800000 });
-        var url = $"/v1/accounts/{unit.Id}/rental";
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{salary.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11800000 });
+        var url = $"/prospera/v1/accounts/{unit.Id}/rental";
 
         var saved = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { ItemIds = { rent.Id } });
         var both = await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { Version = saved.Version, ItemIds = { rent.Id, fees.Id, fees.Id } });
@@ -419,19 +419,19 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
 
         foreach (var wrong in new[] { rent.Id, salary.Id, Guid.NewGuid().ToString(), "nothing" })
         {
-            Assert.Equal(["item_ids"], WrongFields(await home.PutRawAsync($"/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { ItemIds = { wrong } })
+            Assert.Equal(["item_ids"], WrongFields(await home.PutRawAsync($"/prospera/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { ItemIds = { wrong } })
                 .AssertRefusedAsync(StatusCode.InvalidArgument)));
         }
 
         await home.PutAsync<RentalDetail>(url, new SetRentalDetailRequest { Version = both.Version, ItemIds = { fees.Id } });
-        Assert.Equal([rent.Id], (await home.PutAsync<RentalDetail>($"/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } })).ItemIds);
+        Assert.Equal([rent.Id], (await home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{other.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id } })).ItemIds);
     }
 
     [Fact]
     public async Task Other_deductions_are_kept_for_a_person()
     {
         using var home = await CreateAsync(fixture);
-        var url = $"/v1/people/{home.Sam.Id}/tax";
+        var url = $"/prospera/v1/people/{home.Sam.Id}/tax";
         Assert.Equal(new PersonTax { PersonId = home.Sam.Id }, await home.GetAsync<PersonTax>(url));
 
         var saved = await home.PutAsync<PersonTax>(url, new SetPersonTaxRequest { OtherDeductionsYearlyCents = 45000 });
@@ -440,8 +440,8 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         Assert.Equal(saved, await home.GetAsync<PersonTax>(url));
         Assert.Equal([("other_deductions_yearly_cents", "0", "45000")], Fields((await home.ChangesAsync(home.Sam.Id))[0]));
         Assert.Equal(["other_deductions_yearly_cents"], WrongFields(await home.PutRawAsync(url, new SetPersonTaxRequest { OtherDeductionsYearlyCents = -1 }).AssertRefusedAsync(StatusCode.InvalidArgument)));
-        await home.PutRawAsync($"/v1/people/{Guid.NewGuid()}/tax", new SetPersonTaxRequest()).AssertRefusedAsync(StatusCode.NotFound);
-        await home.DeleteRawAsync($"/v1/people/{home.Sam.Id}");
+        await home.PutRawAsync($"/prospera/v1/people/{Guid.NewGuid()}/tax", new SetPersonTaxRequest()).AssertRefusedAsync(StatusCode.NotFound);
+        await home.DeleteRawAsync($"/prospera/v1/people/{home.Sam.Id}");
         await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.NotFound);
     }
 
@@ -510,7 +510,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
 
-        var tables = (await home.GetAsync<ListTaxTablesResponse>("/v1/forecast/taxTables")).Tables;
+        var tables = (await home.GetAsync<ListTaxTablesResponse>("/prospera/v1/forecast/taxTables")).Tables;
 
         Assert.Equal([(2027, false), (2028, true)], tables.Select(t => (t.EndsIn, t.Assumed)));
         var first = tables[0];
@@ -542,7 +542,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
     {
         using var nobody = await fixture.ApiClientAsync(ProsperaFixture.NoRole, ProsperaFixture.NewSubject());
         var id = Guid.NewGuid();
-        foreach (var url in new[] { $"/v1/accounts/{id}/terms", $"/v1/accounts/{id}/rental", $"/v1/recurring/{id}/pay", $"/v1/people/{id}/tax", AssumptionsUrl, "/v1/forecast/taxTables" })
+        foreach (var url in new[] { $"/prospera/v1/accounts/{id}/terms", $"/prospera/v1/accounts/{id}/rental", $"/prospera/v1/recurring/{id}/pay", $"/prospera/v1/people/{id}/tax", AssumptionsUrl, "/prospera/v1/forecast/taxTables" })
         {
             using var response = await nobody.CallRawAsync(HttpMethod.Get, url);
             Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);

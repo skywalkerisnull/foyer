@@ -75,14 +75,14 @@ public class ImportSpeedTests(ProsperaFixture fixture)
         Assert.Equal(ImportState.Undone, (await UndoAsync(done)).State);
         Assert.Equal((Rows + Transfers, 0), (await db.Transactions.CountAsync(Ct), await db.Transactions.CountAsync(t => t.TransferId != null, Ct)));
 
-        Task<Import> StartAsync(Account into, int daysLater, int rows) => home.PostAsync<Import>("/v1/imports", new StartImportRequest
+        Task<Import> StartAsync(Account into, int daysLater, int rows) => home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest
         {
             AccountId = into.Id, FileName = "bank." + format, Content = ByteString.CopyFromUtf8(File(format, daysLater, rows)),
         });
         Task<ImportPreview> PreviewAsync(Import import, bool timed = true) =>
-            TimeAsync("preview", () => home.GetAsync<ImportPreview>($"/v1/imports/{import.Id}/preview"), timed);
+            TimeAsync("preview", () => home.GetAsync<ImportPreview>($"/prospera/v1/imports/{import.Id}/preview"), timed);
         Task<Import> ConfirmAsync(Import import, bool timed = true) =>
-            TimeAsync("confirm", () => home.PostAsync<Import>($"/v1/imports/{import.Id}:confirm", new ConfirmImportRequest { Version = import.Version }), timed);
+            TimeAsync("confirm", () => home.PostAsync<Import>($"/prospera/v1/imports/{import.Id}:confirm", new ConfirmImportRequest { Version = import.Version }), timed);
         Task<Import> UndoAsync(Import import, bool timed = true) =>
             TimeAsync("undo", () => home.RemoveImportAsync(import, shared: true), timed);
     }

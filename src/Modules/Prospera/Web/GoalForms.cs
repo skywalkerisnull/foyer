@@ -6,8 +6,8 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of the goals page, each in a panel at its own address, and of each goal's panel.</summary>
 internal static class GoalForms
 {
-    public const string Page = "/goals";
-    public const string GoalPage = "/goals/{id:guid}";
+    public const string Page = "/prospera/goals";
+    public const string GoalPage = "/prospera/goals/{id:guid}";
 
     /// <summary>What an envelope's id follows in the one list of places a goal can be.</summary>
     public const string EnvelopePrefix = "envelope:";
@@ -18,9 +18,9 @@ internal static class GoalForms
     /// <summary>Whether one amount from this week on is all it takes: the envelope has started, and has no change entered for later.</summary>
     public static bool CanRaise(Envelope envelope, DateOnly today) => envelope.StartWeek.ToDay() <= today && envelope.Amounts.All(a => a.FromWeek.ToDay() <= today);
 
-    public static void MapGoalForms(this WebApplication app)
+    public static void MapGoalForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/goals/add", Page, async (HttpContext context, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/goals/add", Page, async (HttpContext context, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var place = form["account_id"].ToString();
@@ -44,7 +44,7 @@ internal static class GoalForms
             return Results.LocalRedirect(Page);
         });
 
-        app.MapForm("/goals/{id:guid}/amount", GoalPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/goals/{id:guid}/amount", GoalPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             // From this week on.
@@ -53,7 +53,7 @@ internal static class GoalForms
             await api.SetEnvelopeAmountAsync(request, ct);
         });
 
-        app.MapForm("/goals/{id:guid}/edit", GoalPage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/goals/{id:guid}/edit", GoalPage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var request = new UpdateGoalRequest { Id = id.ToString(), Version = version, Name = form["name"].ToString(), TargetCents = Target(typed, form), TargetDate = Date(typed, form) };
@@ -61,10 +61,10 @@ internal static class GoalForms
             await api.UpdateGoalAsync(request, ct);
         });
 
-        app.MapForm("/goals/{id:guid}/move", GoalPage, (Guid id, [FromForm] int position, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/goals/{id:guid}/move", GoalPage, (Guid id, [FromForm] int position, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.MoveGoalAsync(new() { Id = id.ToString(), Position = position }, ct));
 
-        app.MapForm("/goals/{id:guid}/delete", Page, (Guid id, ProsperaApiClient api, CancellationToken ct) => api.DeleteGoalAsync(id.ToString(), ct));
+        app.MapForm("/prospera/goals/{id:guid}/delete", Page, (Guid id, ProsperaApiClient api, CancellationToken ct) => api.DeleteGoalAsync(id.ToString(), ct));
     }
 
     // The API knows whether the account is a debt, and refuses zero when it isn't.

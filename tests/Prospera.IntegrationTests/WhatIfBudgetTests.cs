@@ -59,7 +59,7 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
     }, Ct);
 
     private Task<Goal> GoalAsync(string name, long target, Account account, Google.Type.Date? by = null) =>
-        home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = name, AccountId = account.Id, TargetCents = target, TargetDate = by });
+        home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = name, AccountId = account.Id, TargetCents = target, TargetDate = by });
 
     private async Task<Scenario> ScenarioAsync(string name, params ScenarioChange[] changes)
     {
@@ -100,8 +100,8 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
         var once = Assert.Single(summary.WeekToWeek.Once);
         Assert.Equal(("Pram", Day(2027, 2, 20), -900_00), (once.Name, once.On, once.Cents));
 
-        var page = await WordsAsync($"/whatif/{scenario.Id}?years=1");
-        foreach (var words in new[] { page, await WordsAsync($"/whatif?with={scenario.Id}&years=1") })
+        var page = await WordsAsync($"/prospera/whatif/{scenario.Id}?years=1");
+        foreach (var words in new[] { page, await WordsAsync($"/prospera/whatif?with={scenario.Id}&years=1") })
         {
             Assert.Contains("$150 less a week", words);
             Assert.Contains(" From 1 Mar 2027 to 29 Aug 2027. About $245 a week is left over then. On today's plan it is $395. $900 goes out once, on 20 Feb 2027: Pram. From 30 Aug 2027 on: the same as on today's plan.", words);
@@ -152,7 +152,7 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
         Assert.Empty(compared.Baseline.Summary.BelowZero);
         var below = Assert.Single(compared.Combinations[0].Summary.BelowZero);
         Assert.Equal((everyday.Id, Day(2027, 3, 1), -7_400_00, Day(2027, 3, 1), 189), (below.AccountId, below.From, below.LowestCents, below.LowestOn, below.Days));
-        var words = await WordsAsync($"/whatif/{scenario.Id}?years=1");
+        var words = await WordsAsync($"/prospera/whatif/{scenario.Id}?years=1");
         Assert.Contains("$30,000 out of your cash, once On 1 Mar 2027: Boat.", words);
         Assert.Contains("Runs short Everyday would go below zero from 1 Mar 2027, down to \u2212$7,400 on 1 Mar 2027. It is below zero on 189 days. On today's plan it never does.", words);
 
@@ -160,12 +160,12 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
         var request = home.NewJointAccount(opening: -50_00);
         request.Name = "Bills";
         var bills = await home.AddAsync(request);
-        var also = await WordsAsync($"/whatif/{scenario.Id}?years=1");
+        var also = await WordsAsync($"/prospera/whatif/{scenario.Id}?years=1");
         Assert.Contains("On today's plan it never does. No change Bills goes below zero from 28 Dec 2026, down to \u2212$50, just as on today's plan.", also);
         var (deeper, sooner) = (await ScenarioAsync("Fee", Spend("Fee", 100_00, Day(2027, 3, 1), bills)),
             await ScenarioAsync("Top up", new ScenarioChange { OneOff = new() { On = Day(2027, 1, 8), ToAccountId = bills.Id, AmountCents = 100_00, Name = "Gift" } }));
-        Assert.Contains("Worse Bills would go below zero from 28 Dec 2026, down to \u2212$150, not \u2212$50. It is below zero on 369 days, as on today's plan.", await WordsAsync($"/whatif/{deeper.Id}?years=1"));
-        Assert.Contains("Better Bills would go below zero from 28 Dec 2026, down to \u2212$50. It is below zero on 11 days. On today's plan it is on 369.", await WordsAsync($"/whatif/{sooner.Id}?years=1"));
+        Assert.Contains("Worse Bills would go below zero from 28 Dec 2026, down to \u2212$150, not \u2212$50. It is below zero on 369 days, as on today's plan.", await WordsAsync($"/prospera/whatif/{deeper.Id}?years=1"));
+        Assert.Contains("Better Bills would go below zero from 28 Dec 2026, down to \u2212$50. It is below zero on 11 days. On today's plan it is on 369.", await WordsAsync($"/prospera/whatif/{sooner.Id}?years=1"));
     }
 
     [Fact]
@@ -180,8 +180,8 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
 
         var (was, now) = (compared.Baseline.Summary.Goals[0], compared.Combinations[0].Summary.Goals[0]);
         Assert.Equal((Day(2027, 1, 31), true, Day(2027, 1, 31), false), (was.ReachedOn, was.InTime, now.ReachedOn, now.InTime));
-        Assert.Equal(GoalStatus.OnTrack, (await home.GetAsync<ListGoalProgressResponse>("/v1/goals:progress")).Goals[0].Status);
-        Assert.Contains("Too late Fence: there by the end of January 2027, the same month as on today's plan. That is after 16 Jan 2027, when it is wanted.", await WordsAsync($"/whatif/{fee.Id}?years=1"));
+        Assert.Equal(GoalStatus.OnTrack, (await home.GetAsync<ListGoalProgressResponse>("/prospera/v1/goals:progress")).Goals[0].Status);
+        Assert.Contains("Too late Fence: there by the end of January 2027, the same month as on today's plan. That is after 16 Jan 2027, when it is wanted.", await WordsAsync($"/prospera/whatif/{fee.Id}?years=1"));
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
         await GoalAsync("Trip", 3_000_00, savings, Day(2027, 12, 31));
         var old = await home.AddAsync(home.NewJointAccount(AccountKind.Savings));
         await GoalAsync("Old one", 100_00, old);
-        await home.PostAsync<Account>($"/v1/accounts/{old.Id}:close", new CloseAccountRequest { Version = old.Version, ClosedOn = Day(2026, 12, 28) });
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{old.Id}:close", new CloseAccountRequest { Version = old.Version, ClosedOn = Day(2026, 12, 28) });
         // Half as much from February: $1,500 then $250 a month, so two and fourteen months from January.
         var less = await ScenarioAsync("Save less", new ScenarioChange { ChangeFlow = new() { FlowId = saving.Id, From = Day(2027, 2, 1), AmountCents = 250_00 } });
         // $3,500 on 15 May is $1,500 after the car. June makes it $2,000 again, and December $5,000.
@@ -200,7 +200,7 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
 
         var compared = await api.CompareScenariosAsync(new() { Years = 5, Combinations = { new Combination { ScenarioIds = { less.Id } }, new Combination { ScenarioIds = { car.Id } } } }, Ct);
 
-        var progress = (await home.GetAsync<ListGoalProgressResponse>("/v1/goals:progress")).Goals;
+        var progress = (await home.GetAsync<ListGoalProgressResponse>("/prospera/v1/goals:progress")).Goals;
         Assert.Equal(progress.Select(g => (g.Goal.Id, g.ForecastDate)), compared.Baseline.Summary.Goals.Select(g => (g.GoalId, g.ReachedOn)));
         Assert.Equal([Day(2027, 2, 28), Day(2027, 8, 31), null], compared.Baseline.Summary.Goals.Select(g => g.ReachedOn));
         Assert.Equal([Day(2027, 3, 31), Day(2028, 3, 31), null], compared.Combinations[0].Summary.Goals.Select(g => g.ReachedOn));
@@ -209,12 +209,12 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
         Assert.Equal((Day(2027, 2, 28), Day(2027, 5, 31), Day(2027, 6, 30)), (buffer.ReachedOn, buffer.ShortAgainOn, buffer.BackOn));
 
         // The goals look ten years ahead even over one year.
-        var words = await WordsAsync($"/whatif/{less.Id}?years=1");
+        var words = await WordsAsync($"/prospera/whatif/{less.Id}?years=1");
         Assert.Contains("No change As much to spend or save each week as on today's plan.", words);
         Assert.Contains("Later Buffer: 1 month later, by the end of March 2027 instead of February 2027.", words);
         Assert.Contains("Later Trip: 7 months later, by the end of March 2028 instead of August 2027. That is after 31 Dec 2027, when it is wanted.", words);
         Assert.Contains("Not forecast Old one: its account isn't in the forecast, so this doesn't say what the choice does to it.", words);
-        words = await WordsAsync($"/whatif?with={car.Id}&years=1");
+        words = await WordsAsync($"/prospera/whatif?with={car.Id}&years=1");
         Assert.Contains("Falls back Buffer: there by the end of February 2027, but short again by the end of May 2027. It is there again by the end of June 2027. On today's plan it stays there.", words);
         Assert.Contains("Later Trip: 4 months later, by the end of December 2027 instead of August 2027.", words);
         Assert.Contains("Old one can't be forecast here", words);

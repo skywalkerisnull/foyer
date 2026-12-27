@@ -12,9 +12,9 @@ public class AccessTests(ProsperaFixture fixture)
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("/v1/me")]
-    [InlineData("/v1/people")]
-    [InlineData("/v1/no-such-route")]
+    [InlineData("/prospera/v1/me")]
+    [InlineData("/prospera/v1/people")]
+    [InlineData("/prospera/v1/no-such-route")]
     public async Task No_token_is_401(string url)
     {
         using var client = await fixture.ApiClientAsync(null);
@@ -26,8 +26,8 @@ public class AccessTests(ProsperaFixture fixture)
     }
 
     [Theory]
-    [InlineData("/v1/me")]
-    [InlineData("/v1/people")]
+    [InlineData("/prospera/v1/me")]
+    [InlineData("/prospera/v1/people")]
     public async Task No_role_is_403(string url)
     {
         using var client = await fixture.ApiClientAsync(ProsperaFixture.NoRole);
@@ -71,7 +71,7 @@ public class AccessTests(ProsperaFixture fixture)
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
 
-        using var response = await client.GetAsync("/v1/people", Ct);
+        using var response = await client.GetAsync("/prospera/v1/people", Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -91,7 +91,7 @@ public class AccessTests(ProsperaFixture fixture)
         using var api = factory.CreateClient();
         api.DefaultRequestHeaders.Authorization = new("Bearer", idToken);
 
-        using var withoutScope = await api.GetAsync("/v1/accounts", Ct);
+        using var withoutScope = await api.GetAsync("/prospera/v1/accounts", Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, withoutScope.StatusCode);
     }
@@ -106,8 +106,8 @@ public class AccessTests(ProsperaFixture fixture)
         await fixture.LinkAsync(username);
         using var browser = await ProsperaFixture.PageClientAsync(factory, username);
 
-        using var accounts = await api.GetAsync("/v1/accounts", Ct);
-        using var page = await browser.GetAsync("/accounts", Ct);
+        using var accounts = await api.GetAsync("/prospera/v1/accounts", Ct);
+        using var page = await browser.GetAsync("/prospera/accounts", Ct);
 
         Assert.Equal(HttpStatusCode.OK, accounts.StatusCode);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);

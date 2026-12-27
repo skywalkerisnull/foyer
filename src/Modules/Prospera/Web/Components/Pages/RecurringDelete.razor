@@ -1,9 +1,9 @@
-@page "/recurring/{id:guid}/delete"
+@page "/prospera/recurring/{id:guid}/delete"
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (item is null) { return; } @* still loading *@
 <PanelPage Title="Delete" Subtitle="@item.Name" Back="@RecurringForms.Item(item.Id)">
-    <PostForm Action="@($"/recurring/{item.Id}/delete")" Submit="Delete" Danger="true" Keep="@($"Keep {item.Name}")">
+    <PostForm Action="@($"/prospera/recurring/{item.Id}/delete")" Submit="Delete" Danger="true" Keep="@($"Keep {item.Name}")">
         <p>For something added by mistake. Once it has been paid, end it instead.</p>
     </PostForm>
 </PanelPage>

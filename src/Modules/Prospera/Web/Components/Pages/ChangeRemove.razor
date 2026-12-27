@@ -1,10 +1,10 @@
-@page "/whatif/{id:guid}/changes/{change:guid}/remove"
+@page "/prospera/whatif/{id:guid}/changes/{change:guid}/remove"
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (change is null) { return; } @* still loading *@
-<PanelPage Title="Delete this change?" Back="@($"/whatif/{Id}")">
+<PanelPage Title="Delete this change?" Back="@($"/prospera/whatif/{Id}")">
     <p>@change.Summary</p>
-    <PostForm Action="@($"/whatif/{Id}/changes/{Change}/remove")" Submit="Delete change" Danger="true" Keep="Keep it" Said="Deleted" />
+    <PostForm Action="@($"/prospera/whatif/{Id}/changes/{Change}/remove")" Submit="Delete change" Danger="true" Keep="Keep it" Said="Deleted" />
 </PanelPage>
 
 @code {

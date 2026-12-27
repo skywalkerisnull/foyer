@@ -1,4 +1,4 @@
-@page "/week/transactions"
+@page "/prospera/week/transactions"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
@@ -8,7 +8,7 @@
     // Rendered before everything is read, too.
     if (at is null || names is null) return;
 }
-<PanelPage Title="@(envelope ?? BudgetText.Name(kind))" Subtitle="@($"{at.Budget.Name}, {BudgetText.Title(at).ToLowerInvariant()[..1]}{BudgetText.Title(at)[1..]}")" Back="/week">
+<PanelPage Title="@(envelope ?? BudgetText.Name(kind))" Subtitle="@($"{at.Budget.Name}, {BudgetText.Title(at).ToLowerInvariant()[..1]}{BudgetText.Title(at)[1..]}")" Back="/prospera/week">
     <div class="part-head"><h2 id="lines">@(lines.Count == 1 ? "1 transaction" : $"{lines.Count} transactions")</h2><strong class="amount">@MoneyText.Format(lines.Sum(l => l.AmountCents), plus: true)</strong></div>
     @if (Why is { } why) { <p class="soft small">@why</p> }
     @if (kind == LineKind.Unsorted && lines.Count > 0)
@@ -17,7 +17,7 @@
         <div class="actions">@foreach (var (account, count) in accounts) { <a class="btn" href="@Unsorted(account)">@(accounts.Count == 1 ? "Sort them" : $"Sort {count} in {names.AccountName(account)}")</a> }</div>
     }
     <BudgetLineList Lines="@([.. lines.Take(shown)])" Names="names" Weekday="@(!at.IsMonth)" />
-    @if (lines.Count > shown) { <PanelLink Class="btn" Href="@($"/week/transactions?show={shown + AtOnce}")">Show @Math.Min(AtOnce, lines.Count - shown) more</PanelLink> }
+    @if (lines.Count > shown) { <PanelLink Class="btn" Href="@($"/prospera/week/transactions?show={shown + AtOnce}")">Show @Math.Min(AtOnce, lines.Count - shown) more</PanelLink> }
 </PanelPage>
 
 @code {

@@ -1,4 +1,4 @@
-@page "/week/plan"
+@page "/prospera/week/plan"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
@@ -9,7 +9,7 @@
     if (read is null) return;
     var (at, period) = (read.At, read.Period);
 }
-<PanelPage Title="The plan" Subtitle="@($"{at.Budget.Name}, {BudgetText.Title(at).ToLowerInvariant()[..1]}{BudgetText.Title(at)[1..]}")" Back="/week">
+<PanelPage Title="The plan" Subtitle="@($"{at.Budget.Name}, {BudgetText.Title(at).ToLowerInvariant()[..1]}{BudgetText.Title(at)[1..]}")" Back="/prospera/week">
     <PlanPanel Plan="period.WeeklyPlan" Budget="at.Budget" Names="read.Names" NoEnvelope="@([.. (read.Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
     <section aria-labelledby="actual">
         <h2 id="actual">Planned against actual</h2>
@@ -27,7 +27,7 @@
                 @if (period.BillsPlannedCents != 0 || period.BillsActualCents != 0)
                 {
                     <tr>
-                        <th scope="row"><a href="/recurring">Bills due</a><small class="soft"> counted above too</small></th>
+                        <th scope="row"><a href="/prospera/recurring">Bills due</a><small class="soft"> counted above too</small></th>
                         <td class="r"><Money Cents="period.BillsPlannedCents" /></td><td class="r"><Money Cents="period.BillsActualCents" /></td>
                     </tr>
                 }

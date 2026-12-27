@@ -5,7 +5,7 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.Server.Web.Components.Pages;
 
 /// <summary>What each panel about one account has: the account, and the household's names.</summary>
-public abstract class AccountPanelBase : ComponentBase
+public abstract class AccountPanelBase : ProsperaPage
 {
     [Parameter] public Guid Id { get; set; }
     [Inject] protected ProsperaApiClient Api { get; set; } = null!;
@@ -17,7 +17,7 @@ public abstract class AccountPanelBase : ComponentBase
     protected HouseholdNames Names { get; private set; } = null!;
     protected DateOnly Today { get; private set; }
 
-    protected string Page => $"/accounts/{Id}";
+    protected string Page => $"/prospera/accounts/{Id}";
     protected bool IsOpen => Account!.ClosedOn is null;
     protected bool FromValues => Account!.Source == BalanceSource.Values;
     protected bool HasTransactions => Account!.Source == BalanceSource.Transactions;

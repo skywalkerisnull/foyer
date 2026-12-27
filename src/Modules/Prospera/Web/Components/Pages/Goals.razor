@@ -1,4 +1,4 @@
-@page "/goals"
+@page "/prospera/goals"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Forecast
 @using Prospera.Server.Web.Components.Goals
@@ -9,8 +9,8 @@
 {
     <PageHead Title="Goals" />
     <EmptyState Title="No goals yet">
-        @if (CanAdd) { <p>Save up for something or pay off a debt, and see when you'll get there.</p><PanelLink Href="/goals/add" Class="btn btn--primary" Query="false"><Icon Name="plus" />Add goal</PanelLink> }
-        else { <p>A goal is measured on an account, so add one first.</p><a class="btn btn--primary" href="/accounts">Go to Accounts</a> }
+        @if (CanAdd) { <p>Save up for something or pay off a debt, and see when you'll get there.</p><PanelLink Href="/prospera/goals/add" Class="btn btn--primary" Query="false"><Icon Name="plus" />Add goal</PanelLink> }
+        else { <p>A goal is measured on an account, so add one first.</p><a class="btn btn--primary" href="/prospera/accounts">Go to Accounts</a> }
     </EmptyState>
     return;
 }
@@ -29,7 +29,7 @@
     </div>
 </ChildContent>
 </LaterPart>
-<div><ExportLink Page="/goals" /></div>
+<div><ExportLink Page="/prospera/goals" /></div>
 @if (coming.Count > 0) { <LaterWords /> }
 
 @code {
@@ -48,7 +48,7 @@
 
     private bool CanAdd => accounts!.Any(a => a.ClosedOn is null);
 
-    private RenderFragment Top => @<div class="lead-top"><h1 class="page-title">Goals</h1>@if (CanAdd) { <PanelLink Href="/goals/add" Class="btn btn--primary" Query="false"><Icon Name="plus" />Add goal</PanelLink> }</div>;
+    private RenderFragment Top => @<div class="lead-top"><h1 class="page-title">Goals</h1>@if (CanAdd) { <PanelLink Href="/prospera/goals/add" Class="btn btn--primary" Query="false"><Icon Name="plus" />Add goal</PanelLink> }</div>;
 
     protected override async Task OnInitializedAsync()
     {

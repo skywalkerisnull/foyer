@@ -112,7 +112,7 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
     {
         try
         {
-            await api.GetAsync<GetFlowResponse>("/v1/flow", ct);
+            await api.GetAsync<GetFlowResponse>("/prospera/v1/flow", ct);
             return true;
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
@@ -125,7 +125,7 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
     public async Task<IReadOnlyList<string>> AddAsync(CancellationToken ct)
     {
         Current = "looking at what is there";
-        var all = (await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts;
+        var all = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true", ct)).Accounts;
         if (all.Any(a => VanMoney.All.Any(v => string.Equals(a.Name, v.Name, StringComparison.OrdinalIgnoreCase)))) return [];
         var (accounts, _, _) = await HouseholdAccounts.FindAsync(api, [HomeLoan], ct);
         // In the second half of the household's first year, which is over long before anything looks at what is usual now.
@@ -136,7 +136,7 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
         var ids = new Dictionary<VanAccount, string>();
         foreach (var account in VanMoney.All)
         {
-            ids[account] = (await api.PostAsync<Account>("/v1/accounts", new CreateAccountRequest
+            ids[account] = (await api.PostAsync<Account>("/prospera/v1/accounts", new CreateAccountRequest
             {
                 Name = account.Name, Institution = VanMoney.Bank, Kind = account.Kind, Source = BalanceSource.Transactions, OpeningDate = HistoryStage.ToDate(van.Start), OpeningBalanceCents = account.OpeningCents,
                 Owners = { new AccountOwner { PersonId = accounts[First].Owners[0].PersonId, BasisPoints = 10000 } },
@@ -150,13 +150,13 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
         foreach (var account in VanMoney.All)
         {
             var rows = van.Rows.Where(r => r.Account == account).ToList();
-            var started = await api.PostAsync<Import>("/v1/imports", new StartImportRequest
+            var started = await api.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest
             {
                 AccountId = ids[account], FileName = account.File, Content = ByteString.CopyFrom(CsvFile.Write(VanMoney.Bank, rows.Select(r => (r.Date, r.Cents, r.Description)), account.OpeningCents)),
             }, ct);
-            var preview = await api.GetAsync<ImportPreview>($"/v1/imports/{started.Id}/preview", ct);
+            var preview = await api.GetAsync<ImportPreview>($"/prospera/v1/imports/{started.Id}/preview", ct);
             if (preview.Counts.NewRows != rows.Count) throw new ApiException($"The preview of {account.File} doesn't match the file.");
-            await api.PostAsync<Import>($"/v1/imports/{started.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version }, ct);
+            await api.PostAsync<Import>($"/prospera/v1/imports/{started.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version }, ct);
             var there = (await BudgetStage.TransactionsAsync(api, [ids[account]], van.Start, ct)).ToList();
             foreach (var row in rows)
             {
@@ -170,7 +170,7 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
 
         Current = "linking its transfers";
         foreach (var pair in van.Rows.Where(r => r.Transfer > 0).GroupBy(r => r.Transfer))
-            await api.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = stored[pair.Single(r => r.Cents < 0)], InId = stored[pair.Single(r => r.Cents > 0)] }, ct);
+            await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = stored[pair.Single(r => r.Cents < 0)], InId = stored[pair.Single(r => r.Cents > 0)] }, ct);
         done.Add("its transfers");
 
         Current = "sorting its transactions";
@@ -178,21 +178,21 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
         {
             // Wherever it has been moved to. Without it, they are left for the person to sort.
             if (ready.Categories.FirstOrDefault(c => !c.Archived && c.Name == sorted.Key.Name && c.Kind == sorted.Key.Kind) is not { } category) continue;
-            await api.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category.Id, Ids = { sorted.Select(r => stored[r]) } }, ct);
+            await api.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category.Id, Ids = { sorted.Select(r => stored[r]) } }, ct);
         }
 
         Current = "closing its accounts";
         foreach (var id in ids.Values)
         {
-            var account = await api.GetAsync<Account>($"/v1/accounts/{id}", ct);
-            await api.PostAsync<Account>($"/v1/accounts/{id}:close", new CloseAccountRequest { Version = account.Version, ClosedOn = HistoryStage.ToDate(van.ClosedOn) }, ct);
+            var account = await api.GetAsync<Account>($"/prospera/v1/accounts/{id}", ct);
+            await api.PostAsync<Account>($"/prospera/v1/accounts/{id}:close", new CloseAccountRequest { Version = account.Version, ClosedOn = HistoryStage.ToDate(van.ClosedOn) }, ct);
         }
 
         done.Add("closed");
 
         Current = "checking its money flow";
         var month = van.BusiestMonth;
-        var flow = await api.GetAsync<GetFlowResponse>($"/v1/flow?date.year={month.Year}&date.month={month.Month}&date.day=1", ct);
+        var flow = await api.GetAsync<GetFlowResponse>($"/prospera/v1/flow?date.year={month.Year}&date.month={month.Month}&date.day=1", ct);
         output.WriteLine($"  Money flow of {month:yyyy-MM}, with money that went round and a top-up on its way at the end: /flow?date={month:yyyy-MM-dd}");
         return [.. VanMoney.All.Where(a => flow.Accounts.SingleOrDefault(f => f.AccountId == ids[a]) is not { } shown
                 || (shown.StartedCents, shown.EndedCents) != (van.BalanceOn(a, month.AddDays(-1)), van.BalanceOn(a, month.AddMonths(1).AddDays(-1))))

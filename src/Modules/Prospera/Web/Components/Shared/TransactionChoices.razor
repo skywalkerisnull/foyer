@@ -24,7 +24,7 @@
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
-    private string Panel => "/transactions/" + Row.Id;
+    private string Panel => "/prospera/transactions/" + Row.Id;
     private string Target => "#tx-" + Row.Id;
     private string Address => $"{Panel}/categorise{Context.Request.QueryString}";
 

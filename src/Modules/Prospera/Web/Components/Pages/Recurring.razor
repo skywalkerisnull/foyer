@@ -1,4 +1,4 @@
-@page "/recurring"
+@page "/prospera/recurring"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
@@ -7,7 +7,7 @@
 @inject NavigationManager Navigation
 @if (names is null) { return; } @* still loading *@
 <PageHead Title="Bills and income">
-    @if (names.TransactionAccounts.Any()) { <PanelLink Class="btn btn--primary" Href="/recurring/add?kind=bill"><Icon Name="plus" />Add</PanelLink> }
+    @if (names.TransactionAccounts.Any()) { <PanelLink Class="btn btn--primary" Href="/prospera/recurring/add?kind=bill"><Icon Name="plus" />Add</PanelLink> }
 </PageHead>
 @if (Told is { } told) { <Notice Icon="check"><p>@told</p></Notice> }
 @if (added is not null && by is { IsDoubtful: true })
@@ -16,7 +16,7 @@
 }
 @if (suggestions > 0)
 {
-    <div class="nudge"><Icon Name="repeat" /><p>@(suggestions == 1 ? "1 likely bill or pay" : $"{suggestions} likely bills and pays") found in your transactions.</p><PanelLink Href="/recurring/found">Look</PanelLink></div>
+    <div class="nudge"><Icon Name="repeat" /><p>@(suggestions == 1 ? "1 likely bill or pay" : $"{suggestions} likely bills and pays") found in your transactions.</p><PanelLink Href="/prospera/recurring/found">Look</PanelLink></div>
 }
 @if (items.Count == 0 && suggestions > 0)
 {
@@ -29,12 +29,12 @@
         @if (names.TransactionAccounts.Any())
         {
             <p>Add your pay, bills and regular transfers. Prospera then shows what is due, and whether each has been paid.</p>
-            <div class="actions">@foreach (var each in Kinds) { <PanelLink Class="btn" Href="@($"/recurring/add?kind={KindName(each)}")"><Icon Name="plus" />Add @(each == RecurringKind.Income ? "income" : $"a {KindName(each)}")</PanelLink> }</div>
+            <div class="actions">@foreach (var each in Kinds) { <PanelLink Class="btn" Href="@($"/prospera/recurring/add?kind={KindName(each)}")"><Icon Name="plus" />Add @(each == RecurringKind.Income ? "income" : $"a {KindName(each)}")</PanelLink> }</div>
         }
         else
         {
             <p>Bills and income are paid from and into your accounts, so add one of those first.</p>
-            <a class="btn btn--primary" href="/accounts">Go to Accounts</a>
+            <a class="btn btn--primary" href="/prospera/accounts">Go to Accounts</a>
         }
     </EmptyState>
     return;
@@ -146,7 +146,7 @@ else
         // Only ids and dates: a page's address is built from nothing else that was typed.
         var (panel, gone) = Guid.TryParse(One("item"), out var item) && DayText.TryParse(One("due"), out var day) ? (RecurringForms.OccurrencePage(item.ToString(), day), (string[])["item", "due"])
             : Guid.TryParse(One("edit"), out var edit) ? (RecurringForms.Item(edit.ToString()), ["edit"])
-            : RecurringInput.KindOf(One("add")) is var kind && kind != RecurringKind.Unspecified ? ($"/recurring/add?kind={KindName(kind)}", ["add"]) : ("", []);
+            : RecurringInput.KindOf(One("add")) is var kind && kind != RecurringKind.Unspecified ? ($"/prospera/recurring/add?kind={KindName(kind)}", ["add"]) : ("", []);
         return panel.Length == 0 ? null : PanelLink.With(panel, QueryString.Create(query.Where(q => !gone.Contains(q.Key))));
     }
 

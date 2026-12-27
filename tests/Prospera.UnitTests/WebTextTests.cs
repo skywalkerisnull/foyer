@@ -39,7 +39,7 @@ public class WebTextTests
     public void Anything_else_is_not_money(string? text) => Assert.False(MoneyText.TryParse(text, out _));
 
     [Theory]
-    [InlineData("/people?a=1#b", "/people?a=1#b")]
+    [InlineData("/prospera/people?a=1#b", "/prospera/people?a=1#b")]
     [InlineData("/", "/")]
     [InlineData(null, "/")]
     [InlineData("people", "/")]

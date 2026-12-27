@@ -1,4 +1,4 @@
-@page "/flow"
+@page "/prospera/flow"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @using Prospera.Server.Web.Components.Charts
@@ -11,7 +11,7 @@
 {
     <EmptyState Title="No accounts yet">
         <p>Add the accounts that money comes into and goes through, and import their files. This page then shows how it moved between them.</p>
-        <a class="btn btn--primary" href="/accounts">Go to Accounts</a>
+        <a class="btn btn--primary" href="/prospera/accounts">Go to Accounts</a>
     </EmptyState>
     return;
 }
@@ -35,7 +35,7 @@
 }
 @if (flow.UnlinkedCount > 0)
 {
-    <p class="nudge"><Icon Name="transfer" /><span>@TransferText.Unlinked(flow.UnlinkedCount) (@MoneyText.Format(flow.UnlinkedCents))</span><a href="/transfers">Check</a></p>
+    <p class="nudge"><Icon Name="transfer" /><span>@TransferText.Unlinked(flow.UnlinkedCount) (@MoneyText.Format(flow.UnlinkedCents))</span><a href="/prospera/transfers">Check</a></p>
 }
 <section class="sheet">
     <section class="part" aria-labelledby="flow-heading">
@@ -49,11 +49,11 @@
         </div>
         @if (IsPlanned) { <PlannedPanel Flow="flow" Names="names" Today="Clock.Today()" /> }
         else if (IsByCategory) { <CategoryAmounts Flow="flow" Now="byCategory!" Then="before" ThenName="@beforeName" /> }
-        else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <a href="/import">import their files</a>.</p> }
+        else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <a href="/prospera/import">import their files</a>.</p> }
         else
         {
             var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
-            <p class="flow-totals"><strong>@MoneyText.Format(into)</strong> came in from outside and <strong>@MoneyText.Format(outOf)</strong> went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a class="tap tap--after" href="/transactions?category_id=none">Sort them</a></text> }</p>
+            <p class="flow-totals"><strong>@MoneyText.Format(into)</strong> came in from outside and <strong>@MoneyText.Format(outOf)</strong> went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a class="tap tap--after" href="/prospera/transactions?category_id=none">Sort them</a></text> }</p>
             @if (picture is not null) { <div class="chart"><FlowChart Picture="picture" /></div> }
             <h3 class="flow-title">The way it went<Explain Label="What this does and doesn't show">Money in an account is mixed. This shows what moved between accounts and what each paid, not which dollar paid for what.@if (flow.Movements.Any(m => FlowText.IsCardPayment(flow, m))) { <text> What you buy on a card counts as spending once, on the day you buy it. Paying the card only moves money between your accounts.</text> }</Explain></h3>
             <ol class="flow-lines" aria-label="The way the money went">

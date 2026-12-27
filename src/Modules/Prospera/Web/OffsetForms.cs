@@ -7,11 +7,11 @@ namespace Prospera.Server.Web;
 /// <summary>When an account is a loan's offset, from that account's page. Each changes the loan's terms, and nothing else in them.</summary>
 internal static class OffsetForms
 {
-    private const string AccountPage = "/accounts/{id:guid}";
+    private const string AccountPage = "/prospera/accounts/{id:guid}";
 
-    public static void MapOffsetForms(this WebApplication app)
+    public static void MapOffsetForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/accounts/{id:guid}/offset/add", AccountPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/offset/add", AccountPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
             // The loan is chosen with the version of its terms that the page was made from.
             var chosen = context.Request.Form["loan"].ToString().Split(':');
@@ -19,16 +19,16 @@ internal static class OffsetForms
             return await SaveAsync(context, id, loan, version, null, api, ct);
         });
 
-        app.MapForm("/accounts/{id:guid}/offset/{loan:guid}/{index:int}/change", AccountPage, (HttpContext context, Guid id, Guid loan, int index, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/offset/{loan:guid}/{index:int}/change", AccountPage, (HttpContext context, Guid id, Guid loan, int index, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
             SaveAsync(context, id, loan, version, index, api, ct));
 
-        app.MapForm("/accounts/{id:guid}/offset/{loan:guid}/{index:int}/remove", AccountPage, async (HttpContext context, Guid id, Guid loan, int index, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/offset/{loan:guid}/{index:int}/remove", AccountPage, async (HttpContext context, Guid id, Guid loan, int index, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var terms = await LoanAsync(loan, api, ct);
             // With another version the place may be another's: the API refuses that, so nothing is removed.
             if (index < terms.OffsetPeriods.Periods.Count) terms.OffsetPeriods.Periods.RemoveAt(index);
             await api.SetAccountTermsAsync(new() { AccountId = $"{loan}", Version = version, Loan = terms }, ct);
-            return Results.Redirect($"/accounts/{id}#offset");
+            return Results.Redirect($"/prospera/accounts/{id}#offset");
         });
     }
 
@@ -54,7 +54,7 @@ internal static class OffsetForms
         }
 
         // One opened from the interest check goes back to see what it changed.
-        return Results.Redirect(context.Request.Query["offset_loan"] == $"{loan}" ? $"/accounts/{loan}/interest" : $"/accounts/{id}#offset");
+        return Results.Redirect(context.Request.Query["offset_loan"] == $"{loan}" ? $"/prospera/accounts/{loan}/interest" : $"/prospera/accounts/{id}#offset");
     }
 
     private static async Task<LoanTerms> LoanAsync(Guid loan, ProsperaApiClient api, CancellationToken ct) =>

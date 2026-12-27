@@ -1,10 +1,10 @@
-@page "/recurring/{id:guid}"
+@page "/prospera/recurring/{id:guid}"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (names is null || item is null) { return; } @* still loading *@
-<PanelPage Title="@item.Name" Subtitle="@($"{item.Kind}, {item.Frequency.Words().ToLowerInvariant()}")" Back="/recurring">
+<PanelPage Title="@item.Name" Subtitle="@($"{item.Kind}, {item.Frequency.Words().ToLowerInvariant()}")" Back="/prospera/recurring">
     <ChildContent>
         <div>
             <p class="big">@(item.Varies ? "About " : "")@MoneyText.Format(Math.Abs(item.AmountCents))</p>
@@ -22,7 +22,7 @@
                             <span class="row-main"><span class="row-name">@change.Words()</span></span>
                             @if (change == coming[^1])
                             {
-                                <PostButton Action="@($"/recurring/{item.Id}/amounts/{DayText.ForInput(change.From.ToDay())}/cancel")" Label="Cancel this change" Says="@($"Cancel this change: {change.Words()}")">
+                                <PostButton Action="@($"/prospera/recurring/{item.Id}/amounts/{DayText.ForInput(change.From.ToDay())}/cancel")" Label="Cancel this change" Says="@($"Cancel this change: {change.Words()}")">
                                     <input type="hidden" name="version" value="@item.Version" />
                                 </PostButton>
                             }
@@ -47,9 +47,9 @@
         @if (item is { Kind: RecurringKind.Income, PersonId.Length: > 0 }) { <PayPanel Item="item" Names="names" /> }
     </ChildContent>
     <Foot>
-        <PanelLink Class="btn btn--primary" Href="@($"/recurring/{item.Id}/edit")">Change</PanelLink>
-        <PanelLink Class="btn" Href="@($"/recurring/{item.Id}/end")">End it</PanelLink>
-        <PanelLink Class="btn btn--danger" Href="@($"/recurring/{item.Id}/delete")">Delete</PanelLink>
+        <PanelLink Class="btn btn--primary" Href="@($"/prospera/recurring/{item.Id}/edit")">Change</PanelLink>
+        <PanelLink Class="btn" Href="@($"/prospera/recurring/{item.Id}/end")">End it</PanelLink>
+        <PanelLink Class="btn btn--danger" Href="@($"/prospera/recurring/{item.Id}/delete")">Delete</PanelLink>
     </Foot>
 </PanelPage>
 

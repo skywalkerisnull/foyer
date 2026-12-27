@@ -10,7 +10,7 @@ public class TransferPageTests(ProsperaFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
-    private const string Page = "/transfers";
+    private const string Page = "/prospera/transfers";
 
     private static readonly DateOnly Now = DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -45,26 +45,26 @@ public class TransferPageTests(ProsperaFixture fixture)
         var (outgoing, incoming) = await PairAsync(home);
         using var browser = await BrowserAsync();
         if (htmx) browser.DefaultRequestHeaders.Add("HX-Request", "true");
-        var link = $"/transfers/link/{outgoing.Id}/{incoming.Id}";
+        var link = $"/prospera/transfers/link/{outgoing.Id}/{incoming.Id}";
         var old = await browser.ReadPageAsync(Page);
 
         using var linked = await browser.SendAsync(Pages.FormRequest(old, link), Ct);
-        Assert.Equal("/transfers?linked=1", linked.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/transfers?linked=1", linked.Headers.Location!.OriginalString);
         Assert.Equal(incoming.Id, (await home.ReadAsync(outgoing)).TransferTransactionId);
         using var twice = await browser.SendAsync(Pages.FormRequest(old, link), Ct);
         Assert.Contains("This is already a transfer.", await RefusedAsync(twice, HttpStatusCode.UnprocessableEntity));
 
         Assert.DoesNotContain(link, await browser.ReadPageAsync(Page));
         // Confirmed ones have a list of their own, and each asks before it is unlinked.
-        var html = await browser.ReadPageAsync("/transfers?show=confirmed");
-        Assert.Contains($"/transfers/{outgoing.Id}/unlink", html);
-        Assert.DoesNotContain($"/transfers/{incoming.Id}/unlink", html);
-        await browser.ReadPageAsync("/transfers?page_token=nonsense");
-        html = await browser.ReadPageAsync($"/transfers/{outgoing.Id}/unlink");
-        using var unlinked = await browser.SendAsync(Pages.FormRequest(html, $"/transfers/{outgoing.Id}/unlink"), Ct);
+        var html = await browser.ReadPageAsync("/prospera/transfers?show=confirmed");
+        Assert.Contains($"/prospera/transfers/{outgoing.Id}/unlink", html);
+        Assert.DoesNotContain($"/prospera/transfers/{incoming.Id}/unlink", html);
+        await browser.ReadPageAsync("/prospera/transfers?page_token=nonsense");
+        html = await browser.ReadPageAsync($"/prospera/transfers/{outgoing.Id}/unlink");
+        using var unlinked = await browser.SendAsync(Pages.FormRequest(html, $"/prospera/transfers/{outgoing.Id}/unlink"), Ct);
         Assert.Equal(Page, unlinked.Headers.Location!.OriginalString);
         Assert.Equal("", (await home.ReadAsync(incoming)).TransferAccountId);
-        using var again = await browser.SendAsync(Pages.FormRequest(html, $"/transfers/{outgoing.Id}/unlink"), Ct);
+        using var again = await browser.SendAsync(Pages.FormRequest(html, $"/prospera/transfers/{outgoing.Id}/unlink"), Ct);
         Assert.Contains("This isn't a transfer.", await RefusedAsync(again, HttpStatusCode.UnprocessableEntity));
     }
 
@@ -80,14 +80,14 @@ public class TransferPageTests(ProsperaFixture fixture)
         using var browser = await BrowserAsync();
         if (htmx) browser.DefaultRequestHeaders.Add("HX-Request", "true");
         var html = await browser.ReadPageAsync(Page);
-        Assert.DoesNotContain($"/transfers/link/{unclear.Out.Id}/{rival.Id}", html[..html.IndexOf("id=\"unsure\"", StringComparison.Ordinal)]);
-        var unsure = await browser.ReadPageAsync("/transfers?show=unsure");
+        Assert.DoesNotContain($"/prospera/transfers/link/{unclear.Out.Id}/{rival.Id}", html[..html.IndexOf("id=\"unsure\"", StringComparison.Ordinal)]);
+        var unsure = await browser.ReadPageAsync("/prospera/transfers?show=unsure");
         Assert.Contains("The money out also fits 1 other deposit.", unsure);
-        Assert.Contains($"/transfers/link/{unclear.Out.Id}/{rival.Id}", unsure);
+        Assert.Contains($"/prospera/transfers/link/{unclear.Out.Id}/{rival.Id}", unsure);
 
-        using var linked = await browser.SendAsync(Pages.FormRequest(html, "/transfers/link-clear"), Ct);
+        using var linked = await browser.SendAsync(Pages.FormRequest(html, "/prospera/transfers/link-clear"), Ct);
 
-        Assert.StartsWith("/transfers?linked=", linked.Headers.Location!.OriginalString);
+        Assert.StartsWith("/prospera/transfers?linked=", linked.Headers.Location!.OriginalString);
         Assert.Equal(first.In.Id, (await home.ReadAsync(first.Out)).TransferTransactionId);
         Assert.Equal(second.In.Id, (await home.ReadAsync(second.Out)).TransferTransactionId);
         Assert.Equal("", (await home.ReadAsync(unclear.Out)).TransferTransactionId);
@@ -105,14 +105,14 @@ public class TransferPageTests(ProsperaFixture fixture)
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -300, "Contribution");
         using var browser = await BrowserAsync();
         if (htmx) browser.DefaultRequestHeaders.Add("HX-Request", "true");
-        var list = $"/transactions?account_id={account.Id}";
-        var old = await browser.ReadPageAsync($"/transactions/{row.Id}/transfer?account_id={account.Id}");
-        var mark = $"/transactions/{row.Id}/transfer";
+        var list = $"/prospera/transactions?account_id={account.Id}";
+        var old = await browser.ReadPageAsync($"/prospera/transactions/{row.Id}/transfer?account_id={account.Id}");
+        var mark = $"/prospera/transactions/{row.Id}/transfer";
 
         using var refused = await browser.SendAsync(Pages.FormRequest(old, mark, ("account_id", "")), Ct);
         Assert.Contains("Choose an account.", await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity));
         using var marked = await browser.SendAsync(Pages.FormRequest(old, mark, ("account_id", super.Id)), Ct);
-        Assert.Equal($"/transactions/value/{super.Id}?account_id={account.Id}", marked.Headers.Location!.OriginalString);
+        Assert.Equal($"/prospera/transactions/value/{super.Id}?account_id={account.Id}", marked.Headers.Location!.OriginalString);
         Assert.Equal(1000, (await home.AccountAsync(super.Id)).BalanceCents);
         using var twice = await browser.SendAsync(Pages.FormRequest(old, mark, ("account_id", super.Id)), Ct);
         Assert.Contains("This is already a transfer.", await RefusedAsync(twice, HttpStatusCode.UnprocessableEntity));
@@ -120,15 +120,15 @@ public class TransferPageTests(ProsperaFixture fixture)
         var html = await browser.ReadPageAsync(marked.Headers.Location!.OriginalString);
         var shown = await browser.ReadPageAsync(list);
         Assert.Contains("Transfer to Test account", shown);
-        Assert.DoesNotContain($"/transactions/{row.Id}/choices", shown);
-        var value = $"/transactions/value/{super.Id}";
+        Assert.DoesNotContain($"/prospera/transactions/{row.Id}/choices", shown);
+        var value = $"/prospera/transactions/value/{super.Id}";
         using var wrong = await browser.SendAsync(Pages.FormRequest(html, value, ("amount_cents", "x"), ("date", "2026-02-01")), Ct);
         Assert.Contains("value=\"x\"", await RefusedAsync(wrong, HttpStatusCode.UnprocessableEntity));
         using var recorded = await browser.SendAsync(Pages.FormRequest(html, value, ("amount_cents", "13.00"), ("date", "2026-02-01")), Ct);
         Assert.Equal($"{list}&recorded=true", recorded.Headers.Location!.OriginalString);
         Assert.Equal(1300, (await home.AccountAsync(super.Id)).BalanceCents);
 
-        using var unlinked = await browser.SendFormAsync(list, $"/transactions/{row.Id}/unlink");
+        using var unlinked = await browser.SendFormAsync(list, $"/prospera/transactions/{row.Id}/unlink");
         Assert.Equal($"{list}&saved=1", unlinked.Headers.Location!.OriginalString);
         Assert.Equal("", (await home.ReadAsync(row)).TransferAccountId);
     }
@@ -142,9 +142,9 @@ public class TransferPageTests(ProsperaFixture fixture)
         var account = await home.AddAsync(loan);
         using var browser = await BrowserAsync();
 
-        using var recorded = await browser.SendFormAsync("/transactions", $"/transactions/value/{account.Id}", ("amount_cents", "9,000"), ("date", "2026-02-01"));
+        using var recorded = await browser.SendFormAsync("/prospera/transactions", $"/prospera/transactions/value/{account.Id}", ("amount_cents", "9,000"), ("date", "2026-02-01"));
 
-        Assert.Equal("/transactions?recorded=true", recorded.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/transactions?recorded=true", recorded.Headers.Location!.OriginalString);
         Assert.Equal(-900000, (await home.AccountAsync(account.Id)).BalanceCents);
     }
 
@@ -153,13 +153,13 @@ public class TransferPageTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var (outgoing, incoming) = await PairAsync(home);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = outgoing.Id, InId = incoming.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = outgoing.Id, InId = incoming.Id });
         using var browser = await BrowserAsync();
-        var page = $"/transactions/{outgoing.Id}";
+        var page = $"/prospera/transactions/{outgoing.Id}";
         var day = $"{Now:yyyy-MM-dd}";
 
         Assert.DoesNotContain("name=\"amount_cents\"", await browser.ReadPageAsync(page));
-        using var saved = await browser.SendFormAsync(page, $"/transactions/{outgoing.Id}", ("description", "Renamed"), ("date", day), ("note", "x"));
+        using var saved = await browser.SendFormAsync(page, $"/prospera/transactions/{outgoing.Id}", ("description", "Renamed"), ("date", day), ("note", "x"));
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         var now = await home.ReadAsync(outgoing);
@@ -172,7 +172,7 @@ public class TransferPageTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var (from, to) = (await home.AddAsync(), await home.AddAsync(AccountKind.CreditCard));
         var amount = NewAmount();
-        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = from.Id, OtherAccountId = to.Id, AmountCents = -amount,
             Frequency = Frequency.Monthly, FirstDue = Today, MatchText = "Visa",
@@ -180,17 +180,17 @@ public class TransferPageTests(ProsperaFixture fixture)
         var paid = await home.SpendAsync(from, Today, -amount, "Visa autopay");
         Assert.Equal((to.Id, ""), (paid.TransferAccountId, paid.TransferTransactionId));
         using var browser = await BrowserAsync();
-        Assert.Contains("not in its records yet", await browser.ReadPageAsync("/transfers?show=linked"));
+        Assert.Contains("not in its records yet", await browser.ReadPageAsync("/prospera/transfers?show=linked"));
 
         await home.SpendAsync(to, Today, amount, "Payment thank you");
         var html = await browser.ReadPageAsync(Page);
 
         Assert.Contains("Linked by Prospera", html);
-        html = await browser.ReadPageAsync("/transfers?show=linked");
+        html = await browser.ReadPageAsync("/prospera/transfers?show=linked");
         Assert.Contains("pays Card payment, due", html);
-        using var undone = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"/transfers/{paid.Id}/unlink"), $"/transfers/{paid.Id}/unlink"), Ct);
+        using var undone = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"/prospera/transfers/{paid.Id}/unlink"), $"/prospera/transfers/{paid.Id}/unlink"), Ct);
         Assert.Equal(Page, undone.Headers.Location!.OriginalString);
         Assert.Equal("", (await home.ReadAsync(paid)).TransferAccountId);
-        Assert.DoesNotContain($"/transfers/{paid.Id}/unlink", await browser.ReadPageAsync("/transfers?show=linked"));
+        Assert.DoesNotContain($"/prospera/transfers/{paid.Id}/unlink", await browser.ReadPageAsync("/prospera/transfers?show=linked"));
     }
 }

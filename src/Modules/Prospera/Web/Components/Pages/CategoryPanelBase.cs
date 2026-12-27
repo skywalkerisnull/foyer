@@ -4,7 +4,7 @@ using Prospera.Contracts.V1;
 namespace Prospera.Server.Web.Components.Pages;
 
 /// <summary>A panel about one category.</summary>
-public abstract class CategoryPanelBase : ComponentBase
+public abstract class CategoryPanelBase : ProsperaPage
 {
     [Inject] protected ProsperaApiClient Api { get; set; } = null!;
     [CascadingParameter] protected HttpContext Context { get; set; } = null!;
@@ -16,7 +16,7 @@ public abstract class CategoryPanelBase : ComponentBase
     /// <summary>How many rules give it.</summary>
     protected int Rules { get; private set; }
 
-    protected string Self => $"/categories/{Id}";
+    protected string Self => $"/prospera/categories/{Id}";
 
     protected override async Task OnInitializedAsync()
     {

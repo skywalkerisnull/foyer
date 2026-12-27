@@ -1,4 +1,4 @@
-@page "/accounts/{id:guid}"
+@page "/prospera/accounts/{id:guid}"
 @using Prospera.Server.Data
 @using Prospera.Server.Forecasts
 @using Prospera.Server.Infrastructure
@@ -11,7 +11,7 @@
 @inject HouseholdClock Clock
 @inject NavigationManager Navigation
 @if (account is null || names is null) { return; } @* still loading, or sent on *@
-<a class="back" href="/accounts"><Icon Name="left" />Accounts</a>
+<a class="back" href="/prospera/accounts"><Icon Name="left" />Accounts</a>
 <PageHead Title="@account.Name">
     <div class="actions">
         @if (account.ClosedOn is null)
@@ -29,9 +29,9 @@
         <div>
             <p><strong>Loan added.</strong> Next:</p>
             <ul>
-                <li><a class="tap" href="/import?account_id=@account.Id">Import its file from the bank</a></li>
+                <li><a class="tap" href="/prospera/import?account_id=@account.Id">Import its file from the bank</a></li>
                 <li><a class="tap" href="@Address/interest">Then check the interest</a></li>
-                @if (Added == "investment") { <li>Choose this loan in the property's rental details, so the forecast has its tax right. <a class="tap tap--after" href="/accounts">Find the property</a></li> }
+                @if (Added == "investment") { <li>Choose this loan in the property's rental details, so the forecast has its tax right. <a class="tap tap--after" href="/prospera/accounts">Find the property</a></li> }
             </ul>
         </div>
     </Notice>
@@ -48,7 +48,7 @@ else
             <p class="big">@if (account.HasBalanceCents) { <Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /> } else { @("No value yet") }</p>
             @if (account.ValueDate?.ToDay() is { } valued)
             {
-                @if (holds && entered) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(valued). <PanelLink Href="/shares/prices" Query="false" Class="tap tap--after">Enter prices</PanelLink></p> }
+                @if (holds && entered) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(valued). <PanelLink Href="/prospera/shares/prices" Query="false" Class="tap tap--after">Enter prices</PanelLink></p> }
                 else if (AccountText.IsOld(valued, today)) { <p><span class="badge badge--warn"><Icon Name="history" />Recorded on @DayText.Short(valued), @(today.DayNumber - valued.DayNumber) days ago</span></p> }
                 else { <p class="small soft">Recorded on @DayText.Short(valued)</p> }
             }
@@ -82,11 +82,11 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 }
 <div class="cols">
     <div class="sheet">
-        @if (loan is not null) { <section class="part" aria-labelledby="loan-head"><div class="part-head"><h2 id="loan-head">The loan</h2><a href="/loans">All loans</a></div><LoanFacts Loan="loan" Names="names" Today="today" /></section> }
+        @if (loan is not null) { <section class="part" aria-labelledby="loan-head"><div class="part-head"><h2 id="loan-head">The loan</h2><a href="/prospera/loans">All loans</a></div><LoanFacts Loan="loan" Names="names" Today="today" /></section> }
         @if (holds)
         {
             <section class="part" aria-labelledby="holds">
-                <div class="part-head"><h2 id="holds">What it holds</h2><a href="/shares">All shares</a></div>
+                <div class="part-head"><h2 id="holds">What it holds</h2><a href="/prospera/shares">All shares</a></div>
                 @if (!entered)
                 {
                     <p>Nothing is entered yet, so its balance is still the last value you recorded. From the day your first entry counts from, it is what the account holds at the last prices you enter.</p>
@@ -129,14 +129,14 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
                 </section>
             }
             <section class="part" aria-labelledby="latest">
-                <div class="part-head"><h2 id="latest">Latest transactions</h2>@if (account.ClosedOn is null) { <a href="/import?account_id=@account.Id">Import</a> } @if (total > 0) { <a href="/transactions?account_id=@account.Id">All @total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</a> }</div>
+                <div class="part-head"><h2 id="latest">Latest transactions</h2>@if (account.ClosedOn is null) { <a href="/prospera/import?account_id=@account.Id">Import</a> } @if (total > 0) { <a href="/prospera/transactions?account_id=@account.Id">All @total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</a> }</div>
                 @if (total == 0) { <p>There are none yet.</p> }
                 <ul class="rows">
                     @foreach (var (transaction, balance) in recent)
                     {
                         <li>
                             <span class="row-main">
-                                <PanelLink Href="@($"/transactions/{transaction.Id}")" Query="false" Class="row-name">@transaction.Description</PanelLink>
+                                <PanelLink Href="@($"/prospera/transactions/{transaction.Id}")" Query="false" Class="row-name">@transaction.Description</PanelLink>
                                 <span class="row-meta">@string.Join(" · ", About(transaction))@if (transaction.ReconciledOn is not null) { <text> · </text><ReconciledMark On="transaction.ReconciledOn" /> }</span>
                             </span>
                             <span class="row-end"><span class="amount"><Money Cents="transaction.AmountCents" Flow="true" /></span><span class="row-meta"><span class="visually-hidden">Balance </span><Money Cents="balance" /></span></span>
@@ -163,7 +163,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
                 }
                 @if (lastImport is not null)
                 {
-                    <div><dt>Last import</dt><dd><a class="tap tap--after" href="@($"/import/{lastImport.Id}")">@lastImport.FileName</a>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction"). <PanelLink Href="@($"/import/{lastImport.Id}/undo")" Query="false" Class="tap tap--after">Remove this import</PanelLink></dd></div>
+                    <div><dt>Last import</dt><dd><a class="tap tap--after" href="@($"/prospera/import/{lastImport.Id}")">@lastImport.FileName</a>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction"). <PanelLink Href="@($"/prospera/import/{lastImport.Id}/undo")" Query="false" Class="tap tap--after">Remove this import</PanelLink></dd></div>
                 }
                 @if (Statements.Count > 0)
                 {
@@ -210,7 +210,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     private bool entered;
     private DateOnly today;
 
-    private string Address => $"/accounts/{Id}";
+    private string Address => $"/prospera/accounts/{Id}";
     private bool HasEntries => values.Count > 0 || total > 0 || entered;
     private bool HasTransactions => !fromValues && !holds;
     private IReadOnlyList<RecordedValue> Statements => HasTransactions ? values : [];

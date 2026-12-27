@@ -1,9 +1,9 @@
-@page "/settle/usual"
+@page "/prospera/settle/usual"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="What is usually for whom" Back="/settle">
-    <p class="soft small">A purchase goes by what you tapped on it, then its category, then its account. Tap a purchase under <a href="/transactions">Transactions</a> when it is different.</p>
+<PanelPage Title="What is usually for whom" Back="/prospera/settle">
+    <p class="soft small">A purchase goes by what you tapped on it, then its category, then its account. Tap a purchase under <a href="/prospera/transactions">Transactions</a> when it is different.</p>
     <section aria-labelledby="usual-categories">
         <h2 id="usual-categories">Categories</h2>
         @if (sharing.Categories.Count == 0) { <p>No category is for anyone in particular.</p> }
@@ -12,11 +12,11 @@
             {
                 <li>
                     <span class="list-main">@usual.Name<small>For @SharingText.For(usual.ForBudgetId, names)</small></span>
-                    <PostButton Action="@($"/settle/categories/{usual.Id}/clear")" Label="Stop" Says="@($"Stop {usual.Name} being for {SharingText.For(usual.ForBudgetId, names)}")" Quiet="true" />
+                    <PostButton Action="@($"/prospera/settle/categories/{usual.Id}/clear")" Label="Stop" Says="@($"Stop {usual.Name} being for {SharingText.For(usual.ForBudgetId, names)}")" Quiet="true" />
                 </li>
             }
         </ul>
-        <RevealForm Action="/settle/category" Label="Add a category" Submit="Save" Icon="plus">
+        <RevealForm Action="/prospera/settle/category" Label="Add a category" Submit="Save" Icon="plus">
             <Field Name="category_id" Label="Category" Context="f">
                 <select class="select" @attributes="f.Attributes"><option value="">Choose a category</option><CategoryOptions Categories="@([.. names.Categories.Where(c => c.Kind == CategoryKind.Spending)])" Selected="@f.Value" /></select>
             </Field>
@@ -31,7 +31,7 @@
                 var usual = sharing.Accounts.FirstOrDefault(a => a.Id == account.Id)?.ForBudgetId;
                 <li>
                     <span class="list-main">@account.Name<small>@(usual is null ? "For whoever owns it" : $"For {SharingText.For(usual, names)}")</small></span>
-                    <RevealForm Action="@($"/settle/accounts/{account.Id}")" Label="Change" Title="@account.Name" Submit="Save">
+                    <RevealForm Action="@($"/prospera/settle/accounts/{account.Id}")" Label="Change" Title="@account.Name" Submit="Save">
                         <Field Name="for_budget_id" Label="What is bought here is usually for" Value="@usual" Context="f"><select class="select" @attributes="f.Attributes"><ForOptions Names="names" None="Whoever owns it" Selected="@f.Value" /></select></Field>
                     </RevealForm>
                 </li>

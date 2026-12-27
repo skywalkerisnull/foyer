@@ -1,9 +1,9 @@
-@page "/forecast/assumptions/change"
+@page "/prospera/forecast/assumptions/change"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @if (assumed is null) { return; } @* still loading *@
 <PanelPage Title="Change assumptions" Back="@ForecastForms.AssumptionsPage">
-    <PostForm Action="/forecast/assumptions/change" Submit="Save assumptions" Cancel="true" Said="Saved">
+    <PostForm Action="/prospera/forecast/assumptions/change" Submit="Save assumptions" Cancel="true" Said="Saved">
         <input type="hidden" name="version" value="@assumed.Version" />
         <div class="form-grid">
             @foreach (var line in Assumed.Rates(assumed, usual)) { <Field Name="@line.Name" Label="@($"{line.Label}, % a year")" Value="@RateText.ForInput(line.Now)" Hint="@line.Hint" autocomplete="off" /> }

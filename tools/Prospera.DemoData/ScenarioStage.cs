@@ -31,7 +31,7 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
     {
         try
         {
-            await api.GetAsync<ListScenariosResponse>("/v1/scenarios", ct);
+            await api.GetAsync<ListScenariosResponse>("/prospera/v1/scenarios", ct);
             return true;
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
@@ -45,7 +45,7 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
     public async Task<IReadOnlyList<string>> AddAsync(CancellationToken ct)
     {
         Current = "looking at what is there";
-        var names = (await api.GetAsync<ListScenariosResponse>("/v1/scenarios", ct)).Scenarios.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = (await api.GetAsync<ListScenariosResponse>("/prospera/v1/scenarios", ct)).Scenarios.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var leftOut = new List<string>();
         var drafts = await DraftAsync(leftOut, ct);
         var there = drafts.Where(d => names.Contains(d.Name)).Select(d => d.Name).ToList();
@@ -54,8 +54,8 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
         foreach (var draft in drafts.Where(d => !names.Contains(d.Name)))
         {
             Current = $"adding \"{draft.Name}\", which may be there without all of its changes: remove it before you run this again";
-            var scenario = await api.PostAsync<Scenario>("/v1/scenarios", new CreateScenarioRequest { Name = draft.Name, Note = draft.Note }, ct);
-            foreach (var change in draft.Changes) scenario = await api.PostAsync<Scenario>($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { ScenarioId = scenario.Id, Change = change }, ct);
+            var scenario = await api.PostAsync<Scenario>("/prospera/v1/scenarios", new CreateScenarioRequest { Name = draft.Name, Note = draft.Note }, ct);
+            foreach (var change in draft.Changes) scenario = await api.PostAsync<Scenario>($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { ScenarioId = scenario.Id, Change = change }, ct);
             added.Add(scenario);
             done.Add(draft.Name);
         }
@@ -88,8 +88,8 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
     private async Task<Draft?> SpendLessAsync(IReadOnlyDictionary<AccountKey, Account> accounts, DateOnly from, List<string> leftOut, CancellationToken ct)
     {
         const string name = "Spend less, pay off the home loan";
-        var joint = (await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets.Single(b => b.PersonId.Length == 0);
-        var envelopes = (await api.GetAsync<ListEnvelopesResponse>($"/v1/budgets/{joint.Id}/envelopes", ct)).Envelopes;
+        var joint = (await api.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets", ct)).Budgets.Single(b => b.PersonId.Length == 0);
+        var envelopes = (await api.GetAsync<ListEnvelopesResponse>($"/prospera/v1/budgets/{joint.Id}/envelopes", ct)).Envelopes;
         var changes = new List<ScenarioChange>();
         var savedWeekly = 0L;
         foreach (var (envelope, keptBp) in new[] { (BudgetDesign.Overspent, 6_000), (BudgetDesign.MovedFrom, 8_500), ("Holidays", 7_500) })
@@ -99,7 +99,7 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
             changes.Add(new() { ChangeSpending = new() { SpendingId = there.Id, From = HistoryStage.ToDate(from), PercentBp = keptBp } });
         }
 
-        var repayment = (await api.GetAsync<AccountTerms>($"/v1/accounts/{accounts[HomeLoan].Id}/terms", ct)).Loan is { RepaymentFrequency: Frequency.Monthly } loan ? loan.SetRepaymentCents : 0;
+        var repayment = (await api.GetAsync<AccountTerms>($"/prospera/v1/accounts/{accounts[HomeLoan].Id}/terms", ct)).Loan is { RepaymentFrequency: Frequency.Monthly } loan ? loan.SetRepaymentCents : 0;
         if (changes.Count == 0 || repayment == 0)
         {
             leftOut.Add($"\"{name}\", because {(repayment == 0 ? "the home loan has no monthly repayment of its own" : "its envelopes aren't there")}");
@@ -115,14 +115,14 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
     private async Task<Draft?> TimeOffAsync(IReadOnlyDictionary<AccountKey, Account> accounts, string second, DateOnly from, List<string> leftOut, CancellationToken ct)
     {
         var name = $"{second} takes six months off";
-        var items = (await api.GetAsync<ListRecurringItemsResponse>("/v1/recurring", ct)).Items;
+        var items = (await api.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring", ct)).Items;
         var account = accounts[Second].Id;
         var pay = items.FirstOrDefault(i => i.Kind == RecurringKind.Income && i.AccountId == account && BudgetStage.Text(i.MatchText) == "NORTHSHORE HEALTH SALARY");
         var contributions = items.Where(i => i.Kind == RecurringKind.Transfer && i.AccountId == account && i.OtherAccountId == accounts[Joint].Id && i.AmountCents < 0).ToList();
         var hasDetails = false;
         try
         {
-            hasDetails = pay is not null && await api.GetAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", ct) is not null;
+            hasDetails = pay is not null && await api.GetAsync<PayDetail>($"/prospera/v1/recurring/{pay.Id}/pay", ct) is not null;
         }
         catch (ApiException ex) when (ex.Status == HttpStatusCode.NotFound)
         {
@@ -174,7 +174,7 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
         var problems = new List<string>();
         foreach (var some in added.Chunk(AtOnce))
         {
-            var compared = await api.PostAsync<CompareScenariosResponse>("/v1/scenarios:compare",
+            var compared = await api.PostAsync<CompareScenariosResponse>("/prospera/v1/scenarios:compare",
                 new CompareScenariosRequest { Years = years, Combinations = { some.Select(s => new Combination { ScenarioIds = { s.Id } }) } }, ct);
             foreach (var (scenario, result) in some.Zip(compared.Combinations))
             {

@@ -45,14 +45,14 @@ public class TransferSpeedTests(ProsperaFixture fixture)
         Assert.Equal((Pairs, true), (suggested.Suggestions.Count, suggested.Suggestions.All(s => s.Unambiguous)));
         Assert.Single(halves.Transactions);
 
-        Assert.Equal(Pairs, (await TimeAsync("link unambiguous", () => home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest()))).Count);
-        Assert.Equal(Pairs, (await TimeAsync("list", () => home.GetAsync<ListTransfersResponse>("/v1/transfers"))).TotalCount);
-        await TimeAsync("unlink", () => home.PostAsync<Transaction>($"/v1/transactions/{paid}:unlinkTransfer", new UnlinkTransferRequest()));
+        Assert.Equal(Pairs, (await TimeAsync("link unambiguous", () => home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest()))).Count);
+        Assert.Equal(Pairs, (await TimeAsync("list", () => home.GetAsync<ListTransfersResponse>("/prospera/v1/transfers"))).TotalCount);
+        await TimeAsync("unlink", () => home.PostAsync<Transaction>($"/prospera/v1/transactions/{paid}:unlinkTransfer", new UnlinkTransferRequest()));
 
         async Task<(ListTransferSuggestionsResponse, ListOtherHalvesResponse, ListTransfersResponse)> CallAllAsync(string id, bool timed = false) => (
-            await TimeAsync("suggest", () => home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest"), timed),
-            await TimeAsync("other halves", () => home.GetAsync<ListOtherHalvesResponse>($"/v1/transactions/{id}/otherHalves"), timed),
-            await TimeAsync("list", () => home.GetAsync<ListTransfersResponse>("/v1/transfers"), timed));
+            await TimeAsync("suggest", () => home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest"), timed),
+            await TimeAsync("other halves", () => home.GetAsync<ListOtherHalvesResponse>($"/prospera/v1/transactions/{id}/otherHalves"), timed),
+            await TimeAsync("list", () => home.GetAsync<ListTransfersResponse>("/prospera/v1/transfers"), timed));
     }
 
     private static async Task<T> TimeAsync<T>(string what, Func<Task<T>> call, bool timed = true)

@@ -1,10 +1,10 @@
-@page "/search"
+@page "/prospera/search"
 @using Prospera.Server.Web.Components.Search
 @inject ProsperaApiClient Api
 @if (view is null) { return; } @* still loading *@
 <PageHead Title="Search" />
 @* A post, so what is typed is in no address. It changes nothing, which data-changes-nothing tells js/pages.js. *@
-<form class="search-form" role="search" aria-label="Everything" method="post" action="/search/show" hx-post="/search/results"
+<form class="search-form" role="search" aria-label="Everything" method="post" action="/prospera/search/show" hx-post="/prospera/search/results"
       hx-target="#search-results" hx-swap="innerHTML" hx-trigger="input changed delay:250ms from:#search-q, submit" hx-sync="this:replace" data-changes-nothing>
     <AntiforgeryToken />
     <label class="visually-hidden" for="search-q">Search for</label>

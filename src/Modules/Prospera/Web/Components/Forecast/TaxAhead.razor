@@ -2,7 +2,7 @@
 <div class="stack">
     @if (Run.TaxYears.Count == 0)
     {
-        <p>No tax is worked out yet. Give each pay its amount before tax in <a href="/recurring">Bills and income</a>, and each year's tax and any refund show here.</p>
+        <p>No tax is worked out yet. Give each pay its amount before tax in <a href="/prospera/recurring">Bills and income</a>, and each year's tax and any refund show here.</p>
     }
     @foreach (var (index, year) in years.Take(FewYears).Index()) { @Table(year, index == 0) }
     @if (years.Count > FewYears)

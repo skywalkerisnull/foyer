@@ -20,21 +20,21 @@ public class ImportApiTests(ProsperaFixture fixture)
         new() { AccountId = account.Id, FileName = name, Content = ByteString.CopyFromUtf8(text) };
 
     private static Task<Import> StartAsync(Household home, Account account, string text, string name = "bank.csv") =>
-        home.PostAsync<Import>("/v1/imports", File(account, text, name));
+        home.PostAsync<Import>("/prospera/v1/imports", File(account, text, name));
 
-    private static Task<ImportPreview> PreviewAsync(Household home, Import draft) => home.GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
+    private static Task<ImportPreview> PreviewAsync(Household home, Import draft) => home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
 
     private static ConfirmImportRequest Confirm(Import draft, OpeningBalance? opening = null, params int[] lines) =>
         new() { Version = draft.Version, NewOpening = opening, IncludeLines = { lines } };
 
     private static Task<Import> ConfirmAsync(Household home, Import draft, OpeningBalance? opening = null, params int[] lines) =>
-        home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", Confirm(draft, opening, lines));
+        home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft, opening, lines));
 
     private static async Task<Import> ImportAsync(Household home, Account account, string text, string name = "bank.csv") =>
         await ConfirmAsync(home, await StartAsync(home, account, text, name));
 
     private static async Task<HttpResponseMessage> UndoRawAsync(Household home, Import import) =>
-        await home.PostRawAsync($"/v1/imports/{import.Id}:undo", await home.RemovalAsync(import));
+        await home.PostRawAsync($"/prospera/v1/imports/{import.Id}:undo", await home.RemovalAsync(import));
 
     private static Task<Import> UndoAsync(Household home, Import import) => home.RemoveImportAsync(import);
 
@@ -146,10 +146,10 @@ public class ImportApiTests(ProsperaFixture fixture)
         var draft = await StartAsync(home, account, threeCoffees);
 
         // The first of three identical rows, so the two saved must be numbered again from 1.
-        var done = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, ExcludeLines = { 2, 5 } });
+        var done = await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, ExcludeLines = { 2, 5 } });
 
         Assert.Equal(new ImportResult { Saved = 2, LeftOut = 2 }, done.Result);
-        Assert.Equal(done.Result, Assert.Single((await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports).Result);
+        Assert.Equal(done.Result, Assert.Single((await home.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}")).Imports).Result);
         var occurrences = await OccurrencesAsync();
         Assert.Equal([1, 2], occurrences);
 
@@ -183,12 +183,12 @@ public class ImportApiTests(ProsperaFixture fixture)
         Assert.Contains("Nothing to import", await RefusedAsync([], [4]));
         Assert.Equal(2, (await home.TransactionsAsync(account)).Count);
 
-        var done = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, IncludeLines = { 3 }, ExcludeLines = { 4 } });
+        var done = await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, IncludeLines = { 3 }, ExcludeLines = { 4 } });
         Assert.Equal(new ImportResult { Saved = 1, AlreadyImported = 1, Problems = 1, LeftOut = 1 }, done.Result);
 
         async Task<string> RefusedAsync(int[] include, int[] exclude)
         {
-            var refusal = await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm",
+            var refusal = await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm",
                 new ConfirmImportRequest { Version = draft.Version, IncludeLines = { include }, ExcludeLines = { exclude } }).AssertRefusedAsync(StatusCode.InvalidArgument);
             Assert.Equal("exclude_lines", Field(refusal));
             return refusal.GetRawText();
@@ -204,7 +204,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync(request);
         var draft = await StartAsync(home, account, February);
 
-        var done = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, ExcludeLines = { 2 } });
+        var done = await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version, ExcludeLines = { 2 } });
 
         Assert.Equal((2, 1, false), (done.Result.Saved, done.Result.LeftOut, done.MovedOpening));
     }
@@ -223,7 +223,7 @@ public class ImportApiTests(ProsperaFixture fixture)
             """));
         try
         {
-            using var failed = await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft, new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 7 }));
+            using var failed = await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft, new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 7 }));
             Assert.Equal(System.Net.HttpStatusCode.InternalServerError, failed.StatusCode);
         }
         finally
@@ -247,7 +247,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         Assert.NotNull((await RowAsync(old)).Content);
 
         await ConfirmAsync(home, confirmed);
-        await home.PostAsync<DiscardImportResponse>($"/v1/imports/{discarded.Id}:discard", new DiscardImportRequest());
+        await home.PostAsync<DiscardImportResponse>($"/prospera/v1/imports/{discarded.Id}:discard", new DiscardImportRequest());
         await fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(old.Id))
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.CreatedAt, DateTimeOffset.UtcNow.AddHours(-25))));
         await ImportDraftCleaner.CleanAsync(fixture.Factory.Services, TestContext.Current.CancellationToken);
@@ -255,9 +255,9 @@ public class ImportApiTests(ProsperaFixture fixture)
         Assert.All([await RowAsync(confirmed), await RowAsync(discarded), await RowAsync(old)], i => Assert.Null(i.Content));
         Assert.NotNull((await RowAsync(recent)).Content);
         Assert.Equal(ImportState.Discarded, (await RowAsync(old)).State);
-        await home.PostRawAsync($"/v1/imports/{old.Id}:confirm", Confirm(old)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync($"/v1/imports/{confirmed.Id}:discard", new DiscardImportRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        Assert.Equal([recent.Id, confirmed.Id], (await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports.Select(i => i.Id));
+        await home.PostRawAsync($"/prospera/v1/imports/{old.Id}:confirm", Confirm(old)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{confirmed.Id}:discard", new DiscardImportRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Equal([recent.Id, confirmed.Id], (await home.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}")).Imports.Select(i => i.Id));
     }
 
     [Fact]
@@ -275,8 +275,8 @@ public class ImportApiTests(ProsperaFixture fixture)
         Assert.Equal(100_00, preview.SuggestedOpening.BalanceCents);
         Assert.Null(preview.BalanceCheck);
         Assert.All(preview.Rows, r => Assert.True(r.BeforeOpening));
-        Assert.Equal("new_opening", Field(await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.InvalidArgument)));
-        Assert.Equal("new_opening", Field(await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft, new OpeningBalance { Date = Day(2026, 2, 4) }))
+        Assert.Equal("new_opening", Field(await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal("new_opening", Field(await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft, new OpeningBalance { Date = Day(2026, 2, 4) }))
             .AssertRefusedAsync(StatusCode.InvalidArgument)));
 
         var done = await ConfirmAsync(home, draft, new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 90_00 });
@@ -297,8 +297,8 @@ public class ImportApiTests(ProsperaFixture fixture)
         var category = await home.AddCategoryAsync();
         var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 1 });
         var row = (await home.TransactionsAsync(account))[0];
-        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { row.Id }, CategoryId = category.Id });
-        Assert.Equal(1, (await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports.Single().CategorisedCount);
+        await home.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { row.Id }, CategoryId = category.Id });
+        Assert.Equal(1, (await home.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}")).Imports.Single().CategorisedCount);
 
         var undone = await UndoAsync(home, done);
 
@@ -322,9 +322,9 @@ public class ImportApiTests(ProsperaFixture fixture)
         var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
         var edit = Edit(await home.AccountAsync(account.Id));
         edit.OpeningBalanceCents = 100_00;
-        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
 
-        var keeping = (await home.GetAsync<GetImportResponse>($"/v1/imports/{done.Id}")).Keeping;
+        var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{done.Id}")).Keeping;
         await UndoAsync(home, done);
 
         Assert.Equal((false, true, 70_00L, 100_00L), (keeping.OpeningRestored, keeping.OpeningStays, keeping.BalanceBeforeCents, keeping.BalanceAfterCents));
@@ -356,7 +356,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         var done = await ImportAsync(home, account, Header + "03/02/2026,-6543.21,To savings,\n");
         var paid = Assert.Single(await home.TransactionsAsync(account));
         var received = await home.SpendAsync(await home.AddAsync(AccountKind.Savings), Day(2026, 2, 3), 6543_21);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
 
         await UndoAsync(home, done);
 
@@ -374,8 +374,8 @@ public class ImportApiTests(ProsperaFixture fixture)
         await home.CloseAsync(await home.AccountAsync(account.Id));
 
         await UndoRawAsync(home, done).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync("/v1/imports", File(account, February)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync("/prospera/v1/imports", File(account, February)).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -403,12 +403,12 @@ public class ImportApiTests(ProsperaFixture fixture)
         var preview = await PreviewAsync(home, draft);
         var mapping = preview.Mapping.Clone();
         (mapping.DescriptionColumn, mapping.FlipSigns, mapping.DateFormat) = (3, true, "MM/dd/yyyy");
-        var url = $"/v1/imports/{draft.Id}/mapping";
+        var url = $"/prospera/v1/imports/{draft.Id}/mapping";
 
         var changed = await home.PutAsync<ImportPreview>(url, new SetCsvMappingRequest { Version = preview.Import.Version, Mapping = mapping });
         Assert.Equal((Day(2026, 5, 2), -100, "Suburb"), (changed.Rows[0].Date, changed.Rows[0].AmountCents, changed.Rows[0].Description));
         await home.PutRawAsync(url, new SetCsvMappingRequest { Version = preview.Import.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.Aborted);
-        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.Aborted);
 
         // A draft's mapping is its own until it is confirmed.
         Assert.NotEqual(mapping, (await PreviewAsync(home, await StartAsync(home, account, "06/02/2026,1.00,Shop,Suburb\n"))).Mapping);
@@ -429,10 +429,10 @@ public class ImportApiTests(ProsperaFixture fixture)
         Assert.Null(preview.Mapping);
         Assert.Empty(preview.Rows);
         Assert.Equal(["what", "no"], preview.Columns[0].Samples);
-        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
 
         CsvFileMapping Mapping() => new() { DateColumn = 0, AmountColumn = 1, DescriptionColumn = 2, DateFormat = "dd/MM/yyyy" };
-        var wrong = await home.PutAsync<ImportPreview>($"/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = draft.Version, Mapping = Mapping() });
+        var wrong = await home.PutAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = draft.Version, Mapping = Mapping() });
         Assert.Equal(2, wrong.Counts.Problems);
 
         var none = Mapping();
@@ -441,7 +441,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         format.DateFormat = "R";
         foreach (var mapping in new[] { none, format })
         {
-            await home.PutRawAsync($"/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = wrong.Import.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.InvalidArgument);
+            await home.PutRawAsync($"/prospera/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = wrong.Import.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.InvalidArgument);
         }
     }
 
@@ -451,7 +451,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync();
         var category = await home.AddCategoryAsync();
-        await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = "coffee", AccountId = account.Id, CategoryId = category.Id });
+        await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = "coffee", AccountId = account.Id, CategoryId = category.Id });
 
         var done = await ImportAsync(home, account, February);
 
@@ -485,7 +485,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync();
 
-        Assert.Equal("content", Field(await home.PostRawAsync("/v1/imports", File(account, text, name)).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal("content", Field(await home.PostRawAsync("/prospera/v1/imports", File(account, text, name)).AssertRefusedAsync(StatusCode.InvalidArgument)));
     }
 
     [Fact]
@@ -502,7 +502,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         await UndoAsync(home, done);
 
         text.Append('y', 5 * 1024 * 1024 + 1 - text.Length);
-        Assert.Equal("content", Field(await home.PostRawAsync("/v1/imports", File(account, text.ToString())).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal("content", Field(await home.PostRawAsync("/prospera/v1/imports", File(account, text.ToString())).AssertRefusedAsync(StatusCode.InvalidArgument)));
     }
 
     [Fact]
@@ -527,7 +527,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         await UndoAsync(home, await ImportAsync(home, account, February));
 
-        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{account.Id}");
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/prospera/v1/accounts/{account.Id}");
     }
 
     private const string OfxHead = "OFXHEADER:100 <OFX><BANKACCTFROM><ACCTID>1</BANKACCTFROM><BANKTRANLIST>";
@@ -583,9 +583,9 @@ public class ImportApiTests(ProsperaFixture fixture)
         var draft = await StartAsync(home, account, February);
         var edit = Edit(account);
         edit.Source = BalanceSource.Values;
-        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
 
-        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
 
         Assert.Empty(await home.TransactionsAsync(account));
     }
@@ -602,7 +602,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         Assert.True(done is { MovedOpening: true, Result.Saved: 0 });
         var edit = Edit(await home.AccountAsync(account.Id));
         edit.Source = BalanceSource.Values;
-        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
 
         var opening = (await home.AccountAsync(account.Id)).OpeningDate;
 
@@ -636,10 +636,10 @@ public class ImportApiTests(ProsperaFixture fixture)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.CreatedAt, DateTimeOffset.UtcNow.AddHours(-24).AddSeconds(-1))));
         draft.Version = (await RowAsync(draft)).Version;
 
-        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/imports/{draft.Id}/preview").AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PutRawAsync($"/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = draft.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        Assert.Empty((await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports);
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/imports/{draft.Id}/preview").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PutRawAsync($"/prospera/v1/imports/{draft.Id}/mapping", new SetCsvMappingRequest { Version = draft.Version, Mapping = mapping }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", Confirm(draft)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Empty((await home.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}")).Imports);
     }
 
     [Fact]
@@ -655,7 +655,7 @@ public class ImportApiTests(ProsperaFixture fixture)
         {
             await using var confirming = await db.Database.BeginTransactionAsync();
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = {importId} FOR UPDATE");
-            var delete = home.DeleteRawAsync($"/v1/accounts/{account.Id}");
+            var delete = home.DeleteRawAsync($"/prospera/v1/accounts/{account.Id}");
             for (var i = 0; i < 100 && await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted").SingleAsync() == 0; i++) await Task.Delay(50);
             Assert.False(delete.IsCompleted);
             await db.Database.ExecuteSqlAsync($"SELECT 1 FROM accounts WHERE id = {accountId} FOR UPDATE NOWAIT");

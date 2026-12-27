@@ -10,12 +10,12 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of /recurring. Each goes back to the page for whoever was shown, told once what happened.</summary>
 internal static class RecurringForms
 {
-    public const string Page = "/recurring";
-    public const string ItemPage = "/recurring/{id:guid}";
+    public const string Page = "/prospera/recurring";
+    public const string ItemPage = "/prospera/recurring/{id:guid}";
 
-    public static void MapRecurringForms(this WebApplication app)
+    public static void MapRecurringForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
         {
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);
             var added = "";
@@ -35,7 +35,7 @@ internal static class RecurringForms
             return Back(context, "added", ("new", added));
         });
 
-        app.MapForm("/recurring/{id}/edit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/edit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var item = (await api.ListRecurringItemsAsync(includeEnded: true, ct)).FirstOrDefault(i => i.Id == id) ?? throw new ApiNotFoundException();
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(item, api, ct);
@@ -50,7 +50,7 @@ internal static class RecurringForms
         });
 
         // From that date on, the amount is what it was before it.
-        app.MapForm("/recurring/{id}/amounts/{from}/cancel", Page, async (HttpContext context, string id, string from, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/amounts/{from}/cancel", Page, async (HttpContext context, string id, string from, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var item = (await api.ListRecurringItemsAsync(includeEnded: true, ct)).FirstOrDefault(i => i.Id == id) ?? throw new ApiNotFoundException();
             var change = item.Coming().FirstOrDefault(a => DayText.ForInput(a.From.ToDay()) == from) ?? throw new ApiNotFoundException();
@@ -65,7 +65,7 @@ internal static class RecurringForms
             return Stay(context, "kept", Item(id));
         });
 
-        app.MapForm("/recurring/{id}/end", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm(Name = "last_due")] string? lastDue, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/end", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm(Name = "last_due")] string? lastDue, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var day = typed.Day("last_due", lastDue);
@@ -74,32 +74,32 @@ internal static class RecurringForms
             return Back(context, "ended");
         });
 
-        app.MapForm("/recurring/{id}/delete", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/delete", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.DeleteRecurringItemAsync(id, ct);
             return Back(context, "deleted");
         });
 
-        app.MapForm("/recurring/suggestions/{transactionId}/dismiss", Page, async (HttpContext context, string transactionId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/suggestions/{transactionId}/dismiss", Page, async (HttpContext context, string transactionId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var suggestion = (await api.ListRecurringSuggestionsAsync(ct)).FirstOrDefault(s => SuggestionItem.IdOf(s) == transactionId) ?? throw new ApiNotFoundException();
             await api.DismissRecurringSuggestionAsync(new() { AccountId = suggestion.AccountId, Key = suggestion.Key }, ct);
-            return Stay(context, "dismissed", "/recurring/found");
+            return Stay(context, "dismissed", "/prospera/recurring/found");
         });
 
-        app.MapForm("/recurring/{id}/{due}/skip", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/{due}/skip", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.SkipOccurrenceAsync(new() { Id = id, Due = DueOf(due) }, ct);
             return Back(context, "skipped");
         });
 
-        app.MapForm("/recurring/{id}/{due}/clear", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/{due}/clear", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.ClearOccurrenceAsync(new() { Id = id, Due = DueOf(due) }, ct);
             return Back(context, "cleared");
         });
 
-        app.MapForm("/recurring/{id}/{due}/paid/{transactionId}", Page, async (HttpContext context, string id, string due, string transactionId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/{due}/paid/{transactionId}", Page, async (HttpContext context, string id, string due, string transactionId, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.MatchOccurrenceAsync(new() { Id = id, Due = DueOf(due), TransactionId = transactionId }, ct);
             return Back(context, "matched");

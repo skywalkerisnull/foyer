@@ -9,11 +9,11 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of /transactions. Each goes back to the page with its filters.</summary>
 internal static class TransactionForms
 {
-    private const string Page = "/transactions";
+    private const string Page = "/prospera/transactions";
 
-    public static void MapTransactionForms(this WebApplication app)
+    public static void MapTransactionForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/transactions/add", Page, async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, [FromForm] string? date,
+        app.MapForm("/prospera/transactions/add", Page, async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, [FromForm] string? date,
             [FromForm] string? direction, [FromForm(Name = "amount_cents")] string? amount, [FromForm] string? description,
             [FromForm(Name = "category_id")] string? categoryId, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -35,7 +35,7 @@ internal static class TransactionForms
         });
 
         // One row's category. The version is the one shown, so it isn't chosen over someone else's choice.
-        app.MapForm("/transactions/{id}/categorise", Page, async Task<IResult> (HttpContext context, string id, [FromForm] uint version,
+        app.MapForm("/prospera/transactions/{id}/categorise", Page, async Task<IResult> (HttpContext context, string id, [FromForm] uint version,
             [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var saved = await api.UpdateTransactionAsync(new() { Id = id, Version = version, CategoryId = Chosen(categoryId) }, ct);
@@ -49,7 +49,7 @@ internal static class TransactionForms
         });
 
         // The categories a row's button opens, for htmx. Anything else goes to the transaction's own page, which has them too.
-        app.MapGet("/transactions/{id:guid}/choices", async Task<IResult> (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapGet(ProsperaAddress.Within("/prospera/transactions/{id:guid}/choices"), async Task<IResult> (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
             if (!context.Request.IsHtmx()) return Results.Redirect(LocalUrl.Safe($"{Page}/{id}{context.Request.QueryString}"));
             var (row, names) = (api.GetTransactionAsync(id.ToString(), ct), HouseholdNames.LoadAsync(api, ct));
@@ -57,7 +57,7 @@ internal static class TransactionForms
             return new RazorComponentResult<TransactionChoices>(new { Row = await row, Names = await names });
         }).WithMetadata(new FormPageMetadata(Page));
 
-        app.MapForm("/transactions/categorise", Page, async (HttpContext context, [FromForm] string[]? ids,
+        app.MapForm("/prospera/transactions/categorise", Page, async (HttpContext context, [FromForm] string[]? ids,
             [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
@@ -83,7 +83,7 @@ internal static class TransactionForms
         });
 
         // An imported transaction's form has no date, amount or description, and a transfer's has no category: what isn't sent stays.
-        app.MapForm("/transactions/{id}", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm] string? date,
+        app.MapForm("/prospera/transactions/{id}", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm] string? date,
             [FromForm] string? direction, [FromForm(Name = "amount_cents")] string? amount, [FromForm] string? description,
             [FromForm(Name = "category_id")] string? categoryId, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -107,13 +107,13 @@ internal static class TransactionForms
             return saved.CategoryId.Length > 0 && saved.CategoryId != before.CategoryId ? Back(context, ("saved", "1"), ("offer", id)) : Back(context, ("saved", "1"));
         });
 
-        app.MapForm("/transactions/{id}/delete", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/delete", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.DeleteTransactionAsync(id, ct);
             return Back(context);
         });
 
-        app.MapForm("/transactions/{id}/rule", Page, async (HttpContext context, string id, [FromForm] string? text,
+        app.MapForm("/prospera/transactions/{id}/rule", Page, async (HttpContext context, string id, [FromForm] string? text,
             [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm] bool? run,
             ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -124,7 +124,7 @@ internal static class TransactionForms
         });
 
         // To or from an account whose side isn't here: one with a recorded value, or a file not imported yet.
-        app.MapForm("/transactions/{id}/transfer", Page, async (HttpContext context, string id, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/transfer", Page, async (HttpContext context, string id, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             if (string.IsNullOrEmpty(accountId)) typed.Wrong("account_id", "Choose an account.");
@@ -137,33 +137,33 @@ internal static class TransactionForms
             return Back(context, ("saved", "1"));
         });
 
-        app.MapForm("/transactions/{id}/split", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/split", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await SplitForm.SaveAsync(api, id, version, context.Request.Form, ct);
             return Back(context, ("saved", "1"));
         });
 
-        app.MapForm("/transactions/{id}/unsplit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/unsplit", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.UnsplitTransactionAsync(new() { Id = id, Version = version }, ct);
             return Back(context, ("saved", "1"));
         });
 
         // The two halves of a transfer, found from either.
-        app.MapForm("/transactions/{id}/link/{otherId}", Page, async (HttpContext context, string id, string otherId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/link/{otherId}", Page, async (HttpContext context, string id, string otherId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var isOut = (await api.GetTransactionAsync(id, ct)).AmountCents < 0;
             await api.LinkTransferAsync(isOut ? new() { OutId = id, InId = otherId } : new() { OutId = otherId, InId = id }, ct);
             return Back(context, ("linked", "true"));
         });
 
-        app.MapForm("/transactions/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.UnlinkTransferAsync(id, ct);
             return Back(context, ("saved", "1"));
         });
 
-        app.MapForm("/transactions/value/{accountId}", Page, async (HttpContext context, string accountId, [FromForm(Name = "amount_cents")] string? amount,
+        app.MapForm("/prospera/transactions/value/{accountId}", Page, async (HttpContext context, string accountId, [FromForm(Name = "amount_cents")] string? amount,
             [FromForm] string? date, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();

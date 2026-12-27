@@ -1,8 +1,8 @@
-@page "/people"
+@page "/prospera/people"
 @inject ProsperaApiClient Api
 @inject PageState State
 <PageHead Title="People" Subtitle="Everyone here can see and change everything.">
-    <PanelLink Href="/people/add" Class="btn btn--primary"><Icon Name="plus" />Add person</PanelLink>
+    <PanelLink Href="/prospera/people/add" Class="btn btn--primary"><Icon Name="plus" />Add person</PanelLink>
 </PageHead>
 <section class="sheet" aria-label="Everyone">
     <ul class="rows">
@@ -16,17 +16,17 @@
                     <strong class="row-name">@person.DisplayName</strong>
                     <span class="row-meta">
                         <span>@(isMe ? "This is you." : person.HasSignIn ? "Signs in." : "Hasn't signed in yet.")</span>
-                        @if (owned > 0) { <span>&#32;Owns <a href="/accounts?person=@person.Id&closed=true">@owned @(owned == 1 ? "account" : "accounts")</a>.</span> }
+                        @if (owned > 0) { <span>&#32;Owns <a href="/prospera/accounts?person=@person.Id&closed=true">@owned @(owned == 1 ? "account" : "accounts")</a>.</span> }
                         @if (owned > 0 && !person.HasSignIn) { <span>&#32;Can't be deleted while they own any, open or closed.</span> }
                     </span>
                 </span>
                 <span class="row-end--acts">
-                    <PanelLink Href="@($"/people/{person.Id}/rename")" Class="row-act" aria-label="@($"Rename {person.DisplayName}")">Rename</PanelLink>
+                    <PanelLink Href="@($"/prospera/people/{person.Id}/rename")" Class="row-act" aria-label="@($"Rename {person.DisplayName}")">Rename</PanelLink>
                     @if (person.HasSignIn || owned == 0)
                     {
                         <RowMenu Label="@($"More for {person.DisplayName}")">
-                            @if (person.HasSignIn) { <PanelLink Href="@($"/people/{person.Id}/unlink")"><Icon Name="leave" />Unlink sign-in</PanelLink> }
-                            else { <PanelLink Href="@($"/people/{person.Id}/delete")" Class="is-danger"><Icon Name="bin" />Delete</PanelLink> }
+                            @if (person.HasSignIn) { <PanelLink Href="@($"/prospera/people/{person.Id}/unlink")"><Icon Name="leave" />Unlink sign-in</PanelLink> }
+                            else { <PanelLink Href="@($"/prospera/people/{person.Id}/delete")" Class="is-danger"><Icon Name="bin" />Delete</PanelLink> }
                         </RowMenu>
                     }
                 </span>

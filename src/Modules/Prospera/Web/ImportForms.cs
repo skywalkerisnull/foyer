@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -11,7 +12,7 @@ namespace Prospera.Server.Web;
 /// <summary>The import pages' form posts.</summary>
 internal static class ImportForms
 {
-    private const string Draft = "/import/{id:guid}";
+    private const string Draft = "/prospera/import/{id:guid}";
 
     /// <summary>The largest file with the rest of its form around it, and one a little larger, which then gets its message in the form.</summary>
     public const long MaxUploadBytes = ImportText.MaxBytes + (1024 * 1024);
@@ -20,9 +21,9 @@ internal static class ImportForms
 
     public const string OneAtATime = "One file at a time.";
 
-    public static void MapImportForms(this WebApplication app)
+    public static void MapImportForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/import/upload", "/import", async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/import/upload", "/prospera/import", async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var file = context.Request.Form.Files["content"];
             var errors = new Dictionary<string, string>();
@@ -37,17 +38,16 @@ internal static class ImportForms
             {
                 AccountId = accountId ?? "", FileName = file.FileName, Content = await Google.Protobuf.ByteString.FromStreamAsync(stream, ct),
             }, ct);
-            return Results.Redirect($"/import/{import.Id}");
+            return Results.Redirect($"/prospera/import/{import.Id}");
         })
-        .WithMetadata(new RequestSizeLimitAttribute(MaxUploadBytes))
-        .WithFormOptions(valueCountLimit: 16, multipartBodyLengthLimit: MaxUploadBytes);
+        .WithUploadLimit(MaxUploadBytes);
 
         // Another page of the rows, or the same one again with its sums, keeping the ticks.
         app.MapForm(Draft + "/rows", Draft, (Guid id, HttpContext context) =>
         {
             var form = context.Request.Form;
             var query = Chosen(context).ToQuery(int.TryParse(form["go"], NumberStyles.None, CultureInfo.InvariantCulture, out var page) ? page : 1);
-            if (!form.ContainsKey("new_opening")) return Results.Redirect($"/import/{id}{query}");
+            if (!form.ContainsKey("new_opening")) return Results.Redirect($"/prospera/import/{id}{query}");
             // What was typed for the opening balance isn't put in an address, so the page is shown from this post.
             context.Request.QueryString = query;
             return FormEndpoints.ShowPage();
@@ -56,7 +56,7 @@ internal static class ImportForms
         app.MapForm(Draft + "/mapping", Draft, async (Guid id, [FromForm] uint version, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.SetCsvMappingAsync(new() { Id = id.ToString(), Version = version, Mapping = ReadMapping(context.Request.Form) }, ct);
-            return Results.Redirect($"/import/{id}");
+            return Results.Redirect($"/prospera/import/{id}");
         });
 
         app.MapForm(Draft + "/account", Draft, async (Guid id, [FromForm] uint version, [FromForm(Name = "account_id")] string? accountId, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
@@ -66,11 +66,11 @@ internal static class ImportForms
             {
                 // Ask before going against what the file says.
                 var preview = await api.GetImportPreviewAsync(id.ToString(), ct);
-                if (preview.Suggestions.Any(s => s.AccountId == accountId && s.Mismatch.Length > 0)) return Results.Redirect($"/import/{id}?ask={accountId}");
+                if (preview.Suggestions.Any(s => s.AccountId == accountId && s.Mismatch.Length > 0)) return Results.Redirect($"/prospera/import/{id}?ask={accountId}");
             }
 
             await api.SetImportAccountAsync(new() { Id = id.ToString(), Version = version, AccountId = accountId ?? "", AcceptMismatch = accept }, ct);
-            return Results.Redirect($"/import/{id}");
+            return Results.Redirect($"/prospera/import/{id}");
         });
 
         app.MapForm(Draft + "/new-account", Draft, async (Guid id, [FromForm(Name = "draft_version")] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
@@ -85,7 +85,7 @@ internal static class ImportForms
 
             var account = await api.CreateAccountAsync(request, ct);
             await api.SetImportAccountAsync(new() { Id = id.ToString(), Version = version, AccountId = account.Id, AcceptMismatch = true }, ct);
-            return Results.Redirect($"/import/{id}");
+            return Results.Redirect($"/prospera/import/{id}");
         });
 
         app.MapForm(Draft + "/confirm", Draft, ConfirmAsync);
@@ -93,13 +93,13 @@ internal static class ImportForms
         app.MapForm(Draft + "/discard", Draft, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.DiscardImportAsync(id.ToString(), ct);
-            return Results.Redirect("/import");
+            return Results.Redirect("/prospera/import");
         });
 
         app.MapForm(Draft + "/undo", Draft, async (Guid id, [FromForm] string? shared, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.UndoImportAsync(id.ToString(), context.Request.Form[shared == "remove" ? "plan_all" : "plan"].ToString(), shared == "remove", context.Request.Form.ContainsKey("reopen_account"), ct);
-            return Results.Redirect($"/import/{id}");
+            return Results.Redirect($"/prospera/import/{id}");
         });
     }
 
@@ -113,7 +113,7 @@ internal static class ImportForms
         catch (ApiPreconditionException)
         {
             // No draft any more: the second of a double click, or a file held too long. The page says which.
-            return Results.Redirect($"/import/{id}");
+            return Results.Redirect($"/prospera/import/{id}");
         }
 
         if (preview.Import.Version != version) throw new ApiStaleException("The draft changed.");
@@ -134,7 +134,7 @@ internal static class ImportForms
         }
 
         await api.ConfirmImportAsync(request, ct);
-        return Results.Redirect($"/import/{id}");
+        return Results.Redirect($"/prospera/import/{id}");
     }
 
     public static int PageOf(IQueryCollection query) =>
@@ -199,30 +199,46 @@ internal static class ImportForms
 
 /// <summary>
 /// Answers a form that is over its own size limit by going back to its page, which says so. Without this the browser would get
-/// a bare 413. Goes after authorization, and before antiforgery, which reads the form.
+/// a bare refusal. Foyer checks for forgery before the endpoint runs, and reads the whole form to do it: so this form is checked here,
+/// after its size.
 /// </summary>
-internal sealed class UploadLimitMiddleware(RequestDelegate next)
+internal static class UploadLimit
 {
     /// <summary>A browser shows no answer until it has sent the whole form. So up to this much is received, and thrown away.</summary>
     private const long MaxDiscardedBytes = 100 * 1024 * 1024;
 
-    public async Task InvokeAsync(HttpContext context)
+    public static RouteHandlerBuilder WithUploadLimit(this RouteHandlerBuilder form, long maxBytes)
     {
-        var metadata = context.GetEndpoint()?.Metadata;
-        if (metadata?.GetMetadata<FormPageMetadata>() is null
-            || metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()?.MaxRequestBodySize is not { } max
-            || !(context.Request.ContentLength > max))
+        form.WithMetadata(new RequestSizeLimitAttribute(maxBytes)).WithFormOptions(valueCountLimit: 16, multipartBodyLengthLimit: maxBytes);
+        form.Finally(endpoint =>
         {
-            await next(context);
+            foreach (var check in endpoint.Metadata.OfType<IAntiforgeryMetadata>().ToList()) endpoint.Metadata.Remove(check);
+            var answer = endpoint.RequestDelegate ?? throw new InvalidOperationException("The form has no handler yet.");
+            endpoint.RequestDelegate = context => ReceiveAsync(context, maxBytes, answer);
+        });
+        return form;
+    }
+
+    private static async Task ReceiveAsync(HttpContext context, long maxBytes, RequestDelegate answer)
+    {
+        if (context.Request.ContentLength > maxBytes)
+        {
+            if (context.Request.ContentLength <= MaxDiscardedBytes)
+            {
+                if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxDiscardedBytes;
+                await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted);
+            }
+
+            context.Response.Redirect(QueryHelpers.AddQueryString(FormPage.Of(context), "too_large", "1"));
             return;
         }
 
-        if (context.Request.ContentLength <= MaxDiscardedBytes)
-        {
-            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxDiscardedBytes;
-            await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted);
-        }
+        context.Features.Set<IAntiforgeryValidationFeature>(new Checked(await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context)));
+        await answer(context);
+    }
 
-        context.Response.Redirect(QueryHelpers.AddQueryString(FormPage.Of(context), "too_large", "1"));
+    private sealed record Checked(bool IsValid) : IAntiforgeryValidationFeature
+    {
+        public Exception? Error => null;
     }
 }

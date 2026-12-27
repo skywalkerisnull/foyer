@@ -113,14 +113,14 @@ public sealed class ScenarioHousehold
     /// <summary>What has to be entered before a kind of change can be asked for; null when nothing does.</summary>
     public (string Why, string Href, string Link)? Missing(ScenarioKind kind) => kind.Slug switch
     {
-        "repayment" or "interest-only" or "refinance" when Loans.Count == 0 => ("You have no loans here yet.", "/accounts", "Add one in Accounts"),
-        "repayment" or "interest-only" or "refinance" when !Loans.Any(l => l.CanChange) => ($"This needs the rate and term of {Loans[0].Name}.", $"/accounts/{Loans[0].Id}#forecast", "Enter them"),
-        "rate" when Loans.Count + Savings.Count == 0 => ("You have no loans or savings accounts here yet.", "/accounts", "Add one in Accounts"),
-        "rate" when Loans.Concat(Savings).ToList() is var rated && !rated.Any(a => a.CanChange) => ($"This needs the rate of {rated[0].Name}.", $"/accounts/{rated[0].Id}#forecast", "Enter it"),
-        "pay" or "leave" when !Items.Any(i => i.IsPay) => ("This needs the salary behind one of your regular incomes.", "/recurring", "Enter it in Bills and income"),
-        "item" or "end-item" when Items.All(i => i.IsPay) => ("You have no regular bills, transfers or other income here yet.", "/recurring", "Add one in Bills and income"),
-        "spending" when Spending.Count == 0 => ("The forecast has no week-to-week spending yet.", "/import", "Import transactions"),
-        "one-off" or "new-pay" or "new-item" or "car" or "property" when Cash.Count == 0 => ("This needs an everyday, savings or offset account.", "/accounts", "Add one in Accounts"),
+        "repayment" or "interest-only" or "refinance" when Loans.Count == 0 => ("You have no loans here yet.", "/prospera/accounts", "Add one in Accounts"),
+        "repayment" or "interest-only" or "refinance" when !Loans.Any(l => l.CanChange) => ($"This needs the rate and term of {Loans[0].Name}.", $"/prospera/accounts/{Loans[0].Id}#forecast", "Enter them"),
+        "rate" when Loans.Count + Savings.Count == 0 => ("You have no loans or savings accounts here yet.", "/prospera/accounts", "Add one in Accounts"),
+        "rate" when Loans.Concat(Savings).ToList() is var rated && !rated.Any(a => a.CanChange) => ($"This needs the rate of {rated[0].Name}.", $"/prospera/accounts/{rated[0].Id}#forecast", "Enter it"),
+        "pay" or "leave" when !Items.Any(i => i.IsPay) => ("This needs the salary behind one of your regular incomes.", "/prospera/recurring", "Enter it in Bills and income"),
+        "item" or "end-item" when Items.All(i => i.IsPay) => ("You have no regular bills, transfers or other income here yet.", "/prospera/recurring", "Add one in Bills and income"),
+        "spending" when Spending.Count == 0 => ("The forecast has no week-to-week spending yet.", "/prospera/import", "Import transactions"),
+        "one-off" or "new-pay" or "new-item" or "car" or "property" when Cash.Count == 0 => ("This needs an everyday, savings or offset account.", "/prospera/accounts", "Add one in Accounts"),
         _ => null,
     };
 }

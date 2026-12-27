@@ -18,11 +18,11 @@ internal static class Later
         && (request.IsFetchedPage() ? request.Headers["X-Prospera-Page"] != "whole" : request.Cookies.ContainsKey(CookieName));
 
     /// <summary>For a browser that has stopped running scripts: forgets that it did, and shows the page whole.</summary>
-    public static string WholeUrl(HttpRequest request) => "/whole?page=" + Uri.EscapeDataString(request.Path + request.QueryString);
+    public static string WholeUrl(HttpRequest request) => "/prospera/whole?page=" + Uri.EscapeDataString(request.Path + request.QueryString);
 
-    public static void MapWhole(this WebApplication app) => app.MapGet("/whole", (HttpContext context, string? page) =>
+    public static void MapWhole(this IEndpointRouteBuilder app) => app.MapGet(ProsperaAddress.Within("/prospera/whole"), (HttpContext context, string? page) =>
     {
-        context.Response.Cookies.Delete(CookieName);
+        context.Response.Cookies.Delete(CookieName, new CookieOptions { Path = ProsperaAddress.Root });
         return Results.Redirect(LocalUrl.Safe(page));
     });
 }

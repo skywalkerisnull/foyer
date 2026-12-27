@@ -18,25 +18,25 @@ public class ImportRemovalGuardTests(ProsperaFixture fixture)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Task<Import> StartAsync(Household home, Account account, string text, string name) => home.PostAsync<Import>(
-        "/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = name, Content = Google.Protobuf.ByteString.CopyFromUtf8(text) });
+        "/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = name, Content = Google.Protobuf.ByteString.CopyFromUtf8(text) });
 
     private static async Task<ConfirmImportRequest> SeenAsync(Household home, Account account, string text, string name, OpeningBalance? opening = null)
     {
         var draft = await StartAsync(home, account, text, name);
-        var preview = await home.GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
+        var preview = await home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
         return new() { Id = draft.Id, Version = preview.Import.Version, PlanToken = preview.PlanToken, NewOpening = opening };
     }
 
     private static async Task<Import> ImportAsync(Household home, Account account, string text, string name, OpeningBalance? opening = null)
     {
         var seen = await SeenAsync(home, account, text, name, opening);
-        return await home.PostAsync<Import>($"/v1/imports/{seen.Id}:confirm", seen);
+        return await home.PostAsync<Import>($"/prospera/v1/imports/{seen.Id}:confirm", seen);
     }
 
     private static Task<HttpResponseMessage> RemoveAsync(Household home, Import import, UndoImportRequest request) =>
-        home.PostRawAsync($"/v1/imports/{import.Id}:undo", request);
+        home.PostRawAsync($"/prospera/v1/imports/{import.Id}:undo", request);
 
-    private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/v1/imports/{import.Id}");
+    private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{import.Id}");
 
     private static OpeningBalance Opening(int day) => new() { Date = Day(2026, 1, day), BalanceCents = 0 };
 
@@ -75,7 +75,7 @@ public class ImportRemovalGuardTests(ProsperaFixture fixture)
         await RemoveAsync(home, first, new() { PlanToken = seen.RemovingAllPlanToken }).AssertRefusedAsync(StatusCode.Aborted);
         Assert.Equal(3, (await home.TransactionsAsync(account)).Count);
 
-        await home.PostAsync<Import>($"/v1/imports/{first.Id}:undo", new UndoImportRequest { PlanToken = seen.RemovingAllPlanToken, RemoveShared = true });
+        await home.PostAsync<Import>($"/prospera/v1/imports/{first.Id}:undo", new UndoImportRequest { PlanToken = seen.RemovingAllPlanToken, RemoveShared = true });
         Assert.Equal(["Bakery"], await WhatAsync(home, account));
     }
 
@@ -87,9 +87,9 @@ public class ImportRemovalGuardTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         var first = await ImportAsync(home, account, First, "one.csv");
         await ImportAsync(home, account, Overlap, "two.csv");
-        var page = await browser.ReadPageAsync($"/import/{first.Id}/undo");
+        var page = await browser.ReadPageAsync($"/prospera/import/{first.Id}/undo");
 
-        using var done = await browser.SendAsync(Pages.FormRequest(page, $"/import/{first.Id}/undo", ("shared", "remove")), Ct);
+        using var done = await browser.SendAsync(Pages.FormRequest(page, $"/prospera/import/{first.Id}/undo", ("shared", "remove")), Ct);
 
         Assert.Equal(["Bakery"], await WhatAsync(home, account));
     }
@@ -103,10 +103,10 @@ public class ImportRemovalGuardTests(ProsperaFixture fixture)
         var first = await ImportAsync(home, account, Header + "03/02/2026,-20.00,Grocer\n", "one.csv");
         var other = await SeenAsync(home, account, Header + "04/02/2026,-20.00,Grocer again\n", "two.csv");
         other.IncludeLines.Add(2);
-        await home.PostAsync<Import>($"/v1/imports/{other.Id}:confirm", other);
-        var open = await home.PostAsync<Reconciliation>($"/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 2, 28), ClosingCents = -20_00 });
+        await home.PostAsync<Import>($"/prospera/v1/imports/{other.Id}:confirm", other);
+        var open = await home.PostAsync<Reconciliation>($"/prospera/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 2, 28), ClosingCents = -20_00 });
         var grocer = (await home.TransactionsAsync(account)).Single(t => t.Description == "Grocer");
-        await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { grocer.Id } });
+        await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { grocer.Id } });
         var seen = await ReadAsync(home, first);
         Assert.Equal(1, seen.Keeping.TicksMoved);
 
@@ -178,21 +178,21 @@ public class ImportRemovalGuardTests(ProsperaFixture fixture)
         var done = await ImportAsync(home, account, First, "one.csv");
         var category = await home.AddCategoryAsync();
         var row = (await home.TransactionsAsync(account)).Single(t => t.Description == "Grocer");
-        var open = await home.PostAsync<Reconciliation>($"/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 2, 28), ClosingCents = -20_00 });
+        var open = await home.PostAsync<Reconciliation>($"/prospera/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 2, 28), ClosingCents = -20_00 });
         // Overlaps what is being removed, so it was seen as already here.
         var confirm = await SeenAsync(home, account, Overlap, "two.csv");
         var removal = await home.RemovalAsync(done);
         Func<Task<HttpResponseMessage>> remove = () => RemoveAsync(home, done, removal);
         Func<Task<HttpResponseMessage>> write = beside switch
         {
-            Beside.Tick => () => home.PostRawAsync($"/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { row.Id } }),
-            Beside.Split => () => home.PostRawAsync($"/v1/transactions/{row.Id}:split", new SplitTransactionRequest
+            Beside.Tick => () => home.PostRawAsync($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { row.Id } }),
+            Beside.Split => () => home.PostRawAsync($"/prospera/v1/transactions/{row.Id}:split", new SplitTransactionRequest
             {
                 Version = row.Version,
                 Parts = { new SplitPart { CategoryId = category.Id, AmountCents = -15_00 }, new SplitPart { CategoryId = category.Id, AmountCents = -5_00 } },
             }),
-            Beside.Category => () => home.PostRawAsync("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { row.Id }, CategoryId = category.Id }),
-            _ => () => home.PostRawAsync($"/v1/imports/{confirm.Id}:confirm", confirm),
+            Beside.Category => () => home.PostRawAsync("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { row.Id }, CategoryId = category.Id }),
+            _ => () => home.PostRawAsync($"/prospera/v1/imports/{confirm.Id}:confirm", confirm),
         };
 
         var (one, two) = removalFirst ? await InOrderAsync(account, remove, write) : await InOrderAsync(account, write, remove);

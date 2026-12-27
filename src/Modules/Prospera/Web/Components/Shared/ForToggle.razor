@@ -20,5 +20,5 @@
 
     private string Owner => SharingText.OwnerOf(Account, Names);
     private string Target => "#tx-" + Row.Id;
-    private string Address => $"/transactions/{Row.Id}/for" + Accessor.HttpContext!.Request.QueryString;
+    private string Address => $"/prospera/transactions/{Row.Id}/for" + Accessor.HttpContext!.Request.QueryString;
 }

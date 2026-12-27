@@ -7,14 +7,14 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.Server.Web;
 
 /// <summary>
-/// Excel files of what the pages show. A page's file is at /export and its own address, query included, and takes the same
+/// Excel files of what the pages show. A page's file is at /prospera/export and the rest of its own address, query included, and takes the same
 /// sign-in as the page. Files are made in memory for each request, from what the API gives.
 /// </summary>
 internal static class ExportEndpoints
 {
-    public static void MapExports(this WebApplication app)
+    public static void MapExports(this IEndpointRouteBuilder app)
     {
-        app.MapExport("/export/transactions", "/transactions", "transactions", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/transactions", "/prospera/transactions", "transactions", async (context, api, today, ct) =>
         {
             var filter = TransactionFilter.Of(context.Request.Query) with { PageToken = "" };
             var (names, all) = (ToldApart.LoadAsync(api, ct), api.ListAllTransactionsAsync(filter.ToRequest(), ct));
@@ -24,7 +24,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/week", "/week", "budget", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/week", "/prospera/week", "budget", async (context, api, today, ct) =>
         {
             var at = BudgetAddress.Of(context.Request.Query, await api.ListBudgetsAsync(ct), today);
             var (names, envelopes, periodRead) = (ToldApart.LoadAsync(api, ct), GoalEnvelopes.LoadAsync(api, today, ct), PeriodAsync(api, at, ct));
@@ -38,7 +38,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/settle", SharingText.Page, "settling-up", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/settle", SharingText.Page, "settling-up", async (context, api, today, ct) =>
         {
             var (names, sharing) = (ToldApart.LoadAsync(api, ct), api.GetSharingAsync(ct));
             await Task.WhenAll(names, sharing);
@@ -47,7 +47,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/forecast", "/forecast", "forecast", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/forecast", "/prospera/forecast", "forecast", async (context, api, today, ct) =>
         {
             var names = await ToldApart.LoadAsync(api, ct);
             var ask = ForecastAsk.Of(context.Request, names);
@@ -57,7 +57,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/goals", "/goals", "goals", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/goals", "/prospera/goals", "goals", async (context, api, today, ct) =>
         {
             var (names, goals) = (ToldApart.LoadAsync(api, ct), api.ListGoalProgressAsync(ct: ct));
             var envelopes = GoalEnvelopes.LoadAsync(api, today, ct);
@@ -67,7 +67,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/loans", "/loans", "loans", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/loans", "/prospera/loans", "loans", async (context, api, today, ct) =>
         {
             var names = await HouseholdNames.LoadAsync(api, ct);
             var loans = await LoanFigures.LoadAsync(api, [.. LoanFigures.InOrder(names.Accounts).Where(a => a.ClosedOn is null)], names.Accounts, ct);
@@ -76,7 +76,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/net-worth", "/net-worth", "net-worth", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/net-worth", "/prospera/net-worth", "net-worth", async (context, api, today, ct) =>
         {
             var range = context.Request.Query["range"].FirstOrDefault() switch { "5-years" => HistoryRange.FiveYears, "all" => HistoryRange.All, _ => HistoryRange.OneYear };
             var (names, points) = (ToldApart.LoadAsync(api, ct), api.GetNetWorthHistoryAsync(range, ct));
@@ -86,7 +86,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/accounts", "/accounts", "accounts", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/accounts", "/prospera/accounts", "accounts", async (context, api, today, ct) =>
         {
             var book = new Workbook();
             var at = AccountsAddress.Of(context.Request);
@@ -96,7 +96,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/accounts/{id:guid}/interest", "/accounts/{id:guid}/interest", "loan-interest", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/accounts/{id:guid}/interest", "/prospera/accounts/{id:guid}/interest", "loan-interest", async (context, api, today, ct) =>
         {
             var id = $"{context.Request.RouteValues["id"]}";
             var check = await api.CheckLoanInterestAsync(id, ct);
@@ -106,7 +106,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/shares", "/shares", "shares", async (context, api, today, ct) =>
+        app.MapExport("/prospera/export/shares", "/prospera/shares", "shares", async (context, api, today, ct) =>
         {
             var (names, records) = (ToldApart.LoadAsync(api, ct), ShareRecords.LoadAsync(api, ShareText.PeriodOf(context.Request.Query["period"]), ct));
             await Task.WhenAll(names, records);
@@ -115,17 +115,17 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/everything", "/export", "everything", (_, api, today, ct) => EverythingAsync(api, today, ct));
+        app.MapExport("/prospera/export/everything", "/prospera/export", "everything", (_, api, today, ct) => EverythingAsync(api, today, ct));
     }
 
     /// <param name="page">The page it is of, which shows what is wrong when the API refuses, such as a date in the filters.</param>
-    private static void MapExport(this WebApplication app, string address, string page, string name, Func<HttpContext, ProsperaApiClient, DateOnly, CancellationToken, Task<Workbook>> make) =>
-        app.MapGet(address, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, ExportTurn turns, CancellationToken ct) =>
+    private static void MapExport(this IEndpointRouteBuilder app, string address, string page, string name, Func<HttpContext, ProsperaApiClient, DateOnly, CancellationToken, Task<Workbook>> make) =>
+        app.MapGet(ProsperaAddress.Within(address), async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, ExportTurn turns, CancellationToken ct) =>
         {
             using var turn = await turns.TakeAsync(ct);
             if (turn is null)
             {
-                // Pages/Error.razor says it in words.
+                // The host's error page has no words for this one.
                 context.Response.Headers.RetryAfter = "30";
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
@@ -140,7 +140,7 @@ internal static class ExportEndpoints
             {
                 return Results.Redirect(FormPage.Of(context));
             }
-        }).WithMetadata(new FormPageMetadata(page));
+        }).WithMetadata(new FormPageMetadata(page)).AddEndpointFilter(LinkedPerson.RequireAsync);
 
     private static Task<BudgetPeriod> PeriodAsync(ProsperaApiClient api, BudgetAddress at, CancellationToken ct) =>
         api.GetBudgetPeriodAsync(new() { BudgetId = at.Budget.Id, View = at.View, Date = at.Date.ToProto() }, ct);

@@ -1,4 +1,4 @@
-@page "/forecast"
+@page "/prospera/forecast"
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
@@ -8,7 +8,7 @@
     <PageHead Title="Forecast" />
     <EmptyState Title="Nothing to look ahead from yet">
         <p>The forecast starts from your accounts, so add those first. Then import transactions, so it knows what comes in and goes out.</p>
-        <a class="btn btn--primary" href="/accounts">Go to Accounts</a>
+        <a class="btn btn--primary" href="/prospera/accounts">Go to Accounts</a>
     </EmptyState>
     return;
 }
@@ -53,9 +53,9 @@ else
         <section class="part" aria-labelledby="behind">
             <div class="part-head"><h2 id="behind">Behind it</h2><a href="@ask.Events()">Every event</a></div>
             <ul class="rows">
-                @if (run.Gaps.Count > 0) { @To("next", "/forecast/details", NextSteps.Title(run.Gaps, names), NextSteps.Brief(run.Gaps, names)) }
+                @if (run.Gaps.Count > 0) { @To("next", "/prospera/forecast/details", NextSteps.Title(run.Gaps, names), NextSteps.Brief(run.Gaps, names)) }
                 @To("assumed", ForecastForms.AssumptionsPage, "Assumptions", $"Inflation {RateText.Format(run.Assumptions.InflationBp)}, wages {RateText.Format(run.Assumptions.WageGrowthBp)}")
-                @To("tax", "/forecast/tax", "Tax", TaxAhead.Brief(run, names.People))
+                @To("tax", "/prospera/forecast/tax", "Tax", TaxAhead.Brief(run, names.People))
             </ul>
             <ExportLink Page="@((ask with { Show = "" }).Page)" />
         </section>

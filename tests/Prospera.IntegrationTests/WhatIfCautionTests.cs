@@ -49,7 +49,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
         var earned = await home.AddCategoryAsync(CategoryKind.Income);
         pay = await ItemAsync("Alex's pay", 6_000_00, earned, home.Alex);
         await ItemAsync("Sam's pay", 5_000_00, earned, home.Sam);
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
         housing = await EnvelopeAsync(new() { Name = "Housing", Kind = EnvelopeKind.Spending, WeeklyCents = 1_000_00, AccountIds = { loan.Id } });
     }
 
@@ -72,7 +72,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
         Name = name, Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = person.Id, AmountCents = cents, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 15), MatchText = name, CategoryId = category.Id,
     }, Ct);
 
-    private Task<Envelope> EnvelopeAsync(CreateEnvelopeRequest request) => home.PostAsync<Envelope>($"/v1/budgets/{Prospera.Server.Data.BudgetEntity.JointId}/envelopes", request);
+    private Task<Envelope> EnvelopeAsync(CreateEnvelopeRequest request) => home.PostAsync<Envelope>($"/prospera/v1/budgets/{Prospera.Server.Data.BudgetEntity.JointId}/envelopes", request);
 
     private async Task<Scenario> ScenarioAsync(string name, params ScenarioChange[] changes)
     {
@@ -86,7 +86,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
 
     private async Task<(string One, string All, string Row)> ReadAsync(Scenario scenario, int years)
     {
-        var (one, all) = (await browser.ReadPageAsync($"/whatif/{scenario.Id}?years={years}"), await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years={years}"));
+        var (one, all) = (await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years={years}"), await browser.ReadPageAsync($"/prospera/whatif?with={scenario.Id}&years={years}"));
         // The scenario's row in the comparison.
         var table = Regex.Match(all, "id=\"against\".*?</table>", RegexOptions.Singleline).Value;
         return (Words(Regex.Match(one, "<section [^>]*aria-label=\"What it comes to\".*?</section>", RegexOptions.Singleline).Value), Words(all), Words(table[table.LastIndexOf("<th scope=\"row\"", StringComparison.Ordinal)..]));
@@ -148,11 +148,11 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     [Fact]
     public async Task A_goal_that_is_lost_for_good_is_worse_even_when_it_falls_short_at_the_same_time()
     {
-        await home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Buffer", AccountId = savings.Id, TargetCents = 30_000_00 });
-        await home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Repairs", EnvelopeId = (await EnvelopeAsync(new() { Name = "Repairs", Kind = EnvelopeKind.SetAside, WeeklyCents = 50_00 })).Id, TargetCents = 1_000_00 });
+        await home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "Buffer", AccountId = savings.Id, TargetCents = 30_000_00 });
+        await home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "Repairs", EnvelopeId = (await EnvelopeAsync(new() { Name = "Repairs", Kind = EnvelopeKind.SetAside, WeeklyCents = 50_00 })).Id, TargetCents = 1_000_00 });
         // Savings lose $5,000 each May either way, and get it back each July only on today's plan.
-        var roof = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest { Name = "Roof", Kind = RecurringKind.Transfer, AccountId = savings.Id, OtherAccountId = everyday.Id, AmountCents = -5_000_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 5, 10), MatchText = "ROOF" });
-        var back = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest { Name = "Refill", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = savings.Id, AmountCents = -5_000_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 7, 10), MatchText = "REFILL" });
+        var roof = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest { Name = "Roof", Kind = RecurringKind.Transfer, AccountId = savings.Id, OtherAccountId = everyday.Id, AmountCents = -5_000_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 5, 10), MatchText = "ROOF" });
+        var back = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest { Name = "Refill", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = savings.Id, AmountCents = -5_000_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 7, 10), MatchText = "REFILL" });
         Assert.NotEqual(roof.Id, back.Id);
         var never = await ScenarioAsync("Never", new ScenarioChange { EndFlow = new() { FlowId = back.Id, On = Day(2027, 7, 1) } }, new ScenarioChange { SetRate = new() { AccountId = savings.Id, From = Day(2027, 1, 1), RateBp = 0 } });
 
@@ -185,12 +185,12 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     {
         var scenario = await ScenarioAsync("Later", Bill("Childcare", 700_00, Day(2028, 7, 1)));
 
-        var html = await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1");
+        var html = await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1");
         var (one, all, row) = await ReadAsync(scenario, 1);
 
         foreach (var words in new[] { one, all, row }) Assert.Contains("This starts on 1 Jul 2028, after the period shown.", words);
         Assert.Contains("$700 less a week", one);
-        Assert.Matches($"<a [^>]*href=\"/whatif/{scenario.Id}\\?years=5\"[^>]*>Look 5 years ahead</a>", html);
+        Assert.Matches($"<a [^>]*href=\"/prospera/whatif/{scenario.Id}\\?years=5\"[^>]*>Look 5 years ahead</a>", html);
         Assert.DoesNotContain("As much", one);
 
         // One that starts well but gets worse after the period says that too.
@@ -204,12 +204,12 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     {
         // Below zero by $500 for two days on today's plan. With $100 more at the start and nothing coming in, by $400 for the rest of the time.
         var bills = await OpenAsync("Bills", AccountKind.Transaction, 0);
-        async Task<RecurringItem> OnceAsync(string name, long cents, int day) => await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        async Task<RecurringItem> OnceAsync(string name, long cents, int day) => await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = name, Kind = RecurringKind.Transfer, AccountId = cents < 0 ? bills.Id : everyday.Id, OtherAccountId = cents < 0 ? everyday.Id : bills.Id, AmountCents = -Math.Abs(cents), Frequency = Frequency.Yearly, FirstDue = Day(2027, 1, day), MatchText = name,
         });
         await OnceAsync("OUT", -500_00, 30);
-        var refill = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest { Name = "IN", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = bills.Id, AmountCents = -500_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 2, 1), MatchText = "IN" });
+        var refill = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest { Name = "IN", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = bills.Id, AmountCents = -500_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 2, 1), MatchText = "IN" });
         var scenario = await ScenarioAsync("No refill", new ScenarioChange { OneOff = new() { On = Day(2027, 1, 5), FromAccountId = everyday.Id, ToAccountId = bills.Id, AmountCents = 100_00, Name = "A little" } }, new ScenarioChange { EndFlow = new() { FlowId = refill.Id, On = Day(2027, 1, 31) } });
 
         var (one, all, _) = await ReadAsync(scenario, 1);
@@ -296,7 +296,7 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
         var scenario = await ScenarioAsync("Late", leave ? new ScenarioChange { ChangePay = new() { PayId = pay.Id, From = from, To = Day(2028, 6, 30), PercentBp = 0 } }
             : new() { ShiftRates = new() { Scope = RateScope.VariableLoans, From = from, DeltaBp = 100 } });
 
-        var html = await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1");
+        var html = await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1");
         var (one, all, row) = await ReadAsync(scenario, 1);
 
         var starts = $"No change yet This starts on {(leave ? 20 : 15)} Dec 2027, and changes the weeks after the period shown.";

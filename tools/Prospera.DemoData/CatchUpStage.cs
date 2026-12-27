@@ -71,19 +71,19 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
     {
         Current = "looking at what is there";
         var household = await HouseholdAccounts.FindAsync(api, HouseholdAccounts.ForForecast, ct, orClosed: true);
-        everyAccount = (await api.GetAsync<ListAccountsResponse>("/v1/accounts", ct)).Accounts;
+        everyAccount = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts", ct)).Accounts;
         accounts = household.Accounts.Where(a => a.Value.Source == BalanceSource.Transactions).ToDictionary();
-        var items = (await api.GetAsync<ListRecurringItemsResponse>("/v1/recurring?include_ended=true", ct)).Items;
+        var items = (await api.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring?include_ended=true", ct)).Items;
         if (items.Count == 0) throw new RefusedException("This household has no recurring items yet, so nothing says what to pay, and nothing was added. Run extend first.");
 
         history = await BudgetStage.TransactionsAsync(api, [.. accounts.Values.Select(a => a.Id)], accounts.Values.Min(a => HistoryStage.FromDate(a.OpeningDate)), ct);
         foreach (var account in accounts.Values) await ReadCoveredAsync(account, ct);
         var from = covered.Values.Min().AddDays(1);
         if (covered.Values.Max() < today.AddDays(-LongestDays)) throw new RefusedException("Nothing was added for more than a year, which is too long to make up. Load a fresh, empty Prospera instead.");
-        foreach (var account in accounts.Values) terms[account.Id] = await api.GetAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms", ct);
+        foreach (var account in accounts.Values) terms[account.Id] = await api.GetAsync<AccountTerms>($"/prospera/v1/accounts/{account.Id}/terms", ct);
 
         // Accounts with little going on can be behind by months; the server takes two years at once.
-        var dues = (await api.GetAsync<ListOccurrencesResponse>($"/v1/recurring/occurrences?{Day("from", from)}&{Day("to", today)}", ct)).Occurrences
+        var dues = (await api.GetAsync<ListOccurrencesResponse>($"/prospera/v1/recurring/occurrences?{Day("from", from)}&{Day("to", today)}", ct)).Occurrences
             .Where(o => o.State is not (OccurrenceState.Paid or OccurrenceState.Skipped) && o.PlannedCents != 0).ToLookup(o => HistoryStage.FromDate(o.Due));
         var byId = items.ToDictionary(i => i.Id);
         for (var day = from; day <= today; day = day.AddDays(1))
@@ -104,9 +104,9 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
         DateOnly Latest(IEnumerable<Transaction> of) => of.Select(t => HistoryStage.FromDate(t.Date)).Append(HistoryStage.FromDate(account.OpeningDate)).Max();
         var (last, lastFromBank) = (Latest(own), Latest(own.Where(t => t.Imported)));
 
-        foreach (var import in (await api.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}", ct)).Imports.Where(i => i.State == ImportState.Draft))
+        foreach (var import in (await api.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}", ct)).Imports.Where(i => i.State == ImportState.Draft))
         {
-            var waiting = (await api.GetAsync<ImportPreview>($"/v1/imports/{import.Id}/preview", ct)).Rows.Where(r => r.Date is not null).Select(r => HistoryStage.FromDate(r.Date)).DefaultIfEmpty().Max();
+            var waiting = (await api.GetAsync<ImportPreview>($"/prospera/v1/imports/{import.Id}/preview", ct)).Rows.Where(r => r.Date is not null).Select(r => HistoryStage.FromDate(r.Date)).DefaultIfEmpty().Max();
             if (waiting <= last) continue;
             (last, lastFromBank) = (waiting, waiting);
             notes.Add($"{account.Name}: a bank file is waiting on the import page, so its days, to {waiting:yyyy-MM-dd}, are left to it.");
@@ -335,11 +335,11 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
             {
                 Current = $"checking a bank file for {account.Name}";
                 var name = $"{new string([.. account.Name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-')])}-{Written(own[0].Date)}{FilesEnd}";
-                started.Add(await api.PostAsync<Import>("/v1/imports", new StartImportRequest
+                started.Add(await api.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest
                 {
                     AccountId = account.Id, FileName = name, Content = ByteString.CopyFrom(CsvFile.Write(account.Institution, own.Select(r => (r.Date, r.Cents, r.Description)), account.BalanceCents)),
                 }, ct));
-                var preview = await api.GetAsync<ImportPreview>($"/v1/imports/{started[^1].Id}/preview", ct);
+                var preview = await api.GetAsync<ImportPreview>($"/prospera/v1/imports/{started[^1].Id}/preview", ct);
                 var asSent = preview.Rows.Count == own.Count && preview.Counts.Problems == 0
                     && preview.Rows.Zip(own).All(p => p.First.Date is not null && HistoryStage.FromDate(p.First.Date) == p.Second.Date && p.First.AmountCents == p.Second.Cents && p.First.State != ImportRowState.AlreadyImported);
                 if (!asSent) throw new ApiException($"Prospera doesn't read the bank file for {account.Name} as it was meant.");
@@ -350,7 +350,7 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
         catch (Exception ex) when (ex is ApiException or OperationCanceledException)
         {
             // Only the files this run made, none of them confirmed.
-            foreach (var import in started) await api.PostAsync<DiscardImportResponse>($"/v1/imports/{import.Id}:discard", new DiscardImportRequest(), CancellationToken.None);
+            foreach (var import in started) await api.PostAsync<DiscardImportResponse>($"/prospera/v1/imports/{import.Id}:discard", new DiscardImportRequest(), CancellationToken.None);
             throw;
         }
 
@@ -359,7 +359,7 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
             Current = $"importing the bank file for {account.Name}";
             // The same price within days of another is a coincidence here, not a repeat.
             var alike = preview.Rows.Where(r => r.State == ImportRowState.PossibleDuplicate).Select(r => r.Line);
-            var confirmed = await api.PostAsync<Import>($"/v1/imports/{preview.Import.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, IncludeLines = { alike } }, ct);
+            var confirmed = await api.PostAsync<Import>($"/prospera/v1/imports/{preview.Import.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, IncludeLines = { alike } }, ct);
             if (confirmed.Result?.Saved != own.Count) throw new ApiException($"The bank file for {account.Name} was not saved in full.");
             done.Add($"{own.Count} transactions in {account.Name}");
         }
@@ -397,7 +397,7 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
             .GroupBy(s => Choose(s.Key), s => s.Value.Id).Where(g => g.Key.Length > 0);
         foreach (var group in toDo)
         {
-            await api.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = group.Key, Ids = { group } }, ct);
+            await api.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = group.Key, Ids = { group } }, ct);
         }
     }
 
@@ -405,8 +405,8 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
     {
         foreach (var (row, transaction) in stored.Where(s => !s.Key.LeaveAlone && s.Value.TransferAccountId.Length == 0))
         {
-            if (row.TransferTo is { } account) await api.PostAsync<Transaction>($"/v1/transactions/{transaction.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = account.Id }, ct);
-            else if (row is { OtherHalf: { } other, Cents: < 0 }) await api.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[other].Id }, ct);
+            if (row.TransferTo is { } account) await api.PostAsync<Transaction>($"/prospera/v1/transactions/{transaction.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = account.Id }, ct);
+            else if (row is { OtherHalf: { } other, Cents: < 0 }) await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[other].Id }, ct);
         }
     }
 
@@ -414,7 +414,7 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
     {
         Current = "checking what was added";
         var problems = new List<string>();
-        var now = (await api.GetAsync<ListAccountsResponse>("/v1/accounts", ct)).Accounts.ToDictionary(a => a.Id);
+        var now = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts", ct)).Accounts.ToDictionary(a => a.Id);
         foreach (var (account, own) in files)
         {
             var expected = account.BalanceCents + own.Sum(r => r.Cents);

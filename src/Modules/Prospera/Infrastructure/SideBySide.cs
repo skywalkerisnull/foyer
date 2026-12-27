@@ -1,23 +1,26 @@
+using Microsoft.Extensions.Options;
+using Prospera.Server.Forecasts;
+
 namespace Prospera.Server.Infrastructure;
 
 /// <summary>
-/// Work for the processors alone, spread over them. Everything that uses it takes turns, so that there is never more at once in
-/// the whole server than there are processors. Such work must not wait for any other work of this kind.
+/// Work for the processors alone, spread over a few of them. Everything that uses it takes turns, so that there is never more at once
+/// in the whole server than <see cref="ForecastSettings.AtOnce"/>. Such work must not wait for any other work of this kind.
 /// </summary>
-internal static class SideBySide
+public sealed class SideBySide(IOptions<ForecastSettings> settings)
 {
-    private static readonly SemaphoreSlim Turns = new(Environment.ProcessorCount);
+    private readonly SemaphoreSlim turns = new(Math.Clamp(settings.Value.AtOnce, 1, Environment.ProcessorCount));
 
-    public static async Task<T> RunAsync<T>(Func<T> work)
+    internal async Task<T> RunAsync<T>(Func<T> work)
     {
-        await Turns.WaitAsync().ConfigureAwait(false);
+        await turns.WaitAsync().ConfigureAwait(false);
         try
         {
             return await Task.Run(work).ConfigureAwait(false);
         }
         finally
         {
-            Turns.Release();
+            turns.Release();
         }
     }
 }

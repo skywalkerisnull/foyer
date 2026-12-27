@@ -9,8 +9,8 @@ public class CategoryPageTests(ProsperaFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
-    private const string Page = "/categories";
-    private const string Rules = "/categories?view=rules";
+    private const string Page = "/prospera/categories";
+    private const string Rules = "/prospera/categories?view=rules";
 
     private Task<HttpClient> BrowserAsync() => fixture.PageClientAsync(ProsperaFixture.NewSubject());
 
@@ -21,12 +21,12 @@ public class CategoryPageTests(ProsperaFixture fixture)
     }
 
     private static async Task<Category> CategoryAsync(Household home, string name) =>
-        (await home.GetAsync<ListCategoriesResponse>("/v1/categories?include_archived=true")).Categories.Single(c => c.Name == name);
+        (await home.GetAsync<ListCategoriesResponse>("/prospera/v1/categories?include_archived=true")).Categories.Single(c => c.Name == name);
 
-    private static async Task<List<CategoryRule>> RulesAsync(Household home) => [.. (await home.GetAsync<ListRulesResponse>("/v1/rules")).Rules];
+    private static async Task<List<CategoryRule>> RulesAsync(Household home) => [.. (await home.GetAsync<ListRulesResponse>("/prospera/v1/rules")).Rules];
 
     private static Task<CategoryRule> AddRuleAsync(Household home, Category category, string? text = null) =>
-        home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = text ?? Guid.NewGuid().ToString("N"), CategoryId = category.Id });
+        home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = text ?? Guid.NewGuid().ToString("N"), CategoryId = category.Id });
 
     [Fact]
     public async Task A_category_is_added_changed_and_deleted()
@@ -35,18 +35,18 @@ public class CategoryPageTests(ProsperaFixture fixture)
         using var browser = await BrowserAsync();
         var name = "<b>" + Guid.NewGuid().ToString("N");
 
-        using var refused = await browser.SendFormAsync(Page, "/categories/add", ("name", ""), ("group", "Typed group"), ("kind", "income"));
+        using var refused = await browser.SendFormAsync(Page, "/prospera/categories/add", ("name", ""), ("group", "Typed group"), ("kind", "income"));
         var html = await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity);
         Assert.Contains("Enter a name.", html);
         Assert.Contains("value=\"Typed group\"", html);
 
-        using var added = await browser.SendFormAsync(Page, "/categories/add", ("name", name), ("group", "Page tests"), ("kind", "income"));
+        using var added = await browser.SendFormAsync(Page, "/prospera/categories/add", ("name", name), ("group", "Page tests"), ("kind", "income"));
         Assert.Equal(Page, added.Headers.Location!.OriginalString);
         var category = await CategoryAsync(home, name);
         Assert.Equal(CategoryKind.Income, category.Kind);
         Assert.DoesNotContain("<b>", await browser.GetStringAsync(Page, Ct));
 
-        var action = $"/categories/{category.Id}/edit";
+        var action = $"/prospera/categories/{category.Id}/edit";
         var old = await browser.ReadPageAsync(action);
         using var changed = await browser.SendAsync(Pages.FormRequest(old, action, ("name", name + "2"), ("group", "Page tests"), ("kind", "spending")), Ct);
         Assert.Equal(Page, changed.Headers.Location!.OriginalString);
@@ -54,7 +54,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         Assert.Contains("This changed since you opened it", await RefusedAsync(stale, HttpStatusCode.Conflict));
         Assert.Equal(CategoryKind.Spending, (await CategoryAsync(home, name + "2")).Kind);
 
-        using var deleted = await browser.SendFormAsync(Page, $"/categories/{category.Id}/delete");
+        using var deleted = await browser.SendFormAsync(Page, $"/prospera/categories/{category.Id}/delete");
         Assert.Equal(Page, deleted.Headers.Location!.OriginalString);
         Assert.DoesNotContain(category.Id, await browser.ReadPageAsync(Page));
     }
@@ -66,21 +66,21 @@ public class CategoryPageTests(ProsperaFixture fixture)
         var category = await home.AddCategoryAsync();
         await AddRuleAsync(home, category);
         using var browser = await BrowserAsync();
-        var panel = await browser.ReadPageAsync($"/categories/{category.Id}/edit");
-        Assert.Contains($"/categories/{category.Id}/archive", panel);
-        Assert.DoesNotContain($"/categories/{category.Id}/delete", panel);
-        Assert.DoesNotContain($"action=\"/categories/{category.Id}/delete\"", await browser.ReadPageAsync($"/categories/{category.Id}/delete"));
-        var old = await browser.ReadPageAsync($"/categories/{category.Id}/archive");
+        var panel = await browser.ReadPageAsync($"/prospera/categories/{category.Id}/edit");
+        Assert.Contains($"/prospera/categories/{category.Id}/archive", panel);
+        Assert.DoesNotContain($"/prospera/categories/{category.Id}/delete", panel);
+        Assert.DoesNotContain($"action=\"/prospera/categories/{category.Id}/delete\"", await browser.ReadPageAsync($"/prospera/categories/{category.Id}/delete"));
+        var old = await browser.ReadPageAsync($"/prospera/categories/{category.Id}/archive");
         Assert.Contains("its rules stop working", old);
 
-        using var archived = await browser.SendAsync(Pages.FormRequest(old, $"/categories/{category.Id}/archive"), Ct);
+        using var archived = await browser.SendAsync(Pages.FormRequest(old, $"/prospera/categories/{category.Id}/archive"), Ct);
         Assert.Equal(Page, archived.Headers.Location!.OriginalString);
         Assert.True((await CategoryAsync(home, category.Name)).Archived);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, $"/categories/{category.Id}/archive"), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(old, $"/prospera/categories/{category.Id}/archive"), Ct);
         Assert.Contains("It is archived already.", await RefusedAsync(stale, HttpStatusCode.Conflict));
         Assert.Matches("Does nothing</span>\\s*<span class=\"row-meta\">Its category is archived.", await browser.ReadPageAsync(Rules));
 
-        using var restored = await browser.SendFormAsync(Page, $"/categories/{category.Id}/restore");
+        using var restored = await browser.SendFormAsync(Page, $"/prospera/categories/{category.Id}/restore");
         Assert.Equal(Page, restored.Headers.Location!.OriginalString);
         Assert.False((await CategoryAsync(home, category.Name)).Archived);
     }
@@ -93,17 +93,17 @@ public class CategoryPageTests(ProsperaFixture fixture)
         var text = Guid.NewGuid().ToString("N");
         using var browser = await BrowserAsync();
 
-        using var refused = await browser.SendFormAsync(Rules, "/rules/add", ("text", text), ("account_id", account.Id), ("category_id", ""));
+        using var refused = await browser.SendFormAsync(Rules, "/prospera/rules/add", ("text", text), ("account_id", account.Id), ("category_id", ""));
         var html = await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity);
         Assert.Contains("rules-add-category_id-err", html);
         Assert.Contains($"value=\"{text}\"", html);
 
-        using var added = await browser.SendFormAsync(Rules, "/rules/add", ("text", text), ("account_id", account.Id), ("category_id", category.Id));
+        using var added = await browser.SendFormAsync(Rules, "/prospera/rules/add", ("text", text), ("account_id", account.Id), ("category_id", category.Id));
         Assert.Equal(Rules, added.Headers.Location!.OriginalString);
         var rule = (await RulesAsync(home)).Single(r => r.Text == text);
         Assert.Equal((account.Id, category.Id), (rule.AccountId, rule.CategoryId));
 
-        var action = $"/rules/{rule.Id}/edit";
+        var action = $"/prospera/rules/{rule.Id}/edit";
         var old = await browser.ReadPageAsync(action);
         using var changed = await browser.SendAsync(Pages.FormRequest(old, action, ("text", text + "x"), ("account_id", ""), ("category_id", category.Id)), Ct);
         Assert.Equal(Rules, changed.Headers.Location!.OriginalString);
@@ -111,7 +111,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         await RefusedAsync(stale, HttpStatusCode.Conflict);
         Assert.Equal((text + "x", ""), (await RulesAsync(home)).Where(r => r.Id == rule.Id).Select(r => (r.Text, r.AccountId)).Single());
 
-        using var deleted = await browser.SendFormAsync(Rules, $"/rules/{rule.Id}/delete");
+        using var deleted = await browser.SendFormAsync(Rules, $"/prospera/rules/{rule.Id}/delete");
         Assert.Equal(Rules, deleted.Headers.Location!.OriginalString);
         Assert.DoesNotContain(await RulesAsync(home), r => r.Id == rule.Id);
     }
@@ -129,7 +129,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         if (htmx) browser.DefaultRequestHeaders.Add("HX-Request", "true");
         async Task<string[]> MoveAsync(CategoryRule rule, string direction)
         {
-            using var moved = await browser.SendFormAsync(Rules, $"/rules/{rule.Id}/move", ("direction", direction));
+            using var moved = await browser.SendFormAsync(Rules, $"/prospera/rules/{rule.Id}/move", ("direction", direction));
             Assert.Equal(Rules, moved.Headers.Location!.OriginalString);
             return [.. (await RulesAsync(home)).Select(r => r.Id).Where(ids.Contains)];
         }
@@ -151,7 +151,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         using var browser = await BrowserAsync();
         var count = (await RulesAsync(home)).Count;
         async Task<HttpResponseMessage> SaveAsync(CategoryRule rule, int place) =>
-            await browser.SendFormAsync(Rules, $"/rules/{rule.Id}/edit", ("text", rule.Text), ("account_id", ""), ("category_id", category.Id), ("place", $"{place}"));
+            await browser.SendFormAsync(Rules, $"/prospera/rules/{rule.Id}/edit", ("text", rule.Text), ("account_id", ""), ("category_id", category.Id), ("place", $"{place}"));
 
         using var first = await SaveAsync(two, 1);
         Assert.Equal(Rules, first.Headers.Location!.OriginalString);
@@ -163,10 +163,10 @@ public class CategoryPageTests(ProsperaFixture fixture)
         Assert.Contains($"Enter a place from 1 to {count}.", await RefusedAsync(beyond, HttpStatusCode.UnprocessableEntity));
 
         // Moved by someone else since this panel was opened: saving other words leaves it where they put it.
-        var old = await browser.ReadPageAsync($"/rules/{two.Id}/edit");
+        var old = await browser.ReadPageAsync($"/prospera/rules/{two.Id}/edit");
         var words = Guid.NewGuid().ToString("N");
         using var moved = await SaveAsync(one, 1);
-        using var saved = await browser.SendAsync(Pages.FormRequest(old, $"/rules/{two.Id}/edit", ("text", words), ("category_id", category.Id), ("place", $"{count}")), Ct);
+        using var saved = await browser.SendAsync(Pages.FormRequest(old, $"/prospera/rules/{two.Id}/edit", ("text", words), ("category_id", category.Id), ("place", $"{count}")), Ct);
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(words, (await RulesAsync(home))[^1].Text);
     }
@@ -182,8 +182,8 @@ public class CategoryPageTests(ProsperaFixture fixture)
         foreach (var words in new[] { one.Text.ToUpperInvariant(), category.Name })
         {
             var html = await browser.ReadPageAsync($"{Rules}&find={Uri.EscapeDataString(words)}");
-            Assert.Contains($"/rules/{one.Id}/edit", html);
-            Assert.DoesNotContain($"/rules/{two.Id}/edit", html);
+            Assert.Contains($"/prospera/rules/{one.Id}/edit", html);
+            Assert.DoesNotContain($"/prospera/rules/{two.Id}/edit", html);
             // Its place is the one it has among them all.
             var place = (await RulesAsync(home)).FindIndex(r => r.Id == one.Id) + 1;
             Assert.Contains($"<span class=\"rule-place\">{place}</span>", html);
@@ -191,7 +191,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
 
         // A move goes back to what was found, and an old address of the rules still leads to them.
         var found = $"{Rules}&find={one.Text}";
-        using var up = await browser.SendFormAsync(found, $"/rules/{one.Id}/move", ("direction", "up"));
+        using var up = await browser.SendFormAsync(found, $"/prospera/rules/{one.Id}/move", ("direction", "up"));
         Assert.Equal(found, up.Headers.Location!.OriginalString);
         Assert.Contains("id=\"rules\"", await browser.ReadPageAsync(Page));
     }
@@ -205,7 +205,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100, text);
         using var browser = await BrowserAsync();
 
-        using var run = await browser.SendFormAsync(Rules, "/rules/run");
+        using var run = await browser.SendFormAsync(Rules, "/prospera/rules/run");
 
         Assert.Matches("^/categories\\?view=rules&ran=[1-9]", run.Headers.Location!.OriginalString);
         Assert.Contains("given a category.", await browser.ReadPageAsync(run.Headers.Location!.OriginalString));
@@ -218,7 +218,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var category = await home.AddCategoryAsync();
         using var browser = await BrowserAsync();
-        var (action, old) = ($"/categories/{category.Id}/edit", await browser.ReadPageAsync($"/categories/{category.Id}/edit"));
+        var (action, old) = ($"/prospera/categories/{category.Id}/edit", await browser.ReadPageAsync($"/prospera/categories/{category.Id}/edit"));
         await AddRuleAsync(home, category);
 
         // Used since the page was opened.

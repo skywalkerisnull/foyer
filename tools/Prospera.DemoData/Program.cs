@@ -71,7 +71,7 @@ internal static class DemoProgram
         {
             if (other is null)
             {
-                other = await ready.Api.PostAsync<Person>("/v1/people", new CreatePersonRequest { DisplayName = SecondName(ready.Me.DisplayName) }, ct);
+                other = await ready.Api.PostAsync<Person>("/prospera/v1/people", new CreatePersonRequest { DisplayName = SecondName(ready.Me.DisplayName) }, ct);
                 added = $"{other.DisplayName}, a second person";
                 output.WriteLine($"  Added {added}");
             }

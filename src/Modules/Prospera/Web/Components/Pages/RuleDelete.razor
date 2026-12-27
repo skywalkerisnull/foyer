@@ -1,10 +1,10 @@
-@page "/rules/{Id}/delete"
+@page "/prospera/rules/{Id}/delete"
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (rule is null) { return; } @* still loading *@
 <PanelPage Title="Delete this rule?" Back="@CategoryForms.Rules">
     <p>It looks for "@rule.Text". Transactions it gave a category keep it.</p>
-    <PostForm Action="@($"/rules/{rule.Id}/delete")" Submit="Delete rule" Danger="true" Keep="Keep rule" Said="Deleted" />
+    <PostForm Action="@($"/prospera/rules/{rule.Id}/delete")" Submit="Delete rule" Danger="true" Keep="Keep rule" Said="Deleted" />
 </PanelPage>
 
 @code {

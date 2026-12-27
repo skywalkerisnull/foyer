@@ -1,9 +1,9 @@
-@page "/people/{Id}/delete"
+@page "/prospera/people/{Id}/delete"
 @attribute [Panel(Modal = true)]
 @inject PageState State
-<PanelPage Title="@($"Delete {person.DisplayName}?")" Back="/people">
+<PanelPage Title="@($"Delete {person.DisplayName}?")" Back="/prospera/people">
     <p>@person.DisplayName will be removed.</p>
-    <PostForm Action="@($"/people/{person.Id}/delete")" Submit="Delete person" Danger="true" Keep="@($"Keep {person.DisplayName}")" Said="Deleted" />
+    <PostForm Action="@($"/prospera/people/{person.Id}/delete")" Submit="Delete person" Danger="true" Keep="@($"Keep {person.DisplayName}")" Said="Deleted" />
 </PanelPage>
 
 @code {

@@ -27,7 +27,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         scene = await BudgetScene.CreateAsync(fixture);
         var subject = ProsperaFixture.NewSubject("Kim");
         using var api = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, subject);
-        await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
         browser = await ProsperaFixture.PageClientAsync(scene.Host, subject);
     }
 
@@ -51,7 +51,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     private async Task<string> LinkOnAsync(string page)
     {
         var html = await browser.ReadPageAsync(page);
-        var start = html.IndexOf("href=\"/export/", StringComparison.Ordinal);
+        var start = html.IndexOf("href=\"/prospera/export/", StringComparison.Ordinal);
         Assert.True(start > 0, $"{page} has no export.");
         return html[(start + 6)..html.IndexOf('"', start + 6)];
     }
@@ -71,7 +71,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         await Home.SpendAsync(scene.Card, Day(2026, 3, 1), -999, "Cinema", other.Id);
         await Home.SpendAsync(scene.AlexEveryday, Day(2026, 3, 1), -888, "Shop elsewhere", food.Id);
 
-        var url = await LinkOnAsync($"/transactions?account_id={scene.Card.Id}&text=shop&from=2026-02-01&to=2026-11-30");
+        var url = await LinkOnAsync($"/prospera/transactions?account_id={scene.Card.Id}&text=shop&from=2026-02-01&to=2026-11-30");
         var sheet = (await DownloadAsync(url, "transactions"))["Transactions"];
 
         var expected = new List<Transaction>();
@@ -93,8 +93,8 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
 
         // A later page's link exports from the first row too, and everything has the two others.
         var older = await Api.ListTransactionsAsync(new() { Text = "shop" }, Ct);
-        Assert.Equal(rows + 1, (await DownloadAsync(await LinkOnAsync($"/transactions?text=shop&page_token={older.NextPageToken}"), "transactions"))["Transactions"].Rows.Count);
-        Assert.Equal(rows + 2, (await DownloadAsync("/export/transactions", "transactions"))["Transactions"].Rows.Count);
+        Assert.Equal(rows + 1, (await DownloadAsync(await LinkOnAsync($"/prospera/transactions?text=shop&page_token={older.NextPageToken}"), "transactions"))["Transactions"].Rows.Count);
+        Assert.Equal(rows + 2, (await DownloadAsync("/prospera/export/transactions", "transactions"))["Transactions"].Rows.Count);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         }, Ct);
         await scene.TransferAsync(scene.AlexEveryday, scene.Everyday, Day(2026, 12, 1), 5_000);
 
-        var sheet = (await DownloadAsync("/export/transactions", "transactions"))["Transactions"];
+        var sheet = (await DownloadAsync("/prospera/export/transactions", "transactions"))["Transactions"];
 
         Assert.Equal(5, sheet.Rows.Count);
         Assert.Equal((formula, true, null, 1_234), (sheet.Rows[0]["Description"].Text, sheet.Rows[0]["Description"].IsText, sheet.Rows[0]["Description"].Formula, sheet.Rows[0]["Amount"].Cents));
@@ -125,7 +125,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(1_234 - 10_000, sheet.Totals["Amount"].Cents);
 
         // By category, the other part isn't in it.
-        var one = (await DownloadAsync($"/export/transactions?category_id={food.Id}", "transactions"))["Transactions"];
+        var one = (await DownloadAsync($"/prospera/export/transactions?category_id={food.Id}", "transactions"))["Transactions"];
         Assert.Equal((-7_001, -10_000), (Assert.Single(one.Rows)["Amount"].Cents, one.Rows[0]["Whole transaction"].Cents));
     }
 
@@ -134,7 +134,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         await scene.WorkedExampleAsync();
 
-        var week = await DownloadAsync(await LinkOnAsync("/week"), "budget");
+        var week = await DownloadAsync(await LinkOnAsync("/prospera/week"), "budget");
         AssertEnvelopes(week["This week"], await scene.WeekAsync());
         // The design's worked example, to the cent.
         var groceries = week["This week"].Rows.Single(r => r["Envelope"].Text == "Groceries");
@@ -142,7 +142,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
             (groceries["Carried in"].Cents, groceries["Budget"].Cents, groceries["Spent"].Cents, groceries["Moved in or out"].Cents, groceries["Left"].Cents));
         Assert.DoesNotContain("Weeks of the month", week.Names);
 
-        var month = await DownloadAsync(await LinkOnAsync("/week?view=month&date=2026-11-15"), "budget");
+        var month = await DownloadAsync(await LinkOnAsync("/prospera/week?view=month&date=2026-11-15"), "budget");
         var period = await scene.MonthAsync(date: Day(2026, 11, 15));
         AssertEnvelopes(month["November 2026"], period);
         Assert.NotEmpty(period.Weeks);
@@ -164,7 +164,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         await scene.WorkedExampleWithBillsAsync();
 
-        var file = await DownloadAsync(await LinkOnAsync($"/forecast?years=10&who={Home.Alex.Id}"), "forecast");
+        var file = await DownloadAsync(await LinkOnAsync($"/prospera/forecast?years=10&who={Home.Alex.Id}"), "forecast");
 
         var run = await Api.RunForecastAsync(new() { Years = 10, PersonId = Home.Alex.Id }, Ct);
         var months = file["Forecast by month"];
@@ -187,7 +187,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         await scene.WorkedExampleWithBillsAsync();
 
-        var file = await DownloadAsync(await LinkOnAsync("/forecast?years=1&people=1"), "forecast");
+        var file = await DownloadAsync(await LinkOnAsync("/prospera/forecast?years=1&people=1"), "forecast");
 
         var months = file["Forecast by month"];
         foreach (var figure in new[] { "Money in", "Money out", "Debts", "Net worth" })
@@ -195,7 +195,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var balances = file["Forecast balances"];
         foreach (var account in balances.Headings.Skip(1).Where(h => !h.Contains(", ", StringComparison.Ordinal)))
             Assert.All(balances.Rows, r => Assert.Equal(r[account].Cents, r[$"{account}, {Home.Alex.DisplayName}"].Cents + r[$"{account}, {Home.Sam.DisplayName}"].Cents));
-        Assert.DoesNotContain($"Money in, {Home.Alex.DisplayName}", (await DownloadAsync("/export/forecast?years=1&people=0", "forecast"))["Forecast by month"].Headings);
+        Assert.DoesNotContain($"Money in, {Home.Alex.DisplayName}", (await DownloadAsync("/prospera/export/forecast?years=1&people=0", "forecast"))["Forecast by month"].Headings);
     }
 
     [Fact]
@@ -208,8 +208,8 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
 
         var run = await Api.RunForecastAsync(new() { Years = 10 }, Ct);
         Assert.Contains(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall);
-        var page = Pages.Words(await browser.ReadPageAsync("/forecast?years=10"));
-        foreach (var address in new[] { "/export/forecast?years=10", "/export/everything" })
+        var page = Pages.Words(await browser.ReadPageAsync("/prospera/forecast?years=10"));
+        foreach (var address in new[] { "/prospera/export/forecast?years=10", "/prospera/export/everything" })
         {
             var sheet = new ExcelFile(await browser.GetByteArrayAsync(address, Ct))["Worth a look"];
             Assert.Contains(sheet.Rows, r => r["Kind"].Text == "Runs short" && r["What"].Text.EndsWith("goes below zero", StringComparison.Ordinal) && r["Details"].Text.Contains("down to −$", StringComparison.Ordinal));
@@ -233,10 +233,10 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var samEveryday = await Home.AddAsync(other);
         var (first, _) = await scene.EnvelopeAsync(1_000, kind: EnvelopeKind.SetAside, name: "Trip");
         var (second, _) = await scene.EnvelopeAsync(2_000, kind: EnvelopeKind.SetAside, name: "Trip");
-        foreach (var envelope in new[] { first, second }) await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Trip", EnvelopeId = envelope.Id, TargetCents = 500_000 });
+        foreach (var envelope in new[] { first, second }) await Home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "Trip", EnvelopeId = envelope.Id, TargetCents = 500_000 });
         var (alex, alexToo) = ($"{Home.Alex.DisplayName} (1)", $"{Home.Alex.DisplayName} (2)");
 
-        var file = await DownloadAsync("/export/everything", "everything");
+        var file = await DownloadAsync("/prospera/export/everything", "everything");
 
         var accounts = file["Accounts"];
         Assert.Equal((70_000, 5_000), (accounts.Totals[$"{alex}'s part"].Cents, accounts.Totals[$"{alexToo}'s part"].Cents));
@@ -250,10 +250,10 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal([("Trip (1)", "Trip (1), in the joint budget"), ("Trip (2)", "Trip (2), in the joint budget")], file["Goals"].Rows.Select(r => (r["Goal"].Text, r["Account or envelope"].Text)).Order());
 
         // The files of single pages say the same.
-        Assert.Contains(alexToo, (await DownloadAsync("/export/net-worth", "net-worth"))["Net worth"].Headings);
-        Assert.Contains("Test account (ends 4321)", (await DownloadAsync("/export/forecast", "forecast"))["Forecast balances"].Headings);
-        Assert.Contains("Trip (2)", (await DownloadAsync("/export/week", "budget"))["This week"].Rows.Select(r => r["Envelope"].Text));
-        Assert.Contains($"{alexToo}'s", string.Join(' ', (await DownloadAsync($"/export/forecast?who={Home.Sam.Id}", "forecast"))["Forecast by month"].Notes));
+        Assert.Contains(alexToo, (await DownloadAsync("/prospera/export/net-worth", "net-worth"))["Net worth"].Headings);
+        Assert.Contains("Test account (ends 4321)", (await DownloadAsync("/prospera/export/forecast", "forecast"))["Forecast balances"].Headings);
+        Assert.Contains("Trip (2)", (await DownloadAsync("/prospera/export/week", "budget"))["This week"].Rows.Select(r => r["Envelope"].Text));
+        Assert.Contains($"{alexToo}'s", string.Join(' ', (await DownloadAsync($"/prospera/export/forecast?who={Home.Sam.Id}", "forecast"))["Forecast by month"].Notes));
         Assert.NotNull(samEveryday);
     }
 
@@ -263,13 +263,13 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var request = Home.NewAccount(AccountKind.Shares);
         (request.Name, request.Source) = ("Index funds", BalanceSource.Holdings);
         var account = await Home.AddAsync(request);
-        Assert.DoesNotContain("Holdings", (await DownloadAsync("/export/everything", "everything")).Names);
+        Assert.DoesNotContain("Holdings", (await DownloadAsync("/prospera/export/everything", "everything")).Names);
         // A name like a formula stays text.
         var entry = await AddAsync(HoldingEntryKind.Buy, Day(2026, 7, 1), 1_050_000_000, 1_000_00);
         await AddAsync(HoldingEntryKind.Dividend, Day(2026, 12, 1), 0, 45_50);
-        await Home.PutAsync<SecurityPrice>($"/v1/securities/{entry.SecurityId}/prices", new RecordPriceRequest { Date = Day(2026, 12, 24), PriceMicros = 98_765_400 });
+        await Home.PutAsync<SecurityPrice>($"/prospera/v1/securities/{entry.SecurityId}/prices", new RecordPriceRequest { Date = Day(2026, 12, 24), PriceMicros = 98_765_400 });
 
-        var file = await DownloadAsync(await LinkOnAsync("/shares"), "shares");
+        var file = await DownloadAsync(await LinkOnAsync("/prospera/shares"), "shares");
 
         Assert.Equal(["Holdings", "Share entries", "Dividends", "Prices"], file.Names);
         // 10.5 at $98.7654 is $1,037.0367. With $45.50 paid out, that is $82.54 more than was put in.
@@ -281,9 +281,9 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var year = Assert.Single(file["Dividends"].Rows);
         Assert.Equal(("2027", 45_50), (year["Year to June"].Text, year["Paid to you"].Cents));
         Assert.Contains("98.765400", file["Prices"].Rows.Select(r => r["Price"].Text));
-        Assert.Contains("Holdings", (await DownloadAsync("/export/everything", "everything")).Names);
+        Assert.Contains("Holdings", (await DownloadAsync("/prospera/export/everything", "everything")).Names);
 
-        Task<HoldingEntry> AddAsync(HoldingEntryKind kind, Google.Type.Date on, long units, long cents) => Home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        Task<HoldingEntry> AddAsync(HoldingEntryKind kind, Google.Type.Date on, long units, long cents) => Home.PostAsync<HoldingEntry>("/prospera/v1/holdings/entries", new CreateEntryRequest
         {
             AccountId = account.Id, NewSecurity = new() { Code = "TSAU1", Name = "=1+1", Exchange = SecurityExchange.NotListed, Kind = SecurityKind.Fund }, Kind = kind, Date = on, UnitsE8 = units, AmountCents = cents,
         });
@@ -299,7 +299,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         }, Ct);
         await Api.SetPayDetailAsync(new() { ItemId = pay.Id, GrossYearlyCents = 7_000_000 }, Ct);
 
-        var file = await DownloadAsync("/export/forecast?years=1", "forecast");
+        var file = await DownloadAsync("/prospera/export/forecast?years=1", "forecast");
 
         var years = (await Api.RunForecastAsync(new() { Years = 1 }, Ct)).TaxYears;
         Assert.NotEmpty(years);
@@ -315,14 +315,14 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var home = await Home.AddAsync(AccountKind.Property);
         await Home.RecordAsync(home, Day(2026, 10, 5), 80_000_000);
         await Home.CloseAsync(await Home.AddAsync());
-        await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "@Trip", AccountId = scene.Everyday.Id, TargetCents = 900_000, TargetDate = Day(2027, 6, 30) });
+        await Home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "@Trip", AccountId = scene.Everyday.Id, TargetCents = 900_000, TargetDate = Day(2027, 6, 30) });
 
         var (kitchen, _) = await scene.EnvelopeAsync(5_000, kind: EnvelopeKind.SetAside, name: "New kitchen");
-        await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Kitchen", EnvelopeId = kitchen.Id, TargetCents = 500_000 });
+        await Home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "Kitchen", EnvelopeId = kitchen.Id, TargetCents = 500_000 });
 
         var progress = (await Api.ListGoalProgressAsync(ct: Ct)).Goals;
         var goal = progress[0];
-        var goals = await DownloadAsync(await LinkOnAsync("/goals"), "goals");
+        var goals = await DownloadAsync(await LinkOnAsync("/prospera/goals"), "goals");
         Assert.Equal(["Test account (1)", "New kitchen, in the joint budget"], goals["Goals"].Rows.Select(r => r["Account or envelope"].Text));
         Assert.Equal(progress[1].PlanDate.ToDay(), goals["Goals"].Rows[1]["Forecast or plan date"].Day);
         var row = goals["Goals"].Rows[0];
@@ -332,24 +332,24 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         foreach (var (query, range) in new[] { ("", HistoryRange.OneYear), ("?period=all", HistoryRange.All) })
         {
             var points = await Api.GetNetWorthHistoryAsync(range, Ct);
-            var worth = (await DownloadAsync(await LinkOnAsync("/net-worth" + query), "net-worth"))["Net worth"];
+            var worth = (await DownloadAsync(await LinkOnAsync("/prospera/net-worth" + query), "net-worth"))["Net worth"];
             Assert.Equal(points.Select(p => ((DateOnly?)p.Date.ToDay(), (long?)p.HouseholdCents, (long?)p.People.Single(a => a.PersonId == Home.Sam.Id).AmountCents)),
                 worth.Rows.Select(r => (r["Date"].Day, r["Household"].Cents, r[Home.Sam.DisplayName].Cents)));
         }
 
         var now = await Api.GetNetWorthAsync(Ct);
-        var accounts = (await DownloadAsync(await LinkOnAsync("/accounts"), "accounts"))["Accounts"];
+        var accounts = (await DownloadAsync(await LinkOnAsync("/prospera/accounts"), "accounts"))["Accounts"];
         Assert.Equal((await Api.ListAccountsAsync(includeClosed: true, Ct)).Count, accounts.Rows.Count);
         Assert.Equal(now.Household.NetCents, accounts.Totals["Balance"].Cents);
         Assert.All(now.People, p => Assert.Equal(p.Totals.NetCents, accounts.Totals[$"{p.DisplayName}'s part"].Cents ?? 0));
         Assert.Equal(new DateOnly(2026, 10, 5), accounts.Rows.Single(r => r["Kind"].Text == "Property")["Value from"].Day);
         Assert.Equal((new DateOnly(2026, 12, 25), null), (accounts.Rows[^1]["Closed on"].Day, accounts.Rows[^1]["Balance"].Cents));
 
-        var debts = (await DownloadAsync(await LinkOnAsync($"/accounts?person={Home.Sam.Id}&show=debts"), "accounts"))["Accounts"];
+        var debts = (await DownloadAsync(await LinkOnAsync($"/prospera/accounts?person={Home.Sam.Id}&show=debts"), "accounts"))["Accounts"];
         Assert.Equal(["Credit card"], debts.Rows.Select(r => r["Kind"].Text));
         Assert.Equal(["Debts"], debts.Rows.Select(r => r["Group"].Text));
 
-        var byGoals = (await DownloadAsync(await LinkOnAsync("/accounts?by=goals"), "accounts"))["Accounts"];
+        var byGoals = (await DownloadAsync(await LinkOnAsync("/prospera/accounts?by=goals"), "accounts"))["Accounts"];
         Assert.Equal(now.Household.NetCents, byGoals.Totals["Balance"].Cents);
         Assert.StartsWith("@Trip: ", Assert.Single(byGoals.Rows, r => r["Goals"].Text.Length > 0)["Goals"].Text, StringComparison.Ordinal);
         Assert.Equal(("No goal", "Closed"), (byGoals.Rows[^2]["Group"].Text, byGoals.Rows[^1]["Group"].Text));
@@ -359,9 +359,9 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task Everything_has_a_sheet_for_each_part()
     {
         await scene.WorkedExampleWithBillsAsync();
-        Assert.Contains("The file isn't protected.", await browser.ReadPageAsync("/export"));
+        Assert.Contains("The file isn't protected.", await browser.ReadPageAsync("/prospera/export"));
 
-        var file = await DownloadAsync("/export/everything", "everything");
+        var file = await DownloadAsync("/prospera/export/everything", "everything");
 
         Assert.Equal(["About", "Accounts", "Recorded values", "Transactions", "This week", "This month", "Weeks of the month", "Planned and actual", "Bills and income", "Forecast by month",
             "Worth a look", "Forecast balances", "Tax years", "Tax working", "Assumptions", "Goals", "Goals over time", "Net worth", "Categories"], file.Names);
@@ -383,20 +383,20 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         using var home = await CreateAsync(fixture, host, subject);
         using var pages = await ProsperaFixture.PageClientAsync(host, subject);
 
-        var file = new ExcelFile(await pages.GetByteArrayAsync("/export/everything", Ct));
+        var file = new ExcelFile(await pages.GetByteArrayAsync("/prospera/export/everything", Ct));
 
         Assert.Empty(file["Transactions"].Rows);
         Assert.Contains("There is no forecast.", file["About"].Notes);
-        foreach (var part in new[] { "transactions", "week", "week?view=month", "goals", "net-worth", "accounts" }) _ = new ExcelFile(await pages.GetByteArrayAsync($"/export/{part}", Ct));
+        foreach (var part in new[] { "transactions", "week", "week?view=month", "goals", "net-worth", "accounts" }) _ = new ExcelFile(await pages.GetByteArrayAsync($"/prospera/export/{part}", Ct));
     }
 
     [Fact]
     public async Task What_the_page_refuses_goes_back_to_the_page()
     {
-        using var badDate = await browser.GetAsync("/export/transactions?from=soon&text=a", Ct);
-        using var noBudget = await browser.GetAsync($"/export/week?budget={Guid.NewGuid()}", Ct);
+        using var badDate = await browser.GetAsync("/prospera/export/transactions?from=soon&text=a", Ct);
+        using var noBudget = await browser.GetAsync($"/prospera/export/week?budget={Guid.NewGuid()}", Ct);
 
-        Assert.Equal("/transactions?from=soon&text=a", badDate.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/transactions?from=soon&text=a", badDate.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.NotFound, noBudget.StatusCode);
     }
 
@@ -407,27 +407,27 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         turns.Longest = TimeSpan.FromMilliseconds(50);
         using (await turns.TakeAsync(Ct))
         {
-            using var busy = await browser.GetAsync("/export/transactions?text=a", Ct);
+            using var busy = await browser.GetAsync("/prospera/export/transactions?text=a", Ct);
             var html = await busy.Content.ReadAsStringAsync(Ct);
 
             Assert.Equal((HttpStatusCode.ServiceUnavailable, TimeSpan.FromSeconds(30)), (busy.StatusCode, busy.Headers.RetryAfter!.Delta));
             Assert.Contains("Exports are busy", html);
-            Assert.Contains("href=\"/export/transactions?text=a\"", html);
+            Assert.Contains("href=\"/prospera/export/transactions?text=a\"", html);
         }
 
         // One that the page refuses gives its turn back, and so does one that is made.
-        using var refused = await browser.GetAsync("/export/transactions?from=soon", Ct);
+        using var refused = await browser.GetAsync("/prospera/export/transactions?from=soon", Ct);
         Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
-        for (var i = 0; i < 2; i++) await DownloadAsync("/export/accounts", "accounts");
+        for (var i = 0; i < 2; i++) await DownloadAsync("/prospera/export/accounts", "accounts");
 
         // Nor does someone who leaves half-way keep it.
         turns.Longest = TimeSpan.FromSeconds(20);
         using var gone = new CancellationTokenSource();
-        var left = browser.GetAsync("/export/everything", gone.Token);
+        var left = browser.GetAsync("/prospera/export/everything", gone.Token);
         await Task.Delay(20, Ct);
         await gone.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => left);
-        await DownloadAsync("/export/accounts", "accounts");
+        await DownloadAsync("/prospera/export/accounts", "accounts");
     }
 
     [Theory]
@@ -445,14 +445,14 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         using var noRole = await fixture.PageClientAsync(ProsperaFixture.NewSubject("norole"));
         using var unlinked = await fixture.PageClientAsync(ProsperaFixture.NewSubject(), link: false);
 
-        using var signIn = await nobody.GetAsync($"/export/{part}", Ct);
-        using var denied = await noRole.GetAsync($"/export/{part}", Ct);
-        using var choose = await unlinked.GetAsync($"/export/{part}", Ct);
+        using var signIn = await nobody.GetAsync($"/prospera/export/{part}", Ct);
+        using var denied = await noRole.GetAsync($"/prospera/export/{part}", Ct);
+        using var choose = await unlinked.GetAsync($"/prospera/export/{part}", Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
         Assert.StartsWith(fixture.Issuer, signIn.Headers.Location!.AbsoluteUri, StringComparison.Ordinal);
         Assert.Equal((HttpStatusCode.Redirect, "/denied"), (denied.StatusCode, denied.Headers.Location!.AbsolutePath));
-        Assert.StartsWith("/choose?return=", choose.Headers.Location!.OriginalString, StringComparison.Ordinal);
+        Assert.StartsWith("/prospera/choose?return=", choose.Headers.Location!.OriginalString, StringComparison.Ordinal);
     }
 
     /// <summary>A large household: over 20,000 transactions in some seconds, and nothing of them in the log.</summary>
@@ -462,7 +462,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         const int rows = 25_000;
         const string secret = "sentinel-5512-private";
         var card = Guid.Parse(scene.Card.Id);
-        await DownloadAsync("/export/everything", "everything"); // So that starting up isn't timed.
+        await DownloadAsync("/prospera/export/everything", "everything"); // So that starting up isn't timed.
         await fixture.WithDatabaseAsync(db => db.Database.ExecuteSqlAsync($"""
             INSERT INTO transactions (id, account_id, date, amount_cents, description, match_text, categorised_by, note, occurrence)
             SELECT gen_random_uuid(), {card}, DATE '2026-01-01' + i % 350, -(7391000 + i), {secret} || i, upper({secret} || i), 'None', '', 1
@@ -470,14 +470,14 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
             """, Ct), scene.Host);
 
         var timer = Stopwatch.StartNew();
-        var content = await browser.GetByteArrayAsync($"/export/everything", Ct);
+        var content = await browser.GetByteArrayAsync($"/prospera/export/everything", Ct);
         timer.Stop();
         TestContext.Current.SendDiagnosticMessage($"{rows} transactions: {timer.ElapsedMilliseconds} ms, {content.Length / 1024} KB");
 
         // About 2 s on a quiet machine.
         Assert.True(timer.Elapsed < TimeSpan.FromSeconds(20), $"It took {timer.Elapsed}.");
         Assert.Equal(rows, new ExcelFile(content)["Transactions"].Rows.Count);
-        await DownloadAsync($"/export/transactions?text={secret}1", "transactions");
+        await DownloadAsync($"/prospera/export/transactions?text={secret}1", "transactions");
         Assert.DoesNotContain(scene.Host.Logs.Lines, l => l.Contains(secret, StringComparison.OrdinalIgnoreCase) || l.Contains("7391", StringComparison.Ordinal));
     }
 

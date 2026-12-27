@@ -46,17 +46,17 @@ public sealed class LoanTests(ProsperaFixture fixture) : IAsyncLifetime
         },
     };
 
-    private async Task<IReadOnlyList<Account>> LoansAsync() => [.. (await home.GetAsync<ListAccountsResponse>("/v1/accounts")).Accounts.Where(a => a.Kind == AccountKind.Mortgage)];
+    private async Task<IReadOnlyList<Account>> LoansAsync() => [.. (await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts.Where(a => a.Kind == AccountKind.Mortgage)];
 
-    private async Task<IReadOnlyList<RecurringItem>> ItemsAsync() => (await home.GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items;
+    private async Task<IReadOnlyList<RecurringItem>> ItemsAsync() => (await home.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring")).Items;
 
     [Fact]
     public async Task A_loan_is_added_whole()
     {
-        var loan = await home.PostAsync<Account>("/v1/loans", NewLoan());
+        var loan = await home.PostAsync<Account>("/prospera/v1/loans", NewLoan());
 
         Assert.Equal((-300_000_00, BalanceSource.Transactions, true), (loan.BalanceCents, loan.Source, loan.IsDebt));
-        var terms = await home.GetAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms");
+        var terms = await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms");
         Assert.Equal((584, 2_500_00, offset.Id), (terms.Loan.Rates.Single().RateBp, terms.Loan.SetRepaymentCents, terms.Loan.OffsetAccountIds.Single()));
         var item = Assert.Single(await ItemsAsync());
         Assert.Equal(("Home loan repayment", RecurringKind.Transfer, everyday.Id, loan.Id, -2_500_00), (item.Name, item.Kind, item.AccountId, item.OtherAccountId, item.AmountCents));
@@ -68,13 +68,13 @@ public sealed class LoanTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         var request = NewLoan();
         request.Terms.SetRepaymentCents = 0;
-        await home.PostAsync<Account>("/v1/loans", request);
+        await home.PostAsync<Account>("/prospera/v1/loans", request);
         Assert.Empty(await ItemsAsync());
 
         request = NewLoan();
         (request.Name, request.Terms) = ("Second", null);
-        var second = await home.PostAsync<Account>("/v1/loans", request);
-        Assert.Equal(AccountTerms.TermsOneofCase.None, (await home.GetAsync<AccountTerms>($"/v1/accounts/{second.Id}/terms")).TermsCase);
+        var second = await home.PostAsync<Account>("/prospera/v1/loans", request);
+        Assert.Equal(AccountTerms.TermsOneofCase.None, (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{second.Id}/terms")).TermsCase);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class LoanTests(ProsperaFixture fixture) : IAsyncLifetime
         request.Terms.Rates[0].RateBp = 9_000;
         request.Terms.PaidFromAccountId = "";
 
-        var refused = await home.PostRawAsync("/v1/loans", request).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var refused = await home.PostRawAsync("/prospera/v1/loans", request).AssertRefusedAsync(StatusCode.InvalidArgument);
 
         var text = refused.GetRawText();
         foreach (var field in new[] { "\"name\"", "\"rates[0].rate_bp\"", "\"paid_from_account_id\"" }) Assert.Contains(field, text);
@@ -100,13 +100,13 @@ public sealed class LoanTests(ProsperaFixture fixture) : IAsyncLifetime
         // Only the recurring item has a rule about this text.
         request.MatchText = new string('x', 201);
 
-        var refused = await home.PostRawAsync("/v1/loans", request).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var refused = await home.PostRawAsync("/prospera/v1/loans", request).AssertRefusedAsync(StatusCode.InvalidArgument);
 
         Assert.Contains("\"match_text\"", refused.GetRawText());
         Assert.Empty(await LoansAsync());
         // The offset account is still free.
         request.MatchText = "";
-        await home.PostAsync<Account>("/v1/loans", request);
+        await home.PostAsync<Account>("/prospera/v1/loans", request);
     }
 
     [Fact]
@@ -119,44 +119,44 @@ public sealed class LoanTests(ProsperaFixture fixture) : IAsyncLifetime
             ("first_repayment", "2027-01-15"), ("paid_from_account_id", everyday.Id), ("term_ends", "2050-06-30"), ("repayment_type", "PrincipalAndInterest"), ("offset_account_ids", offset.Id),
         ];
 
-        var refused = await browser.SendFormAsync("/loans/new", "/loans/add", Typed("90"));
+        var refused = await browser.SendFormAsync("/prospera/loans/new", "/prospera/loans/add", Typed("90"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         var html = await refused.ReadHtmlAsync();
         Assert.Contains("loans-add-rates-err", html);
         Assert.Contains("value=\"A Bank\"", html);
         Assert.Empty(await LoansAsync());
 
-        var added = await browser.SendFormAsync("/loans/new", "/loans/add", Typed("5.84"));
+        var added = await browser.SendFormAsync("/prospera/loans/new", "/prospera/loans/add", Typed("5.84"));
         var loan = Assert.Single(await LoansAsync());
-        Assert.Equal($"/accounts/{loan.Id}?added=loan", added.Headers.Location!.OriginalString);
-        Assert.Contains("Loan added", Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}?added=loan")));
+        Assert.Equal($"/prospera/accounts/{loan.Id}?added=loan", added.Headers.Location!.OriginalString);
+        Assert.Contains("Loan added", Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}?added=loan")));
 
-        var page = Pages.Words(await browser.ReadPageAsync("/loans"));
+        var page = Pages.Words(await browser.ReadPageAsync("/prospera/loans"));
         foreach (var words in new[] { "Total owed $300,000.00", "5.84% a year, fixed until 1 Jul 2028", "$2,500.00 monthly, from Everyday", "Next due 15 Jan 2027", "Interest is charged on $250,000.00", "About ", "No interest charges were found." })
         {
             Assert.Contains(words, page);
         }
 
-        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/export/loans", TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/prospera/export/loans", TestContext.Current.CancellationToken)).StatusCode);
 
-        await browser.SendFormAsync($"/accounts/{loan.Id}", $"/accounts/{loan.Id}/rate", ("rate", "6.09"), ("rate_from", "2027-02-01"));
-        var rates = (await home.GetAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms")).Loan.Rates;
+        await browser.SendFormAsync($"/prospera/accounts/{loan.Id}", $"/prospera/accounts/{loan.Id}/rate", ("rate", "6.09"), ("rate_from", "2027-02-01"));
+        var rates = (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms")).Loan.Rates;
         Assert.Equal([584, 609], rates.Select(r => r.RateBp));
-        Assert.Contains("Changes to 6.09% on 1 Feb 2027", Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}")));
+        Assert.Contains("Changes to 6.09% on 1 Feb 2027", Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}")));
     }
 
     [Fact]
     public async Task With_no_loans_the_page_offers_to_add_one_and_one_without_terms_says_what_it_lacks()
     {
-        Assert.Contains("No loans yet", await browser.ReadPageAsync("/loans"));
+        Assert.Contains("No loans yet", await browser.ReadPageAsync("/prospera/loans"));
         var car = home.NewJointAccount(AccountKind.CarLoan, -10_000_00);
         (car.Name, car.Source) = ("Car", BalanceSource.Transactions);
         await home.AddAsync(car);
 
-        var html = await browser.ReadPageAsync("/loans");
+        var html = await browser.ReadPageAsync("/prospera/loans");
         var page = Pages.Words(html);
 
-        Assert.Contains("href=\"/recurring/add?kind=transfer\"", html);
+        Assert.Contains("href=\"/prospera/recurring/add?kind=transfer\"", html);
         foreach (var words in new[] { "Not entered yet.", "Not in Bills and income yet.", "Not worked out without its rate and term", "It has no rate yet." }) Assert.Contains(words, page);
         Assert.DoesNotContain("Offset", page[page.IndexOf("Total owed", StringComparison.Ordinal)..]);
     }

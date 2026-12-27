@@ -1,13 +1,13 @@
-@page "/accounts/{id:guid}/interest"
+@page "/prospera/accounts/{id:guid}/interest"
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Loans
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (names is null || check is null) { return; } @* still loading *@
-<a class="back" href="/accounts"><Icon Name="left" />Accounts</a>
+<a class="back" href="/prospera/accounts"><Icon Name="left" />Accounts</a>
 <PageHead Title="Interest check" Subtitle="@names.AccountName($"{Id}")">
-    @if (check.Block == InterestCheckBlock.Unspecified) { <PageMenu Label="More for this check"><ExportLink Page="@($"/accounts/{Id}/interest")" /></PageMenu> }
+    @if (check.Block == InterestCheckBlock.Unspecified) { <PageMenu Label="More for this check"><ExportLink Page="@($"/prospera/accounts/{Id}/interest")" /></PageMenu> }
 </PageHead>
 <AccountTabs Account="@(names.Account($"{Id}")!)" On="interest" />
 @if (check.Block != InterestCheckBlock.Unspecified)
@@ -22,18 +22,18 @@
                 @if (closed)
                 {
                     <p>The check needs the loan's rate, and this loan is closed. Reopen it, enter its rate and term, then close it again on the same day as before.</p>
-                    <a class="btn btn--primary" href="/accounts/@Id">Go to the loan</a>
+                    <a class="btn btn--primary" href="/prospera/accounts/@Id">Go to the loan</a>
                 }
                 else
                 {
                     <p>Enter the loan's rate first, with the date of each change since your records begin.</p>
-                    <PanelLink Href="@($"/accounts/{Id}/terms")" Class="btn btn--primary">Enter its rate and term</PanelLink>
+                    <PanelLink Href="@($"/prospera/accounts/{Id}/terms")" Class="btn btn--primary">Enter its rate and term</PanelLink>
                 }
                 break;
             default:
                 <p>A charge is money out of the loan with the word "interest" in its description, or in the name of its category.</p>
                 <p>Some banks take the interest from another account, such as the one that repays the loan. It can't be checked then, because that account doesn't say which loan it was for.</p>
-                <a class="btn btn--primary" href="/transactions?account_id=@Id">See its transactions</a>
+                <a class="btn btn--primary" href="/prospera/transactions?account_id=@Id">See its transactions</a>
                 break;
         }
     </EmptyState>
@@ -146,7 +146,7 @@
                     @if (unknown.Any(c => c.UnknownReason == InterestUnknownReason.NoRate))
                     {
                         @if (closed) { <p>This loan is closed, so reopen it to add a rate, then close it again.</p> }
-                        else { <div class="actions"><PanelLink Href="@($"/accounts/{Id}/terms")" Class="btn">Go to the loan's rates</PanelLink></div> }
+                        else { <div class="actions"><PanelLink Href="@($"/prospera/accounts/{Id}/terms")" Class="btn">Go to the loan's rates</PanelLink></div> }
                     }
                 </details>
             }

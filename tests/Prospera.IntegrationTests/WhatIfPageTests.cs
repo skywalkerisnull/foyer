@@ -124,10 +124,10 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     [Fact]
     public async Task Without_accounts_the_page_says_where_to_begin()
     {
-        var html = await browser.ReadPageAsync("/whatif");
+        var html = await browser.ReadPageAsync("/prospera/whatif");
 
         Assert.Contains("Nothing to look ahead from yet", html);
-        Assert.DoesNotContain("/whatif/add", html);
+        Assert.DoesNotContain("/prospera/whatif/add", html);
     }
 
     [Theory]
@@ -141,27 +141,27 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task Each_question_can_be_answered_as_it_is_filled_in(string start, Case expected)
     {
         await FurnishAsync();
-        Assert.Contains($"/whatif/new?start={start}\"", await browser.ReadPageAsync("/whatif"));
+        Assert.Contains($"/prospera/whatif/new?start={start}\"", await browser.ReadPageAsync("/prospera/whatif"));
 
         // Only a car's price is not something the household's accounts say.
         (string, string)[] typed = start == "car" ? [("price_cents", "40,000")] : [];
-        using var sent = await SendAsync($"/whatif/new?start={start}", "/whatif/new/add", typed);
+        using var sent = await SendAsync($"/prospera/whatif/new?start={start}", "/prospera/whatif/new/add", typed);
 
         Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
         var scenario = Assert.Single(await api.ListScenariosAsync(Ct));
-        Assert.Equal($"/whatif/{scenario.Id}", sent.Headers.Location!.OriginalString);
+        Assert.Equal($"/prospera/whatif/{scenario.Id}", sent.Headers.Location!.OriginalString);
         Assert.Equal(expected, Assert.Single(scenario.Changes).ChangeCase);
-        Assert.DoesNotContain("in these figures:", await browser.ReadPageAsync($"/whatif/{scenario.Id}"));
+        Assert.DoesNotContain("in these figures:", await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}"));
     }
 
     [Fact]
     public async Task Paying_faster_starts_from_the_repayment_now_and_leads_with_the_answer()
     {
         await FurnishAsync();
-        var form = Words(await browser.ReadPageAsync("/whatif/new?start=mortgage"));
+        var form = Words(await browser.ReadPageAsync("/prospera/whatif/new?start=mortgage"));
         Assert.Matches(@"Home loan is repaid \$3,[0-9]{3}\.[0-9]{2} each time now\.", form);
 
-        using var sent = await SendAsync("/whatif/new?start=mortgage", "/whatif/new/add");
+        using var sent = await SendAsync("/prospera/whatif/new?start=mortgage", "/prospera/whatif/new/add");
 
         var words = Words(await browser.ReadPageAsync(sent.Headers.Location!.OriginalString + "?years=10"));
         Assert.Contains("By December 2036", words);
@@ -180,9 +180,9 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         await FurnishAsync();
 
-        using var refused = await SendAsync("/whatif/new?start=mortgage", "/whatif/new/add", ("from", ""));
-        using var unknown = await SendAsync("/whatif/new?start=property", "/whatif/new/add", ("deposit_cents", "99,000,000"));
-        using var unnamed = await SendAsync("/whatif/new?start=rates", "/whatif/new/add", (ScenarioForms.NameField, ""));
+        using var refused = await SendAsync("/prospera/whatif/new?start=mortgage", "/prospera/whatif/new/add", ("from", ""));
+        using var unknown = await SendAsync("/prospera/whatif/new?start=property", "/prospera/whatif/new/add", ("deposit_cents", "99,000,000"));
+        using var unnamed = await SendAsync("/prospera/whatif/new?start=rates", "/prospera/whatif/new/add", (ScenarioForms.NameField, ""));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Contains("Enter a date.", await refused.ReadHtmlAsync());
@@ -198,7 +198,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         await home.RecordAsync(await home.AddAsync(AccountKind.Super), Day(2026, 12, 1), 5_000_000);
         var scenario = await ScenarioAsync("Everything");
-        var page = $"/whatif/{scenario.Id}";
+        var page = $"/prospera/whatif/{scenario.Id}";
         var typed = new Dictionary<string, (string, string)[]>
         {
             ["one-off"] = [("name", "Holiday"), ("amount_cents", "5,000")],
@@ -230,7 +230,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         await FurnishAsync();
         var scenario = await ScenarioAsync("Dearer");
-        var page = $"/whatif/{scenario.Id}";
+        var page = $"/prospera/whatif/{scenario.Id}";
 
         using var more = await SendAsync($"{page}/changes/add?add=item", $"{page}/changes/add", ("flow_id", bill.Id), ("direction", "more"), ("percent_bp", "25"));
         using var less = await SendAsync($"{page}/changes/add?add=spending", $"{page}/changes/add", ("direction", "less"), ("percent_bp", "7.5%"));
@@ -257,7 +257,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         await FurnishAsync();
         var scenario = await ScenarioAsync("Two", Rates(50), Buy("Holiday", 500_000));
-        var (page, first) = ($"/whatif/{scenario.Id}", scenario.Changes[0].Id);
+        var (page, first) = ($"/prospera/whatif/{scenario.Id}", scenario.Changes[0].Id);
         var html = await browser.ReadPageAsync($"{page}?years=10");
         Assert.Contains($"{first}/save", html);
         var own = await browser.ReadPageAsync($"{page}/changes/{first}/save");
@@ -276,7 +276,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task A_what_if_is_named_renamed_copied_and_deleted()
     {
         await FurnishAsync();
-        using var added = await SendAsync("/whatif", "/whatif/add", ("name", "Rates rise"), ("note", "If the bank does"));
+        using var added = await SendAsync("/prospera/whatif", "/prospera/whatif/add", ("name", "Rates rise"), ("note", "If the bank does"));
         var page = added.Headers.Location!.OriginalString;
         Assert.Contains("If the bank does", await browser.ReadPageAsync(page));
 
@@ -285,7 +285,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("Copy of Rates rise a lot", await browser.ReadPageAsync(copied.Headers.Location!.OriginalString));
 
         using var deleted = await SendAsync(page, $"{page}/delete");
-        Assert.Equal("/whatif", deleted.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/whatif", deleted.Headers.Location!.OriginalString);
         Assert.Equal("Copy of Rates rise a lot", Assert.Single(await api.ListScenariosAsync(Ct)).Name);
     }
 
@@ -295,13 +295,13 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         var (rates, holiday) = (await ScenarioAsync("Rates rise", Rates(50)), await ScenarioAsync("Holiday", Buy("Holiday", 2_000_000)));
 
-        var words = Words(await browser.ReadPageAsync($"/whatif?with={rates.Id}&with={holiday.Id}&together=true&years=5"));
+        var words = Words(await browser.ReadPageAsync($"/prospera/whatif?with={rates.Id}&with={holiday.Id}&together=true&years=5"));
 
         var expected = await api.CompareScenariosAsync(new()
         {
             Years = 5, Combinations = { new Combination { ScenarioIds = { rates.Id } }, new Combination { ScenarioIds = { holiday.Id } }, new Combination { ScenarioIds = { rates.Id, holiday.Id } } },
         }, Ct);
-        var html = await browser.ReadPageAsync($"/whatif?with={rates.Id}&with={holiday.Id}&together=true&years=5");
+        var html = await browser.ReadPageAsync($"/prospera/whatif?with={rates.Id}&with={holiday.Id}&together=true&years=5");
         foreach (var (name, result) in new[] { "Rates rise", "Holiday", "Both together" }.Zip(expected.Combinations))
         {
             var (summary, difference) = (result.Summary, result.Summary.NetWorthDifferenceCents);
@@ -330,7 +330,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         var scenario = await ScenarioAsync("Rates rise", Rates(50));
 
-        var html = await browser.ReadPageAsync("/whatif");
+        var html = await browser.ReadPageAsync("/prospera/whatif");
 
         string[] order = ["id=\"cash-compare-wide\"", "id=\"pick\"", "id=\"against\"", "<summary>More about Rates rise</summary>"];
         var at = order.Select(each => html.IndexOf(each, StringComparison.Ordinal)).ToList();
@@ -341,8 +341,8 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.DoesNotContain("compare it with carrying on", html);
         // What it changes is for its own page.
         Assert.DoesNotContain("rates up 0.5", Unfolded(html));
-        Assert.Contains("id=\"compare-wide\"", await browser.ReadPageAsync("/whatif?show=worth"));
-        Assert.Contains($"href=\"/whatif/{scenario.Id}\"", html);
+        Assert.Contains("id=\"compare-wide\"", await browser.ReadPageAsync("/prospera/whatif?show=worth"));
+        Assert.Contains($"href=\"/prospera/whatif/{scenario.Id}\"", html);
     }
 
     [Fact]
@@ -351,13 +351,13 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         for (var i = 1; i <= 4; i++) await ScenarioAsync($"Rates {i}", Rates(i * 25));
 
-        var first = await browser.ReadPageAsync("/whatif");
+        var first = await browser.ReadPageAsync("/prospera/whatif");
         foreach (var name in new[] { "Rates 1", "Rates 2", "Rates 3" }) Assert.Contains($"<summary>More about {name}</summary>", first);
         Assert.DoesNotContain("More about Rates 4", first);
 
         // The form says it has chosen, so nothing ticked is nothing.
         Assert.Matches("<input type=\"hidden\" name=\"chosen\" value=\"true\"", first);
-        var none = await browser.ReadPageAsync("/whatif?chosen=true");
+        var none = await browser.ReadPageAsync("/prospera/whatif?chosen=true");
         Assert.Contains("Tick a what-if and press Compare", none);
         Assert.DoesNotContain("More about", none);
         Assert.DoesNotContain("<path class=\"line", none);
@@ -372,7 +372,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         var scenario = await ScenarioAsync("Boat", Buy("Boat", 90_000_000));
 
-        foreach (var page in new[] { $"/whatif/{scenario.Id}", "/whatif" })
+        foreach (var page in new[] { $"/prospera/whatif/{scenario.Id}", "/prospera/whatif" })
         {
             var seen = Unfolded(await browser.ReadPageAsync(page));
             Assert.Contains("Everyday runs short from 1 Mar 2027", seen);
@@ -388,7 +388,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await ItemAsync(RecurringKind.Bill, -30_000_000, "Roof");
         var scenario = await ScenarioAsync("Boat", new ScenarioChange { OneOff = new() { On = Day(2027, 1, 1), FromAccountId = everyday.Id, AmountCents = 25_000_000, Name = "Boat" } });
 
-        var seen = Unfolded(await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years=1"));
+        var seen = Unfolded(await browser.ReadPageAsync($"/prospera/whatif?with={scenario.Id}&years=1"));
 
         Assert.Contains("Everyday below zero sooner, further and for longer", seen);
     }
@@ -398,9 +398,9 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         await FurnishAsync();
         var scenario = await ScenarioAsync("Cancel", new ScenarioChange { EndFlow = new() { FlowId = bill.Id, On = Day(2027, 3, 1) } });
-        using var gone = await home.DeleteRawAsync($"/v1/recurring/{bill.Id}");
+        using var gone = await home.DeleteRawAsync($"/prospera/v1/recurring/{bill.Id}");
 
-        foreach (var page in new[] { $"/whatif/{scenario.Id}", "/whatif" }) Assert.Contains("1 change left out", Unfolded(await browser.ReadPageAsync(page)));
+        foreach (var page in new[] { $"/prospera/whatif/{scenario.Id}", "/prospera/whatif" }) Assert.Contains("1 change left out", Unfolded(await browser.ReadPageAsync(page)));
     }
 
     [Fact]
@@ -411,7 +411,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await api.CreateGoalAsync(new() { Name = "Deposit", AccountId = everyday.Id, TargetCents = 19_000_000, TargetDate = Day(2027, 6, 30) }, Ct);
         var scenario = await ScenarioAsync("Boat", Buy("Boat", 19_000_000));
 
-        foreach (var page in new[] { $"/whatif/{scenario.Id}", "/whatif" }) Assert.Contains("Deposit misses its date", Unfolded(await browser.ReadPageAsync(page)));
+        foreach (var page in new[] { $"/prospera/whatif/{scenario.Id}", "/prospera/whatif" }) Assert.Contains("Deposit misses its date", Unfolded(await browser.ReadPageAsync(page)));
     }
 
     [Fact]
@@ -420,7 +420,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         var (one, two) = (await ScenarioAsync("Rates rise", Rates(50)), await ScenarioAsync("Holiday", Buy("Holiday", 2_000_000)));
 
-        var html = await browser.ReadPageAsync($"/whatif?with={one.Id}&with={two.Id}&together=true");
+        var html = await browser.ReadPageAsync($"/prospera/whatif?with={one.Id}&with={two.Id}&together=true");
 
         // Each has a line of its own, which app.css dashes, the same line beside its name, and its name at the end of the line.
         foreach (var (line, name) in new[] { ("s-base", "Today's plan"), ("s-1", "Rates rise"), ("s-2", "Holiday"), ("s-3", "Both together") })
@@ -443,8 +443,8 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         for (var i = 1; i <= 4; i++) all.Add(await ScenarioAsync($"Rates {i}", Rates(i * 25)));
         var query = string.Join('&', all.Select(s => $"with={s.Id}"));
 
-        Assert.Contains("Choose up to three", await browser.ReadPageAsync($"/whatif?{query}"));
-        var words = Words(await browser.ReadPageAsync($"/whatif?{query}&together=true"));
+        Assert.Contains("Choose up to three", await browser.ReadPageAsync($"/prospera/whatif?{query}"));
+        var words = Words(await browser.ReadPageAsync($"/prospera/whatif?{query}&together=true"));
 
         Assert.DoesNotContain("Choose up to three", words);
         Assert.Contains("This is all 4 combined.", words);
@@ -456,10 +456,10 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         await FurnishAsync();
         var scenario = await ScenarioAsync("Cancel", new ScenarioChange { EndFlow = new() { FlowId = bill.Id, On = Day(2027, 3, 1) } });
-        using var gone = await home.DeleteRawAsync($"/v1/recurring/{bill.Id}");
+        using var gone = await home.DeleteRawAsync($"/prospera/v1/recurring/{bill.Id}");
         var left = Assert.Single((await api.RunForecastAsync(new() { ScenarioIds = { scenario.Id } }, Ct)).LeftOut);
 
-        foreach (var page in new[] { $"/whatif/{scenario.Id}", $"/whatif?with={scenario.Id}" })
+        foreach (var page in new[] { $"/prospera/whatif/{scenario.Id}", $"/prospera/whatif?with={scenario.Id}" })
         {
             Assert.Contains($"One change isn't in these figures: {left.Summary}: {left.Reason}", Words(await browser.ReadPageAsync(page)));
         }
@@ -471,7 +471,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         var scenario = await ScenarioAsync("Poor years", new ScenarioChange { SetAssumption = new() { Assumption = AssumptionKey.SharesGrowth, ValueBp = -200 } });
 
-        var words = Words(await browser.ReadPageAsync($"/whatif/{scenario.Id}"));
+        var words = Words(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}"));
 
         Assert.Contains("Index fund: \u22122% a year, not 7%", words);
         Assert.Contains("worse off", words);
@@ -483,15 +483,15 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         await FurnishAsync();
         var scenario = await ScenarioAsync("Boat", Buy("Boat", 90_000_000));
 
-        var words = Words(await browser.ReadPageAsync($"/whatif/{scenario.Id}"));
+        var words = Words(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}"));
 
         Assert.Contains("Runs short Your cash would run out, reaching \u2212$", words);
         Assert.Contains("Everyday goes below zero", words);
         Assert.Matches(@"Runs short Everyday would go below zero from 1 Mar 2027, down to \u2212\$[0-9,]+ on ", words);
-        Assert.Contains("Runs short Everyday", Words(await browser.ReadPageAsync($"/whatif?with={scenario.Id}")));
-        var events = $"/forecast/events?whatif={scenario.Id}&from=2027-03-01&to=2027-03-01";
+        Assert.Contains("Runs short Everyday", Words(await browser.ReadPageAsync($"/prospera/whatif?with={scenario.Id}")));
+        var events = $"/prospera/forecast/events?whatif={scenario.Id}&from=2027-03-01&to=2027-03-01";
         Assert.Contains("Boat", Words(await browser.ReadPageAsync(events + "&figure=MoneyOut")));
-        Assert.Contains($"href=\"/whatif/{scenario.Id}\"", await browser.ReadPageAsync(events));
+        Assert.Contains($"href=\"/prospera/whatif/{scenario.Id}\"", await browser.ReadPageAsync(events));
     }
 
     [Fact]
@@ -499,9 +499,9 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         await home.AddAsync(opening: 100_000);
 
-        Assert.Contains("You have no loans here yet.", await browser.ReadPageAsync("/whatif/new?start=mortgage"));
-        Assert.Contains("This needs the salary behind one of your regular incomes.", await browser.ReadPageAsync("/whatif/new?start=job"));
-        using var missing = await browser.GetAsync($"/whatif/{Guid.NewGuid()}", Ct);
+        Assert.Contains("You have no loans here yet.", await browser.ReadPageAsync("/prospera/whatif/new?start=mortgage"));
+        Assert.Contains("This needs the salary behind one of your regular incomes.", await browser.ReadPageAsync("/prospera/whatif/new?start=job"));
+        using var missing = await browser.GetAsync($"/prospera/whatif/{Guid.NewGuid()}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
@@ -513,11 +513,11 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         var result = (await api.CompareScenariosAsync(new() { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario.Id } } } }, Ct)).Combinations.Single();
         var (cash, on) = (MoneyText.Dollars(result.Summary.LowestCashCents), DayText.Short(result.Summary.LowestCashOn));
 
-        var html = await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1");
+        var html = await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1");
 
         Assert.Contains($"The least cash you'd have is {cash}, on {on}: ", Words(html));
-        Assert.Contains($"{cash} on {on}", Words(await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years=1")));
-        var link = Regex.Match(html, "<a [^>]*href=\"(?<href>/forecast/events[^\"]*InterestCharged[^\"]*)\">(?<text>[^<]*)</a>");
+        Assert.Contains($"{cash} on {on}", Words(await browser.ReadPageAsync($"/prospera/whatif?with={scenario.Id}&years=1")));
+        var link = Regex.Match(html, "<a [^>]*href=\"(?<href>/prospera/forecast/events[^\"]*InterestCharged[^\"]*)\">(?<text>[^<]*)</a>");
         Assert.Contains(MoneyText.Dollars(result.Summary.InterestChargedCents), link.Groups["text"].Value);
         Assert.Contains($"They add up to {MoneyText.Format(-result.Summary.InterestChargedCents, plus: true)}", Words(await browser.ReadPageAsync(WebUtility.HtmlDecode(link.Groups["href"].Value))));
     }
@@ -533,7 +533,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
 
         foreach (var kind in new[] { "repayment", "interest-only", "refinance", "rate" })
         {
-            var html = await browser.ReadPageAsync($"/whatif/{scenario.Id}/changes/add?add={kind}");
+            var html = await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}/changes/add?add={kind}");
             Assert.Contains($"value=\"{loan.Id}\"", html);
             Assert.DoesNotContain($"value=\"{id}\"", html);
         }
@@ -543,7 +543,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task A_bonus_is_added_as_a_pay_that_comes_once()
     {
         await FurnishAsync();
-        var page = $"/whatif/{(await ScenarioAsync("Bonus year")).Id}";
+        var page = $"/prospera/whatif/{(await ScenarioAsync("Bonus year")).Id}";
         using var made = await SendAsync($"{page}/changes/add?add=new-pay", $"{page}/changes/add",
             ("name", "Bonus"), ("gross_yearly_cents", "10,000"), ("frequency", "Once"), ("first", "2027-03-15"));
         Assert.Equal(HttpStatusCode.Redirect, made.StatusCode);

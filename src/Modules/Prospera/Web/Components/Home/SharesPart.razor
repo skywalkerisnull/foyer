@@ -2,7 +2,7 @@
 @using Prospera.Server.Web.Components.Holdings
 @* What is held, in the net worth panel: the most worth first. *@
 <section class="part" aria-labelledby="shares">
-    <div class="part-head"><h2 id="shares">Shares</h2><a href="/shares">All @Held.Count</a></div>
+    <div class="part-head"><h2 id="shares">Shares</h2><a href="/prospera/shares">All @Held.Count</a></div>
     <div class="row"><strong class="big money"><Money Cents="All.Total.WorthCents" /></strong>@if (All.Total.DayChange is { } moved) { <span class="small worth-since"><GainText Cents="moved.ChangeCents" Bp="moved.ChangeBp" /> <span class="soft">@ShareText.DayOf(moved)</span></span> }</div>
     <ul class="account-list">
         @foreach (var holding in Held.Take(Most))
@@ -20,7 +20,7 @@
             </li>
         }
     </ul>
-    @if (Old) { <p class="small"><span class="stale"><Icon Name="history" />Some prices are old, the oldest from @DayText.Short(All.OldestPrice)</span> <a class="tap tap--after" href="/shares/prices">Enter new prices</a></p> }
+    @if (Old) { <p class="small"><span class="stale"><Icon Name="history" />Some prices are old, the oldest from @DayText.Short(All.OldestPrice)</span> <a class="tap tap--after" href="/prospera/shares/prices">Enter new prices</a></p> }
     else if (All.OldestPrice is { } oldest) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(oldest).</p> }
 </section>
 

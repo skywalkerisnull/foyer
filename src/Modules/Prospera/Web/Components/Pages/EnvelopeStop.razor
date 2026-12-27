@@ -1,11 +1,11 @@
-@page "/week/envelopes/{id:guid}/stop"
+@page "/prospera/week/envelopes/{id:guid}/stop"
 @attribute [Panel(Modal = true)]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (read is null) { return; } @* still loading *@
-<PanelPage Title="Stop envelope" Subtitle="@read.Envelope.Name" Back="@($"/week/envelopes/{Id}")">
-    <PostForm Action="@($"/week/envelopes/{Id}/stop")" Submit="Stop envelope" Danger="true" Keep="@($"Keep {read.Envelope.Name}")" Said="@($"{read.Envelope.Name} stops")">
+<PanelPage Title="Stop envelope" Subtitle="@read.Envelope.Name" Back="@($"/prospera/week/envelopes/{Id}")">
+    <PostForm Action="@($"/prospera/week/envelopes/{Id}/stop")" Submit="Stop envelope" Danger="true" Keep="@($"Keep {read.Envelope.Name}")" Said="@($"{read.Envelope.Name} stops")">
         <input type="hidden" name="version" value="@read.Envelope.Version" />
         <p>Its history stays. What it holds then, or owes, goes back to @BudgetText.NoJob.ToLowerInvariant(), and later spending is in no envelope.</p>
         @if (goals > 0) { <p>@(goals == 1 ? "Its goal stays" : "Its goals stay") too, but without anything to follow.</p> }

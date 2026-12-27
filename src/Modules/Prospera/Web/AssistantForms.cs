@@ -5,11 +5,11 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of the panel about AI assistants, which opens from the profile page, and how it says what they looked at.</summary>
 internal static class AssistantForms
 {
-    public const string Page = "/profile/assistant";
-    public const string Allow = "/profile/assistant/allow";
-    public const string Stop = "/profile/assistant/stop";
+    public const string Page = "/prospera/profile/assistant";
+    public const string Allow = "/prospera/profile/assistant/allow";
+    public const string Stop = "/prospera/profile/assistant/stop";
 
-    public static void MapAssistantForms(this WebApplication app)
+    public static void MapAssistantForms(this IEndpointRouteBuilder app)
     {
         app.MapForm(Allow, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.AllowAssistantAsync(ct));
         app.MapForm(Stop, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.StopAssistantAsync(ct));

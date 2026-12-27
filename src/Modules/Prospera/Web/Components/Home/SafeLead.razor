@@ -21,7 +21,7 @@
             <nav class="switch switch--figures" aria-label="Budget">
                 @foreach (var (index, (budget, week)) in All.Index())
                 {
-                    <a href="@(index == 0 ? "/" : $"/?budget={(budget.PersonId.Length == 0 ? "joint" : budget.PersonId)}")" aria-current="@(budget.Id == At.Budget.Id ? "true" : null)">
+                    <a href="@(index == 0 ? ProsperaAddress.Home : $"{ProsperaAddress.Home}?budget={(budget.PersonId.Length == 0 ? "joint" : budget.PersonId)}")" aria-current="@(budget.Id == At.Budget.Id ? "true" : null)">
                         <span class="who @Look(budget)">@budget.Name</span>
                         <b class="num">@(SafeText.View(week.SafeToSpend) == SafeView.NotSetUp ? "Not set up" : Brief(week.SafeToSpend.SafeCents))</b>
                     </a>
@@ -43,7 +43,7 @@
 @code {
     /// <summary>The budget shown, and this week.</summary>
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
-    /// <summary>Each budget that has accounts, with this week's figures. The first is what "/" shows.</summary>
+    /// <summary>Each budget that has accounts, with this week's figures. The first is what Home shows.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<(Budget Budget, BudgetPeriod Week)> All { get; set; } = [];
     /// <summary>Everyone's id, in the order their colours go by.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<string> People { get; set; } = [];
@@ -55,7 +55,7 @@
     private string Whose => At.Budget.PersonId.Length == 0 ? "the joint" : $"{At.Budget.Name}'s";
 
     /// <summary>The working behind the figure: its panel, once Budget has one.</summary>
-    private string Working => AppPages.PanelAt("/week/safe") is null ? At.Url : "/week/safe" + At.Query();
+    private string Working => AppPages.PanelAt("/prospera/week/safe") is null ? At.Url : "/prospera/week/safe" + At.Query();
 
     private string Says => $"{(IsShort ? "short" : view == SafeView.Safe ? "safe to spend" : "spare")} in {BudgetText.Budget(At.Budget.Name)} "
         + (IsShort ? $"by {Day(Safe.LowPointOn)}" : view == SafeView.Spare ? "over five weeks, with no pay entered" : SafeText.DueInToday(Safe).Count > 0 ? "today" : $"until {Day(Safe.NextPay)}");

@@ -1,12 +1,12 @@
-@page "/week/envelopes/{id:guid}/move"
+@page "/prospera/week/envelopes/{id:guid}/move"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (read is null) { return; } @* still loading *@
-<PanelPage Title="@(read.Found.Figures.OverCents > 0 ? "Move money in" : "Move money")" Subtitle="@($"{read.Envelope.Name}, in {BudgetText.Budget(read.At.Budget.Name)}")" Back="@($"/week/envelopes/{Id}")">
-    <PostForm Action="@($"/week/envelopes/{Id}/move")" Submit="Move money" Cancel="true">
+<PanelPage Title="@(read.Found.Figures.OverCents > 0 ? "Move money in" : "Move money")" Subtitle="@($"{read.Envelope.Name}, in {BudgetText.Budget(read.At.Budget.Name)}")" Back="@($"/prospera/week/envelopes/{Id}")">
+    <PostForm Action="@($"/prospera/week/envelopes/{Id}/move")" Submit="Move money" Cancel="true">
         <MoveFields BudgetId="@read.At.Budget.Id" Envelope="read.Found.Figures" Open="BudgetRead.Open(read.All, read.At.Today)" Lines="lines" Date="read.AsAt" />
     </PostForm>
 </PanelPage>

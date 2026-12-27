@@ -1,10 +1,10 @@
-@page "/shares/account/add"
+@page "/prospera/shares/account/add"
 @attribute [Panel]
 @using Prospera.Server.Web.Components.Accounts
 @inject ProsperaApiClient Api
 @if (people is null) { return; } @* still loading *@
-<PanelPage Title="Add a shares account" Back="/shares">
-    <PostForm Action="/shares/account/add" Submit="Add account" Said="Added">
+<PanelPage Title="Add a shares account" Back="/prospera/shares">
+    <PostForm Action="/prospera/shares/account/add" Submit="Add account" Said="Added">
         <div class="form-grid">
             <Field Name="name" Label="Name" Hint="What you call it, such as Index funds." autocomplete="off" />
             <Field Name="institution" Label="Broker (optional)" autocomplete="off" />

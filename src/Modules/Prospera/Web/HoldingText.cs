@@ -6,7 +6,7 @@ namespace Prospera.Server.Web;
 public static class HoldingText
 {
     /// <summary>Where an account is counted in the budget or left out of it.</summary>
-    public static string Page(string accountId) => $"/week/settings/accounts/{accountId}";
+    public static string Page(string accountId) => $"/prospera/week/settings/accounts/{accountId}";
 
     /// <summary>What happens to its money in the budgets, one sentence for what goes in and one for what goes out.</summary>
     public static (string In, string Out) Counts(string account, bool inBudget) => inBudget

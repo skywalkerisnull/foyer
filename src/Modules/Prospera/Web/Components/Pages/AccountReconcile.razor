@@ -1,11 +1,11 @@
-@page "/accounts/{id:guid}/reconcile"
+@page "/prospera/accounts/{id:guid}/reconcile"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Reconcile
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (account is null) { return; } @* still loading *@
-<a class="back" href="/reconcile"><Icon Name="left" />Reconcile</a>
+<a class="back" href="/prospera/reconcile"><Icon Name="left" />Reconcile</a>
 <PageHead Title="@($"Reconcile {account.Name}")" Subtitle="@Since" />
 <AccountTabs Account="account" On="reconcile" />
 @if (Finished == true) { <Notice Icon="check"><p>Reconciled. The statement balance is recorded on the account.</p></Notice> }
@@ -94,7 +94,7 @@ else
                                         <span aria-hidden="true">@(line.Ticked ? "Ticked" : "Tick")</span>
                                     </button>
                                 </TickForm>
-                                <PanelLink Href="@($"/transactions/{line.TransactionId}")" Query="false" Class="rec-desc">@line.Description</PanelLink>
+                                <PanelLink Href="@($"/prospera/transactions/{line.TransactionId}")" Query="false" Class="rec-desc">@line.Description</PanelLink>
                                 <span class="rec-amount"><Money Cents="line.AmountCents" Flow="true" /></span>
                                 <span class="rec-meta">
                                     <span>@AccountText.Day(line.Date, open.StatementDate.ToDay())</span>
@@ -159,7 +159,7 @@ else
     private AccountReconciliation view = new();
     private DateOnly today;
 
-    private string Address => $"/accounts/{Id}/reconcile";
+    private string Address => $"/prospera/accounts/{Id}/reconcile";
     private DateOnly? LastDate => view.Finished.Count > 0 ? view.Finished[0].StatementDate.ToDay() : null;
     private string Since => LastDate is { } last ? $"Reconciled to {DayText.Short(last)}" : "Not reconciled yet";
 
@@ -199,7 +199,7 @@ else
                 hint.OneReconciled && hint.Other.Date.ToDay() < hint.Line.Date.ToDay() ? hint.Line : hint.Other, "Check it"),
             HintKind.JustAfter => Link($"{Named(hint.Line)} is just after the statement date and is exactly the difference. If it is on the statement, the date of one of them is out.", hint.Line, "Check it"),
             HintKind.EarlierStatement => @<span class="list-main">The statement of @DayText.Short(hint.Date) is already out by @MoneyText.Format(Math.Abs(hint.Cents)). The problem may start on or before then.</span>,
-            _ => @<span class="list-main">This is the first reconciliation, so the opening balance may be wrong. If nothing is missing, it would be @MoneyText.Format(Shown(hint.Cents))@(account!.IsDebt ? " owed" : "") on @DayText.Short(hint.Date). <PanelLink Href="@($"/accounts/{Id}/edit")" Query="false" Class="tap">Change the account</PanelLink></span>,
+            _ => @<span class="list-main">This is the first reconciliation, so the opening balance may be wrong. If nothing is missing, it would be @MoneyText.Format(Shown(hint.Cents))@(account!.IsDebt ? " owed" : "") on @DayText.Short(hint.Date). <PanelLink Href="@($"/prospera/accounts/{Id}/edit")" Query="false" Class="tap">Change the account</PanelLink></span>,
         };
     }
 
@@ -212,6 +212,6 @@ else
     private RenderFragment Link(string words, ReconcileLine line, string label) =>
         @<text>
             <span class="list-main">@words</span>
-            <PanelLink Href="@($"/transactions/{line.TransactionId}")" Query="false" Class="btn" aria-label="@($"{label}: {line.Description}")">@label</PanelLink>
+            <PanelLink Href="@($"/prospera/transactions/{line.TransactionId}")" Query="false" Class="btn" aria-label="@($"{label}: {line.Description}")">@label</PanelLink>
         </text>;
 }

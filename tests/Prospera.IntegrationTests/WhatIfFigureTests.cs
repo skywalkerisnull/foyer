@@ -59,7 +59,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
         await api.SetPayDetailAsync(new() { ItemId = pay.Id, GrossYearlyCents = 9_600_000, NetPerPayCents = 600_000 }, Ct);
         bill = await ItemAsync(RecurringKind.Bill, -10_000, "Internet", Frequency.Monthly, other);
         gym = await ItemAsync(RecurringKind.Bill, -4_000, "Gym", Frequency.Weekly, fitness);
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
         groceries = await EnvelopeAsync(new() { Name = "Groceries", WeeklyCents = 20_000, CategoryIds = { food.Id } });
         health = await EnvelopeAsync(new() { Name = "Health", WeeklyCents = 10_000, CategoryIds = { fitness.Id } });
         housing = await EnvelopeAsync(new() { Name = "Housing", WeeklyCents = 80_000, AccountIds = { loan.Id } });
@@ -91,7 +91,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
     private Task<Envelope> EnvelopeAsync(CreateEnvelopeRequest request)
     {
         request.Kind = EnvelopeKind.Spending;
-        return home.PostAsync<Envelope>($"/v1/budgets/{Prospera.Server.Data.BudgetEntity.JointId}/envelopes", request);
+        return home.PostAsync<Envelope>($"/prospera/v1/budgets/{Prospera.Server.Data.BudgetEntity.JointId}/envelopes", request);
     }
 
     private async Task<Scenario> ScenarioAsync(params ScenarioChange[] changes)
@@ -124,7 +124,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
 
     /// <summary>What the page says each change does.</summary>
     private async Task<IReadOnlyList<string>> SaidAsync(Scenario scenario) =>
-        [.. Steps().Matches(await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1")).Select(m => Words(m.Groups[1].Value).Trim())];
+        [.. Steps().Matches(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1")).Select(m => Words(m.Groups[1].Value).Trim())];
 
     [GeneratedRegex("""<li id="change-[^>]*>(.*?)</li>""", RegexOptions.Singleline)] private static partial Regex Steps();
     [GeneratedRegex("<[^>]*>")] private static partial Regex Tags();
@@ -168,7 +168,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
         Assert.Empty(compared.Combinations[0].Forecast.LeftOut);
         Assert.Equal(better, Math.Sign(difference));
         Assert.Equal(difference, events.Sum(e => e.AmountCents) - was.Sum(e => e.AmountCents));
-        Assert.Contains($"{MoneyText.Dollars(Math.Abs(difference))} {(better > 0 ? "better off" : "worse off")}", Words(await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1")));
+        Assert.Contains($"{MoneyText.Dollars(Math.Abs(difference))} {(better > 0 ? "better off" : "worse off")}", Words(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1")));
         // Nothing is different before its day.
         if (kind != Case.SetAssumption) Assert.Equal(was.Where(e => e.Date.ToDay() < new DateOnly(2027, 2, 1)), events.Where(e => e.Date.ToDay() < new DateOnly(2027, 2, 1)));
         check(new(words, AmountsIn(words), [.. events.Where(e => e.ChangeId == id)], [.. was.Where(e => kind == Case.SetAssumption || e.Date.ToDay() >= new DateOnly(2027, 2, 1))], difference,
@@ -344,7 +344,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
             var scenario = await ScenarioAsync(changes);
             var events = await EventsAsync(scenario);
             Assert.Equal((0L, 6_000L), (Week(events, new(2027, 2, 1), "Health"), Week(events, new(2027, 2, 1), "Gym")));
-            var words = Words(await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1"));
+            var words = Words(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1"));
             Assert.Contains("From 1 Feb 2027 the bills and repayments in Health come to $60.00 a week, more than the $50.00 you set for it. They are paid in full.", words);
             Assert.DoesNotContain(" Health. ", words);
         }
@@ -399,7 +399,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
     private async Task<(long Difference, string Page, string Together)> AnswerAsync(Scenario scenario)
     {
         var compared = await api.CompareScenariosAsync(new() { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario.Id } } } }, Ct);
-        return (compared.Combinations[0].Summary.NetWorthDifferenceCents, Words(await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1")), Words(await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years=1")));
+        return (compared.Combinations[0].Summary.NetWorthDifferenceCents, Words(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1")), Words(await browser.ReadPageAsync($"/prospera/whatif?with={scenario.Id}&years=1")));
     }
 
     [Fact]
@@ -470,7 +470,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
             new ScenarioChange { OneOff = new() { On = Day(2027, 3, 10), ToAccountId = everyday.Id, AmountCents = 60_000_000, Name = "Inheritance" } },
             new ScenarioChange { OneOff = new() { On = Day(2027, 3, 10), FromAccountId = everyday.Id, ToAccountId = loan.Id, AmountCents = 60_000_000, Name = "Onto the loan" } });
 
-        var words = Words(await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1"));
+        var words = Words(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}?years=1"));
 
         Assert.Contains("Payments into Home loan stop in March 2027, when it is paid off. The rest of the money stays in the account it came from.", words);
         Assert.Contains("Home loan is paid off in March 2027", words);
@@ -510,7 +510,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
         }
 
         await api.UpdateChangeAsync(new() { ScenarioId = scenario.Id, Id = scenario.Changes[0].Id, Change = Shared(6_000) }, Ct);
-        using var second = await home.PutRawAsync($"/v1/scenarios/{scenario.Id}/changes/{scenario.Changes[0].Id}", new UpdateChangeRequest { Change = Shared(3_000) });
+        using var second = await home.PutRawAsync($"/prospera/v1/scenarios/{scenario.Id}/changes/{scenario.Changes[0].Id}", new UpdateChangeRequest { Change = Shared(3_000) });
 
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
         Assert.Equal(6_000, (await api.GetScenarioAsync(scenario.Id, Ct)).Changes[0].BuyCar.Owners.Single(o => o.PersonId == home.Alex.Id).BasisPoints);

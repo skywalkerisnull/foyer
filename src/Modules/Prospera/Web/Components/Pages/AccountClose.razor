@@ -1,4 +1,4 @@
-@page "/accounts/{id:guid}/close"
+@page "/prospera/accounts/{id:guid}/close"
 @attribute [Panel(Modal = true)]
 @inherits AccountPanelBase
 @using Prospera.Server.Infrastructure
@@ -17,7 +17,7 @@
         {
             <div>
                 <p>@(items.Count == 1 ? "This recurring item uses" : "These recurring items use") it:</p>
-                <ul class="rows">@foreach (var item in items) { <li><span class="row-main"><PanelLink Href="@($"/recurring/{item.Id}")" Query="false" Class="row-name">@item.Name</PanelLink><span class="row-meta">Next due @DayText.Short(item.NextDue)</span></span><span class="amount"><Money Cents="Math.Abs(item.AmountCents)" /></span></li> }</ul>
+                <ul class="rows">@foreach (var item in items) { <li><span class="row-main"><PanelLink Href="@($"/prospera/recurring/{item.Id}")" Query="false" Class="row-name">@item.Name</PanelLink><span class="row-meta">Next due @DayText.Short(item.NextDue)</span></span><span class="amount"><Money Cents="Math.Abs(item.AmountCents)" /></span></li> }</ul>
                 <p>Once the account is closed, @(items.Count == 1 ? "it ends: it" : "they end: they") won't be counted in safe to spend or the forecast. If another account takes over, add @(items.Count == 1 ? "it" : "them") again there.</p>
             </div>
         }

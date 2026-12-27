@@ -22,7 +22,7 @@
     [Parameter, EditorRequired] public Account Account { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
 
-    private string Form => $"/accounts/{Account.Id}/rental";
+    private string Form => $"/prospera/accounts/{Account.Id}/rental";
 
     private RentalDetail? rental;
     private IReadOnlyList<RecurringItem>? items;

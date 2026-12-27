@@ -8,6 +8,6 @@ internal sealed class DesignTimeFactory : IDesignTimeDbContextFactory<ProsperaDb
 {
     public ProsperaDbContext CreateDbContext(string[] args) =>
         new(new DbContextOptionsBuilder<ProsperaDbContext>()
-            .UseNpgsql("Host=localhost;Database=prospera_design")
+            .UseNpgsql("Host=unused", n => n.MigrationsHistoryTable("__EFMigrationsHistory", ProsperaModule.Id))
             .Options);
 }

@@ -19,14 +19,14 @@ public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetim
     private Account holding = null!, loan = null!;
     private Envelope parked = null!, homeLoan = null!, bills = null!;
 
-    private string Page => $"/week/settings/accounts/{holding.Id}";
+    private string Page => $"/prospera/week/settings/accounts/{holding.Id}";
 
     public async ValueTask InitializeAsync()
     {
         scene = await BudgetScene.CreateAsync(fixture);
         var subject = ProsperaFixture.NewSubject("Kim");
         using var api = await fixture.ApiClientAsync(scene.Host, Prospera.Server.Auth.ProsperaRoles.Member, subject);
-        await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
         browser = await ProsperaFixture.PageClientAsync(scene.Host, subject);
         (holding, loan) = (await AddAsync("Loan holding", AccountKind.Savings), await AddAsync("Home loan", AccountKind.Mortgage, -500_000_00));
         parked = (await scene.EnvelopeAsync(500_00, kind: EnvelopeKind.SetAside, account: holding, name: "Parked")).Envelope;
@@ -110,9 +110,9 @@ public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task What_cant_be_previewed_is_refused()
     {
         var super = await scene.Home.AddAsync(AccountKind.Super);
-        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/accounts/{super.Id}/preview?in_budget=true").AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/accounts/{Guid.NewGuid()}/preview").AssertRefusedAsync(StatusCode.NotFound);
-        using var page = await browser.GetAsync($"/week/settings/accounts/{super.Id}", Ct);
+        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/budgets/accounts/{super.Id}/preview?in_budget=true").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/budgets/accounts/{Guid.NewGuid()}/preview").AssertRefusedAsync(StatusCode.NotFound);
+        using var page = await browser.GetAsync($"/prospera/week/settings/accounts/{super.Id}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
     }
 
@@ -120,10 +120,10 @@ public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task The_offer_leads_to_what_would_change_and_to_both_answers()
     {
         const string Offer = "Money passes through Loan holding. Count it in the joint budget, so each dollar counts for what it paid?";
-        Assert.Contains("Money passes through Loan holding. Count it?", await browser.ReadPageAsync("/week"));
-        Assert.Contains(Offer, await browser.ReadPageAsync("/week/settings"));
-        Assert.Contains(Offer, await browser.ReadPageAsync("/flow"));
-        Assert.DoesNotContain("Money passes through", await browser.ReadPageAsync("/week?date=2026-12-01"));
+        Assert.Contains("Money passes through Loan holding. Count it?", await browser.ReadPageAsync("/prospera/week"));
+        Assert.Contains(Offer, await browser.ReadPageAsync("/prospera/week/settings"));
+        Assert.Contains(Offer, await browser.ReadPageAsync("/prospera/flow"));
+        Assert.DoesNotContain("Money passes through", await browser.ReadPageAsync("/prospera/week?date=2026-12-01"));
 
         var page = await browser.ReadPageAsync(Page);
         Assert.Contains("Counted in no budget.", page);
@@ -133,15 +133,15 @@ public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.Contains("Prospera won't ask about Loan holding again.", page);
 
         using var left = await browser.SendFormAsync(Page, Page + "/leave");
-        Assert.Equal("/week/settings", left.Headers.Location!.OriginalString);
-        Assert.DoesNotContain("Money passes through", await browser.ReadPageAsync("/week"));
-        Assert.DoesNotContain(Offer, await browser.ReadPageAsync("/week/settings"));
+        Assert.Equal("/prospera/week/settings", left.Headers.Location!.OriginalString);
+        Assert.DoesNotContain("Money passes through", await browser.ReadPageAsync("/prospera/week"));
+        Assert.DoesNotContain(Offer, await browser.ReadPageAsync("/prospera/week/settings"));
         Assert.DoesNotContain("won't ask about", await browser.ReadPageAsync(Page));
 
         using var counted = await browser.SendFormAsync(Page, Page + "/count");
         Assert.Equal((0, 1_500_00, 300_00), await SpentAsync());
         Assert.Contains("Counted in the joint budget.", await browser.ReadPageAsync(Page));
-        Assert.Contains("Counted in the joint budget.", await browser.ReadPageAsync($"/accounts/{holding.Id}"));
+        Assert.Contains("Counted in the joint budget.", await browser.ReadPageAsync($"/prospera/accounts/{holding.Id}"));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetim
             RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(2026, 2, 1), PaidFromAccountId = scene.Everyday.Id, ChargeDay = 1,
         };
         await scene.Api.SetAccountTermsAsync(new() { AccountId = loan.Id, Loan = terms }, Ct);
-        var url = $"/accounts/{loan.Id}";
+        var url = $"/prospera/accounts/{loan.Id}";
         Assert.Contains(Offer, await browser.ReadPageAsync(url));
 
         using var saved = await browser.SendFormAsync(url, url + "/paid-from");

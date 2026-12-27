@@ -15,7 +15,7 @@ public class NetWorthApiTests(ProsperaFixture fixture)
     private static WorthTotals Totals(long assets, long debts) => new() { AssetsCents = assets, DebtsCents = debts, NetCents = assets + debts };
 
     private static Task<GetMoneyInOutResponse> MonthAsync(Household home, Person? person, int month = 2) =>
-        home.GetAsync<GetMoneyInOutResponse>($"/v1/money-in-out?year=2026&month={month}&person_id={person?.Id}");
+        home.GetAsync<GetMoneyInOutResponse>($"/prospera/v1/money-in-out?year=2026&month={month}&person_id={person?.Id}");
 
     [Fact]
     public async Task Mortgage_and_property_net_correctly()
@@ -29,7 +29,7 @@ public class NetWorthApiTests(ProsperaFixture fixture)
         await home.SpendAsync(loan, Day(2026, 2, 1), 1_000_00);
         await home.AddAsync(AccountKind.Super); // no value yet: counts for nothing
 
-        var worth = await home.GetAsync<GetNetWorthResponse>("/v1/net-worth");
+        var worth = await home.GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth");
 
         Assert.Equal(Today.ToProto(), worth.Date);
         Assert.Equal(Totals(450_000_01, -249_500_01), worth.People.Single(p => p.PersonId == home.Alex.Id).Totals);
@@ -60,8 +60,8 @@ public class NetWorthApiTests(ProsperaFixture fixture)
         await home.RecordAsync(fund, Day(2026, 3, 20), 333);
         await home.RecordAsync(fund, Day(2026, 5, 20), 999);
 
-        var worth = await home.GetAsync<GetNetWorthResponse>("/v1/net-worth");
-        var points = (await home.GetAsync<GetNetWorthHistoryResponse>($"/v1/net-worth/history?range=HISTORY_RANGE_{range}")).Points;
+        var worth = await home.GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth");
+        var points = (await home.GetAsync<GetNetWorthHistoryResponse>($"/prospera/v1/net-worth/history?range=HISTORY_RANGE_{range}")).Points;
 
         Assert.Equal((worth.Date, worth.Household.NetCents), (points[^1].Date, points[^1].HouseholdCents));
         Assert.Equal(worth.People.Select(p => (p.PersonId, p.Totals.NetCents)), points[^1].People.Select(p => (p.PersonId, p.AmountCents)));
@@ -82,10 +82,10 @@ public class NetWorthApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         var paid = await home.SpendAsync(account, Day(2026, 2, 1), -9_111_111);
         var received = await home.SpendAsync(await home.AddAsync(), Day(2026, 2, 1), 9_111_111);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
         var fund = await home.AddAsync(AccountKind.Super);
         var marked = await home.SpendAsync(account, Day(2026, 2, 1), -300);
-        await home.PostAsync<Transaction>($"/v1/transactions/{marked.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id });
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{marked.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id });
 
         Assert.Equal(new GetMoneyInOutResponse(), await MonthAsync(home, home.Alex));
     }
@@ -113,6 +113,6 @@ public class NetWorthApiTests(ProsperaFixture fixture)
         Assert.Equal((500, -100, 25, -35), (sam.IncomeCents, sam.SpendingCents, sam.UncategorisedInCents, sam.UncategorisedOutCents));
         Assert.Equal((pay.Id, pay.Name, 501), (alex.Income.Single().CategoryId, alex.Income.Single().Name, alex.Income.Single().AmountCents));
         Assert.Equal(-201, all.Spending.Single(c => c.CategoryId == food.Id).AmountCents);
-        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/money-in-out?year=2026&month=13").AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/money-in-out?year=2026&month=13").AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 }

@@ -7,17 +7,17 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of the shares pages.</summary>
 internal static class ShareForms
 {
-    public const string ListPage = "/shares", AddPage = "/shares/add", PricesPage = "/shares/prices", PastePage = "/shares/prices/paste";
-    public const string HoldingPage = "/shares/{account:guid}/{security:guid}";
+    public const string ListPage = "/prospera/shares", AddPage = "/prospera/shares/add", PricesPage = "/prospera/shares/prices", PastePage = "/prospera/shares/prices/paste";
+    public const string HoldingPage = "/prospera/shares/{account:guid}/{security:guid}";
     /// <summary>Chosen in place of a security, to type a new one.</summary>
     public const string New = "new";
 
     /// <summary>The input for one security's price where many are typed at once.</summary>
     public static string PriceName(string securityId) => $"price_{securityId}";
 
-    public static void MapShareForms(this WebApplication app)
+    public static void MapShareForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/shares/account/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/shares/account/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
             var request = new CreateAccountRequest { Name = form["name"].ToString(), Institution = form["institution"].ToString(), Kind = AccountKind.Shares, Source = BalanceSource.Holdings, Owners = { typed.Owners() } };
@@ -26,7 +26,7 @@ internal static class ShareForms
             return Results.LocalRedirect(ShareText.Add(HoldingEntryKind.AlreadyOwn, account.Id));
         });
 
-        app.MapForm("/shares/add/{kind}", AddPage, async (string kind, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/shares/add/{kind}", AddPage, async (string kind, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             if (ShareText.KindOf(kind) is var what && what == HoldingEntryKind.Unspecified) throw new ApiNotFoundException();
             var entry = await api.CreateEntryAsync(new EntryInput(form, what).Create(), ct);
@@ -105,7 +105,7 @@ internal static class ShareForms
             DayText.TryParse(date, out var day) ? api.DeleteSplitAsync(new() { SecurityId = $"{security}", Date = day.ToProto() }, ct) : throw new ApiNotFoundException());
 
         // Saves nothing: the page shows what was read, with a form that does.
-        app.MapForm("/shares/prices/preview", PastePage, (HttpContext _) => FormEndpoints.ShowPage());
+        app.MapForm("/prospera/shares/prices/preview", PastePage, (HttpContext _) => FormEndpoints.ShowPage());
 
         app.MapForm(PastePage, PastePage, async (HttpContext context, IFormCollection form, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
         {
@@ -127,7 +127,7 @@ internal static class ShareForms
             return Results.LocalRedirect(ListPage);
         });
 
-        app.MapForm("/shares/prices/record", PricesPage, async (HttpContext context, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/shares/prices/record", PricesPage, async (HttpContext context, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var date = typed.Day("date", form["date"]);

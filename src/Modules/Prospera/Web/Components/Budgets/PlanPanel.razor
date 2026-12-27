@@ -3,15 +3,15 @@
     <h2 id="adds-up">Does the plan add up?</h2>
     @if (Plan.IncomeCents == 0 && Plan.ContributionsInCents == 0)
     {
-        <p>No regular pay or contribution is known, so this can't be said yet. <a class="tap tap--after" href="/recurring">Add it to bills and income</a></p>
+        <p>No regular pay or contribution is known, so this can't be said yet. <a class="tap tap--after" href="/prospera/recurring">Add it to bills and income</a></p>
         @if (Plan.EnvelopesCents > 0) { <p>Your envelopes come to <Money Cents="Plan.EnvelopesCents" /> a week.</p> }
     }
     else
     {
         <dl class="sums">
-            @if (Plan.IncomeCents != 0) { <dt>Income, as a weekly amount</dt><dd><a href="/recurring"><Money Cents="Plan.IncomeCents" /></a></dd> }
-            @if (Plan.ContributionsInCents != 0) { <dt>Contributions in, as a weekly amount</dt><dd><a href="/recurring"><Money Cents="Plan.ContributionsInCents" /></a></dd> }
-            @if (Plan.ContributionsOutCents != 0) { <dt>Contributions out, as a weekly amount</dt><dd><a href="/recurring"><Money Cents="-Plan.ContributionsOutCents" /></a></dd> }
+            @if (Plan.IncomeCents != 0) { <dt>Income, as a weekly amount</dt><dd><a href="/prospera/recurring"><Money Cents="Plan.IncomeCents" /></a></dd> }
+            @if (Plan.ContributionsInCents != 0) { <dt>Contributions in, as a weekly amount</dt><dd><a href="/prospera/recurring"><Money Cents="Plan.ContributionsInCents" /></a></dd> }
+            @if (Plan.ContributionsOutCents != 0) { <dt>Contributions out, as a weekly amount</dt><dd><a href="/prospera/recurring"><Money Cents="-Plan.ContributionsOutCents" /></a></dd> }
             <dt>Envelopes this week</dt><dd><Money Cents="-Plan.EnvelopesCents" /></dd>
             <dt class="sums-total">Not given a job</dt><dd class="sums-total"><span><Money Cents="Plan.NotGivenAJobCents" /> a week</span></dd>
         </dl>

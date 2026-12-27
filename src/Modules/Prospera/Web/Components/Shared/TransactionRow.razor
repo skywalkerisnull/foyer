@@ -66,10 +66,10 @@
     private bool CanCategorise => IsOpen && !IsTransfer && !IsSplit;
     private bool IsSplit => Row.Parts.Count > 0;
     private bool IsTransfer => Row.TransferAccountId.Length > 0;
-    private string Panel => "/transactions/" + Row.Id;
+    private string Panel => "/prospera/transactions/" + Row.Id;
     /// <summary>The end of the id is the random part, and enough for one page.</summary>
     private string Pop => "cat-" + Row.Id[^12..];
-    private string Query => Filter.Url()["/transactions".Length..];
+    private string Query => Filter.Url()["/prospera/transactions".Length..];
 
     private string Part(SplitPart part) => $"{Names.Category(part.CategoryId)?.Name ?? "Unknown category"} {MoneyText.Format(Math.Abs(part.AmountCents))}"
         + (part.Note.Length > 0 ? $", {part.Note}" : "") + (part.CountsForBudgetId.Length > 0 && part.CountsForBudgetId != own ? $", for {SharingText.For(part.CountsForBudgetId, Names)}" : "");
@@ -78,6 +78,6 @@
     {
         category = Names.Category(Row.CategoryId);
         own = Names.Account(Row.AccountId) is { } account ? SharingText.OwnerOf(account, Names) : "";
-        error = State.Refused is { } refused && refused.Action == $"/transactions/{Row.Id}/categorise" ? refused.Errors.Values.FirstOrDefault() : null;
+        error = State.Refused is { } refused && refused.Action == $"/prospera/transactions/{Row.Id}/categorise" ? refused.Errors.Values.FirstOrDefault() : null;
     }
 }

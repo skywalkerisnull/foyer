@@ -62,7 +62,7 @@ public class RefusalTests
     {
         site.TokenForAnyone = false;
         Assert.Contains("isn't the mock one", await RefusedAsync(Load("--yes")));
-        Assert.DoesNotContain(site.Asked, a => a.Contains("/v1/", StringComparison.Ordinal));
+        Assert.DoesNotContain(site.Asked, a => a.Contains("/prospera/v1/", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class RefusalTests
     {
         site.Accounts = """{"accounts":[{"id":"a","name":"Closed long ago"}]}""";
         Assert.Contains("already has accounts", await RefusedAsync(Load("--yes")));
-        Assert.Contains(site.Asked, a => a.EndsWith("/v1/accounts?include_closed=true", StringComparison.Ordinal));
+        Assert.Contains(site.Asked, a => a.EndsWith("/prospera/v1/accounts?include_closed=true", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public class RefusalTests
         {
             var address = request.RequestUri!.AbsoluteUri;
             Asked.Add(address);
-            if (address.Contains("/v1/", StringComparison.Ordinal) && request.Method != HttpMethod.Get) Writes++;
+            if (address.Contains("/prospera/v1/", StringComparison.Ordinal) && request.Method != HttpMethod.Get) Writes++;
             if (address.EndsWith("/token", StringComparison.Ordinal))
             {
                 var form = await request.Content!.ReadAsStringAsync(cancellationToken);
@@ -191,11 +191,11 @@ public class RefusalTests
             return request.RequestUri.AbsolutePath switch
             {
                 "/prospera/.well-known/openid-configuration" => Answer(HttpStatusCode.OK, $$"""{"issuer":"{{Issuer}}","token_endpoint":"{{TokenEndpoint}}"}"""),
-                "/v1/me" => stranger ? Answer(StrangerAnswer.Status, StrangerAnswer.Body) : Answer(HttpStatusCode.OK, Me),
-                "/v1/accounts" => Answer(HttpStatusCode.OK, Accounts),
-                "/v1/people" => Answer(HttpStatusCode.OK, People),
-                "/v1/net-worth" => Answer(HttpStatusCode.OK, """{"date":{"year":2026,"month":12,"day":25}}"""),
-                "/v1/categories" => Answer(HttpStatusCode.OK, "{}"),
+                "/prospera/v1/me" => stranger ? Answer(StrangerAnswer.Status, StrangerAnswer.Body) : Answer(HttpStatusCode.OK, Me),
+                "/prospera/v1/accounts" => Answer(HttpStatusCode.OK, Accounts),
+                "/prospera/v1/people" => Answer(HttpStatusCode.OK, People),
+                "/prospera/v1/net-worth" => Answer(HttpStatusCode.OK, """{"date":{"year":2026,"month":12,"day":25}}"""),
+                "/prospera/v1/categories" => Answer(HttpStatusCode.OK, "{}"),
                 _ => Answer(HttpStatusCode.NotFound, ""),
             };
         }

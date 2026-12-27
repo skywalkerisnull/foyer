@@ -1,8 +1,8 @@
-@page "/categories/{Id}/archive"
+@page "/prospera/categories/{Id}/archive"
 @attribute [Panel(Modal = true)]
 @inherits CategoryPanelBase
 @if (Category is null) { return; } @* still loading *@
-<PanelPage Title="@($"Archive {Category.Name}?")" Back="/categories">
+<PanelPage Title="@($"Archive {Category.Name}?")" Back="/prospera/categories">
     @if (Category.Archived)
     {
         <p>It is archived already.</p>

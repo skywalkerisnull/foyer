@@ -8,40 +8,40 @@ namespace Prospera.Server.Web;
 /// <summary>The form posts of the account pages.</summary>
 internal static class AccountForms
 {
-    private const string ListPage = "/accounts";
-    private const string AccountPage = "/accounts/{id:guid}";
+    private const string ListPage = "/prospera/accounts";
+    private const string AccountPage = "/prospera/accounts/{id:guid}";
 
-    public static void MapAccountForms(this WebApplication app)
+    public static void MapAccountForms(this IEndpointRouteBuilder app)
     {
         // The one place that remembers a grouping. The address says it too, so back and links keep it.
-        app.MapForm("/accounts/group", ListPage, (HttpContext context, [FromForm] string? by) =>
+        app.MapForm("/prospera/accounts/group", ListPage, (HttpContext context, [FromForm] string? by) =>
         {
             var chosen = AccountsAddress.Parse(by) ?? AccountGrouping.Kind;
             AccountsAddress.Save(context, chosen);
             return Results.Redirect(LocalUrl.Safe((AccountsAddress.Of(context.Request) with { By = chosen, SaysBy = true }).Link(closed: context.Request.Query["closed"] == "true")));
         });
 
-        app.MapForm("/accounts/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
             var (request, value) = typed.New();
             typed.ThrowIfInvalid();
             var account = await api.CreateAccountAsync(request, ct);
             if (value is { } cents) await api.RecordValueAsync(new() { AccountId = account.Id, Date = request.OpeningDate, AmountCents = cents }, ct);
-            return Results.Redirect($"/accounts/{account.Id}");
+            return Results.Redirect($"/prospera/accounts/{account.Id}");
         });
 
-        app.MapForm("/accounts/{id:guid}/edit", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/edit", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
             var before = await api.GetAccountAsync(id.ToString(), ct);
             var request = typed.Edit(before, version);
             typed.ThrowIfInvalid();
             await api.UpdateAccountAsync(request, ct);
-            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/accounts/{id}/offset/add?became=offset" : $"/accounts/{id}");
+            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/prospera/accounts/{id}/offset/add?became=offset" : $"/prospera/accounts/{id}");
         });
 
-        app.MapForm("/accounts/{id:guid}/value", AccountPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/value", AccountPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
             var account = await api.GetAccountAsync(id.ToString(), ct);
@@ -55,14 +55,14 @@ internal static class AccountForms
             await api.RecordValueAsync(request, ct);
         });
 
-        app.MapForm("/accounts/{id:guid}/values/{date}/delete", AccountPage, async (Guid id, string date, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/values/{date}/delete", AccountPage, async (Guid id, string date, ProsperaApiClient api, CancellationToken ct) =>
         {
             if (!DayText.TryParse(date, out var day)) throw new ApiNotFoundException();
             await api.DeleteValueAsync(new() { AccountId = id.ToString(), Date = day.ToProto() }, ct);
-            return Results.Redirect($"/accounts/{id}/values");
+            return Results.Redirect($"/prospera/accounts/{id}/values");
         });
 
-        app.MapForm("/accounts/{id:guid}/close", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/close", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
             var request = new CloseAccountRequest { Id = id.ToString(), Version = version, ClosedOn = typed.Day("closed_on") };
@@ -71,16 +71,16 @@ internal static class AccountForms
         });
 
         // Its recorded values stay either way, so this can be undone while nothing is entered.
-        app.MapForm("/accounts/{id:guid}/holdings", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
-            SetSourceAsync(id, version, BalanceSource.Holdings, $"/shares/add?kind=already-own&account={id}", api, ct));
+        app.MapForm("/prospera/accounts/{id:guid}/holdings", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+            SetSourceAsync(id, version, BalanceSource.Holdings, $"/prospera/shares/add?kind=already-own&account={id}", api, ct));
 
-        app.MapForm("/accounts/{id:guid}/holdings/undo", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
-            SetSourceAsync(id, version, BalanceSource.Values, $"/accounts/{id}", api, ct));
+        app.MapForm("/prospera/accounts/{id:guid}/holdings/undo", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+            SetSourceAsync(id, version, BalanceSource.Values, $"/prospera/accounts/{id}", api, ct));
 
-        app.MapForm("/accounts/{id:guid}/reopen", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/reopen", AccountPage, (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.ReopenAccountAsync(new() { Id = id.ToString(), Version = version }, ct));
 
-        app.MapForm("/accounts/{id:guid}/delete", AccountPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/delete", AccountPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.DeleteAccountAsync(id.ToString(), ct);
             return Results.Redirect(ListPage);

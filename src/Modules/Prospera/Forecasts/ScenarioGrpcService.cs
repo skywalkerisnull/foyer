@@ -14,7 +14,7 @@ namespace Prospera.Server.Forecasts;
 
 /// <summary>What-if scenarios, and how they compare.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner, HouseholdMemory memory) : ScenarioService.ScenarioServiceBase
+public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ForecastRunner runner, HouseholdMemory memory, SideBySide sides) : ScenarioService.ScenarioServiceBase
 {
     private const int CombinationsMax = 3;
     private const int TriedMax = 20;
@@ -231,7 +231,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         {
             var ready = await services.GetRequiredService<ForecastRunner>().ReadAsync(years, combinations, stopping);
             var goals = await services.GetRequiredService<ProsperaDbContext>().Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(stopping);
-            return () => CompareAsync(ready, combinations, goals);
+            return () => CompareAsync(sides, ready, combinations, goals);
         }, compared => compared.CalculateSize() * HouseholdMemory.BytesEach, context);
     }
 
@@ -267,7 +267,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
             if (forAssistant) await RefusePayAsync(records, tried, stopping);
             var ready = new ReadyToRun(built, [[], tried], await forecasts.NamesAsync(tried, stopping));
             var goals = await records.Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(stopping);
-            return () => CompareAsync(ready, [[], []], goals);
+            return () => CompareAsync(sides, ready, [[], []], goals);
         }, _ => long.MaxValue, ct);
         return new() { Baseline = compared.Baseline, Changed = compared.Combinations[0] };
     }
@@ -282,18 +282,18 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
     private static bool IsAssistant(ServerCallContext context) => context.GetHttpContext().User.IsAssistant();
 
     /// <summary>Runs today's plan, which is the first, and each other combination side by side, and says how they differ.</summary>
-    private static async Task<CompareScenariosResponse> CompareAsync(ReadyToRun ready, List<IReadOnlyList<Guid>> combinations, IReadOnlyList<GoalEntity> goals)
+    private static async Task<CompareScenariosResponse> CompareAsync(SideBySide sides, ReadyToRun ready, List<IReadOnlyList<Guid>> combinations, IReadOnlyList<GoalEntity> goals)
     {
-        var baseline = SideBySide.RunAsync(() => ForecastRunner.Run(ready, 0));
+        var baseline = sides.RunAsync(() => ForecastRunner.Run(ready, 0));
         var plan = After(baseline, ran => new DailyMoney(ran.Result));
         var results = await Task.WhenAll(combinations.Select(async (ids, at) =>
         {
-            var run = at == 0 ? baseline : SideBySide.RunAsync(() => ForecastRunner.Run(ready, at));
+            var run = at == 0 ? baseline : sides.RunAsync(() => ForecastRunner.Run(ready, at));
             var forecast = After(run, ran => ForecastRunner.ToMessage(ran));
             var money = at == 0 ? plan : After(run, ran => new DailyMoney(ran.Result));
-            var without = ForecastRunner.WithoutLoanChangesAsync(ready, at, baseline);
+            var without = ForecastRunner.WithoutLoanChangesAsync(sides, ready, at, baseline);
             await Task.WhenAll(baseline, run, forecast, plan, money, without);
-            return await SideBySide.RunAsync(() =>
+            return await sides.RunAsync(() =>
             {
                 var result = new ScenarioResult { ScenarioIds = { ids.Select(id => id.ToString()) }, Summary = Summarise(baseline.Result.Result, plan.Result, run.Result.Result, money.Result, without.Result?.Result), Forecast = forecast.Result };
                 result.Summary.Goals.AddRange(GoalLines.Ahead(goals, result.Forecast, run.Result.Result));
@@ -302,10 +302,10 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         }));
         return new() { Baseline = results[0], Combinations = { results.Skip(1) } };
 
-        static async Task<T> After<T>(Task<Ran> first, Func<Ran, T> then)
+        async Task<T> After<T>(Task<Ran> first, Func<Ran, T> then)
         {
             var ran = await first;
-            return await SideBySide.RunAsync(() => then(ran));
+            return await sides.RunAsync(() => then(ran));
         }
     }
 

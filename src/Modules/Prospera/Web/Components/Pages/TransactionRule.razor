@@ -1,4 +1,4 @@
-@page "/transactions/{id:guid}/rule"
+@page "/prospera/transactions/{id:guid}/rule"
 @attribute [Panel]
 @inherits TransactionPanelBase
 @if (Row is null) { return; } @* still loading *@
@@ -6,7 +6,7 @@
     @if (offer is null)
     {
         <p>@(Row.CategoryId.Length == 0 ? "Give it a category first." : "A rule does this already.")</p>
-        <a class="more" href="/categories">Categories and rules</a>
+        <a class="more" href="/prospera/categories">Categories and rules</a>
     }
     else
     {

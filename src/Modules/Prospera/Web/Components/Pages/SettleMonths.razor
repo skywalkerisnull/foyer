@@ -1,10 +1,10 @@
-@page "/settle/months"
+@page "/prospera/settle/months"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Month by month" Subtitle="What was bought for whom, and paid back" Back="/settle">
+<PanelPage Title="Month by month" Subtitle="What was bought for whom, and paid back" Back="/prospera/settle">
     @foreach (var owed in sharing.Owed)
     {
         <section aria-labelledby="@("owed-" + owed.BudgetId + owed.OtherBudgetId)">

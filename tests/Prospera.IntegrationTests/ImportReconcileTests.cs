@@ -19,31 +19,31 @@ public class ImportReconcileTests(ProsperaFixture fixture)
 
     private static async Task<Import> ImportAsync(Household home, Account account, string rows, string name, OpeningBalance? opening = null, int[]? include = null)
     {
-        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = name, Content = ByteString.CopyFromUtf8(Header + rows) });
-        var preview = await home.GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = name, Content = ByteString.CopyFromUtf8(Header + rows) });
+        var preview = await home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
         var request = new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken, NewOpening = opening };
         request.IncludeLines.AddRange(include ?? []);
-        return await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", request);
+        return await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", request);
     }
 
     private static Task<AccountReconciliation> StatementsAsync(Household home, Account account) =>
-        home.GetAsync<AccountReconciliation>($"/v1/accounts/{account.Id}/reconciliation");
+        home.GetAsync<AccountReconciliation>($"/prospera/v1/accounts/{account.Id}/reconciliation");
 
     /// <summary>Finishes a statement with these descriptions ticked.</summary>
     private static async Task ReconcileAsync(Household home, Account account, Date date, long cents, params string[] ticked)
     {
-        var open = await home.PostAsync<Reconciliation>($"/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = date, ClosingCents = cents });
+        var open = await home.PostAsync<Reconciliation>($"/prospera/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = date, ClosingCents = cents });
         var rows = (await home.TransactionsAsync(account)).Where(t => ticked.Contains(t.Description)).Select(t => t.Id);
-        await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { rows } });
+        await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { rows } });
         open = (await StatementsAsync(home, account)).Open;
-        using var finished = await home.PostRawAsync($"/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = open.Version });
+        using var finished = await home.PostRawAsync($"/prospera/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = open.Version });
         Assert.Equal(HttpStatusCode.OK, finished.StatusCode);
     }
 
-    private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/v1/imports/{import.Id}");
+    private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{import.Id}");
 
     private static Task<Import> RemoveAsync(Household home, Import import, string token = "") =>
-        token.Length == 0 ? home.RemoveImportAsync(import) : home.PostAsync<Import>($"/v1/imports/{import.Id}:undo", new UndoImportRequest { PlanToken = token });
+        token.Length == 0 ? home.RemoveImportAsync(import) : home.PostAsync<Import>($"/prospera/v1/imports/{import.Id}:undo", new UndoImportRequest { PlanToken = token });
 
     private static async Task<Date[]> DisagreeingAsync(Household home, Account account) =>
         [.. (await StatementsAsync(home, account)).Finished.Where(s => s.DifferenceCents != 0).Select(s => s.StatementDate)];
@@ -155,7 +155,7 @@ public class ImportReconcileTests(ProsperaFixture fixture)
         var seen = (await ReadAsync(home, one)).PlanToken;
         await ReconcileAsync(home, account, Day(2026, 2, 28), 980_00, "Grocer");
 
-        using var refused = await home.PostRawAsync($"/v1/imports/{one.Id}:undo", new UndoImportRequest { PlanToken = seen });
+        using var refused = await home.PostRawAsync($"/prospera/v1/imports/{one.Id}:undo", new UndoImportRequest { PlanToken = seen });
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
     }
@@ -172,7 +172,7 @@ public class ImportReconcileTests(ProsperaFixture fixture)
         await ReconcileAsync(home, account, Day(2026, 2, 28), 0, "Grocer");
         if (closed) await home.CloseAsync(await home.AccountAsync(account.Id));
 
-        var words = WebUtility.HtmlDecode(Pages.Words(await browser.ReadPageAsync($"/import/{one.Id}/undo")));
+        var words = WebUtility.HtmlDecode(Pages.Words(await browser.ReadPageAsync($"/prospera/import/{one.Id}/undo")));
 
         Assert.Contains("1 of the rows removed is reconciled", words);
         Assert.Contains("The statement of 28 Feb 2026 will no longer agree", words);

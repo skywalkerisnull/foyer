@@ -1,9 +1,9 @@
-@page "/import/{id:guid}"
+@page "/prospera/import/{id:guid}"
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @if (sentOn) { return; }
-<a class="back" href="/import"><Icon Name="left" />Import</a>
+<a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
 @if (preview is null && detail is not null && import?.Result is { } result)
 {
     var removed = import.State == ImportState.Undone;
@@ -17,7 +17,7 @@
                 @if (import.RemovedAt is { } at) { @($"Removed {DayText.Short(DateOnly.FromDateTime(Clock.Local(at.ToDateTimeOffset())))} by {PersonName(import.RemovedBy)}.") }
                 To import the file again, drop it on the Import page.
             </p>
-            <a class="btn" href="/import">Go to Import</a>
+            <a class="btn" href="/prospera/import">Go to Import</a>
         </Notice>
     }
     else
@@ -27,7 +27,7 @@
             <p><strong>@ImportWords.Count(result.Saved, "transaction") saved to @accountName.</strong> @(uncategorised == 0 ? "" : uncategorised == 1 ? "1 of them has no category yet." : uncategorised == import.TransactionCount ? "None of them has a category yet." : $"{ImportWords.Count(uncategorised, "of them has", "of them have")} no category yet.")</p>
             @if (uncategorised > 0)
             {
-                <a class="btn btn--primary" href="@($"/transactions?account_id={import.AccountId}&uncategorised=true")">Categorise them</a>
+                <a class="btn btn--primary" href="@($"/prospera/transactions?account_id={import.AccountId}&uncategorised=true")">Categorise them</a>
             }
         </Notice>
         @if (import.LinkedCount + import.WaitingCount > 0)
@@ -35,7 +35,7 @@
             <Notice Icon="transfer">
                 @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
                 @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") not in the other account's records yet. Import its file and they link by themselves.</p> }
-                <a class="btn" href="/transfers?show=linked">See them</a>
+                <a class="btn" href="/prospera/transfers?show=linked">See them</a>
             </Notice>
         }
         @if (import.RepeatCount > 0)
@@ -74,7 +74,7 @@
                 @if (result.Problems > 0) { <dt>Problems, not saved</dt><dd class="num">@Number(result.Problems)</dd> }
             </dl>
             @if (import.MovedOpening) { <p class="small">The account's opening date and balance were changed with this import.</p> }
-            <PanelLink Href="@($"/import/{Id}/undo")" Query="false" Class="btn btn--danger">Remove this import</PanelLink>
+            <PanelLink Href="@($"/prospera/import/{Id}/undo")" Query="false" Class="btn btn--danger">Remove this import</PanelLink>
         </section>
     }
     @if (detail.Transactions.Count > 0)
@@ -93,7 +93,7 @@
                                 <small>
                                     <Icon Name="alert" />Looks like “@similar.Description” on @ImportWords.Day(similar.Date),
                                     @if (row.SimilarImportId.Length == 0) { <text>added by hand.</text> }
-                                    else { <a href="@($"/import/{row.SimilarImportId}")">from @(fileNames.GetValueOrDefault(row.SimilarImportId, "another file"))</a> }
+                                    else { <a href="@($"/prospera/import/{row.SimilarImportId}")">from @(fileNames.GetValueOrDefault(row.SimilarImportId, "another file"))</a> }
                                 </small>
                             }
                         </span>
@@ -101,7 +101,7 @@
                     </li>
                 }
             </ul>
-            @if (import.TransactionCount > PageSize) { <p class="small soft">@ImportWords.Count(import.TransactionCount - PageSize, "more is", "more are") on the <a href="@($"/transactions?account_id={import.AccountId}")">account’s transactions</a>.</p> }
+            @if (import.TransactionCount > PageSize) { <p class="small soft">@ImportWords.Count(import.TransactionCount - PageSize, "more is", "more are") on the <a href="@($"/prospera/transactions?account_id={import.AccountId}")">account’s transactions</a>.</p> }
         </section>
     }
 
@@ -112,12 +112,12 @@ else if (preview is null || selection is null)
     <PageHead Title="This file is no longer held" />
     <Notice Tone="Notice.NoticeTone.Warn">
         <p>It was discarded, or uploaded more than a day ago without being imported. Nothing from it was saved. Upload it again to import it.</p>
-        <a class="btn" href="/import">Upload a file</a>
+        <a class="btn" href="/prospera/import">Upload a file</a>
     </Notice>
 }
 else if (preview.Import.AccountId.Length == 0)
 {
-    var action = $"/import/{Id}";
+    var action = $"/prospera/import/{Id}";
     <PageHead Title="Which account is this file from?" Subtitle="@($"{preview.Import.FileName}. Nothing is saved until you confirm.")" />
     @SameFile
     @if (preview.AccountNote.Length > 0) { <Notice Tone="Notice.NoticeTone.Warn"><p>@preview.AccountNote</p></Notice> }
@@ -139,7 +139,7 @@ else if (preview.Import.AccountId.Length == 0)
 }
 else
 {
-    var action = $"/import/{Id}";
+    var action = $"/prospera/import/{Id}";
     <PageHead Title="Check before importing" Subtitle="@($"{preview.Import.FileName}. Nothing is saved until you confirm.")">
         @if (preview.Mapping is not null)
         {
@@ -259,7 +259,7 @@ else
     /// <summary>An earlier opening is needed for what is ticked, or could be set with the account's first import.</summary>
     private bool OffersOpening => selection!.BeforeOpening > 0 || (preview!.FirstImport && preview.SuggestedOpening is not null);
 
-    private string RowsAddress => $"/import/{Id}/rows{Context.Request.QueryString}";
+    private string RowsAddress => $"/prospera/import/{Id}/rows{Context.Request.QueryString}";
 
     /// <summary>What was sent, when this page is shown from a post of the rows' form.</summary>
     private IFormCollection? Sent => Context.Request.HasFormContentType && Context.Request.Form.ContainsKey("new_opening") ? Context.Request.Form : null;
@@ -269,7 +269,7 @@ else
         if (Remove == "true")
         {
             sentOn = true;
-            Context.Response.Redirect($"/import/{Id}/undo");
+            Context.Response.Redirect($"/prospera/import/{Id}/undo");
             return;
         }
 
@@ -366,7 +366,7 @@ else
         }
         else
         {
-            <a class="btn" href="@(to < 1 || to > pages ? null : $"/import/{Id}?page={to}")" aria-disabled="@(to < 1 || to > pages ? "true" : null)">@label</a>
+            <a class="btn" href="@(to < 1 || to > pages ? null : $"/prospera/import/{Id}?page={to}")" aria-disabled="@(to < 1 || to > pages ? "true" : null)">@label</a>
         }</text>;
 
     private string Why
@@ -388,7 +388,7 @@ else
 
     private RenderFragment ColumnsFirst =>
         @<section class="panel">
-            <PostForm Action="@($"/import/{Id}/mapping")" Submit="Show the rows" Title="What do the columns hold?">
+            <PostForm Action="@($"/prospera/import/{Id}/mapping")" Submit="Show the rows" Title="What do the columns hold?">
                 <p>Prospera couldn't work this out from the file. Choose the columns to see its rows.</p>
                 <ImportColumns Preview="preview" />
             </PostForm>
@@ -425,7 +425,7 @@ else
             <Notice Tone="Notice.NoticeTone.Warn" Focus="true">
                 <div class="stack">
                     <p><strong>@ask.Mismatch</strong> A card can get a new number. Import into @name anyway?</p>
-                    <PostForm Action="@($"/import/{Id}/account")" Submit="@($"Yes, use {name}")" Cancel="true">
+                    <PostForm Action="@($"/prospera/import/{Id}/account")" Submit="@($"Yes, use {name}")" Cancel="true">
                         <input type="hidden" name="version" value="@preview!.Import.Version" />
                         <input type="hidden" name="account_id" value="@ask.AccountId" />
                         <input type="hidden" name="accept_mismatch" value="true" />
@@ -447,7 +447,7 @@ else
                         var label = $"{i + 1}. {(each.FileAccount.LastFour.Length > 0 ? $"Ending {each.FileAccount.LastFour}, " : "")}{into}";
                         <li>
                             <span class="list-main">
-                                @if (each.Id == Id.ToString()) { <strong aria-current="page">@label</strong> } else { <a href="@($"/import/{each.Id}")">@label</a> }
+                                @if (each.Id == Id.ToString()) { <strong aria-current="page">@label</strong> } else { <a href="@($"/prospera/import/{each.Id}")">@label</a> }
                                 <small>@(each.State == ImportState.Draft ? "Not imported yet" : each.State == ImportState.Undone ? "Undone" : "Imported")</small>
                             </span>
                         </li>

@@ -10,12 +10,12 @@ namespace Prospera.Server.Web;
 /// <summary>The forms that tell the forecast what it needs to know. One opened from the forecast goes back there for the next.</summary>
 internal static class ForecastForms
 {
-    public const string AssumptionsPage = "/forecast/assumptions";
-    private const string AccountPage = "/accounts/{id:guid}";
+    public const string AssumptionsPage = "/prospera/forecast/assumptions";
+    private const string AccountPage = "/prospera/accounts/{id:guid}";
 
-    public static void MapForecastForms(this WebApplication app)
+    public static void MapForecastForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/accounts/{id:guid}/terms", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/terms", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
         {
             var (account, saved) = (api.GetAccountAsync(id.ToString(), ct), api.GetAccountTermsAsync(id.ToString(), ct));
             await Task.WhenAll(account, saved);
@@ -30,16 +30,16 @@ internal static class ForecastForms
                 throw typed.BesideItsInput(e);
             }
 
-            return Done(context, $"/accounts/{id}#forecast");
+            return Done(context, $"/prospera/accounts/{id}#forecast");
         });
 
-        app.MapForm("/accounts/{id:guid}/terms/remove", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/terms/remove", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.SetAccountTermsAsync(new() { AccountId = id.ToString(), Version = version }, ct);
-            return Done(context, $"/accounts/{id}#forecast");
+            return Done(context, $"/prospera/accounts/{id}#forecast");
         });
 
-        app.MapForm("/recurring/{id}/pay", RecurringForms.ItemPage, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/pay", RecurringForms.ItemPage, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new RateFields(context.Request.Form);
             var asked = new SetPayDetailRequest
@@ -56,13 +56,13 @@ internal static class ForecastForms
             return Done(context, $"{RecurringForms.Item(id)}#pay");
         });
 
-        app.MapForm("/recurring/{id}/pay/remove", RecurringForms.ItemPage, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/{id}/pay/remove", RecurringForms.ItemPage, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.ClearPayDetailAsync(id, version, ct);
             return Done(context, $"{RecurringForms.Item(id)}#pay");
         });
 
-        app.MapForm("/accounts/{id:guid}/rental", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/rental", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new RateFields(context.Request.Form);
             var asked = new SetRentalDetailRequest
@@ -76,24 +76,24 @@ internal static class ForecastForms
             };
             typed.Fields.ThrowIfWrong();
             await api.SetRentalDetailAsync(asked, ct);
-            return Done(context, $"/accounts/{id}#rental");
+            return Done(context, $"/prospera/accounts/{id}#rental");
         });
 
-        app.MapForm("/accounts/{id:guid}/rental/remove", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/rental/remove", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.ClearRentalDetailAsync(id.ToString(), version, ct);
-            return Done(context, $"/accounts/{id}#rental");
+            return Done(context, $"/prospera/accounts/{id}#rental");
         });
 
         // "Show each person": the choice goes in the address and in a cookie, with the years that were shown.
-        app.MapForm("/forecast/people", "/forecast", (HttpContext context, [FromForm] string? people) =>
+        app.MapForm("/prospera/forecast/people", "/prospera/forecast", (HttpContext context, [FromForm] string? people) =>
         {
             PeopleInGraphs.Save(context, people == "1");
             var years = int.TryParse(context.Request.Query["years"], out var number) && ForecastAsk.Periods.Contains(number) ? number : 0;
             return Results.Redirect(new ForecastAsk(years, "") { EachPerson = people == "1", Show = ForecastAsk.ShowOf(context.Request) }.Page);
         });
 
-        app.MapForm("/forecast/assumptions/change", AssumptionsPage, async (HttpContext context, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/forecast/assumptions/change", AssumptionsPage, async (HttpContext context, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new RateFields(context.Request.Form);
             var asked = new Assumptions
@@ -113,9 +113,9 @@ internal static class ForecastForms
             await api.SetAssumptionsAsync(asked, ct);
         });
 
-        app.MapForm("/forecast/assumptions/reset", AssumptionsPage, ([FromForm] uint version, ProsperaApiClient api, CancellationToken ct) => (Task)api.ResetAssumptionsAsync(version, ct));
+        app.MapForm("/prospera/forecast/assumptions/reset", AssumptionsPage, ([FromForm] uint version, ProsperaApiClient api, CancellationToken ct) => (Task)api.ResetAssumptionsAsync(version, ct));
 
-        app.MapForm("/forecast/assumptions/people/{personId}/deductions", AssumptionsPage, async (HttpContext context, string personId, [FromForm] uint version,
+        app.MapForm("/prospera/forecast/assumptions/people/{personId}/deductions", AssumptionsPage, async (HttpContext context, string personId, [FromForm] uint version,
             [FromForm(Name = "other_deductions_yearly_cents")] string? deductions, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
@@ -128,7 +128,7 @@ internal static class ForecastForms
     /// <summary>What a link from the forecast adds to an address, so that its form is open and comes back afterwards.</summary>
     public const string FromForecast = "from=forecast";
 
-    public static bool IsFromForecast(HttpRequest request) => request.Query["from"] == "forecast" && AppPages.Exists("/forecast");
+    public static bool IsFromForecast(HttpRequest request) => request.Query["from"] == "forecast" && AppPages.Exists("/prospera/forecast");
 
     /// <summary>Details the API has, or null when it has none.</summary>
     public static async Task<T?> OrNoneAsync<T>(Task<T> details) where T : class
@@ -145,7 +145,7 @@ internal static class ForecastForms
 
     /// <summary>Back to the forecast when that asked for it, with the graph and years that its link brought along.</summary>
     private static IResult Done(HttpContext context, string otherwise) =>
-        Results.Redirect(IsFromForecast(context.Request) ? $"/forecast{QueryString.Create(context.Request.Query.Where(q => q.Key != "from"))}#next" : otherwise);
+        Results.Redirect(IsFromForecast(context.Request) ? $"/prospera/forecast{QueryString.Create(context.Request.Query.Where(q => q.Key != "from"))}#next" : otherwise);
 }
 
 /// <summary>Reads percentages and whole numbers.</summary>

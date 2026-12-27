@@ -1,4 +1,4 @@
-@page "/settle/payments/{id:guid}"
+@page "/prospera/settle/payments/{id:guid}"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @inject PageState State
@@ -7,7 +7,7 @@
     if (payment is null || names is null) return;
     var link = SettlingText.Link(payment);
 }
-<PanelPage Title="@($"What did this {MoneyText.Format(payment.AmountCents)} pay for?")" Subtitle="@SettlingText.Route(payment, names)" Back="/settle">
+<PanelPage Title="@($"What did this {MoneyText.Format(payment.AmountCents)} pay for?")" Subtitle="@SettlingText.Route(payment, names)" Back="/prospera/settle">
     @if (payment.How != SettledHow.Unspecified)
     {
         <section aria-labelledby="paid-for">

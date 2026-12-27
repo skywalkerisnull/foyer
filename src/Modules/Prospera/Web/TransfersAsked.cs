@@ -8,7 +8,7 @@ namespace Prospera.Server.Web;
 /// <param name="PageToken">Where the list of those linked goes on from; empty for the newest.</param>
 public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked.Step, string PageToken = "")
 {
-    public const string Page = "/transfers";
+    public const string Page = "/prospera/transfers";
     public const string Clear = "clear", Unsure = "unsure", Missing = "missing", Joined = "joined", Confirmed = "confirmed", Linked = "linked";
 
     /// <summary>How many of each the page itself shows.</summary>

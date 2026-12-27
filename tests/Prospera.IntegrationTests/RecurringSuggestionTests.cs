@@ -28,7 +28,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
     }
 
     private async Task<IReadOnlyList<RecurringSuggestion>> SuggestionsAsync() =>
-        (await home.GetAsync<ListRecurringSuggestionsResponse>("/v1/recurring/suggestions")).Suggestions;
+        (await home.GetAsync<ListRecurringSuggestionsResponse>("/prospera/v1/recurring/suggestions")).Suggestions;
 
     /// <summary>One on the 8th of each month from September to December.</summary>
     private async Task<List<Transaction>> SpendMonthlyAsync(string description, long cents, string categoryId = "", Account? from = null)
@@ -38,7 +38,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         return made;
     }
 
-    private Task<RecurringItem> AddItemAsync(RecurringSuggestion from, string categoryId) => home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+    private Task<RecurringItem> AddItemAsync(RecurringSuggestion from, string categoryId) => home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
     {
         Name = "Item", Kind = from.Kind, AccountId = from.AccountId, OtherAccountId = from.OtherAccountId, CategoryId = categoryId, AmountCents = from.AmountCents,
         Varies = from.Varies, Frequency = from.Frequency, FirstDue = from.NextDue, MatchText = from.MatchText,
@@ -78,7 +78,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         foreach (var day in days)
         {
             var (paid, received) = (await home.SpendAsync(account, day, -20000, "To savings"), await home.SpendAsync(savings, day, 20000, "From everyday"));
-            await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+            await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
         }
 
         var found = Assert.Single(await SuggestionsAsync());
@@ -105,7 +105,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         await AddItemAsync(second, category.Id);
 
         Assert.Empty(await SuggestionsAsync());
-        var due = (await home.GetAsync<ListOccurrencesResponse>("/v1/recurring/occurrences?from.year=2026&from.month=9&from.day=1&to.year=2026&to.month=12&to.day=25")).Occurrences;
+        var due = (await home.GetAsync<ListOccurrencesResponse>("/prospera/v1/recurring/occurrences?from.year=2026&from.month=9&from.day=1&to.year=2026&to.month=12&to.day=25")).Occurrences;
         Assert.Equal((8, 8), (due.Count(o => o.State == OccurrenceState.Paid), due.Select(o => o.TransactionId).Distinct().Count()));
     }
 
@@ -126,12 +126,12 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
         await SpendMonthlyAsync("Internet Co", -8900, (await home.AddCategoryAsync()).Id);
         var found = Assert.Single(await SuggestionsAsync());
-        var form = $"/recurring/add?kind=bill&from={found.Evidence[^1].TransactionId}";
+        var form = $"/prospera/recurring/add?kind=bill&from={found.Evidence[^1].TransactionId}";
 
-        var page = await browser.ReadPageAsync("/recurring");
+        var page = await browser.ReadPageAsync("/prospera/recurring");
         Assert.DoesNotContain("Nothing recurring yet", page);
         Assert.Contains("1 likely bill or pay found in your transactions.", Pages.Words(page));
-        page = await browser.ReadPageAsync("/recurring/found");
+        page = await browser.ReadPageAsync("/prospera/recurring/found");
         Assert.Contains("Seen 8 Sep, 8 Oct, 8 Nov and 8 Dec, $89.00 each time", page);
         Assert.Contains(form, WebUtility.HtmlDecode(page));
 
@@ -142,14 +142,14 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
             Assert.Matches($"<input (?=[^>]*name=\"{name}\")[^>]*value=\"{value}\"", filled);
         }
 
-        using var added = await browser.SendFormAsync(form, "/recurring/add",
+        using var added = await browser.SendFormAsync(form, "/prospera/recurring/add",
             ("name", "Internet Co"), ("account_id", found.AccountId), ("category_id", found.CategoryId), ("amount_cents", "89.00"), ("frequency", "Monthly"), ("first_due", "2027-01-08"), ("match_text", "INTERNET CO"));
 
-        Assert.StartsWith("/recurring?done=added&new=", added.Headers.Location!.OriginalString);
-        var item = Assert.Single((await home.GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items);
+        Assert.StartsWith("/prospera/recurring?done=added&new=", added.Headers.Location!.OriginalString);
+        var item = Assert.Single((await home.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring")).Items);
         Assert.Equal(("Internet Co", found.AccountId, found.CategoryId, -8900L, Frequency.Monthly, Day(2027, 1, 8), "INTERNET CO"),
             (item.Name, item.AccountId, item.CategoryId, item.AmountCents, item.Frequency, item.FirstDue, item.MatchText));
-        Assert.DoesNotContain("found in your transactions", await browser.ReadPageAsync("/recurring"));
+        Assert.DoesNotContain("found in your transactions", await browser.ReadPageAsync("/prospera/recurring"));
     }
 
     [Fact]
@@ -159,29 +159,29 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         await SpendMonthlyAsync("Lunch club", -2500);
         await SpendMonthlyAsync("Internet Co", -8900);
         var lunch = (await SuggestionsAsync()).Single(s => s.MatchText == "LUNCH CLUB");
-        var action = $"/recurring/suggestions/{lunch.Evidence[^1].TransactionId}/dismiss";
-        var page = await browser.ReadPageAsync("/recurring/found?who=joint");
+        var action = $"/prospera/recurring/suggestions/{lunch.Evidence[^1].TransactionId}/dismiss";
+        var page = await browser.ReadPageAsync("/prospera/recurring/found?who=joint");
 
         using var dismissed = await browser.SendAsync(Pages.FormRequest(page, action), TestContext.Current.CancellationToken);
         using var again = await browser.SendAsync(Pages.FormRequest(page, action), TestContext.Current.CancellationToken);
 
-        Assert.Equal("/recurring?who=joint&done=dismissed", dismissed.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/recurring?who=joint&done=dismissed", dismissed.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         await home.SpendAsync(account, Day(2026, 12, 24), -2500, "Lunch club");
         Assert.Equal("INTERNET CO", Assert.Single(await SuggestionsAsync()).MatchText);
-        Assert.Contains("said LUNCH CLUB in Test account isn't recurring", await browser.ReadPageAsync("/changes"));
+        Assert.Contains("said LUNCH CLUB in Test account isn't recurring", await browser.ReadPageAsync("/prospera/changes"));
     }
 
     [Fact]
     public async Task Dismissing_twice_is_fine_and_needs_an_account_and_a_key()
     {
         var request = new DismissRecurringSuggestionRequest { AccountId = account.Id, Key = "LUNCH CLUB" };
-        for (var i = 0; i < 2; i++) await home.PostAsync<DismissRecurringSuggestionResponse>("/v1/recurring/suggestions:dismiss", request);
+        for (var i = 0; i < 2; i++) await home.PostAsync<DismissRecurringSuggestionResponse>("/prospera/v1/recurring/suggestions:dismiss", request);
         Assert.Single(await home.ChangesAsync(account.Id), c => c.Action == "suggestion_dismissed");
 
-        await home.PostRawAsync("/v1/recurring/suggestions:dismiss", new DismissRecurringSuggestionRequest { AccountId = account.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync("/prospera/v1/recurring/suggestions:dismiss", new DismissRecurringSuggestionRequest { AccountId = account.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
         request.AccountId = Guid.NewGuid().ToString();
-        await home.PostRawAsync("/v1/recurring/suggestions:dismiss", request).AssertRefusedAsync(StatusCode.NotFound);
+        await home.PostRawAsync("/prospera/v1/recurring/suggestions:dismiss", request).AssertRefusedAsync(StatusCode.NotFound);
     }
 
     /// <summary>A bill whose amount varies, known only by the bank's words, would be paid by any debit.</summary>
@@ -196,7 +196,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
 
         await home.SpendAsync(account, Day(2026, 12, 23), -1500, "DIRECT DEBIT 777123 CITY GYM");
 
-        var due = (await home.GetAsync<ListOccurrencesResponse>("/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=1&to.year=2026&to.month=12&to.day=31")).Occurrences;
+        var due = (await home.GetAsync<ListOccurrencesResponse>("/prospera/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=1&to.year=2026&to.month=12&to.day=31")).Occurrences;
         Assert.Equal(OccurrenceState.Late, Assert.Single(due).State);
     }
 
@@ -206,7 +206,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
         var category = await home.AddCategoryAsync();
         await SpendMonthlyAsync("City council rates", -61000, category.Id);
-        var form = $"/recurring/add?kind=bill&from={Assert.Single(await SuggestionsAsync()).Evidence[^1].TransactionId}";
+        var form = $"/prospera/recurring/add?kind=bill&from={Assert.Single(await SuggestionsAsync()).Evidence[^1].TransactionId}";
 
         var page = await browser.ReadPageAsync(form);
         Assert.Contains("It will be recognised by CITY COUNCIL RATES and an amount within 5%", Pages.Words(page));
@@ -216,15 +216,15 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         Assert.Contains("also has other transactions with that text, such as City council rates search fee", Pages.Words(await browser.ReadPageAsync(form)));
 
         // Typed by hand: said once it is added, with the way to change it.
-        using var added = await browser.SendFormAsync("/recurring/add?kind=bill", "/recurring/add",
+        using var added = await browser.SendFormAsync("/prospera/recurring/add?kind=bill", "/prospera/recurring/add",
             ("name", "Rates"), ("account_id", account.Id), ("category_id", category.Id), ("amount_cents", "610.00"), ("frequency", "Monthly"), ("first_due", "2027-01-08"), ("match_text", "city council"));
-        var item = Assert.Single((await home.GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items);
-        Assert.Equal($"/recurring?done=added&new={item.Id}", added.Headers.Location!.OriginalString);
+        var item = Assert.Single((await home.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring")).Items);
+        Assert.Equal($"/prospera/recurring?done=added&new={item.Id}", added.Headers.Location!.OriginalString);
         page = await browser.ReadPageAsync(added.Headers.Location.OriginalString);
         Assert.Contains("also has other transactions with that text", Pages.Words(page));
-        Assert.Contains($"href=\"/recurring/{item.Id}", page);
+        Assert.Contains($"href=\"/prospera/recurring/{item.Id}", page);
 
-        using var refused = await browser.SendFormAsync("/recurring/add?kind=bill", "/recurring/add",
+        using var refused = await browser.SendFormAsync("/prospera/recurring/add?kind=bill", "/prospera/recurring/add",
             ("name", ""), ("account_id", account.Id), ("category_id", category.Id), ("amount_cents", "610.00"), ("frequency", "Monthly"), ("first_due", "2027-01-08"), ("match_text", "direct debit"));
         Assert.Contains("Banks put these words on many payments", await refused.ReadHtmlAsync());
     }

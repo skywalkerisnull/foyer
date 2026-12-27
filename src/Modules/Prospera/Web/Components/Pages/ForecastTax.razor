@@ -1,9 +1,9 @@
-@page "/forecast/tax"
+@page "/prospera/forecast/tax"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Tax" Back="/forecast">
+<PanelPage Title="Tax" Back="/prospera/forecast">
     <LaterPart Id="tax" Waits="waits">
         <Shape><ShapeLines Count="6" /></Shape>
         <ChildContent>

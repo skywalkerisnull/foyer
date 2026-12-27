@@ -8,7 +8,7 @@
         </summary>
         <div class="flow-inside" id="@(FlowPicture.CardId(Account.AccountId) + "-sums")">
             @Figures
-            <p class="actions"><a class="btn" href="@FlowText.Transactions(Flow, Account.AccountId)">Transactions<span class="visually-hidden"> in @Account.Name</span></a><a class="btn" href="/accounts/@Account.AccountId">Open the account<span class="visually-hidden"> @Account.Name</span></a></p>
+            <p class="actions"><a class="btn" href="@FlowText.Transactions(Flow, Account.AccountId)">Transactions<span class="visually-hidden"> in @Account.Name</span></a><a class="btn" href="/prospera/accounts/@Account.AccountId">Open the account<span class="visually-hidden"> @Account.Name</span></a></p>
         </div>
     </details>
 </li>
@@ -55,7 +55,7 @@
     private string Href(FlowMovement movement, FlowEnd end) => end.Kind switch
     {
         FlowEndKind.Account => FlowPicture.CardLink(end.AccountId),
-        FlowEndKind.ValuedAccount or FlowEndKind.MissingSide or FlowEndKind.OnItsWay => "/accounts/" + end.AccountId,
+        FlowEndKind.ValuedAccount or FlowEndKind.MissingSide or FlowEndKind.OnItsWay => "/prospera/accounts/" + end.AccountId,
         _ => FlowText.Transactions(Flow, Account.AccountId, movement),
     };
 

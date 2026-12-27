@@ -12,8 +12,8 @@ internal static class FormEndpoints
     /// handler returns (an htmx fragment, or a redirect elsewhere). When the API refuses, the page is shown again with the
     /// form open, what was typed, and what is wrong. Forged posts are refused, with form parameters or without.
     /// </summary>
-    /// <param name="app">Where to map it.</param>
-    /// <param name="pattern">The form's address. Its parameters include those of the page.</param>
+    /// <param name="app">Prospera's own routes, which begin with its first piece already.</param>
+    /// <param name="pattern">The form's whole address. Its parameters include those of the page.</param>
     /// <param name="page">The <c>@page</c> address of the page the form is on, exactly as written there.</param>
     /// <param name="handler">A minimal API handler. It may throw the <c>Api…Exception</c>s, which are what refuses the form.</param>
     public static RouteHandlerBuilder MapForm(this IEndpointRouteBuilder app, string pattern, string page, Delegate handler)
@@ -22,9 +22,10 @@ internal static class FormEndpoints
         var metadata = new FormPageMetadata(page);
         // After a refusal the browser shows the form's address: opening it again goes to the page. A form in a panel has a page of its
         // own at that address, which is also what a refusal shows.
-        if (!AppPages.AnyAt(pattern)) app.MapGet(pattern, (HttpContext context) => Results.Redirect(FormPage.Of(context))).WithMetadata(metadata);
-        return app.MapPost(pattern, handler)
+        if (!AppPages.AnyAt(pattern)) app.MapGet(ProsperaAddress.Within(pattern), (HttpContext context) => Results.Redirect(FormPage.Of(context))).WithMetadata(metadata);
+        return app.MapPost(ProsperaAddress.Within(pattern), handler)
             .WithMetadata(metadata, new RequireAntiforgeryTokenAttribute())
+            .AddEndpointFilter(LinkedPerson.RequireAsync)
             .AddEndpointFilter(RunAsync)
             .WithOrder(-1); // before the page at the same address, which would take a post too
     }

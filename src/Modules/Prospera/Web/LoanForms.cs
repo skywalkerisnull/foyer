@@ -7,18 +7,18 @@ namespace Prospera.Server.Web;
 /// <summary>Adding a loan, and from its account page a change to its rate or to the account that pays it.</summary>
 internal static class LoanForms
 {
-    private const string AccountPage = "/accounts/{id:guid}";
+    private const string AccountPage = "/prospera/accounts/{id:guid}";
 
-    public static void MapLoanForms(this WebApplication app)
+    public static void MapLoanForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/loans/add", "/loans/new", async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/loans/add", "/prospera/loans/new", async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new LoanInput(context.Request.Form);
             var request = typed.Read();
             try
             {
                 var account = await api.CreateLoanAsync(request, ct);
-                return Results.Redirect($"/accounts/{account.Id}?added={(typed.Purpose == "investment" ? "investment" : "loan")}");
+                return Results.Redirect($"/prospera/accounts/{account.Id}?added={(typed.Purpose == "investment" ? "investment" : "loan")}");
             }
             catch (ApiValidationException e)
             {
@@ -26,7 +26,7 @@ internal static class LoanForms
             }
         });
 
-        app.MapForm("/accounts/{id:guid}/rate", AccountPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/rate", AccountPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
             var saved = await api.GetAccountTermsAsync(id.ToString(), ct);
             if (saved.TermsCase != AccountTerms.TermsOneofCase.Loan) throw new ApiNotFoundException();
@@ -50,10 +50,10 @@ internal static class LoanForms
                 throw Renamed(e, field => field == $"rates[{at}].rate_bp" ? "rate" : field == $"rates[{at}].from" ? "rate_from" : field);
             }
 
-            return Results.Redirect($"/accounts/{id}");
+            return Results.Redirect($"/prospera/accounts/{id}");
         });
 
-        app.MapForm("/accounts/{id:guid}/paid-from", AccountPage, async (Guid id, [FromForm] uint version, [FromForm(Name = "paid_from_account_id")] string? paidFrom, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/paid-from", AccountPage, async (Guid id, [FromForm] uint version, [FromForm(Name = "paid_from_account_id")] string? paidFrom, ProsperaApiClient api, CancellationToken ct) =>
         {
             var saved = await api.GetAccountTermsAsync(id.ToString(), ct);
             if (saved.TermsCase != AccountTerms.TermsOneofCase.Loan) throw new ApiNotFoundException();

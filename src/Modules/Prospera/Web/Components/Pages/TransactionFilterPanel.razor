@@ -1,9 +1,9 @@
-@page "/transactions/filter"
+@page "/prospera/transactions/filter"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Filter" Back="/transactions">
-    <form class="form" method="get" action="/transactions" role="search">
+<PanelPage Title="Filter" Back="/prospera/transactions">
+    <form class="form" method="get" action="/prospera/transactions" role="search">
         @if (filter.Search.Length > 0) { <input type="hidden" name="search" value="@filter.Search" /> }
         <div class="field"><label for="f-text">Description or note</label><input class="input" id="f-text" name="text" type="search" value="@filter.Text" /></div>
         <div class="form-grid">
@@ -37,7 +37,7 @@
             <div class="field"><label for="f-from">From</label><input class="input" id="f-from" name="from" type="date" value="@filter.From" /></div>
             <div class="field"><label for="f-to">To</label><input class="input" id="f-to" name="to" type="date" value="@filter.To" /></div>
         </div>
-        <div class="actions"><button class="btn btn--primary" type="submit">Show</button><a class="btn" href="/transactions">Clear</a></div>
+        <div class="actions"><button class="btn btn--primary" type="submit">Show</button><a class="btn" href="/prospera/transactions">Clear</a></div>
     </form>
 </PanelPage>
 

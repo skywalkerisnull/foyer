@@ -1,10 +1,10 @@
-@page "/forecast/assumptions/reset"
+@page "/prospera/forecast/assumptions/reset"
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (assumed is null) { return; } @* still loading *@
 <PanelPage Title="Put them all back?" Back="@ForecastForms.AssumptionsPage">
     <p>Every assumption goes back to where it started. What you entered for an account stays.</p>
-    <PostForm Action="/forecast/assumptions/reset" Submit="Put them all back" Keep="Keep them" Said="Put back">
+    <PostForm Action="/prospera/forecast/assumptions/reset" Submit="Put them all back" Keep="Keep them" Said="Put back">
         <input type="hidden" name="version" value="@assumed.Version" />
     </PostForm>
 </PanelPage>

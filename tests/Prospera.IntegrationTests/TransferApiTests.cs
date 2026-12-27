@@ -22,7 +22,7 @@ public class TransferApiTests(ProsperaFixture fixture)
     private static LinkTransferRequest Link(Transaction outgoing, Transaction incoming) => new() { OutId = outgoing.Id, InId = incoming.Id };
 
     private static async Task<List<TransferSuggestion>> SuggestionsAsync(Household home, params string[] ids) =>
-        [.. (await home.GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions.Where(s => ids.Contains(s.Outgoing.Id) || ids.Contains(s.Incoming.Id))];
+        [.. (await home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest")).Suggestions.Where(s => ids.Contains(s.Outgoing.Id) || ids.Contains(s.Incoming.Id))];
 
     [Fact]
     public async Task Linking_clears_categories()
@@ -33,13 +33,13 @@ public class TransferApiTests(ProsperaFixture fixture)
         var suggestion = Assert.Single(await SuggestionsAsync(home, paid.Id));
         Assert.Equal((paid, received, true), (suggestion.Outgoing, suggestion.Incoming, suggestion.Unambiguous));
 
-        var linked = await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, received));
+        var linked = await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, received));
 
         Assert.Equal(("", received.AccountId, received.Id), (linked.Outgoing.CategoryId, linked.Outgoing.TransferAccountId, linked.Outgoing.TransferTransactionId));
         Assert.Equal(("", paid.AccountId, paid.Id), (linked.Incoming.CategoryId, linked.Incoming.TransferAccountId, linked.Incoming.TransferTransactionId));
         Assert.Equal(linked.Outgoing, await home.ReadAsync(paid));
         Assert.Empty(await SuggestionsAsync(home, paid.Id));
-        await home.PostRawAsync("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id }, CategoryId = category.Id })
+        await home.PostRawAsync("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id }, CategoryId = category.Id })
             .AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
@@ -51,7 +51,7 @@ public class TransferApiTests(ProsperaFixture fixture)
         var third = await home.SpendAsync(await home.AddAsync(), Day(2026, 2, 1), received.AmountCents);
 
         // Both at once: the accounts' locks let one through.
-        var answers = await Task.WhenAll(home.PostRawAsync("/v1/transfers", Link(paid, received)), home.PostRawAsync("/v1/transfers", Link(paid, third)));
+        var answers = await Task.WhenAll(home.PostRawAsync("/prospera/v1/transfers", Link(paid, received)), home.PostRawAsync("/prospera/v1/transfers", Link(paid, third)));
 
         Assert.Single(answers, a => a.IsSuccessStatusCode);
         await Task.FromResult(answers.Single(a => !a.IsSuccessStatusCode)).AssertRefusedAsync(StatusCode.FailedPrecondition);
@@ -65,12 +65,12 @@ public class TransferApiTests(ProsperaFixture fixture)
         var more = await home.SpendAsync(await home.AccountAsync(received.AccountId), Day(2026, 2, 1), received.AmountCents + 1);
         var sameAccount = await home.SpendAsync(await home.AccountAsync(paid.AccountId), Day(2026, 2, 1), received.AmountCents);
 
-        await home.PostRawAsync("/v1/transfers", Link(paid, more)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync("/v1/transfers", Link(paid, sameAccount)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync("/v1/transfers", Link(received, paid)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, received));
+        await home.PostRawAsync("/prospera/v1/transfers", Link(paid, more)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync("/prospera/v1/transfers", Link(paid, sameAccount)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync("/prospera/v1/transfers", Link(received, paid)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, received));
         paid = await home.ReadAsync(paid);
-        await home.Client.CallRawAsync(HttpMethod.Patch, $"/v1/transactions/{paid.Id}", new UpdateTransactionRequest { Version = paid.Version, AmountCents = -1 })
+        await home.Client.CallRawAsync(HttpMethod.Patch, $"/prospera/v1/transactions/{paid.Id}", new UpdateTransactionRequest { Version = paid.Version, AmountCents = -1 })
             .AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
@@ -82,7 +82,7 @@ public class TransferApiTests(ProsperaFixture fixture)
         var (twice, first) = await PairAsync(home);
         await home.SpendAsync(await home.AccountAsync(first.AccountId), Day(2026, 2, 1), first.AmountCents);
 
-        var linked = await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
+        var linked = await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
 
         Assert.True(linked.Count >= 1);
         Assert.Equal(received.Id, (await home.ReadAsync(paid)).TransferTransactionId);
@@ -99,12 +99,12 @@ public class TransferApiTests(ProsperaFixture fixture)
         await home.RecordAsync(fund, Day(2026, 1, 31), 1000);
         var row = await home.SpendAsync(await home.AddAsync(), Day(2026, 2, 1), -500, categoryId: category.Id);
 
-        var marked = await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id });
+        var marked = await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id });
 
         Assert.Equal((fund.Id, "", ""), (marked.TransferAccountId, marked.TransferTransactionId, marked.CategoryId));
         Assert.Equal(1000, (await home.AccountAsync(fund.Id)).BalanceCents);
-        Assert.Empty((await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={row.AccountId}&uncategorised=true")).Transactions);
-        await home.PostRawAsync($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Empty((await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={row.AccountId}&uncategorised=true")).Transactions);
+        await home.PostRawAsync($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -114,8 +114,8 @@ public class TransferApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -500);
 
-        await home.PostRawAsync($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = account.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = Guid.NewGuid().ToString() }).AssertRefusedAsync(StatusCode.NotFound);
+        await home.PostRawAsync($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = account.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = Guid.NewGuid().ToString() }).AssertRefusedAsync(StatusCode.NotFound);
     }
 
     [Fact]
@@ -123,17 +123,17 @@ public class TransferApiTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var (paid, received) = await PairAsync(home);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, received));
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, received));
         var fund = await home.AddAsync(AccountKind.Super);
         var single = await home.SpendAsync(await home.AddAsync(), Day(2026, 2, 1), -NewAmount());
-        await home.PostAsync<Transaction>($"/v1/transactions/{single.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id });
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{single.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = fund.Id });
 
-        await home.PostAsync<Transaction>($"/v1/transactions/{received.Id}:unlinkTransfer", new UnlinkTransferRequest());
-        await home.PostAsync<Transaction>($"/v1/transactions/{single.Id}:unlinkTransfer", new UnlinkTransferRequest());
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{received.Id}:unlinkTransfer", new UnlinkTransferRequest());
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{single.Id}:unlinkTransfer", new UnlinkTransferRequest());
 
         foreach (var row in new[] { paid, received, single }) Assert.Equal(("", ""), ((await home.ReadAsync(row)).TransferAccountId, (await home.ReadAsync(row)).TransferTransactionId));
         Assert.Equal(["unlinked", "marked", "created"], (await home.ChangesAsync(single.Id)).Select(c => c.Action));
-        await home.PostRawAsync($"/v1/transactions/{single.Id}:unlinkTransfer", new UnlinkTransferRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/transactions/{single.Id}:unlinkTransfer", new UnlinkTransferRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -141,9 +141,9 @@ public class TransferApiTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var (paid, received) = await PairAsync(home);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, received));
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, received));
 
-        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/v1/transactions/{paid.Id}");
+        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/prospera/v1/transactions/{paid.Id}");
 
         Assert.Empty((await home.ReadAsync(received)).TransferAccountId);
     }
@@ -153,13 +153,13 @@ public class TransferApiTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var (paid, received) = await PairAsync(home);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, received));
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, received));
         var savings = await home.AccountAsync(received.AccountId);
         await home.SpendAsync(savings, Day(2026, 3, 1), -received.AmountCents);
         await home.CloseAsync(savings);
 
-        await home.PostRawAsync($"/v1/transactions/{paid.Id}:unlinkTransfer", new UnlinkTransferRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.DeleteRawAsync($"/v1/transactions/{paid.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/transactions/{paid.Id}:unlinkTransfer", new UnlinkTransferRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.DeleteRawAsync($"/prospera/v1/transactions/{paid.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -177,15 +177,15 @@ public class TransferApiTests(ProsperaFixture fixture)
         await home.SpendAsync(from, Day(2026, 3, 1), cents);
         await home.SpendAsync(closed, Day(2026, 3, 1), cents);
         await home.CloseAsync(await home.AccountAsync(closed.Id));
-        var url = $"/v1/transactions/{paid.Id}/otherHalves";
+        var url = $"/prospera/v1/transactions/{paid.Id}/otherHalves";
 
         Assert.Equal([near, far], (await home.GetAsync<ListOtherHalvesResponse>(url)).Transactions);
         // Suggestions stay within three days.
         Assert.Empty(await SuggestionsAsync(home, near.Id, far.Id));
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, far));
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, far));
 
         await home.Client.CallRawAsync(HttpMethod.Get, url).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        Assert.Empty((await home.GetAsync<ListOtherHalvesResponse>($"/v1/transactions/{(await home.SpendAsync(from, Day(2026, 3, 2), -cents - 7)).Id}/otherHalves")).Transactions);
+        Assert.Empty((await home.GetAsync<ListOtherHalvesResponse>($"/prospera/v1/transactions/{(await home.SpendAsync(from, Day(2026, 3, 2), -cents - 7)).Id}/otherHalves")).Transactions);
     }
 
     [Fact]
@@ -193,13 +193,13 @@ public class TransferApiTests(ProsperaFixture fixture)
     {
         using var home = await CreateAsync(fixture);
         var (paid, received) = await PairAsync(home);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", Link(paid, received));
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, received));
         var (account, super) = (await home.AddAsync(), await home.AddAsync(AccountKind.Super));
         var marked = new List<string>();
         for (var i = 0; i < 51; i++)
         {
             var row = await home.SpendAsync(account, Day(2026, 2, 1 + (i % 28)), i == 0 ? 5 : -5 - i);
-            await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = super.Id });
+            await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = super.Id });
             marked.Add(row.Id);
         }
 
@@ -207,7 +207,7 @@ public class TransferApiTests(ProsperaFixture fixture)
         var token = "";
         do
         {
-            var page = await home.GetAsync<ListTransfersResponse>($"/v1/transfers?page_token={token}");
+            var page = await home.GetAsync<ListTransfersResponse>($"/prospera/v1/transfers?page_token={token}");
             all.AddRange(page.Transfers);
             token = page.NextPageToken;
             Assert.True(page.Transfers.Count == 50 || token.Length == 0);

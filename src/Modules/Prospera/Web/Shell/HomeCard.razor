@@ -1,0 +1,14 @@
+@using Prospera.Server.Web
+@inject Attention Attention
+@* On Foyer's Home, in the shell's own styles. It has no figures yet. *@
+<section>
+    <h2>Money</h2>
+    <p>@(count switch { 0 => "Nothing needs a look.", 1 => "1 thing needs a look.", _ => $"{count} things need a look." })</p>
+    <div class="btns"><a class="btn p" href="/prospera/week">This week</a><a class="btn" href="@ProsperaAddress.Home">Overview</a></div>
+</section>
+
+@code {
+    private int count;
+
+    protected override async Task OnInitializedAsync() => count = (await Attention.ListAsync()).Count;
+}

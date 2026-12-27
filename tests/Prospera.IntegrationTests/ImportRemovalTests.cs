@@ -16,14 +16,14 @@ public class ImportRemovalTests(ProsperaFixture fixture)
 
     private static async Task<Import> ImportAsync(Household home, Account account, string text, string name)
     {
-        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = name, Content = ByteString.CopyFromUtf8(text) });
-        return await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = name, Content = ByteString.CopyFromUtf8(text) });
+        return await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
     }
 
     private static Task<Import> RemoveAsync(Household home, Import import, bool shared = false, bool reopen = false) =>
         home.RemoveImportAsync(import, shared, reopen);
 
-    private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/v1/imports/{import.Id}");
+    private static Task<GetImportResponse> ReadAsync(Household home, Import import) => home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{import.Id}");
 
     private static async Task<long[]> AmountsAsync(Household home, Account account) =>
         [.. (await home.TransactionsAsync(account)).Select(t => t.AmountCents).Order()];
@@ -79,11 +79,11 @@ public class ImportRemovalTests(ProsperaFixture fixture)
         var old = await ImportAsync(home, account, First + "06/02/2026,-100.00,To savings\n", "old.csv");
         await ImportAsync(home, account, Header + "10/03/2026,-9.00,Newer\n", "newer.csv");
         var rows = await home.TransactionsAsync(account);
-        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise",
+        await home.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise",
             new CategoriseTransactionsRequest { Ids = { rows.Single(r => r.AmountCents == -20_00).Id }, CategoryId = category.Id });
         var savings = await home.AddAsync(AccountKind.Savings);
         var received = await home.SpendAsync(savings, Day(2026, 2, 6), 100_00);
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = rows.Single(r => r.AmountCents == -100_00).Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = rows.Single(r => r.AmountCents == -100_00).Id, InId = received.Id });
 
         var keeping = (await ReadAsync(home, old)).Keeping;
         Assert.Equal((3, 1, 1), (keeping.Removed, keeping.Categorised, keeping.Linked));
@@ -104,7 +104,7 @@ public class ImportRemovalTests(ProsperaFixture fixture)
         await home.CloseAsync(await home.AccountAsync(account.Id));
 
         Assert.True((await ReadAsync(home, done)).Keeping.NeedsReopen);
-        await home.PostRawAsync($"/v1/imports/{done.Id}:undo", await home.RemovalAsync(done)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{done.Id}:undo", await home.RemovalAsync(done)).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await RemoveAsync(home, done, reopen: true);
 
         var after = await home.AccountAsync(account.Id);
@@ -134,7 +134,7 @@ public class ImportRemovalTests(ProsperaFixture fixture)
         var later = await ImportAsync(home, account, Overlap, "later.csv");
 
         var (removal, other) = (await home.RemovalAsync(first), await home.RemovalAsync(later));
-        Task<HttpResponseMessage> RawAsync(Import import, UndoImportRequest request) => home.PostRawAsync($"/v1/imports/{import.Id}:undo", request);
+        Task<HttpResponseMessage> RawAsync(Import import, UndoImportRequest request) => home.PostRawAsync($"/prospera/v1/imports/{import.Id}:undo", request);
 
         var answers = await Task.WhenAll(RawAsync(first, removal), RawAsync(first, removal), RawAsync(later, other));
 
@@ -152,15 +152,15 @@ public class ImportRemovalTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         const string rows = "03/02/2026,-20.00,{0} one\n04/02/2026,-5.00,{0} two\n05/02/2026,-7.00,{0} three\n";
         var first = await ImportAsync(home, account, Header + string.Format(System.Globalization.CultureInfo.InvariantCulture, rows, "Plain"), "plain.csv");
-        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest
         {
             AccountId = account.Id, FileName = "tidied.csv", Content = ByteString.CopyFromUtf8(Header + string.Format(System.Globalization.CultureInfo.InvariantCulture, rows, "Tidied")),
         });
-        var preview = await home.GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
-        var second = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm",
+        var preview = await home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
+        var second = await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm",
             new ConfirmImportRequest { Version = draft.Version, IncludeLines = { preview.Rows.Select(r => r.Line) } });
 
-        var listed = (await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports.ToDictionary(i => i.Id);
+        var listed = (await home.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}")).Imports.ToDictionary(i => i.Id);
 
         Assert.Equal((first.Id, 3), (listed[second.Id].MayRepeatImportId, listed[second.Id].RepeatCount));
         Assert.Equal("", listed[first.Id].MayRepeatImportId);

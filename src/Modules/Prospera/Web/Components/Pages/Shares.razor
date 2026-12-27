@@ -1,4 +1,4 @@
-@page "/shares"
+@page "/prospera/shares"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Holdings
@@ -13,9 +13,9 @@
                 <PanelLink Href="@ShareText.Add(HoldingEntryKind.Sell)" Query="false"><Icon Name="move" />Add a sale</PanelLink>
                 <PanelLink Href="@ShareText.Add(HoldingEntryKind.Dividend)" Query="false"><Icon Name="import" />Record a dividend</PanelLink>
                 <PanelLink Href="@ShareText.Add(HoldingEntryKind.AlreadyOwn)" Query="false"><Icon Name="shares" />Add what you already own</PanelLink>
-                <PanelLink Href="/shares/prices" Query="false"><Icon Name="tag" />Enter prices</PanelLink>
-                <PanelLink Href="/shares/account/add" Query="false"><Icon Name="accounts" />Add a shares account</PanelLink>
-                @if (all.Holdings.Count > 0) { <ExportLink Page="@ShareText.WithPeriod("/shares", period)" /> }
+                <PanelLink Href="/prospera/shares/prices" Query="false"><Icon Name="tag" />Enter prices</PanelLink>
+                <PanelLink Href="/prospera/shares/account/add" Query="false"><Icon Name="accounts" />Add a shares account</PanelLink>
+                @if (all.Holdings.Count > 0) { <ExportLink Page="@ShareText.WithPeriod("/prospera/shares", period)" /> }
             </PageMenu>
         </div>
     }
@@ -24,7 +24,7 @@
 {
     <EmptyState Title="Nothing held yet">
         <p>Enter what you own and what it cost. Prospera then shows what it is worth and how it is doing. It never buys or sells anything.</p>
-        <PanelLink Href="/shares/account/add" Query="false" Class="@($"btn {(valued.Count == 0 ? "btn--primary" : "")}".TrimEnd())"><Icon Name="plus" />Add a shares account</PanelLink>
+        <PanelLink Href="/prospera/shares/account/add" Query="false" Class="@($"btn {(valued.Count == 0 ? "btn--primary" : "")}".TrimEnd())"><Icon Name="plus" />Add a shares account</PanelLink>
     </EmptyState>
 }
 else if (held.Count > 0)
@@ -39,14 +39,14 @@ else if (held.Count > 0)
             @if (names.People.Count > 1)
             {
                 <nav class="switch switch--figures acc-whose" aria-label="Whose shares">
-                    <a href="@ShareText.WithPeriod("/shares", period)" aria-current="@(who is null ? "true" : null)"><span class="who who--joint">Everyone</span><b class="num">@MoneyText.Dollars(all.Total.WorthCents)</b></a>
-                    @foreach (var (index, person) in names.People.Index()) { <a href="@ShareText.WithPeriod("/shares", period, person.Id)" aria-current="@(who?.Id == person.Id ? "true" : null)"><span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName</span><b class="num">@MoneyText.Dollars(all.People.FirstOrDefault(p => p.PersonId == person.Id)?.WorthCents ?? 0)</b></a> }
+                    <a href="@ShareText.WithPeriod("/prospera/shares", period)" aria-current="@(who is null ? "true" : null)"><span class="who who--joint">Everyone</span><b class="num">@MoneyText.Dollars(all.Total.WorthCents)</b></a>
+                    @foreach (var (index, person) in names.People.Index()) { <a href="@ShareText.WithPeriod("/prospera/shares", period, person.Id)" aria-current="@(who?.Id == person.Id ? "true" : null)"><span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName</span><b class="num">@MoneyText.Dollars(all.People.FirstOrDefault(p => p.PersonId == person.Id)?.WorthCents ?? 0)</b></a> }
                 </nav>
             }
-            <PeriodLinks Page="/shares" Period="period" PersonId="@who?.Id" />
+            <PeriodLinks Page="/prospera/shares" Period="period" PersonId="@who?.Id" />
         </div>
     </section>
-    @if (held.Any(h => h.PriceIsOld)) { <p class="nudge"><Icon Name="history" /><span>Some prices are more than @ShareText.FreshDays days old.</span><PanelLink Href="/shares/prices" Query="false">Enter prices</PanelLink></p> }
+    @if (held.Any(h => h.PriceIsOld)) { <p class="nudge"><Icon Name="history" /><span>Some prices are more than @ShareText.FreshDays days old.</span><PanelLink Href="/prospera/shares/prices" Query="false">Enter prices</PanelLink></p> }
 }
 @if (accounts.Count > 0)
 {
@@ -56,7 +56,7 @@ else if (held.Count > 0)
             {
                 var own = held.Where(h => h.AccountId == account.Id).ToList();
                 <section class="part" aria-labelledby="@($"in-{account.Id}")">
-                    <div class="part-head"><h2 id="@($"in-{account.Id}")"><a href="/accounts/@account.Id">@account.Name</a></h2><strong><Money Cents="own.Sum(h => ShareText.For(h, who?.Id).Worth)" /></strong></div>
+                    <div class="part-head"><h2 id="@($"in-{account.Id}")"><a href="/prospera/accounts/@account.Id">@account.Name</a></h2><strong><Money Cents="own.Sum(h => ShareText.For(h, who?.Id).Worth)" /></strong></div>
                     <p class="row-meta acc-meta"><AccountOwners Account="account" People="names.People" /></p>
                     @if (own.Count == 0) { <p>Nothing is held here@(all.Holdings.Any(h => h.AccountId == account.Id) ? " now" : " yet"). <PanelLink Href="@ShareText.Add(HoldingEntryKind.AlreadyOwn, account.Id)" Query="false" Class="tap tap--after">Add what you already own</PanelLink></p> }
                     else { <HoldingsTable Holdings="own" PersonId="@who?.Id" Period="period" Today="all.Date.ToDay()" /> }
@@ -124,8 +124,8 @@ else if (held.Count > 0)
             @foreach (var account in valued)
             {
                 <li>
-                    <span class="row-main"><a class="row-name" href="/accounts/@account.Id">@account.Name</a><span class="row-meta">@(account.HasBalanceCents ? MoneyText.Format(account.BalanceCents) + ", " : "")@(account.ValueDate is { } on ? $"value from {DayText.Short(on)}" : "no value yet")</span></span>
-                    <span class="row-end--acts"><PostButton Action="@($"/accounts/{account.Id}/holdings")" Label="Track what this holds" Says="@($"Track what {account.Name} holds")"><input type="hidden" name="version" value="@account.Version" /></PostButton></span>
+                    <span class="row-main"><a class="row-name" href="/prospera/accounts/@account.Id">@account.Name</a><span class="row-meta">@(account.HasBalanceCents ? MoneyText.Format(account.BalanceCents) + ", " : "")@(account.ValueDate is { } on ? $"value from {DayText.Short(on)}" : "no value yet")</span></span>
+                    <span class="row-end--acts"><PostButton Action="@($"/prospera/accounts/{account.Id}/holdings")" Label="Track what this holds" Says="@($"Track what {account.Name} holds")"><input type="hidden" name="version" value="@account.Version" /></PostButton></span>
                 </li>
             }
         </ul>

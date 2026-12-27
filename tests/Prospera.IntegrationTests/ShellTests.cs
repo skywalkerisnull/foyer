@@ -10,7 +10,7 @@ public partial class ShellTests(ProsperaFixture fixture)
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("/people", HttpStatusCode.OK)]
+    [InlineData("/prospera/people", HttpStatusCode.OK)]
     [InlineData("/denied", HttpStatusCode.OK)]
     [InlineData("/no-such-page", HttpStatusCode.NotFound)]
     [InlineData("/_test/fail", HttpStatusCode.InternalServerError)]
@@ -56,7 +56,7 @@ public partial class ShellTests(ProsperaFixture fixture)
     public async Task The_theme_is_kept_in_a_cookie_and_goes_back_to_the_page()
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var token = Token().Match(await client.ReadPageAsync("/people")).Groups[1].Value;
+        var token = Token().Match(await client.ReadPageAsync("/prospera/people")).Groups[1].Value;
 
         async Task<string?> ChooseAsync(string theme, string from)
         {
@@ -69,11 +69,11 @@ public partial class ShellTests(ProsperaFixture fixture)
             return response.Headers.Location?.OriginalString;
         }
 
-        Assert.DoesNotContain("data-theme", await client.ReadPageAsync("/people"));
-        Assert.Equal("/people?a=b", await ChooseAsync("dark", "https://localhost/people?a=b"));
-        Assert.Contains("data-theme=\"dark\"", await client.ReadPageAsync("/people"));
+        Assert.DoesNotContain("data-theme", await client.ReadPageAsync("/prospera/people"));
+        Assert.Equal("/prospera/people?a=b", await ChooseAsync("dark", "https://localhost/people?a=b"));
+        Assert.Contains("data-theme=\"dark\"", await client.ReadPageAsync("/prospera/people"));
         Assert.Equal("/", await ChooseAsync("auto", "https://elsewhere.example/people"));
-        Assert.DoesNotContain("data-theme", await client.ReadPageAsync("/people"));
+        Assert.DoesNotContain("data-theme", await client.ReadPageAsync("/prospera/people"));
     }
 
     [Fact]
@@ -81,9 +81,9 @@ public partial class ShellTests(ProsperaFixture fixture)
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
 
-        var html = await client.ReadPageAsync("/people");
+        var html = await client.ReadPageAsync("/prospera/people");
         var areas = LinksIn(html, "<nav class=\"nav\"", "</nav>");
-        Assert.Equal(["/", "/week", "/accounts", "/goals", "/transactions"], areas.Distinct());
+        Assert.Equal(["/", "/prospera/week", "/prospera/accounts", "/prospera/goals", "/prospera/transactions"], areas.Distinct());
         var found = areas.Concat(LinksIn(html, "id=\"you\"", "</header>")).ToHashSet();
         foreach (var area in areas.Distinct())
         {
@@ -94,25 +94,25 @@ public partial class ShellTests(ProsperaFixture fixture)
 
         Assert.Superset(new HashSet<string>
         {
-            "/", "/week", "/accounts", "/transactions", "/flow", "/goals", "/loans", "/shares", "/recurring", "/settle", "/transfers", "/reconcile", "/import",
-            "/forecast", "/whatif", "/categories", "/people", "/changes", "/export", "/profile",
+            "/", "/prospera/week", "/prospera/accounts", "/prospera/transactions", "/prospera/flow", "/prospera/goals", "/prospera/loans", "/prospera/shares", "/prospera/recurring", "/prospera/settle", "/prospera/transfers", "/prospera/reconcile", "/prospera/import",
+            "/prospera/forecast", "/prospera/whatif", "/prospera/categories", "/prospera/people", "/prospera/changes", "/prospera/export", "/prospera/profile",
         }, found);
         foreach (var link in found) await client.ReadPageAsync(link);
         // Without popovers the same links are on the profile page.
-        Assert.Superset(new HashSet<string> { "/categories", "/people", "/changes", "/export" }, LinksIn(await client.ReadPageAsync("/profile"), "<main", "</main>").ToHashSet());
+        Assert.Superset(new HashSet<string> { "/prospera/categories", "/prospera/people", "/prospera/changes", "/prospera/export" }, LinksIn(await client.ReadPageAsync("/prospera/profile"), "<main", "</main>").ToHashSet());
     }
 
     [Theory]
-    [InlineData("/week/settings", "Budget", "This week")]
-    [InlineData("/recurring", "Budget", "Bills and income")]
-    [InlineData("/shares", "Accounts", "Shares")]
-    [InlineData("/forecast/assumptions", "Plan", "Forecast")]
-    [InlineData("/import", "Activity", "Import")]
-    [InlineData("/search", "Home", null)]
-    [InlineData("/net-worth", "Home", null)]
-    [InlineData("/in-and-out", "Home", null)]
-    [InlineData("/attention", "Home", null)]
-    [InlineData("/people", null, null)]
+    [InlineData("/prospera/week/settings", "Budget", "This week")]
+    [InlineData("/prospera/recurring", "Budget", "Bills and income")]
+    [InlineData("/prospera/shares", "Accounts", "Shares")]
+    [InlineData("/prospera/forecast/assumptions", "Plan", "Forecast")]
+    [InlineData("/prospera/import", "Activity", "Import")]
+    [InlineData("/prospera/search", "Home", null)]
+    [InlineData("/prospera/net-worth", "Home", null)]
+    [InlineData("/prospera/in-and-out", "Home", null)]
+    [InlineData("/prospera/attention", "Home", null)]
+    [InlineData("/prospera/people", null, null)]
     public async Task A_page_is_lit_in_the_menu_and_in_its_tabs(string page, string? area, string? tab)
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());

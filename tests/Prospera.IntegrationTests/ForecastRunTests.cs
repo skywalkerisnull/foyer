@@ -26,7 +26,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Task<RunForecastResponse> RunAsync(Household home, int years = 1, string person = "") =>
-        home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = years, PersonId = person });
+        home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = years, PersonId = person });
 
     private static long[] BalancesOf(RunForecastResponse run, Account account)
     {
@@ -38,7 +38,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
     private static async Task ImportedToYesterdayAsync(Household home, Account account)
     {
         var (paid, saved) = (await home.SpendAsync(account, Day(2026, 12, 27), -1), await home.SpendAsync(await home.AddAsync(AccountKind.Savings), Day(2026, 12, 27), 1));
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = saved.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = saved.Id });
     }
 
     private static Task<Account> AddLoanAsync(Household home, long owed)
@@ -51,7 +51,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
     private static async Task<RecurringItem> AddItemAsync(Household home, Account account, RecurringKind kind, long cents, string name, Date first, Frequency frequency = Frequency.Monthly,
         Person? person = null, Account? other = null, string category = "") =>
-        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = name, Kind = kind, AccountId = account.Id, OtherAccountId = other?.Id ?? "", PersonId = person?.Id ?? "", AmountCents = cents,
             CategoryId = kind == RecurringKind.Transfer ? "" : category.Length > 0 ? category : (await home.AddCategoryAsync(kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending)).Id,
@@ -99,7 +99,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         // 260,000 to the loan is 20,000 a week.
         var paid = await home.SpendAsync(everyday, Day(2026, 10, 5), -260_000, "Loan");
         var received = await home.SpendAsync(loan, Day(2026, 10, 5), 260_000, "Repayment");
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
 
         var run = await RunAsync(home);
 
@@ -148,7 +148,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Contains("repayments are left out", run.Gaps.Single(g => g.Kind == ForecastGapKind.NoTerms).Message);
 
         // With terms the loan is projected, and the transfer isn't paid as well.
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
         run = await RunAsync(home);
         Assert.Equal([ForecastGapKind.RepaidByTerms], run.Gaps.Where(g => g.AccountId == loan.Id).Select(g => g.Kind));
         Assert.True(BalancesOf(run, loan)[^1] > -50_000_000);
@@ -192,7 +192,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         async Task PayAsync(int month, Account to, long cents)
         {
             var (paid, received) = (await home.SpendAsync(everyday, Day(2026, month, 2), -cents, "Loan"), await home.SpendAsync(to, Day(2026, month, 2), cents, "Repayment"));
-            await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+            await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
         }
     }
 
@@ -216,9 +216,9 @@ public class ForecastRunTests(ProsperaFixture fixture)
 
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1_300, "Corner store");
         // Money moved to the joint account isn't linked, so only a person can say it is a transfer.
-        var found = (await home.GetAsync<ListRecurringSuggestionsResponse>("/v1/recurring/suggestions")).Suggestions.Single(s => s.AccountId == everyday.Id);
+        var found = (await home.GetAsync<ListRecurringSuggestionsResponse>("/prospera/v1/recurring/suggestions")).Suggestions.Single(s => s.AccountId == everyday.Id);
         var before = await RunAsync(home);
-        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Weekly thing", Kind = kind, AccountId = everyday.Id, OtherAccountId = kind == RecurringKind.Transfer ? joint.Id : "", AmountCents = found.AmountCents, Varies = found.Varies,
             PersonId = kind == RecurringKind.Income ? home.Alex.Id : "", Frequency = found.Frequency, FirstDue = found.NextDue, MatchText = found.MatchText,
@@ -244,7 +244,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 9_000_000);
         var loan = await AddLoanAsync(home, 50_000_000);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
         foreach (var month in new[] { 8, 10, 11, 12 })   // August is before the weeks averaged
         {
             await home.SpendAsync(everyday, Day(2026, month, 2), -323_600 - month, "Loan");
@@ -256,7 +256,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         Assert.Equal(3, gap.TransferSuggestions);
         Assert.Contains("3 loan or card repayments", gap.Message);
 
-        await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
+        await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);
         Assert.Equal((0, 0), (gap.TransferSuggestions, gap.WeeklyCents));
     }
@@ -270,16 +270,16 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var offset = await home.AddAsync(home.NewJointAccount(AccountKind.Offset, 4_000_000));
         var card = await home.AddAsync(home.NewJointAccount(AccountKind.CreditCard, -120_000));
         var loan = await AddLoanAsync(home, 50_000_000);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday, offset) });
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{card.Id}/terms",
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday, offset) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{card.Id}/terms",
             new SetAccountTermsRequest { Card = new() { RateBp = 2099, StatementDay = 20, DueDay = 14, PaidInFull = true, PaidFromAccountId = everyday.Id } });
         var alexPay = await AddItemAsync(home, everyday, RecurringKind.Income, 345_077, "Alex pay", Day(2026, 7, 9), Frequency.Fortnightly, home.Alex);
         var samPay = await AddItemAsync(home, everyday, RecurringKind.Income, 500_000, "Sam pay", Day(2026, 7, 15), Frequency.Monthly, home.Sam);
-        await home.PutAsync<PayDetail>($"/v1/recurring/{alexPay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
-        await home.PutAsync<PayDetail>($"/v1/recurring/{samPay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 7_800_000 });
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{alexPay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{samPay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 7_800_000 });
         var power = await AddItemAsync(home, card, RecurringKind.Bill, -30_000, "Power", Day(2026, 11, 10), Frequency.Quarterly);
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
-        var groceries = await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
+        var groceries = await home.PostAsync<Envelope>($"/prospera/v1/budgets/{BudgetEntity.JointId}/envelopes",
             new CreateEnvelopeRequest { Name = "Groceries", Kind = EnvelopeKind.Spending, WeeklyCents = 25_000, CategoryIds = { (await home.AddCategoryAsync()).Id } });
 
         await using var scope = host.Services.CreateAsyncScope();
@@ -319,7 +319,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
     }
 
     private static Task<RecurringItem> RaiseAsync(Household home, RecurringItem item, long cents, Date from, Date? last = null) =>
-        home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", new UpdateRecurringItemRequest
+        home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", new UpdateRecurringItemRequest
         {
             Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, PersonId = item.PersonId, CategoryId = item.CategoryId, AmountCents = cents, AmountFrom = from,
             Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = last, MatchText = item.MatchText, Version = item.Version,
@@ -350,7 +350,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         }
 
         var item = await AddItemAsync(home, everyday, RecurringKind.Income, 345_077, "Halcyon payroll", Day(2026, 12, 31), Frequency.Fortnightly, home.Alex);
-        await home.PutAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
 
         var year = (await RunAsync(home)).TaxYears.Single(y => y.EndsIn == 2027);
 
@@ -366,7 +366,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var item = await AddItemAsync(home, await home.AddAsync(opening: 900_000), RecurringKind.Income, 345_077, "Halcyon payroll", Day(2027, 1, 14), Frequency.Fortnightly, home.Alex);
-        await home.PutAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
 
         var year = (await RunAsync(home)).TaxYears.Single(y => y.EndsIn == 2027);
 
@@ -384,7 +384,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await home.RecordAsync(unit, Day(2026, 12, 1), 50_000_000);
         var rent = await AddItemAsync(home, everyday, RecurringKind.Income, 200_000, "Rent", Day(2027, 1, 10));
         var rates = await AddItemAsync(home, everyday, RecurringKind.Bill, -50_000, "Rates", Day(2027, 2, 10), Frequency.Quarterly);
-        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id, rates.Id }, LossesReduceOtherIncome = true });
+        await home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id, rates.Id }, LossesReduceOtherIncome = true });
 
         var year = (await RunAsync(home)).TaxYears.First(y => y.EndsIn == 2027);
 
@@ -399,7 +399,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var item = await AddItemAsync(home, await home.AddAsync(opening: 900_000), RecurringKind.Income, 345_077, "Salary", Day(2026, 12, 31), Frequency.Fortnightly, home.Alex);
-        await home.PutAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
         Assert.DoesNotContain((await RunAsync(home)).Gaps, g => g.Kind == ForecastGapKind.PayAmountNotUsed);
 
         item = await RaiseAsync(home, item, 360_000, Day(2027, 1, 28));
@@ -421,7 +421,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
         var holding = await home.AddAsync(home.NewJointAccount(AccountKind.Savings, opening: 1_000_000));
         var loan = await AddLoanAsync(home, 50_000_000);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(holding) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(holding) });
         await AddItemAsync(home, everyday, RecurringKind.Transfer, -350_000, "To loan holding", Day(2027, 1, 1), other: holding);
         await api.ListBudgetsAsync(Ct);
         if (counted) await api.SetBudgetAccountAsync(new() { AccountId = holding.Id, InBudget = true }, Ct);
@@ -451,12 +451,12 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
         var own = await home.AddAsync(opening: 9_000_000);
         var loan = await AddLoanAsync(home, 50_000_000);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(paidElsewhere ? own : joint) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(paidElsewhere ? own : joint) });
         if (transfer) await AddItemAsync(home, joint, RecurringKind.Transfer, -400_000, "Home loan", Day(2027, 1, 1), other: loan);
         var insurance = (await home.AddCategoryAsync()).Id;
         await AddItemAsync(home, joint, RecurringKind.Bill, -10_000, "Insurance", Day(2027, 1, 4), Frequency.Weekly, category: insurance);
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
-        await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
+        await home.PostAsync<Envelope>($"/prospera/v1/budgets/{BudgetEntity.JointId}/envelopes",
             new CreateEnvelopeRequest { Name = "Home", Kind = EnvelopeKind.SetAside, WeeklyCents = 110_000, CategoryIds = { insurance }, AccountIds = { loan.Id } });
 
         await using var scope = host.Services.CreateAsyncScope();
@@ -476,7 +476,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
     }
 
     private static Task<Envelope> EnvelopeAsync(Household home, string name, EnvelopeKind kind, long weekly, string[]? categories = null, params Account[] accounts) =>
-        home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+        home.PostAsync<Envelope>($"/prospera/v1/budgets/{BudgetEntity.JointId}/envelopes",
             new CreateEnvelopeRequest { Name = name, Kind = kind, WeeklyCents = weekly, CategoryIds = { categories ?? [] }, AccountIds = { accounts.Select(a => a.Id) } });
 
     private static async Task<BuiltPlan> BuiltAsync(ProsperaFactory host)
@@ -496,7 +496,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await home.SpendAsync(joint, Day(2026, 11, 2), -13_000, "Dentist", other);
         await home.SpendAsync(joint, Day(2026, 12, 1), -99_900, "Grocer", food);
         await home.SpendAsync(joint, Day(2026, 12, 27), -1_300, "Not sorted yet");
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
         await EnvelopeAsync(home, "Groceries", EnvelopeKind.Spending, 25_000, [food]);
 
         var built = await BuiltAsync(host);
@@ -516,11 +516,11 @@ public class ForecastRunTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture, host);
         var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
         var (shares, savings) = (await home.AddAsync(AccountKind.Shares), await home.AddAsync(AccountKind.Savings));
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 0 } });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 0 } });
         // 67,600 over 13 weeks is 5,200 a week to savings.
         var (paid, saved) = (await home.SpendAsync(joint, Day(2026, 12, 27), -67_600), await home.SpendAsync(savings, Day(2026, 12, 27), 67_600));
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = saved.Id });
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = saved.Id });
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
         await EnvelopeAsync(home, "Investing", EnvelopeKind.SetAside, 11_600, null, shares);
         await EnvelopeAsync(home, "Travel", EnvelopeKind.SetAside, 11_600, [(await home.AddCategoryAsync()).Id], savings);
 
@@ -561,7 +561,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         if (charged is not null) for (var month = 1; month <= 12; month++) await home.SpendAsync(loan, Day(2026, month, 1), -180_000, charged);
         await AddItemAsync(home, everyday, RecurringKind.Transfer, -180_000, item, Day(2027, 1, 1), other: loan);
         var rent = await AddItemAsync(home, everyday, RecurringKind.Income, 200_000, "Rent", Day(2027, 1, 10));
-        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id }, LoanAccountId = loan.Id, LossesReduceOtherIncome = true });
+        await home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { ItemIds = { rent.Id }, LoanAccountId = loan.Id, LossesReduceOtherIncome = true });
 
         var run = await RunAsync(home);
 
@@ -580,7 +580,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await home.SpendAsync(joint, Day(2026, 12, 20), -52_000, "Moved to savings");
         await home.SpendAsync(savings, Day(2026, 12, 20), 52_000, "From joint");
         await home.SpendAsync(joint, Day(2026, 12, 27), -13_000, "Hardware");
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
         await EnvelopeAsync(home, "Groceries", EnvelopeKind.Spending, 25_000, [(await home.AddCategoryAsync()).Id]);
 
         // 65,000 over 13 weeks.
@@ -655,8 +655,8 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var (everyday, other) = (await home.AddAsync(opening: 900_000), await home.AddAsync());
         var (super, shares) = (await home.AddAsync(AccountKind.Super), await home.AddAsync(AccountKind.Shares));
         var pay = await AddItemAsync(home, everyday, RecurringKind.Income, 345_077, "Employer", Day(2027, 1, 7), Frequency.Fortnightly, home.Alex);
-        await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, SuperAccountId = super.Id });
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 400, IncomeYieldBp = 250, IncomePaidToAccountId = other.Id } });
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, SuperAccountId = super.Id });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 400, IncomeYieldBp = 250, IncomePaidToAccountId = other.Id } });
         ForecastGapKind[] kinds = [ForecastGapKind.SuperLeftOut, ForecastGapKind.DividendsReinvested];
         Assert.DoesNotContain((await BuiltAsync(host)).Gaps, g => kinds.Contains(g.Kind));
 
@@ -674,7 +674,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var everyday = await home.AddAsync(opening: 900_000);
         var savings = await home.AddAsync(AccountKind.Savings, 100_000);
         var shares = await home.AddAsync(AccountKind.Shares);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 0, IncomeYieldBp = 250, IncomePaidToAccountId = everyday.Id } });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 0, IncomeYieldBp = 250, IncomePaidToAccountId = everyday.Id } });
         await home.SpendAsync(savings, Day(2026, 6, 30), 900, "CREDIT INTEREST");
         await home.SpendAsync(savings, Day(2026, 7, 31), 1_100, "CREDIT INTEREST");
         await home.SpendAsync(savings, Day(2026, 8, 31), 1_200, "CREDIT INTEREST");
@@ -692,15 +692,15 @@ public class ForecastRunTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture, host);
         var (everyday, offset, shares) = (await home.AddAsync(opening: 900_000), await home.AddAsync(AccountKind.Offset, 5_000_000), await home.AddAsync(AccountKind.Shares));
         var loan = await AddLoanAsync(home, 40_000_000);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday, offset) });
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 400, IncomeYieldBp = 250 } });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday, offset) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 400, IncomeYieldBp = 250 } });
         Assert.Equal((1, 250), Used((await BuiltAsync(host)).Plan));
 
         foreach (var (account, kind) in new[] { (offset, AccountKind.Savings), (shares, AccountKind.Property) })
         {
             var edit = Household.Edit(await home.AccountAsync(account.Id));
             edit.Kind = kind;
-            await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+            await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
         }
 
         Assert.Equal((0, 0), Used((await BuiltAsync(host)).Plan));
@@ -718,8 +718,8 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var category = (await home.AddCategoryAsync()).Id;
         var item = await AddItemAsync(home, everyday, RecurringKind.Bill, -8_900, "Internet", Day(2027, 1, 12), category: category);
         await RaiseAsync(home, item, -9_500, Day(2027, 2, 12), last: Day(2027, 5, 12));
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
-        await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
+        await home.PostAsync<Envelope>($"/prospera/v1/budgets/{BudgetEntity.JointId}/envelopes",
             new CreateEnvelopeRequest { Name = "Bills", Kind = EnvelopeKind.Spending, WeeklyCents = 3_000, CategoryIds = { category } });
 
         var events = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, From = Day(2027, 1, 1), To = Day(2027, 6, 30) }, Ct);
@@ -775,8 +775,8 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await AddItemAsync(home, everyday, RecurringKind.Bill, -1_000, "Garden", Day(2027, 1, 4), Frequency.Weekly, category: repairs);
         // More than its envelope has, which then adds nothing.
         await AddItemAsync(home, everyday, RecurringKind.Bill, -5_000, "Meal kit", Day(2027, 1, 4), Frequency.Weekly, category: food);
-        await home.GetAsync<ListBudgetsResponse>("/v1/budgets");
-        async Task<Envelope> AddAsync(string name, long weekly, string category) => await home.PostAsync<Envelope>($"/v1/budgets/{BudgetEntity.JointId}/envelopes",
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
+        async Task<Envelope> AddAsync(string name, long weekly, string category) => await home.PostAsync<Envelope>($"/prospera/v1/budgets/{BudgetEntity.JointId}/envelopes",
             new CreateEnvelopeRequest { Name = name, Kind = kind, WeeklyCents = weekly, CategoryIds = { category } });
         await AddAsync("Bills", 10_189, bills);
         await AddAsync("Food", 4_000, food);
@@ -799,7 +799,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var api = new ProsperaApiClient(home.Client);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_001));
         var loan = await AddLoanAsync(home, 50_000_000);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
         await AddItemAsync(home, everyday, RecurringKind.Income, 345_077, "Salary", Day(2027, 1, 7), Frequency.Fortnightly, home.Alex);
         await AddItemAsync(home, everyday, RecurringKind.Bill, -4_313, "Phone", Day(2027, 1, 9));
 
@@ -851,7 +851,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
         var loan = await AddLoanAsync(home, 50_000_000);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(everyday) });
         for (var i = 0; i < 20; i++) await AddItemAsync(home, everyday, RecurringKind.Bill, -4_000 - i, $"Bill {i}", Day(2027, 1, 1 + i));
         await home.SpendAsync(everyday, Day(2026, 12, 20), -100_000);
         await RunAsync(home, 30);   // the first one pays for compiling
@@ -872,7 +872,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await AddItemAsync(home, everyday, RecurringKind.Bill, -4_001, "Bill", Day(2027, 1, 1));
         await AddItemAsync(home, alexs, RecurringKind.Transfer, -101, "Share", Day(2027, 1, 2), other: everyday);
 
-        var run = await home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true });
+        var run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true });
 
         Assert.Equal([home.Alex.Id, home.Sam.Id], run.People.Select(p => p.PersonId));
         foreach (var (at, point) in run.Points.Index())
@@ -889,7 +889,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         }
 
         Assert.Empty((await RunAsync(home)).People);
-        await home.PostRawAsync("/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true, PersonId = home.Sam.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true, PersonId = home.Sam.Id }).AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 
     [Fact]
@@ -905,7 +905,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         var before = await RowsAsync();
 
         await RunAsync(home, 5);
-        await home.GetAsync<ListForecastEventsResponse>("/v1/forecast/events?years=5");
+        await home.GetAsync<ListForecastEventsResponse>("/prospera/v1/forecast/events?years=5");
 
         Assert.Equal(before, await RowsAsync());
     }
@@ -916,14 +916,14 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         foreach (var wrong in new RunForecastRequest[] { new() { Years = 7 }, new() { PersonId = Guid.NewGuid().ToString() }, new() { ScenarioIds = { Guid.NewGuid().ToString() } } })
-            await home.PostRawAsync("/v1/forecast:run", wrong).AssertRefusedAsync(StatusCode.InvalidArgument);
+            await home.PostRawAsync("/prospera/v1/forecast:run", wrong).AssertRefusedAsync(StatusCode.InvalidArgument);
         Assert.Equal(Day(2031, 12, 31), (await RunAsync(home, 0)).End);
 
         var shares = await home.AddAsync(AccountKind.Shares);
         await home.RecordAsync(shares, Day(2026, 12, 1), 10_000_000_000_000);
         Assert.Equal(Day(2026, 12, 1), Assert.Single((await RunAsync(home)).Accounts).ValuedOn);
-        await home.PutAsync<Contract.AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 5000 } });
-        await home.PostRawAsync("/v1/forecast:run", new RunForecastRequest { Years = 30 }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 5000 } });
+        await home.PostRawAsync("/prospera/v1/forecast:run", new RunForecastRequest { Years = 30 }).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Theory]

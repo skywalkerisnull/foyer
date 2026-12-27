@@ -61,13 +61,13 @@ public class ImportFileFirstMigrationTests(ProsperaFixture fixture)
         // And the app of now reads them, and finishes the draft.
         await using var factory = new ProsperaFactory(connection, fixture.Issuer, new DateOnly(2026, 3, 1));
         using var home = await Household.CreateAsync(fixture, factory);
-        var read = await home.GetAsync<GetImportResponse>($"/v1/imports/{done}");
+        var read = await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{done}");
         Assert.Equal((ImportState.Confirmed, 1), (read.Import.State, read.Keeping.Removed));
-        var statements = (await home.GetAsync<AccountReconciliation>($"/v1/accounts/{account}/reconciliation")).Finished;
+        var statements = (await home.GetAsync<AccountReconciliation>($"/prospera/v1/accounts/{account}/reconciliation")).Finished;
         Assert.Equal((0, 75_00), (Assert.Single(statements).DifferenceCents, statements[0].ClosingCents));
-        var preview = await home.GetAsync<ImportPreview>($"/v1/imports/{draft}/preview");
+        var preview = await home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft}/preview");
         Assert.Equal(ImportRowState.New, Assert.Single(preview.Rows).State);
-        var confirmed = await home.PostAsync<Import>($"/v1/imports/{draft}:confirm",
+        var confirmed = await home.PostAsync<Import>($"/prospera/v1/imports/{draft}:confirm",
             new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken });
         Assert.Equal((ImportState.Confirmed, 1), (confirmed.State, confirmed.Result.Saved));
         await db.Database.EnsureDeletedAsync(ct);

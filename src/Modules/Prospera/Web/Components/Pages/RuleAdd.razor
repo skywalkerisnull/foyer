@@ -1,9 +1,9 @@
-@page "/rules/add"
+@page "/prospera/rules/add"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
 <PanelPage Title="Add rule" Back="@CategoryForms.Rules">
-    <PostForm Action="/rules/add" Submit="Add rule" Cancel="true" Said="Rule added"><RuleFields Names="names" /></PostForm>
+    <PostForm Action="/prospera/rules/add" Submit="Add rule" Cancel="true" Said="Rule added"><RuleFields Names="names" /></PostForm>
 </PanelPage>
 
 @code {

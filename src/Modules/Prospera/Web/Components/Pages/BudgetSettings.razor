@@ -1,9 +1,9 @@
-@page "/week/settings"
+@page "/prospera/week/settings"
 @attribute [Panel]
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Budget settings" Back="/week">
+<PanelPage Title="Budget settings" Back="/prospera/week">
     <HoldingOffers Offers="holding" Budgets="names.Budgets" Names="names" />
     <section aria-labelledby="starts">
         <h2 id="starts">When each budget starts</h2>
@@ -12,7 +12,7 @@
             @foreach (var (index, budget) in names.Budgets.Index())
             {
                 <li>
-                    <span class="row-main"><PanelLink Class="row-name" Href="@($"/week/settings/{budget.Id}/start")"><WhoLabel Name="@budget.Name" Order="index" Joint="@(budget.PersonId.Length == 0)" /></PanelLink></span>
+                    <span class="row-main"><PanelLink Class="row-name" Href="@($"/prospera/week/settings/{budget.Id}/start")"><WhoLabel Name="@budget.Name" Order="index" Joint="@(budget.PersonId.Length == 0)" /></PanelLink></span>
                     <span class="soft">@DayText.Short(budget.StartWeek)</span>
                 </li>
             }
@@ -21,7 +21,7 @@
     <section aria-labelledby="accounts">
         <div class="part-head"><h2 id="accounts">Accounts the budgets spend from</h2>
             <Explain Label="Which accounts a budget spends from">An account with one owner is in that person's budget. One with more is in the joint budget. Everyday accounts and credit cards are in unless you take them out. If money only passes through an account, count it too: then each dollar counts for what it paid.</Explain></div>
-        @if (accounts.Count == 0) { <p>There are no accounts with transactions yet. <a class="tap tap--after" href="/accounts">Go to accounts</a></p> }
+        @if (accounts.Count == 0) { <p>There are no accounts with transactions yet. <a class="tap tap--after" href="/prospera/accounts">Go to accounts</a></p> }
         <ul class="rows">
             @foreach (var account in accounts)
             {
@@ -40,7 +40,7 @@
             <ul class="rows">
                 @foreach (var (budget, envelope) in stopped)
                 {
-                    <li><span class="row-main"><PanelLink Class="row-name" Href="@($"/week/envelopes/{envelope.Id}")">@envelope.Name</PanelLink><span class="row-meta">In @BudgetText.Budget(budget.Name). Stops on @DayText.Short(envelope.ArchivedFrom)</span></span></li>
+                    <li><span class="row-main"><PanelLink Class="row-name" Href="@($"/prospera/week/envelopes/{envelope.Id}")">@envelope.Name</PanelLink><span class="row-meta">In @BudgetText.Budget(budget.Name). Stops on @DayText.Short(envelope.ArchivedFrom)</span></span></li>
                 }
             </ul>
         </section>

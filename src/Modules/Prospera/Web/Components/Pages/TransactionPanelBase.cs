@@ -4,9 +4,9 @@ using Prospera.Contracts.V1;
 namespace Prospera.Server.Web.Components.Pages;
 
 /// <summary>What each panel about one transaction has: the transaction, and the household's names.</summary>
-public abstract class TransactionPanelBase : ComponentBase
+public abstract class TransactionPanelBase : ProsperaPage
 {
-    protected const string Page = "/transactions";
+    protected const string Page = "/prospera/transactions";
 
     [Parameter] public Guid Id { get; set; }
     [Inject] protected ProsperaApiClient Api { get; set; } = null!;

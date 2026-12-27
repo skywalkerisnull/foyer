@@ -1,11 +1,11 @@
-@page "/week/envelopes/{id:guid}/amount"
+@page "/prospera/week/envelopes/{id:guid}/amount"
 @attribute [Panel(Modal = true)]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (read is null) { return; } @* still loading *@
-<PanelPage Title="Change amount" Subtitle="@read.Envelope.Name" Back="@($"/week/envelopes/{Id}")">
-    <PostForm Action="@($"/week/envelopes/{Id}/amount")" Submit="Save amount" Cancel="true" Said="Amount changed">
+<PanelPage Title="Change amount" Subtitle="@read.Envelope.Name" Back="@($"/prospera/week/envelopes/{Id}")">
+    <PostForm Action="@($"/prospera/week/envelopes/{Id}/amount")" Submit="Save amount" Cancel="true" Said="Amount changed">
         <Field Name="weekly_cents" Label="Each week" Money="true" Value="@MoneyText.ForInput(read.Envelope.WeeklyCents)" autocomplete="off"
                Hint="@(read.Envelope.BillsWeeklyCents > 0 ? $"Its regular bills come to {MoneyText.Format(read.Envelope.BillsWeeklyCents)} a week." : null)" />
         <Field Name="from_week" Label="From the week of" Type="date" Value="@DayText.ForInput(read.NextStart)" Hint="Any day in it. Earlier weeks keep their amount." />

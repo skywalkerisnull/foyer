@@ -16,7 +16,7 @@
     }
     else { <p>If this is a pay, say what it is before tax. The forecast can then work out tax, any refund, and what goes into super. Without it, @MoneyText.Format(Item.AmountCents) is taken to be after tax, and no super is added.</p> }
     <div class="actions">
-        <RevealForm Action="@($"/recurring/{Item.Id}/pay")" Label="@(pay is null ? "Add pay details" : "Change pay details")" Submit="Save pay details" Primary="@(pay is null)" Open="@(pay is null && ForecastForms.IsFromForecast(Accessor.HttpContext!.Request))">
+        <RevealForm Action="@($"/prospera/recurring/{Item.Id}/pay")" Label="@(pay is null ? "Add pay details" : "Change pay details")" Submit="Save pay details" Primary="@(pay is null)" Open="@(pay is null && ForecastForms.IsFromForecast(Accessor.HttpContext!.Request))">
             <input type="hidden" name="version" value="@(pay?.Version ?? 0)" />
             <p>All of this is on a payslip or in the job's contract.</p>
             <div class="form-grid">
@@ -33,7 +33,7 @@
         </RevealForm>
         @if (pay is not null)
         {
-            <RevealForm Action="@($"/recurring/{Item.Id}/pay/remove")" Label="Remove them" Submit="Remove pay details" Danger="true">
+            <RevealForm Action="@($"/prospera/recurring/{Item.Id}/pay/remove")" Label="Remove them" Submit="Remove pay details" Danger="true">
                 <input type="hidden" name="version" value="@pay.Version" />
                 <p>The forecast then takes this income to be after tax, and adds no super.</p>
             </RevealForm>

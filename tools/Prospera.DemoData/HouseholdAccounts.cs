@@ -35,7 +35,7 @@ internal sealed record HouseholdAccounts(IReadOnlyDictionary<AccountKey, Account
     /// <param name="orClosed">Whether one of <paramref name="wanted"/> may have been closed since; it is then left out.</param>
     public static async Task<HouseholdAccounts> FindAsync(ProsperaApi api, IReadOnlyCollection<AccountKey> wanted, CancellationToken ct, bool orClosed = false)
     {
-        var all = (await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts;
+        var all = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true", ct)).Accounts;
         var found = new Dictionary<AccountKey, Account>();
         var problems = new List<string>();
         void Find(AccountKey key, string called, Func<Account, bool> matches, bool mayBeClosed = false)

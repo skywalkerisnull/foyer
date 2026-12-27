@@ -1,11 +1,11 @@
-@page "/categories"
+@page "/prospera/categories"
 @using System.Globalization
 @inject ProsperaApiClient Api
 @inject PageState State
 @if (names is null) { return; } @* still loading *@
 <PageHead Title="Categories and rules">
-    @if (IsRules) { <PanelLink Href="/rules/add" Class="btn btn--primary"><Icon Name="plus" /><span>Add<span class="visually-hidden"> rule</span></span></PanelLink> }
-    else { <PanelLink Href="/categories/add" Class="btn btn--primary"><Icon Name="plus" /><span>Add<span class="visually-hidden"> category</span></span></PanelLink> }
+    @if (IsRules) { <PanelLink Href="/prospera/rules/add" Class="btn btn--primary"><Icon Name="plus" /><span>Add<span class="visually-hidden"> rule</span></span></PanelLink> }
+    else { <PanelLink Href="/prospera/categories/add" Class="btn btn--primary"><Icon Name="plus" /><span>Add<span class="visually-hidden"> category</span></span></PanelLink> }
 </PageHead>
 @if (State.Refused is null && Ran is { } ran)
 {
@@ -15,7 +15,7 @@
     </Notice>
 }
 <nav class="switch" aria-label="What to show">
-    <a href="/categories" aria-current="@(IsRules ? null : "page")">Categories</a>
+    <a href="/prospera/categories" aria-current="@(IsRules ? null : "page")">Categories</a>
     <a href="@CategoryForms.Rules" id="@(IsRules ? null : "rules")" aria-current="@(IsRules ? "page" : null)">Rules</a>
 </nav>
 @if (!IsRules)
@@ -29,7 +29,7 @@
                     @foreach (var category in group)
                     {
                         var count = rules.Count(r => r.CategoryId == category.Id);
-                        <li><PanelLink Href="@($"/categories/{category.Id}/edit")"><span>@category.Name</span>@if (count > 0) { <small>@ImportWords.Count(count, "rule")</small> }</PanelLink></li>
+                        <li><PanelLink Href="@($"/prospera/categories/{category.Id}/edit")"><span>@category.Name</span>@if (count > 0) { <small>@ImportWords.Count(count, "rule")</small> }</PanelLink></li>
                     }
                 </ul>
             </div>
@@ -45,7 +45,7 @@
                             <li>
                                 <span class="row-main"><span class="row-name">@category.Name</span><span class="row-meta">@category.Group</span></span>
                                 <span class="row-end--acts">
-                                    <PostButton Action="@($"/categories/{category.Id}/restore")" Label="Restore" Says="@($"Restore {category.Name}")"><input type="hidden" name="version" value="@category.Version" /></PostButton>
+                                    <PostButton Action="@($"/prospera/categories/{category.Id}/restore")" Label="Restore" Says="@($"Restore {category.Name}")"><input type="hidden" name="version" value="@category.Version" /></PostButton>
                                 </span>
                             </li>
                         }
@@ -64,13 +64,13 @@ else
     <section class="sheet" id="rules" aria-label="Rules">
         <div class="part">
             <div class="rule-tools">
-                <form class="rule-find" method="get" action="/categories" role="search" aria-label="Rules">
+                <form class="rule-find" method="get" action="/prospera/categories" role="search" aria-label="Rules">
                     <input type="hidden" name="view" value="rules" />
                     <label class="visually-hidden" for="rule-find">Find a rule</label>
                     <input class="input" id="rule-find" name="find" type="search" value="@Find" autocomplete="off" placeholder="Find a rule" />
                     <button class="btn btn--icon" type="submit" aria-label="Find"><Icon Name="search" /></button>
                 </form>
-                <PostButton Action="/rules/run" Label="Run now" Says="Run now on transactions without a category" />
+                <PostButton Action="/prospera/rules/run" Label="Run now" Says="Run now on transactions without a category" />
             </div>
             <p class="part-note">@Summary<Explain Label="How rules work">Rules are tried from the top on each import. The first that matches wins. A category a person chose is never replaced. Run now tries them on transactions without a category.</Explain></p>
         </div>
@@ -83,7 +83,7 @@ else
                     <li id="@($"rule-{rule.Id}")">
                         <span class="rule-place">@place</span>
                         <span class="row-main">
-                            <PanelLink Class="row-name" Href="@($"/rules/{rule.Id}/edit")">@rule.Text</PanelLink>
+                            <PanelLink Class="row-name" Href="@($"/prospera/rules/{rule.Id}/edit")">@rule.Text</PanelLink>
                             <span class="row-meta"><strong>@category?.Name</strong>@(rule.AccountId.Length == 0 ? "" : $", only in {names.AccountName(rule.AccountId)}")</span>
                             @if (category is { Archived: true }) { <span class="rule-off"><span class="badge badge--warn"><Icon Name="alert" />Does nothing</span> <span class="row-meta">Its category is archived.</span></span> }
                         </span>
@@ -96,7 +96,7 @@ else
                                     <button name="direction" value="up" disabled="@(place == 1)"><Icon Name="up" />Move up</button>
                                     <button name="direction" value="down" disabled="@(place == rules.Count)"><Icon Name="up" />Move down</button>
                                 </form>
-                                <PanelLink Href="@($"/rules/{rule.Id}/delete")" Class="is-danger"><Icon Name="bin" />Delete</PanelLink>
+                                <PanelLink Href="@($"/prospera/rules/{rule.Id}/delete")" Class="is-danger"><Icon Name="bin" />Delete</PanelLink>
                             </RowMenu>
                         </span>
                     </li>
@@ -135,7 +135,7 @@ else
     // Opened at the first of those that weren't there.
     private string More => CategoryForms.Rules + (string.IsNullOrWhiteSpace(Find) ? "" : "&find=" + Uri.EscapeDataString(Find)) + $"&show={Shown + CategoryForms.PageSize}#rule-{found[Shown - 1].Rule.Id}";
 
-    private string Moving(CategoryRule rule) => $"/rules/{rule.Id}/move{Context.Request.QueryString}";
+    private string Moving(CategoryRule rule) => $"/prospera/rules/{rule.Id}/move{Context.Request.QueryString}";
 
     // Most are spending, so only money in says so, as the choices of a category do.
     private static string Heading(CategoryKind kind, string group) =>

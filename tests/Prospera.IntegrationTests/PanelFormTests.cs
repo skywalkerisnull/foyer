@@ -17,12 +17,12 @@ public class PanelFormTests(ProsperaFixture fixture)
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
         var name = ProsperaFixture.NewSubject("zoë");
 
-        using var saved = await SendAsync(client, "/people/add?a=1", "/people/add", ("display_name", name));
+        using var saved = await SendAsync(client, "/prospera/people/add?a=1", "/prospera/people/add", ("display_name", name));
 
         Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
-        Assert.Equal("/people?a=1", saved.Headers.GetValues("X-Prospera-Then").Single());
+        Assert.Equal("/prospera/people?a=1", saved.Headers.GetValues("X-Prospera-Then").Single());
         Assert.Equal($"Added {name}", Uri.UnescapeDataString(saved.Headers.GetValues("X-Prospera-Said").Single()));
-        Assert.Contains($">{name}</strong>", await client.ReadPageAsync("/people"));
+        Assert.Contains($">{name}</strong>", await client.ReadPageAsync("/prospera/people"));
     }
 
     [Theory]
@@ -34,8 +34,8 @@ public class PanelFormTests(ProsperaFixture fixture)
         var typed = new string('x', 101);
 
         using var refused = fromPanel
-            ? await SendAsync(client, "/people/add", "/people/add", ("display_name", typed))
-            : await client.SendFormAsync("/people/add", "/people/add", ("display_name", typed));
+            ? await SendAsync(client, "/prospera/people/add", "/prospera/people/add", ("display_name", typed))
+            : await client.SendFormAsync("/prospera/people/add", "/prospera/people/add", ("display_name", typed));
         var html = await refused.ReadHtmlAsync();
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
@@ -50,7 +50,7 @@ public class PanelFormTests(ProsperaFixture fixture)
     {
         var sam = await AddAsync();
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var address = $"/people/{sam.Id}/rename";
+        var address = $"/prospera/people/{sam.Id}/rename";
         var old = await client.ReadPageAsync(address);
         using var first = await client.SendFormAsync(address, address, ("display_name", sam.DisplayName + "-first"));
 
@@ -61,7 +61,7 @@ public class PanelFormTests(ProsperaFixture fixture)
         Assert.Contains("data-kind=\"modal\"", html);
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(html, "This changed since you opened it"));
         using var again = await client.SendAsync(Pages.FormRequest(html, address, ("display_name", sam.DisplayName + "-second")), Ct);
-        Assert.Equal("/people", again.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/people", again.Headers.Location!.OriginalString);
     }
 
     [Fact]
@@ -69,12 +69,12 @@ public class PanelFormTests(ProsperaFixture fixture)
     {
         var sam = await AddAsync();
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var address = $"/people/{sam.Id}/delete";
+        var address = $"/prospera/people/{sam.Id}/delete";
         var old = await client.ReadPageAsync(address);
         using var deleted = await client.SendAsync(Pages.FormRequest(old, address), Ct);
         using var twice = await client.SendAsync(Pages.FormRequest(old, address), Ct);
 
-        Assert.Equal("/people", deleted.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/people", deleted.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
         Assert.Contains("<h1>People</h1>", await twice.ReadHtmlAsync());
         using var gone = await client.GetAsync(address, Ct);
@@ -86,19 +86,19 @@ public class PanelFormTests(ProsperaFixture fixture)
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
 
-        var html = await client.ReadPageAsync("/people/add?a=1");
+        var html = await client.ReadPageAsync("/prospera/people/add?a=1");
 
         Assert.Contains("<main class=\"main main--panel\"", html);
-        Assert.Contains("href=\"/people?a=1\" data-panel-close", html);
-        Assert.Contains("action=\"/people/add?a=1\"", html);
-        Assert.Contains("href=\"/people/add?a=1\" class=\"btn btn--primary\" data-panel", await client.ReadPageAsync("/people?a=1"));
+        Assert.Contains("href=\"/prospera/people?a=1\" data-panel-close", html);
+        Assert.Contains("action=\"/prospera/people/add?a=1\"", html);
+        Assert.Contains("href=\"/prospera/people/add?a=1\" class=\"btn btn--primary\" data-panel", await client.ReadPageAsync("/prospera/people?a=1"));
     }
 
     [Theory]
-    [InlineData("/people/add", "side")]
-    [InlineData("/people/0197a3a5-0000-7000-8000-000000000000/rename", "modal")]
-    [InlineData("/attention", "side")]
-    [InlineData("/people", null)]
+    [InlineData("/prospera/people/add", "side")]
+    [InlineData("/prospera/people/0197a3a5-0000-7000-8000-000000000000/rename", "modal")]
+    [InlineData("/prospera/attention", "side")]
+    [InlineData("/prospera/people", null)]
     [InlineData("/nowhere", null)]
     public void A_link_knows_what_opens_over_its_page(string address, string? kind) => Assert.Equal(kind, AppPages.PanelAt(address)?.Kind);
 
@@ -109,8 +109,8 @@ public class PanelFormTests(ProsperaFixture fixture)
         using var home = await Household.CreateAsync(fixture);
         await home.SpendAsync(await home.AddAsync(), Household.Day(2026, 1, 2), -100, "Not sorted");
 
-        var list = await client.ReadPageAsync("/attention");
-        var count = Pages.Words(await client.ReadPageAsync("/attention/count")).Trim(' ', ',');
+        var list = await client.ReadPageAsync("/prospera/attention");
+        var count = Pages.Words(await client.ReadPageAsync("/prospera/attention/count")).Trim(' ', ',');
 
         Assert.Contains("no category", list);
         Assert.Equal(count, System.Text.RegularExpressions.Regex.Count(list[list.IndexOf("id=\"panel\"", StringComparison.Ordinal)..list.IndexOf("Further ahead", StringComparison.Ordinal)], "class=\"row-main\"").ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -127,6 +127,6 @@ public class PanelFormTests(ProsperaFixture fixture)
     private async Task<Person> AddAsync()
     {
         using var api = await fixture.ApiClientAsync(ProsperaRoles.Member, ProsperaFixture.NewSubject());
-        return await api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = ProsperaFixture.NewSubject("sam") });
+        return await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = ProsperaFixture.NewSubject("sam") });
     }
 }

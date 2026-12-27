@@ -1,5 +1,5 @@
 @* The accounts a file may be from, the likeliest first. One press chooses. *@
-<form method="post" action="@($"/import/{Preview.Import.Id}/account")" class="account-picks">
+<form method="post" action="@($"/prospera/import/{Preview.Import.Id}/account")" class="account-picks">
     <AntiforgeryToken />
     <input type="hidden" name="version" value="@Preview.Import.Version" />
     @foreach (var suggestion in Preview.Suggestions.Where(s => s.AccountId != Preview.Import.AccountId))

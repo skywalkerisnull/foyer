@@ -64,7 +64,7 @@ public sealed record TransactionFilter
             ("show", Show == PageSize ? "" : Show.ToString(CultureInfo.InvariantCulture)),
         ];
         var query = new QueryBuilder(own.Concat(more).Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value)));
-        return "/transactions" + query.ToQueryString();
+        return "/prospera/transactions" + query.ToQueryString();
     }
 
     /// <summary>What it asks for, in words; empty when it isn't set.</summary>

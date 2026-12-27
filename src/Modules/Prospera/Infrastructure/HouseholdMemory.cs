@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using Prospera.Server.Forecasts;
 using System.Data;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
@@ -12,9 +14,9 @@ namespace Prospera.Server.Infrastructure;
 /// it depends on or clear it. Both people see everything, so they share it. An assistant sees less (ADR-0004): what is worked out for one is kept
 /// apart, by who asks and not by the question, so no caller has to remember to. It is never written anywhere.
 /// </summary>
-public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime, IHttpContextAccessor http)
+public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime, IHttpContextAccessor http, IOptions<ForecastSettings>? settings = null)
 {
-    /// <summary>What it keeps at most. An answer that would be over it by itself is given but not kept.</summary>
+    /// <summary>What it keeps at most when no setting says otherwise. An answer that would be over it by itself is given but not kept.</summary>
     public const int Most = 40;
     public const long MostBytes = 16_000_000;
 
@@ -31,6 +33,8 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     public const string Busy = "Prospera is busy with another forecast for an assistant. Wait a little, then try again.";
 
     private readonly Lock gate = new();
+    private readonly int most = settings?.Value.Remembered ?? Most;
+    private readonly long mostBytes = settings is null ? MostBytes : settings.Value.MemoryMegabytes * 1_000_000L;
 
     // A comparison over thirty years holds some 280 MB while it is worked out, and uses every processor. Several at once would be no
     // quicker, and more than the server has room for.
@@ -190,7 +194,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         {
             (answer.IsDone, answer.Bytes) = (true, bytes);
             if (answers.GetValueOrDefault(question) != answer) return;
-            if (!stays || bytes > MostBytes) answers.Remove(question);
+            if (!stays || bytes > mostBytes) answers.Remove(question);
             else MakeRoom();
         }
     }
@@ -198,7 +202,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>Forgets what was asked longest ago until the rest fits. What is still being worked out stays, so that it is worked out once.</summary>
     private void MakeRoom()
     {
-        while (answers.Count > Most || answers.Values.Sum(a => a.Bytes) > MostBytes)
+        while (answers.Count > most || answers.Values.Sum(a => a.Bytes) > mostBytes)
         {
             if (answers.Where(a => a.Value.IsDone).OrderBy(a => a.Value.LastAsked).Select(a => a.Key).FirstOrDefault() is not { } oldest) return;
             answers.Remove(oldest);

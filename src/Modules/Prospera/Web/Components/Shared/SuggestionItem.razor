@@ -5,8 +5,8 @@
     <span class="@($"amount {(Suggestion.AmountCents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(Suggestion.AmountCents, plus: true)</span>
     <p class="row-meta">@Evidence@(Suggestion.SameDayCount > 1 ? $". There are {Suggestion.SameDayCount} the same on one day, and each is an item of its own. Add this one, and the next is suggested." : "")</p>
     <div class="actions">
-        <PanelLink Class="btn" Href="@($"/recurring/add?kind={Suggestion.Kind.ToString().ToLowerInvariant()}&from={IdOf(Suggestion)}")" aria-label="@($"{Label}: {NameOf(Suggestion, Names)}")">@Label</PanelLink>
-        <PostButton Action="@($"/recurring/suggestions/{IdOf(Suggestion)}/dismiss")" Label="Not recurring" Says="@($"Not recurring: {NameOf(Suggestion, Names)}")" Quiet="true" />
+        <PanelLink Class="btn" Href="@($"/prospera/recurring/add?kind={Suggestion.Kind.ToString().ToLowerInvariant()}&from={IdOf(Suggestion)}")" aria-label="@($"{Label}: {NameOf(Suggestion, Names)}")">@Label</PanelLink>
+        <PostButton Action="@($"/prospera/recurring/suggestions/{IdOf(Suggestion)}/dismiss")" Label="Not recurring" Says="@($"Not recurring: {NameOf(Suggestion, Names)}")" Quiet="true" />
     </div>
 </li>
 

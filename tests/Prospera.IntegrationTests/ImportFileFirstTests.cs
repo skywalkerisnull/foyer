@@ -20,17 +20,17 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
     private static string Numbered(string number, string rows = Rows) => $"Account Number,062-000 {number}\n{rows}";
 
     private static Task<Import> UploadAsync(Household home, string text, string name = "bank.csv", Account? account = null) =>
-        home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account?.Id ?? "", FileName = name, Content = ByteString.CopyFromUtf8(text) });
+        home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account?.Id ?? "", FileName = name, Content = ByteString.CopyFromUtf8(text) });
 
-    private static Task<ImportPreview> PreviewAsync(Household home, Import draft) => home.GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
+    private static Task<ImportPreview> PreviewAsync(Household home, Import draft) => home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
 
     private static Task<ImportPreview> ChooseAsync(Household home, Import draft, Account account, bool accept = false) =>
-        home.PutAsync<ImportPreview>($"/v1/imports/{draft.Id}/account", new SetImportAccountRequest { Version = draft.Version, AccountId = account.Id, AcceptMismatch = accept });
+        home.PutAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/account", new SetImportAccountRequest { Version = draft.Version, AccountId = account.Id, AcceptMismatch = accept });
 
     private static async Task<Import> ConfirmAsync(Household home, Import draft, params int[] include)
     {
         var preview = await PreviewAsync(home, draft);
-        return await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm",
+        return await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm",
             new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken, IncludeLines = { include } });
     }
 
@@ -60,7 +60,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         Assert.Equal(("", ImportAccountMatch.Unspecified, number[^4..]), (draft.AccountId, draft.AccountMatch, draft.FileAccount.LastFour));
         Assert.Equal((0, 2, 2), (asked.Rows.Count, asked.Summary.RowCount, asked.Summary.FirstRows.Count));
         Assert.Contains(asked.Suggestions, s => s.AccountId == account.Id);
-        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
 
         // Nothing kept in the database holds the number.
         var id = Guid.Parse(draft.Id);
@@ -105,7 +105,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         var account = await AccountEndingAsync(home, "1111");
         var draft = await UploadAsync(home, Numbered("00222233"));
 
-        await home.PutRawAsync($"/v1/imports/{draft.Id}/account", new SetImportAccountRequest { Version = draft.Version, AccountId = account.Id })
+        await home.PutRawAsync($"/prospera/v1/imports/{draft.Id}/account", new SetImportAccountRequest { Version = draft.Version, AccountId = account.Id })
             .AssertRefusedAsync(StatusCode.FailedPrecondition);
         var chosen = await ChooseAsync(home, draft, account, accept: true);
         Assert.Equal("", chosen.Mismatch);
@@ -115,7 +115,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         var aimed = await UploadAsync(home, Numbered("00333344"), account: account);
         var preview = await PreviewAsync(home, aimed);
         Assert.Contains("ends 3344", preview.Mismatch);
-        await home.PostRawAsync($"/v1/imports/{aimed.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/imports/{aimed.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
 
         var draft = await UploadAsync(home, Ofx(first, Txn("a", "20260203", "-1.00", "One")) + Ofx(other, Txn("b", "20260204", "-2.00", "Two")), "both.ofx");
 
-        var both = (await home.GetAsync<ListImportsResponse>("/v1/imports")).Imports.Where(i => i.GroupId == draft.GroupId).ToList();
+        var both = (await home.GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports.Where(i => i.GroupId == draft.GroupId).ToList();
         Assert.Equal(2, both.Count);
         Assert.Equal([account.Id, ""], both.OrderByDescending(i => i.AccountId.Length).Select(i => i.AccountId));
         var mine = await PreviewAsync(home, draft);
@@ -150,7 +150,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
 
         var again = await ConfirmAsync(home, (await ChooseAsync(home, await UploadAsync(home, Numbered(number)), account)).Import);
         await home.RemoveImportAsync(again);
-        using var deleted = await home.DeleteRawAsync($"/v1/accounts/{account.Id}");
+        using var deleted = await home.DeleteRawAsync($"/prospera/v1/accounts/{account.Id}");
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         var id = Guid.Parse(account.Id);
         Assert.False(await fixture.WithDatabaseAsync(db => db.AccountNumbers.AnyAsync(n => n.AccountId == id)));
@@ -194,7 +194,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         Assert.Equal((1, 0, 1), await CountsAsync(home, await UploadAsync(home, Rows, account: account)));
 
         await ConfirmAsync(home, await UploadAsync(home, Rows, account: account));
-        using var deleted = await home.DeleteRawAsync($"/v1/transactions/{typed.Id}");
+        using var deleted = await home.DeleteRawAsync($"/prospera/v1/transactions/{typed.Id}");
         Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         Assert.Equal((1, 1, 0), await CountsAsync(home, await UploadAsync(home, Rows, account: account)));
     }
@@ -221,7 +221,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         var other = await UploadAsync(home, Rows + "05/02/2026,-7.00,Invented Bakery\n", account: account);
 
         // Without a plan token: what each sees under the account's lock is what it saves.
-        await Task.WhenAll(new[] { one, other }.Select(d => home.PostAsync<Import>($"/v1/imports/{d.Id}:confirm", new ConfirmImportRequest { Version = d.Version })));
+        await Task.WhenAll(new[] { one, other }.Select(d => home.PostAsync<Import>($"/prospera/v1/imports/{d.Id}:confirm", new ConfirmImportRequest { Version = d.Version })));
 
         Assert.Equal(3, (await home.TransactionsAsync(account)).Count);
     }
@@ -235,7 +235,7 @@ public class ImportFileFirstTests(ProsperaFixture fixture)
         var seen = await PreviewAsync(home, draft);
         await ConfirmAsync(home, await UploadAsync(home, Rows, account: account));
 
-        await home.PostRawAsync($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = seen.Import.Version, PlanToken = seen.PlanToken })
+        await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = seen.Import.Version, PlanToken = seen.PlanToken })
             .AssertRefusedAsync(StatusCode.Aborted);
     }
 

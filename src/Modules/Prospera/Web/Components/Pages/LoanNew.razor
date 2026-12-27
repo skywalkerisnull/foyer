@@ -1,4 +1,4 @@
-@page "/loans/new"
+@page "/prospera/loans/new"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Forecasts
@@ -7,8 +7,8 @@
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Add a loan" Subtitle="Most of this is on a statement or in the bank's app." Back="/loans">
-    <PostForm Action="/loans/add" Submit="Add loan" Said="Loan added">
+<PanelPage Title="Add a loan" Subtitle="Most of this is on a statement or in the bank's app." Back="/prospera/loans">
+    <PostForm Action="/prospera/loans/add" Submit="Add loan" Said="Loan added">
         <div class="form-grid">
             <Field Name="purpose" Label="What is it for?" Value="home" Context="f">
                 <select class="select" @attributes="f.Attributes">
@@ -39,7 +39,7 @@
         <h2>Repayments</h2>
         @if (!names.Accounts.Any(a => a.ClosedOn is null && a.Kind.HoldsCash()))
         {
-            <p>You have no everyday, savings or offset account to repay it from. <PanelLink Href="/accounts/add" Query="false" Class="tap tap--after">Add one first</PanelLink>, or add the loan now without its rate and repayment.</p>
+            <p>You have no everyday, savings or offset account to repay it from. <PanelLink Href="/prospera/accounts/add" Query="false" Class="tap tap--after">Add one first</PanelLink>, or add the loan now without its rate and repayment.</p>
         }
         <div class="form-grid">
             <Field Name="set_repayment_cents" Label="What you repay each time (optional)" Money="true" Hint="Leave empty to add it later. It is then left out of Bills and income." autocomplete="off" />

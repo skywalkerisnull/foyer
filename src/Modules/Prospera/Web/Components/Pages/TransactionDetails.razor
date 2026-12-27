@@ -1,4 +1,4 @@
-@page "/transactions/{id:guid}"
+@page "/prospera/transactions/{id:guid}"
 @attribute [Panel]
 @inherits TransactionPanelBase
 @inject HouseholdClock Clock
@@ -43,7 +43,7 @@
     <ul class="tx-facts">
         @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <li>@paid</li> }
         @if (IsLinked) { <li><PanelLink Href="@($"{Page}/{Row.TransferTransactionId}")" Class="tap">Its other side in @Names.AccountName(Row.TransferAccountId)</PanelLink></li> }
-        @if (from is not null) { <li><a class="tap" href="@($"/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</a></li> }
+        @if (from is not null) { <li><a class="tap" href="@($"/prospera/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</a></li> }
         @if (changes.Count > 0)
         {
             <li>
@@ -63,7 +63,7 @@
                             </li>
                         }
                     </ul>
-                    @if (changes.Count > Few) { <a class="more" href="@($"/changes?record_id={Row.Id}")">All its changes</a> }
+                    @if (changes.Count > Few) { <a class="more" href="@($"/prospera/changes?record_id={Row.Id}")">All its changes</a> }
                 </details>
             </li>
         }

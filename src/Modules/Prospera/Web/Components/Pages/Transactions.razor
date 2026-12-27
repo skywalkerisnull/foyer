@@ -1,4 +1,4 @@
-@page "/transactions"
+@page "/prospera/transactions"
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
@@ -7,8 +7,8 @@
     @if (names.Accounts.Any(a => a.Source == BalanceSource.Transactions))
     {
         <div class="actions tx-acts">
-            <PanelLink Href="/transactions/filter" Class="btn tx-filter"><Icon Name="list" /><span>Filter</span></PanelLink>
-            <PanelLink Href="/transactions/add" Class="btn btn--primary"><Icon Name="plus" />Add</PanelLink>
+            <PanelLink Href="/prospera/transactions/filter" Class="btn tx-filter"><Icon Name="list" /><span>Filter</span></PanelLink>
+            <PanelLink Href="/prospera/transactions/add" Class="btn btn--primary"><Icon Name="plus" />Add</PanelLink>
             @if (list.TotalCount > 0)
             {
                 <RowMenu Label="More for these transactions">
@@ -22,12 +22,12 @@
 @if (Said is { } said) { <Notice Icon="check"><p>@said</p></Notice> }
 @if (offer is not null)
 {
-    <Notice Icon="rule"><p><strong>@offer.Row.Description</strong> is now <strong>@offer.CategoryName</strong>.</p><PanelLink Href="@($"/transactions/{offer.Row.Id}/rule")" Class="btn">Make a rule</PanelLink></Notice>
+    <Notice Icon="rule"><p><strong>@offer.Row.Description</strong> is now <strong>@offer.CategoryName</strong>.</p><PanelLink Href="@($"/prospera/transactions/{offer.Row.Id}/rule")" Class="btn">Make a rule</PanelLink></Notice>
 }
 @if (badDates is null) { <UncategorisedNotice Count="list.UncategorisedCount" Filter="filter" /> }
 @if (filter.IsSet)
 {
-    <p class="tx-only"><span>Showing only: @filter.Words(names)</span><a class="tap" href="/transactions">Clear</a></p>
+    <p class="tx-only"><span>Showing only: @filter.Words(names)</span><a class="tap" href="/prospera/transactions">Clear</a></p>
 }
 @if (list.Transactions.Count > 0)
 {
@@ -42,7 +42,7 @@
         @if (CanTick)
         {
             <div class="tx-bulk">
-                <PostForm Action="/transactions/categorise" Submit="Save" Swap="main" id="bulk">
+                <PostForm Action="/prospera/transactions/categorise" Submit="Save" Swap="main" id="bulk">
                     <div class="tx-ticked"><span class="tx-count"></span><a class="tap" href="@filter.Url(("tick", "all"))">Tick all</a><a class="tap" href="@filter.Url()">Untick</a></div>
                     <Field Name="category_id" Label="Category for the ticked transactions" Context="f">
                         <select class="select" @attributes="f.Attributes">
@@ -71,12 +71,12 @@ else if (names.TransactionAccounts.Any() is false)
 {
     <EmptyState Title="No accounts with transactions yet">
         <p>Add a bank account, credit card or loan first. Then add its transactions, or import a file from your bank.</p>
-        @if (AppPages.Exists("/accounts")) { <a class="btn btn--primary" href="/accounts">Go to accounts</a> }
+        @if (AppPages.Exists("/prospera/accounts")) { <a class="btn btn--primary" href="/prospera/accounts">Go to accounts</a> }
     </EmptyState>
 }
 else if (filter.Uncategorised && badDates is null)
 {
-    <EmptyState Title="Everything here has a category"><a class="btn" href="/transactions">Show all transactions</a></EmptyState>
+    <EmptyState Title="Everything here has a category"><a class="btn" href="/prospera/transactions">Show all transactions</a></EmptyState>
 }
 else if (filter.IsSet)
 {
@@ -86,7 +86,7 @@ else
 {
     <EmptyState Title="No transactions yet">
         <p>Import a file from your bank, or add one by hand with the button above.</p>
-        @if (AppPages.Exists("/import")) { <a class="btn btn--primary" href="/import">Import a file</a> }
+        @if (AppPages.Exists("/prospera/import")) { <a class="btn btn--primary" href="/prospera/import">Import a file</a> }
     </EmptyState>
 }
 
@@ -175,5 +175,5 @@ else
     }
 
     private bool IsTicked(Transaction row) =>
-        State.Refused is { Action: "/transactions/categorise" } refused ? refused.Values["ids"].Any(id => id!.StartsWith(row.Id, StringComparison.Ordinal)) : Tick == "all";
+        State.Refused is { Action: "/prospera/transactions/categorise" } refused ? refused.Values["ids"].Any(id => id!.StartsWith(row.Id, StringComparison.Ordinal)) : Tick == "all";
 }

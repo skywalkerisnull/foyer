@@ -1,4 +1,4 @@
-@page "/week"
+@page "/prospera/week"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
@@ -11,6 +11,7 @@
     var (at, names, period) = (read.At, read.Names, read.Period);
 }
 <PageTitle>@BudgetText.Title(at) · Prospera</PageTitle>
+<PageTop />
 @if (!read.HasAccounts)
 {
     <h1 class="visually-hidden">@BudgetText.Title(at)</h1>
@@ -19,7 +20,7 @@
         <p>@(at.Budget.PersonId.Length == 0
             ? "The joint budget spends from everyday accounts and credit cards you own together."
             : $"This budget spends from everyday accounts and credit cards that only {at.Budget.Name} owns.")</p>
-        <div class="actions"><a class="btn btn--primary" href="/accounts">Go to accounts</a><PanelLink Class="btn" Href="/week/settings">Budget settings</PanelLink></div>
+        <div class="actions"><a class="btn btn--primary" href="/prospera/accounts">Go to accounts</a><PanelLink Class="btn" Href="/prospera/week/settings">Budget settings</PanelLink></div>
     </EmptyState>
     return;
 }
@@ -27,10 +28,10 @@
     <div class="lead-top">
         <BudgetWhose At="at" Budgets="names.Budgets" />
         <div class="actions lead-acts">
-            @if (envelopes.Count > 0) { <PanelLink Class="btn" Href="/week/move"><Icon Name="move" />Move money</PanelLink> }
-            <PanelLink Class="btn btn--primary" Href="/week/add"><Icon Name="plus" />Add envelope</PanelLink>
+            @if (envelopes.Count > 0) { <PanelLink Class="btn" Href="/prospera/week/move"><Icon Name="move" />Move money</PanelLink> }
+            <PanelLink Class="btn btn--primary" Href="/prospera/week/add"><Icon Name="plus" />Add envelope</PanelLink>
         </div>
-        <PanelLink Class="btn btn--icon lead-set" Href="/week/settings" aria-label="Budget settings"><Icon Name="gear" /></PanelLink>
+        <PanelLink Class="btn btn--icon lead-set" Href="/prospera/week/settings" aria-label="Budget settings"><Icon Name="gear" /></PanelLink>
     </div>
     <div class="lead-what">
         @if (read.Now is { } now) { <SafeLead Safe="now.SafeToSpend" Title="@BudgetText.Title(at)" IsOwn="@(at.Budget.PersonId.Length > 0 && at.Budget.PersonId == State.Me?.Person?.Id)" /> }
@@ -57,7 +58,7 @@
             @if (envelopes.Count == 0)
             {
                 <p>An envelope is a weekly amount for one kind of spending, such as groceries. What you don't spend carries over, and so does going over.</p>
-                <div class="actions env-start"><PanelLink Class="btn" Href="/week/setup">Start from what you spend</PanelLink></div>
+                <div class="actions env-start"><PanelLink Class="btn" Href="/prospera/week/setup">Start from what you spend</PanelLink></div>
             }
             else if (period.Envelopes.Count == 0) { <p>No envelope was running then.</p> }
             @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
@@ -74,7 +75,7 @@
     <div class="sheet">
         @if (read.Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Names="names" Today="at.Today" Called="envelopes.ToDictionary(e => e.Id, e => e.Name)" /> }
         <section class="part" aria-labelledby="plan">
-            <div class="part-head"><h2 id="plan">The plan</h2><PanelLink Href="/week/plan">See it add up</PanelLink></div>
+            <div class="part-head"><h2 id="plan">The plan</h2><PanelLink Href="/prospera/week/plan">See it add up</PanelLink></div>
             <PlanSums Plan="period.WeeklyPlan" />
         </section>
         <div class="part"><ExportLink Page="@at.Url" /></div>
@@ -103,7 +104,7 @@
         var found = await BudgetRead.OfAsync(Api, Context.Request, Clock.Today(), ct);
         if (Offers is not null && HttpMethods.IsGet(Context.Request.Method))
         {
-            Navigation.NavigateTo("/week/setup" + found.At.Query());
+            Navigation.NavigateTo("/prospera/week/setup" + found.At.Query());
             return;
         }
 
@@ -130,12 +131,12 @@
     /// <summary>One line about this budget, the most pressing. Everything else that waits is in Needs a look.</summary>
     private RenderFragment? Nudge => read switch
     {
-        _ when shortfalls is [var one] => Line("alert", CoverText.Short(one, read!.Names.AccountName(one.AccountId)), @<PanelLink Href="/week/safe">See how</PanelLink>),
-        _ when shortfalls.Count > 1 => Line("alert", $"{shortfalls.Count} accounts don't hold enough for what is due.", @<PanelLink Href="/week/safe">See which</PanelLink>),
+        _ when shortfalls is [var one] => Line("alert", CoverText.Short(one, read!.Names.AccountName(one.AccountId)), @<PanelLink Href="/prospera/week/safe">See how</PanelLink>),
+        _ when shortfalls.Count > 1 => Line("alert", $"{shortfalls.Count} accounts don't hold enough for what is due.", @<PanelLink Href="/prospera/week/safe">See which</PanelLink>),
         { Period.UnsortedCents: var cents, Period.UnsortedCount: > 0 and var count } => Line("question",
             $"{(count == 1 ? "1 transaction isn't" : $"{count} transactions aren't")} sorted, {MoneyText.Format(Math.Abs(cents))}{(cents < 0 ? " more in than out" : "")}.", @<PanelLink Href="@read!.At.Lines(LineKind.Unsorted)">Sort @(count == 1 ? "it" : "them")</PanelLink>),
         _ when holding is [var first, ..] => Line("flow", $"Money passes through {AccountText.List([.. holding.Select(h => read!.Names.AccountName(h.AccountId))])}. Count {(holding.Count == 1 ? "it" : "them")}?",
-            @<PanelLink Href="@(holding.Count == 1 ? HoldingText.Page(first.AccountId) : "/week/settings")">See what changes</PanelLink>),
+            @<PanelLink Href="@(holding.Count == 1 ? HoldingText.Page(first.AccountId) : "/prospera/week/settings")">See what changes</PanelLink>),
         _ => null,
     };
 

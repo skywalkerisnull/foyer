@@ -10,11 +10,11 @@ public class TransactionApiTests(ProsperaFixture fixture)
     /// <summary>One transaction of -$1.00 on 1 February 2026, from a bank file.</summary>
     private static async Task ImportedAsync(Household home, Account account, string description)
     {
-        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest
         {
             AccountId = account.Id, FileName = "bank.csv", Content = Google.Protobuf.ByteString.CopyFromUtf8($"01/02/2026,-1.00,{description}\n"),
         });
-        await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+        await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
     }
 
     [Fact]
@@ -27,11 +27,11 @@ public class TransactionApiTests(ProsperaFixture fixture)
         await home.SpendAsync(account, Day(2026, 3, 1), 50);
 
         Assert.Equal(800, (await home.AccountAsync(account.Id)).BalanceCents);
-        Assert.Equal(800, (await home.GetAsync<ListAccountsResponse>("/v1/accounts")).Accounts.Single(a => a.Id == account.Id).BalanceCents);
+        Assert.Equal(800, (await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts.Single(a => a.Id == account.Id).BalanceCents);
         await home.RecordAsync(account, Day(2026, 1, 1), 0);
         await home.RecordAsync(account, Day(2026, 2, 1), 0);
         await home.RecordAsync(account, Day(2026, 3, 1), 0);
-        var values = (await home.GetAsync<ListValuesResponse>($"/v1/accounts/{account.Id}/values")).Values;
+        var values = (await home.GetAsync<ListValuesResponse>($"/prospera/v1/accounts/{account.Id}/values")).Values;
         Assert.Equal([800, 700, 700], values.Select(v => v.CalculatedCents));
     }
 
@@ -44,7 +44,7 @@ public class TransactionApiTests(ProsperaFixture fixture)
         await ImportedAsync(home, account, "Bank text");
         var row = Assert.Single(await home.TransactionsAsync(account));
         Assert.True(row.Imported);
-        var url = $"/v1/transactions/{row.Id}";
+        var url = $"/prospera/v1/transactions/{row.Id}";
 
         foreach (var edit in new UpdateTransactionRequest[] { new() { Date = Day(2026, 2, 2) }, new() { AmountCents = -101 }, new() { Description = "Other" } })
         {
@@ -72,11 +72,11 @@ public class TransactionApiTests(ProsperaFixture fixture)
         var second = await home.SpendAsync(account, Day(2026, 2, 2), -100, "Same");
 
         // Made identical to the first: both are kept.
-        var changed = await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/v1/transactions/{second.Id}",
+        var changed = await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{second.Id}",
             new UpdateTransactionRequest { Version = second.Version, Date = Day(2026, 2, 1), CategoryId = category.Id });
         Assert.Equal(first.Date, changed.Date);
-        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { second.Id } });
-        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/v1/transactions/{second.Id}");
+        await home.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { second.Id } });
+        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/prospera/v1/transactions/{second.Id}");
 
         Assert.Equal(first.Id, Assert.Single(await home.TransactionsAsync(account)).Id);
         var changes = await home.ChangesAsync(second.Id);
@@ -91,13 +91,13 @@ public class TransactionApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         var row = await home.SpendAsync(account, Day(2026, 1, 1), -1);
 
-        await home.PostRawAsync("/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(2025, 12, 31), AmountCents = 1, Description = "Early" })
+        await home.PostRawAsync("/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(2025, 12, 31), AmountCents = 1, Description = "Early" })
             .AssertRefusedAsync(StatusCode.InvalidArgument);
-        await home.Client.CallRawAsync(HttpMethod.Patch, $"/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, Date = Day(2025, 12, 31) })
+        await home.Client.CallRawAsync(HttpMethod.Patch, $"/prospera/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, Date = Day(2025, 12, 31) })
             .AssertRefusedAsync(StatusCode.InvalidArgument);
         var edit = Edit(await home.AccountAsync(account.Id));
         edit.OpeningDate = Day(2026, 1, 2);
-        await home.PutRawAsync($"/v1/accounts/{account.Id}", edit).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PutRawAsync($"/prospera/v1/accounts/{account.Id}", edit).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class TransactionApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var fund = await home.AddAsync(AccountKind.Super);
 
-        await home.PostRawAsync("/v1/transactions", new CreateTransactionRequest { AccountId = fund.Id, Date = Day(2026, 2, 1), AmountCents = 1, Description = "No" })
+        await home.PostRawAsync("/prospera/v1/transactions", new CreateTransactionRequest { AccountId = fund.Id, Date = Day(2026, 2, 1), AmountCents = 1, Description = "No" })
             .AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
@@ -119,10 +119,10 @@ public class TransactionApiTests(ProsperaFixture fixture)
         var category = await home.AddCategoryAsync();
         await home.CloseAsync(account);
 
-        await home.Client.CallRawAsync(HttpMethod.Patch, $"/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, Note = "x" }).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.DeleteRawAsync($"/v1/transactions/{row.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { row.Id }, CategoryId = category.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync("/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(2026, 2, 1), AmountCents = 1, Description = "x" }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.Client.CallRawAsync(HttpMethod.Patch, $"/prospera/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, Note = "x" }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.DeleteRawAsync($"/prospera/v1/transactions/{row.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { row.Id }, CategoryId = category.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync("/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(2026, 2, 1), AmountCents = 1, Description = "x" }).AssertRefusedAsync(StatusCode.FailedPrecondition);
         Assert.Equal(row, Assert.Single(await home.TransactionsAsync(account)));
     }
 
@@ -134,8 +134,8 @@ public class TransactionApiTests(ProsperaFixture fixture)
         {
             var account = await home.AddAsync();
             var answers = await Task.WhenAll(
-                home.PostRawAsync($"/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version }),
-                home.PostRawAsync("/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(2026, 2, 1), AmountCents = 1, Description = "x" }));
+                home.PostRawAsync($"/prospera/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version }),
+                home.PostRawAsync("/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Day(2026, 2, 1), AmountCents = 1, Description = "x" }));
 
             Assert.Single(answers, a => a.IsSuccessStatusCode);
         }
@@ -154,7 +154,7 @@ public class TransactionApiTests(ProsperaFixture fixture)
         var token = "";
         do
         {
-            var page = await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}&page_token={Uri.EscapeDataString(token)}");
+            var page = await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={account.Id}&page_token={Uri.EscapeDataString(token)}");
             Assert.InRange(page.Transactions.Count, 1, 50);
             if (seen.Count == 50) await home.SpendAsync(account, Day(2026, 3, 1), -1); // newer: must not push rows onto the next page
             seen.AddRange(page.Transactions);
@@ -164,7 +164,7 @@ public class TransactionApiTests(ProsperaFixture fixture)
 
         Assert.Equal(added.Order(), seen.Select(t => t.Id).Order());
         Assert.Equal(seen.Select(t => t.Date.Day).OrderDescending(), seen.Select(t => t.Date.Day));
-        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/transactions?page_token=nonsense").AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/transactions?page_token=nonsense").AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 
     [Fact]
@@ -179,10 +179,10 @@ public class TransactionApiTests(ProsperaFixture fixture)
         var c = await home.SpendAsync(joint, Day(2026, 2, 3), -3, "Rent");
 
         async Task<string[]> ListAsync(string query) =>
-            [.. (await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?person_id={home.Alex.Id}&{query}")).Transactions.Select(t => t.Id)];
+            [.. (await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?person_id={home.Alex.Id}&{query}")).Transactions.Select(t => t.Id)];
 
         Assert.Equal([c.Id, b.Id, a.Id], await ListAsync(""));
-        Assert.Equal([c.Id, b.Id], (await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?person_id={home.Sam.Id}")).Transactions.Select(t => t.Id));
+        Assert.Equal([c.Id, b.Id], (await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?person_id={home.Sam.Id}")).Transactions.Select(t => t.Id));
         Assert.Equal([a.Id], await ListAsync($"category_id={category.Id}"));
         Assert.Equal([c.Id, b.Id], await ListAsync("uncategorised=true"));
         Assert.Equal([b.Id], await ListAsync("from.year=2026&from.month=2&from.day=2&to.year=2026&to.month=2&to.day=2"));
@@ -200,12 +200,12 @@ public class TransactionApiTests(ProsperaFixture fixture)
         await home.SpendAsync(account, Day(2026, 2, 1), -100, "Counted shop", category.Id);
         async Task<(int, int, int)> CountAsync(string more)
         {
-            var found = await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}{more}");
+            var found = await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={account.Id}{more}");
             return (found.Transactions.Count, found.TotalCount, found.UncategorisedCount);
         }
 
         Assert.Equal((50, 53, 52), await CountAsync(""));
-        var next = (await home.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}")).NextPageToken;
+        var next = (await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={account.Id}")).NextPageToken;
         Assert.Equal((3, 53, 52), await CountAsync("&page_token=" + next));
         Assert.Equal((1, 1, 52), await CountAsync("&category_id=" + category.Id));
         Assert.Equal((50, 51, 51), await CountAsync("&uncategorised=true&rule_text=counted%20%20SHOP"));
@@ -227,8 +227,8 @@ public class TransactionApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var row = await home.SpendAsync(await home.AddAsync(), Day(2026, 2, 1), -100);
 
-        Assert.Equal(row, await home.GetAsync<Transaction>($"/v1/transactions/{row.Id}"));
-        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/transactions/{Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
-        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/transactions/x").AssertRefusedAsync(StatusCode.InvalidArgument);
+        Assert.Equal(row, await home.GetAsync<Transaction>($"/prospera/v1/transactions/{row.Id}"));
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/transactions/{Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
+        await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/transactions/x").AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 }

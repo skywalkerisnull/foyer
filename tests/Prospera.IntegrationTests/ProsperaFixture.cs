@@ -110,8 +110,8 @@ public sealed class ProsperaFixture : IAsyncLifetime
     public async Task<Person> LinkAsync(string username)
     {
         using var api = await ApiClientAsync(ProsperaRoles.Member, username);
-        return (await api.CallAsync<GetMeResponse>(HttpMethod.Get, "/v1/me")).Person
-            ?? await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = username });
+        return (await api.CallAsync<GetMeResponse>(HttpMethod.Get, "/prospera/v1/me")).Person
+            ?? await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = username });
     }
 
     /// <summary>A page client of another host, such as one with a clock of its own. It links nobody: see <see cref="LinkAsync"/>.</summary>

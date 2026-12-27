@@ -29,43 +29,43 @@ internal static class AppPages
     /// <summary>The menu, in order. A tab shows once a page with that <c>@page</c> address exists.</summary>
     public static readonly IReadOnlyList<AppArea> Areas = AreasThere(
     [
-        new("/", "Home", "home", [new("/", "Home", "home")], Ahead: true, SearchEndpoints.Page, "/net-worth", "/in-and-out", "/attention"),
-        new("/week", "Budget", "budget",
+        new(ProsperaAddress.Home, "Home", "home", [new(ProsperaAddress.Home, "Home", "home", "Overview")], Ahead: true, SearchEndpoints.Page, "/prospera/net-worth", "/prospera/in-and-out", "/prospera/attention"),
+        new("/prospera/week", "Budget", "budget",
         [
-            new("/week", "This week", "budget"),
-            new("/recurring", "Bills and income", "repeat"),
-            new("/settle", "Settling up", "people"),
+            new("/prospera/week", "This week", "budget"),
+            new("/prospera/recurring", "Bills and income", "repeat"),
+            new("/prospera/settle", "Settling up", "people"),
         ], Ahead: true),
-        new("/accounts", "Accounts", "accounts",
+        new("/prospera/accounts", "Accounts", "accounts",
         [
-            new("/accounts", "Accounts", "accounts", "All"),
-            new("/loans", "Loans", "loan"),
-            new("/shares", "Shares", "shares"),
-            new("/reconcile", "Reconcile", "check"),
+            new("/prospera/accounts", "Accounts", "accounts", "All"),
+            new("/prospera/loans", "Loans", "loan"),
+            new("/prospera/shares", "Shares", "shares"),
+            new("/prospera/reconcile", "Reconcile", "check"),
         ], Ahead: true),
-        new("/goals", "Plan", "plan",
+        new("/prospera/goals", "Plan", "plan",
         [
-            new("/goals", "Goals", "flag"),
-            new("/forecast", "Forecast", "ahead"),
-            new("/whatif", "What if", "branch"),
+            new("/prospera/goals", "Goals", "flag"),
+            new("/prospera/forecast", "Forecast", "ahead"),
+            new("/prospera/whatif", "What if", "branch"),
         ]),
-        new("/transactions", "Activity", "activity",
+        new("/prospera/transactions", "Activity", "activity",
         [
-            new("/transactions", "Transactions", "list"),
-            new("/transfers", "Transfers", "transfer"),
-            new("/flow", "Money flow", "flow"),
-            new("/import", "Import", "import"),
+            new("/prospera/transactions", "Transactions", "list"),
+            new("/prospera/transfers", "Transfers", "transfer"),
+            new("/prospera/flow", "Money flow", "flow"),
+            new("/prospera/import", "Import", "import"),
         ], Ahead: true),
     ]);
 
-    /// <summary>What is seldom changed: under your avatar, and listed on /profile.</summary>
+    /// <summary>What is seldom changed: beside Overview, and listed on /profile.</summary>
     public static readonly IReadOnlyList<MenuLink> SetUp = There(
     [
-        new("/profile", "Profile and theme", "gear"),
-        new("/categories", "Categories and rules", "tag"),
-        new("/people", "People", "people"),
-        new("/export", "Export", "export"),
-        new("/changes", "Changes", "history"),
+        new("/prospera/profile", "Your profile", "gear"),
+        new("/prospera/categories", "Categories and rules", "tag"),
+        new("/prospera/people", "People", "people"),
+        new("/prospera/export", "Export", "export"),
+        new("/prospera/changes", "Changes", "history"),
     ]);
 
     /// <summary>Every page of the menu.</summary>
@@ -76,7 +76,7 @@ internal static class AppPages
 
     private static IEnumerable<Type> Pages => typeof(AppPages).Assembly.GetTypes().Where(t => t.GetCustomAttributes<RouteAttribute>().Any());
 
-    /// <summary>Whether a page has exactly this <c>@page</c> address, such as "/accounts/{id}".</summary>
+    /// <summary>Whether a page has exactly this <c>@page</c> address, such as "/prospera/accounts/{id}".</summary>
     public static bool Exists(string template) => (routes ??= [.. Pages.SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)]).Contains(template);
 
     /// <summary>Whether a page has this address, whatever its parameters have to be.</summary>
@@ -84,9 +84,9 @@ internal static class AppPages
 
     /// <summary>Whether a link leads to the page shown, or to one it belongs to: /accounts for /accounts/123.</summary>
     public static bool IsCurrent(MenuLink link, PathString path) =>
-        link.Href == "/" ? path == "/" : path.StartsWithSegments(link.Href);
+        path.StartsWithSegments(link.Href);
 
-    /// <summary>The area of the page shown. Null for what is under your avatar.</summary>
+    /// <summary>The area of the page shown. Null for what is seldom changed.</summary>
     public static AppArea? AreaOf(PathString path) => Areas.FirstOrDefault(a => a.Has(path));
 
     /// <summary>How the page at this address opens over another, or null when it is only ever a page.</summary>

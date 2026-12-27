@@ -6,7 +6,7 @@ namespace Prospera.Server.Web;
 /// <summary>How shared spending is told: whom a purchase was for, and who owes whom.</summary>
 public static class SharingText
 {
-    public const string Page = "/settle";
+    public const string Page = "/prospera/settle";
     public const string Household = "Household";
 
     public static bool IsJoint(string budgetId) => budgetId == BudgetEntity.JointId.ToString();

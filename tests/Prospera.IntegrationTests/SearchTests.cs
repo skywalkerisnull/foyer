@@ -34,7 +34,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         await host.DisposeAsync();
     }
 
-    private Task<SearchResponse> SearchAsync(string text) => home.PostAsync<SearchResponse>("/v1/search", new SearchRequest { Text = text });
+    private Task<SearchResponse> SearchAsync(string text) => home.PostAsync<SearchResponse>("/prospera/v1/search", new SearchRequest { Text = text });
 
     private static SearchGroup? Of(SearchResponse found, SearchKind kind) => found.Groups.SingleOrDefault(g => g.Kind == kind);
 
@@ -72,7 +72,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(["Refund from grocer"], Names(await SearchAsync("refund 42.5"), SearchKind.Transaction));
         Assert.Equal(["Plumber"], Names(await SearchAsync("$1,200"), SearchKind.Transaction));
 
-        var all = await home.GetAsync<ListTransactionsResponse>("/v1/transactions?search=grocer%2042.50");
+        var all = await home.GetAsync<ListTransactionsResponse>("/prospera/v1/transactions?search=grocer%2042.50");
         Assert.Equal(8, all.TotalCount);
         Assert.Equal(Of(await SearchAsync("grocer 42.50"), SearchKind.Transaction)!.Total, all.TotalCount);
     }
@@ -83,7 +83,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         var request = home.NewAccount(AccountKind.Shares);
         (request.Name, request.Source) = ("Index funds", BalanceSource.Holdings);
         var account = await home.AddAsync(request);
-        var entry = await home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        var entry = await home.PostAsync<HoldingEntry>("/prospera/v1/holdings/entries", new CreateEntryRequest
         {
             AccountId = account.Id, NewSecurity = new() { Code = "TSAU1", Name = "Tallow Street Australian Index", Exchange = SecurityExchange.NotListed, Kind = SecurityKind.Fund },
             Kind = HoldingEntryKind.Buy, Date = Day(2026, 12, 1), UnitsE8 = 1_000_000_000, AmountCents = 1_234_50,
@@ -97,8 +97,8 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Equal(Day(2026, 12, 1), Assert.Single(Of(await SearchAsync("1,234.50"), SearchKind.Holding)!.Hits).Date);
         Assert.Null(Of(await SearchAsync("zebra"), SearchKind.Holding));
-        foreach (var text in new[] { "stocks", "ticker", "etf", "portfolio" }) Assert.Contains("href=\"/shares\"", await browser.GetStringAsync($"/search?q={text}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
-        Assert.Contains($"href=\"/shares/{account.Id}/{entry.SecurityId}\"", await browser.GetStringAsync("/search?q=tsau1", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        foreach (var text in new[] { "stocks", "ticker", "etf", "portfolio" }) Assert.Contains("href=\"/shares\"", await browser.GetStringAsync($"/prospera/search?q={text}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains($"href=\"/prospera/shares/{account.Id}/{entry.SecurityId}\"", await browser.GetStringAsync("/prospera/search?q=tsau1", TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -116,13 +116,13 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Everything_else_entered_is_found_and_the_nearest_name_comes_first()
     {
-        var category = (await home.GetAsync<ListCategoriesResponse>("/v1/categories")).Categories.Single(c => c.Name == "Groceries");
-        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        var category = (await home.GetAsync<ListCategoriesResponse>("/prospera/v1/categories")).Categories.Single(c => c.Name == "Groceries");
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Power", Kind = RecurringKind.Bill, AccountId = everyday.Id, CategoryId = category.Id, AmountCents = -181_40, Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 30), MatchText = "POWER",
         });
-        await home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Power board", AccountId = everyday.Id, TargetCents = 900_00 });
-        await home.PostAsync<Scenario>("/v1/scenarios", new CreateScenarioRequest { Name = "Solar", Note = "Cheaper power" });
+        await home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "Power board", AccountId = everyday.Id, TargetCents = 900_00 });
+        await home.PostAsync<Scenario>("/prospera/v1/scenarios", new CreateScenarioRequest { Name = "Solar", Note = "Cheaper power" });
 
         var found = await SearchAsync("power");
         // The bill is exactly that; the goal starts with it; the what-if only mentions it.
@@ -152,7 +152,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Too_much_text_is_refused_without_quoting_it()
     {
-        using var response = await home.Client.CallRawAsync(HttpMethod.Post, "/v1/search", new SearchRequest { Text = new string('z', 101) });
+        using var response = await home.Client.CallRawAsync(HttpMethod.Post, "/prospera/v1/search", new SearchRequest { Text = new string('z', 101) });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -160,11 +160,11 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task The_page_shows_results_from_an_address_or_a_form_and_as_they_are_typed()
     {
         await home.SpendAsync(everyday, Day(2026, 12, 1), -42_50, "Corner Grocer");
-        var row = (await home.GetAsync<ListTransactionsResponse>("/v1/transactions")).Transactions.Single();
+        var row = (await home.GetAsync<ListTransactionsResponse>("/prospera/v1/transactions")).Transactions.Single();
 
-        foreach (var html in new[] { await browser.ReadPageAsync("/search?q=grocer"), await (await browser.SendFormAsync("/accounts", "/search/show", ("q", "grocer"))).ReadHtmlAsync() })
+        foreach (var html in new[] { await browser.ReadPageAsync("/prospera/search?q=grocer"), await (await browser.SendFormAsync("/prospera/accounts", "/prospera/search/show", ("q", "grocer"))).ReadHtmlAsync() })
         {
-            Assert.Contains($"href=\"/transactions/{row.Id}\"", html);
+            Assert.Contains($"href=\"/prospera/transactions/{row.Id}\"", html);
             Assert.Contains("value=\"grocer\"", html);
         }
 
@@ -172,9 +172,9 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("hx-swap-oob", fragment);
         Assert.DoesNotContain("<html", fragment);
         Assert.Contains("Nothing found", await ResultsAsync("zebra"));
-        Assert.Contains("href=\"/profile#theme\"", await ResultsAsync("theme"));
+        Assert.Contains("href=\"/prospera/profile#theme\"", await ResultsAsync("theme"));
         // Without the token it is refused, like any form.
-        using var forged = await browser.PostAsync("/search/results", new FormUrlEncodedContent([new("q", "grocer")]), TestContext.Current.CancellationToken);
+        using var forged = await browser.PostAsync("/prospera/search/results", new FormUrlEncodedContent([new("q", "grocer")]), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
     }
 
@@ -184,9 +184,9 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         const string sentinel = "sentinel-5512-private";
         await SearchAsync(sentinel);
         await ResultsAsync(sentinel);
-        using var shown = await browser.SendFormAsync("/accounts", "/search/show", ("q", sentinel));
-        await browser.ReadPageAsync($"/search?q={sentinel}");
-        using var refused = await home.Client.CallRawAsync(HttpMethod.Post, "/v1/search", new SearchRequest { Text = sentinel + new string('z', 100) });
+        using var shown = await browser.SendFormAsync("/prospera/accounts", "/prospera/search/show", ("q", sentinel));
+        await browser.ReadPageAsync($"/prospera/search?q={sentinel}");
+        using var refused = await home.Client.CallRawAsync(HttpMethod.Post, "/prospera/v1/search", new SearchRequest { Text = sentinel + new string('z', 100) });
 
         Assert.DoesNotContain(host.Logs.Lines, l => l.Contains(sentinel, StringComparison.Ordinal));
     }
@@ -194,8 +194,8 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
     private async Task<string> ResultsAsync(string text)
     {
         // The field at the top of any page has the token.
-        var request = Pages.FormRequest(await browser.ReadPageAsync("/accounts"), "/search/show", ("q", text));
-        request.RequestUri = new Uri("/search/results", UriKind.Relative);
+        var request = Pages.FormRequest(await browser.ReadPageAsync("/prospera/accounts"), "/prospera/search/show", ("q", text));
+        request.RequestUri = new Uri("/prospera/search/results", UriKind.Relative);
         using var results = await browser.SendAsync(request, TestContext.Current.CancellationToken);
         return await results.ReadHtmlAsync();
     }

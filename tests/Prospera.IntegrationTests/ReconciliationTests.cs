@@ -31,21 +31,21 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     }
 
     private Task<AccountReconciliation> ReadAsync(Account? of = null, int page = 0) =>
-        home.GetAsync<AccountReconciliation>($"/v1/accounts/{(of ?? account).Id}/reconciliation?page={page}");
+        home.GetAsync<AccountReconciliation>($"/prospera/v1/accounts/{(of ?? account).Id}/reconciliation?page={page}");
 
     private Task<Reconciliation> StartAsync(int month, int day, long cents) => home.PostAsync<Reconciliation>(
-        $"/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, month, day), ClosingCents = cents });
+        $"/prospera/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, month, day), ClosingCents = cents });
 
     private async Task<Reconciliation> TickAsync(bool ticked, params Transaction[] rows)
     {
         var open = (await ReadAsync()).Open;
-        await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{open.Id}:tick",
+        await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick",
             new TickTransactionsRequest { Ticked = ticked, TransactionIds = { rows.Select(r => r.Id) } });
         return (await ReadAsync()).Open;
     }
 
     private Task<HttpResponseMessage> ActAsync(string id, string act, uint version) =>
-        home.PostRawAsync($"/v1/reconciliations/{id}:{act}", new FinishReconciliationRequest { Version = version });
+        home.PostRawAsync($"/prospera/v1/reconciliations/{id}:{act}", new FinishReconciliationRequest { Version = version });
 
     private async Task DoneAsync(string id, string act, uint version)
     {
@@ -83,7 +83,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
         var statement = Assert.Single(done.Finished);
         Assert.Equal((1_420_00, 0, 3), (statement.ClosingCents, statement.DifferenceCents, statement.TransactionCount));
         // It is the account's recorded balance for the date, and agrees although one of that day is on the next statement.
-        var value = Assert.Single((await home.GetAsync<ListValuesResponse>($"/v1/accounts/{account.Id}/values")).Values);
+        var value = Assert.Single((await home.GetAsync<ListValuesResponse>($"/prospera/v1/accounts/{account.Id}/values")).Values);
         Assert.Equal((1_420_00, 1_420_00, true), (value.AmountCents, value.CalculatedCents, value.Reconciled));
         Assert.Equal(Day(2026, 1, 31), (await home.ReadAsync(rent)).ReconciledOn);
         Assert.Null((await home.ReadAsync(late)).ReconciledOn);
@@ -104,17 +104,17 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
         var category = await home.AddCategoryAsync();
         var row = await home.ReadAsync(groceries);
 
-        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, CategoryId = category.Id, Note = "Kept" });
+        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, CategoryId = category.Id, Note = "Kept" });
         Assert.Equal(0, (await ReadAsync()).Finished[0].DifferenceCents);
 
         row = await home.ReadAsync(groceries);
-        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, AmountCents = -90_00 });
+        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{row.Id}", new UpdateTransactionRequest { Version = row.Version, AmountCents = -90_00 });
         // The statement is still 1,420.00 and the ticks now come to 1,410.00.
         Assert.Equal(10_00, (await ReadAsync()).Finished[0].DifferenceCents);
-        var listed = (await home.GetAsync<ListReconcileAccountsResponse>("/v1/reconciliations")).Accounts.Single(a => a.AccountId == account.Id);
+        var listed = (await home.GetAsync<ListReconcileAccountsResponse>("/prospera/v1/reconciliations")).Accounts.Single(a => a.AccountId == account.Id);
         Assert.Equal((Day(2026, 1, 31), 10_00, 1, 1), (listed.DisagreesOn, listed.DisagreesCents, listed.UnreconciledCount, listed.EarlierCount));
 
-        using (var deleted = await home.DeleteRawAsync($"/v1/transactions/{rent.Id}")) Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
+        using (var deleted = await home.DeleteRawAsync($"/prospera/v1/transactions/{rent.Id}")) Assert.Equal(HttpStatusCode.OK, deleted.StatusCode);
         Assert.Equal(-390_00, (await ReadAsync()).Finished[0].DifferenceCents);
     }
 
@@ -122,7 +122,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task A_change_by_someone_else_refuses_an_old_version()
     {
         var open = await StartAsync(1, 31, 1_420_00);
-        await home.PostRawAsync($"/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 1, 31) })
+        await home.PostRawAsync($"/prospera/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 1, 31) })
             .AssertRefusedAsync(StatusCode.FailedPrecondition);
         var seen = await TickAsync(true, rent, groceries, pay);
         await TickAsync(false, pay);
@@ -130,7 +130,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
 
         await ActAsync(open.Id, "finish", seen.Version).AssertRefusedAsync(StatusCode.Aborted);
         await ActAsync(open.Id, "discard", seen.Version).AssertRefusedAsync(StatusCode.Aborted);
-        await home.PutRawAsync($"/v1/reconciliations/{open.Id}", new UpdateReconciliationRequest { Version = seen.Version, StatementDate = Day(2026, 1, 31) })
+        await home.PutRawAsync($"/prospera/v1/reconciliations/{open.Id}", new UpdateReconciliationRequest { Version = seen.Version, StatementDate = Day(2026, 1, 31) })
             .AssertRefusedAsync(StatusCode.Aborted);
     }
 
@@ -139,9 +139,9 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         await home.RecordAsync(account, Day(2026, 1, 31), 7_00);
         var id = await ReconcileJanuaryAsync();
-        await home.PutRawAsync($"/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = Day(2026, 1, 31), AmountCents = 1 }).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.DeleteRawAsync($"/v1/accounts/{account.Id}/values?date.year=2026&date.month=1&date.day=31").AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync($"/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 1, 31) })
+        await home.PutRawAsync($"/prospera/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = Day(2026, 1, 31), AmountCents = 1 }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.DeleteRawAsync($"/prospera/v1/accounts/{account.Id}/values?date.year=2026&date.month=1&date.day=31").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/accounts/{account.Id}/reconciliation", new StartReconciliationRequest { StatementDate = Day(2026, 1, 31) })
             .AssertRefusedAsync(StatusCode.InvalidArgument);
 
         await DoneAsync(id, "undo", (await ReadAsync()).Finished[0].Version);
@@ -151,7 +151,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
         Assert.Empty(back.Finished);
         Assert.Null((await home.ReadAsync(rent)).ReconciledOn);
         // What was recorded before finishing is back.
-        Assert.Equal(7_00, Assert.Single((await home.GetAsync<ListValuesResponse>($"/v1/accounts/{account.Id}/values")).Values).AmountCents);
+        Assert.Equal(7_00, Assert.Single((await home.GetAsync<ListValuesResponse>($"/prospera/v1/accounts/{account.Id}/values")).Values).AmountCents);
 
         await DoneAsync(id, "discard", back.Open.Version);
         Assert.Null((await ReadAsync()).Open);
@@ -161,14 +161,14 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task Undoing_an_import_says_how_many_are_reconciled_and_breaks_the_statement()
     {
         var content = ByteString.CopyFromUtf8("Date,Amount,Description\n10/02/2026,-30.00,From the file\n");
-        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "bank.csv", Content = content });
-        var import = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "bank.csv", Content = content });
+        var import = await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
         // 1,000 - 400 - 80 + 900 - 25 - 30 = 1,365.00.
         var open = await StartAsync(2, 28, 1_365_00);
-        await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, All = true });
+        await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, All = true });
         await DoneAsync(open.Id, "finish", (await ReadAsync()).Open.Version);
 
-        var listed = (await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports.Single();
+        var listed = (await home.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}")).Imports.Single();
         Assert.Equal(1, listed.ReconciledCount);
         await home.RemoveImportAsync(import);
         // Without it the ticks come to 1,395.00, 30.00 more than the statement.
@@ -180,9 +180,9 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         await ReconcileJanuaryAsync();
         var content = ByteString.CopyFromUtf8("Date,Amount,Description\n15/11/2025,-200.00,Old rent\n10/12/2025,50.00,Old refund\n");
-        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "old.csv", Content = content });
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "old.csv", Content = content });
         // 150.00 more than on 1 January, because the two rows take that much off by then.
-        var import = await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest
+        var import = await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest
         {
             Version = draft.Version, NewOpening = new OpeningBalance { Date = Day(2025, 11, 1), BalanceCents = 1_150_00 },
         });
@@ -205,7 +205,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         await ReconcileJanuaryAsync();
         var current = await home.ReadAsync(rent);
-        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/v1/transactions/{rent.Id}", new UpdateTransactionRequest { Date = Day(2026, 2, 5), Version = current.Version });
+        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{rent.Id}", new UpdateTransactionRequest { Date = Day(2026, 2, 5), Version = current.Version });
         Assert.Equal(-400_00, (await ReadAsync()).Finished[0].DifferenceCents);
         Assert.Null((await home.ReadAsync(rent)).ReconciledOn);
 
@@ -223,7 +223,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     {
         var open = await StartAsync(1, 31, 1_390_00);
         var request = new AddToReconciliationRequest { TransactionId = Guid.NewGuid().ToString(), Date = Day(2026, 1, 31), AmountCents = -30_00, Description = "Bank fee" };
-        Task<AddToReconciliationResponse> AddAsync() => home.PostAsync<AddToReconciliationResponse>($"/v1/reconciliations/{open.Id}:add", request);
+        Task<AddToReconciliationResponse> AddAsync() => home.PostAsync<AddToReconciliationResponse>($"/prospera/v1/reconciliations/{open.Id}:add", request);
 
         Assert.True((await AddAsync()).Ticked);
         Assert.True((await AddAsync()).Ticked);
@@ -232,7 +232,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
         // Discarded in the meantime: a new one is refused and nothing is added.
         await DoneAsync(open.Id, "discard", (await ReadAsync()).Open.Version);
         request.TransactionId = Guid.NewGuid().ToString();
-        await home.PostRawAsync($"/v1/reconciliations/{open.Id}:add", request).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/reconciliations/{open.Id}:add", request).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await StartAsync(1, 31, 1_390_00);
         Assert.Equal(5, (await ReadAsync()).LineCount);
     }
@@ -247,7 +247,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
         var second = await ReadAsync(page: 2);
         Assert.Equal((105, 100, 5), (first.LineCount, first.Lines.Count, second.Lines.Count));
 
-        await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, All = true });
+        await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, All = true });
 
         Assert.Equal((0, 105), ((await ReadAsync()).Open.DifferenceCents, (await ReadAsync()).Open.TickedCount));
     }
@@ -256,7 +256,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task The_pages_reconcile_without_scripts()
     {
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var page = $"/accounts/{account.Id}/reconcile";
+        var page = $"/prospera/accounts/{account.Id}/reconcile";
         async Task SendAsync(string action, params (string, string)[] fields)
         {
             using var response = await browser.SendFormAsync(page, action, fields);
@@ -274,7 +274,7 @@ public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetim
         await SendAsync($"{page}/finish");
 
         Assert.Contains("Reconciled to 31 Jan 2026", Pages.Words(await browser.ReadPageAsync(page)));
-        Assert.Contains("Reconciled", Pages.Words(await browser.ReadPageAsync($"/accounts/{account.Id}")));
-        Assert.Contains(account.Id, await browser.ReadPageAsync("/reconcile"));
+        Assert.Contains("Reconciled", Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{account.Id}")));
+        Assert.Contains(account.Id, await browser.ReadPageAsync("/prospera/reconcile"));
     }
 }

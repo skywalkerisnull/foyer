@@ -44,7 +44,7 @@ internal sealed class AssistantScene : IAsyncDisposable
         var (alex, sam) = (ProsperaFixture.NewSubject(), ProsperaFixture.NewSubject("sam"));
         var home = await Household.CreateAsync(fixture, host, alex);
         var samClient = await fixture.ApiClientAsync(host, ProsperaRoles.Member, sam);
-        await samClient.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { PersonId = home.Sam.Id });
+        await samClient.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = home.Sam.Id });
         return new() { Host = host, Home = home, AlexSubject = alex, SamSubject = sam, Sam = samClient };
     }
 
@@ -62,7 +62,7 @@ internal sealed class AssistantScene : IAsyncDisposable
         await Host.DisposeAsync();
     }
 
-    public Task<AssistantAccess> AllowAsync(HttpClient who) => who.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
+    public Task<AssistantAccess> AllowAsync(HttpClient who) => who.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest());
 
     public async Task BothAllowAsync()
     {
@@ -174,17 +174,17 @@ internal sealed class AssistantScene : IAsyncDisposable
         // Taxed income of every other sort: interest, dividends, and a rental.
         var savings = Home.NewAccount(AccountKind.Savings, 5_000_000);
         savings.Name = "Rainy day";
-        await Home.PutAsync<AccountTerms>($"/v1/accounts/{(await Home.AddAsync(savings)).Id}/terms", new SetAccountTermsRequest { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 450 } } } });
+        await Home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{(await Home.AddAsync(savings)).Id}/terms", new SetAccountTermsRequest { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 450 } } } });
         var shares = Home.NewAccount(AccountKind.Shares);
         (shares.Name, shares.Source) = ("Shares", BalanceSource.Values);
         var held = await Home.AddAsync(shares);
         await Home.RecordAsync(held, Day(2026, 6, 30), 3_000_000);
-        await Home.PutAsync<AccountTerms>($"/v1/accounts/{held.Id}/terms", new SetAccountTermsRequest { Growth = new() { IncomeYieldBp = 400, IncomePaidToAccountId = Everyday.Id } });
+        await Home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{held.Id}/terms", new SetAccountTermsRequest { Growth = new() { IncomeYieldBp = 400, IncomePaidToAccountId = Everyday.Id } });
         var flat = Home.NewAccount(AccountKind.Property);
         (flat.Name, flat.Source) = ("Flat", BalanceSource.Values);
         Flat = await Home.AddAsync(flat);
         await Home.RecordAsync(Flat, Day(2026, 6, 30), 50_000_000);
-        await Home.PutAsync<AccountTerms>($"/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest
+        await Home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest
         {
             Loan = new()
             {
@@ -192,32 +192,32 @@ internal sealed class AssistantScene : IAsyncDisposable
                 RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(2027, 1, 5), PaidFromAccountId = Everyday.Id,
             },
         });
-        Pay = await Home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        Pay = await Home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Alex's pay", Kind = RecurringKind.Income, AccountId = Everyday.Id, PersonId = Home.Alex.Id, CategoryId = income.Id, AmountCents = 360_000, Frequency = Frequency.Fortnightly,
             FirstDue = Day(2026, 12, 4), MatchText = "ZQMATCH PAY",
         });
-        await Home.PutAsync<PayDetail>($"/v1/recurring/{Pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 13_579_100, SacrificePerPayCents = 43_700, SuperAccountId = fund.Id });
-        Power = await Home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        await Home.PutAsync<PayDetail>($"/prospera/v1/recurring/{Pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 13_579_100, SacrificePerPayCents = 43_700, SuperAccountId = fund.Id });
+        Power = await Home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Power\u202e bill", Kind = RecurringKind.Bill, AccountId = Everyday.Id, CategoryId = spending.Id, AmountCents = -12_000, Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 10), MatchText = "ZQMATCH POWER",
         });
-        Rent = await Home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        Rent = await Home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Rent", Kind = RecurringKind.Income, AccountId = Everyday.Id, CategoryId = income.Id, AmountCents = 200_000, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 15), MatchText = "ZQMATCH RENT",
         });
-        await Home.PutAsync<RentalDetail>($"/v1/accounts/{Flat.Id}/rental", new SetRentalDetailRequest { ItemIds = { Rent.Id } });
+        await Home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{Flat.Id}/rental", new SetRentalDetailRequest { ItemIds = { Rent.Id } });
         await Home.SpendAsync(Everyday, Day(2026, 11, 10), -4_400, "ZQDESCRIPTION November", spending.Id);
         await Home.SpendAsync(Everyday, Day(2026, 12, 20), -8_123, "ZQDESCRIPTION shop", spending.Id);
         await Home.SpendAsync(Everyday, Day(2026, 12, 21), -999, "ZQDESCRIPTION unsorted");
-        var budget = (await Home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId == Home.Alex.Id);
-        Groceries = await Home.PostAsync<Envelope>($"/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
+        var budget = (await Home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets.Single(b => b.PersonId == Home.Alex.Id);
+        Groceries = await Home.PostAsync<Envelope>($"/prospera/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
         {
             BudgetId = budget.Id, Name = "Groceries", Kind = EnvelopeKind.Spending, WeeklyCents = 20_000, StartWeek = Day(2026, 12, 21), CategoryIds = { spending.Id },
         });
-        await Home.PostAsync<EnvelopeMove>($"/v1/budgets/{budget.Id}/moves", new MoveMoneyRequest { BudgetId = budget.Id, ToEnvelopeId = Groceries.Id, AmountCents = 1_000, Date = Day(2026, 12, 25), Note = "ZQNOTE move" });
-        await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Holiday", AccountId = Everyday.Id, TargetCents = 1_500_000, TargetDate = Day(2027, 12, 31) });
-        await Home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "More super", AccountId = fund.Id, TargetCents = 12_000_000, TargetDate = Day(2029, 12, 31) });
+        await Home.PostAsync<EnvelopeMove>($"/prospera/v1/budgets/{budget.Id}/moves", new MoveMoneyRequest { BudgetId = budget.Id, ToEnvelopeId = Groceries.Id, AmountCents = 1_000, Date = Day(2026, 12, 25), Note = "ZQNOTE move" });
+        await Home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "Holiday", AccountId = Everyday.Id, TargetCents = 1_500_000, TargetDate = Day(2027, 12, 31) });
+        await Home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "More super", AccountId = fund.Id, TargetCents = 12_000_000, TargetDate = Day(2029, 12, 31) });
         Rates = await AddAsync("Rates rise", new() { ShiftRates = new() { Scope = RateScope.VariableLoans, From = Day(2027, 2, 1), DeltaBp = 100 } });
         Raise = await AddAsync("A raise", new() { ChangePay = new() { PayId = Pay.Id, From = Day(2027, 2, 1), PercentBp = 10_100 } });
 
@@ -232,8 +232,8 @@ internal sealed class AssistantScene : IAsyncDisposable
 
         async Task<Scenario> AddAsync(string name, ScenarioChange change)
         {
-            var scenario = await Home.PostAsync<Scenario>("/v1/scenarios", new CreateScenarioRequest { Name = name, Note = "ZQNOTE scenario" });
-            return await Home.PostAsync<Scenario>($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change });
+            var scenario = await Home.PostAsync<Scenario>("/prospera/v1/scenarios", new CreateScenarioRequest { Name = name, Note = "ZQNOTE scenario" });
+            return await Home.PostAsync<Scenario>($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change });
         }
     }
 }

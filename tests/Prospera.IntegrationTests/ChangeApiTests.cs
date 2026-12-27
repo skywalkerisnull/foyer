@@ -20,7 +20,7 @@ public class ChangeApiTests(ProsperaFixture fixture)
         edit.OpeningBalanceCents = -200;
         (edit.Owners[0].BasisPoints, edit.Owners[1].BasisPoints) = (6667, 3333);
 
-        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
 
         var changes = await home.ChangesAsync(account.Id);
         Assert.Equal(["changed", "created"], changes.Select(c => c.Action));
@@ -47,12 +47,12 @@ public class ChangeApiTests(ProsperaFixture fixture)
         var invalid = Edit(account);
         invalid.Name = "";
 
-        await home.PutRawAsync($"/v1/accounts/{account.Id}", stale).AssertRefusedAsync(StatusCode.Aborted);
-        await home.PutRawAsync($"/v1/accounts/{account.Id}", invalid).AssertRefusedAsync(StatusCode.InvalidArgument);
-        await home.PostRawAsync($"/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version })
+        await home.PutRawAsync($"/prospera/v1/accounts/{account.Id}", stale).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PutRawAsync($"/prospera/v1/accounts/{account.Id}", invalid).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync($"/prospera/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version })
             .AssertRefusedAsync(StatusCode.FailedPrecondition);
         // Saving without a change isn't one either.
-        await home.PutAsync<Account>($"/v1/accounts/{account.Id}", Edit(account));
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", Edit(account));
 
         Assert.Equal("created", Assert.Single(await home.ChangesAsync(account.Id)).Action);
     }
@@ -65,7 +65,7 @@ public class ChangeApiTests(ProsperaFixture fixture)
         await home.RecordAsync(fund, Day(2026, 3, 1), 100);
         await home.RecordAsync(fund, Day(2026, 3, 1), 200);
         await home.RecordAsync(fund, Day(2026, 3, 1), 200);
-        await home.Client.CallAsync<DeleteValueResponse>(HttpMethod.Delete, $"/v1/accounts/{fund.Id}/values?date.year=2026&date.month=3&date.day=1");
+        await home.Client.CallAsync<DeleteValueResponse>(HttpMethod.Delete, $"/prospera/v1/accounts/{fund.Id}/values?date.year=2026&date.month=3&date.day=1");
 
         var changes = await home.ChangesAsync(fund.Id);
 
@@ -79,9 +79,9 @@ public class ChangeApiTests(ProsperaFixture fixture)
     public async Task Changes_to_people_are_recorded()
     {
         using var home = await CreateAsync(fixture);
-        var renamed = await home.PostAsync<Person>($"/v1/people/{home.Sam.Id}:rename", new RenamePersonRequest { DisplayName = "Samuel", Version = home.Sam.Version });
-        await home.Client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/v1/people/{renamed.Id}");
-        await home.PostAsync<Person>($"/v1/people/{home.Alex.Id}:unlink", new UnlinkPersonRequest { Version = home.Alex.Version });
+        var renamed = await home.PostAsync<Person>($"/prospera/v1/people/{home.Sam.Id}:rename", new RenamePersonRequest { DisplayName = "Samuel", Version = home.Sam.Version });
+        await home.Client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{renamed.Id}");
+        await home.PostAsync<Person>($"/prospera/v1/people/{home.Alex.Id}:unlink", new UnlinkPersonRequest { Version = home.Alex.Version });
 
         var sam = await home.ChangesAsync(home.Sam.Id);
         var alex = await home.ChangesAsync(home.Alex.Id);
@@ -101,12 +101,12 @@ public class ChangeApiTests(ProsperaFixture fixture)
         var fund = await home.AddAsync(AccountKind.Super);
         for (var i = 1; i <= 60; i++) await home.RecordAsync(fund, Day(2026, 3, 1), i);
 
-        var first = await home.GetAsync<ListChangesResponse>($"/v1/changes?record_id={fund.Id}");
-        var second = await home.GetAsync<ListChangesResponse>($"/v1/changes?record_id={fund.Id}&page_token={Uri.EscapeDataString(first.NextPageToken)}");
+        var first = await home.GetAsync<ListChangesResponse>($"/prospera/v1/changes?record_id={fund.Id}");
+        var second = await home.GetAsync<ListChangesResponse>($"/prospera/v1/changes?record_id={fund.Id}&page_token={Uri.EscapeDataString(first.NextPageToken)}");
 
         Assert.Equal((50, 11), (first.Changes.Count, second.Changes.Count));
         Assert.Equal(61, first.Changes.Concat(second.Changes).Select(c => c.Id).Distinct().Count());
         Assert.Empty(second.NextPageToken);
-        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/changes?page_token=nonsense").AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/changes?page_token=nonsense").AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 }

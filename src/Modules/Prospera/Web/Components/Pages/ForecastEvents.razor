@@ -1,14 +1,15 @@
-@page "/forecast/events"
+@page "/prospera/forecast/events"
 @using System.Globalization
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<a class="back" href="@asked.Ask.Page">@(scenario is null ? "Back to the forecast" : $"Back to {scenario.Name}")</a>
 <PageTitle>Behind the forecast · Prospera</PageTitle>
+<PageTop />
+<a class="back" href="@asked.Ask.Page">@(scenario is null ? "Back to the forecast" : $"Back to {scenario.Name}")</a>
 <header class="lead">
     <div class="lead-top">
         <h1 class="page-title">Behind the forecast</h1>
-        <PanelLink Href="/forecast/events/choose" Class="btn">Filter</PanelLink>
+        <PanelLink Href="/prospera/forecast/events/choose" Class="btn">Filter</PanelLink>
     </div>
     <p class="lead-says">@(scenario is null ? "" : $"{scenario.Name}: ")@Whose, @EventWords.Of(asked.Figure).ToLowerInvariant()@(asked.Kind == default ? "" : $", {EventWords.Of(asked.Kind).ToLowerInvariant()}")@(names.Account(asked.Account) is { } one ? $" on {one.Name}" : "")@(Taxed is { } payer ? $", {payer.DisplayName}'s tax" : "")@Dates.@if (total is { } sum) { <text> They add up to <strong class="money">@MoneyText.Format(sum, plus: true)</strong>.</text> }</p>
     @if (asked.IsNarrowed) { <p><a class="tap" href="@asked.Ask.Events()">Show every event</a></p> }

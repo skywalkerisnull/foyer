@@ -60,13 +60,13 @@ public class SearchTests
     }
 
     [Theory]
-    [InlineData("theme", "/profile#theme")]
-    [InlineData("dark", "/profile#theme")]
-    [InlineData("upload", "/import")]
-    [InlineData("undo import", "/import")]
-    [InlineData("remove import", "/import")]
-    [InlineData("new what if", "/whatif/new")]
-    [InlineData("excel", "/export")]
+    [InlineData("theme", "/prospera/profile#theme")]
+    [InlineData("dark", "/prospera/profile#theme")]
+    [InlineData("upload", "/prospera/import")]
+    [InlineData("undo import", "/prospera/import")]
+    [InlineData("remove import", "/prospera/import")]
+    [InlineData("new what if", "/prospera/whatif/new")]
+    [InlineData("excel", "/prospera/export")]
     public void Things_to_do_are_found_by_other_words_for_them(string typed, string href) =>
         Assert.Contains(SearchPlaces.Find(typed, 10).Places, p => p.Href == href);
 

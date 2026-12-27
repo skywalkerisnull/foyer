@@ -1,11 +1,12 @@
-@page "/whatif/{id:guid}"
+@page "/prospera/whatif/{id:guid}"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (scenario is null) { return; } @* still loading *@
-<a class="back" href="@ScenarioForms.Page">Back to What if</a>
 <PageTitle>@scenario.Name · Prospera</PageTitle>
+<PageTop />
+<a class="back" href="@ScenarioForms.Page">Back to What if</a>
 <header class="lead">
     <div class="lead-top"><h1 class="page-title">@scenario.Name</h1></div>
     @if (scenario.Note.Length > 0) { <p class="small soft">@scenario.Note</p> }
@@ -32,7 +33,7 @@
                         <h2 id="answer">Against today's plan, by @ScenarioOutcome.Month(outcome.End)</h2>
                         <ScenarioTable Rows="@([new("This what-if", "s-2", outcome)])" Address="y => ScenarioForms.Url(scenario.Id, y)" />
                         <p class="small soft">Loan-free dates look 30 years ahead, whatever the period.</p>
-                        @if (outcome.Result.Forecast.Gaps.Count > 0) { <p class="small soft">Your forecast has <PanelLink Href="/forecast/details" Query="false">details missing</PanelLink>, which make both sides less exact.</p> }
+                        @if (outcome.Result.Forecast.Gaps.Count > 0) { <p class="small soft">Your forecast has <PanelLink Href="/prospera/forecast/details" Query="false">details missing</PanelLink>, which make both sides less exact.</p> }
                         <details class="fold">
                             <summary>More about @scenario.Name</summary>
                             <ScenarioAnswer Ask="Ask" Outcome="outcome" People="view.Names.People" />
@@ -50,14 +51,14 @@
             <ChildContent>
                 @if (view!.Refused is { } refused) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
                 <section class="part" id="changes" aria-labelledby="changes-head">
-                    <div class="part-head"><h2 id="changes-head">Changes <Explain Label="What these change">@Summary</Explain></h2><PanelLink Href="@($"/whatif/{Id}/changes/add")">Add a change</PanelLink></div>
+                    <div class="part-head"><h2 id="changes-head">Changes <Explain Label="What these change">@Summary</Explain></h2><PanelLink Href="@($"/prospera/whatif/{Id}/changes/add")">Add a change</PanelLink></div>
                     @if (scenario.Changes.Count == 0) { <p class="soft">No changes yet. Add one to see where it leads.</p> }
                     <ol class="rows change-rows">
                         @foreach (var change in scenario.Changes)
                         {
                             var (what, when) = view.Of(change);
                             <li id="@($"change-{change.Id}")">
-                                <span class="row-main"><PanelLink Href="@($"/whatif/{Id}/changes/{change.Id}/save")" Class="row-name">@what</PanelLink><span class="row-meta">@when</span></span>
+                                <span class="row-main"><PanelLink Href="@($"/prospera/whatif/{Id}/changes/{change.Id}/save")" Class="row-name">@what</PanelLink><span class="row-meta">@when</span></span>
                                 <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
                             </li>
                         }
@@ -75,9 +76,9 @@
     </div>
 </div>
 <div class="row">
-    <PanelLink Href="@($"/whatif/{Id}/rename")" Class="btn">Rename</PanelLink>
-    <PostButton Action="@($"/whatif/{Id}/copy")" Label="Make a copy" />
-    <PanelLink Href="@($"/whatif/{Id}/delete")" Class="btn btn--quiet">Delete</PanelLink>
+    <PanelLink Href="@($"/prospera/whatif/{Id}/rename")" Class="btn">Rename</PanelLink>
+    <PostButton Action="@($"/prospera/whatif/{Id}/copy")" Label="Make a copy" />
+    <PanelLink Href="@($"/prospera/whatif/{Id}/delete")" Class="btn btn--quiet">Delete</PanelLink>
 </div>
 @if (view is null) { <LaterWords /> }
 
@@ -110,7 +111,7 @@
     {
         if (Edit is { Length: > 0 } || ScenarioKinds.Of(Add) is not null)
         {
-            var form = Guid.TryParse(Edit, out var change) ? $"/whatif/{Id}/changes/{change}/save" : $"/whatif/{Id}/changes/add";
+            var form = Guid.TryParse(Edit, out var change) ? $"/prospera/whatif/{Id}/changes/{change}/save" : $"/prospera/whatif/{Id}/changes/add";
             Context.Response.Redirect(form + ScenarioForms.Query(("years", Period == 0 ? "" : $"{Period}"), ("add", ScenarioKinds.Of(Add)?.Slug ?? "")));
             return;
         }

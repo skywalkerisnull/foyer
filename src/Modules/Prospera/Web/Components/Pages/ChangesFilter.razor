@@ -1,8 +1,8 @@
-@page "/changes/filter"
+@page "/prospera/changes/filter"
 @attribute [Panel(Modal = true)]
 @inject PageState State
-<PanelPage Title="Filter" Back="/changes">
-    <form class="form" method="get" action="/changes" role="search" aria-label="Changes">
+<PanelPage Title="Filter" Back="/prospera/changes">
+    <form class="form" method="get" action="/prospera/changes" role="search" aria-label="Changes">
         @if (filter.RecordId.Length > 0) { <input type="hidden" name="record_id" value="@filter.RecordId" /> }
         <div class="field">
             <label for="f-what">What</label>

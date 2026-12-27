@@ -1,7 +1,7 @@
 @* Two transactions that look like one transfer, to confirm. The row opens the one that left, where it can be seen in full. *@
 <li>
     <div class="row-main">
-        <PanelLink Href="@($"/transactions/{Pair.Outgoing.Id}")" Query="false" Class="row-name">@Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</PanelLink>
+        <PanelLink Href="@($"/prospera/transactions/{Pair.Outgoing.Id}")" Query="false" Class="row-name">@Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</PanelLink>
         <span class="row-meta">@DayText.Short(Pair.Outgoing.Date), @Pair.Outgoing.Description</span>
         <span class="row-meta">@DayText.Short(Pair.Incoming.Date), @Pair.Incoming.Description</span>
         @if (Why is not null) { <span class="row-meta tr-why">@Why</span> }
@@ -23,5 +23,5 @@
     /// <summary>Why it isn't a clear match; null when it is.</summary>
     [Parameter] public string? Why { get; set; }
 
-    private string Address => $"/transfers/link/{Pair.Outgoing.Id}/{Pair.Incoming.Id}{Context.Request.QueryString}";
+    private string Address => $"/prospera/transfers/link/{Pair.Outgoing.Id}/{Pair.Incoming.Id}{Context.Request.QueryString}";
 }

@@ -24,7 +24,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
     /// <summary>Sends the upload form, with its file.</summary>
     private static async Task<HttpResponseMessage> UploadAsync(HttpClient browser, Account? account, byte[] file, string name = "bank.csv")
     {
-        using var token = Pages.FormRequest(await browser.ReadPageAsync("/import"), "/import/upload");
+        using var token = Pages.FormRequest(await browser.ReadPageAsync("/prospera/import"), "/prospera/import/upload");
         var hidden = Uri.UnescapeDataString((await token.Content!.ReadAsStringAsync(Ct)).Split('=', 2)[1]);
         using var form = new MultipartFormDataContent
         {
@@ -32,7 +32,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
             { new StringContent(account?.Id ?? ""), "account_id" },
             { new ByteArrayContent(file), "content", name },
         };
-        return await browser.PostAsync("/import/upload", form, Ct);
+        return await browser.PostAsync("/prospera/import/upload", form, Ct);
     }
 
     /// <summary>Uploads a file and returns its page's address.</summary>
@@ -94,7 +94,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         Assert.Equal(page, AddressOf(await SendRowsAsync(browser, html)));
         html = await browser.ReadPageAsync(page);
         Assert.Contains("2 transactions saved", html);
-        Assert.Contains($"href=\"/transactions?account_id={account.Id}&uncategorised=true\"", html);
+        Assert.Contains($"href=\"/prospera/transactions?account_id={account.Id}&uncategorised=true\"", html);
         Assert.Equal(4, (await home.TransactionsAsync(account)).Count);
     }
 
@@ -127,7 +127,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
 
         AddressOf(await SendRowsAsync(browser, html));
 
-        var import = Assert.Single((await home.GetAsync<ListImportsResponse>($"/v1/imports?account_id={account.Id}")).Imports);
+        var import = Assert.Single((await home.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={account.Id}")).Imports);
         Assert.Equal(new ImportResult { Saved = 4_998, LeftOut = 2 }, import.Result);
         Assert.Contains("New, left out by you", await browser.ReadPageAsync(page));
 
@@ -281,9 +281,9 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var page = await DraftAsync(browser, account, February);
         AddressOf(await SendRowsAsync(browser, await browser.ReadPageAsync(page)));
         var saved = await home.TransactionsAsync(account);
-        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category.Id, Ids = { saved.Take(2).Select(t => t.Id) } });
+        await home.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category.Id, Ids = { saved.Take(2).Select(t => t.Id) } });
 
-        foreach (var from in new[] { "/import", page }) Assert.Contains($"href=\"{page}/undo\"", await browser.ReadPageAsync(from));
+        foreach (var from in new[] { "/prospera/import", page }) Assert.Contains($"href=\"{page}/undo\"", await browser.ReadPageAsync(from));
         using (var older = await browser.GetAsync(page + "?remove=true", Ct)) Assert.Equal(page + "/undo", AddressOf(older));
         var html = await browser.ReadPageAsync(page + "/undo");
         Assert.Contains("3 transactions will be removed", html);
@@ -342,12 +342,12 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var page = await DraftAsync(browser, await home.AddAsync(), February);
         var html = await browser.ReadPageAsync(page);
 
-        Assert.Equal("/import", AddressOf(await browser.SendFormAsync(page, page + "/discard")));
+        Assert.Equal("/prospera/import", AddressOf(await browser.SendFormAsync(page, page + "/discard")));
 
         Assert.Equal(page, AddressOf(await SendRowsAsync(browser, html)));
         Assert.Contains("This file is no longer held", await browser.ReadPageAsync(page));
-        Assert.DoesNotContain(page, await browser.ReadPageAsync("/import"));
-        using var unknown = await browser.GetAsync($"/import/{Guid.NewGuid()}", Ct);
+        Assert.DoesNotContain(page, await browser.ReadPageAsync("/prospera/import"));
+        using var unknown = await browser.GetAsync($"/prospera/import/{Guid.NewGuid()}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 
@@ -361,7 +361,7 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         await RefusedAsync([], "The file is empty.");
         await RefusedAsync([0x25, 0x50, 0x44, 0x46, 0x00, 0x01], "Use CSV, OFX or QIF.");
         await RefusedAsync(new byte[(5 * 1024 * 1024) + 1], TooLarge);
-        using var none = await browser.SendFormAsync("/import", "/import/upload", ("account_id", account.Id));
+        using var none = await browser.SendFormAsync("/prospera/import", "/prospera/import/upload", ("account_id", account.Id));
         Assert.Contains("Choose a file.", await none.ReadHtmlAsync());
 
         // Past the request's own limit it isn't read as a form at all.
@@ -418,6 +418,6 @@ public partial class ImportPageTests(ProsperaFixture fixture)
     [GeneratedRegex("""<input type="checkbox" name="row" value="(?<row>\d+)"(?<ticked> checked)?""")]
     private static partial Regex Tick();
 
-    [GeneratedRegex("""action="(?<path>/import/[^"?]+/confirm)""")]
+    [GeneratedRegex("""action="(?<path>/prospera/import/[^"?]+/confirm)""")]
     private static partial Regex ConfirmAction();
 }

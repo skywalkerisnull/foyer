@@ -35,7 +35,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
     {
         try
         {
-            await api.GetAsync<GetAssumptionsResponse>("/v1/forecast/assumptions", ct);
+            await api.GetAsync<GetAssumptionsResponse>("/prospera/v1/forecast/assumptions", ct);
             return true;
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
@@ -86,9 +86,9 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
     internal static async Task<IReadOnlyDictionary<string, long>> SafeAsync(ProsperaApi api, CancellationToken ct)
     {
         var safe = new Dictionary<string, long>();
-        foreach (var budget in (await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets)
+        foreach (var budget in (await api.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets", ct)).Budgets)
         {
-            safe[budget.PersonId.Length == 0 ? "Joint" : budget.Name] = (await api.GetAsync<SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend", ct)).SafeCents;
+            safe[budget.PersonId.Length == 0 ? "Joint" : budget.Name] = (await api.GetAsync<SafeToSpend>($"/prospera/v1/budgets/{budget.Id}/safeToSpend", ct)).SafeCents;
         }
 
         return safe;
@@ -99,8 +99,8 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
     private async Task<Plan> PlanAsync(CancellationToken ct)
     {
         var (accounts, first, second) = await HouseholdAccounts.FindAsync(api, HouseholdAccounts.ForForecast, ct);
-        var all = (await api.GetAsync<ListAccountsResponse>("/v1/accounts", ct)).Accounts;
-        var items = (await api.GetAsync<ListRecurringItemsResponse>("/v1/recurring", ct)).Items;
+        var all = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts", ct)).Accounts;
+        var items = (await api.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring", ct)).Items;
         var designs = BudgetDesign.Recurring(first, second);
         var (steps, there, leftOut) = (new List<Step>(), new List<string>(), new List<string>());
 
@@ -108,7 +108,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
         var terms = new Dictionary<string, AccountTerms>();
         foreach (var account in all.Where(a => a.Kind is not (AccountKind.Transaction or AccountKind.Offset)))
         {
-            terms[account.Id] = await api.GetAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms", ct);
+            terms[account.Id] = await api.GetAsync<AccountTerms>($"/prospera/v1/accounts/{account.Id}/terms", ct);
         }
 
         void Terms(AccountKey key, string what, SetAccountTermsRequest request)
@@ -119,7 +119,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
             else
             {
                 request.AccountId = account.Id;
-                steps.Add(new($"{account.Name}: {what}", ct => api.PutAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms", request, ct)));
+                steps.Add(new($"{account.Name}: {what}", ct => api.PutAsync<AccountTerms>($"/prospera/v1/accounts/{account.Id}/terms", request, ct)));
             }
         }
 
@@ -190,14 +190,14 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
                     continue;
                 }
 
-                if (await FindAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", ct) is not null) there.Add($"{item.Name}: pay details");
+                if (await FindAsync<PayDetail>($"/prospera/v1/recurring/{item.Id}/pay", ct) is not null) there.Add($"{item.Name}: pay details");
                 else if (item.PersonId.Length == 0) leftOut.Add($"{item.Name}: it doesn't say whose pay it is");
                 else if (item.Frequency != design.Frequency || Math.Abs(item.AmountCents - design.Cents) * 20 > design.Cents) leftOut.Add($"{item.Name}: it has been changed, so the pay before tax isn't known");
                 else
                 {
                     // What arrives is the item's own amount, so the pay goes on as it was.
                     var request = new SetPayDetailRequest { ItemId = item.Id, GrossYearlyCents = pay.GrossYearlyCents, NetPerPayCents = item.AmountCents, SuperAccountId = accounts[pay.Super].Id };
-                    steps.Add(new($"{item.Name}: {Report.Money(pay.GrossYearlyCents)} a year before tax, {Report.Money(item.AmountCents)} each pay after it", ct => api.PutAsync<PayDetail>($"/v1/recurring/{item.Id}/pay", request, ct)));
+                    steps.Add(new($"{item.Name}: {Report.Money(pay.GrossYearlyCents)} a year before tax, {Report.Money(item.AmountCents)} each pay after it", ct => api.PutAsync<PayDetail>($"/prospera/v1/recurring/{item.Id}/pay", request, ct)));
                 }
             }
         }
@@ -208,7 +208,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
             var (takenItems, takenLoans) = (new HashSet<string>(), new HashSet<string>());
             foreach (var property in all.Where(a => a.Kind == AccountKind.Property))
             {
-                if (await FindAsync<RentalDetail>($"/v1/accounts/{property.Id}/rental", ct) is not { } rental) continue;
+                if (await FindAsync<RentalDetail>($"/prospera/v1/accounts/{property.Id}/rental", ct) is not { } rental) continue;
                 if (property.Id == accounts[Unit].Id) own = rental;
                 takenItems.UnionWith(rental.ItemIds);
                 takenLoans.Add(rental.LoanAccountId);
@@ -228,7 +228,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
                     AccountId = accounts[Unit].Id, LoanAccountId = accounts[UnitLoan].Id, CapitalWorksYearlyCents = ForecastDesign.CapitalWorksCents, LossesReduceOtherIncome = true,
                     ItemIds = { wanted.Where(w => !missing.Contains(w.Design.Name)).Select(w => w.Item!.Id).Distinct() },
                 };
-                steps.Add(new($"{name}: rental with {request.ItemIds.Count} recurring items and {Report.Money(ForecastDesign.CapitalWorksCents)} a year of capital works", ct => api.PutAsync<RentalDetail>($"/v1/accounts/{request.AccountId}/rental", request, ct)));
+                steps.Add(new($"{name}: rental with {request.ItemIds.Count} recurring items and {Report.Money(ForecastDesign.CapitalWorksCents)} a year of capital works", ct => api.PutAsync<RentalDetail>($"/prospera/v1/accounts/{request.AccountId}/rental", request, ct)));
             }
         }
 
@@ -236,20 +236,20 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
         {
             var personId = accounts[First].Owners[0].PersonId;
             var name = ready.People.FirstOrDefault(p => p.Id == personId)?.DisplayName ?? first;
-            if ((await api.GetAsync<PersonTax>($"/v1/people/{personId}/tax", ct)).Version > 0) there.Add($"{name}: deductions");
+            if ((await api.GetAsync<PersonTax>($"/prospera/v1/people/{personId}/tax", ct)).Version > 0) there.Add($"{name}: deductions");
             else
             {
                 steps.Add(new($"{name}: {Report.Money(ForecastDesign.FirstDeductionsCents)} of deductions a year", ct =>
-                    api.PutAsync<PersonTax>($"/v1/people/{personId}/tax", new SetPersonTaxRequest { PersonId = personId, OtherDeductionsYearlyCents = ForecastDesign.FirstDeductionsCents }, ct)));
+                    api.PutAsync<PersonTax>($"/prospera/v1/people/{personId}/tax", new SetPersonTaxRequest { PersonId = personId, OtherDeductionsYearlyCents = ForecastDesign.FirstDeductionsCents }, ct)));
             }
 
-            var assumptions = (await api.GetAsync<GetAssumptionsResponse>("/v1/forecast/assumptions", ct)).Assumptions;
+            var assumptions = (await api.GetAsync<GetAssumptionsResponse>("/prospera/v1/forecast/assumptions", ct)).Assumptions;
             if (assumptions.Version > 0) there.Add("Assumptions");
             else
             {
                 (assumptions.SettlementMonth, assumptions.SettlementDay) = (ForecastDesign.SettlementMonth, ForecastDesign.SettlementDay);
                 steps.Add(new("Assumptions: tax refunds in August, as they came before, and the rest as they were", ct =>
-                    api.PutAsync<Assumptions>("/v1/forecast/assumptions", new SetAssumptionsRequest { Assumptions = assumptions }, ct)));
+                    api.PutAsync<Assumptions>("/prospera/v1/forecast/assumptions", new SetAssumptionsRequest { Assumptions = assumptions }, ct)));
             }
         }
 
@@ -269,7 +269,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
                         Name = extra.Name, Kind = extra.Kind, AccountId = account.Id, OtherAccountId = accounts[Joint].Id, AmountCents = extra.Cents, Frequency = extra.Frequency,
                         FirstDue = HistoryStage.ToDate(extra.Schedule.Between(today.AddDays(1), today.AddMonths(2)).First()), MatchText = extra.Text,
                     };
-                    steps.Add(new($"{extra.Name}: {Report.Money(-extra.Cents)} a month to {accounts[Joint].Name}{NewTransfer}", ct => api.PostAsync<RecurringItem>("/v1/recurring", request, ct)));
+                    steps.Add(new($"{extra.Name}: {Report.Money(-extra.Cents)} a month to {accounts[Joint].Name}{NewTransfer}", ct => api.PostAsync<RecurringItem>("/prospera/v1/recurring", request, ct)));
                 }
             }
         }
@@ -316,7 +316,7 @@ internal sealed class ForecastStage(Ready ready, TextWriter output)
     private async Task<IReadOnlyList<string>> CheckAsync(CancellationToken ct)
     {
         const int years = 5;
-        var run = await api.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = years }, ct);
+        var run = await api.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = years }, ct);
         output.WriteLine($"  Net worth {Report.Money(run.Points[0].NetWorthCents)} today, and about {Report.Money(run.Points[^1].NetWorthCents)} in {years} years if nothing changes");
         var overdrawn = run.Warnings.Where(w => w.Kind == ForecastWarningKind.Shortfall).GroupBy(w => w.AccountId).ToList();
         if (overdrawn.Count == 0) output.WriteLine("  No account is overdrawn on the way");

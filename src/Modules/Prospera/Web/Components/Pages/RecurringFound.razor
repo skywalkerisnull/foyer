@@ -1,10 +1,10 @@
-@page "/recurring/found"
+@page "/prospera/recurring/found"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Found in your transactions" Subtitle="@(suggestions.Count == 1 ? "1 likely item" : $"{suggestions.Count} likely items")" Back="/recurring">
+<PanelPage Title="Found in your transactions" Subtitle="@(suggestions.Count == 1 ? "1 likely item" : $"{suggestions.Count} likely items")" Back="/prospera/recurring">
     @if (suggestions.Count == 0) { <p>Nothing else seems to come again and again.</p> }
     else
     {

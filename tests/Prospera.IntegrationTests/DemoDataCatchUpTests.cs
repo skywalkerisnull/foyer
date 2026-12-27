@@ -28,7 +28,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
     {
         now = factory = fixture.OnNewDatabase(LoadedOn);
         api = await fixture.ApiClientAsync(factory, ProsperaRoles.Member, alex);
-        await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
         Assert.True(await RunAsync("load", more: ["--today", "2026-12-25", "--out", folder.FullName]) == 0, output.ToString());
     }
 
@@ -61,7 +61,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
 
     private Task<T> GetAsync<T>(string url) where T : Google.Protobuf.IMessage, new() => api.CallAsync<T>(HttpMethod.Get, url);
 
-    private async Task<Dictionary<string, Account>> AccountsAsync() => (await GetAsync<ListAccountsResponse>("/v1/accounts")).Accounts.ToDictionary(a => a.Name);
+    private async Task<Dictionary<string, Account>> AccountsAsync() => (await GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts.ToDictionary(a => a.Name);
 
     private async Task<Dictionary<string, Transaction>> TransactionsAsync()
     {
@@ -69,7 +69,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         var page = "";
         do
         {
-            var answer = await GetAsync<ListTransactionsResponse>($"/v1/transactions?page_token={Uri.EscapeDataString(page)}");
+            var answer = await GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?page_token={Uri.EscapeDataString(page)}");
             foreach (var one in answer.Transactions) all.Add(one.Id, one);
             page = answer.NextPageToken;
         }
@@ -81,7 +81,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
     private async Task<Dictionary<string, long>> SafeAsync()
     {
         var safe = new Dictionary<string, long>();
-        foreach (var budget in (await GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets) safe[budget.PersonId] = (await GetAsync<Contracts.V1.SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend")).SafeCents;
+        foreach (var budget in (await GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets) safe[budget.PersonId] = (await GetAsync<Contracts.V1.SafeToSpend>($"/prospera/v1/budgets/{budget.Id}/safeToSpend")).SafeCents;
         return safe;
     }
 
@@ -113,14 +113,14 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         Assert.Contains("Joint everyday: a bank file is waiting", output.ToString());
 
         // Everything that was due is paid.
-        var due = (await GetAsync<ListOccurrencesResponse>($"/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=26&to.year={today.Year}&to.month={today.Month}&to.day={today.Day}")).Occurrences;
+        var due = (await GetAsync<ListOccurrencesResponse>($"/prospera/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=26&to.year={today.Year}&to.month={today.Month}&to.day={today.Day}")).Occurrences;
         Assert.All(due, o => Assert.True(o.State == OccurrenceState.Paid, $"{o.Name}, due {o.Due}, is {o.State}.\n{output}"));
 
         // Two of a fortnight's shops are left to sort. Regular transfers link by themselves as their files come in.
         var fortnights = days / 14;
         var unsorted = added.Count(t => t.CategoryId.Length == 0 && t.TransferAccountId.Length == 0 && !t.Description.Contains("TRANSFER", StringComparison.Ordinal));
         Assert.InRange(unsorted, fortnights * 2, (fortnights * 2) + (days % 14 == 0 ? 0 : 2));
-        Assert.DoesNotContain((await GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions, s => !before.ContainsKey(s.Outgoing.Id) && !before.ContainsKey(s.Incoming.Id));
+        Assert.DoesNotContain((await GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest")).Suggestions, s => !before.ContainsKey(s.Outgoing.Id) && !before.ContainsKey(s.Incoming.Id));
         var contributions = added.Where(t => t is { Description: "TRANSFER TO JOINT 4821", LinkedBy: TransferLinker.Prospera }).ToList();
         Assert.InRange(contributions.Count, fortnights, int.MaxValue);
         Assert.All(contributions, t => Assert.StartsWith("pays ", t.LinkedReason, StringComparison.Ordinal));
@@ -154,9 +154,9 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         }
 
         var daily = (await TransactionsAsync()).Values.Where(t => !before.ContainsKey(t.Id)).ToList();
-        foreach (var import in (await GetAsync<ListImportsResponse>("/v1/imports")).Imports.Where(i => i.State == ImportState.Confirmed && i.FileName.Contains("-to-", StringComparison.Ordinal)))
+        foreach (var import in (await GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports.Where(i => i.State == ImportState.Confirmed && i.FileName.Contains("-to-", StringComparison.Ordinal)))
         {
-            await api.CallAsync<Import>(HttpMethod.Post, $"/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id, PlanToken = (await GetAsync<GetImportResponse>($"/v1/imports/{import.Id}")).PlanToken });
+            await api.CallAsync<Import>(HttpMethod.Post, $"/prospera/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id, PlanToken = (await GetAsync<GetImportResponse>($"/prospera/v1/imports/{import.Id}")).PlanToken });
         }
 
         Assert.Equal(before.Count, (await TransactionsAsync()).Count);
@@ -169,24 +169,24 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
     public async Task Follows_what_the_owner_changed()
     {
         var accounts = await AccountsAsync();
-        var items = (await GetAsync<ListRecurringItemsResponse>("/v1/recurring")).Items.ToDictionary(i => i.Name);
+        var items = (await GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring")).Items.ToDictionary(i => i.Name);
         var gym = items["Alex's gym"];
-        await api.CallAsync<RecurringItem>(HttpMethod.Post, $"/v1/recurring/{gym.Id}:end", new EndRecurringItemRequest { Id = gym.Id, Version = gym.Version, LastDue = Household.Day(2026, 12, 25) });
+        await api.CallAsync<RecurringItem>(HttpMethod.Post, $"/prospera/v1/recurring/{gym.Id}:end", new EndRecurringItemRequest { Id = gym.Id, Version = gym.Version, LastDue = Household.Day(2026, 12, 25) });
         var broadband = items["Broadband"];
-        await api.CallAsync<RecurringItem>(HttpMethod.Put, $"/v1/recurring/{broadband.Id}", new UpdateRecurringItemRequest
+        await api.CallAsync<RecurringItem>(HttpMethod.Put, $"/prospera/v1/recurring/{broadband.Id}", new UpdateRecurringItemRequest
         {
             Id = broadband.Id, Version = broadband.Version, Name = broadband.Name, Kind = broadband.Kind, AccountId = broadband.AccountId, CategoryId = broadband.CategoryId, AmountCents = -109_00,
             Frequency = broadband.Frequency, FirstDue = broadband.FirstDue, MatchText = broadband.MatchText, AmountFrom = Household.Day(2027, 1, 8),
         });
-        await api.CallAsync<RecurringItem>(HttpMethod.Post, "/v1/recurring", new CreateRecurringItemRequest
+        await api.CallAsync<RecurringItem>(HttpMethod.Post, "/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Piano", Kind = RecurringKind.Bill, AccountId = accounts["Alex everyday"].Id, CategoryId = items["Alex's gym"].CategoryId, AmountCents = -80_00,
             Frequency = Frequency.Monthly, FirstDue = Household.Day(2027, 1, 5), MatchText = "PIANO, \"GRAND\" LESSONS",
         });
         await GoToAsync(new(2027, 1, 8));
-        await api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest { AccountId = accounts["Rewards card"].Id, Date = Household.Day(2026, 12, 29), AmountCents = -64_50, Description = "Lunch" });
-        var draft = (await GetAsync<ListImportsResponse>("/v1/imports")).Imports.Single(i => i.State == ImportState.Draft);
-        await api.CallAsync<Import>(HttpMethod.Post, $"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Id = draft.Id, Version = draft.Version });
+        await api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = accounts["Rewards card"].Id, Date = Household.Day(2026, 12, 29), AmountCents = -64_50, Description = "Lunch" });
+        var draft = (await GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports.Single(i => i.State == ImportState.Draft);
+        await api.CallAsync<Import>(HttpMethod.Post, $"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Id = draft.Id, Version = draft.Version });
         var before = await TransactionsAsync();
 
         await CatchUpAsync();
@@ -215,7 +215,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         Assert.Contains("Imported before that: nothing", output.ToString());
         Assert.Equal(before.Count, (await TransactionsAsync()).Count);
         // The one that was loaded.
-        Assert.Single((await GetAsync<ListImportsResponse>("/v1/imports")).Imports, i => i.State == ImportState.Draft);
+        Assert.Single((await GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports, i => i.State == ImportState.Draft);
         await CatchUpAsync();
     }
 
@@ -229,10 +229,10 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
         Assert.Equal(1, await RunAsync("catch-up", failsAt: 11));
 
         Assert.Contains("undo the files whose names end in -to-8-jan-2027.csv, and discard any still waiting", output.ToString());
-        foreach (var import in (await GetAsync<ListImportsResponse>("/v1/imports")).Imports.Where(i => i.FileName.EndsWith("-to-8-jan-2027.csv", StringComparison.Ordinal)))
+        foreach (var import in (await GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports.Where(i => i.FileName.EndsWith("-to-8-jan-2027.csv", StringComparison.Ordinal)))
         {
-            if (import.State == ImportState.Confirmed) await api.CallAsync<Import>(HttpMethod.Post, $"/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id, PlanToken = (await GetAsync<GetImportResponse>($"/v1/imports/{import.Id}")).PlanToken });
-            else await api.CallAsync<DiscardImportResponse>(HttpMethod.Post, $"/v1/imports/{import.Id}:discard", new DiscardImportRequest { Id = import.Id });
+            if (import.State == ImportState.Confirmed) await api.CallAsync<Import>(HttpMethod.Post, $"/prospera/v1/imports/{import.Id}:undo", new UndoImportRequest { Id = import.Id, PlanToken = (await GetAsync<GetImportResponse>($"/prospera/v1/imports/{import.Id}")).PlanToken });
+            else await api.CallAsync<DiscardImportResponse>(HttpMethod.Post, $"/prospera/v1/imports/{import.Id}:discard", new DiscardImportRequest { Id = import.Id });
         }
 
         Assert.Equal(before.Count, (await TransactionsAsync()).Count);
@@ -249,7 +249,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
 
         var card = Household.Edit((await AccountsAsync())["Rewards card"]);
         card.Name = "Visa";
-        await api.CallAsync<Account>(HttpMethod.Put, $"/v1/accounts/{card.Id}", card);
+        await api.CallAsync<Account>(HttpMethod.Put, $"/prospera/v1/accounts/{card.Id}", card);
 
         Assert.Contains("isn't the invented household", (await Assert.ThrowsAsync<RefusedException>(() => RunAsync("catch-up"))).Message);
         Assert.Equal(0, sent.Count);

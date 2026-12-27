@@ -64,7 +64,7 @@ internal static class McpSetup
         services.AddSingleton<AssistantTurns>();
         services.AddMcpServer(o =>
             {
-                o.ServerInfo = new Implementation { Name = "prospera", Title = "Prospera", Version = Infrastructure.AppVersion.Id };
+                o.ServerInfo = new Implementation { Name = "prospera", Title = "Prospera", Version = typeof(McpSetup).Assembly.GetName().Version?.ToString() ?? "0" };
                 o.ServerInstructions = Instructions;
             })
             // Nothing is kept between calls.

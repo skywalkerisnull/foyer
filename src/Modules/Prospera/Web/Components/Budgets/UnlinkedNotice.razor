@@ -4,13 +4,13 @@
     var what = TransferText.Unlinked(found.Count);
     if (Short)
     {
-        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@what, so this may be wrong.</span> <a class="tap tap--after" href="/transfers">Check transfers</a></p>
+        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@what, so this may be wrong.</span> <a class="tap tap--after" href="/prospera/transfers">Check transfers</a></p>
     }
     else
     {
         <Notice Icon="alert" Tone="Notice.NoticeTone.Warn">
             <p>@what (<Money Cents="found.TotalCents" />). @Effect(found)</p>
-            <a class="btn" href="/transfers">Check transfers</a>
+            <a class="btn" href="/prospera/transfers">Check transfers</a>
         </Notice>
     }
 }
@@ -19,7 +19,7 @@
 {
     if (Short)
     {
-        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@TransferText.Missing(waiting.Missing.Count), so this may be wrong.</span> <a class="tap tap--after" href="/transfers#missing">Check transfers</a></p>
+        <p class="small"><span class="state state--maybe state--long"><Icon Name="alert" />@TransferText.Missing(waiting.Missing.Count), so this may be wrong.</span> <a class="tap tap--after" href="/prospera/transfers#missing">Check transfers</a></p>
     }
     else
     {
@@ -28,7 +28,7 @@
                 @foreach (var side in waiting.Missing.Take(MostNamed)) { <p>@TransferText.Missing(side). If it was a purchase, it is missing from @Budget's spending.</p> }
                 @if (waiting.Missing.Count > MostNamed) { <p>And @(waiting.Missing.Count - MostNamed) more.</p> }
             </div>
-            <a class="btn" href="/transfers#missing">Check @(waiting.Missing.Count == 1 ? "it" : "them")</a>
+            <a class="btn" href="/prospera/transfers#missing">Check @(waiting.Missing.Count == 1 ? "it" : "them")</a>
         </Notice>
     }
 }

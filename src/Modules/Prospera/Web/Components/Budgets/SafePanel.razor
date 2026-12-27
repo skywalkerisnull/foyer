@@ -7,8 +7,8 @@
     <p><Money Cents="Safe.CashCents" /> is in these accounts. Add your pay, your bills and some envelopes to see what is safe to spend.</p>
     @if (HasDoubts) { @Doubts }
     <div class="actions">
-        <a class="btn" href="/recurring">Add pay and bills</a>
-        <PanelLink Class="btn" Href="/week/setup">Start envelopes from what you spend</PanelLink>
+        <a class="btn" href="/prospera/recurring">Add pay and bills</a>
+        <PanelLink Class="btn" Href="/prospera/week/setup">Start envelopes from what you spend</PanelLink>
     </div>
     @if (Safe.Accounts.Count > 0) { <dl class="sums">@Accounts</dl> }
 }
@@ -30,7 +30,7 @@ else
             @if (payday is not null) { <p>@payday</p> }
             @if (Known) { <p>That leaves enough for everything due, and for your weekly envelopes, up to @LastDay.</p> }
         }
-        @if (!Known) { <p>No pay is entered for the next five weeks, so this counts only what is in the accounts now, less everything due and your envelopes to @LastDay. <a href="/recurring">Add your pay</a> to see what is safe to spend until payday.</p> }
+        @if (!Known) { <p>No pay is entered for the next five weeks, so this counts only what is in the accounts now, less everything due and your envelopes to @LastDay. <a href="/prospera/recurring">Add your pay</a> to see what is safe to spend until payday.</p> }
     </div>
     @if (HasDoubts) { @Doubts }
     <LineChart Id="safe-days" Title="@($"What the accounts would hold each day for the next five weeks if the plan is followed. The lowest point is {MoneyText.Format(Safe.LowPointCents)} on {SafeText.LongDay(low)}.")"
@@ -80,7 +80,7 @@ else
     @if (paysBack.Count > 0) { <Notice><div>@foreach (var line in paysBack) { <p>@line</p> }</div></Notice> }
     @if (!Safe.Scheduled.Any(d => d.AmountCents < 0))
     {
-        <Notice Tone="Notice.NoticeTone.Warn"><p>No bills are known for the next five weeks, so this may be too high.</p><a class="btn" href="/recurring">Add bills</a></Notice>
+        <Notice Tone="Notice.NoticeTone.Warn"><p>No bills are known for the next five weeks, so this may be too high.</p><a class="btn" href="/prospera/recurring">Add bills</a></Notice>
     }
     @if (spending.Count == 0)
     {
@@ -122,7 +122,7 @@ else
     private RenderFragment Accounts => @<text>
         @foreach (var account in Safe.Accounts.Where(a => Names.Account(a.AccountId)?.ClosedOn is null))
         {
-            <dt><span>@(account.BalanceCents < 0 ? "Owed on" : "In") @Names.AccountName(account.AccountId)<br /><span class="small">@(account.LatestTransaction is null ? "No transactions" : $"Latest transaction {DayText.Short(account.LatestTransaction)}")</span></span></dt><dd><a href="/accounts/@account.AccountId"><Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /></a></dd>
+            <dt><span>@(account.BalanceCents < 0 ? "Owed on" : "In") @Names.AccountName(account.AccountId)<br /><span class="small">@(account.LatestTransaction is null ? "No transactions" : $"Latest transaction {DayText.Short(account.LatestTransaction)}")</span></span></dt><dd><a href="/prospera/accounts/@account.AccountId"><Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /></a></dd>
         }
     </text>;
 
@@ -135,7 +135,7 @@ else
             <Notice Tone="Notice.NoticeTone.Warn">
                 <p><strong>This may be wrong.</strong> @string.Join(' ', old.Select(a => a.LatestTransaction is null
                     ? $"{Names.AccountName(a.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(a.AccountId)} is {today.DayNumber - a.LatestTransaction.ToDay().DayNumber} days old."))</p>
-                @if (Safe.Awaited.Count == 0) { <a class="btn" href="/import">Import</a> }
+                @if (Safe.Awaited.Count == 0) { <a class="btn" href="/prospera/import">Import</a> }
             </Notice>
         }
         @if (Safe.Missed.Count > 0)
@@ -146,7 +146,7 @@ else
                     @if (unseen.Count > 0) { <text>No payment was found for @AccountText.List(SafeText.Named(unseen, Dated)). If @(unseen.Count == 1 ? "it was" : "they were") paid, this is too high. </text> }
                     @if (arrived.Count > 0) { <text>@AccountText.List(SafeText.Named(arrived, Dated)) arrived, but @(arrived.Count == 1 ? "was" : "were") never seen leaving @AccountText.List([.. arrived.Select(d => Names.AccountName(d.AccountId)).Distinct()]). If @(arrived.Count == 1 ? "it" : "they") left, this is too high.</text> }
                 </p>
-                <a class="btn" href="/recurring#due">Bills and income</a>
+                <a class="btn" href="/prospera/recurring#due">Bills and income</a>
             </Notice>
         }
         @if (Safe.OnClosedAccounts.Count > 0)
@@ -154,7 +154,7 @@ else
             var one = Safe.OnClosedAccounts.Count == 1;
             <Notice Tone="Notice.NoticeTone.Warn">
                 <p>@AccountText.List(SafeText.Named(Safe.OnClosedAccounts, d => d.Name)) @(one ? "isn't counted, because its account is" : "aren't counted, because their accounts are") closed. End @(one ? "it" : "them"), or add @(one ? "it" : "them") again on an open account.</p>
-                <a class="btn" href="/recurring">Bills and income</a>
+                <a class="btn" href="/prospera/recurring">Bills and income</a>
             </Notice>
         }
     </div>;

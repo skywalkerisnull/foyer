@@ -1,4 +1,4 @@
-@page "/shares/add"
+@page "/prospera/shares/add"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Holdings
@@ -6,14 +6,14 @@
 @inject HouseholdClock Clock
 @inject PageState State
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="@Title" Back="/shares">
+<PanelPage Title="@Title" Back="/prospera/shares">
     @if (accounts.Count == 0)
     {
         <p>Add the account your shares are in first, or start tracking what one you have holds.</p>
-        <div class="actions"><PanelLink Href="/shares/account/add" Query="false" Class="btn btn--primary">Add a shares account</PanelLink><a class="btn" href="/shares">Go to shares</a></div>
+        <div class="actions"><PanelLink Href="/prospera/shares/account/add" Query="false" Class="btn btn--primary">Add a shares account</PanelLink><a class="btn" href="/prospera/shares">Go to shares</a></div>
         return;
     }
-    <form class="kinds" method="get" action="/shares/add" aria-label="What happened">
+    <form class="kinds" method="get" action="/prospera/shares/add" aria-label="What happened">
         @if (AccountId.Length > 0) { <input type="hidden" name="account" value="@AccountId" /> }
         @if (SecurityId.Length > 0) { <input type="hidden" name="security" value="@SecurityId" /> }
         @foreach (var each in ShareText.Kinds) { <button type="submit" name="kind" value="@each.Slug" aria-pressed="@(each.Kind == kind ? "true" : "false")">@each.Name</button> }
@@ -23,7 +23,7 @@
         <p>Nothing is held yet. Add what you already own, or a buy, first.</p>
         return;
     }
-    <PostForm Action="@($"/shares/add/{ShareText.Slug(kind)}")" Submit="@Submit" Said="Saved">
+    <PostForm Action="@($"/prospera/shares/add/{ShareText.Slug(kind)}")" Submit="@Submit" Said="Saved">
         <p>@About</p>
         <div class="form-grid">
             @if (accounts.Count == 1) { <input type="hidden" name="account_id" value="@accounts[0].Id" /> }

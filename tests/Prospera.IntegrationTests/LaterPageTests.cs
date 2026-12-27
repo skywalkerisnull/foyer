@@ -25,9 +25,9 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
         home = await CreateAsync(fixture, host, subject);
         browser = await ProsperaFixture.PageClientAsync(host, subject);
         everyday = await home.AddAsync(opening: 2_000_000);
-        await home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "New roof", AccountId = everyday.Id, TargetCents = 5_000_000 });
-        scenario = await home.PostAsync<Scenario>("/v1/scenarios", new CreateScenarioRequest { Name = "Prices rise" });
-        await home.PostAsync<Scenario>($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { ShiftRates = new() { Scope = RateScope.Both, From = Day(2027, 2, 1), DeltaBp = 50 } } });
+        await home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "New roof", AccountId = everyday.Id, TargetCents = 5_000_000 });
+        scenario = await home.PostAsync<Scenario>("/prospera/v1/scenarios", new CreateScenarioRequest { Name = "Prices rise" });
+        await home.PostAsync<Scenario>($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { ShiftRates = new() { Scope = RateScope.Both, From = Day(2027, 2, 1), DeltaBp = 50 } } });
     }
 
     public async ValueTask DisposeAsync()
@@ -39,13 +39,13 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
 
     [Theory]
     [InlineData("/", "New roof")]
-    [InlineData("/goals", "id=\"goal-")]
-    [InlineData("/forecast", "id=\"cash-flow-narrow\"")]
-    [InlineData("/whatif", "id=\"cash-compare-narrow\"")]
-    [InlineData("/whatif?show=worth", "id=\"compare-narrow\"")]
-    [InlineData("/whatif/{id}?show=worth", "id=\"worth-chart-narrow\"")]
-    [InlineData("/forecast/details", "class=\"stack\"")]
-    [InlineData("/forecast/tax", "No tax is worked out yet.")]
+    [InlineData("/prospera/goals", "id=\"goal-")]
+    [InlineData("/prospera/forecast", "id=\"cash-flow-narrow\"")]
+    [InlineData("/prospera/whatif", "id=\"cash-compare-narrow\"")]
+    [InlineData("/prospera/whatif?show=worth", "id=\"compare-narrow\"")]
+    [InlineData("/prospera/whatif/{id}?show=worth", "id=\"worth-chart-narrow\"")]
+    [InlineData("/prospera/forecast/details", "class=\"stack\"")]
+    [InlineData("/prospera/forecast/tax", "No tax is worked out yet.")]
     public async Task Figures_come_later_only_when_they_arent_remembered_and_a_script_can_fetch_them(string address, string figures)
     {
         address = address.Replace("{id}", scenario.Id, StringComparison.Ordinal);
@@ -75,9 +75,9 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/accounts")]
-    [InlineData("/week")]
-    [InlineData("/whatif/new")]
+    [InlineData("/prospera/accounts")]
+    [InlineData("/prospera/week")]
+    [InlineData("/prospera/whatif/new")]
     public async Task Other_pages_are_always_whole(string address)
     {
         await ChangeAsync();
@@ -89,15 +89,15 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task A_refused_form_and_a_form_that_was_asked_for_come_whole()
     {
         browser.DefaultRequestHeaders.Add("Cookie", Script);
-        var goals = await browser.ReadPageAsync("/goals/add");
+        var goals = await browser.ReadPageAsync("/prospera/goals/add");
         await ChangeAsync();
 
-        using var refused = await browser.SendAsync(Pages.FormRequest(goals, "/goals/add", ("name", "")), Ct);
+        using var refused = await browser.SendAsync(Pages.FormRequest(goals, "/prospera/goals/add", ("name", "")), Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.DoesNotContain(Waiting, await refused.ReadHtmlAsync(), StringComparison.Ordinal);
         await ChangeAsync();
-        Assert.DoesNotContain(Waiting, await browser.ReadPageAsync($"/whatif/{scenario.Id}/changes/add?add=rates"), StringComparison.Ordinal);
+        Assert.DoesNotContain(Waiting, await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}/changes/add?add=rates"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         async Task<HttpStatusCode> AskAsync()
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/goals:progress");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/prospera/v1/goals:progress");
             request.Headers.Add(HouseholdMemory.OnlyRemembered, "true");
             using var answer = await home.Client.SendAsync(request, Ct);
             return answer.StatusCode;
@@ -126,12 +126,12 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/forecast?years=5", "/forecast?years=5")]
+    [InlineData("/prospera/forecast?years=5", "/prospera/forecast?years=5")]
     [InlineData("https://elsewhere.example/", "/")]
     [InlineData("//elsewhere.example/", "/")]
     public async Task Without_scripts_the_whole_page_is_a_step_away(string asked, string shown)
     {
-        using var answer = await browser.GetAsync("/whole?page=" + Uri.EscapeDataString(asked), Ct);
+        using var answer = await browser.GetAsync("/prospera/whole?page=" + Uri.EscapeDataString(asked), Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
         Assert.Equal(shown, answer.Headers.Location?.OriginalString);
@@ -141,7 +141,7 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task What_is_compared_is_ticked_with_its_line_and_what_it_comes_to()
     {
-        var page = await browser.ReadPageAsync($"/whatif?chosen=true&with={scenario.Id}&years=5");
+        var page = await browser.ReadPageAsync($"/prospera/whatif?chosen=true&with={scenario.Id}&years=5");
 
         Assert.Matches($"name=\"with\" value=\"{scenario.Id}\" checked", page);
         Assert.Contains("<line class=\"line s-1\"", page, StringComparison.Ordinal);

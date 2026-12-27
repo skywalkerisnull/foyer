@@ -1,8 +1,8 @@
-@page "/import"
+@page "/prospera/import"
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
-@if (IsAll) { <a class="back" href="/import"><Icon Name="left" />Import</a> }
+@if (IsAll) { <a class="back" href="/prospera/import"><Icon Name="left" />Import</a> }
 <PageHead Title="@(IsAll ? "Your files" : "Import")" />
 @if (IsTooLarge && State.Refused is null)
 {
@@ -11,17 +11,17 @@
 @if (choices.Count == 0 && people.Count == 0)
 {
     <EmptyState Title="Say who you are first">
-        <a class="btn btn--primary" href="/choose">Continue</a>
+        <a class="btn btn--primary" href="/prospera/choose">Continue</a>
     </EmptyState>
 }
 else if (!IsAll)
 {
     <section class="sheet"><div class="part">
-        <PostForm Action="/import/upload" Submit="Upload" enctype="multipart/form-data" data-drop="true">
+        <PostForm Action="/prospera/import/upload" Submit="Upload" enctype="multipart/form-data" data-drop="true">
             @if (aimed is not null)
             {
                 <input type="hidden" name="account_id" value="@aimed.Id" />
-                <p>This file goes into <strong>@NameOf(aimed)</strong>. <a class="tap" href="/import">Work it out from the file instead</a></p>
+                <p>This file goes into <strong>@NameOf(aimed)</strong>. <a class="tap" href="/prospera/import">Work it out from the file instead</a></p>
             }
             <FileDrop />
         </PostForm>
@@ -34,11 +34,11 @@ else if (!IsAll)
         <div class="part">
             <div class="part-head">
                 <h2 id="history">@(IsAll ? ImportWords.Count(imports.Count, "file") : "Last files")</h2>
-                @if (!IsAll && all.Count > shown.Count) { <a href="/import?show=all">All @all.Count</a> }
+                @if (!IsAll && all.Count > shown.Count) { <a href="/prospera/import?show=all">All @all.Count</a> }
             </div>
             @if (IsAll && filters.Count > 1)
             {
-                <form class="imp-which" method="get" action="/import">
+                <form class="imp-which" method="get" action="/prospera/import">
                     <input type="hidden" name="show" value="all" />
                     <label for="show-account" class="visually-hidden">Which account</label>
                     <select class="select" id="show-account" name="show_account">
@@ -53,7 +53,7 @@ else if (!IsAll)
                 {
                     <li id="@("file-" + import.Id)">
                         <div class="row-main">
-                            <a class="row-name" href="@($"/import/{import.Id}")">@import.FileName</a>
+                            <a class="row-name" href="@($"/prospera/import/{import.Id}")">@import.FileName</a>
                             <span class="row-meta">@AccountName(import)@Covered(import, import.State != ImportState.Confirmed)</span>
                             @if (import.State == ImportState.Draft) { <span class="row-meta">It is kept for a day.</span> }
                             else if (import.State == ImportState.Undone) { <span class="row-meta">Removed@(import.RemovedAt is { } at ? $" {Day(at)} by {people.GetValueOrDefault(import.RemovedBy, "someone")}" : "").</span> }
@@ -62,11 +62,11 @@ else if (!IsAll)
                             @if (import.State == ImportState.Confirmed && names.TryGetValue(import.MayRepeatImportId, out var repeated)) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />May repeat @repeated</span> }
                         </div>
                         <div class="row-end--acts">
-                            @if (import.State == ImportState.Draft) { <a class="row-act" href="@($"/import/{import.Id}")">Check<span class="visually-hidden"> and import @import.FileName</span></a> }
+                            @if (import.State == ImportState.Draft) { <a class="row-act" href="@($"/prospera/import/{import.Id}")">Check<span class="visually-hidden"> and import @import.FileName</span></a> }
                             @if (import.State == ImportState.Undone) { <span class="badge"><Icon Name="close" />Removed</span> }
                             @if (import.State == ImportState.Confirmed)
                             {
-                                <RowMenu Label="@Unique($"More for {import.FileName}, {AccountName(import)}")"><PanelLink Href="@($"/import/{import.Id}/undo")" Query="false" Class="is-danger"><Icon Name="bin" />Remove this import</PanelLink></RowMenu>
+                                <RowMenu Label="@Unique($"More for {import.FileName}, {AccountName(import)}")"><PanelLink Href="@($"/prospera/import/{import.Id}/undo")" Query="false" Class="is-danger"><Icon Name="bin" />Remove this import</PanelLink></RowMenu>
                             }
                         </div>
                     </li>
@@ -76,7 +76,7 @@ else if (!IsAll)
     </section>
     @if (IsAll && shown.Count < imports.Count)
     {
-        <div class="pager"><a class="btn" href="@($"/import?show=all{(string.IsNullOrEmpty(ShowAccount) ? "" : $"&show_account={ShowAccount}")}&shown={shown.Count + Step}#file-{shown[^1].Id}")">Show @Step more</a></div>
+        <div class="pager"><a class="btn" href="@($"/prospera/import?show=all{(string.IsNullOrEmpty(ShowAccount) ? "" : $"&show_account={ShowAccount}")}&shown={shown.Count + Step}#file-{shown[^1].Id}")">Show @Step more</a></div>
     }
 }
 

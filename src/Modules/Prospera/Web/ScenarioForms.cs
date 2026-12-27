@@ -6,18 +6,18 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of the What if pages. A change's kind is in its form, and its fields are named after the API's.</summary>
 internal static class ScenarioForms
 {
-    public const string Page = "/whatif";
-    public const string StartPage = "/whatif/new";
-    public const string ScenarioPage = "/whatif/{id:guid}";
+    public const string Page = "/prospera/whatif";
+    public const string StartPage = "/prospera/whatif/new";
+    public const string ScenarioPage = "/prospera/whatif/{id:guid}";
     /// <summary>The name of a scenario being started, whose first change may have a name too.</summary>
     public const string NameField = "scenario_name";
 
-    public static void MapScenarioForms(this WebApplication app)
+    public static void MapScenarioForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/whatif/add", Page, async ([FromForm] string? name, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/add", Page, async ([FromForm] string? name, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
             Results.Redirect(Url((await api.CreateScenarioAsync(new() { Name = name ?? "", Note = note ?? "" }, ct)).Id)));
 
-        app.MapForm("/whatif/new/add", StartPage, async (HttpContext context, [FromForm] string kind, [FromForm(Name = NameField)] string? name, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/new/add", StartPage, async (HttpContext context, [FromForm] string kind, [FromForm(Name = NameField)] string? name, ProsperaApiClient api, CancellationToken ct) =>
         {
             var change = new ScenarioInput(context.Request.Form).Read(kind);
             Scenario scenario;
@@ -44,10 +44,10 @@ internal static class ScenarioForms
             return Results.Redirect(Url(scenario.Id));
         });
 
-        app.MapForm("/whatif/{id:guid}/rename", ScenarioPage, (Guid id, [FromForm] uint version, [FromForm] string? name, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/{id:guid}/rename", ScenarioPage, (Guid id, [FromForm] uint version, [FromForm] string? name, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.UpdateScenarioAsync(new() { Id = id.ToString(), Version = version, Name = name ?? "", Note = note ?? "" }, ct));
 
-        app.MapForm("/whatif/{id:guid}/copy", ScenarioPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/{id:guid}/copy", ScenarioPage, async (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
             var copy = Url((await api.CopyScenarioAsync(new() { Id = id.ToString() }, ct)).Id);
             if (!context.Request.IsHtmx()) return Results.Redirect(copy);
@@ -56,19 +56,19 @@ internal static class ScenarioForms
             return Results.Ok();
         });
 
-        app.MapForm("/whatif/{id:guid}/delete", ScenarioPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/{id:guid}/delete", ScenarioPage, async (Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.DeleteScenarioAsync(id.ToString(), ct);
             return Results.Redirect(Page);
         });
 
-        app.MapForm("/whatif/{id:guid}/changes/add", ScenarioPage, async (HttpContext context, Guid id, [FromForm] string kind, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/{id:guid}/changes/add", ScenarioPage, async (HttpContext context, Guid id, [FromForm] string kind, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.AddChangeAsync(new() { ScenarioId = id.ToString(), Change = new ScenarioInput(context.Request.Form).Read(kind) }, ct);
             return Done(context, id);
         });
 
-        app.MapForm("/whatif/{id:guid}/changes/{change:guid}/save", ScenarioPage, async (HttpContext context, Guid id, Guid change, [FromForm] string kind, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/{id:guid}/changes/{change:guid}/save", ScenarioPage, async (HttpContext context, Guid id, Guid change, [FromForm] string kind, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var asked = new ScenarioInput(context.Request.Form).Read(kind);
             asked.Version = version;
@@ -76,7 +76,7 @@ internal static class ScenarioForms
             return Done(context, id);
         });
 
-        app.MapForm("/whatif/{id:guid}/changes/{change:guid}/remove", ScenarioPage, async (HttpContext context, Guid id, Guid change, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/whatif/{id:guid}/changes/{change:guid}/remove", ScenarioPage, async (HttpContext context, Guid id, Guid change, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.RemoveChangeAsync(id.ToString(), change.ToString(), ct);
             return Done(context, id);
@@ -84,7 +84,7 @@ internal static class ScenarioForms
 
         foreach (var (way, by) in new[] { ("up", -1), ("down", 1) })
         {
-            app.MapForm($"/whatif/{{id:guid}}/changes/{{change:guid}}/{way}", ScenarioPage, async (HttpContext context, Guid id, Guid change, ProsperaApiClient api, CancellationToken ct) =>
+            app.MapForm($"/prospera/whatif/{{id:guid}}/changes/{{change:guid}}/{way}", ScenarioPage, async (HttpContext context, Guid id, Guid change, ProsperaApiClient api, CancellationToken ct) =>
             {
                 var changes = (await api.GetScenarioAsync(id.ToString(), ct)).Changes;
                 var at = changes.ToList().FindIndex(c => c.Id == change.ToString());

@@ -6,9 +6,9 @@ namespace Prospera.Server.Web;
 /// <summary>The form posts of /accounts/{id}/reconcile. Each goes back to the page of transactions it was on.</summary>
 internal static class ReconcileForms
 {
-    private const string Page = "/accounts/{id:guid}/reconcile";
+    private const string Page = "/prospera/accounts/{id:guid}/reconcile";
 
-    public static void MapReconcileForms(this WebApplication app)
+    public static void MapReconcileForms(this IEndpointRouteBuilder app)
     {
         app.MapForm(Page + "/start", Page, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -56,19 +56,19 @@ internal static class ReconcileForms
         app.MapForm(Page + "/finish", Page, async (Guid id, [FromForm(Name = "reconciliation")] string reconciliation, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.FinishReconciliationAsync(new() { Id = reconciliation, Version = version }, ct);
-            return Results.Redirect($"/accounts/{id}/reconcile?finished=true");
+            return Results.Redirect($"/prospera/accounts/{id}/reconcile?finished=true");
         });
 
         app.MapForm(Page + "/discard", Page, async (Guid id, [FromForm(Name = "reconciliation")] string reconciliation, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.DiscardReconciliationAsync(new() { Id = reconciliation, Version = version }, ct);
-            return Results.Redirect($"/accounts/{id}/reconcile");
+            return Results.Redirect($"/prospera/accounts/{id}/reconcile");
         });
 
         app.MapForm(Page + "/undo", Page, async (Guid id, [FromForm(Name = "reconciliation")] string reconciliation, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.UndoReconciliationAsync(new() { Id = reconciliation, Version = version }, ct);
-            return Results.Redirect($"/accounts/{id}/reconcile");
+            return Results.Redirect($"/prospera/accounts/{id}/reconcile");
         });
     }
 

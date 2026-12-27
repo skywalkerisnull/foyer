@@ -1,8 +1,8 @@
-@page "/forecast/assumptions"
+@page "/prospera/forecast/assumptions"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @if (names is null || assumed is null) { return; } @* still loading *@
-<PanelPage Title="Assumptions" Subtitle="Starting points, not predictions." Back="/forecast">
+<PanelPage Title="Assumptions" Subtitle="Starting points, not predictions." Back="/prospera/forecast">
     <ChildContent>
     <dl class="sums">
         @foreach (var line in Assumed.Rates(assumed, usual)) { <dt>@line.Label</dt><dd>@RateText.Format(line.Now) a year@(line.Now == line.Default ? "" : $", not the usual {RateText.Format(line.Default)}")</dd> }
@@ -42,8 +42,8 @@
     </section>
     </ChildContent>
     <Foot>
-        <PanelLink Href="/forecast/assumptions/change" Class="btn btn--primary">Change</PanelLink>
-        @if (assumed.Version != 0) { <PanelLink Href="/forecast/assumptions/reset" Class="btn">Put them all back</PanelLink> }
+        <PanelLink Href="/prospera/forecast/assumptions/change" Class="btn btn--primary">Change</PanelLink>
+        @if (assumed.Version != 0) { <PanelLink Href="/prospera/forecast/assumptions/reset" Class="btn">Put them all back</PanelLink> }
     </Foot>
 </PanelPage>
 

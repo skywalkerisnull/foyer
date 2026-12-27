@@ -50,10 +50,10 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
             Rates = { rates.Select(r => new RateStep { From = r.From, RateBp = r.Bp }) },
         };
         if (offset is not null) terms.OffsetAccountIds.Add(offset.Id);
-        return home.PutAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = terms });
+        return home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = terms });
     }
 
-    private Task<CheckLoanInterestResponse> CheckAsync(Account loan) => home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");
+    private Task<CheckLoanInterestResponse> CheckAsync(Account loan) => home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{loan.Id}/interestCheck");
 
     private async Task<(Account Loan, Account Offset)> AddHomeLoanAsync()
     {
@@ -106,12 +106,12 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         var twice = await home.SpendAsync(offset, Day(2026, 8, 30), 100_000, "Saved");
         async Task ReconcileAsync(Google.Type.Date date, long cents, Func<ReconcileLine, bool> tick)
         {
-            var started = await home.PostAsync<Reconciliation>($"/v1/accounts/{offset.Id}/reconciliation", new StartReconciliationRequest { StatementDate = date, ClosingCents = cents });
-            var read = await home.GetAsync<AccountReconciliation>($"/v1/accounts/{offset.Id}/reconciliation");
-            await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{started.Id}:tick",
+            var started = await home.PostAsync<Reconciliation>($"/prospera/v1/accounts/{offset.Id}/reconciliation", new StartReconciliationRequest { StatementDate = date, ClosingCents = cents });
+            var read = await home.GetAsync<AccountReconciliation>($"/prospera/v1/accounts/{offset.Id}/reconciliation");
+            await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{started.Id}:tick",
                 new TickTransactionsRequest { Ticked = true, TransactionIds = { read.Lines.Where(tick).Select(l => l.TransactionId) } });
-            var version = (await home.GetAsync<AccountReconciliation>($"/v1/accounts/{offset.Id}/reconciliation")).Open.Version;
-            await home.PostAsync<FinishReconciliationResponse>($"/v1/reconciliations/{started.Id}:finish", new FinishReconciliationRequest { Version = version });
+            var version = (await home.GetAsync<AccountReconciliation>($"/prospera/v1/accounts/{offset.Id}/reconciliation")).Open.Version;
+            await home.PostAsync<FinishReconciliationResponse>($"/prospera/v1/reconciliations/{started.Id}:finish", new FinishReconciliationRequest { Version = version });
         }
 
         await ReconcileAsync(Day(2026, 8, 31), 4_800_000, l => l.TransactionId != twice.Id);
@@ -132,8 +132,8 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         var (loan, _) = await AddHomeLoanAsync();
 
-        Assert.Contains($"href=\"/accounts/{loan.Id}/interest\"", await browser.ReadPageAsync($"/accounts/{loan.Id}"));
-        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains($"href=\"/prospera/accounts/{loan.Id}/interest\"", await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
 
         Assert.Contains("3 charges are out by more than rounding", words);
         Assert.Contains("Differences found, if your records and rates are complete $326.17 too much", words);
@@ -162,7 +162,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
 
         var check = await CheckAsync(loan);
         Assert.Equal((false, 0L, InterestPatternKind.Rate, 730), (check.HasTotal, check.OverchargedCents, Assert.Single(check.Patterns).Kind, check.Patterns[0].RateBp));
-        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
         Assert.Contains("3 charges for 1 Feb 2026 to 30 Apr 2026 all fit 7.3%. At the 3.7% you entered, they are $175.56 too much together.", words);
         Assert.Contains("If it says 7.3%, correct the rate here. If it says 3.7%, ask the bank to explain and refund the difference.", words);
         // They have their amounts, and not beside what doesn't mean that the bank is wrong.
@@ -171,7 +171,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.DoesNotContain("Differences found", words);
 
         // The workbook says the same, and has no total until someone says that the rate is settled.
-        var file = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
+        var file = new ExcelFile(await browser.GetByteArrayAsync($"/prospera/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
         Assert.Contains("all fit 7.3%", file["Summary"]["A2"].Text);
         Assert.Equal(["Can't be checked", "Waiting on the rate", "Waiting on the rate", "Waiting on the rate"], file["Charges"].Rows.Select(r => r["Result"].Text));
         Assert.All(file["Charges"].Rows, r => Assert.NotEqual("Yes", r["Count it?"].Text));
@@ -193,12 +193,12 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         await EnterAsync(loan, null, (Day(2026, 1, 1), 730));
 
         const string First = "The first charge in your records, on 1 Feb 2026, doesn't fit, and nothing shows which days it covers. If they are 1 Jan 2026 to 31 Jan 2026, it is $20.00 too much. That isn't in a total.";
-        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
         Assert.Contains($"All 3 charges that can be checked are right {First}", words);
         Assert.Contains("If they are 1 Jan 2026 to 31 Jan 2026, and your records for then are complete, it is $20.00 too much. Look for the days on its statement, and ask the bank if it is still out.", words);
         Assert.DoesNotContain("something from you", words);
 
-        var file = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
+        var file = new ExcelFile(await browser.GetByteArrayAsync($"/prospera/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
         Assert.Equal(First, file["Summary"]["A2"].Text);
         Assert.Equal((20_00L, "No", "Can't be checked", 0L), (file["Charges"].Rows[0]["Difference"].Cents, file["Charges"].Rows[0]["Count it?"].Text, file["Charges"].Rows[0]["Result"].Text, file["Charges"].Totals["In the total"].Cents));
     }
@@ -224,7 +224,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
 
         await EnterAsync(loan, offset, (Day(2025, 1, 1), 609));
 
-        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
         Assert.Contains("6 charges don't fit, and need something from you", words);
         Assert.DoesNotContain("charges that can be checked are right", words);
         Assert.Contains("1 May 2025 This doesn't fit: $250.27 too much if nothing has moved in Rainy day since 1 January 2025. Import a newer file or, if there is nothing newer, record its balance from a statement.", words);
@@ -234,7 +234,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.DoesNotContain("Differences found", words);
 
         // The workbook says the same, and adds up the same without a total.
-        var file = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
+        var file = new ExcelFile(await browser.GetByteArrayAsync($"/prospera/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
         var summary = Enumerable.Range(1, 30).Select(i => (Label: file["Summary"][$"A{i}"].Text, Value: file["Summary"][$"B{i}"])).ToList();
         Assert.Contains(summary, l => l.Label.StartsWith("6 charges don't fit, and need something from you.", StringComparison.Ordinal));
         Assert.Equal(1_526_66, summary.Single(l => l.Label == "Waiting on an offset's records, added up and not in the total").Value.Cents);
@@ -242,7 +242,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(6, file["Charges"].Rows.Count(r => r["Result"].Text == "Waiting on an offset's records" && r["Note"].Text.StartsWith("This doesn't fit: $25", StringComparison.Ordinal)));
 
         // Doing what it asks for settles it.
-        await home.PutAsync<RecordedValue>($"/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 12, 1), AmountCents = 5_000_000 });
+        await home.PutAsync<RecordedValue>($"/prospera/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 12, 1), AmountCents = 5_000_000 });
         var check = await CheckAsync(loan);
         Assert.Equal((true, 1_526_66L, 6), (check.HasTotal, check.OverchargedCents, check.Charges.Count(c => c.Cause?.Kind == InterestCauseKind.OffsetIgnored)));
     }
@@ -260,13 +260,13 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
 
         await EnterAsync(loan, null, (Day(2026, 1, 1), 730));
 
-        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
         Assert.Contains("Check your records first Your records look out by about $33", words);
         Assert.Contains("4 charges fit if $33", words);
         Assert.Contains("As your records are, they are $8.00 too much together.", words);
         Assert.Contains("If they all agree, record the statement balances here and this page will show these as differences to ask the bank about.", words);
 
-        await home.PutAsync<RecordedValue>($"/v1/accounts/{loan.Id}/values", new RecordValueRequest { Date = Day(2026, 12, 1), AmountCents = -2_000_000 });
+        await home.PutAsync<RecordedValue>($"/prospera/v1/accounts/{loan.Id}/values", new RecordValueRequest { Date = Day(2026, 12, 1), AmountCents = -2_000_000 });
 
         var check = await CheckAsync(loan);
         Assert.Equal((0, true, 8_00L), (check.Patterns.Count, check.HasTotal, check.OverchargedCents));
@@ -284,19 +284,19 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         var check = await CheckAsync(loan);
         Assert.Equal([InterestUnknownReason.ExtraCharge, InterestUnknownReason.OffsetRecordsStop], check.Charges.Where(c => c.State == InterestChargeState.Unknown).Select(c => c.UnknownReason));
         Assert.Equal(326_17, check.OverchargedCents);
-        var words = Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
         Assert.Contains("1 charge doesn't fit, and needs something from you", words);
         Assert.Contains("1 charge came soon after another", words);
         Assert.Contains("$50.00 too much if nothing has moved in", words);
         Assert.Contains("This may be a second charge for the same days, or a repeated row in your records.", words);
 
-        var book = new ExcelFile(await browser.GetByteArrayAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
+        var book = new ExcelFile(await browser.GetByteArrayAsync($"/prospera/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken));
         Assert.Equal(["Soon after another", "Waiting on an offset's records"], book["Charges"].Rows.Where(r => r["Count it?"].Text == "No").Select(r => r["Result"].Text));
         Assert.Equal(check.OverchargedCents, book["Charges"].Totals["In the total"].Cents);
 
         // A statement for August that differs takes that month's $3.70 out of it.
-        await home.PutAsync<RecordedValue>($"/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 6, 30), AmountCents = 4_600_000 });
-        await home.PutAsync<RecordedValue>($"/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 8, 31), AmountCents = 4_700_000 });
+        await home.PutAsync<RecordedValue>($"/prospera/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 6, 30), AmountCents = 4_600_000 });
+        await home.PutAsync<RecordedValue>($"/prospera/v1/accounts/{offset.Id}/values", new RecordValueRequest { Date = Day(2026, 8, 31), AmountCents = 4_700_000 });
         Assert.Equal((InterestUnknownReason.StatementDiffers, 322_47L), ((check = await CheckAsync(loan)).Charges[7].UnknownReason, check.OverchargedCents));
     }
 
@@ -309,8 +309,8 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         var check = await CheckAsync(loan);
         Assert.Equal((326_17 - 12_34, 1), (check.OverchargedCents, check.Corrections.Count));
 
-        Assert.Contains($"href=\"/export/accounts/{loan.Id}/interest\"", await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
-        using var response = await browser.GetAsync($"/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken);
+        Assert.Contains($"href=\"/prospera/export/accounts/{loan.Id}/interest\"", await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
+        using var response = await browser.GetAsync($"/prospera/export/accounts/{loan.Id}/interest", TestContext.Current.CancellationToken);
         Assert.Equal("prospera-loan-interest-2026-12-05.xlsx", response.Content.Headers.ContentDisposition!.FileName);
         var file = new ExcelFile(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
 
@@ -323,7 +323,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal("Differences found, if your records and rates are complete", file["Summary"]["A10"].Text);
         Assert.Equal(check.OverchargedCents, file["Summary"]["B10"].Cents);
 
-        var everything = new ExcelFile(await browser.GetByteArrayAsync("/export/everything", TestContext.Current.CancellationToken));
+        var everything = new ExcelFile(await browser.GetByteArrayAsync("/prospera/export/everything", TestContext.Current.CancellationToken));
         var row = Assert.Single(everything["Loan interest"].Rows);
         Assert.Equal(("Home loan", "8", "3", "0", check.OverchargedCents), (row["Loan"].Text, row["Right"].Text, row["Out by more than rounding"].Text, row["Can't be checked"].Text, row["Differences found"].Cents));
     }
@@ -333,9 +333,9 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         var (loan, offset) = await AddHomeLoanAsync();
         // Only today's rate, as people first enter it.
-        await home.PutAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
+        await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
         {
-            Version = (await home.GetAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms")).Version,
+            Version = (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms")).Version,
             Loan = new()
             {
                 RepaymentType = RepaymentType.PrincipalAndInterest, TermEnds = Day(2051, 1, 1), RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(2026, 2, 1), PaidFromAccountId = everyday.Id,
@@ -350,7 +350,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.DoesNotContain(check.Charges, c => c.State == InterestChargeState.Out);
         Assert.Equal((InterestUnknownReason.NoRate, true, 609), (check.Charges[1].UnknownReason, check.Charges[1].RateAssumed, check.Charges[1].ImpliedRateBp));
         Assert.Equal((InterestChargeState.Right, true), (check.Charges[6].State, check.Charges[6].RateAssumed));
-        Assert.Contains("No rate is entered for before 1 Oct 2026.", Pages.Words(await browser.ReadPageAsync($"/accounts/{loan.Id}/interest")));
+        Assert.Contains("No rate is entered for before 1 Oct 2026.", Pages.Words(await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest")));
     }
 
     [Fact]
@@ -360,9 +360,9 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         var loan = await AddAsync(AccountKind.CarLoan, "Car loan", -2_000_000);
         await EnterAsync(loan, null, (Day(2026, 1, 1), 730));
         Assert.Equal(InterestCheckBlock.NoCharges, (await CheckAsync(loan)).Block);
-        Assert.Contains("No interest charges found", await browser.ReadPageAsync($"/accounts/{loan.Id}/interest"));
+        Assert.Contains("No interest charges found", await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/interest"));
 
-        var interest = (await home.GetAsync<ListCategoriesResponse>("/v1/categories")).Categories.Single(c => c.Name == "Loan interest");
+        var interest = (await home.GetAsync<ListCategoriesResponse>("/prospera/v1/categories")).Categories.Single(c => c.Name == "Loan interest");
         await home.SpendAsync(loan, Day(2026, 2, 1), -124_00, "Monthly charge", interest.Id);
         await home.SpendAsync(loan, Day(2026, 2, 1), 124_00, "Interest payment received");
         await home.SpendAsync(loan, Day(2026, 2, 10), -300_00, "Interest rate lock fee");
@@ -385,18 +385,18 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         request.Source = BalanceSource.Values;
         var valued = await home.AddAsync(request);
         Assert.Equal(InterestCheckBlock.FromValues, (await CheckAsync(valued)).Block);
-        Assert.Contains("comes from values you record", await browser.ReadPageAsync($"/accounts/{valued.Id}/interest"));
+        Assert.Contains("comes from values you record", await browser.ReadPageAsync($"/prospera/accounts/{valued.Id}/interest"));
 
         var unrated = await AddAsync(AccountKind.OtherLoan, "Loan", -100_000);
         Assert.Equal(InterestCheckBlock.NoRate, (await CheckAsync(unrated)).Block);
-        Assert.Contains("Enter its rate and term", await browser.ReadPageAsync($"/accounts/{unrated.Id}/interest"));
+        Assert.Contains("Enter its rate and term", await browser.ReadPageAsync($"/prospera/accounts/{unrated.Id}/interest"));
 
-        using var refused = await browser.GetAsync($"/export/accounts/{unrated.Id}/interest", TestContext.Current.CancellationToken);
-        Assert.Equal($"/accounts/{unrated.Id}/interest", refused.Headers.Location!.OriginalString);
-        var everything = new ExcelFile(await browser.GetByteArrayAsync("/export/everything", TestContext.Current.CancellationToken));
+        using var refused = await browser.GetAsync($"/prospera/export/accounts/{unrated.Id}/interest", TestContext.Current.CancellationToken);
+        Assert.Equal($"/prospera/accounts/{unrated.Id}/interest", refused.Headers.Location!.OriginalString);
+        var everything = new ExcelFile(await browser.GetByteArrayAsync("/prospera/export/everything", TestContext.Current.CancellationToken));
         Assert.Contains("It has no rate yet.", everything["Loan interest"].Rows.Select(r => r["Note"].Text));
 
-        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/accounts/{everyday.Id}/interestCheck").AssertRefusedAsync(StatusCode.NotFound);
-        Assert.DoesNotContain("/interest\"", await browser.ReadPageAsync($"/accounts/{everyday.Id}"));
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/accounts/{everyday.Id}/interestCheck").AssertRefusedAsync(StatusCode.NotFound);
+        Assert.DoesNotContain("/interest\"", await browser.ReadPageAsync($"/prospera/accounts/{everyday.Id}"));
     }
 }

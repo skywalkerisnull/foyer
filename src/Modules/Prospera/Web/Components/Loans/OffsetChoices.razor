@@ -17,7 +17,7 @@
         @if (Others.Count > 0)
         {
             <p class="small soft">Kept as they are:</p>
-            <ul class="list">@foreach (var other in Others) { <li><span class="list-main"><a class="tap" href="/accounts/@other.AccountId#offset">@Names.AccountName(other.AccountId)</a><small>Offset @OffsetText.When(other, Today). Change it on its page.</small></span></li> }</ul>
+            <ul class="list">@foreach (var other in Others) { <li><span class="list-main"><a class="tap" href="/prospera/accounts/@other.AccountId#offset">@Names.AccountName(other.AccountId)</a><small>Offset @OffsetText.When(other, Today). Change it on its page.</small></span></li> }</ul>
         }
     </fieldset>
 }

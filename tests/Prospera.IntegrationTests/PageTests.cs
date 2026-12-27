@@ -16,7 +16,7 @@ public class PageTests(ProsperaFixture fixture)
         var subject = ProsperaFixture.NewSubject();
         var name = ProsperaFixture.NewSubject("Quentin");
         using var api = await fixture.ApiClientAsync(ProsperaRoles.Member, subject);
-        await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = name });
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = name });
         using var pages = await fixture.PageClientAsync(subject);
 
         Assert.Contains($">{name}, your menu<", await pages.GetStringAsync("/", Ct));

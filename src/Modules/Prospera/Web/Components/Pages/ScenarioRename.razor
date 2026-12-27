@@ -1,9 +1,9 @@
-@page "/whatif/{id:guid}/rename"
+@page "/prospera/whatif/{id:guid}/rename"
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (scenario is null) { return; } @* still loading *@
-<PanelPage Title="Rename" Back="@($"/whatif/{Id}")">
-    <PostForm Action="@($"/whatif/{Id}/rename")" Submit="Save name" Cancel="true" Said="Saved">
+<PanelPage Title="Rename" Back="@($"/prospera/whatif/{Id}")">
+    <PostForm Action="@($"/prospera/whatif/{Id}/rename")" Submit="Save name" Cancel="true" Said="Saved">
         <input type="hidden" name="version" value="@scenario.Version" />
         <Field Name="name" Label="Name" Value="@scenario.Name" maxlength="60" />
         <Field Name="note" Label="Note (optional)" Value="@scenario.Note" maxlength="500" />

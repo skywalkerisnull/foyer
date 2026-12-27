@@ -1,15 +1,15 @@
-@page "/goals/add"
+@page "/prospera/goals/add"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Goals
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Add goal" Back="/goals">
-    @if (names.Accounts.All(a => a.ClosedOn is not null)) { <p>A goal is measured on an account, so add one first.</p><p><a class="btn btn--primary" href="/accounts">Go to Accounts</a></p> }
+<PanelPage Title="Add goal" Back="/prospera/goals">
+    @if (names.Accounts.All(a => a.ClosedOn is not null)) { <p>A goal is measured on an account, so add one first.</p><p><a class="btn btn--primary" href="/prospera/accounts">Go to Accounts</a></p> }
     else
     {
-        <PostForm Action="/goals/add" Submit="Add goal" Cancel="true">
+        <PostForm Action="/prospera/goals/add" Submit="Add goal" Cancel="true">
             <GoalFields Names="names" Envelopes="envelopes" Envelope="@(envelopes.Open.Any(e => e.Id == Envelope) ? Envelope : null)" />
         </PostForm>
     }

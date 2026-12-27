@@ -145,7 +145,7 @@ public partial class SharedSpendingTests
         var (home, purchase) = (bill.Month.Home, await bill.Month.Home.ReadAsync(bill.Purchases[0]));
 
         // Another amount isn't the sum any more.
-        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/v1/transactions/{purchase.Id}", new UpdateTransactionRequest
+        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{purchase.Id}", new UpdateTransactionRequest
         {
             Version = purchase.Version, Date = purchase.Date, AmountCents = -90_00, Description = purchase.Description,
         });
@@ -154,11 +154,11 @@ public partial class SharedSpendingTests
 
         // Deleting one does the same, and so does parting the transfer.
         await SettleAsync(bill, bill.Purchases[1].Id, bill.Purchases[2].Id);
-        using var gone = await home.DeleteRawAsync($"/v1/transactions/{bill.Purchases[1].Id}");
+        using var gone = await home.DeleteRawAsync($"/prospera/v1/transactions/{bill.Purchases[1].Id}");
         Assert.Equal(HttpStatusCode.OK, gone.StatusCode);
         Assert.Empty((await home.ReadAsync(bill.Purchases[2])).SettledById);
         await SettleAsync(bill, bill.Purchases[2].Id);
-        await home.PostAsync<Transaction>($"/v1/transactions/{bill.Payment.Id}:unlinkTransfer", new UnlinkTransferRequest());
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{bill.Payment.Id}:unlinkTransfer", new UnlinkTransferRequest());
         Assert.Empty((await home.ReadAsync(bill.Purchases[2])).SettledById);
         await Assert.ThrowsAsync<ApiNotFoundException>(() => bill.ReadAsync());
     }
@@ -188,11 +188,11 @@ public partial class SharedSpendingTests
 
         async Task<Import> FileAsync(Account account, params string[] rows)
         {
-            var draft = await month.Home.PostAsync<Import>("/v1/imports", new StartImportRequest
+            var draft = await month.Home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest
             {
                 AccountId = account.Id, FileName = "bank.csv", Content = ByteString.CopyFromUtf8("Date,Amount,Description\n" + string.Join('\n', rows) + "\n"),
             });
-            return await month.Home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+            return await month.Home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
         }
     }
 
@@ -204,7 +204,7 @@ public partial class SharedSpendingTests
         await month.TurnOnAsync(month.Choice(Day(2026, 11, 23)));
         var hobby = await month.Home.AddCategoryAsync();
         var split = await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 2), -100_00, "Market");
-        await month.Home.PostAsync<Transaction>($"/v1/transactions/{split.Id}:split", new SplitTransactionRequest
+        await month.Home.PostAsync<Transaction>($"/prospera/v1/transactions/{split.Id}:split", new SplitTransactionRequest
         {
             Version = split.Version,
             Parts = { new SplitPart { CategoryId = month.Groceries.Id, AmountCents = -70_00 }, new SplitPart { CategoryId = hobby.Id, AmountCents = -30_00, ForBudgetId = month.Sam } },
@@ -262,11 +262,11 @@ public partial class SharedSpendingTests
     {
         await using var bill = await BillAsync((6, 148_10, "Garden"), (6, 64_37, "Pet shop"));
         using var browser = await BrowserAsync(bill.Month);
-        var address = $"/settle/payments/{bill.Payment.Id}";
+        var address = $"/prospera/settle/payments/{bill.Payment.Id}";
 
-        Assert.Contains("1 card payment waits for you to say what it paid for", Pages.Words(await browser.ReadPageAsync("/attention")));
-        Assert.Contains("1 card payment waits for you to say what it paid for", Pages.Words(await browser.ReadPageAsync("/settle")));
-        Assert.Contains(address, await browser.ReadPageAsync("/settle"));
+        Assert.Contains("1 card payment waits for you to say what it paid for", Pages.Words(await browser.ReadPageAsync("/prospera/attention")));
+        Assert.Contains("1 card payment waits for you to say what it paid for", Pages.Words(await browser.ReadPageAsync("/prospera/settle")));
+        Assert.Contains(address, await browser.ReadPageAsync("/prospera/settle"));
         var page = await browser.ReadPageAsync(address);
         Assert.Contains("2 sets of purchases come to exactly this", Pages.Words(page));
 
@@ -278,15 +278,15 @@ public partial class SharedSpendingTests
         Assert.Equal(1, (await bill.Api.ListCardPaymentsAsync(ct: Ct)).WaitingCount);
 
         using var chosen = await browser.SendAsync(Pages.FormRequest(page, address + "/choose", [.. bill.First3.Select(id => ("ids", id))]), Ct);
-        Assert.Equal("/settle#waiting", chosen.Headers.Location?.ToString());
-        var words = Pages.Words(await browser.ReadPageAsync("/settle"));
+        Assert.Equal("/prospera/settle#waiting", chosen.Headers.Location?.ToString());
+        var words = Pages.Words(await browser.ReadPageAsync("/prospera/settle"));
         Assert.Contains("$86.20 Grocer", words);
         Assert.Contains("Chosen by hand.", words);
 
-        using var undone = await browser.SendFormAsync("/settle", address + "/undo");
-        Assert.Equal("/settle", undone.Headers.Location?.ToString());
+        using var undone = await browser.SendFormAsync("/prospera/settle", address + "/undo");
+        Assert.Equal("/prospera/settle", undone.Headers.Location?.ToString());
         using var none = await browser.SendFormAsync(address, address + "/none");
-        Assert.Contains("Not for particular purchases.", Pages.Words(await browser.ReadPageAsync("/settle")));
+        Assert.Contains("Not for particular purchases.", Pages.Words(await browser.ReadPageAsync("/prospera/settle")));
     }
 
     /// <summary>It starts on 23 November, when the household owed Sam this much.</summary>
@@ -357,12 +357,12 @@ public partial class SharedSpendingTests
         var waiting = Assert.Single((await month.Api.ListCardPaymentsAsync(ct: Ct)).Waiting);
         Assert.Equal((1, doubt), (waiting.SetCount, waiting.Doubt));
         using var browser = await BrowserAsync(month);
-        var page = await browser.ReadPageAsync("/settle");
+        var page = await browser.ReadPageAsync("/prospera/settle");
         Assert.Contains("Prospera asks because", Pages.Words(page));
 
-        using var confirmed = await browser.SendAsync(Pages.FormRequest(page, $"/settle/payments/{payment.Id}/suggestion"), Ct);
+        using var confirmed = await browser.SendAsync(Pages.FormRequest(page, $"/prospera/settle/payments/{payment.Id}/suggestion"), Ct);
 
-        Assert.Equal("/settle#waiting", confirmed.Headers.Location?.ToString());
+        Assert.Equal("/prospera/settle#waiting", confirmed.Headers.Location?.ToString());
         Assert.Equal([purchases[0].Id, purchases[1].Id], Assert.Single((await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled).Purchases.Select(p => p.TransactionId));
     }
 
@@ -417,7 +417,7 @@ public partial class SharedSpendingTests
             {
                 Assert.Equal(SettleDoubt.Undone, after.Doubt);
                 await month.Api.UnlinkTransferAsync(payment.Id, Ct);
-                foreach (var row in new[] { other, payment }) (await month.Home.DeleteRawAsync($"/v1/transactions/{row.Id}")).Dispose();
+                foreach (var row in new[] { other, payment }) (await month.Home.DeleteRawAsync($"/prospera/v1/transactions/{row.Id}")).Dispose();
             }
         }
     }
@@ -436,7 +436,7 @@ public partial class SharedSpendingTests
         Assert.Equal(Day(2026, 11, 23), alone.NothingBefore);
         await Assert.ThrowsAsync<ApiPreconditionException>(() => SettleAsync(month, payment, early));
         using var browser = await BrowserAsync(month);
-        Assert.Contains("What was bought before 23 Nov 2026, when shared spending started, isn't here.", Pages.Words(await browser.ReadPageAsync($"/settle/payments/{payment.Id}")));
+        Assert.Contains("What was bought before 23 Nov 2026, when shared spending started, isn't here.", Pages.Words(await browser.ReadPageAsync($"/prospera/settle/payments/{payment.Id}")));
 
         await month.Home.SpendAsync(month.SamCard, Day(2026, 11, 27), -71_37, "Paint");
         var waiting = Assert.Single((await month.Api.ListCardPaymentsAsync(ct: Ct)).Waiting);

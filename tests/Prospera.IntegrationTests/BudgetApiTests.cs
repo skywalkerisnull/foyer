@@ -224,7 +224,7 @@ public class BudgetApiTests(ProsperaFixture fixture)
         var edit = Edit(await scene.Home.AccountAsync(card.Id));
         edit.Owners.Clear();
         edit.Owners.Add([new() { PersonId = scene.Home.Alex.Id, BasisPoints = 9999 }, new() { PersonId = scene.Home.Sam.Id, BasisPoints = 1 }]);
-        await scene.Home.PutAsync<Account>($"/v1/accounts/{card.Id}", edit);
+        await scene.Home.PutAsync<Account>($"/prospera/v1/accounts/{card.Id}", edit);
         Assert.Equal((1, 100), ((await scene.WeekAsync()).UnsortedCount, (await scene.WeekAsync()).UnsortedCents));
     }
 
@@ -244,8 +244,8 @@ public class BudgetApiTests(ProsperaFixture fixture)
         Assert.Equal((0, 0, 0, 900, 0), Others(await scene.WeekAsync()));
         Assert.Equal(("changed", "in_budget", "No", "Yes"), (await scene.Home.ChangesAsync(savings.Id))[0] is var c ? (c.Action, c.Fields[0].Field, c.Fields[0].OldValue, c.Fields[0].NewValue) : default);
         var super = await scene.Home.AddAsync(AccountKind.Super);
-        await scene.Home.PutRawAsync($"/v1/budgets/accounts/{super.Id}", new SetBudgetAccountRequest { InBudget = true }).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await scene.Home.PutRawAsync($"/v1/budgets/accounts/{Guid.NewGuid()}", new SetBudgetAccountRequest { InBudget = true }).AssertRefusedAsync(StatusCode.NotFound);
+        await scene.Home.PutRawAsync($"/prospera/v1/budgets/accounts/{super.Id}", new SetBudgetAccountRequest { InBudget = true }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await scene.Home.PutRawAsync($"/prospera/v1/budgets/accounts/{Guid.NewGuid()}", new SetBudgetAccountRequest { InBudget = true }).AssertRefusedAsync(StatusCode.NotFound);
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public class BudgetApiTests(ProsperaFixture fixture)
         await scene.Home.CloseAsync(await scene.Home.AccountAsync(old.Id));
 
         Assert.Equal((0, 0, 0, 500, 0), Others(await scene.WeekAsync()));
-        await scene.Home.PutRawAsync($"/v1/budgets/accounts/{old.Id}", new SetBudgetAccountRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await scene.Home.PutRawAsync($"/prospera/v1/budgets/accounts/{old.Id}", new SetBudgetAccountRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -286,12 +286,12 @@ public class BudgetApiTests(ProsperaFixture fixture)
 
         var sameCategory = Another();
         sameCategory.CategoryIds.Add(category.Id);
-        await AssertFieldAsync(scene.Home.PostRawAsync($"/v1/budgets/{BudgetScene.Joint}/envelopes", sameCategory), "category_ids");
+        await AssertFieldAsync(scene.Home.PostRawAsync($"/prospera/v1/budgets/{BudgetScene.Joint}/envelopes", sameCategory), "category_ids");
         var sameAccount = Another();
         sameAccount.AccountIds.Add(loan.Id);
-        await AssertFieldAsync(scene.Home.PostRawAsync($"/v1/budgets/{BudgetScene.Joint}/envelopes", sameAccount), "account_ids");
+        await AssertFieldAsync(scene.Home.PostRawAsync($"/prospera/v1/budgets/{BudgetScene.Joint}/envelopes", sameAccount), "account_ids");
         var second = await scene.Api.CreateEnvelopeAsync(Another(), TestContext.Current.CancellationToken);
-        await AssertFieldAsync(scene.Home.PutRawAsync($"/v1/envelopes/{second.Id}",
+        await AssertFieldAsync(scene.Home.PutRawAsync($"/prospera/v1/envelopes/{second.Id}",
             new UpdateEnvelopeRequest { Version = second.Version, Name = "Another", Kind = EnvelopeKind.Spending, CategoryIds = { category.Id } }), "category_ids");
 
         // Another budget may have an envelope for it too.
@@ -322,13 +322,13 @@ public class BudgetApiTests(ProsperaFixture fixture)
         };
 
         // The week of 7 December is still the first one's.
-        await scene.Home.PostRawAsync($"/v1/budgets/{BudgetScene.Joint}/envelopes", From(7)).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await scene.Home.PostRawAsync($"/prospera/v1/budgets/{BudgetScene.Joint}/envelopes", From(7)).AssertRefusedAsync(StatusCode.InvalidArgument);
         var second = await scene.Api.CreateEnvelopeAsync(From(14), ct);
 
         Assert.Equal((520, 730), (await SpentAsync(first), await SpentAsync(second)));
         Assert.Empty((await scene.Api.SuggestEnvelopesAsync(BudgetScene.Joint, ct)).Suggestions);
-        await scene.Home.PostRawAsync($"/v1/envelopes/{first.Id}:restore", new RestoreEnvelopeRequest { Version = first.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await scene.Home.PostRawAsync($"/v1/envelopes/{first.Id}:archive", new ArchiveEnvelopeRequest { Version = first.Version, FromWeek = Day(2026, 12, 21) }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await scene.Home.PostRawAsync($"/prospera/v1/envelopes/{first.Id}:restore", new RestoreEnvelopeRequest { Version = first.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await scene.Home.PostRawAsync($"/prospera/v1/envelopes/{first.Id}:archive", new ArchiveEnvelopeRequest { Version = first.Version, FromWeek = Day(2026, 12, 21) }).AssertRefusedAsync(StatusCode.FailedPrecondition);
         first = await ArchiveAsync(first, Day(2026, 12, 7));
 
         // One that stops in the week it starts never runs, so it is in nobody's way.
@@ -348,12 +348,12 @@ public class BudgetApiTests(ProsperaFixture fixture)
         var (envelope, category) = await scene.EnvelopeAsync(100);
         category = (await scene.Api.ListCategoriesAsync(ct: TestContext.Current.CancellationToken)).Single(c => c.Id == category.Id);
         Assert.True(category.InUse);
-        await scene.Home.PostAsync<Category>($"/v1/categories/{category.Id}:archive", new ArchiveCategoryRequest { Version = category.Version });
+        await scene.Home.PostAsync<Category>($"/prospera/v1/categories/{category.Id}:archive", new ArchiveCategoryRequest { Version = category.Version });
         Task<HttpResponseMessage> AddAsync(Action<CreateEnvelopeRequest> change)
         {
             var request = new CreateEnvelopeRequest { Name = "x", Kind = EnvelopeKind.Spending };
             change(request);
-            return scene.Home.PostRawAsync($"/v1/budgets/{BudgetScene.Joint}/envelopes", request);
+            return scene.Home.PostRawAsync($"/prospera/v1/budgets/{BudgetScene.Joint}/envelopes", request);
         }
 
         await AssertFieldAsync(AddAsync(r => r.CategoryIds.Add(income.Id)), "category_ids");
@@ -409,7 +409,7 @@ public class BudgetApiTests(ProsperaFixture fixture)
         Assert.Equal((1750, 9000, 10400, 0, 350), Figures(past.Figures));
         Assert.Equal([-6000, -4400], past.Lines.Select(l => l.AmountCents));
         Assert.All(past.Lines, l => Assert.Equal((LineKind.Envelope, eating.Id, scene.Card.Id, "Corner store"), (l.Kind, l.EnvelopeId, l.AccountId, l.Description)));
-        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/envelopes/{Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
+        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/envelopes/{Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
     }
 
     [Fact]
@@ -432,7 +432,7 @@ public class BudgetApiTests(ProsperaFixture fixture)
         var joint = (await scene.EnvelopeAsync(1000)).Envelope.Id;
         var personal = (await scene.EnvelopeAsync(1000, scene.Home.Alex.Id)).Envelope.Id;
         Task<HttpResponseMessage> MoveAsync(string from, string to, long cents = 100, Google.Type.Date? date = null) =>
-            scene.Home.PostRawAsync($"/v1/budgets/{BudgetScene.Joint}/moves", new MoveMoneyRequest { FromEnvelopeId = from, ToEnvelopeId = to, AmountCents = cents, Date = date });
+            scene.Home.PostRawAsync($"/prospera/v1/budgets/{BudgetScene.Joint}/moves", new MoveMoneyRequest { FromEnvelopeId = from, ToEnvelopeId = to, AmountCents = cents, Date = date });
 
         await AssertFieldAsync(MoveAsync(joint, personal), "to_envelope_id");
         await AssertFieldAsync(MoveAsync(personal, joint), "from_envelope_id");
@@ -460,7 +460,7 @@ public class BudgetApiTests(ProsperaFixture fixture)
         await scene.Api.DeleteMoveAsync(early.Id, ct);
         Assert.Equal((7000, 1000, 0, 300, 8300), Figures(Assert.Single((await scene.WeekAsync()).Envelopes)));
         Assert.Equal(["deleted", "created"], (await scene.Home.ChangesAsync(early.Id)).Select(c => c.Action));
-        await scene.Home.DeleteRawAsync($"/v1/moves/{early.Id}").AssertRefusedAsync(StatusCode.NotFound);
+        await scene.Home.DeleteRawAsync($"/prospera/v1/moves/{early.Id}").AssertRefusedAsync(StatusCode.NotFound);
     }
 
     [Fact]
@@ -501,12 +501,12 @@ public class BudgetApiTests(ProsperaFixture fixture)
         Assert.Equal(6 + 21, month.NoEnvelopeCents);
         Assert.Empty((await scene.WeekAsync()).Envelopes);
         Assert.Empty(await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: ct));
-        await scene.Home.PostRawAsync($"/v1/budgets/{BudgetScene.Joint}/moves", new MoveMoneyRequest { ToEnvelopeId = envelope.Id, AmountCents = 1 }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await scene.Home.PostRawAsync($"/prospera/v1/budgets/{BudgetScene.Joint}/moves", new MoveMoneyRequest { ToEnvelopeId = envelope.Id, AmountCents = 1 }).AssertRefusedAsync(StatusCode.InvalidArgument);
 
         envelope = await scene.Api.RestoreEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version }, ct);
         Assert.Null(envelope.ArchivedFrom);
         Assert.Equal((2023, 1000, 21, 0, 3002), Figures(Assert.Single((await scene.WeekAsync()).Envelopes)));
-        await AssertFieldAsync(scene.Home.PostRawAsync($"/v1/envelopes/{envelope.Id}:archive", new ArchiveEnvelopeRequest { Version = envelope.Version, FromWeek = Day(2026, 12, 6) }), "from_week");
+        await AssertFieldAsync(scene.Home.PostRawAsync($"/prospera/v1/envelopes/{envelope.Id}:archive", new ArchiveEnvelopeRequest { Version = envelope.Version, FromWeek = Day(2026, 12, 6) }), "from_week");
     }
 
     [Fact]
@@ -525,8 +525,8 @@ public class BudgetApiTests(ProsperaFixture fixture)
         Assert.Equal((7000, 2000, 0, 0, 9000), Figures(Assert.Single((await scene.WeekAsync()).Envelopes)));
         // A week to come starts from what the ones before it will leave.
         Assert.Equal((11000, 3000, 0, 0, 14000), Figures(Assert.Single((await scene.WeekAsync(date: Day(2027, 1, 10))).Envelopes)));
-        await AssertFieldAsync(scene.Home.PostRawAsync($"/v1/envelopes/{envelope.Id}:setAmount", new SetEnvelopeAmountRequest { WeeklyCents = 1, FromWeek = Day(2026, 11, 1) }), "from_week");
-        await AssertFieldAsync(scene.Home.PostRawAsync($"/v1/envelopes/{envelope.Id}:setAmount", new SetEnvelopeAmountRequest { WeeklyCents = -1 }), "weekly_cents");
+        await AssertFieldAsync(scene.Home.PostRawAsync($"/prospera/v1/envelopes/{envelope.Id}:setAmount", new SetEnvelopeAmountRequest { WeeklyCents = 1, FromWeek = Day(2026, 11, 1) }), "from_week");
+        await AssertFieldAsync(scene.Home.PostRawAsync($"/prospera/v1/envelopes/{envelope.Id}:setAmount", new SetEnvelopeAmountRequest { WeeklyCents = -1 }), "weekly_cents");
     }
 
     [Fact]
@@ -535,11 +535,11 @@ public class BudgetApiTests(ProsperaFixture fixture)
         await using var scene = await BudgetScene.CreateAsync(fixture);
         await scene.WorkedExampleAsync();
         using var other = await fixture.ApiClientAsync(scene.Host, Prospera.Server.Auth.ProsperaRoles.Member, ProsperaFixture.NewSubject());
-        await other.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { PersonId = scene.Home.Sam.Id });
+        await other.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = scene.Home.Sam.Id });
 
         foreach (var budget in new[] { BudgetScene.Joint, scene.Home.Alex.Id })
         {
-            Assert.Equal(await scene.WeekAsync(budget), await other.CallAsync<BudgetPeriod>(HttpMethod.Get, $"/v1/budgets/{budget}/period?view=BUDGET_VIEW_WEEK"));
+            Assert.Equal(await scene.WeekAsync(budget), await other.CallAsync<BudgetPeriod>(HttpMethod.Get, $"/prospera/v1/budgets/{budget}/period?view=BUDGET_VIEW_WEEK"));
         }
     }
 
@@ -554,7 +554,7 @@ public class BudgetApiTests(ProsperaFixture fixture)
         envelope = await scene.Api.UpdateEnvelopeAsync(Rename(envelope.Name), ct);
         var stale = Rename("Late");
         envelope = await scene.Api.UpdateEnvelopeAsync(Rename("Food"), ct);
-        await scene.Home.PutRawAsync($"/v1/envelopes/{envelope.Id}", stale).AssertRefusedAsync(StatusCode.Aborted);
+        await scene.Home.PutRawAsync($"/prospera/v1/envelopes/{envelope.Id}", stale).AssertRefusedAsync(StatusCode.Aborted);
         await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 1200 }, ct);
         await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 1200 }, ct);
         envelope = await scene.Api.ArchiveEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version }, ct);
@@ -581,7 +581,7 @@ public class BudgetApiTests(ProsperaFixture fixture)
 
         await scene.Api.UpdateEnvelopeAsync(bare, TestContext.Current.CancellationToken);
 
-        await scene.Home.PutRawAsync($"/v1/envelopes/{envelope.Id}", bare).AssertRefusedAsync(StatusCode.Aborted);
+        await scene.Home.PutRawAsync($"/prospera/v1/envelopes/{envelope.Id}", bare).AssertRefusedAsync(StatusCode.Aborted);
     }
 
     [Fact]
@@ -590,17 +590,17 @@ public class BudgetApiTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(BudgetScene.Today);
         using var home = await Household.CreateAsync(fixture, host);
 
-        var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => home.GetAsync<ListBudgetsResponse>("/v1/budgets")));
+        var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")));
 
         Assert.All(answers, a => Assert.Equal(answers[0], a));
         Assert.All(answers[0].Budgets, b => Assert.Equal(Day(2026, 12, 21), b.StartWeek));
         // Someone added since gets one without the list being asked for.
-        var late = await home.PostAsync<Person>("/v1/people", new CreatePersonRequest { DisplayName = "Late" });
-        Assert.Empty((await home.GetAsync<BudgetPeriod>($"/v1/budgets/{late.Id}/period")).Envelopes);
-        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/{Guid.NewGuid()}/period").AssertRefusedAsync(StatusCode.NotFound);
+        var late = await home.PostAsync<Person>("/prospera/v1/people", new CreatePersonRequest { DisplayName = "Late" });
+        Assert.Empty((await home.GetAsync<BudgetPeriod>($"/prospera/v1/budgets/{late.Id}/period")).Envelopes);
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/budgets/{Guid.NewGuid()}/period").AssertRefusedAsync(StatusCode.NotFound);
         // Their budget, and what was put in it, goes when they do.
-        await home.PostAsync<Envelope>($"/v1/budgets/{late.Id}/envelopes", new CreateEnvelopeRequest { Name = "x", Kind = EnvelopeKind.Spending });
-        await home.Client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/v1/people/{late.Id}");
+        await home.PostAsync<Envelope>($"/prospera/v1/budgets/{late.Id}/envelopes", new CreateEnvelopeRequest { Name = "x", Kind = EnvelopeKind.Spending });
+        await home.Client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{late.Id}");
         Assert.False(await fixture.WithDatabaseAsync(db => db.Envelopes.AnyAsync(TestContext.Current.CancellationToken), host));
     }
 
@@ -610,11 +610,11 @@ public class BudgetApiTests(ProsperaFixture fixture)
         await using var scene = await BudgetScene.CreateAsync(fixture);
         foreach (var date in new[] { "date.year=9999&date.month=12&date.day=31", "date.year=2026&date.month=2&date.day=30", "date.year=1&date.month=1&date.day=1" })
         {
-            await AssertFieldAsync(scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/{BudgetScene.Joint}/period?{date}"), "date");
+            await AssertFieldAsync(scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/budgets/{BudgetScene.Joint}/period?{date}"), "date");
         }
 
         // A view there isn't never reaches the service: the REST side refuses it, without naming the field.
-        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/budgets/{BudgetScene.Joint}/period?view=9").AssertRefusedAsync(StatusCode.InvalidArgument);
+        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/budgets/{BudgetScene.Joint}/period?view=9").AssertRefusedAsync(StatusCode.InvalidArgument);
         // The largest amounts there can be still add up.
         await scene.EnvelopeAsync(10_000_000_000_000, opening: 10_000_000_000_000);
         Assert.Equal(90_000_000_000_000, Assert.Single((await scene.WeekAsync()).Envelopes).LeftCents);

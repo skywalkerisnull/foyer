@@ -1,14 +1,14 @@
-@page "/week/setup"
+@page "/prospera/week/setup"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (at is null) { return; } @* still loading *@
-<PanelPage Title="Start from what you spend" Subtitle="@($"In {BudgetText.Budget(at.Budget.Name)}")" Back="/week">
+<PanelPage Title="Start from what you spend" Subtitle="@($"In {BudgetText.Budget(at.Budget.Name)}")" Back="/prospera/week">
     @if (offers.Count > 0) { <EnvelopeOffers Budget="at.Budget" Offers="offers" From="from" To="to" /> }
     else if (hasLooked) { <p>Everything this budget spent on in the last 13 weeks is in an envelope.</p> }
-    else { <p>There is no whole week of spending to go by yet. <PanelLink Class="tap tap--after" Href="/week/add">Add an envelope</PanelLink></p> }
+    else { <p>There is no whole week of spending to go by yet. <PanelLink Class="tap tap--after" Href="/prospera/week/add">Add an envelope</PanelLink></p> }
 </PanelPage>
 
 @code {

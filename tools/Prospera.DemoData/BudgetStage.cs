@@ -33,7 +33,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
     {
         try
         {
-            await api.GetAsync<ListRecurringItemsResponse>("/v1/recurring", ct);
+            await api.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring", ct);
             return true;
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
@@ -54,7 +54,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         var plan = await PlanAsync(options, ct);
 
         Current = "adding recurring items";
-        foreach (var item in plan.ItemsToAdd) await api.PostAsync<RecurringItem>("/v1/recurring", item, ct);
+        foreach (var item in plan.ItemsToAdd) await api.PostAsync<RecurringItem>("/prospera/v1/recurring", item, ct);
         Finished($"{plan.ItemsToAdd.Count} recurring items added{Names(plan.ItemsToAdd.Select(i => i.Name))}");
         output.WriteLine($"  {plan.ItemsThere.Count} already there and left alone{Names(plan.ItemsThere)}");
         output.WriteLine("  Streaming subscriptions are left for Prospera to suggest");
@@ -62,7 +62,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         Current = "starting the budgets";
         foreach (var budget in plan.Budgets.Values.Where(b => HistoryStage.FromDate(b.StartWeek) > plan.StartWeek))
         {
-            await api.PutAsync<Budget>($"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Id = budget.Id, Version = budget.Version, StartWeek = HistoryStage.ToDate(plan.StartWeek) }, ct);
+            await api.PutAsync<Budget>($"/prospera/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Id = budget.Id, Version = budget.Version, StartWeek = HistoryStage.ToDate(plan.StartWeek) }, ct);
         }
 
         Finished($"3 budgets start no later than {plan.StartWeek:yyyy-MM-dd}");
@@ -72,7 +72,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         {
             Current = $"adding envelopes, with {ids.Count} of {plan.Envelopes.Count + BudgetDesign.Goals.Count} in";
             var design = envelope.Design;
-            ids[envelope] = (await api.PostAsync<Contracts.V1.Envelope>($"/v1/budgets/{plan.Budgets[design.Budget].Id}/envelopes", new CreateEnvelopeRequest
+            ids[envelope] = (await api.PostAsync<Contracts.V1.Envelope>($"/prospera/v1/budgets/{plan.Budgets[design.Budget].Id}/envelopes", new CreateEnvelopeRequest
             {
                 BudgetId = plan.Budgets[design.Budget].Id,
                 Name = design.Name,
@@ -100,7 +100,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
 
         Current = "moving money between envelopes";
         string JointId(string name) => ids.Single(e => e.Key.Design is { Budget: Joint } d && d.Name == name).Value;
-        await api.PostAsync<EnvelopeMove>($"/v1/budgets/{plan.Budgets[Joint].Id}/moves", new MoveMoneyRequest
+        await api.PostAsync<EnvelopeMove>($"/prospera/v1/budgets/{plan.Budgets[Joint].Id}/moves", new MoveMoneyRequest
         {
             BudgetId = plan.Budgets[Joint].Id,
             Date = HistoryStage.ToDate(today),
@@ -136,7 +136,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
 
         var spent = new Dictionary<AccountKey, IReadOnlyList<Transaction>>();
         foreach (var (key, budget) in budgets) spent[key] = await TransactionsAsync(api, budget.AccountIds, today.AddMonths(-14), ct);
-        var existing = (await api.GetAsync<ListRecurringItemsResponse>("/v1/recurring?include_ended=true", ct)).Items;
+        var existing = (await api.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring?include_ended=true", ct)).Items;
         var (toAdd, there) = SortItems(designs, existing, accounts, categories, spent, start);
 
         var bills = toAdd.Select(r => new Planned(r.AccountId, r.OtherAccountId, r.CategoryId, r.Name, r.AmountCents, r.MatchText, new(r.Frequency, HistoryStage.FromDate(r.FirstDue)), null))
@@ -151,7 +151,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
     private async Task<Dictionary<DemoCategory, string>> FindCategoriesAsync(IEnumerable<DemoCategory> wanted, CancellationToken ct)
     {
         // Read now: after a load, the ones it was given are from before.
-        var all = (await api.GetAsync<ListCategoriesResponse>("/v1/categories?include_archived=true", ct)).Categories;
+        var all = (await api.GetAsync<ListCategoriesResponse>("/prospera/v1/categories?include_archived=true", ct)).Categories;
         var found = new Dictionary<DemoCategory, string>();
         var problems = new List<string>();
         foreach (var category in wanted.Distinct())
@@ -166,14 +166,14 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
     }
 
     /// <summary>The envelopes there are, by budget, for a person to read; empty when there are none. Asking makes the empty budgets.</summary>
-    public async Task<string> EnvelopesThereAsync(CancellationToken ct) => await EnvelopesThereAsync((await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets, ct);
+    public async Task<string> EnvelopesThereAsync(CancellationToken ct) => await EnvelopesThereAsync((await api.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets", ct)).Budgets, ct);
 
     private async Task<string> EnvelopesThereAsync(IEnumerable<Budget> budgets, CancellationToken ct)
     {
         var names = new List<string>();
         foreach (var budget in budgets)
         {
-            var envelopes = (await api.GetAsync<ListEnvelopesResponse>($"/v1/budgets/{budget.Id}/envelopes?include_archived=true", ct)).Envelopes;
+            var envelopes = (await api.GetAsync<ListEnvelopesResponse>($"/prospera/v1/budgets/{budget.Id}/envelopes?include_archived=true", ct)).Envelopes;
             if (envelopes.Count > 0) names.Add($"{NameOf(budget)} ({string.Join(", ", envelopes.Select(e => e.ArchivedFrom is not null ? $"{e.Name}, archived" : e.Name))})");
         }
 
@@ -182,7 +182,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
 
     private async Task<Dictionary<AccountKey, Budget>> FindBudgetsAsync(IReadOnlyDictionary<AccountKey, Account> accounts, CancellationToken ct)
     {
-        var all = (await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets;
+        var all = (await api.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets", ct)).Budgets;
         if (await EnvelopesThereAsync(all, ct) is { Length: > 0 } there) throw new RefusedException($"Nothing was written, because these budgets already have envelopes: {there}. An archived envelope counts too.");
 
         try
@@ -209,7 +209,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
 
     private static string NameOf(Budget budget) => budget.PersonId.Length == 0 ? "Joint" : budget.Name;
 
-    private Task<SafeToSpend> SafeAsync(Budget budget, CancellationToken ct) => api.GetAsync<SafeToSpend>($"/v1/budgets/{budget.Id}/safeToSpend", ct);
+    private Task<SafeToSpend> SafeAsync(Budget budget, CancellationToken ct) => api.GetAsync<SafeToSpend>($"/prospera/v1/budgets/{budget.Id}/safeToSpend", ct);
 
     internal static async Task<IReadOnlyList<Transaction>> TransactionsAsync(ProsperaApi api, IEnumerable<string> accountIds, DateOnly from, CancellationToken ct)
     {
@@ -220,7 +220,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
             do
             {
                 var answer = await api.GetAsync<ListTransactionsResponse>(
-                    $"/v1/transactions?account_id={id}&from.year={from.Year}&from.month={from.Month}&from.day={from.Day}&page_token={Uri.EscapeDataString(page)}", ct);
+                    $"/prospera/v1/transactions?account_id={id}&from.year={from.Year}&from.month={from.Month}&from.day={from.Day}&page_token={Uri.EscapeDataString(page)}", ct);
                 transactions.AddRange(answer.Transactions);
                 page = answer.NextPageToken;
             }
@@ -392,13 +392,13 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
     private async Task<IReadOnlyList<string>> CheckAsync(Plan plan, IReadOnlyDictionary<Envelope, string> ids, CancellationToken ct)
     {
         var problems = new List<string>();
-        var items = (await api.GetAsync<ListRecurringItemsResponse>("/v1/recurring?include_ended=true", ct)).Items;
+        var items = (await api.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring?include_ended=true", ct)).Items;
         foreach (var item in plan.ItemsToAdd.Where(a => !items.Any(i => i.Name == a.Name && i.AccountId == a.AccountId && i.AmountCents == a.AmountCents))) problems.Add($"{item.Name} isn't among the recurring items.");
         foreach (var name in plan.ItemsThere.Where(n => !items.Any(i => i.Name == n))) problems.Add($"{name} is no longer among the recurring items.");
 
         foreach (var (key, budget) in plan.Budgets)
         {
-            var period = await api.GetAsync<BudgetPeriod>($"/v1/budgets/{budget.Id}/period?view=BUDGET_VIEW_WEEK", ct);
+            var period = await api.GetAsync<BudgetPeriod>($"/prospera/v1/budgets/{budget.Id}/period?view=BUDGET_VIEW_WEEK", ct);
             output.WriteLine($"  {NameOf(budget)}, the week from {HistoryStage.FromDate(period.From):yyyy-MM-dd}:");
             foreach (var (envelope, id) in ids.Where(e => e.Key.Design.Budget == key))
             {

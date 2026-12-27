@@ -1,10 +1,10 @@
-@page "/in-and-out"
+@page "/prospera/in-and-out"
 @attribute [Panel]
 @using System.Globalization
 @inject ProsperaApiClient Api
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @if (now is null || then is null) { return; } @* still loading *@
-<PanelPage Title="Money in and out" Subtitle="@($"{(today.Day == 1 ? "1" : $"1 to {today.Day}")} {BudgetText.MonthName(today)} against all of {ThenName}")" Back="/">
+<PanelPage Title="Money in and out" Subtitle="@($"{(today.Day == 1 ? "1" : $"1 to {today.Day}")} {BudgetText.MonthName(today)} against all of {ThenName}")" Back="@ProsperaAddress.Home">
     @Flow("Money in", now.Income, then.Income, now.IncomeCents, then.IncomeCents, now.UncategorisedInCents, then.UncategorisedInCents, 1)
     @Flow("Money out", now.Spending, then.Spending, now.SpendingCents, then.SpendingCents, now.UncategorisedOutCents, then.UncategorisedOutCents, -1)
     @foreach (var (index, person, current, last) in people)
@@ -22,7 +22,7 @@
 </PanelPage>
 
 @code {
-    public const string Address = "/in-and-out";
+    public const string Address = "/prospera/in-and-out";
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 

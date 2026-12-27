@@ -31,7 +31,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     [InlineData("Savings", "", "-3.50", false, -350)]
     public async Task An_amount_owed_needs_no_minus(string kind, string source, string typed, bool credit, long cents)
     {
-        var page = await browser.ReadPageAsync("/accounts/add");
+        var page = await browser.ReadPageAsync("/prospera/accounts/add");
         Assert.Contains("How much is owed?", page);
 
         using var added = await AddAsync(Fields(("kind", kind), ("source", source), ("opening_balance_cents", typed)), credit);
@@ -62,7 +62,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
 
         var account = await AddedAsync(added);
         Assert.Equal([3333, 6667], account.Owners.Select(o => o.BasisPoints));
-        Assert.Contains($"{home.Alex.DisplayName} and {home.Sam.DisplayName}, 33.33/66.67", await browser.ReadPageAsync($"/accounts/{account.Id}"));
+        Assert.Contains($"{home.Alex.DisplayName} and {home.Sam.DisplayName}, 33.33/66.67", await browser.ReadPageAsync($"/prospera/accounts/{account.Id}"));
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     public async Task Editing_works_says_what_is_wrong_and_refuses_an_old_page()
     {
         var account = await home.AddAsync(AccountKind.CreditCard, opening: -5000);
-        var (page, action) = ($"/accounts/{account.Id}", $"/accounts/{account.Id}/edit");
+        var (page, action) = ($"/prospera/accounts/{account.Id}", $"/prospera/accounts/{account.Id}/edit");
         var old = await browser.ReadPageAsync(action);
         Assert.Contains("value=\"50.00\"", old);
         (string, string)[] fields = [.. Fields(("name", "Everyday card"), ("kind", "CreditCard"), ("opening_balance_cents", "75"))];
@@ -123,7 +123,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     {
         var account = await home.AddAsync(new CreateAccountRequest(home.NewAccount(AccountKind.CarLoan)) { Source = BalanceSource.Values });
         await home.RecordAsync(account, Household.Day(2026, 2, 1), -90000);
-        var page = $"/accounts/{account.Id}";
+        var page = $"/prospera/accounts/{account.Id}";
         var form = FormOf(await browser.ReadPageAsync($"{page}/edit"), $"{page}/edit");
         Assert.DoesNotContain("name=\"source\"", form);
         Assert.DoesNotContain("name=\"opening_date\"", form);
@@ -140,7 +140,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     public async Task A_recorded_value_shows_with_its_date_and_change_and_can_be_removed()
     {
         var account = await home.AddAsync(home.NewJointAccount(AccountKind.Property));
-        var page = $"/accounts/{account.Id}";
+        var page = $"/prospera/accounts/{account.Id}";
         Assert.Contains("No value yet", await browser.ReadPageAsync(page));
 
         using var wrong = await browser.SendFormAsync(page, $"{page}/value", ("date", "2026-01-31"), ("amount_cents", "lots"));
@@ -171,7 +171,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     {
         var account = await home.AddAsync(AccountKind.CreditCard);
         await home.SpendAsync(account, Household.Day(2026, 2, 1), -6000, "<script>alert(1)</script>");
-        var page = $"/accounts/{account.Id}";
+        var page = $"/prospera/accounts/{account.Id}";
 
         using var same = await browser.SendFormAsync(page, $"{page}/value", ("date", "2026-02-01"), ("amount_cents", "60"));
         using var other = await browser.SendFormAsync(page, $"{page}/value", ("date", "2026-02-02"), ("amount_cents", "105"));
@@ -193,7 +193,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     {
         var used = await home.AddAsync(opening: 1000);
         await home.SpendAsync(used, Household.Day(2026, 2, 1), -400);
-        var page = $"/accounts/{used.Id}";
+        var page = $"/prospera/accounts/{used.Id}";
         var (close, delete) = (await browser.ReadPageAsync($"{page}/close"), await browser.ReadPageAsync($"{page}/delete"));
         Assert.Contains("It can't be closed yet", close);
         Assert.Contains("It can't be deleted, because it has transactions", delete);
@@ -214,8 +214,8 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         var html = await browser.ReadPageAsync(page);
         Assert.Contains("Closed on 3 Feb 2026.", html);
         Assert.DoesNotContain($"{page}/edit", html);
-        Assert.DoesNotContain(used.Id, await browser.ReadPageAsync("/accounts"));
-        Assert.Contains(used.Id, await browser.ReadPageAsync("/accounts?closed=true"));
+        Assert.DoesNotContain(used.Id, await browser.ReadPageAsync("/prospera/accounts"));
+        Assert.Contains(used.Id, await browser.ReadPageAsync("/prospera/accounts?closed=true"));
 
         var reopen = await browser.ReadPageAsync($"{page}/reopen");
         using var reopened = await browser.SendAsync(Pages.FormRequest(reopen, $"{page}/reopen"), Ct);
@@ -229,11 +229,11 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     public async Task An_unused_account_can_be_deleted()
     {
         var account = await home.AddAsync();
-        var page = $"/accounts/{account.Id}";
+        var page = $"/prospera/accounts/{account.Id}";
 
         using var deleted = await browser.SendFormAsync(page, $"{page}/delete");
 
-        Assert.Equal("/accounts", deleted.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/accounts", deleted.Headers.Location!.OriginalString);
         using var gone = await browser.GetAsync(page, Ct);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
     }
@@ -245,13 +245,13 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         await home.AddAsync(AccountKind.CreditCard, opening: -30);
         await home.AddAsync(home.NewJointAccount(AccountKind.Super));
 
-        var everything = await browser.ReadPageAsync($"/accounts?person={home.Alex.Id}");
+        var everything = await browser.ReadPageAsync($"/prospera/accounts?person={home.Alex.Id}");
         Assert.Contains($"{home.Alex.DisplayName} net worth", everything);
         Assert.Contains("$0.21", everything);
         Assert.Contains("No value yet", everything);
-        Assert.Contains("$0.50", await browser.ReadPageAsync($"/accounts?person={home.Sam.Id}&show=assets"));
+        Assert.Contains("$0.50", await browser.ReadPageAsync($"/prospera/accounts?person={home.Sam.Id}&show=assets"));
 
-        var debts = await browser.ReadPageAsync($"/accounts?person={home.Alex.Id}&show=debts");
+        var debts = await browser.ReadPageAsync($"/prospera/accounts?person={home.Alex.Id}&show=debts");
         Assert.Contains("\u2212$0.30", debts);
         Assert.DoesNotContain("$0.51", debts);
         Assert.DoesNotContain("No value yet", debts);
@@ -267,27 +267,27 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
             await home.AddAsync(at);
         }
 
-        Assert.Contains("<h2>Everyday and savings</h2>", await browser.ReadPageAsync("/accounts"));
+        Assert.Contains("<h2>Everyday and savings</h2>", await browser.ReadPageAsync("/prospera/accounts"));
         // Opening an address with one remembers nothing.
-        var banks = await browser.ReadPageAsync($"/accounts?person={home.Alex.Id}&by=bank");
+        var banks = await browser.ReadPageAsync($"/prospera/accounts?person={home.Alex.Id}&by=bank");
         Assert.Equal((1, 0), (Regex.Count(banks, "<h2>harbour bank</h2>", RegexOptions.IgnoreCase), Regex.Count(banks, "No bank given")));
         Assert.Contains("$20.00", banks);
-        Assert.Contains($"/export/accounts?person={home.Alex.Id}&by=bank", banks);
-        Assert.Contains("<h2>Everyday and savings</h2>", await browser.ReadPageAsync("/accounts"));
+        Assert.Contains($"/prospera/export/accounts?person={home.Alex.Id}&by=bank", banks);
+        Assert.Contains("<h2>Everyday and savings</h2>", await browser.ReadPageAsync("/prospera/accounts"));
 
-        using var chosen = await browser.SendFormAsync($"/accounts?person={home.Alex.Id}&show=assets&closed=true", "/accounts/group", ("by", "type"));
+        using var chosen = await browser.SendFormAsync($"/prospera/accounts?person={home.Alex.Id}&show=assets&closed=true", "/prospera/accounts/group", ("by", "type"));
         Assert.Equal(HttpStatusCode.Redirect, chosen.StatusCode);
-        Assert.Equal($"/accounts?person={home.Alex.Id}&show=assets&closed=true&by=type", chosen.Headers.Location!.ToString());
+        Assert.Equal($"/prospera/accounts?person={home.Alex.Id}&show=assets&closed=true&by=type", chosen.Headers.Location!.ToString());
         var cookie = Assert.Single(chosen.Headers.GetValues("Set-Cookie"), c => c.StartsWith("prospera.accounts-by=", StringComparison.Ordinal)).Split(';')[0];
-        using var again = new HttpRequestMessage(HttpMethod.Get, "/accounts");
+        using var again = new HttpRequestMessage(HttpMethod.Get, "/prospera/accounts");
         again.Headers.Add("Cookie", cookie);
         using var remembered = await browser.SendAsync(again, Ct);
         var html = await remembered.Content.ReadAsStringAsync(Ct);
         Assert.Contains("Group by: Type", html);
         Assert.Contains("<h2>Transaction</h2>", html);
 
-        using var usual = await browser.SendFormAsync("/accounts?by=type", "/accounts/group", ("by", "kind"));
-        Assert.Equal("/accounts?by=kind", usual.Headers.Location!.ToString());
+        using var usual = await browser.SendFormAsync("/prospera/accounts?by=type", "/prospera/accounts/group", ("by", "kind"));
+        Assert.Equal("/prospera/accounts?by=kind", usual.Headers.Location!.ToString());
     }
 
     [Fact]
@@ -295,16 +295,16 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     {
         var saved = await home.AddAsync(home.NewAccount(opening: 1_380_000));
         await home.AddAsync();
-        await home.PostAsync<Goal>("/v1/goals", new CreateGoalRequest { Name = "Emergency fund", AccountId = saved.Id, TargetCents = 1_500_000, TargetDate = Household.Day(2027, 6, 30) });
+        await home.PostAsync<Goal>("/prospera/v1/goals", new CreateGoalRequest { Name = "Emergency fund", AccountId = saved.Id, TargetCents = 1_500_000, TargetDate = Household.Day(2027, 6, 30) });
 
-        var html = await browser.ReadPageAsync("/accounts?by=goals");
+        var html = await browser.ReadPageAsync("/prospera/accounts?by=goals");
 
         Assert.Contains("<h2>Behind</h2>", html);
         Assert.Contains("<h2>No goal</h2>", html);
         Assert.Contains("Emergency fund: $1,200 short of $15,000", html);
         Assert.Contains("</svg>Behind</span>", html);
-        Assert.Contains("</svg>Behind</span>", await browser.ReadPageAsync("/goals"));
-        Assert.DoesNotContain("short of", await browser.ReadPageAsync("/accounts?by=bank"));
+        Assert.Contains("</svg>Behind</span>", await browser.ReadPageAsync("/prospera/goals"));
+        Assert.DoesNotContain("short of", await browser.ReadPageAsync("/prospera/accounts?by=bank"));
     }
 
     [Fact]
@@ -312,16 +312,16 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     {
         await home.AddAsync(home.NewJointAccount());
 
-        var html = await browser.ReadPageAsync("/people");
+        var html = await browser.ReadPageAsync("/prospera/people");
 
-        Assert.Contains($"Owns <a href=\"/accounts?person={home.Sam.Id}&closed=true\">1 account</a>", html);
+        Assert.Contains($"Owns <a href=\"/prospera/accounts?person={home.Sam.Id}&closed=true\">1 account</a>", html);
         Assert.Contains("Can't be deleted while they own any", html);
-        Assert.DoesNotContain($"/people/{home.Sam.Id}/delete", html);
+        Assert.DoesNotContain($"/prospera/people/{home.Sam.Id}/delete", html);
     }
 
     [Theory]
-    [InlineData("/accounts/add")]
-    [InlineData("/accounts/0197a3a5-0000-7000-8000-000000000000/delete")]
+    [InlineData("/prospera/accounts/add")]
+    [InlineData("/prospera/accounts/0197a3a5-0000-7000-8000-000000000000/delete")]
     public async Task A_forged_post_is_refused(string action)
     {
         using var forged = await browser.PostAsync(action, new FormUrlEncodedContent([new("name", "Forged")]), Ct);
@@ -346,13 +346,13 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     private Task<HttpResponseMessage> AddAsync(List<(string, string)> fields, bool credit = false)
     {
         if (credit) fields.Add(("in_credit", "true"));
-        return browser.SendFormAsync("/accounts", "/accounts/add", [.. fields]);
+        return browser.SendFormAsync("/prospera/accounts", "/prospera/accounts/add", [.. fields]);
     }
 
     private async Task<Account> AddedAsync(HttpResponseMessage added)
     {
         Assert.True(added.StatusCode == HttpStatusCode.Redirect, await added.ReadHtmlAsync());
-        return await home.AccountAsync(added.Headers.Location!.OriginalString["/accounts/".Length..]);
+        return await home.AccountAsync(added.Headers.Location!.OriginalString["/prospera/accounts/".Length..]);
     }
 
     private static string FormOf(string html, string action) => Forms().Matches(html).Single(f => f.Value.Contains($"action=\"{action}\"", StringComparison.Ordinal)).Value;

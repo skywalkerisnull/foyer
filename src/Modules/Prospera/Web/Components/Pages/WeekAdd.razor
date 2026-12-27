@@ -1,13 +1,13 @@
-@page "/week/add"
+@page "/prospera/week/add"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (read is null) { return; } @* still loading *@
-<PanelPage Title="Add envelope" Subtitle="@($"To {BudgetText.Budget(read.At.Budget.Name)}")" Back="/week">
-    <p><PanelLink Class="tap" Href="/week/setup">Start from what you spend</PanelLink></p>
-    <PostForm Action="/week/add" Submit="Add envelope" Cancel="true" Said="Envelope added">
+<PanelPage Title="Add envelope" Subtitle="@($"To {BudgetText.Budget(read.At.Budget.Name)}")" Back="/prospera/week">
+    <p><PanelLink Class="tap" Href="/prospera/week/setup">Start from what you spend</PanelLink></p>
+    <PostForm Action="/prospera/week/add" Submit="Add envelope" Cancel="true" Said="Envelope added">
         <input type="hidden" name="budget_id" value="@read.At.Budget.Id" />
         <EnvelopeFields All="envelopes" Names="read.Names" BudgetAccounts="@(read.Names.Budgets.SelectMany(b => b.AccountIds).ToHashSet())">
             <Field Name="weekly_cents" Label="Each week" Money="true" Hint="You can change it from any week on." autocomplete="off" />

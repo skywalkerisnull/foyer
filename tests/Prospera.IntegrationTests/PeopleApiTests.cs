@@ -9,19 +9,19 @@ public class PeopleApiTests(ProsperaFixture fixture)
 {
     private Task<HttpClient> MemberAsync(string subject) => fixture.ApiClientAsync(ProsperaRoles.Member, subject);
 
-    private static Task<GetMeResponse> MeAsync(HttpClient client) => client.CallAsync<GetMeResponse>(HttpMethod.Get, "/v1/me");
+    private static Task<GetMeResponse> MeAsync(HttpClient client) => client.CallAsync<GetMeResponse>(HttpMethod.Get, "/prospera/v1/me");
 
     private static async Task<IReadOnlyList<Person>> PeopleAsync(HttpClient client) =>
-        (await client.CallAsync<ListPeopleResponse>(HttpMethod.Get, "/v1/people")).People;
+        (await client.CallAsync<ListPeopleResponse>(HttpMethod.Get, "/prospera/v1/people")).People;
 
     private static Task<Person> CreateAsync(HttpClient client, string name) =>
-        client.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = name });
+        client.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = name });
 
     private static Task<HttpResponseMessage> LinkRawAsync(HttpClient client, LinkMeRequest request) =>
-        client.CallRawAsync(HttpMethod.Post, "/v1/me:link", request);
+        client.CallRawAsync(HttpMethod.Post, "/prospera/v1/me:link", request);
 
     private static Task<Person> LinkAsync(HttpClient client, LinkMeRequest request) =>
-        client.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", request);
+        client.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", request);
 
     [Fact]
     public async Task Unlinked_member_sees_no_person_in_GetMe()
@@ -102,7 +102,7 @@ public class PeopleApiTests(ProsperaFixture fixture)
         var wrong = await LinkAsync(client, new LinkMeRequest { NewDisplayName = "Wrong" });
         var right = await CreateAsync(client, ProsperaFixture.NewSubject("Alex"));
 
-        var unlinked = await client.CallAsync<Person>(HttpMethod.Post, $"/v1/people/{wrong.Id}:unlink", new UnlinkPersonRequest { Version = wrong.Version });
+        var unlinked = await client.CallAsync<Person>(HttpMethod.Post, $"/prospera/v1/people/{wrong.Id}:unlink", new UnlinkPersonRequest { Version = wrong.Version });
         Assert.False(unlinked.HasSignIn);
         Assert.Null((await MeAsync(client)).Person);
 
@@ -117,13 +117,13 @@ public class PeopleApiTests(ProsperaFixture fixture)
         var linked = await LinkAsync(client, new LinkMeRequest { NewDisplayName = "Alex" });
         var spare = await CreateAsync(client, ProsperaFixture.NewSubject("Sam"));
 
-        await client.CallRawAsync(HttpMethod.Delete, $"/v1/people/{linked.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/v1/people/{spare.Id}");
+        await client.CallRawAsync(HttpMethod.Delete, $"/prospera/v1/people/{linked.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{spare.Id}");
 
         var ids = (await PeopleAsync(client)).Select(p => p.Id).ToList();
         Assert.Contains(linked.Id, ids);
         Assert.DoesNotContain(spare.Id, ids);
-        await client.CallRawAsync(HttpMethod.Delete, $"/v1/people/{spare.Id}").AssertRefusedAsync(StatusCode.NotFound);
+        await client.CallRawAsync(HttpMethod.Delete, $"/prospera/v1/people/{spare.Id}").AssertRefusedAsync(StatusCode.NotFound);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class PeopleApiTests(ProsperaFixture fixture)
     {
         using var client = await MemberAsync(ProsperaFixture.NewSubject());
         var opened = await CreateAsync(client, "Before");
-        var url = $"/v1/people/{opened.Id}:rename";
+        var url = $"/prospera/v1/people/{opened.Id}:rename";
 
         var renamed = await client.CallAsync<Person>(HttpMethod.Post, url, new RenamePersonRequest { DisplayName = "After", Version = opened.Version });
         var refusal = await client.CallRawAsync(HttpMethod.Post, url, new RenamePersonRequest { DisplayName = "Late", Version = opened.Version })
@@ -150,7 +150,7 @@ public class PeopleApiTests(ProsperaFixture fixture)
     {
         using var client = await MemberAsync(ProsperaFixture.NewSubject());
 
-        var created = await client.CallRawAsync(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = name }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var created = await client.CallRawAsync(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = name }).AssertRefusedAsync(StatusCode.InvalidArgument);
         var linked = await LinkRawAsync(client, new LinkMeRequest { NewDisplayName = name }).AssertRefusedAsync(StatusCode.InvalidArgument);
 
         Assert.Equal("display_name", Field(created));

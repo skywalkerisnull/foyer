@@ -1,4 +1,4 @@
-@page "/"
+@page "/prospera/overview"
 @using System.Globalization
 @using Prospera.Server.Web.Components.Home
 @inject ProsperaApiClient Api
@@ -12,7 +12,7 @@
     <PageHead Title="Home" />
     <EmptyState Title="Add your first account">
         <p>What you can spend, money in and out, and net worth appear here once there is an account. Start with the one you use every day.</p>
-        <a class="btn btn--primary" href="/accounts"><Icon Name="plus" />Add account</a>
+        <a class="btn btn--primary" href="/prospera/accounts"><Icon Name="plus" />Add account</a>
     </EmptyState>
     return;
 }
@@ -20,6 +20,7 @@
 else
 {
     <PageTitle>Home · Prospera</PageTitle>
+<PageTop />
     <SafeLead At="at" All="budgets" People="@([.. worth.People.Select(p => p.PersonId)])" />
 }
 <div class="cols">
@@ -38,7 +39,7 @@ else
         <section class="part" aria-labelledby="goals">
             <div class="part-head">
                 <h2 id="goals">Goals <Explain Label="Where a goal's date comes from">Dates and weekly amounts are estimates from your forecast, or for an envelope from its weekly amounts. Not financial advice.</Explain></h2>
-                <a href="/goals">@(goals.Count + coming is > 0 and var count ? $"All {count}" : "Set a goal")</a>
+                <a href="/prospera/goals">@(goals.Count + coming is > 0 and var count ? $"All {count}" : "Set a goal")</a>
             </div>
             <LaterPart Id="goals" Waits="coming > 0">
                 <Shape>
@@ -51,7 +52,7 @@ else
             </LaterPart>
         </section>
         <section class="part" aria-labelledby="net-worth">
-            <div class="part-head"><h2 id="net-worth">Net worth</h2><a href="/accounts">Accounts</a></div>
+            <div class="part-head"><h2 id="net-worth">Net worth</h2><a href="/prospera/accounts">Accounts</a></div>
             <PanelLink Href="@NetWorthPage.Address" Class="home-worth big num" Query="false" aria-label="@($"Net worth, {MoneyText.Dollars(worth.Household.NetCents)}: over time and for each of you")">@MoneyText.Dollars(worth.Household.NetCents)<Icon Name="right" /></PanelLink>
             @if (last is { } then) { <p class="row-meta"><WorthSince Cents="worth.Household.NetCents - then.Before.HouseholdCents" From="then.Before.Date.ToDay()" Added="WorthSince.AddedAt(then.Now, accounts)" Whole="true" /></p> }
             <WorthSplit People="worth.People" />
@@ -61,7 +62,7 @@ else
             }
         </section>
         <section class="part" aria-labelledby="money">
-            <div class="part-head"><h2 id="money">@BudgetText.MonthName(today) so far</h2><a href="/flow">Money flow</a></div>
+            <div class="part-head"><h2 id="money">@BudgetText.MonthName(today) so far</h2><a href="/prospera/flow">Money flow</a></div>
             <dl class="home-month">
                 <div><dt>Money in</dt><dd><PanelLink Href="@MoneyInOut.Address" Query="false" aria-label="@($"Money in, {MoneyText.Format(month.IncomeCents)}, by category")"><Money Cents="month.IncomeCents" /></PanelLink></dd></div>
                 <div><dt>Money out</dt><dd><PanelLink Href="@MoneyInOut.Address" Query="false" aria-label="@($"Money out, {MoneyText.Format(-month.SpendingCents)}, by category")"><Money Cents="-month.SpendingCents" /></PanelLink></dd></div>

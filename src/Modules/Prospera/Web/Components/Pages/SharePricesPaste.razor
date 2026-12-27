@@ -1,4 +1,4 @@
-@page "/shares/prices/paste"
+@page "/prospera/shares/prices/paste"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Holdings
@@ -7,7 +7,7 @@
 @inject IHttpContextAccessor Accessor
 @if (securities is null) { return; } @* still loading *@
 @* Prices for many holdings, as they were copied. What was read is shown first, and nothing is saved until its own form is sent. *@
-<PanelPage Title="Paste many at once" Back="/shares/prices">
+<PanelPage Title="Paste many at once" Back="/prospera/shares/prices">
     @if (securities.Count == 0)
     {
         <p>Nothing is held yet, so there is nothing to price.</p>
@@ -42,10 +42,10 @@
                     </tr>
                 }
             </StackedTable>
-            @if (good > 0) { <PostForm Action="/shares/prices/paste" Submit="@(good == 1 ? "Save 1 price" : $"Save {good} prices")"><input type="hidden" name="lines" value="@pasted" /><FarPriceCheck Many="true" Always="checks.Values.Any(c => c.IsFar)" /></PostForm> }
+            @if (good > 0) { <PostForm Action="/prospera/shares/prices/paste" Submit="@(good == 1 ? "Save 1 price" : $"Save {good} prices")"><input type="hidden" name="lines" value="@pasted" /><FarPriceCheck Many="true" Always="checks.Values.Any(c => c.IsFar)" /></PostForm> }
         </section>
     }
-    <PostForm Action="/shares/prices/preview" Submit="Check these prices" data-changes-nothing="true">
+    <PostForm Action="/prospera/shares/prices/preview" Submit="Check these prices" data-changes-nothing="true">
         <p>One to a line: a code, a date and a price, as copied from your broker's page or a spreadsheet. Without a date it is today's.</p>
         <Field Name="lines" Label="Prices" Value="@pasted" Hint="@($"Such as {securities[0].Code}, {DayText.Short(today)}, 98.765")" Context="f">
             <textarea class="textarea" rows="6" autocomplete="off" @attributes="f.Attributes">@f.Value</textarea>

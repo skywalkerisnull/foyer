@@ -5,6 +5,7 @@
     <Project Path="src/Foyer.Shared/Foyer.Shared.csproj" />
     <Project Path="src/Modules/Mise.Contracts/Mise.Contracts.csproj" />
     <Project Path="src/Modules/Mise/Mise.Server.csproj" />
+    <Project Path="src/Modules/Prospera/Prospera.Server.csproj" />
     <Project Path="src/Modules/Prospera.Contracts/Prospera.Contracts.csproj" />
     <Project Path="src/Modules/Prospera.Forecasting/Prospera.Forecasting.csproj" />
   </Folder>

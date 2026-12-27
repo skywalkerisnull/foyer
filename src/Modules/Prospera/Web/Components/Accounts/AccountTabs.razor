@@ -13,7 +13,7 @@
     /// <summary>The page shown: "interest", "reconcile" or, for its own, nothing.</summary>
     [Parameter] public string On { get; set; } = "";
 
-    private string Address => $"/accounts/{Account.Id}";
+    private string Address => $"/prospera/accounts/{Account.Id}";
     private bool Interest => Account.IsLoan();
     private bool Reconcile => On == "reconcile" || Account is { ClosedOn: null, Source: BalanceSource.Transactions };
 }

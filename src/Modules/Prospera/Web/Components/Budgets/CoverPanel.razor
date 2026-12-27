@@ -12,7 +12,7 @@
                     <p><strong>@CoverText.Short(each, name)</strong> @CoverText.TopUp(each)</p>
                     @if (each.RecordsOld || each.LatestTransaction is null)
                     {
-                        <p>This may be wrong: @(each.LatestTransaction is { } latest ? $"the latest transaction in {name} is from {DayText.Short(latest)}" : $"{name} has no transactions yet"). <a class="tap tap--after" href="/import?account_id=@each.AccountId">Import its file</a></p>
+                        <p>This may be wrong: @(each.LatestTransaction is { } latest ? $"the latest transaction in {name} is from {DayText.Short(latest)}" : $"{name} has no transactions yet"). <a class="tap tap--after" href="/prospera/import?account_id=@each.AccountId">Import its file</a></p>
                     }
                     <details class="fold">
                         <summary>How this is worked out<span class="visually-hidden"> for @name</span></summary>
@@ -21,7 +21,7 @@
                             @foreach (var due in each.Counted) { <dt>@due.Name, @(due.Late ? "was due" : "due") @BudgetText.Day(due.Due.ToDay())</dt><dd><Money Cents="due.AmountCents" /></dd> }
                             <dt class="sums-total">Short by, on @BudgetText.Day(each.LowestOn.ToDay())</dt><dd class="sums-total"><Money Cents="each.ShortCents" /></dd>
                         </dl>
-                        <p><a class="tap" href="/recurring#due">Bills and income</a></p>
+                        <p><a class="tap" href="/prospera/recurring#due">Bills and income</a></p>
                     </details>
                 </div>
             </Notice>

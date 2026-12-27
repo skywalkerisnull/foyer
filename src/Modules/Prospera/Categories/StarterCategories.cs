@@ -21,9 +21,9 @@ internal static class StarterCategories
     ];
 
     /// <summary>Adds them when there are no categories at all. Safe when two servers start at once.</summary>
-    public static async Task AddStarterCategoriesAsync(this WebApplication app)
+    public static async Task AddStarterCategoriesAsync(this IServiceProvider services)
     {
-        await using var scope = app.Services.CreateAsyncScope();
+        await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlAsync($"LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE");

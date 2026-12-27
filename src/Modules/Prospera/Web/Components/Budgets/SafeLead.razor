@@ -3,7 +3,7 @@
 {
     <h1 class="lead-figure"><span class="visually-hidden">@Title. </span>@MoneyText.Format(Safe.CashCents)</h1>
     <p class="lead-says">is in these accounts. Add your pay, bills and envelopes to see what is safe to spend. @How</p>
-    <p><a class="tap" href="/recurring">Add pay and bills</a></p>
+    <p><a class="tap" href="/prospera/recurring">Add pay and bills</a></p>
 }
 else
 {
@@ -12,7 +12,7 @@ else
 }
 @if (SafeText.Doubt(Safe) is { } doubt)
 {
-    <p class="lead-doubt"><PanelLink Class="badge badge--warn" Href="/week/safe"><Icon Name="alert" />@doubt</PanelLink></p>
+    <p class="lead-doubt"><PanelLink Class="badge badge--warn" Href="/prospera/week/safe"><Icon Name="alert" />@doubt</PanelLink></p>
 }
 else if (payday is not null) { <p class="soft">@payday</p> }
 
@@ -28,5 +28,5 @@ else if (payday is not null) { <p class="soft">@payday</p> }
 
     protected override void OnParametersSet() => (view, payday) = (SafeText.View(Safe), SafeText.Payday(Safe, IsOwn));
 
-    private static RenderFragment How => @<PanelLink Class="explain" Href="/week/safe" aria-label="How safe to spend is worked out"><Icon Name="info" /></PanelLink>;
+    private static RenderFragment How => @<PanelLink Class="explain" Href="/prospera/week/safe" aria-label="How safe to spend is worked out"><Icon Name="info" /></PanelLink>;
 }

@@ -29,7 +29,7 @@ public sealed class DemoDataTests(ProsperaFixture fixture) : IAsyncLifetime
         folder.Delete(true);
     }
 
-    private Task<Person> SignInOnceAsync() => api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
+    private Task<Person> SignInOnceAsync() => api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
 
     private async Task<int> LoadAsync(HttpClient? server = null, string? authority = null)
     {
@@ -49,71 +49,71 @@ public sealed class DemoDataTests(ProsperaFixture fixture) : IAsyncLifetime
         // The tool's own read-back is part of this: every balance, statement, category, transfer, net worth and the draft.
         Assert.True(await LoadAsync() == 0, output.ToString());
 
-        var people = (await GetAsync<ListPeopleResponse>("/v1/people")).People;
+        var people = (await GetAsync<ListPeopleResponse>("/prospera/v1/people")).People;
         Assert.Equal(["Alex Example", "Sam"], people.Select(p => p.DisplayName));
         Assert.False(people[1].HasSignIn);
 
-        var accounts = (await GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts;
+        var accounts = (await GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true")).Accounts;
         Assert.Equal(23, accounts.Count);
         Assert.Contains(accounts, a => a.Name == "Alex everyday");
         Assert.NotNull(accounts.Single(a => a.Name == "Old saver").ClosedOn);
-        var worth = await GetAsync<GetNetWorthResponse>("/v1/net-worth");
+        var worth = await GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth");
         Assert.Equal(accounts.Sum(a => a.BalanceCents), worth.Household.NetCents);
         Assert.Contains(worth.Accounts, a => a.ValueIsOld);
 
-        var history = (await GetAsync<GetNetWorthHistoryResponse>("/v1/net-worth/history?range=HISTORY_RANGE_ALL")).Points;
+        var history = (await GetAsync<GetNetWorthHistoryResponse>("/prospera/v1/net-worth/history?range=HISTORY_RANGE_ALL")).Points;
         Assert.True(history.Count >= 18);
         // The van's accounts, half a year in, are all that was opened after the first day.
         Assert.Equal(VanMoney.All.Length, Assert.Single(history.Skip(1), p => p.AddedAccountIds.Count > 0).AddedAccountIds.Count);
 
-        var suggestions = (await GetAsync<ListTransferSuggestionsResponse>("/v1/transfers:suggest")).Suggestions;
+        var suggestions = (await GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest")).Suggestions;
         Assert.Contains(suggestions, s => s.Unambiguous);
         Assert.Equal(4, suggestions.Count(s => !s.Unambiguous && s.Outgoing.AmountCents == -200_00));
 
-        var draft = Assert.Single((await GetAsync<ListImportsResponse>("/v1/imports")).Imports, i => i.State == ImportState.Draft);
-        var preview = await GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
+        var draft = Assert.Single((await GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports, i => i.State == ImportState.Draft);
+        var preview = await GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
         Assert.Equal(new ImportCounts { NewRows = 6, AlreadyImported = 3, PossibleDuplicates = 1 }, preview.Counts);
         Assert.Equal("Plumber, blocked drain", preview.Rows.Single(r => r.State == ImportRowState.PossibleDuplicate).Similar.Description);
         Assert.True(File.Exists(Path.Combine(folder.FullName, "joint-everyday-latest.csv")));
 
         // And a second load adds nothing to it.
         await Assert.ThrowsAsync<RefusedException>(() => LoadAsync());
-        Assert.Equal(23, (await GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts.Count);
+        Assert.Equal(23, (await GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true")).Accounts.Count);
     }
 
     [Fact]
     public async Task Uses_both_people_when_there_are_two()
     {
         await SignInOnceAsync();
-        await api.CallAsync<Person>(HttpMethod.Post, "/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
 
         Assert.True(await LoadAsync() == 0, output.ToString());
 
-        Assert.Equal(2, (await GetAsync<ListPeopleResponse>("/v1/people")).People.Count);
-        Assert.Contains((await GetAsync<ListAccountsResponse>("/v1/accounts")).Accounts, a => a.Name == "Kim's super");
+        Assert.Equal(2, (await GetAsync<ListPeopleResponse>("/prospera/v1/people")).People.Count);
+        Assert.Contains((await GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts, a => a.Name == "Kim's super");
     }
 
     [Fact]
     public async Task Refuses_when_a_closed_account_exists_and_writes_nothing()
     {
         var me = await SignInOnceAsync();
-        var account = await api.CallAsync<Account>(HttpMethod.Post, "/v1/accounts", new CreateAccountRequest
+        var account = await api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", new CreateAccountRequest
         {
             Name = "Mine", Kind = AccountKind.Savings, OpeningDate = Household.Day(2026, 1, 1), Owners = { new AccountOwner { PersonId = me.Id, BasisPoints = 10000 } },
         });
-        await api.CallAsync<Account>(HttpMethod.Post, $"/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version });
+        await api.CallAsync<Account>(HttpMethod.Post, $"/prospera/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version });
 
         Assert.Contains("already has accounts", (await Assert.ThrowsAsync<RefusedException>(() => LoadAsync())).Message);
 
-        Assert.Single((await GetAsync<ListPeopleResponse>("/v1/people")).People);
-        Assert.Empty((await GetAsync<ListRulesResponse>("/v1/rules")).Rules);
+        Assert.Single((await GetAsync<ListPeopleResponse>("/prospera/v1/people")).People);
+        Assert.Empty((await GetAsync<ListRulesResponse>("/prospera/v1/rules")).Rules);
     }
 
     [Fact]
     public async Task Refuses_a_sign_in_without_a_person()
     {
         Assert.Contains("isn't linked to a person", (await Assert.ThrowsAsync<RefusedException>(() => LoadAsync())).Message);
-        Assert.Empty((await GetAsync<ListPeopleResponse>("/v1/people")).People);
+        Assert.Empty((await GetAsync<ListPeopleResponse>("/prospera/v1/people")).People);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class DemoDataTests(ProsperaFixture fixture) : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<RefusedException>(() => LoadAsync(authority: fixture.Issuer.Replace("/prospera", "/another", StringComparison.Ordinal)));
 
         Assert.Contains("may hold real data", refusal.Message);
-        Assert.Empty((await GetAsync<ListAccountsResponse>("/v1/accounts")).Accounts);
+        Assert.Empty((await GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts);
     }
 
     [Fact]

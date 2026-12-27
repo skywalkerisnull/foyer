@@ -1,4 +1,4 @@
-@page "/week/settings/accounts/{id:guid}"
+@page "/prospera/week/settings/accounts/{id:guid}"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @{
@@ -6,7 +6,7 @@
     if (account is null || preview is null) return;
     var (now, then) = (HoldingText.Counts(account.Name, isIn), HoldingText.Counts(account.Name, !isIn));
 }
-<PanelPage Title="@account.Name" Subtitle="@(isIn ? $"Counted in {budgetName}." : "Counted in no budget.")" Back="/week/settings">
+<PanelPage Title="@account.Name" Subtitle="@(isIn ? $"Counted in {budgetName}." : "Counted in no budget.")" Back="/prospera/week/settings">
     @if (!isIn) { <p>If @account.Name only holds money on its way to a loan, bills or savings, count it in the budget. Then each dollar counts once, for what it paid.</p> }
     <section aria-labelledby="changes">
         <h2 id="changes">@(isIn ? "What leaving it out changes" : $"What counting it in {budgetName} changes")</h2>
@@ -20,7 +20,7 @@
                     @foreach (var change in preview.Changes)
                     {
                         <tr>
-                            <th scope="row">@if (change.EnvelopeId.Length > 0) { <PanelLink Href="@($"/week/envelopes/{change.EnvelopeId}")">@HoldingText.Figure(change, envelopes)</PanelLink> } else { @HoldingText.Figure(change, envelopes) }<small class="soft"> in @BudgetOf(change.BudgetId)</small></th>
+                            <th scope="row">@if (change.EnvelopeId.Length > 0) { <PanelLink Href="@($"/prospera/week/envelopes/{change.EnvelopeId}")">@HoldingText.Figure(change, envelopes)</PanelLink> } else { @HoldingText.Figure(change, envelopes) }<small class="soft"> in @BudgetOf(change.BudgetId)</small></th>
                             <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.BeforeCents)</span></td>
                             <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.AfterCents)</span></td>
                         </tr>
@@ -33,7 +33,7 @@
             <Notice Tone="@(isIn ? Notice.NoticeTone.Info : Notice.NoticeTone.Warn)">
                 <div>
                     <p>@(isIn ? $"Moving money to {account.Name} will count again in the envelope that names it:" : $"An envelope names {account.Name}. It will see no more of its money. Give it the loan, or the bills' categories, instead:")</p>
-                    <ul>@foreach (var id in preview.NamingEnvelopeIds) { <li><PanelLink Class="tap" Href="@($"/week/envelopes/{id}")">@envelopes.GetValueOrDefault(id, "An envelope")</PanelLink></li> }</ul>
+                    <ul>@foreach (var id in preview.NamingEnvelopeIds) { <li><PanelLink Class="tap" Href="@($"/prospera/week/envelopes/{id}")">@envelopes.GetValueOrDefault(id, "An envelope")</PanelLink></li> }</ul>
                 </div>
             </Notice>
         }

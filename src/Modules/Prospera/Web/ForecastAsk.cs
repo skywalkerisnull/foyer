@@ -41,12 +41,12 @@ public sealed record ForecastAsk(int Years, string PersonId)
 
     public RunForecastRequest ToRequest(HouseholdNames names) => new() { Years = Years, PersonId = PersonId, ByPerson = ShowsEach(names) };
 
-    public string Page => ScenarioId.Length > 0 ? ScenarioForms.Url(ScenarioId, Years) : "/forecast" + Query(("show", Show), ("people", EachPerson switch { true => "1", false => "0", _ => "" }));
+    public string Page => ScenarioId.Length > 0 ? ScenarioForms.Url(ScenarioId, Years) : "/prospera/forecast" + Query(("show", Show), ("people", EachPerson switch { true => "1", false => "0", _ => "" }));
 
     /// <summary>The events a figure adds up. Without any narrowing, all of them.</summary>
     /// <param name="tax">Whose refunds and tax bills; empty for every event.</param>
     public string Events(string account = "", ForecastFigure figure = default, ForecastEventKind kind = default, DateOnly? from = null, DateOnly? to = null, string page = "", string tax = "") =>
-        "/forecast/events" + Query(("account", account), ("figure", figure == default ? "" : figure.ToString()), ("kind", kind == default ? "" : kind.ToString()),
+        "/prospera/forecast/events" + Query(("account", account), ("figure", figure == default ? "" : figure.ToString()), ("kind", kind == default ? "" : kind.ToString()),
             ("from", from is { } first ? DayText.ForInput(first) : ""), ("to", to is { } last ? DayText.ForInput(last) : ""), ("tax", tax), ("page", page));
 
     private string Query(params IEnumerable<(string Name, string Value)> more)

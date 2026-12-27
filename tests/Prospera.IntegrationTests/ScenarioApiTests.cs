@@ -47,7 +47,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
             var asked = home.NewAccount(AccountKind.Mortgage, -50_000_000);
             (asked.Name, asked.Source) = ("Home loan", BalanceSource.Transactions);
             var loan = await home.AddAsync(asked);
-            await home.PutAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
+            await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
             {
                 Loan = new LoanTerms
                 {
@@ -57,9 +57,9 @@ public class ScenarioApiTests(ProsperaFixture fixture)
             });
             var shares = await home.AddAsync(AccountKind.Shares);
             await home.RecordAsync(shares, Day(2026, 12, 1), 1_000_000);
-            await home.PutAsync<AccountTerms>($"/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 700 } });
+            await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{shares.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = 700 } });
             var pay = await ItemAsync(home, everyday, RecurringKind.Income, 600_000, "Salary", home.Alex);
-            await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 9_600_000, NetPerPayCents = 600_000 });
+            await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 9_600_000, NetPerPayCents = 600_000 });
             return new()
             {
                 Host = host, Home = home, Api = new(home.Client), Everyday = everyday, Loan = loan, Shares = shares, Pay = pay,
@@ -68,7 +68,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         }
 
         private static async Task<RecurringItem> ItemAsync(Household home, Account account, RecurringKind kind, long cents, string name, Person? person = null) =>
-            await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+            await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
             {
                 Name = name, Kind = kind, AccountId = account.Id, PersonId = person?.Id ?? "", AmountCents = cents, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 10), MatchText = name,
                 CategoryId = (await home.AddCategoryAsync(kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending)).Id,
@@ -171,7 +171,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
     {
         await using var scene = await Scene.CreateAsync(fixture);
         var scenario = await scene.ScenarioAsync("Cancel", new ScenarioChange { EndFlow = new() { FlowId = scene.Bill.Id, On = Day(2027, 3, 1) } });
-        await scene.Home.DeleteRawAsync($"/v1/recurring/{scene.Bill.Id}");
+        await scene.Home.DeleteRawAsync($"/prospera/v1/recurring/{scene.Bill.Id}");
 
         var run = await scene.RunAsync(scenario);
 
@@ -189,7 +189,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         var points = (await scene.RunAsync(scenario)).Points;
         var edit = Edit(await scene.Home.AccountAsync(scene.Loan.Id));
         edit.Name = "Mortgage";
-        await scene.Home.PutAsync<Account>($"/v1/accounts/{scene.Loan.Id}", edit);
+        await scene.Home.PutAsync<Account>($"/prospera/v1/accounts/{scene.Loan.Id}", edit);
 
         var run = await scene.RunAsync(scenario);
 
@@ -257,8 +257,8 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         [
             three, new() { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario.Id, scenario.Id } } } }, new() { Years = 1, Combinations = { new Combination { ScenarioIds = { Guid.NewGuid().ToString() } } } },
         ];
-        foreach (var request in wrong) Assert.Equal(["combinations"], WrongFields(await scene.Home.PostRawAsync("/v1/scenarios:compare", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
-        await scene.Home.PostRawAsync("/v1/forecast:run", new RunForecastRequest { Years = 1, ScenarioIds = { scenario.Id, scenario.Id } }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        foreach (var request in wrong) Assert.Equal(["combinations"], WrongFields(await scene.Home.PostRawAsync("/prospera/v1/scenarios:compare", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        await scene.Home.PostRawAsync("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1, ScenarioIds = { scenario.Id, scenario.Id } }).AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         Assert.Empty(run.LeftOut);
         Assert.NotEqual(carLoan, copy.Changes[1].SetRepayment.LoanId);
         Assert.Contains(run.Accounts, a => a.Id == copy.Changes[1].SetRepayment.LoanId && a.Kind == AccountKind.CarLoan);
-        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/v1/scenarios/{scenario.Id}").AssertRefusedAsync(StatusCode.NotFound);
+        await scene.Home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/scenarios/{scenario.Id}").AssertRefusedAsync(StatusCode.NotFound);
 
         // Two purchases of the same name are still two, and the loan of one that is removed is gone.
         copy = await scene.Api.RemoveChangeAsync(copy.Id, copy.Changes[0].Id, Ct);
@@ -341,7 +341,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
     {
         await using var scene = await Scene.CreateAsync(fixture);
         var scenario = await scene.ScenarioAsync("Any");
-        var url = $"/v1/scenarios/{scenario.Id}/changes";
+        var url = $"/prospera/v1/scenarios/{scenario.Id}/changes";
         var (everyday, loan) = (scene.Everyday.Id, scene.Loan.Id);
         (ScenarioChange?, string[])[] wrong =
         [
@@ -363,7 +363,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
             Assert.Equal(fields.Order(), WrongFields(await scene.Home.PostRawAsync(url, new AddChangeRequest { Change = change }).AssertRefusedAsync(StatusCode.InvalidArgument)).Order());
 
         Assert.Empty((await scene.Api.GetScenarioAsync(scenario.Id, Ct)).Changes);
-        Assert.Equal(["name"], WrongFields(await scene.Home.PostRawAsync("/v1/scenarios", new CreateScenarioRequest()).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal(["name"], WrongFields(await scene.Home.PostRawAsync("/prospera/v1/scenarios", new CreateScenarioRequest()).AssertRefusedAsync(StatusCode.InvalidArgument)));
 
         // Older copies are refused, and so is another kind.
         scenario = await scene.Api.AddChangeAsync(new() { ScenarioId = scenario.Id, Change = new() { EndFlow = new() { FlowId = scene.Bill.Id, On = Day(2027, 3, 1) } } }, Ct);
@@ -376,7 +376,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         Assert.Equal(["change"], WrongFields(await scene.Home.PutRawAsync($"{url}/{saved.Id}",
             new UpdateChangeRequest { Change = new() { Version = now.Version, SetAssumption = new() { Assumption = AssumptionKey.Inflation } } }).AssertRefusedAsync(StatusCode.InvalidArgument)));
         await scene.Api.UpdateScenarioAsync(new() { Id = scenario.Id, Version = scenario.Version, Name = "Other" }, Ct);
-        await scene.Home.PutRawAsync($"/v1/scenarios/{scenario.Id}", new UpdateScenarioRequest { Version = scenario.Version, Name = "Third" }).AssertRefusedAsync(StatusCode.Aborted);
+        await scene.Home.PutRawAsync($"/prospera/v1/scenarios/{scenario.Id}", new UpdateScenarioRequest { Version = scenario.Version, Name = "Third" }).AssertRefusedAsync(StatusCode.Aborted);
     }
 
     [Fact]
@@ -425,7 +425,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         var paid = (await scene.Api.ListForecastEventsAsync(new() { Years = 1, ScenarioIds = { scenario.Id }, Kind = ForecastEventKind.PayIn }, Ct)).Events.Where(e => e.ChangeId == scenario.Changes[0].Id);
         Assert.Equal((680_000L, Day(2027, 3, 15)), (Assert.Single(paid).AmountCents, paid.Single().Date));
         Assert.Equal(1_000_000, (await scene.RunAsync(scenario)).TaxYears.Single().Lines.Single(l => l.Label == "Bonus").Cents);
-        Assert.Equal(["net_per_pay_cents"], WrongFields(await scene.Home.PostRawAsync($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest
+        Assert.Equal(["net_per_pay_cents"], WrongFields(await scene.Home.PostRawAsync($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest
         {
             Change = new() { AddPay = new() { Name = "Bonus", PersonId = scene.Home.Alex.Id, AccountId = scene.Everyday.Id, GrossYearlyCents = 1_000_000, Frequency = Frequency.Once, First = Day(2027, 3, 15), NetPerPayCents = 1_000_001 } },
         }).AssertRefusedAsync(StatusCode.InvalidArgument)));
@@ -483,12 +483,12 @@ public class ScenarioApiTests(ProsperaFixture fixture)
         foreach (var change in asked)
         {
             var scenario = await scene.ScenarioAsync("Extreme");
-            using var added = await scene.Home.PostRawAsync($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change });
+            using var added = await scene.Home.PostRawAsync($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change });
             if ((int)added.StatusCode >= 500) broken.Add($"{(int)added.StatusCode} adding {change}");
             if (added.IsSuccessStatusCode)
             {
                 kept++;
-                using var run = await scene.Home.PostRawAsync("/v1/forecast:run", new RunForecastRequest { Years = 1, ScenarioIds = { scenario.Id } });
+                using var run = await scene.Home.PostRawAsync("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1, ScenarioIds = { scenario.Id } });
                 if ((int)run.StatusCode >= 500) broken.Add($"{(int)run.StatusCode} running {change}");
             }
 
@@ -520,7 +520,7 @@ public class ScenarioApiTests(ProsperaFixture fixture)
 
         foreach (var (change, field) in wrong)
         {
-            var refusal = await scene.Home.PostRawAsync($"/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change }).AssertRefusedAsync(StatusCode.InvalidArgument);
+            var refusal = await scene.Home.PostRawAsync($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = change }).AssertRefusedAsync(StatusCode.InvalidArgument);
             Assert.Equal([field], WrongFields(refusal));
             Assert.Contains("terms", refusal.ToString());
         }

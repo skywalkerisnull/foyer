@@ -15,7 +15,7 @@ namespace Prospera.Server.Web;
 /// <param name="Today">Today, for the household.</param>
 public sealed record BudgetAddress(Budget Budget, BudgetView View, DateOnly Date, DateOnly Today)
 {
-    public const string Page = "/week";
+    public const string Page = "/prospera/week";
 
     /// <summary>Reads a page's query. A budget that isn't there is <see cref="ApiNotFoundException"/>; a date that can't be read is today.</summary>
     public static BudgetAddress Of(IQueryCollection query, IReadOnlyList<Budget> budgets, DateOnly today)

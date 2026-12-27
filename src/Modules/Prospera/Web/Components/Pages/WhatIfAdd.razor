@@ -1,7 +1,7 @@
-@page "/whatif/add"
+@page "/prospera/whatif/add"
 @attribute [Panel(Modal = true)]
 <PanelPage Title="Start with nothing in it" Back="@ScenarioForms.Page">
-    <PostForm Action="/whatif/add" Submit="Create what-if" Cancel="true">
+    <PostForm Action="/prospera/whatif/add" Submit="Create what-if" Cancel="true">
         <Field Name="name" Label="Name" Hint="Say what changes, such as: Rates rise half a point." maxlength="60" />
         <Field Name="note" Label="Note (optional)" maxlength="500" />
     </PostForm>

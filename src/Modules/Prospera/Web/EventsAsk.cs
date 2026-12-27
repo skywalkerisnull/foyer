@@ -5,7 +5,7 @@ namespace Prospera.Server.Web;
 /// <summary>Which of the forecast's events a page's address asks for: for the list of them, and for the panel that chooses.</summary>
 internal sealed record EventsAsk(ForecastAsk Ask, string Account, ForecastFigure Figure, ForecastEventKind Kind, DateOnly? From, DateOnly? To, string TaxOf)
 {
-    public const string Page = "/forecast/events";
+    public const string Page = "/prospera/forecast/events";
 
     /// <summary>Whether both dates could be read, or weren't given.</summary>
     public bool HasDates { get; private init; } = true;

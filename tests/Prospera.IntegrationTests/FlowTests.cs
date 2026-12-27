@@ -22,7 +22,7 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         var subject = ProsperaFixture.NewSubject();
         home = await CreateAsync(fixture, host, subject);
         browser = await ProsperaFixture.PageClientAsync(host, subject);
-        categories = (await home.GetAsync<ListCategoriesResponse>("/v1/categories")).Categories.ToDictionary(c => c.Name);
+        categories = (await home.GetAsync<ListCategoriesResponse>("/prospera/v1/categories")).Categories.ToDictionary(c => c.Name);
         everyday = await AddAsync("Joint everyday", AccountKind.Transaction, 4_100_00);
         holding = await AddAsync("Loan holding", AccountKind.Savings, 50_00);
         loan = await AddAsync("Home loan", AccountKind.Mortgage, -500_000_00);
@@ -58,7 +58,7 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((FlowEndKind.Account, loan.Id, 3_300_00, 1), (step.To.Kind, step.To.AccountId, step.AmountCents, step.Count));
         Assert.Equal(categories["Salary"].Id, flow.Movements.Single(m => m.From.Kind == FlowEndKind.Income).CategoryId);
 
-        var page = await PageAsync("/flow?date=2026-11-09");
+        var page = await PageAsync("/prospera/flow?date=2026-11-09");
         Assert.Contains("November 2026", page);
         Assert.Contains("<title>Joint everyday to Loan holding: $3,300.00, 1 transfer, 28 Nov</title>", page);
         Assert.Contains($"href=\"#flow-{holding.Id}-sums\"", page);
@@ -85,17 +85,17 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal([OccurrenceState.Paid, OccurrenceState.Late], planned.Movements[1].Dues.Select(d => d.State));
         Assert.Equal(OccurrenceState.Due, Assert.Single(planned.Movements[2].Dues).State);
 
-        var page = await PageAsync("/flow?view=planned");
+        var page = await PageAsync("/prospera/flow?view=planned");
         Assert.Contains("4 payments were planned: 2 seen, 1 not seen and 1 still to come.", page);
         Assert.Contains("Joint everyday to Loan holding. Planned $650.00<", page);
         Assert.Contains("Not seen, 4 days late", page);
         Assert.Contains("<title>Joint everyday to Loan holding: Planned $3,950.00, 2 transfers, 12 Dec to 21 Dec. 1 of 2 not seen</title>", page);
         Assert.Contains("An estimate from your own figures and the assumptions shown.", page);
         // What happened is what the page opens with.
-        Assert.DoesNotContain("Not seen", await PageAsync("/flow"));
+        Assert.DoesNotContain("Not seen", await PageAsync("/prospera/flow"));
     }
 
-    private Task<RecurringItem> ItemAsync(string name, RecurringKind kind, Account account, long cents, int day, Account? other = null, string? category = null) => home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+    private Task<RecurringItem> ItemAsync(string name, RecurringKind kind, Account account, long cents, int day, Account? other = null, string? category = null) => home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
     {
         Name = name, Kind = kind, AccountId = account.Id, OtherAccountId = other?.Id ?? "", CategoryId = category is null ? "" : categories[category].Id, AmountCents = cents, Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, day), MatchText = name.ToUpperInvariant(),
     });
@@ -103,7 +103,7 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task A_pay_cycle_goes_by_when_pays_arrived_even_before_the_item_was_first_due()
     {
-        var pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        var pay = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Alex's pay", Kind = RecurringKind.Income, AccountId = everyday.Id, CategoryId = categories["Salary"].Id, AmountCents = 3_000_00, Frequency = Frequency.Fortnightly,
             FirstDue = Day(2026, 12, 31), MatchText = "EMPLOYER PAY",
@@ -119,8 +119,8 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
 
         // Before any pay it is the month, and the page says why.
         Assert.Equal(FlowPeriod.Month, (await FlowAsync("?period=FLOW_PERIOD_PAY_CYCLE&date.year=2026&date.month=11&date.day=1")).Period);
-        Assert.Contains("No pay from that income had arrived by then", await PageAsync($"/flow?pay={pay.Id}&date=2026-11-01"));
-        Assert.Contains("17 Dec 2026 to today", await PageAsync($"/flow?pay={pay.Id}"));
+        Assert.Contains("No pay from that income had arrived by then", await PageAsync($"/prospera/flow?pay={pay.Id}&date=2026-11-01"));
+        Assert.Contains("17 Dec 2026 to today", await PageAsync($"/prospera/flow?pay={pay.Id}"));
     }
 
     [Fact]
@@ -139,13 +139,13 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Equal((3, 800_00), (flow.UnlinkedCount, flow.UnlinkedCents));
         Assert.All(flow.Movements, m => Assert.Contains(FlowEndKind.NotSorted, new[] { m.From.Kind, m.To.Kind }));
-        var page = await PageAsync("/flow?date=2026-11-09");
+        var page = await PageAsync("/prospera/flow?date=2026-11-09");
         Assert.Contains("3 movements look like transfers between your accounts and aren't linked ($800.00)", Pages.Words(page));
         Assert.Contains("href=\"/transfers\"", page);
         // Neither side is claimed as money in from outside.
         Assert.Contains("$0.00 came in from outside and $0.00 went out. Not sorted yet: $400.00 in and $800.00 out.", Pages.Words(page));
 
-        await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
+        await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         flow = await FlowAsync("?date.year=2026&date.month=11&date.day=9");
         Assert.Equal((2, 400_00), (flow.UnlinkedCount, flow.UnlinkedCents));
         Assert.Equal(400_00, flow.Movements.Single(m => m.To.Kind == FlowEndKind.OnItsWay && m.To.AccountId == holding.Id).AmountCents);
@@ -157,8 +157,8 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         var (alexEveryday, samEveryday) = (await AddAsync("Alex everyday", AccountKind.Transaction, 0, home.Alex), await AddAsync("Sam everyday", AccountKind.Transaction, 0, home.Sam));
         var (alexCard, samCard, jointCard) = (await AddAsync("Alex card", AccountKind.CreditCard, 0, home.Alex), await AddAsync("Sam card", AccountKind.CreditCard, 0, home.Sam), await AddAsync("Joint card", AccountKind.CreditCard, 0));
-        foreach (var budget in (await home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets)
-            await home.PutAsync<Budget>($"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { StartWeek = Day(2026, 11, 2), Version = budget.Version });
+        foreach (var budget in (await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets)
+            await home.PutAsync<Budget>($"/prospera/v1/budgets/{budget.Id}", new UpdateBudgetRequest { StartWeek = Day(2026, 11, 2), Version = budget.Version });
         await SpendAsync(alexEveryday, 5, 3_000_00, "Employer", "Salary");
         await SpendAsync(samEveryday, 6, 4_000_00, "Another employer", "Salary");
         await TransferAsync(alexEveryday, 9, everyday, 9, 1_500_00);
@@ -180,10 +180,10 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((FlowEndKind.Account, everyday.Id, 245_50, 1), (payment.From.Kind, payment.From.AccountId, payment.AmountCents, payment.Count));
         var card = flow.Accounts.Single(a => a.AccountId == jointCard.Id);
         Assert.Equal((0, 245_50, 245_50, 0), (card.StartedCents, card.InCents, card.OutCents, card.EndedCents));
-        var joint = await home.GetAsync<BudgetPeriod>($"/v1/budgets/{Prospera.Server.Data.BudgetEntity.JointId}/period?view=BUDGET_VIEW_MONTH&date.year=2026&date.month=11&date.day=9");
+        var joint = await home.GetAsync<BudgetPeriod>($"/prospera/v1/budgets/{Prospera.Server.Data.BudgetEntity.JointId}/period?view=BUDGET_VIEW_MONTH&date.year=2026&date.month=11&date.day=9");
         Assert.Equal((245_50, 3_000_00), (joint.NoEnvelopeCents, joint.ContributionsInActualCents));
 
-        var page = await PageAsync("/flow?date=2026-11-09");
+        var page = await PageAsync("/prospera/flow?date=2026-11-09");
         Assert.Contains("$7,000.00 came in from outside and $340.50 went out.", Pages.Words(page));
         Assert.Contains("<title>Joint everyday to Joint card: $245.50, 1 card payment, 27 Nov</title>", page);
         Assert.Contains("Paying the card only moves money between your accounts.", page);
@@ -194,13 +194,13 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task What_cant_be_asked_is_refused_and_an_odd_address_shows_a_month()
     {
-        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/flow?period=9").AssertRefusedAsync(StatusCode.InvalidArgument);
-        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/flow?period=FLOW_PERIOD_PAY_CYCLE&payItemId={Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
-        Assert.Contains("December 2026, so far", await PageAsync("/flow?pay=nonsense&date=nonsense"));
-        Assert.Contains("Nothing moved through your accounts", await PageAsync("/flow?date=2030-01-01"));
+        await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/flow?period=9").AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/flow?period=FLOW_PERIOD_PAY_CYCLE&payItemId={Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
+        Assert.Contains("December 2026, so far", await PageAsync("/prospera/flow?pay=nonsense&date=nonsense"));
+        Assert.Contains("Nothing moved through your accounts", await PageAsync("/prospera/flow?date=2030-01-01"));
     }
 
-    private Task<GetFlowResponse> FlowAsync(string query) => home.GetAsync<GetFlowResponse>("/v1/flow" + query);
+    private Task<GetFlowResponse> FlowAsync(string query) => home.GetAsync<GetFlowResponse>("/prospera/v1/flow" + query);
 
     private async Task<string> PageAsync(string url)
     {
@@ -226,7 +226,7 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
     private Task<Transaction> SpendAsync(Account account, int day, long cents, string description, string category = "") =>
         home.SpendAsync(account, Day(2026, 11, day), cents, description, category.Length == 0 ? "" : categories[category].Id);
 
-    private async Task TransferAsync(Account from, int left, Account to, int arrived, long cents) => await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest
+    private async Task TransferAsync(Account from, int left, Account to, int arrived, long cents) => await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest
     {
         OutId = (await SpendAsync(from, left, -cents, "Transfer out")).Id, InId = (await SpendAsync(to, arrived, cents, "Transfer in")).Id,
     });

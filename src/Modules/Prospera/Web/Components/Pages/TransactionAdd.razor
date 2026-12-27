@@ -1,10 +1,10 @@
-@page "/transactions/add"
+@page "/prospera/transactions/add"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="Add a transaction" Back="/transactions">
-    <PostForm Action="/transactions/add" Submit="Add transaction" Said="Added">
+<PanelPage Title="Add a transaction" Back="/prospera/transactions">
+    <PostForm Action="/prospera/transactions/add" Submit="Add transaction" Said="Added">
         <Field Name="description" Label="Description" autocomplete="off" />
         <DirectionField />
         <div class="form-grid">

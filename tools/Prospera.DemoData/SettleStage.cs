@@ -37,8 +37,8 @@ internal sealed class SettleStage(Ready ready, TextWriter output)
         SharedSpending sharing;
         try
         {
-            await api.GetAsync<ListCardPaymentsResponse>("/v1/cardPayments?count_only=true", ct);
-            sharing = await api.GetAsync<SharedSpending>("/v1/sharing", ct);
+            await api.GetAsync<ListCardPaymentsResponse>("/prospera/v1/cardPayments?count_only=true", ct);
+            sharing = await api.GetAsync<SharedSpending>("/prospera/v1/sharing", ct);
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
         {
@@ -54,7 +54,7 @@ internal sealed class SettleStage(Ready ready, TextWriter output)
     public async Task<IReadOnlyList<string>> AddAsync(CancellationToken ct)
     {
         Current = "looking at what is there";
-        var all = (await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts;
+        var all = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true", ct)).Accounts;
         if (all.Any(a => a.Name is Card or Payer)) return [];
         var (accounts, _, _) = await HouseholdAccounts.FindAsync(api, [], ct);
 
@@ -71,26 +71,26 @@ internal sealed class SettleStage(Ready ready, TextWriter output)
         {
             var (left, arrived) = (await AddRowAsync(payer, daysAgo, -cents, "TRANSFER TO WEEKEND CARD"), await AddRowAsync(card, daysAgo, cents, "PAYMENT RECEIVED"));
             // Prospera may have linked them already, which is what was asked for then.
-            await api.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = left, InId = arrived }, ct);
+            await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = left, InId = arrived }, ct);
             payments.Add(arrived);
         }
 
         done.Add($"{Bought.Length + (2 * Paid.Length)} transactions");
 
         Current = "checking Settling up";
-        var shown = await api.GetAsync<ListCardPaymentsResponse>("/v1/cardPayments", ct);
+        var shown = await api.GetAsync<ListCardPaymentsResponse>("/prospera/v1/cardPayments", ct);
         output.WriteLine($"  Three payments to \"{Card}\", one settled and two to look at: /settle");
         return [.. Paid.Index().Where(p => p.Item.Sets == 0
                 ? shown.Settled.SingleOrDefault(s => s.Id == payments[p.Index]) is not { How: SettledHow.Prospera }
                 : shown.Waiting.SingleOrDefault(w => w.Id == payments[p.Index]) is not { } waiting || (waiting.SetCount, waiting.Doubt) != (p.Item.Sets, p.Item.Doubt))
             .Select(p => $"The payment of {HistoryStage.ToDate(ready.Today.AddDays(-p.Item.DaysAgo))} isn't as it was meant.")];
 
-        async Task<string> AddAccountAsync(string name, AccountKind kind, long opening, Account like) => (await api.PostAsync<Account>("/v1/accounts", new CreateAccountRequest
+        async Task<string> AddAccountAsync(string name, AccountKind kind, long opening, Account like) => (await api.PostAsync<Account>("/prospera/v1/accounts", new CreateAccountRequest
         {
             Name = name, Institution = like.Institution, Kind = kind, Source = BalanceSource.Transactions, OpeningDate = HistoryStage.ToDate(opened), OpeningBalanceCents = opening, Owners = { like.Owners },
         }, ct)).Id;
 
-        async Task<string> AddRowAsync(string account, int daysAgo, long cents, string what) => (await api.PostAsync<Transaction>("/v1/transactions", new CreateTransactionRequest
+        async Task<string> AddRowAsync(string account, int daysAgo, long cents, string what) => (await api.PostAsync<Transaction>("/prospera/v1/transactions", new CreateTransactionRequest
         {
             AccountId = account, Date = HistoryStage.ToDate(ready.Today.AddDays(-daysAgo)), AmountCents = cents, Description = what,
         }, ct)).Id;

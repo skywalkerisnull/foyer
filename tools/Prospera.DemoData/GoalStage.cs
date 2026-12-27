@@ -20,7 +20,7 @@ internal sealed class GoalStage(Ready ready, TextWriter output)
     {
         try
         {
-            await api.GetAsync<ListGoalsResponse>("/v1/goals", ct);
+            await api.GetAsync<ListGoalsResponse>("/prospera/v1/goals", ct);
             return true;
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
@@ -33,7 +33,7 @@ internal sealed class GoalStage(Ready ready, TextWriter output)
     public async Task<IReadOnlyList<string>> AddAsync(CancellationToken ct)
     {
         Current = "looking at what is there";
-        var names = (await api.GetAsync<ListGoalsResponse>("/v1/goals", ct)).Goals.Select(g => g.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = (await api.GetAsync<ListGoalsResponse>("/prospera/v1/goals", ct)).Goals.Select(g => g.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var (accounts, _, _) = await HouseholdAccounts.FindAsync(api, HouseholdAccounts.ForForecast, ct);
         var month = new DateOnly(ready.Today.Year, ready.Today.Month, 1);
         // The first two share an account, so the trip waits for the emergency fund.
@@ -65,7 +65,7 @@ internal sealed class GoalStage(Ready ready, TextWriter output)
             if (names.Contains(goal.Name)) return;
             Current = $"adding \"{goal.Name}\"";
             if (by is { } day) goal.TargetDate = HistoryStage.ToDate(day);
-            await api.PostAsync<Goal>("/v1/goals", goal, ct);
+            await api.PostAsync<Goal>("/prospera/v1/goals", goal, ct);
             done.Add(goal.Name);
         }
     }
@@ -73,9 +73,9 @@ internal sealed class GoalStage(Ready ready, TextWriter output)
     /// <summary>The id of a set aside envelope that goes on, in the budget that spends from an account. Null when it was renamed or stopped.</summary>
     private async Task<string?> EnvelopeAsync(string name, Account account, CancellationToken ct)
     {
-        var budget = (await api.GetAsync<ListBudgetsResponse>("/v1/budgets", ct)).Budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
+        var budget = (await api.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets", ct)).Budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
         if (budget is null) return null;
-        return (await api.GetAsync<ListEnvelopesResponse>($"/v1/budgets/{budget.Id}/envelopes", ct)).Envelopes
+        return (await api.GetAsync<ListEnvelopesResponse>($"/prospera/v1/budgets/{budget.Id}/envelopes", ct)).Envelopes
             .FirstOrDefault(e => e.Kind == EnvelopeKind.SetAside && e.ArchivedFrom is null && string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase))?.Id;
     }
 }

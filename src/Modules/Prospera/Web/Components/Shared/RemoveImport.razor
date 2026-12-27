@@ -1,6 +1,6 @@
 @* What removing an import would do, said before it is done, and the button that does it. *@
 @{ var keeping = Detail.Keeping; var all = Detail.RemovingAll; }
-<PostForm Action="@($"/import/{Detail.Import.Id}/undo")" Submit="Remove it" Danger="true" Keep="Keep it" Said="Import removed">
+<PostForm Action="@($"/prospera/import/{Detail.Import.Id}/undo")" Submit="Remove it" Danger="true" Keep="Keep it" Said="Import removed">
     <input type="hidden" name="plan" value="@Detail.PlanToken" />
     <input type="hidden" name="plan_all" value="@Detail.RemovingAllPlanToken" />
     <p><strong>@ImportWords.Count(keeping.Removed, "transaction") will be removed from @AccountName.</strong></p>

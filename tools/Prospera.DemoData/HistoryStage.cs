@@ -67,7 +67,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             if (account.HasTransactions) (request.OpeningDate, request.OpeningBalanceCents) = (ToDate(household.Start), account.OpeningCents);
             if (account.FirstShare > 0) request.Owners.Add(new AccountOwner { PersonId = ownerIds[0], BasisPoints = account.FirstShare });
             if (account.FirstShare < 10000) request.Owners.Add(new AccountOwner { PersonId = ownerIds[1], BasisPoints = 10000 - account.FirstShare });
-            accountIds[account.Key] = (await api.PostAsync<Account>("/v1/accounts", request, ct)).Id;
+            accountIds[account.Key] = (await api.PostAsync<Account>("/prospera/v1/accounts", request, ct)).Id;
         }
 
         return accountIds.Count;
@@ -78,13 +78,13 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         foreach (var wanted in CategoriesUsed)
         {
             var category = ready.Categories.FirstOrDefault(c => Preflight.Matches(c, wanted))
-                ?? await api.PostAsync<Category>("/v1/categories", new CreateCategoryRequest { Name = wanted.Name, Group = wanted.Group, Kind = wanted.Kind }, ct);
+                ?? await api.PostAsync<Category>("/prospera/v1/categories", new CreateCategoryRequest { Name = wanted.Name, Group = wanted.Group, Kind = wanted.Kind }, ct);
             categoryIds[wanted] = category.Id;
         }
 
         foreach (var rule in Catalogue.Rules)
         {
-            await api.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest
+            await api.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest
             {
                 Text = rule.Text,
                 AccountId = rule.Account is { } account ? accountIds[account] : "",
@@ -109,7 +109,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             var import = await StartAsync(account, name, CsvFile.Write(account.Institution, rows.Select(CsvFile.Row), balances[account.Key]), ct);
             balances[account.Key] += rows.Sum(r => r.Cents);
 
-            var preview = await api.GetAsync<ImportPreview>($"/v1/imports/{import.Id}/preview", ct);
+            var preview = await api.GetAsync<ImportPreview>($"/prospera/v1/imports/{import.Id}/preview", ct);
             // The same price within three days of the last file's end is a coincidence here, not a repeat.
             var alike = preview.Rows.Where(r => r.State == ImportRowState.PossibleDuplicate).ToList();
             var check = preview.BalanceCheck;
@@ -121,7 +121,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
                 throw new ApiException($"The preview of {name} doesn't match the file.");
             }
 
-            var confirmed = await api.PostAsync<Import>($"/v1/imports/{import.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, IncludeLines = { alike.Select(r => r.Line) } }, ct);
+            var confirmed = await api.PostAsync<Import>($"/prospera/v1/imports/{import.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, IncludeLines = { alike.Select(r => r.Line) } }, ct);
             if (confirmed.Result?.Saved != rows.Count) throw new ApiException($"{name} was not saved in full.");
             count++;
         }
@@ -130,14 +130,14 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
     }
 
     private Task<Import> StartAsync(DemoAccount account, string name, byte[] content, CancellationToken ct) =>
-        api.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = accountIds[account.Key], FileName = name, Content = ByteString.CopyFrom(content) }, ct);
+        api.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = accountIds[account.Key], FileName = name, Content = ByteString.CopyFrom(content) }, ct);
 
     private async Task<int> AddManualAsync(CancellationToken ct)
     {
         var entries = household.Entries.Where(e => e.Route == Route.Manual).ToList();
         foreach (var entry in entries)
         {
-            await api.PostAsync<Transaction>("/v1/transactions", new CreateTransactionRequest
+            await api.PostAsync<Transaction>("/prospera/v1/transactions", new CreateTransactionRequest
             {
                 AccountId = accountIds[entry.Account],
                 Date = ToDate(entry.Date),
@@ -157,7 +157,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         {
             foreach (var (date, cents) in account.Values.Concat(account.Statements))
             {
-                await api.PutAsync<RecordedValue>($"/v1/accounts/{accountIds[account.Key]}/values", new RecordValueRequest { Date = ToDate(date), AmountCents = cents }, ct);
+                await api.PutAsync<RecordedValue>($"/prospera/v1/accounts/{accountIds[account.Key]}/values", new RecordValueRequest { Date = ToDate(date), AmountCents = cents }, ct);
                 count++;
             }
         }
@@ -172,7 +172,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         var wrong = stored.Where(s => !s.Key.IsTransfer && s.Value.CategoryId != CategoryId(s.Key)).GroupBy(s => CategoryId(s.Key), s => s.Value.Id).ToList();
         foreach (var ids in wrong.SelectMany(g => g.Chunk(1000).Select(c => (CategoryId: g.Key, Ids: c))))
         {
-            await api.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = ids.CategoryId, Ids = { ids.Ids } }, ct);
+            await api.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = ids.CategoryId, Ids = { ids.Ids } }, ct);
         }
 
         return wrong.Sum(g => g.Count());
@@ -190,7 +190,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             var page = "";
             do
             {
-                var answer = await api.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={accountIds[account.Key]}&page_token={Uri.EscapeDataString(page)}", ct);
+                var answer = await api.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={accountIds[account.Key]}&page_token={Uri.EscapeDataString(page)}", ct);
                 foreach (var transaction in answer.Transactions)
                 {
                     if (!waiting.TryGetValue((FromDate(transaction.Date), transaction.AmountCents, transaction.Description), out var entries) || !entries.TryDequeue(out var entry))
@@ -220,11 +220,11 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             }
             else if (entry.TransferTo is { } account && transaction.TransferAccountId.Length == 0)
             {
-                await api.PostAsync<Transaction>($"/v1/transactions/{transaction.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = accountIds[account] }, ct);
+                await api.PostAsync<Transaction>($"/prospera/v1/transactions/{transaction.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = accountIds[account] }, ct);
             }
             else if (entry.TransferTo is null && entry.Cents < 0)
             {
-                await api.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[entry.OtherHalf!].Id }, ct);
+                await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[entry.OtherHalf!].Id }, ct);
             }
             else
             {
@@ -242,8 +242,8 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         var closing = household.Accounts.Where(a => a.ClosedOn is not null).ToList();
         foreach (var account in closing)
         {
-            var now = await api.GetAsync<Account>($"/v1/accounts/{accountIds[account.Key]}", ct);
-            await api.PostAsync<Account>($"/v1/accounts/{now.Id}:close", new CloseAccountRequest { Version = now.Version, ClosedOn = ToDate(account.ClosedOn!.Value) }, ct);
+            var now = await api.GetAsync<Account>($"/prospera/v1/accounts/{accountIds[account.Key]}", ct);
+            await api.PostAsync<Account>($"/prospera/v1/accounts/{now.Id}:close", new CloseAccountRequest { Version = now.Version, ClosedOn = ToDate(account.ClosedOn!.Value) }, ct);
         }
 
         return closing.Count;
@@ -262,7 +262,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
     {
         Current = "checking what was loaded";
         var problems = new List<string>();
-        var accounts = (await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts.ToDictionary(a => a.Id);
+        var accounts = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true", ct)).Accounts.ToDictionary(a => a.Id);
         foreach (var account in household.Accounts)
         {
             var now = accounts[accountIds[account.Key]];
@@ -274,7 +274,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
 
             var expected = account.BalanceOn(household.Today);
             if (!now.HasBalanceCents || now.BalanceCents != expected) problems.Add($"{account.Name} shows {Report.Money(now.BalanceCents)}, not {Report.Money(expected)}.");
-            var values = (await api.GetAsync<ListValuesResponse>($"/v1/accounts/{now.Id}/values", ct)).Values.ToDictionary(v => FromDate(v.Date));
+            var values = (await api.GetAsync<ListValuesResponse>($"/prospera/v1/accounts/{now.Id}/values", ct)).Values.ToDictionary(v => FromDate(v.Date));
             foreach (var (date, cents) in account.Values.Concat(account.Statements))
             {
                 var difference = household.WrongStatement == (account.Key, date) ? 20_00 : 0;
@@ -291,7 +291,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
         var wrongTransfers = stored.Count(s => (s.Value.TransferAccountId.Length > 0) != (s.Key.IsTransfer && !s.Key.LeaveUnlinked));
         if (wrongTransfers > 0) problems.Add($"{wrongTransfers} transactions aren't linked as meant.");
 
-        var net = (await api.GetAsync<GetNetWorthResponse>("/v1/net-worth", ct)).Household.NetCents;
+        var net = (await api.GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth", ct)).Household.NetCents;
         if (net != household.NetWorthCents) problems.Add($"Net worth shows {Report.Money(net)}, not {Report.Money(household.NetWorthCents)}.");
 
         problems.AddRange(await CheckDraftAsync(ct));
@@ -300,9 +300,9 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
 
     private async Task<IEnumerable<string>> CheckDraftAsync(CancellationToken ct)
     {
-        var imports = (await api.GetAsync<ListImportsResponse>($"/v1/imports?account_id={accountIds[AccountKey.Joint]}", ct)).Imports.Where(i => i.State == ImportState.Draft).ToList();
+        var imports = (await api.GetAsync<ListImportsResponse>($"/prospera/v1/imports?account_id={accountIds[AccountKey.Joint]}", ct)).Imports.Where(i => i.State == ImportState.Draft).ToList();
         if (imports.Count != 1) return ["The draft isn't there."];
-        var preview = await api.GetAsync<ImportPreview>($"/v1/imports/{imports[0].Id}/preview", ct);
+        var preview = await api.GetAsync<ImportPreview>($"/prospera/v1/imports/{imports[0].Id}/preview", ct);
         return preview is { Counts: { NewRows: HouseholdBuilder.DraftNewRows, AlreadyImported: 3, PossibleDuplicates: 1, Problems: 0 }, BalanceCheck: { HasDifferenceCents: true, DifferenceCents: 0 } }
             ? []
             : ["The draft's preview isn't as meant."];

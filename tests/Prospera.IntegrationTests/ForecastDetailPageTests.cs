@@ -9,7 +9,7 @@ namespace Prospera.IntegrationTests;
 [Collection(ProsperaCollection.Name)]
 public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLifetime
 {
-    private const string Assumptions = "/forecast/assumptions";
+    private const string Assumptions = "/prospera/forecast/assumptions";
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 25));
     private Household home = null!;
     private HttpClient browser = null!;
@@ -47,17 +47,17 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         await home.SpendAsync(everyday, Day(2026, 12, 20), -1_300, "Corner store");
         var paid = await home.SpendAsync(everyday, Day(2026, 10, 5), -260_000, "Loan");
         var received = await home.SpendAsync(loan, Day(2026, 10, 5), 260_000, "Repayment");
-        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+        await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
 
-        var html = await browser.ReadPageAsync("/forecast/details");
+        var html = await browser.ReadPageAsync("/prospera/forecast/details");
 
-        foreach (var kind in new[] { "income", "transfer" }) Assert.Matches($"<a href=\"/recurring/add\\?kind={kind}\"[^>]* data-panel", html);
-        Assert.DoesNotContain("/recurring?", html);
+        foreach (var kind in new[] { "income", "transfer" }) Assert.Matches($"<a href=\"/prospera/recurring/add\\?kind={kind}\"[^>]* data-panel", html);
+        Assert.DoesNotContain("/prospera/recurring?", html);
     }
 
-    private Task<AccountTerms> TermsAsync(Account account) => home.GetAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms");
+    private Task<AccountTerms> TermsAsync(Account account) => home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{account.Id}/terms");
 
-    private static (string Page, string Action) FormOf(Account account) => ($"/accounts/{account.Id}", $"/accounts/{account.Id}/terms");
+    private static (string Page, string Action) FormOf(Account account) => ($"/prospera/accounts/{account.Id}", $"/prospera/accounts/{account.Id}/terms");
 
     private static (string, string)[] LoanFields(Account paidFrom, params (string Name, string Value)[] changes) =>
         [.. new Dictionary<string, string>
@@ -93,7 +93,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Equal([offset.Id], terms.OffsetAccountIds);
         html = await browser.ReadPageAsync(page);
         foreach (var words in new[] { "5.84% a year", "From 1 Mar 2027", "6.1% a year", "$3,300.00, monthly" }) Assert.Contains(words, html);
-        Assert.Contains("changed the forecast terms of Test account", await browser.ReadPageAsync("/changes"));
+        Assert.Contains("changed the forecast terms of Test account", await browser.ReadPageAsync("/prospera/changes"));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         var (loan, everyday) = (await LoanAsync(), await home.AddAsync());
         var (page, action) = FormOf(loan);
-        await home.PutAsync<AccountTerms>($"/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
+        await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
         {
             Loan = new()
             {
@@ -130,13 +130,13 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task Regular_repayments_fill_in_a_loans_form()
     {
         var (loan, everyday) = (await LoanAsync(), await home.AddAsync());
-        await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Repayment", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = loan.Id, AmountCents = -150000,
             Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = "HOME LOAN",
         });
 
-        var html = await browser.ReadPageAsync($"/accounts/{loan.Id}/terms");
+        var html = await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/terms");
 
         Assert.Contains("filled in from your transactions", html);
         foreach (var value in new[] { "1,500.00", "2027-01-08" }) Assert.Contains($"value=\"{value}\"", html);
@@ -167,22 +167,22 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
 
         var growth = (await SaveAsync(shares, ("yearly_rate_bp", "7"), ("income_yield_bp", "3.5"), ("income_paid_to_account_id", ""))).Growth;
         Assert.Equal((700, 350, ""), (growth.YearlyRateBp, growth.IncomeYieldBp, growth.IncomePaidToAccountId));
-        Assert.Contains("Reinvested", await browser.ReadPageAsync($"/accounts/{shares.Id}"));
-        Assert.Contains("The forecast changes its value by \u221215% a year", await browser.ReadPageAsync($"/accounts/{car.Id}"));
+        Assert.Contains("Reinvested", await browser.ReadPageAsync($"/prospera/accounts/{shares.Id}"));
+        Assert.Contains("The forecast changes its value by \u221215% a year", await browser.ReadPageAsync($"/prospera/accounts/{car.Id}"));
         Assert.Equal(-2000, (await SaveAsync(car, ("yearly_rate_bp", "-20"))).Growth.YearlyRateBp);
-        Assert.DoesNotContain("For the forecast", await browser.ReadPageAsync($"/accounts/{everyday.Id}"));
+        Assert.DoesNotContain("For the forecast", await browser.ReadPageAsync($"/prospera/accounts/{everyday.Id}"));
     }
 
     [Fact]
     public async Task Pay_details_come_from_a_payslip()
     {
         var (everyday, super) = (await home.AddAsync(), await home.AddAsync(AccountKind.Super));
-        var pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        var pay = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Pay", Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = home.Alex.Id, AmountCents = 300000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
             Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = "PAY",
         });
-        var (page, action) = ($"/recurring/{pay.Id}", $"/recurring/{pay.Id}/pay");
+        var (page, action) = ($"/prospera/recurring/{pay.Id}", $"/prospera/recurring/{pay.Id}/pay");
         var old = await browser.ReadPageAsync(page);
         Assert.Contains("value=\"3,000.00\"", old);
         Assert.Contains($"value=\"{super.Id}\" selected", old);
@@ -197,7 +197,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        var now = await home.GetAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay");
+        var now = await home.GetAsync<PayDetail>($"/prospera/v1/recurring/{pay.Id}/pay");
         Assert.Equal((10400000L, 300000L, 10000L, super.Id), (now.GrossYearlyCents, now.NetPerPayCents, now.SacrificePerPayCents, now.SuperAccountId));
         Assert.Contains("$104,000.00", await browser.ReadPageAsync(page));
         using var removed = await browser.SendFormAsync(page, action + "/remove");
@@ -235,35 +235,35 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task Details_someone_has_changed_since_are_not_removed()
     {
         var (everyday, unit) = (await home.AddAsync(), await home.AddAsync(AccountKind.Property));
-        var pay = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        var pay = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Pay", Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = home.Alex.Id, AmountCents = 300000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
             Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = "PAY",
         });
-        var entered = await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000 });
-        var rental = await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 1 });
-        var (payPage, unitPage) = (await browser.ReadPageAsync($"/recurring/{pay.Id}"), await browser.ReadPageAsync($"/accounts/{unit.Id}/rental/remove"));
-        await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { Version = entered.Version, GrossYearlyCents = 11_000_000 });
-        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { Version = rental.Version, CapitalWorksYearlyCents = 2 });
+        var entered = await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000 });
+        var rental = await home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 1 });
+        var (payPage, unitPage) = (await browser.ReadPageAsync($"/prospera/recurring/{pay.Id}"), await browser.ReadPageAsync($"/prospera/accounts/{unit.Id}/rental/remove"));
+        await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { Version = entered.Version, GrossYearlyCents = 11_000_000 });
+        await home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { Version = rental.Version, CapitalWorksYearlyCents = 2 });
 
-        using var stalePay = await browser.SendAsync(Pages.FormRequest(payPage, $"/recurring/{pay.Id}/pay/remove"), Ct);
-        using var staleRental = await browser.SendAsync(Pages.FormRequest(unitPage, $"/accounts/{unit.Id}/rental/remove"), Ct);
+        using var stalePay = await browser.SendAsync(Pages.FormRequest(payPage, $"/prospera/recurring/{pay.Id}/pay/remove"), Ct);
+        using var staleRental = await browser.SendAsync(Pages.FormRequest(unitPage, $"/prospera/accounts/{unit.Id}/rental/remove"), Ct);
 
         Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (stalePay.StatusCode, staleRental.StatusCode));
-        Assert.Equal(11_000_000, (await home.GetAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay")).GrossYearlyCents);
-        Assert.Equal(2, (await home.GetAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental")).CapitalWorksYearlyCents);
+        Assert.Equal(11_000_000, (await home.GetAsync<PayDetail>($"/prospera/v1/recurring/{pay.Id}/pay")).GrossYearlyCents);
+        Assert.Equal(2, (await home.GetAsync<RentalDetail>($"/prospera/v1/accounts/{unit.Id}/rental")).CapitalWorksYearlyCents);
     }
 
     [Fact]
     public async Task A_rental_has_its_loan_rent_and_costs()
     {
         var (everyday, unit, loan) = (await home.AddAsync(), await home.AddAsync(AccountKind.Property), await LoanAsync());
-        var rent = await home.PostAsync<RecurringItem>("/v1/recurring", new CreateRecurringItemRequest
+        var rent = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Name = "Unit rent", Kind = RecurringKind.Income, AccountId = everyday.Id, AmountCents = 200000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
             Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 8), MatchText = "RENT",
         });
-        var (page, action) = ($"/accounts/{unit.Id}", $"/accounts/{unit.Id}/rental");
+        var (page, action) = ($"/prospera/accounts/{unit.Id}", $"/prospera/accounts/{unit.Id}/rental");
         var old = await browser.ReadPageAsync(action);
 
         using var wrong = await browser.SendFormAsync(page, action, ("capital_works_yearly_cents", "some"), ("item_ids", rent.Id));
@@ -276,7 +276,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        var now = await home.GetAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental");
+        var now = await home.GetAsync<RentalDetail>($"/prospera/v1/accounts/{unit.Id}/rental");
         Assert.Equal((loan.Id, 400000L, false, rent.Id), (now.LoanAccountId, now.CapitalWorksYearlyCents, now.LossesReduceOtherIncome, Assert.Single(now.ItemIds)));
         Assert.Contains("No, it waits for later rent", await browser.ReadPageAsync(page));
         using var removed = await browser.SendFormAsync(page, action + "/remove");
@@ -307,7 +307,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
 
         async Task<(int, int)> InForceAsync()
         {
-            var now = (await home.GetAsync<GetAssumptionsResponse>("/v1/forecast/assumptions")).Assumptions;
+            var now = (await home.GetAsync<GetAssumptionsResponse>("/prospera/v1/forecast/assumptions")).Assumptions;
             return (now.InflationBp, now.Years);
         }
     }

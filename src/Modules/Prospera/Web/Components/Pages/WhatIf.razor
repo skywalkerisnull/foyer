@@ -1,4 +1,4 @@
-@page "/whatif"
+@page "/prospera/whatif"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Scenarios
@@ -12,7 +12,7 @@
     {
         <EmptyState Title="Nothing to look ahead from yet">
             <p>A what-if starts from your accounts, so add those first. Then import transactions, so it knows what comes in and goes out.</p>
-            <a class="btn btn--primary" href="/accounts">Go to Accounts</a>
+            <a class="btn btn--primary" href="/prospera/accounts">Go to Accounts</a>
         </EmptyState>
     }
     else
@@ -20,7 +20,7 @@
         <section class="sheet" aria-labelledby="starts"><div class="part">
             <div class="part-head"><h2 id="starts">What would you like to see?</h2></div>
             <ScenarioStarts />
-            <p><PanelLink Href="/whatif/add" Class="btn" Query="false">Start with nothing in it</PanelLink></p>
+            <p><PanelLink Href="/prospera/whatif/add" Class="btn" Query="false">Start with nothing in it</PanelLink></p>
         </div></section>
     }
     return;

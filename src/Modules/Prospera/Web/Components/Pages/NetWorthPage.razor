@@ -1,4 +1,4 @@
-@page "/net-worth"
+@page "/prospera/net-worth"
 @attribute [Panel]
 @using System.Globalization
 @using Prospera.Server.Infrastructure
@@ -6,9 +6,9 @@
 @using Prospera.Server.Web.Components.Home
 @inject ProsperaApiClient Api
 @if (worth is null) { return; } @* still loading *@
-<PanelPage Title="Net worth" Back="/">
+<PanelPage Title="Net worth" Back="@ProsperaAddress.Home">
     <div>
-        <a class="networth-total" href="/accounts"><Money Cents="worth.Household.NetCents" /></a>
+        <a class="networth-total" href="/prospera/accounts"><Money Cents="worth.Household.NetCents" /></a>
         @if (Before is { } was) { <p><WorthSince Cents="worth.Household.NetCents - was.HouseholdCents" From="was.Date.ToDay()" Added="WorthSince.AddedAt(points[^1], accounts)" /></p> }
     </div>
     <section class="part" id="over-time" aria-labelledby="history">
@@ -38,15 +38,15 @@
                     </DataTable>
                 </Table>
             </HistoryChart>
-            <div><ExportLink Page="@("/net-worth" + (range switch { HistoryRange.FiveYears => "?range=5-years", HistoryRange.All => "?range=all", _ => "" }))" /></div>
+            <div><ExportLink Page="@("/prospera/net-worth" + (range switch { HistoryRange.FiveYears => "?range=5-years", HistoryRange.All => "?range=all", _ => "" }))" /></div>
         }
     </section>
     <section class="part" aria-labelledby="assets-debts">
-        <div class="part-head"><h2 id="assets-debts">Assets and debts</h2>@if (accounts.Any(a => a.ClosedOn is null && a.IsLoan())) { <a href="/loans">Loans</a> }</div>
+        <div class="part-head"><h2 id="assets-debts">Assets and debts</h2>@if (accounts.Any(a => a.ClosedOn is null && a.IsLoan())) { <a href="/prospera/loans">Loans</a> }</div>
         <dl class="sums">
-            <dt>Assets</dt><dd><a href="/accounts?show=assets"><Money Cents="worth.Household.AssetsCents" /></a></dd>
+            <dt>Assets</dt><dd><a href="/prospera/accounts?show=assets"><Money Cents="worth.Household.AssetsCents" /></a></dd>
             @if (worth.Household.AssetsCents > 0) { <dd class="sums-bar"><div class="meter owned-bar" style="width:@Width(worth.Household.AssetsCents)" aria-hidden="true"></div></dd> }
-            <dt>Debts</dt><dd><a href="/accounts?show=debts"><Money Cents="worth.Household.DebtsCents" Debt="@(worth.Household.DebtsCents < 0)" /></a></dd>
+            <dt>Debts</dt><dd><a href="/prospera/accounts?show=debts"><Money Cents="worth.Household.DebtsCents" Debt="@(worth.Household.DebtsCents < 0)" /></a></dd>
             @if (worth.Household.DebtsCents < 0) { <dd class="sums-bar"><div class="meter hatch" style="width:@Width(-worth.Household.DebtsCents)" aria-hidden="true"></div></dd> }
         </dl>
         @if (old.Count > 0)
@@ -65,12 +65,12 @@
         <section class="part" aria-labelledby="person-@id">
             <div class="part-head">
                 <h2 id="person-@id"><span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName</span></h2>
-                <a class="amount" href="/accounts?person=@id"><Money Cents="person.Totals.NetCents" /></a>
+                <a class="amount" href="/prospera/accounts?person=@id"><Money Cents="person.Totals.NetCents" /></a>
             </div>
             @if (Before?.People.FirstOrDefault(p => p.PersonId == id) is { } then) { <p class="small"><WorthSince Cents="person.Totals.NetCents - then.AmountCents" From="Before!.Date.ToDay()" Added="WorthSince.AddedAt(points[^1], accounts, id)" /></p> }
             <dl class="sums">
-                <dt>Assets</dt><dd><a href="/accounts?person=@id&show=assets"><Money Cents="person.Totals.AssetsCents" /></a></dd>
-                <dt>Debts</dt><dd><a href="/accounts?person=@id&show=debts"><Money Cents="person.Totals.DebtsCents" Debt="@(person.Totals.DebtsCents < 0)" /></a></dd>
+                <dt>Assets</dt><dd><a href="/prospera/accounts?person=@id&show=assets"><Money Cents="person.Totals.AssetsCents" /></a></dd>
+                <dt>Debts</dt><dd><a href="/prospera/accounts?person=@id&show=debts"><Money Cents="person.Totals.DebtsCents" Debt="@(person.Totals.DebtsCents < 0)" /></a></dd>
             </dl>
         </section>
     }
@@ -78,7 +78,7 @@
 </PanelPage>
 
 @code {
-    public const string Address = "/net-worth";
+    public const string Address = "/prospera/net-worth";
 
     private static readonly (string Slug, string Name, HistoryRange Range)[] Periods = [("", "1 year", HistoryRange.OneYear), ("5-years", "5 years", HistoryRange.FiveYears), ("all", "All time", HistoryRange.All)];
 
@@ -114,8 +114,8 @@
         old =
         [
             .. read.Accounts.Where(a => a.ValueIsOld).Select(a => (a.Name, $"Last valued on {DayText.Short(a.ValueDate)}, more than {AccountText.OldValueDays} days ago",
-                accounts.FirstOrDefault(b => b.Id == a.AccountId)?.Source == BalanceSource.Holdings ? "/shares/prices" : $"/accounts/{a.AccountId}")),
-            .. accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents).Select(a => (a.Name, "No value yet, so it isn't counted", $"/accounts/{a.Id}")),
+                accounts.FirstOrDefault(b => b.Id == a.AccountId)?.Source == BalanceSource.Holdings ? "/prospera/shares/prices" : $"/prospera/accounts/{a.AccountId}")),
+            .. accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents).Select(a => (a.Name, "No value yet, so it isn't counted", $"/prospera/accounts/{a.Id}")),
         ];
         worth = read;
     }

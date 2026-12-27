@@ -1,7 +1,6 @@
 using System.Text;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
-using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 
 namespace Prospera.Server.Infrastructure;
@@ -47,15 +46,5 @@ internal sealed class RpcFailureInterceptor(ILogger<RpcFailureInterceptor> logge
             logger.LogError("{Method} failed: {Failure}", context.Method, SafeFailures.Describe(ex));
             throw new RpcException(new Status(StatusCode.Internal, "Something went wrong."));
         }
-    }
-}
-
-/// <summary>Logs a page's failure without its message; the exception handler then renders the error page.</summary>
-internal sealed class PageFailureLog(ILogger<PageFailureLog> logger) : IExceptionHandler
-{
-    public ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
-    {
-        logger.LogError("{Method} request failed: {Failure}", context.Request.Method, SafeFailures.Describe(exception));
-        return ValueTask.FromResult(false);
     }
 }

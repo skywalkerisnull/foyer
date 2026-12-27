@@ -1,4 +1,4 @@
-@page "/shares/{account:guid}/{security:guid}"
+@page "/prospera/shares/{account:guid}/{security:guid}"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Holdings
@@ -6,7 +6,7 @@
 @inject HouseholdClock Clock
 @inject NavigationManager Navigation
 @if (names is null || holding is null) { return; } @* still loading, or sent on *@
-<a class="back" href="/shares"><Icon Name="left" />Shares</a>
+<a class="back" href="/prospera/shares"><Icon Name="left" />Shares</a>
 <PageHead Title="@holding.Security.Code" Subtitle="@holding.Security.Name">
     <div class="actions">
         @if (IsOpen)
@@ -113,7 +113,7 @@
             <PanelLink Href="@($"{Address}/prices")" Query="false" Class="acc-group acc-group--link">Prices entered<Icon Name="right" /></PanelLink>
         </section>
         <section class="part" aria-label="Where it is">
-            <p class="acc-meta"><AccountOwners Account="inAccount" People="names.People" /><a class="tap" href="/accounts/@holding.AccountId">@inAccount.Name</a><span>@ShareText.Name(holding.Security.Exchange)</span>@if (holding.Security.PastCodes.Count > 0) { <span>Was @string.Join(", ", holding.Security.PastCodes)</span> }</p>
+            <p class="acc-meta"><AccountOwners Account="inAccount" People="names.People" /><a class="tap" href="/prospera/accounts/@holding.AccountId">@inAccount.Name</a><span>@ShareText.Name(holding.Security.Exchange)</span>@if (holding.Security.PastCodes.Count > 0) { <span>Was @string.Join(", ", holding.Security.PastCodes)</span> }</p>
             <NotAdvice />
         </section>
     </div>

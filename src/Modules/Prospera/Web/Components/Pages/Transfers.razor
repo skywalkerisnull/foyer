@@ -1,4 +1,4 @@
-@page "/transfers"
+@page "/prospera/transfers"
 @inject ProsperaApiClient Api
 @inject PageState State
 @using System.Globalization
@@ -70,14 +70,14 @@ else
                     {
                         <li>
                             <div class="row-main">
-                                <PanelLink Href="@($"/transactions/{side.TransactionId}")" Query="false" Class="row-name">@(side.AmountCents < 0 ? $"{side.AccountName} to {side.OtherAccountName}" : $"{side.OtherAccountName} to {side.AccountName}")</PanelLink>
+                                <PanelLink Href="@($"/prospera/transactions/{side.TransactionId}")" Query="false" Class="row-name">@(side.AmountCents < 0 ? $"{side.AccountName} to {side.OtherAccountName}" : $"{side.OtherAccountName} to {side.AccountName}")</PanelLink>
                                 <span class="row-meta">@DayText.Short(side.Date), @side.Description. @side.OtherAccountName doesn't show it.</span>
                             </div>
                             <div class="row-end--acts">
                                 <span class="amount"><Money Cents="Math.Abs(side.AmountCents)" /></span>
                                 @if (names.IsOpen(side.AccountId))
                                 {
-                                    <RowMenu Label="@Unique($"More for {MoneyText.Format(Math.Abs(side.AmountCents))} {side.AccountName} doesn't match")"><PanelLink Href="@($"/transfers/{side.TransactionId}/undo-missing")" Class="is-danger"><Icon Name="close" />It wasn't a transfer</PanelLink></RowMenu>
+                                    <RowMenu Label="@Unique($"More for {MoneyText.Format(Math.Abs(side.AmountCents))} {side.AccountName} doesn't match")"><PanelLink Href="@($"/prospera/transfers/{side.TransactionId}/undo-missing")" Class="is-danger"><Icon Name="close" />It wasn't a transfer</PanelLink></RowMenu>
                                 }
                             </div>
                         </li>
@@ -96,7 +96,7 @@ else
                         <li>
                             <div class="row-main">
                                 <span class="row-name">@TransferText.Joined(payment, names)</span>
-                                @foreach (var side in payment.Left.Concat(payment.Arrived)) { <PanelLink Href="@($"/transactions/{side.TransactionId}")" Query="false" Class="row-meta tr-side">@TransferText.Side(side, names)</PanelLink> }
+                                @foreach (var side in payment.Left.Concat(payment.Arrived)) { <PanelLink Href="@($"/prospera/transactions/{side.TransactionId}")" Query="false" Class="row-meta tr-side">@TransferText.Side(side, names)</PanelLink> }
                                 @if (TransferText.StillMissing(payment) is { } lost) { <span class="row-meta tr-why"><Icon Name="alert" /> @lost</span> }
                             </div>
                             <span class="amount"><Money Cents="payment.Left.Sum(s => -s.AmountCents)" /></span>
@@ -141,7 +141,7 @@ else
     private HashSet<string> waited = [];
     private readonly Dictionary<string, int> menus = [];
 
-    private string ConfirmAll => "/transfers/link-clear" + Context.Request.QueryString;
+    private string ConfirmAll => "/prospera/transfers/link-clear" + Context.Request.QueryString;
 
     private string Title => asked.Show switch
     {
@@ -227,7 +227,7 @@ else
         var open = new[] { transfer.Outgoing, transfer.Incoming }.All(t => t is null || names.IsOpen(t.AccountId));
         return @<li id="@("transfer-" + row.Id)">
             <div class="row-main">
-                <PanelLink Href="@($"/transactions/{row.Id}")" Query="false" Class="row-name">@from to @to</PanelLink>
+                <PanelLink Href="@($"/prospera/transactions/{row.Id}")" Query="false" Class="row-name">@from to @to</PanelLink>
                 <span class="row-meta">@DayText.Short(row.Date), @row.Description</span>
                 @if (together.Contains(row.Id)) { <span class="row-meta">Taken together with its other side</span> }
                 else if (TransferText.IsWaiting(row, names)) { <span class="row-meta">@(names.AccountName(row.TransferAccountId)), @TransferText.NotInRecords@(waited.Contains(row.Id) ? ". What may be its other side is in the matches to check." : "")</span> }
@@ -239,7 +239,7 @@ else
                 @if (open)
                 {
                     <RowMenu Label="@Unique($"More for {MoneyText.Format(Math.Abs(row.AmountCents))} from {from} to {to} on {DayText.Short(row.Date)}")">
-                        <PanelLink Href="@($"/transfers/{row.Id}/unlink")" Class="is-danger"><Icon Name="close" />Unlink</PanelLink>
+                        <PanelLink Href="@($"/prospera/transfers/{row.Id}/unlink")" Class="is-danger"><Icon Name="close" />Unlink</PanelLink>
                     </RowMenu>
                 }
             </div>

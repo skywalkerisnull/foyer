@@ -126,7 +126,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
 
         using var member = await client.SendAsync(ListTools(), Ct);
         using var refused = await assistant.SendAsync(ListTools(), Ct);
-        var access = await client.CallAsync<AssistantAccess>(HttpMethod.Get, "/v1/assistant");
+        var access = await client.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant");
 
         Assert.Equal(HttpStatusCode.NotFound, member.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
@@ -196,7 +196,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
         using var client = await fixture.ApiClientAsync(ProsperaRoles.Member, ProsperaFixture.NewSubject());
         client.DefaultRequestHeaders.Add(AssistantLoopback.Header, secret);
 
-        using var answer = await client.GetAsync("/v1/people", Ct);
+        using var answer = await client.GetAsync("/prospera/v1/people", Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
         Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(secret, StringComparison.Ordinal));
@@ -207,9 +207,9 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     {
         await using var scene = await AssistantScene.CreateAsync(fixture);
         // One whose budget would once have been made by reading it.
-        await scene.Home.PostAsync<Person>("/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
+        await scene.Home.PostAsync<Person>("/prospera/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
         using var assistant = await scene.AssistantAsync(fixture, scene.Secret);
-        var budgets = (await assistant.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/v1/budgets")).Budgets;
+        var budgets = (await assistant.CallAsync<ListBudgetsResponse>(HttpMethod.Get, "/prospera/v1/budgets")).Budgets;
         var before = await RowsAsync(scene);
 
         var called = new HashSet<string>();
@@ -220,18 +220,18 @@ public class AssistantAccessTests(ProsperaFixture fixture)
             called.Add(name);
         }
 
-        await Ask("AccountService/ListAccounts", HttpMethod.Get, "/v1/accounts?include_closed=true");
-        await Ask("BudgetService/ListBudgets", HttpMethod.Get, "/v1/budgets");
-        foreach (var budget in budgets) await Ask("BudgetService/GetBudgetPeriod", HttpMethod.Get, $"/v1/budgets/{budget.Id}/period?view=1");
-        await Ask("GoalService/ListGoalProgress", HttpMethod.Get, "/v1/goals:progress");
-        await Ask("NetWorthService/GetMoneyInOut", HttpMethod.Get, "/v1/money-in-out?year=2026&month=12");
-        await Ask("NetWorthService/GetNetWorth", HttpMethod.Get, "/v1/net-worth");
-        await Ask("NetWorthService/GetNetWorthHistory", HttpMethod.Get, "/v1/net-worth/history?range=3");
-        await Ask("PeopleService/ListPeople", HttpMethod.Get, "/v1/people");
-        await Ask("RecurringService/ListOccurrences", HttpMethod.Get, "/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=1&to.year=2027&to.month=3&to.day=1");
-        await Ask("ScenarioService/ListScenarios", HttpMethod.Get, "/v1/scenarios");
-        await Ask("ScenarioService/CompareScenarios", HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 5, Combinations = { new Combination { ScenarioIds = { scene.Rates.Id } } } });
-        await Ask("ScenarioService/TryChanges", HttpMethod.Post, "/v1/scenarios:try",
+        await Ask("AccountService/ListAccounts", HttpMethod.Get, "/prospera/v1/accounts?include_closed=true");
+        await Ask("BudgetService/ListBudgets", HttpMethod.Get, "/prospera/v1/budgets");
+        foreach (var budget in budgets) await Ask("BudgetService/GetBudgetPeriod", HttpMethod.Get, $"/prospera/v1/budgets/{budget.Id}/period?view=1");
+        await Ask("GoalService/ListGoalProgress", HttpMethod.Get, "/prospera/v1/goals:progress");
+        await Ask("NetWorthService/GetMoneyInOut", HttpMethod.Get, "/prospera/v1/money-in-out?year=2026&month=12");
+        await Ask("NetWorthService/GetNetWorth", HttpMethod.Get, "/prospera/v1/net-worth");
+        await Ask("NetWorthService/GetNetWorthHistory", HttpMethod.Get, "/prospera/v1/net-worth/history?range=3");
+        await Ask("PeopleService/ListPeople", HttpMethod.Get, "/prospera/v1/people");
+        await Ask("RecurringService/ListOccurrences", HttpMethod.Get, "/prospera/v1/recurring/occurrences?from.year=2026&from.month=12&from.day=1&to.year=2027&to.month=3&to.day=1");
+        await Ask("ScenarioService/ListScenarios", HttpMethod.Get, "/prospera/v1/scenarios");
+        await Ask("ScenarioService/CompareScenarios", HttpMethod.Post, "/prospera/v1/scenarios:compare", new CompareScenariosRequest { Years = 5, Combinations = { new Combination { ScenarioIds = { scene.Rates.Id } } } });
+        await Ask("ScenarioService/TryChanges", HttpMethod.Post, "/prospera/v1/scenarios:try",
             new TryChangesRequest { Years = 5, Changes = { new ScenarioChange { EndFlow = new() { FlowId = scene.Power.Id, On = Household.Day(2027, 3, 1) } } } });
 
         Assert.Equal(Marked, called.Order(StringComparer.Ordinal));

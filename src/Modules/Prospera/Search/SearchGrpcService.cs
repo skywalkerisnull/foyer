@@ -8,6 +8,7 @@ using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Holdings;
 using Prospera.Server.Infrastructure;
+using SearchHit = Prospera.Contracts.V1.SearchHit;
 
 namespace Prospera.Server.Search;
 

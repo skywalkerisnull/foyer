@@ -39,7 +39,7 @@ public class AccountApiTests(ProsperaFixture fixture)
         Assert.Equal(request.Owners, created.Owners);
         Assert.Equal(123_45, created.BalanceCents);
         Assert.Equal(created, await home.AccountAsync(created.Id));
-        Assert.Contains(created, (await home.GetAsync<ListAccountsResponse>("/v1/accounts")).Accounts);
+        Assert.Contains(created, (await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts);
     }
 
     [Theory]
@@ -54,7 +54,7 @@ public class AccountApiTests(ProsperaFixture fixture)
         var request = home.NewJointAccount();
         (request.Owners[0].BasisPoints, request.Owners[1].BasisPoints) = (alex, sam);
 
-        var refusal = await home.PostRawAsync("/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var refusal = await home.PostRawAsync("/prospera/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument);
 
         Assert.Equal("owners", Field(refusal));
     }
@@ -72,7 +72,7 @@ public class AccountApiTests(ProsperaFixture fixture)
 
         foreach (var request in new[] { twice, unknown, nobody })
         {
-            Assert.Equal("owners", Field(await home.PostRawAsync("/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
+            Assert.Equal("owners", Field(await home.PostRawAsync("/prospera/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
         }
     }
 
@@ -101,7 +101,7 @@ public class AccountApiTests(ProsperaFixture fixture)
         var request = home.NewAccount(kind);
         request.Source = source;
 
-        Assert.Equal("source", Field(await home.PostRawAsync("/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal("source", Field(await home.PostRawAsync("/prospera/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
     }
 
     [Theory]
@@ -121,7 +121,7 @@ public class AccountApiTests(ProsperaFixture fixture)
             default: request.OpeningBalanceCents = Fields.MaxCents + 1; break;
         }
 
-        Assert.Equal(field, Field(await home.PostRawAsync("/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
+        Assert.Equal(field, Field(await home.PostRawAsync("/prospera/v1/accounts", request).AssertRefusedAsync(StatusCode.InvalidArgument)));
     }
 
     [Fact]
@@ -134,13 +134,13 @@ public class AccountApiTests(ProsperaFixture fixture)
 
         var edit = Edit(loan);
         edit.Source = BalanceSource.Transactions;
-        loan = await home.PutAsync<Account>($"/v1/accounts/{loan.Id}", edit);
+        loan = await home.PutAsync<Account>($"/prospera/v1/accounts/{loan.Id}", edit);
         Assert.Equal(BalanceSource.Transactions, loan.Source);
 
         await home.RecordAsync(loan, Day(2026, 2, 1), -100);
         edit = Edit(loan);
         edit.Source = BalanceSource.Values;
-        await home.PutRawAsync($"/v1/accounts/{loan.Id}", edit).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PutRawAsync($"/prospera/v1/accounts/{loan.Id}", edit).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 
     [Fact]
@@ -149,15 +149,15 @@ public class AccountApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync(opening: 100);
         var close = new CloseAccountRequest { Version = account.Version };
-        await home.PostRawAsync($"/v1/accounts/{account.Id}:close", close).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/accounts/{account.Id}:close", close).AssertRefusedAsync(StatusCode.FailedPrecondition);
 
         var edit = Edit(account);
         edit.OpeningBalanceCents = 0;
-        var closed = await home.CloseAsync(await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit));
+        var closed = await home.CloseAsync(await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit));
 
         Assert.NotNull(closed.ClosedOn);
-        Assert.DoesNotContain((await home.GetAsync<ListAccountsResponse>("/v1/accounts")).Accounts, a => a.Id == account.Id);
-        Assert.Contains((await home.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true")).Accounts, a => a.Id == account.Id);
+        Assert.DoesNotContain((await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts, a => a.Id == account.Id);
+        Assert.Contains((await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true")).Accounts, a => a.Id == account.Id);
     }
 
     [Fact]
@@ -170,9 +170,9 @@ public class AccountApiTests(ProsperaFixture fixture)
         await home.RecordAsync(car, Day(2026, 6, 1), 0);
         CloseAccountRequest On(int month) => new() { Version = car.Version, ClosedOn = Day(2026, month, 1) };
 
-        await home.PostRawAsync($"/v1/accounts/{car.Id}:close", On(4)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync($"/v1/accounts/{car.Id}:close", On(5)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostAsync<Account>($"/v1/accounts/{car.Id}:close", On(6));
+        await home.PostRawAsync($"/prospera/v1/accounts/{car.Id}:close", On(4)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/accounts/{car.Id}:close", On(5)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{car.Id}:close", On(6));
 
         Assert.Equal(9_000_00, await BalanceAsOfAsync(car, new DateOnly(2026, 4, 30)));
         Assert.Equal(0, await BalanceAsOfAsync(car, new DateOnly(2026, 6, 1)));
@@ -186,7 +186,7 @@ public class AccountApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         await home.RecordAsync(account, Day(2026, 2, 1), 0);
         account = await home.CloseAsync(account);
-        var url = $"/v1/accounts/{account.Id}";
+        var url = $"/prospera/v1/accounts/{account.Id}";
 
         await home.PutRawAsync(url, Edit(account)).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await home.PostRawAsync($"{url}:close", new CloseAccountRequest { Version = account.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
@@ -208,11 +208,11 @@ public class AccountApiTests(ProsperaFixture fixture)
         // Only the shares change, which are rows of their own: the account's version must move all the same.
         var edit = Edit(opened);
         (edit.Owners[0].BasisPoints, edit.Owners[1].BasisPoints) = (7000, 3000);
-        var changed = await home.PutAsync<Account>($"/v1/accounts/{opened.Id}", edit);
+        var changed = await home.PutAsync<Account>($"/prospera/v1/accounts/{opened.Id}", edit);
 
         Assert.NotEqual(opened.Version, changed.Version);
-        await home.PutRawAsync($"/v1/accounts/{opened.Id}", Edit(opened)).AssertRefusedAsync(StatusCode.Aborted);
-        await home.PostRawAsync($"/v1/accounts/{opened.Id}:close", new CloseAccountRequest { Version = opened.Version }).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PutRawAsync($"/prospera/v1/accounts/{opened.Id}", Edit(opened)).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PostRawAsync($"/prospera/v1/accounts/{opened.Id}:close", new CloseAccountRequest { Version = opened.Version }).AssertRefusedAsync(StatusCode.Aborted);
         Assert.Equal(changed, await home.AccountAsync(opened.Id));
     }
 
@@ -226,7 +226,7 @@ public class AccountApiTests(ProsperaFixture fixture)
         await Task.WhenAll(home.RecordAsync(fund, Day(2026, 3, 1), 100), home.RecordAsync(fund, Day(2026, 3, 1), 200));
         await home.RecordAsync(fund, Day(2026, 3, 1), 300);
 
-        var value = Assert.Single((await home.GetAsync<ListValuesResponse>($"/v1/accounts/{fund.Id}/values")).Values);
+        var value = Assert.Single((await home.GetAsync<ListValuesResponse>($"/prospera/v1/accounts/{fund.Id}/values")).Values);
         Assert.Equal(300, value.AmountCents);
         Assert.False(value.HasCalculatedCents);
     }
@@ -249,7 +249,7 @@ public class AccountApiTests(ProsperaFixture fixture)
         Assert.Equal(200, fund.BalanceCents);
         Assert.Equal(Day(2026, 5, 10), fund.ValueDate);
 
-        using var deleted = await home.DeleteRawAsync($"/v1/accounts/{fund.Id}/values?date.year=2026&date.month=5&date.day=10");
+        using var deleted = await home.DeleteRawAsync($"/prospera/v1/accounts/{fund.Id}/values?date.year=2026&date.month=5&date.day=10");
         Assert.True(deleted.IsSuccessStatusCode);
         Assert.Equal(100, (await home.AccountAsync(fund.Id)).BalanceCents);
     }
@@ -264,8 +264,8 @@ public class AccountApiTests(ProsperaFixture fixture)
 
         Assert.Equal((700, 500), (value.AmountCents, value.CalculatedCents));
         Assert.Equal(500, (await home.AccountAsync(account.Id)).BalanceCents);
-        Assert.Equal(value, Assert.Single((await home.GetAsync<ListValuesResponse>($"/v1/accounts/{account.Id}/values")).Values));
-        Assert.Equal("date", Field(await home.PutRawAsync($"/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = Day(2025, 12, 31) })
+        Assert.Equal(value, Assert.Single((await home.GetAsync<ListValuesResponse>($"/prospera/v1/accounts/{account.Id}/values")).Values));
+        Assert.Equal("date", Field(await home.PutRawAsync($"/prospera/v1/accounts/{account.Id}/values", new RecordValueRequest { Date = Day(2025, 12, 31) })
             .AssertRefusedAsync(StatusCode.InvalidArgument)));
     }
 
@@ -277,10 +277,10 @@ public class AccountApiTests(ProsperaFixture fixture)
         var used = await home.AddAsync();
         await home.RecordAsync(used, Day(2026, 2, 1), 0);
 
-        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{empty.Id}");
-        await home.DeleteRawAsync($"/v1/accounts/{used.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/prospera/v1/accounts/{empty.Id}");
+        await home.DeleteRawAsync($"/prospera/v1/accounts/{used.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
 
-        await home.Client.CallRawAsync(HttpMethod.Get, $"/v1/accounts/{empty.Id}").AssertRefusedAsync(StatusCode.NotFound);
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/accounts/{empty.Id}").AssertRefusedAsync(StatusCode.NotFound);
         Assert.Equal(["deleted", "created"], (await home.ChangesAsync(empty.Id)).Select(c => c.Action));
     }
 
@@ -290,10 +290,10 @@ public class AccountApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync(home.NewJointAccount());
 
-        await home.DeleteRawAsync($"/v1/people/{home.Sam.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.DeleteRawAsync($"/prospera/v1/people/{home.Sam.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
 
-        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/v1/accounts/{account.Id}");
-        await home.Client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/v1/people/{home.Sam.Id}");
+        await home.Client.CallAsync<DeleteAccountResponse>(HttpMethod.Delete, $"/prospera/v1/accounts/{account.Id}");
+        await home.Client.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{home.Sam.Id}");
     }
 
     [Fact]
@@ -302,6 +302,6 @@ public class AccountApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture);
         using var stranger = await fixture.ApiClientAsync(Server.Auth.ProsperaRoles.Member, ProsperaFixture.NewSubject());
 
-        await stranger.CallRawAsync(HttpMethod.Post, "/v1/accounts", home.NewAccount()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await stranger.CallRawAsync(HttpMethod.Post, "/prospera/v1/accounts", home.NewAccount()).AssertRefusedAsync(StatusCode.FailedPrecondition);
     }
 }

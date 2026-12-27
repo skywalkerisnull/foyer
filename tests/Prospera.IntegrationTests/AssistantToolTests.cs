@@ -77,7 +77,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         // Another run without tax and super gives the same.
         using var tool = await scene.AssistantAsync(fixture, scene.Secret);
         var compared = await ReadAsync(client, "compare_what_ifs", new() { ["ids"] = new[] { scene.Rates.Id }, ["years"] = 5 });
-        var told = await tool.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 5, Combinations = { new Combination { ScenarioIds = { scene.Rates.Id } } } });
+        var told = await tool.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/prospera/v1/scenarios:compare", new CompareScenariosRequest { Years = 5, Combinations = { new Combination { ScenarioIds = { scene.Rates.Id } } } });
         Assert.Equal(told.Combinations[0].Summary.NetWorthDifferenceCents, (long)compared["what_ifs"]![0]!["net_worth_difference"]!["cents"]!);
         Assert.Equal(("Rates rise", true, true), ((string)compared["what_ifs"]![0]!["name"]!, (bool)compared["estimate"]!, (bool)compared["saved"]!));
 
@@ -87,7 +87,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.False((bool)tried["saved"]!);
 
         Assert.Equal(before, await AssistantAccessTests.RowsAsync(scene, "assistant_calls"));
-        var calls = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/v1/assistant/calls")).Calls;
+        var calls = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/prospera/v1/assistant/calls")).Calls;
         Assert.Equal(10, calls.Count);
         Assert.All(calls, c => Assert.Equal((scene.Home.Alex.DisplayName, false), (c.PersonName, c.Refused)));
         var asked = calls.Single(c => c.Tool == "list_bills");
@@ -101,7 +101,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await scene.BothAllowAsync();
         await using var client = await scene.ConnectAsync(fixture);
         // Tax is worked out, not planted.
-        var tax = (await scene.Home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 5 })).TaxYears
+        var tax = (await scene.Home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 5 })).TaxYears
             .SelectMany(y => new[] { y.TaxableCents, y.PayableCents, y.WithheldCents, y.SettledCents }.Concat(y.Lines.Select(l => l.Cents)).Concat(y.Components.Select(c => c.Cents)))
             .Select(Math.Abs).Where(c => c > 0).ToHashSet();
         Assert.True(tax.Count > 10);
@@ -206,7 +206,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.True((await scene.AllowAsync(scene.Sam)).On);
         await AllAnswer();
 
-        var stopped = await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:stop", new StopAssistantRequest());
+        var stopped = await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
         Assert.False(stopped.On);
         await AllRefuse("the other stopped it");
 
@@ -218,27 +218,27 @@ public class AssistantToolTests(ProsperaFixture fixture)
 
         // Someone who starts signing in later hasn't agreed.
         var kim = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("kim"));
-        var person = await kim.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
+        var person = await kim.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
         await AllRefuse("a new person signs in");
         await scene.AllowAsync(kim);
         await AllAnswer();
 
         // Unlinking them ends the others' agreements too, and whoever signs in next as the same person hasn't agreed.
-        await kim.CallAsync<Person>(HttpMethod.Post, $"/v1/people/{person.Id}:unlink", new UnlinkPersonRequest { Id = person.Id, Version = person.Version });
+        await kim.CallAsync<Person>(HttpMethod.Post, $"/prospera/v1/people/{person.Id}:unlink", new UnlinkPersonRequest { Id = person.Id, Version = person.Version });
         await AllRefuse("someone was unlinked");
-        await scene.Sam.CallRawAsync(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
+        await scene.Sam.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
         await AllRefuse("someone has no sign-in");
         var next = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("next"));
-        await next.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { PersonId = person.Id });
+        await next.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = person.Id });
         await AllRefuse("another sign-in took a person over");
         await scene.BothAllowAsync();
         await AllRefuse("whoever took a person over hasn't agreed");
         await scene.AllowAsync(next);
         await AllAnswer();
-        await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:stop", new StopAssistantRequest());
+        await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
         await AllRefuse("one of three stopped it");
 
-        var calls = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/v1/assistant/calls")).Calls;
+        var calls = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/prospera/v1/assistant/calls")).Calls;
         Assert.Equal((50, true, 0), (calls.Count, calls[0].Refused, calls[0].Rows));
 
         async Task AllRefuse(string why)
@@ -271,7 +271,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await scene.AllowAsync(scene.Home.Client);
 
         var agreement = await fixture.WithDatabaseAsync(db => db.AssistantAgreements.SingleAsync(Ct), scene.Host);
-        await scene.Home.PostAsync<AssistantAccess>("/v1/assistant:stop", new StopAssistantRequest());
+        await scene.Home.PostAsync<AssistantAccess>("/prospera/v1/assistant:stop", new StopAssistantRequest());
 
         Assert.Equal(TimeSpan.FromDays(90), agreement.EndsAt - agreement.AgreedAt);
         Assert.InRange(agreement.AgreedAt, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1));
@@ -322,7 +322,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
             return await db.SaveChangesAsync(Ct);
         }, scene.Host);
 
-        var shown = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/v1/assistant/calls")).Calls;
+        var shown = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/prospera/v1/assistant/calls")).Calls;
         await Server.Assistant.AssistantCallCleaner.CleanAsync(scene.Host.Services, Ct);
         var left = await fixture.WithDatabaseAsync(db => db.AssistantCalls.Select(c => c.Rows).ToListAsync(Ct), scene.Host);
 
@@ -354,9 +354,9 @@ public class AssistantToolTests(ProsperaFixture fixture)
         foreach (var change in changes)
         {
             var request = new TryChangesRequest { Years = 1, Changes = { change } };
-            await tool.CallRawAsync(HttpMethod.Post, "/v1/scenarios:try", request).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
+            await tool.CallRawAsync(HttpMethod.Post, "/prospera/v1/scenarios:try", request).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
             // A person may, though a pay is changed or ended as a pay.
-            if (change.ChangeFlow is null && change.EndFlow is null) await scene.Home.PostAsync<TryChangesResponse>("/v1/scenarios:try", request);
+            if (change.ChangeFlow is null && change.EndFlow is null) await scene.Home.PostAsync<TryChangesResponse>("/prospera/v1/scenarios:try", request);
         }
 
         foreach (var kind in new[] { "change_pay", "add_pay", "set_wage_growth" })
@@ -464,7 +464,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
 
         async Task<long> PagesAsync()
         {
-            var forecast = await scene.Home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 5 });
+            var forecast = await scene.Home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 5 });
             return forecast.Points[^1].NetWorthCents;
         }
 
@@ -473,15 +473,15 @@ public class AssistantToolTests(ProsperaFixture fixture)
             var version = (await fixture.WithDatabaseAsync(db => db.PayDetails.SingleAsync(Ct), scene.Host)).Version;
             var request = new SetPayDetailRequest { Version = version, GrossYearlyCents = gross, SacrificePerPayCents = sacrifice, SuperAccountId = scene.Super.Id };
             if (net is { } cents) request.NetPerPayCents = cents;
-            await scene.Home.PutAsync<PayDetail>($"/v1/recurring/{scene.Pay.Id}/pay", request);
+            await scene.Home.PutAsync<PayDetail>($"/prospera/v1/recurring/{scene.Pay.Id}/pay", request);
         }
 
-        Task TaxAsync(long deductions) => scene.Home.PutAsync<PersonTax>($"/v1/people/{scene.Home.Alex.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = deductions });
+        Task TaxAsync(long deductions) => scene.Home.PutAsync<PersonTax>($"/prospera/v1/people/{scene.Home.Alex.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = deductions });
 
         async Task RentalAsync(long works, bool reduces)
         {
             var version = (await fixture.WithDatabaseAsync(db => db.RentalDetails.SingleAsync(Ct), scene.Host)).Version;
-            await scene.Home.PutAsync<RentalDetail>($"/v1/accounts/{scene.Flat.Id}/rental", new SetRentalDetailRequest { Version = version, CapitalWorksYearlyCents = works, LossesReduceOtherIncome = reduces, ItemIds = { scene.Rent.Id } });
+            await scene.Home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{scene.Flat.Id}/rental", new SetRentalDetailRequest { Version = version, CapitalWorksYearlyCents = works, LossesReduceOtherIncome = reduces, ItemIds = { scene.Rent.Id } });
         }
     }
 
@@ -495,7 +495,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         (request.Name, request.Source) = ("Index funds", BalanceSource.Holdings);
         var account = await scene.Home.AddAsync(request);
         const long Unit = 100_000_000;
-        var bought = await scene.Home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        var bought = await scene.Home.PostAsync<HoldingEntry>("/prospera/v1/holdings/entries", new CreateEntryRequest
         {
             AccountId = account.Id, NewSecurity = new() { Code = "ZQCODE", Name = "ZQSECURITY", Exchange = SecurityExchange.Asx, Kind = SecurityKind.Etf }, Kind = HoldingEntryKind.Buy,
             Date = Household.Day(2026, 12, 10), UnitsE8 = 10 * Unit, AmountCents = 1_234_50, Reference = "ZQREFERENCE",
@@ -506,7 +506,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.Null(await ValuedOnAsync("Index funds"));
         Assert.NotNull(await ValuedOnAsync("Shares"));
 
-        await scene.Home.PutAsync<SecurityPrice>($"/v1/securities/{bought.SecurityId}/prices", new RecordPriceRequest { Date = Household.Day(2026, 12, 18), PriceMicros = 150_000_000 });
+        await scene.Home.PutAsync<SecurityPrice>($"/prospera/v1/securities/{bought.SecurityId}/prices", new RecordPriceRequest { Date = Household.Day(2026, 12, 18), PriceMicros = 150_000_000 });
         var told = await AnswersAsync();
         Assert.Contains("150000", told["list_accounts"], StringComparison.Ordinal);
         Assert.All(told.Values, answer => Assert.DoesNotContain("ZQCODE", answer, StringComparison.Ordinal));
@@ -514,8 +514,8 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.All(told.Values, answer => Assert.DoesNotContain("ZQREFERENCE", answer, StringComparison.Ordinal));
 
         // Neither what was paid, nor when, nor a dividend with its franking credit, changes anything.
-        await scene.Home.PutAsync<HoldingEntry>($"/v1/holdings/entries/{bought.Id}", new UpdateEntryRequest { Id = bought.Id, Version = bought.Version, Date = Household.Day(2026, 12, 14), UnitsE8 = 10 * Unit, AmountCents = 1_400_00, BrokerageCents = 9_95 });
-        await scene.Home.PostAsync<HoldingEntry>("/v1/holdings/entries", new CreateEntryRequest
+        await scene.Home.PutAsync<HoldingEntry>($"/prospera/v1/holdings/entries/{bought.Id}", new UpdateEntryRequest { Id = bought.Id, Version = bought.Version, Date = Household.Day(2026, 12, 14), UnitsE8 = 10 * Unit, AmountCents = 1_400_00, BrokerageCents = 9_95 });
+        await scene.Home.PostAsync<HoldingEntry>("/prospera/v1/holdings/entries", new CreateEntryRequest
         {
             AccountId = account.Id, SecurityId = bought.SecurityId, Kind = HoldingEntryKind.Dividend, Date = Household.Day(2026, 12, 17), AmountCents = 70_00, FrankedCents = 70_00, FrankingCreditCents = 30_00,
         });
@@ -544,10 +544,10 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await using var scene = await CreateAsync(fixture);
         await scene.BothAllowAsync();
         await using var client = await scene.ConnectAsync(fixture);
-        var budget = (await scene.Home.GetAsync<ListBudgetsResponse>("/v1/budgets")).Budgets.Single(b => b.PersonId == scene.Home.Alex.Id);
-        await scene.Home.PutAsync<Budget>($"/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = Household.Day(2026, 10, 26) });
+        var budget = (await scene.Home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets.Single(b => b.PersonId == scene.Home.Alex.Id);
+        await scene.Home.PutAsync<Budget>($"/prospera/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Version = budget.Version, StartWeek = Household.Day(2026, 10, 26) });
         var category = await scene.Home.AddCategoryAsync();
-        await scene.Home.PostAsync<Envelope>($"/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
+        await scene.Home.PostAsync<Envelope>($"/prospera/v1/budgets/{budget.Id}/envelopes", new CreateEnvelopeRequest
         {
             BudgetId = budget.Id, Name = "Books", Kind = EnvelopeKind.Spending, WeeklyCents = 7_000, StartWeek = Household.Day(2026, 11, 2), CategoryIds = { category.Id },
         });
@@ -567,18 +567,18 @@ public class AssistantToolTests(ProsperaFixture fixture)
     {
         await using var scene = await EmptyAsync(fixture);
         await scene.AllowAsync(scene.Home.Client);
-        var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
+        var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/prospera/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
 
-        await scene.Home.PostAsync<Person>($"/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
+        await scene.Home.PostAsync<Person>($"/prospera/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
 
-        var access = await scene.Home.GetAsync<AssistantAccess>("/v1/assistant");
+        var access = await scene.Home.GetAsync<AssistantAccess>("/prospera/v1/assistant");
         Assert.False(access.On);
         Assert.All(access.People, p => Assert.Null(p.Until));
         Assert.Equal(["Alex", "Sam"], access.People.Select(p => p.DisplayName[..Math.Min(p.DisplayName.Length, 4)].TrimEnd('-')).Order(StringComparer.Ordinal));
         Assert.Equal(0, await fixture.WithDatabaseAsync(db => db.AssistantAgreements.CountAsync(Ct), scene.Host));
         Assert.Equal("stopped_by_unlinking", (await scene.Home.ChangesAsync(sam.Id)).First(c => c.RecordType == "assistant").Action);
         using var page = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
-        Assert.Contains("by unlinking Sam", await page.GetStringAsync("/changes", Ct), StringComparison.Ordinal);
+        Assert.Contains("by unlinking Sam", await page.GetStringAsync("/prospera/changes", Ct), StringComparison.Ordinal);
     }
 
     /// <summary>Sam's figures would go out with the household's, and he can't say no.</summary>
@@ -586,16 +586,16 @@ public class AssistantToolTests(ProsperaFixture fixture)
     public async Task Nobody_can_turn_it_on_alone_by_unlinking_the_other()
     {
         await using var scene = await EmptyAsync(fixture);
-        var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
-        await scene.Home.PostAsync<Person>($"/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
+        var sam = (await scene.Home.GetAsync<ListPeopleResponse>("/prospera/v1/people")).People.Single(p => p.Id == scene.Home.Sam.Id);
+        await scene.Home.PostAsync<Person>($"/prospera/v1/people/{sam.Id}:unlink", new UnlinkPersonRequest { Id = sam.Id, Version = sam.Version });
 
-        await scene.Home.Client.CallRawAsync(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
+        await scene.Home.Client.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
 
-        Assert.False((await scene.Home.GetAsync<AssistantAccess>("/v1/assistant")).On);
+        Assert.False((await scene.Home.GetAsync<AssistantAccess>("/prospera/v1/assistant")).On);
         await using var client = await scene.ConnectAsync(fixture);
         Assert.True((await CallAsync(client, "list_accounts", [])).Refused);
         using var browser = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
-        var html = System.Net.WebUtility.HtmlDecode(await browser.GetStringAsync("/profile/assistant", Ct));
+        var html = System.Net.WebUtility.HtmlDecode(await browser.GetStringAsync("/prospera/profile/assistant", Ct));
         Assert.Contains($"It can't be turned on while {sam.DisplayName} has no sign-in", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Allow for 90 days", html, StringComparison.Ordinal);
     }
@@ -606,9 +606,9 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase();
         var subject = ProsperaFixture.NewSubject("only");
         using var only = await fixture.ApiClientAsync(host, "member", subject);
-        await only.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Only" });
+        await only.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Only" });
 
-        Assert.True((await only.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest())).On);
+        Assert.True((await only.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest())).On);
     }
 
     /// <summary>One that was given up on is still being worked out: another would wait behind it, and so on without end.</summary>
@@ -647,7 +647,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
             Assert.Contains("busy", text, StringComparison.Ordinal);
         }
 
-        await scene.Home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1 });
+        await scene.Home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
         go.SetResult();
         var answered = false;
         for (var i = 0; i < 100 && !answered; i++, await Task.Delay(100, Ct)) answered = !(await CallAsync(client, "get_forecast", [])).Refused;
@@ -664,7 +664,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(Ct);
             await Server.Assistant.AssistantAgreements.LockPeopleAsync(db, Ct);
-            var asked = scene.Sam.CallRawAsync(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
+            var asked = scene.Sam.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest());
             await Task.Delay(500, Ct);
             Assert.False(asked.IsCompleted);
             await db.People.Where(p => p.Id == sam).ExecuteUpdateAsync(s => s.SetProperty(p => p.Issuer, (string?)null).SetProperty(p => p.Subject, (string?)null), Ct);
@@ -680,7 +680,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
     public async Task Whoever_links_to_a_person_has_no_agreement_of_someone_before()
     {
         await using var scene = await EmptyAsync(fixture);
-        var kim = await scene.Home.PostAsync<Person>("/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
+        var kim = await scene.Home.PostAsync<Person>("/prospera/v1/people", new CreatePersonRequest { DisplayName = "Kim" });
         await fixture.WithDatabaseAsync(async db =>
         {
             db.AssistantAgreements.Add(new() { PersonId = Guid.Parse(kim.Id), AgreedAt = DateTimeOffset.UtcNow, EndsAt = DateTimeOffset.UtcNow.AddDays(90) });
@@ -688,9 +688,9 @@ public class AssistantToolTests(ProsperaFixture fixture)
         }, scene.Host);
 
         using var next = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("kim"));
-        await next.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { PersonId = kim.Id });
+        await next.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = kim.Id });
 
-        Assert.False((await next.CallAsync<AssistantAccess>(HttpMethod.Get, "/v1/assistant")).People.Single(p => p.PersonId == kim.Id).Agreed);
+        Assert.False((await next.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant")).People.Single(p => p.PersonId == kim.Id).Agreed);
     }
 
     [Fact]
@@ -710,7 +710,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         ListAssistantCallsResponse page;
         do
         {
-            page = await scene.Home.GetAsync<ListAssistantCallsResponse>($"/v1/assistant/calls?page_token={token}");
+            page = await scene.Home.GetAsync<ListAssistantCallsResponse>($"/prospera/v1/assistant/calls?page_token={token}");
             seen.AddRange(page.Calls);
             token = page.NextPageToken;
         }
@@ -719,9 +719,9 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.Equal((111, "get_forecast"), (seen.Count, seen[^1].Tool));
         Assert.Equal([(2, "get_overview", 100, 0), (2, "list_goals", 10, 3), (1, "get_forecast", 1, 0)], page.Days.Select(d => (d.Day.Day, d.Tool, d.Calls, d.Refused)));
         using var browser = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
-        var html = await browser.GetStringAsync("/profile/assistant", Ct);
+        var html = await browser.GetStringAsync("/prospera/profile/assistant", Ct);
         Assert.Contains("Names and budgets: 100", html, StringComparison.Ordinal);
-        Assert.Contains("/profile/assistant?calls=", html, StringComparison.Ordinal);
+        Assert.Contains("/prospera/profile/assistant?calls=", html, StringComparison.Ordinal);
     }
 
     [Fact]

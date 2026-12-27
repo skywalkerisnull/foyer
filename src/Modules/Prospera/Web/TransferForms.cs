@@ -5,25 +5,25 @@ internal static class TransferForms
 {
     private const string Page = TransfersAsked.Page;
 
-    public static void MapTransferForms(this WebApplication app)
+    public static void MapTransferForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/transfers/link/{outId}/{inId}", Page, async (HttpContext context, string outId, string inId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transfers/link/{outId}/{inId}", Page, async (HttpContext context, string outId, string inId, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.LinkTransferAsync(new() { OutId = outId, InId = inId }, ct);
             return Back(context, 1);
         });
 
-        app.MapForm("/transfers/link-clear", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transfers/link-clear", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, await api.LinkUnambiguousTransfersAsync(ct)));
 
         // The same, for one whose other side is missing.
-        app.MapForm("/transfers/{id}/undo-missing", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transfers/{id}/undo-missing", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.UnlinkTransferAsync(id, ct);
             return Back(context);
         });
 
-        app.MapForm("/transfers/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transfers/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.UnlinkTransferAsync(id, ct);
             return Back(context);

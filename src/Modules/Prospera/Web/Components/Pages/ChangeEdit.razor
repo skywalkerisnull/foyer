@@ -1,11 +1,11 @@
-@page "/whatif/{id:guid}/changes/{change:guid}/save"
+@page "/prospera/whatif/{id:guid}/changes/{change:guid}/save"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (view is null) { return; } @* still loading *@
-<PanelPage Title="@view.Of(edited).What" Subtitle="@view.Scenario.Name" Back="@($"/whatif/{Id}")">
+<PanelPage Title="@view.Of(edited).What" Subtitle="@view.Scenario.Name" Back="@($"/prospera/whatif/{Id}")">
     <div class="row">
         @if (at > 0) { <PostButton Action="@(Action + "/up")" Label="Move up" Said="Moved" /> }
         @if (at < view.Scenario.Changes.Count - 1) { <PostButton Action="@(Action + "/down")" Label="Move down" Said="Moved" /> }
@@ -31,7 +31,7 @@
     private ScenarioChange edited = null!;
     private int at;
 
-    private string Action => $"/whatif/{Id}/changes/{Change}";
+    private string Action => $"/prospera/whatif/{Id}/changes/{Change}";
 
     protected override async Task OnInitializedAsync()
     {

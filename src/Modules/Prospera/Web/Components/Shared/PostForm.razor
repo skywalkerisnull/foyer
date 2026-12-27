@@ -31,7 +31,7 @@
 @code {
     [CascadingParameter] private PanelPage? Panel { get; set; }
 
-    /// <summary>The MapForm address, without a query: <c>/people/add</c>.</summary>
+    /// <summary>The MapForm address, without a query: <c>/prospera/people/add</c>.</summary>
     [Parameter, EditorRequired] public string Action { get; set; } = "";
     /// <summary>The button: it names the act.</summary>
     [Parameter, EditorRequired] public string Submit { get; set; } = "";
@@ -57,7 +57,7 @@
     public RefusedForm? Refused => State.Refused is { } refused && refused.Action == Action ? refused : null;
 
     /// <summary>An input's id: unique on the page, as the form's address is.</summary>
-    public string IdOf(string field) => $"{Action.Trim('/').Replace('/', '-')}-{field}";
+    public string IdOf(string field) => $"{ProsperaAddress.Within(Action).Trim('/').Replace('/', '-')}-{field}";
 
     private HttpRequest Request => Accessor.HttpContext!.Request;
 

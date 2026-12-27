@@ -8,7 +8,7 @@ namespace Prospera.Server.Web;
 /// <summary>What the money flow page calls things, and where they lead.</summary>
 internal static class FlowText
 {
-    public const string Page = "/flow";
+    public const string Page = "/prospera/flow";
 
     /// <summary>The view by category, in the page's address.</summary>
     public const string Categories = "categories";

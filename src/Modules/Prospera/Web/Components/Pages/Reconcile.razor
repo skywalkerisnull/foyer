@@ -1,4 +1,4 @@
-@page "/reconcile"
+@page "/prospera/reconcile"
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
@@ -7,7 +7,7 @@
 {
     <EmptyState Title="Nothing to reconcile yet">
         <p>Bank accounts, credit cards and loans with transactions can be reconciled.</p>
-        <a class="btn btn--primary" href="/accounts">Go to accounts</a>
+        <a class="btn btn--primary" href="/prospera/accounts">Go to accounts</a>
     </EmptyState>
 }
 else
@@ -20,7 +20,7 @@ else
                 var act = row.OpenStatementDate is null ? "Start" : "Carry on";
                 <li>
                     <span class="row-main">
-                        <a class="row-name" href="/accounts/@row.AccountId/reconcile" aria-label="@($"{act} reconciling {name}")">@name</a>
+                        <a class="row-name" href="/prospera/accounts/@row.AccountId/reconcile" aria-label="@($"{act} reconciling {name}")">@name</a>
                         <span class="row-meta">@(row.ReconciledTo is { } to ? $"Reconciled to {DayText.Short(to)}" : "Never reconciled") · @ImportWords.Count(row.UnreconciledCount, "transaction") @(row.ReconciledTo is null ? "to check" : "since")@(row.EarlierCount > 0 ? $", {row.EarlierCount} of them dated before then" : "")</span>
                         @if (row.DisagreesOn is { } on) { <span><span class="badge badge--warn"><Icon Name="alert" />No longer agrees: the statement of @DayText.Short(on) is out by @MoneyText.Format(Math.Abs(row.DisagreesCents))</span></span> }
                     </span>

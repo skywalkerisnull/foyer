@@ -25,11 +25,11 @@ public class RecurringApiTests(ProsperaFixture fixture)
         FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText,
     };
 
-    private static Task<RecurringItem> AddAsync(Household home, CreateRecurringItemRequest request) => home.PostAsync<RecurringItem>("/v1/recurring", request);
+    private static Task<RecurringItem> AddAsync(Household home, CreateRecurringItemRequest request) => home.PostAsync<RecurringItem>("/prospera/v1/recurring", request);
 
     private static async Task AssertFieldAsync(Household home, CreateRecurringItemRequest request, string field)
     {
-        var error = await home.PostRawAsync("/v1/recurring", request).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var error = await home.PostRawAsync("/prospera/v1/recurring", request).AssertRefusedAsync(StatusCode.InvalidArgument);
         Assert.Equal([field], error.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()));
     }
 
@@ -98,7 +98,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
         await AssertFieldAsync(home, Bill(account, new Category(), Day(2026, 1, 1)), "category_id");
         await AssertFieldAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 1, 1), 8900), "amount_cents");
         var archived = await home.AddCategoryAsync();
-        await home.PostAsync<Category>($"/v1/categories/{archived.Id}:archive", new ArchiveCategoryRequest { Version = archived.Version });
+        await home.PostAsync<Category>($"/prospera/v1/categories/{archived.Id}:archive", new ArchiveCategoryRequest { Version = archived.Version });
         await AssertFieldAsync(home, Bill(account, archived, Day(2026, 1, 1)), "category_id");
     }
 
@@ -141,7 +141,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
         await RefusedAsync("name", r => r.Name = "");
         await RefusedAsync("kind", r => r.Kind = RecurringKind.Unspecified);
         await RefusedAsync("person_id", r => r.PersonId = home.Alex.Id);
-        await home.Client.CallRawAsync(HttpMethod.Get, "/v1/recurring/occurrences?from.year=2026&from.month=1&from.day=1&to.year=2028&to.month=1&to.day=3")
+        await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/recurring/occurrences?from.year=2026&from.month=1&from.day=1&to.year=2028&to.month=1&to.day=3")
             .AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 
@@ -153,17 +153,17 @@ public class RecurringApiTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 10, 12)));
         await home.SpendAsync(account, Day(2026, 11, 13), -8900, "Internet Co 12");
-        await home.PostAsync<Occurrence>($"/v1/recurring/{item.Id}:skip", new SkipOccurrenceRequest { Due = Day(2027, 1, 12) });
+        await home.PostAsync<Occurrence>($"/prospera/v1/recurring/{item.Id}:skip", new SkipOccurrenceRequest { Due = Day(2027, 1, 12) });
 
-        item = await home.PostAsync<RecurringItem>($"/v1/recurring/{item.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 12, 12), Version = item.Version });
+        item = await home.PostAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 12, 12), Version = item.Version });
 
         Assert.Null(item.NextDue);
         var due = await DueAsync(home, item, Day(2026, 1, 1), Day(2027, 6, 30));
         Assert.Equal([(Day(2026, 10, 12), OccurrenceState.Missed), (Day(2026, 11, 12), OccurrenceState.Paid), (Day(2026, 12, 12), OccurrenceState.Late)], due.Select(o => (o.Due, o.State)));
         // The skip was for a date that is no longer due.
         Assert.False(await fixture.WithDatabaseAsync(db => Task.FromResult(db.RecurringExceptions.Any()), host));
-        await home.PostRawAsync($"/v1/recurring/{item.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 10, 11), Version = item.Version }).AssertRefusedAsync(StatusCode.InvalidArgument);
-        await home.PostRawAsync($"/v1/recurring/{item.Id}:skip", new SkipOccurrenceRequest { Due = Day(2027, 1, 12) }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync($"/prospera/v1/recurring/{item.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 10, 11), Version = item.Version }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync($"/prospera/v1/recurring/{item.Id}:skip", new SkipOccurrenceRequest { Due = Day(2027, 1, 12) }).AssertRefusedAsync(StatusCode.InvalidArgument);
     }
 
     [Fact]
@@ -177,15 +177,15 @@ public class RecurringApiTests(ProsperaFixture fixture)
         var item = await AddAsync(home, Bill(account, category, Day(2026, 12, 29)));
         var paid = await home.SpendAsync(account, Day(2026, 12, 25), -8900, "Internet Co");
 
-        await home.DeleteRawAsync($"/v1/recurring/{item.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.DeleteRawAsync($"/prospera/v1/recurring/{item.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
         // The category is in use meanwhile, and so is the account.
-        await home.DeleteRawAsync($"/v1/categories/{category.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
-        Assert.True((await home.GetAsync<ListCategoriesResponse>("/v1/categories")).Categories.Single(c => c.Id == category.Id).InUse);
+        await home.DeleteRawAsync($"/prospera/v1/categories/{category.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.True((await home.GetAsync<ListCategoriesResponse>("/prospera/v1/categories")).Categories.Single(c => c.Id == category.Id).InUse);
 
-        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/v1/transactions/{paid.Id}");
-        await home.DeleteRawAsync($"/v1/accounts/{account.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.Client.CallAsync<DeleteRecurringItemResponse>(HttpMethod.Delete, $"/v1/recurring/{item.Id}");
-        await home.DeleteRawAsync($"/v1/recurring/{item.Id}").AssertRefusedAsync(StatusCode.NotFound);
+        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/prospera/v1/transactions/{paid.Id}");
+        await home.DeleteRawAsync($"/prospera/v1/accounts/{account.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.Client.CallAsync<DeleteRecurringItemResponse>(HttpMethod.Delete, $"/prospera/v1/recurring/{item.Id}");
+        await home.DeleteRawAsync($"/prospera/v1/recurring/{item.Id}").AssertRefusedAsync(StatusCode.NotFound);
     }
 
     [Fact]
@@ -199,12 +199,12 @@ public class RecurringApiTests(ProsperaFixture fixture)
         var paid = await home.SpendAsync(account, Day(2026, 12, 14), -8900, "Internet Co", category.Id);
 
         // Matching goes by account, text, date and amount: the category plays no part in it.
-        await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id }, CategoryId = other.Id });
+        await home.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { Ids = { paid.Id }, CategoryId = other.Id });
         Assert.Equal((OccurrenceState.Paid, paid.Id), Assert.Single(await DueAsync(home, item, Day(2026, 12, 1), Day(2026, 12, 31))) is var due ? (due.State, due.TransactionId) : default);
 
         // What the transaction itself says does, as soon as it is changed.
         paid = await home.ReadAsync(paid);
-        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/v1/transactions/{paid.Id}", new UpdateTransactionRequest { Version = paid.Version, Description = "Elsewhere" });
+        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{paid.Id}", new UpdateTransactionRequest { Version = paid.Version, Description = "Elsewhere" });
         Assert.Equal(OccurrenceState.Late, Assert.Single(await DueAsync(home, item, Day(2026, 12, 1), Day(2026, 12, 31))).State);
     }
 
@@ -235,14 +235,14 @@ public class RecurringApiTests(ProsperaFixture fixture)
         var elsewhere = await home.SpendAsync(await home.AddAsync(), Day(2026, 12, 1), -8900, "Internet Co");
         MatchOccurrenceRequest Match(Date due, Transaction transaction) => new() { Due = due, TransactionId = transaction.Id };
 
-        await home.PostAsync<Occurrence>($"/v1/recurring/{item.Id}:match", Match(Day(2026, 11, 12), paid));
-        await home.PostRawAsync($"/v1/recurring/{item.Id}:match", Match(Day(2026, 12, 12), paid)).AssertRefusedAsync(StatusCode.FailedPrecondition);
-        await home.PostRawAsync($"/v1/recurring/{item.Id}:match", Match(Day(2026, 12, 12), refund)).AssertRefusedAsync(StatusCode.InvalidArgument);
-        await home.PostRawAsync($"/v1/recurring/{item.Id}:match", Match(Day(2026, 12, 12), elsewhere)).AssertRefusedAsync(StatusCode.InvalidArgument);
-        await home.DeleteRawAsync($"/v1/recurring/{item.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostAsync<Occurrence>($"/prospera/v1/recurring/{item.Id}:match", Match(Day(2026, 11, 12), paid));
+        await home.PostRawAsync($"/prospera/v1/recurring/{item.Id}:match", Match(Day(2026, 12, 12), paid)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"/prospera/v1/recurring/{item.Id}:match", Match(Day(2026, 12, 12), refund)).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.PostRawAsync($"/prospera/v1/recurring/{item.Id}:match", Match(Day(2026, 12, 12), elsewhere)).AssertRefusedAsync(StatusCode.InvalidArgument);
+        await home.DeleteRawAsync($"/prospera/v1/recurring/{item.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
 
         // When the transaction goes, so does the correction.
-        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/v1/transactions/{paid.Id}");
+        await home.Client.CallAsync<DeleteTransactionResponse>(HttpMethod.Delete, $"/prospera/v1/transactions/{paid.Id}");
         Assert.Equal((OccurrenceState.Missed, false), (await DueAsync(home, item, Day(2026, 11, 12), Day(2026, 11, 12))) is [var due] ? (due.State, due.Corrected) : default);
     }
 
@@ -253,13 +253,13 @@ public class RecurringApiTests(ProsperaFixture fixture)
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 12, 12)));
-        account = await home.PostAsync<Account>($"/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version, ClosedOn = Day(2026, 12, 20) });
+        account = await home.PostAsync<Account>($"/prospera/v1/accounts/{account.Id}:close", new CloseAccountRequest { Version = account.Version, ClosedOn = Day(2026, 12, 20) });
 
         Assert.Equal(Day(2026, 12, 12), Assert.Single(await DueAsync(home, item, Day(2026, 12, 1), Day(2027, 12, 1))).Due);
         // The item can still be changed, but nothing new can be put on the account.
         var edit = Edit(item);
         edit.Name = "Old internet";
-        await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", edit);
+        await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", edit);
         await AssertFieldAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 12, 12)), "account_id");
     }
 
@@ -334,7 +334,7 @@ public class RecurringApiTests(ProsperaFixture fixture)
         {
             var edit = Edit(item);
             change(edit);
-            var error = await home.PutRawAsync($"/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.InvalidArgument);
+            var error = await home.PutRawAsync($"/prospera/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.InvalidArgument);
             Assert.Equal([field], error.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()));
         }
     }
@@ -348,19 +348,19 @@ public class RecurringApiTests(ProsperaFixture fixture)
         var item = await AddAsync(home, Bill(account, await home.AddCategoryAsync(), Day(2026, 12, 12)));
         var edit = Edit(item);
         (edit.Frequency, edit.FirstDue, edit.AccountId) = (Frequency.Quarterly, Day(2026, 12, 11), other.Id);
-        item = await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", edit);
+        item = await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", edit);
         Assert.Equal((other.Id, Day(2026, 12, 11)), (item.AccountId, item.FirstDue));
 
         await home.SpendAsync(other, Day(2026, 12, 11), -8900, "Internet Co");
         edit = Edit(item);
         (edit.Frequency, edit.FirstDue, edit.AccountId) = (Frequency.Monthly, Day(2026, 12, 12), account.Id);
-        var error = await home.PutRawAsync($"/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.InvalidArgument);
+        var error = await home.PutRawAsync($"/prospera/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.InvalidArgument);
         Assert.Equal(["account_id", "first_due", "frequency"], error.GetProperty("details")[0].GetProperty("fieldViolations").EnumerateArray().Select(v => v.GetProperty("field").GetString()).Order());
 
         // The rest may change.
         edit = Edit(item);
         (edit.Name, edit.LastDue) = ("Broadband", Day(2027, 6, 11));
-        Assert.True((await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", edit)).HasPayments);
+        Assert.True((await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", edit)).HasPayments);
     }
 
     [Fact]
@@ -370,11 +370,11 @@ public class RecurringApiTests(ProsperaFixture fixture)
         var item = await AddAsync(home, Bill(await home.AddAsync(), await home.AddCategoryAsync(), Day(2026, 1, 1)));
         var edit = Edit(item);
         edit.Name = "First";
-        await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", edit);
+        await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", edit);
         edit.Name = "Second";
 
-        await home.PutRawAsync($"/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.Aborted);
-        await home.PostRawAsync($"/v1/recurring/{item.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 6, 1), Version = item.Version }).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PutRawAsync($"/prospera/v1/recurring/{item.Id}", edit).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PostRawAsync($"/prospera/v1/recurring/{item.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 6, 1), Version = item.Version }).AssertRefusedAsync(StatusCode.Aborted);
     }
 
     [Fact]
@@ -383,13 +383,13 @@ public class RecurringApiTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var item = await AddAsync(home, Bill(await home.AddAsync(), await home.AddCategoryAsync(), Day(2026, 12, 12)));
-        await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", Edit(item));
+        await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", Edit(item));
         var edit = Edit(item);
         edit.AmountCents = -9900;
-        item = await home.PutAsync<RecurringItem>($"/v1/recurring/{item.Id}", edit);
-        for (var i = 0; i < 2; i++) await home.PostAsync<Occurrence>($"/v1/recurring/{item.Id}:skip", new SkipOccurrenceRequest { Due = Day(2026, 12, 12) });
-        await home.PostAsync<Occurrence>($"/v1/recurring/{item.Id}:clear", new ClearOccurrenceRequest { Due = Day(2026, 12, 12) });
-        await home.Client.CallAsync<DeleteRecurringItemResponse>(HttpMethod.Delete, $"/v1/recurring/{item.Id}");
+        item = await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", edit);
+        for (var i = 0; i < 2; i++) await home.PostAsync<Occurrence>($"/prospera/v1/recurring/{item.Id}:skip", new SkipOccurrenceRequest { Due = Day(2026, 12, 12) });
+        await home.PostAsync<Occurrence>($"/prospera/v1/recurring/{item.Id}:clear", new ClearOccurrenceRequest { Due = Day(2026, 12, 12) });
+        await home.Client.CallAsync<DeleteRecurringItemResponse>(HttpMethod.Delete, $"/prospera/v1/recurring/{item.Id}");
 
         var changes = await home.ChangesAsync(item.Id);
         // Saving without a change, or skipping again, isn't one.

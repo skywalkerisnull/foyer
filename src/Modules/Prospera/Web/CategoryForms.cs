@@ -7,40 +7,40 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of /categories, which has the rules too, as a view of their own.</summary>
 internal static class CategoryForms
 {
-    private const string Page = "/categories";
+    private const string Page = "/prospera/categories";
     /// <summary>The page's other view.</summary>
     public const string Rules = Page + "?view=rules";
     /// <summary>How many rules show at first, and how many more each time.</summary>
     public const int PageSize = 25;
 
-    public static void MapCategoryForms(this WebApplication app)
+    public static void MapCategoryForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/categories/add", Page, ([FromForm] string? name, [FromForm] string? group, [FromForm] string? kind, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/categories/add", Page, ([FromForm] string? name, [FromForm] string? group, [FromForm] string? kind, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             BackAsync(context, false, api.CreateCategoryAsync(new() { Name = name ?? "", Group = group ?? "", Kind = KindOf(kind) }, ct)));
 
-        app.MapForm("/categories/{id}/edit", Page, (string id, [FromForm] uint version, [FromForm] string? name, [FromForm] string? group, [FromForm] string? kind, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/categories/{id}/edit", Page, (string id, [FromForm] uint version, [FromForm] string? name, [FromForm] string? group, [FromForm] string? kind, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             BackAsync(context, false, api.UpdateCategoryAsync(new() { Id = id, Version = version, Name = name ?? "", Group = group ?? "", Kind = KindOf(kind) }, ct)));
 
-        app.MapForm("/categories/{id}/archive", Page, (string id, [FromForm] uint version, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/categories/{id}/archive", Page, (string id, [FromForm] uint version, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             BackAsync(context, false, api.ArchiveCategoryAsync(new() { Id = id, Version = version }, ct)));
 
-        app.MapForm("/categories/{id}/restore", Page, (string id, [FromForm] uint version, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/categories/{id}/restore", Page, (string id, [FromForm] uint version, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             BackAsync(context, false, api.RestoreCategoryAsync(new() { Id = id, Version = version }, ct)));
 
-        app.MapForm("/categories/{id}/delete", Page, (string id, HttpContext context, ProsperaApiClient api, CancellationToken ct) => BackAsync(context, false, api.DeleteCategoryAsync(id, ct)));
+        app.MapForm("/prospera/categories/{id}/delete", Page, (string id, HttpContext context, ProsperaApiClient api, CancellationToken ct) => BackAsync(context, false, api.DeleteCategoryAsync(id, ct)));
 
-        app.MapForm("/rules/add", Page, ([FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/rules/add", Page, ([FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             BackAsync(context, true, api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "", ForBudgetId = budgetId ?? "" }, ct)));
 
-        app.MapForm("/rules/{id}/edit", Page, (string id, [FromForm] uint version, [FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId,
+        app.MapForm("/prospera/rules/{id}/edit", Page, (string id, [FromForm] uint version, [FromForm] string? text, [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId,
             [FromForm] string? place, [FromForm(Name = "was_place")] string? was, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             BackAsync(context, true, SaveAsync(api, new() { Id = id, Version = version, Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "", ForBudgetId = budgetId ?? "" }, place?.Trim(), was, ct)));
 
-        app.MapForm("/rules/{id}/move", Page, (string id, [FromForm] string? direction, HttpContext context, ProsperaApiClient api, CancellationToken ct) => BackAsync(context, true, MoveAsync(api, id, direction, ct)));
+        app.MapForm("/prospera/rules/{id}/move", Page, (string id, [FromForm] string? direction, HttpContext context, ProsperaApiClient api, CancellationToken ct) => BackAsync(context, true, MoveAsync(api, id, direction, ct)));
 
-        app.MapForm("/rules/{id}/delete", Page, (string id, HttpContext context, ProsperaApiClient api, CancellationToken ct) => BackAsync(context, true, api.DeleteRuleAsync(id, ct)));
+        app.MapForm("/prospera/rules/{id}/delete", Page, (string id, HttpContext context, ProsperaApiClient api, CancellationToken ct) => BackAsync(context, true, api.DeleteRuleAsync(id, ct)));
 
-        app.MapForm("/rules/run", Page, async (ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/rules/run", Page, async (ProsperaApiClient api, CancellationToken ct) =>
             Results.Redirect($"{Rules}&ran={(await api.ApplyRulesAsync(ct)).ToString(CultureInfo.InvariantCulture)}"));
     }
 

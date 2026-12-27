@@ -5,7 +5,7 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.Server.Web.Components.Pages;
 
 /// <summary>What each panel about one holding has: what is held, and the household's names. The account must be open, unless the panel only shows something.</summary>
-public abstract class HoldingPanelBase : ComponentBase
+public abstract class HoldingPanelBase : ProsperaPage
 {
     [Parameter] public Guid Account { get; set; }
     [Parameter] public Guid Security { get; set; }

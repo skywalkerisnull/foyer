@@ -70,7 +70,7 @@ public sealed partial class ForecastGrpcService
     private Task<T> RememberAsync<T>(object question, Asked asked, Func<Ran, T> show, ServerCallContext call) where T : class, IMessage => memory.AskAsync<T>(db, question, async (services, stopping) =>
     {
         var ready = await services.GetRequiredService<ForecastRunner>().ReadAsync(asked.Years, [asked.Scenarios], stopping);
-        return () => SideBySide.RunAsync(() => show(ForecastRunner.Run(ready, 0)));
+        return () => sides.RunAsync(() => show(ForecastRunner.Run(ready, 0)));
     }, shown => shown.CalculateSize() * HouseholdMemory.BytesEach, call);
 
     /// <summary>Which forecast is asked for.</summary>

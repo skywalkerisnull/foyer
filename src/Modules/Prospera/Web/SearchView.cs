@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using SearchHit = Prospera.Contracts.V1.SearchHit;
 
 namespace Prospera.Server.Web;
 
@@ -48,15 +49,15 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
     {
         var (id, title, all) = group.Kind switch
         {
-            SearchKind.Account => ("accounts", "Accounts and loans", "/accounts"),
-            SearchKind.Holding => ("shares", "Shares", "/shares"),
+            SearchKind.Account => ("accounts", "Accounts and loans", "/prospera/accounts"),
+            SearchKind.Holding => ("shares", "Shares", "/prospera/shares"),
             SearchKind.Transaction => ("transactions", "Transactions", new TransactionFilter { Search = text }.Url()),
-            SearchKind.Bill => ("bills", "Bills and income", "/recurring"),
-            SearchKind.Envelope => ("envelopes", "Envelopes", "/week"),
-            SearchKind.Category => ("categories", "Categories", "/categories"),
-            SearchKind.Goal => ("goals", "Goals", "/goals"),
-            SearchKind.WhatIf => ("whatifs", "What-ifs", "/whatif"),
-            _ => ("people", "People", "/people"),
+            SearchKind.Bill => ("bills", "Bills and income", "/prospera/recurring"),
+            SearchKind.Envelope => ("envelopes", "Envelopes", "/prospera/week"),
+            SearchKind.Category => ("categories", "Categories", "/prospera/categories"),
+            SearchKind.Goal => ("goals", "Goals", "/prospera/goals"),
+            SearchKind.WhatIf => ("whatifs", "What-ifs", "/prospera/whatif"),
+            _ => ("people", "People", "/prospera/people"),
         };
         var more = group.Total > group.Hits.Count;
         var label = group.Kind == SearchKind.Transaction
@@ -72,19 +73,19 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
         var id = Uri.EscapeDataString(hit.Id);
         return kind switch
         {
-            SearchKind.Account => new($"/accounts/{id}", "accounts", hit.Name, AccountText.Name(hit.AccountKind), cents,
+            SearchKind.Account => new($"/prospera/accounts/{id}", "accounts", hit.Name, AccountText.Name(hit.AccountKind), cents,
                 Facts: Facts(hit.Context, hit.Inactive ? "Closed" : ""), PersonIds: hit.PersonIds, Joint: hit.Joint),
             SearchKind.Holding => new(ShareText.Link(Uri.EscapeDataString(hit.AccountId), id), "shares", hit.Name, date.Length > 0 ? $"Entry, {date}" : hit.Context, cents,
                 Facts: Facts(date.Length > 0 ? hit.Context : "", hit.AccountName, hit.Inactive ? "Sold" : ""), PersonIds: hit.PersonIds, Joint: hit.Joint),
-            SearchKind.Transaction => new($"/transactions/{id}", "list", hit.Name, "Transaction", cents, Flow: true,
+            SearchKind.Transaction => new($"/prospera/transactions/{id}", "list", hit.Name, "Transaction", cents, Flow: true,
                 Facts: Facts(date, hit.AccountName, hit.Context)),
             SearchKind.Bill => new(RecurringForms.Url(null, ("edit", hit.Id)), "repeat", hit.Name, BillName(hit.RecurringKind), cents is { } c ? Math.Abs(c) : null,
                 Facts: Facts(hit.Inactive ? "Ended" : $"Next due {date}", hit.AccountName), PersonIds: hit.PersonIds),
-            SearchKind.Envelope => new($"/week/envelopes/{id}", "budget", hit.Name, "Envelope", cents, Per: "a week", PersonIds: hit.PersonIds, Joint: hit.Joint),
+            SearchKind.Envelope => new($"/prospera/week/envelopes/{id}", "budget", hit.Name, "Envelope", cents, Per: "a week", PersonIds: hit.PersonIds, Joint: hit.Joint),
             SearchKind.Category => new(new TransactionFilter { CategoryId = hit.Id }.Url(), "tag", hit.Name, "Category", Facts: Facts(hit.Context)),
-            SearchKind.Goal => new($"/goals/{id}", "flag", hit.Name, "Goal", cents, Per: "target", Facts: Facts(hit.AccountName)),
-            SearchKind.WhatIf => new($"/whatif/{id}", "branch", hit.Name, "What if", Facts: Facts(hit.Context)),
-            _ => new("/people", "people", hit.Name, "Person"),
+            SearchKind.Goal => new($"/prospera/goals/{id}", "flag", hit.Name, "Goal", cents, Per: "target", Facts: Facts(hit.AccountName)),
+            SearchKind.WhatIf => new($"/prospera/whatif/{id}", "branch", hit.Name, "What if", Facts: Facts(hit.Context)),
+            _ => new("/prospera/people", "people", hit.Name, "Person"),
         };
     }
 

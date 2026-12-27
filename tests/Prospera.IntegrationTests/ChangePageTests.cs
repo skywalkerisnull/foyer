@@ -15,17 +15,17 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         var account = await home.AddAsync(home.NewJointAccount(AccountKind.CreditCard, opening: -5000));
         var edit = Household.Edit(account);
         edit.Name = "Visa <b>";
-        account = await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        account = await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
         edit = Household.Edit(account);
         edit.OpeningBalanceCents = 0;
-        account = await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        account = await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
         edit = Household.Edit(account);
         (edit.Institution, edit.OpeningDate) = ("Harbour Bank", Household.Day(2025, 12, 1));
-        account = await home.PutAsync<Account>($"/v1/accounts/{account.Id}", edit);
+        account = await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
         await home.RecordAsync(account, Household.Day(2026, 2, 1), -100);
         await home.RecordAsync(account, Household.Day(2026, 2, 1), -200);
 
-        var raw = await browser.GetStringAsync($"/changes?record_id={account.Id}", TestContext.Current.CancellationToken);
+        var raw = await browser.GetStringAsync($"/prospera/changes?record_id={account.Id}", TestContext.Current.CancellationToken);
         var html = WebUtility.HtmlDecode(raw);
 
         Assert.Contains($"{home.Alex.DisplayName}</span> added the account Test account", html);
@@ -40,7 +40,7 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         Assert.Contains("<span>Credit card</span>", html);
         Assert.Contains($"{home.Alex.DisplayName} 50%, {home.Sam.DisplayName} 50%", html);
         foreach (var code in (string[])["_cents", "opening_", "value_recorded", "CreditCard", "last_four"]) Assert.DoesNotContain(code, html);
-        Assert.Contains($"href=\"/accounts/{account.Id}\"", html);
+        Assert.Contains($"href=\"/prospera/accounts/{account.Id}\"", html);
     }
 
     [Fact]
@@ -50,13 +50,13 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
         var transaction = await home.SpendAsync(await home.AddAsync(), Household.Day(2026, 2, 1), -6000, "=1+1");
         var category = await home.AddCategoryAsync();
-        var rule = await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = Guid.NewGuid().ToString("N"), CategoryId = category.Id });
+        var rule = await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = Guid.NewGuid().ToString("N"), CategoryId = category.Id });
 
-        var added = await browser.ReadPageAsync($"/changes?record_id={transaction.Id}");
+        var added = await browser.ReadPageAsync($"/prospera/changes?record_id={transaction.Id}");
         Assert.Contains("added a transaction to Test account", added);
         Assert.Contains("\u2212$60.00", added);
         Assert.Contains("=1+1", added);
-        Assert.Contains("added a rule", await browser.ReadPageAsync($"/changes?record_id={rule.Id}"));
+        Assert.Contains("added a rule", await browser.ReadPageAsync($"/prospera/changes?record_id={rule.Id}"));
     }
 
     [Fact]
@@ -65,16 +65,16 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         using var home = await Household.CreateAsync(fixture);
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
         var unit = await home.AddAsync(AccountKind.Property);
-        await home.PutAsync<AccountTerms>($"/v1/accounts/{unit.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = -150 } });
-        await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 520000 });
-        await home.PutAsync<PersonTax>($"/v1/people/{home.Sam.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = 45000 });
+        await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{unit.Id}/terms", new SetAccountTermsRequest { Growth = new() { YearlyRateBp = -150 } });
+        await home.PutAsync<RentalDetail>($"/prospera/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 520000 });
+        await home.PutAsync<PersonTax>($"/prospera/v1/people/{home.Sam.Id}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = 45000 });
 
-        var account = await browser.ReadPageAsync($"/changes?record_id={unit.Id}");
+        var account = await browser.ReadPageAsync($"/prospera/changes?record_id={unit.Id}");
         Assert.Contains("changed the forecast terms of Test account", account);
         Assert.Contains("-1.5%", account);
         Assert.Contains("changed the rental details of Test account", account);
         Assert.Contains("$5,200.00", account);
-        Assert.Contains($"changed the other deductions a year of {home.Sam.DisplayName} from $0.00 to $450.00", await browser.ReadPageAsync($"/changes?record_id={home.Sam.Id}"));
+        Assert.Contains($"changed the other deductions a year of {home.Sam.DisplayName} from $0.00 to $450.00", await browser.ReadPageAsync($"/prospera/changes?record_id={home.Sam.Id}"));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         for (var day = 1; day <= 51; day++) await home.RecordAsync(account, Household.Day(2026, 1 + day / 28, 1 + day % 28), day);
 
         // Newest first: 25, then 50, then all 52.
-        var address = $"/changes?record_id={account.Id}";
+        var address = $"/prospera/changes?record_id={account.Id}";
         foreach (var shown in new[] { 25, 50 })
         {
             var html = await browser.ReadPageAsync(address);
@@ -100,7 +100,7 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         Assert.Contains("added the account", all);
         Assert.DoesNotMatch(More(), all);
 
-        Assert.Contains("Changes", await browser.ReadPageAsync("/changes?record_id=nothing&page_token=x"));
+        Assert.Contains("Changes", await browser.ReadPageAsync("/prospera/changes?record_id=nothing&page_token=x"));
     }
 
     [Fact]
@@ -110,19 +110,19 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
         var account = await home.AddAsync();
         var category = await home.AddCategoryAsync();
-        var rule = await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = Guid.NewGuid().ToString("N"), CategoryId = category.Id });
+        var rule = await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = Guid.NewGuid().ToString("N"), CategoryId = category.Id });
 
-        var rules = await browser.ReadPageAsync($"/changes?what=rules&who={home.Alex.Id}");
+        var rules = await browser.ReadPageAsync($"/prospera/changes?what=rules&who={home.Alex.Id}");
         Assert.Contains(rule.Text, rules);
         Assert.Contains($"Showing only: Rules, by {home.Alex.DisplayName}", rules);
         Assert.DoesNotContain("added the account", rules);
-        Assert.DoesNotContain(rule.Text, await browser.ReadPageAsync($"/changes?what=rules&who={home.Sam.Id}"));
+        Assert.DoesNotContain(rule.Text, await browser.ReadPageAsync($"/prospera/changes?what=rules&who={home.Sam.Id}"));
 
         // The filter stays with one record's changes, and so does the way to clear it.
-        var one = await browser.ReadPageAsync($"/changes?record_id={account.Id}&what=accounts");
+        var one = await browser.ReadPageAsync($"/prospera/changes?record_id={account.Id}&what=accounts");
         Assert.Contains("added the account", one);
-        Assert.Contains($"href=\"/changes?record_id={account.Id}\"", one);
-        Assert.Contains("Nothing matches", await browser.ReadPageAsync($"/changes?record_id={account.Id}&what=goals"));
+        Assert.Contains($"href=\"/prospera/changes?record_id={account.Id}\"", one);
+        Assert.Contains("Nothing matches", await browser.ReadPageAsync($"/prospera/changes?record_id={account.Id}&what=goals"));
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public partial class ChangePageTests(ProsperaFixture fixture)
         var account = await home.AddAsync(AccountKind.Property);
         for (var day = 0; day < 130; day++) await home.RecordAsync(account, Household.Day(2026, 1 + day / 28, 1 + day % 28), day);
 
-        var (seen, address) = (new HashSet<string>(), $"/changes?record_id={account.Id}&what=accounts");
+        var (seen, address) = (new HashSet<string>(), $"/prospera/changes?record_id={account.Id}&what=accounts");
         while (address.Length > 0)
         {
             var html = await browser.ReadPageAsync(address);

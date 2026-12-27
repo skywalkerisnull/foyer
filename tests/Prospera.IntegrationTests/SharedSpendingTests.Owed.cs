@@ -43,7 +43,7 @@ public partial class SharedSpendingTests
         var payments = await month.Api.ListJoinedPaymentsAsync(Ct);
         Assert.Equal([(1, 1, 10_00L), (1, 2, 0L)], payments.Select(p => (p.Left.Count, p.Arrived.Count, p.FeeCents)));
         using var browser = await BrowserAsync(month);
-        var page = Pages.Words(await browser.ReadPageAsync("/transfers"));
+        var page = Pages.Words(await browser.ReadPageAsync("/prospera/transfers"));
         Assert.Contains("2 payments marked on both accounts", page);
         Assert.Contains("$10.00 of it a fee", page);
         Assert.DoesNotContain("in the other account", page);
@@ -78,10 +78,10 @@ public partial class SharedSpendingTests
         // $100.00 is paid to Sam, so what was owed decides how much of it pays back.
         await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 14), 100_00);
         using var browser = await BrowserAsync(month);
-        var address = "/settle/start?from=2026-11-09";
+        var address = "/prospera/settle/start?from=2026-11-09";
         Assert.Contains("$95.00 is saved for the start on 23 Nov 2026", Pages.Words(await browser.ReadPageAsync(address)));
 
-        using var shown = await browser.SendFormAsync(address, "/settle/change", ($"owed-{month.Sam}", "95.00"));
+        using var shown = await browser.SendFormAsync(address, "/prospera/settle/change", ($"owed-{month.Sam}", "95.00"));
         Assert.Equal(HttpStatusCode.OK, shown.StatusCode);
         var page = await shown.Content.ReadAsStringAsync(Ct);
         Assert.Contains($"name=\"shown-{month.Sam}\" value=\"95.00\"", page);
@@ -90,8 +90,8 @@ public partial class SharedSpendingTests
         // The preview has just what then happens.
         var wanted = new SharingChoice { On = true, From = Day(2026, 11, 9), Opening = { new OwedAmount { BudgetId = month.Sam, Cents = 95_00 } } };
         var preview = await month.Api.PreviewSharingAsync(new(wanted), Ct);
-        using var saved = await browser.SendAsync(Pages.FormRequest(page, "/settle/change", ($"owed-{month.Sam}", "95.00")), Ct);
-        Assert.Equal("/settle", saved.Headers.Location?.ToString());
+        using var saved = await browser.SendAsync(Pages.FormRequest(page, "/prospera/settle/change", ($"owed-{month.Sam}", "95.00")), Ct);
+        Assert.Equal("/prospera/settle", saved.Headers.Location?.ToString());
         Assert.Equal(75_00, await OwedToAsync(month, month.Sam));
         Assert.Single((await month.Api.GetSharingAsync(Ct)).Categories);
         Assert.Empty((await month.Api.PreviewSharingAsync(new(wanted), Ct)).Changes);
@@ -113,8 +113,8 @@ public partial class SharedSpendingTests
 
         Assert.Equal((holding.Id, 1240_00, 1240_00), (preview.Passing.Single().AccountId, preview.Passing.Single().InCents, preview.Passing.Single().OutCents));
         using var browser = await BrowserAsync(month);
-        var page = await browser.ReadPageAsync("/settle/start?from=2026-11-02");
-        Assert.Contains($"href=\"/week/settings/accounts/{holding.Id}\"", page);
+        var page = await browser.ReadPageAsync("/prospera/settle/start?from=2026-11-02");
+        Assert.Contains($"href=\"/prospera/week/settings/accounts/{holding.Id}\"", page);
         Assert.Contains($"{holding.Name} is in no budget, and passes money from one budget to another: $1,240.00", Pages.Words(page));
     }
 
@@ -131,10 +131,10 @@ public partial class SharedSpendingTests
 
         // The form starts with what was tapped in every part.
         using var browser = await BrowserAsync(month);
-        var form = await browser.ReadPageAsync($"/transactions/{bought.Id}/split");
+        var form = await browser.ReadPageAsync($"/prospera/transactions/{bought.Id}/split");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(form[..form.IndexOf("Part 3", StringComparison.Ordinal)], "<option value=\"" + BudgetScene.Joint + "\" selected"));
 
-        using var saved = await browser.SendFormAsync($"/transactions/{bought.Id}/split", $"/transactions/{bought.Id}/split",
+        using var saved = await browser.SendFormAsync($"/prospera/transactions/{bought.Id}/split", $"/prospera/transactions/{bought.Id}/split",
             ("parts[0].amount_cents", "60"), ("parts[0].category_id", month.Groceries.Id), ("parts[0].for_budget_id", BudgetScene.Joint),
             ("parts[1].amount_cents", "40"), ("parts[1].category_id", hobbies.Id), ("parts[1].for_budget_id", ""));
         Assert.Equal(HttpStatusCode.Found, saved.StatusCode);
@@ -211,7 +211,7 @@ public partial class SharedSpendingTests
         // Sam's own figure doesn't count on what only pays Sam back: the most in a week, $200.00, for the same twenty days, rounded up.
         Assert.Equal(571_43, (await month.Scene.WeekAsync(month.Sam)).SafeToSpend.Scheduled.Single().ExpectedBackCents);
         using var browser = await BrowserAsync(month);
-        Assert.Contains("$571.42 of Card payment on 14 Jan should pay back what your envelopes put on", Pages.Words(await browser.ReadPageAsync("/week/safe")));
+        Assert.Contains("$571.42 of Card payment on 14 Jan should pay back what your envelopes put on", Pages.Words(await browser.ReadPageAsync("/prospera/week/safe")));
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public partial class SharedSpendingTests
         // $80.00 of it is owed already.
         Assert.Equal(before.LowPointCents - 920_00, (await month.Scene.WeekAsync()).SafeToSpend.LowPointCents);
         using var browser = await BrowserAsync(month);
-        Assert.Contains("this may be too low", Pages.Words(await browser.ReadPageAsync("/week/safe")));
+        Assert.Contains("this may be too low", Pages.Words(await browser.ReadPageAsync("/prospera/week/safe")));
     }
 
     [Fact]
@@ -237,9 +237,9 @@ public partial class SharedSpendingTests
         using var browser = await BrowserAsync(month);
 
         // The first look has it ticked. Then it is sent without.
-        Assert.Contains($"value=\"{month.Groceries.Id}\"", await browser.ReadPageAsync("/settle/start"));
-        var address = $"/settle/start?from=2026-11-02&offered={month.Groceries.Id}";
-        using var on = await browser.SendFormAsync(address, "/settle/on");
+        Assert.Contains($"value=\"{month.Groceries.Id}\"", await browser.ReadPageAsync("/prospera/settle/start"));
+        var address = $"/prospera/settle/start?from=2026-11-02&offered={month.Groceries.Id}";
+        using var on = await browser.SendFormAsync(address, "/prospera/settle/on");
 
         Assert.Equal(HttpStatusCode.Found, on.StatusCode);
         Assert.Empty((await month.Api.GetSharingAsync(Ct)).Categories);
@@ -254,7 +254,7 @@ public partial class SharedSpendingTests
         await month.TurnOnAsync(choice);
         using var browser = await BrowserAsync(month);
 
-        var file = new ExcelFile(await browser.GetByteArrayAsync("/export/settle", Ct));
+        var file = new ExcelFile(await browser.GetByteArrayAsync("/prospera/export/settle", Ct));
 
         Assert.Contains(file["Settling up"].Rows, r => r["Month"].Text == "At the start" && r["Owed"].Cents == 95_00);
     }
@@ -269,7 +269,7 @@ public partial class SharedSpendingTests
         await month.Api.LinkTransferAsync(new() { OutId = left.Id, InId = arrived.Id }, Ct);
         using var browser = await BrowserAsync(month);
 
-        var page = await browser.ReadPageAsync("/settle/months");
+        var page = await browser.ReadPageAsync("/prospera/settle/months");
 
         var links = System.Text.RegularExpressions.Regex.Matches(page, "href=\"(/week/transactions[^\"]*kind=paid-back[^\"]*)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
         Assert.NotEmpty(links);
@@ -282,18 +282,18 @@ public partial class SharedSpendingTests
         await using var month = await MonthAsync();
         await month.TurnOnAsync();
         using var browser = await BrowserAsync(month);
-        var opened = await browser.ReadPageAsync("/transactions");
+        var opened = await browser.ReadPageAsync("/prospera/transactions");
         await month.Api.SplitTransactionAsync(new()
         {
             Id = month.Own.Id, Version = (await month.Home.ReadAsync(month.Own)).Version,
             Parts = { new SplitPart { AmountCents = -15_00, CategoryId = month.Groceries.Id, ForBudgetId = month.Alex }, new SplitPart { AmountCents = -30_00, CategoryId = month.Groceries.Id, ForBudgetId = BudgetScene.Joint } },
         }, Ct);
 
-        using var tapped = await browser.SendAsync(Pages.FormRequest(opened, $"/transactions/{month.Own.Id}/for", ("for_budget_id", BudgetScene.Joint)), Ct);
+        using var tapped = await browser.SendAsync(Pages.FormRequest(opened, $"/prospera/transactions/{month.Own.Id}/for", ("for_budget_id", BudgetScene.Joint)), Ct);
         Assert.Equal(HttpStatusCode.Conflict, tapped.StatusCode);
         // Nor does ticking it with others.
         var pick = System.Text.RegularExpressions.Regex.Match(opened, $"name=\"ids\" value=\"({month.Own.Id}:[0-9]+)\"").Groups[1].Value;
-        using var ticked = await browser.SendAsync(Pages.FormRequest(opened, "/transactions/categorise", ("ids", pick), ("category_id", ""), ("for_budget_id", BudgetScene.Joint)), Ct);
+        using var ticked = await browser.SendAsync(Pages.FormRequest(opened, "/prospera/transactions/categorise", ("ids", pick), ("category_id", ""), ("for_budget_id", BudgetScene.Joint)), Ct);
         Assert.Equal(HttpStatusCode.Conflict, ticked.StatusCode);
         Assert.Equal([month.Alex, BudgetScene.Joint], (await month.Home.ReadAsync(month.Own)).Parts.Select(p => p.ForBudgetId));
     }

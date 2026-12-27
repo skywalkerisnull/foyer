@@ -51,24 +51,24 @@ public class SessionTests(ProsperaFixture fixture)
         var username = ProsperaFixture.NewSubject();
         await fixture.LinkAsync(username);
         using var client = await ProsperaFixture.PageClientAsync(factory, username);
-        var page = await client.ReadPageAsync("/people/add?from=here");
+        var page = await client.ReadPageAsync("/prospera/people/add?from=here");
         var tooLate = ProsperaFixture.NewSubject("too-late");
 
         clock.Ahead = TimeSpan.FromMinutes(61);
-        var post = Pages.FormRequest(page, "/people/add", ("display_name", tooLate));
+        var post = Pages.FormRequest(page, "/prospera/people/add", ("display_name", tooLate));
         if (htmx) post.Headers.Add("HX-Request", "true");
         var answer = await client.SendAsync(post, Ct);
         if (htmx)
         {
-            Assert.Equal("/people?from=here", answer.Headers.GetValues("HX-Redirect").Single());
-            answer = await client.GetAsync("/people?from=here", Ct);
+            Assert.Equal("/prospera/people?from=here", answer.Headers.GetValues("HX-Redirect").Single());
+            answer = await client.GetAsync("/prospera/people?from=here", Ct);
         }
 
         clock.Ahead = TimeSpan.Zero;
         using var signedIn = await ProsperaFixture.CompleteSignInAsync(client, answer, username);
-        Assert.Equal("/people?from=here", signedIn.Headers.Location!.OriginalString);
-        var back = await client.ReadPageAsync("/people?from=here");
-        var next = await client.ReadPageAsync("/people");
+        Assert.Equal("/prospera/people?from=here", signedIn.Headers.Location!.OriginalString);
+        var back = await client.ReadPageAsync("/prospera/people?from=here");
+        var next = await client.ReadPageAsync("/prospera/people");
 
         Assert.Contains("<p>You were signed out, so that change wasn't saved.</p>", back);
         Assert.DoesNotContain(tooLate, back);

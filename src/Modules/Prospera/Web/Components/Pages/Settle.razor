@@ -1,4 +1,4 @@
-@page "/settle"
+@page "/prospera/settle"
 @inject ProsperaApiClient Api
 @inject NavigationManager Navigation
 @if (names is null) { return; } @* still loading *@
@@ -14,7 +14,7 @@
             <li>When the joint account pays the card, that pays the person back. It isn't spending again.</li>
             <li>This page says who owes whom.</li>
         </ul>
-        <div class="actions"><PanelLink Class="btn btn--primary" Href="/settle/start">Choose how it starts</PanelLink></div>
+        <div class="actions"><PanelLink Class="btn btn--primary" Href="/prospera/settle/start">Choose how it starts</PanelLink></div>
     </div></section>
     return;
 }
@@ -34,7 +34,7 @@
             </div>
         }
     </div>
-    @if (sharing.Owed.Count > 0) { <p><PanelLink Class="more" Href="/settle/months">Month by month</PanelLink></p> }
+    @if (sharing.Owed.Count > 0) { <p><PanelLink Class="more" Href="/prospera/settle/months">Month by month</PanelLink></p> }
 </header>
 <div class="sheet">
     @if (payments.WaitingCount > 0)
@@ -59,10 +59,10 @@
     <section class="part" aria-labelledby="set">
         <div class="part-head"><h2 id="set">How it is set up</h2></div>
         <ul class="rows">
-            <li><span class="row-main"><PanelLink Class="row-name" Href="/settle/usual">What is usually for whom</PanelLink></span><Icon Name="right" /></li>
-            <li><span class="row-main"><PanelLink Class="row-name" Href="/settle/start">When it starts</PanelLink></span><span class="soft">@DayText.Short(sharing.From)</span></li>
+            <li><span class="row-main"><PanelLink Class="row-name" Href="/prospera/settle/usual">What is usually for whom</PanelLink></span><Icon Name="right" /></li>
+            <li><span class="row-main"><PanelLink Class="row-name" Href="/prospera/settle/start">When it starts</PanelLink></span><span class="soft">@DayText.Short(sharing.From)</span></li>
         </ul>
-        <div class="actions"><ExportLink Page="@SharingText.Page" /><PanelLink Class="btn btn--quiet" Href="/settle/off">Turn it off</PanelLink></div>
+        <div class="actions"><ExportLink Page="@SharingText.Page" /><PanelLink Class="btn btn--quiet" Href="/prospera/settle/off">Turn it off</PanelLink></div>
     </section>
 </div>
 
@@ -81,7 +81,7 @@
         // Where a start was tried before it had a panel.
         if (HttpMethods.IsGet(Context.Request.Method) && Context.Request.Query.ContainsKey("from"))
         {
-            Navigation.NavigateTo("/settle/start" + Context.Request.QueryString);
+            Navigation.NavigateTo("/prospera/settle/start" + Context.Request.QueryString);
             return;
         }
 

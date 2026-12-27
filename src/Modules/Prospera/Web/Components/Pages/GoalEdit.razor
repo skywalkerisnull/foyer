@@ -1,12 +1,12 @@
-@page "/goals/{id:guid}/edit"
+@page "/prospera/goals/{id:guid}/edit"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Goals
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (goal is null) { return; } @* still loading *@
-<PanelPage Title="Change goal" Subtitle="@goal.Name" Back="@($"/goals/{Id}")">
-    <PostForm Action="@($"/goals/{Id}/edit")" Submit="Save goal" Cancel="true" Said="Saved">
+<PanelPage Title="Change goal" Subtitle="@goal.Name" Back="@($"/prospera/goals/{Id}")">
+    <PostForm Action="@($"/prospera/goals/{Id}/edit")" Submit="Save goal" Cancel="true" Said="Saved">
         <input type="hidden" name="version" value="@goal.Version" />
         <GoalFields Goal="goal" Names="names" Envelopes="envelopes" />
     </PostForm>

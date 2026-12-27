@@ -1,16 +1,16 @@
-@page "/recurring/add"
+@page "/prospera/recurring/add"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @inject PageState State
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="@Add" Back="/recurring">
-    @if (!names.TransactionAccounts.Any()) { <p>Bills and income are paid from and into your accounts, so <a class="tap tap--after" href="/accounts">add an account</a> first.</p> }
+<PanelPage Title="@Add" Back="/prospera/recurring">
+    @if (!names.TransactionAccounts.Any()) { <p>Bills and income are paid from and into your accounts, so <a class="tap tap--after" href="/prospera/accounts">add an account</a> first.</p> }
     else
     {
         <nav class="switch" aria-label="Kind">
-            @foreach (var other in Kinds) { <PanelLink Href="@($"/recurring/add?kind={KindName(other)}&from=")" aria-current="@(other == adding ? "true" : null)">@other</PanelLink> }
+            @foreach (var other in Kinds) { <PanelLink Href="@($"/prospera/recurring/add?kind={KindName(other)}&from=")" aria-current="@(other == adding ? "true" : null)">@other</PanelLink> }
         </nav>
-        <PostForm Action="/recurring/add" Submit="@Add" Cancel="true">
+        <PostForm Action="/prospera/recurring/add" Submit="@Add" Cancel="true">
             <input type="hidden" name="kind" value="@KindName(adding)" />
             <RecurringFields Kind="adding" Names="names" Item="start" Adding="true" By="by" />
         </PostForm>

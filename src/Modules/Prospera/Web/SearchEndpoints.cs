@@ -10,15 +10,15 @@ namespace Prospera.Server.Web;
 /// </summary>
 internal static class SearchEndpoints
 {
-    public const string Page = "/search";
+    public const string Page = "/prospera/search";
 
-    public static void MapSearch(this WebApplication app)
+    public static void MapSearch(this IEndpointRouteBuilder app)
     {
         // The field at the top of the side rail, and the page's own without a script: the page with the results.
-        app.MapForm("/search/show", Page, (HttpContext _) => FormEndpoints.ShowPage());
+        app.MapForm("/prospera/search/show", Page, (HttpContext _) => FormEndpoints.ShowPage());
 
         // The results alone, as they are typed. Binding the form is what makes it antiforgery-checked.
-        app.MapPost("/search/results", async ([FromForm] string? q, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapPost(ProsperaAddress.Within("/prospera/search/results"), async ([FromForm] string? q, ProsperaApiClient api, CancellationToken ct) =>
             new RazorComponentResult<SearchResults>(new { View = await SearchView.ForAsync(api, q, ct), Alone = true }));
     }
 }

@@ -26,7 +26,7 @@ public partial class HomeScreenIconTests(ProsperaFixture fixture)
     {
         var ct = TestContext.Current.CancellationToken;
         var page = await fixture.PageClientAsync(ProsperaFixture.NewSubject("alex"));
-        var html = await page.GetStringAsync("/people", ct);
+        var html = await page.GetStringAsync("/prospera/people", ct);
         var anonymous = await fixture.ApiClientAsync(null);
 
         var touch = await anonymous.GetAsync(Link(html, "apple-touch-icon"), ct);

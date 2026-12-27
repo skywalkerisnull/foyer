@@ -9,7 +9,7 @@ namespace Prospera.Server.Web;
 internal sealed record OffsetTime(Account Loan, uint Version, int Index, OffsetPeriod Period)
 {
     /// <summary>Its form's address, before /change or /remove.</summary>
-    public string Address => $"/accounts/{Period.AccountId}/offset/{Loan.Id}/{Index}";
+    public string Address => $"/prospera/accounts/{Period.AccountId}/offset/{Loan.Id}/{Index}";
 }
 
 /// <summary>Every such time of one account, and the loans it could be linked to.</summary>

@@ -1,10 +1,10 @@
-@page "/import/{id:guid}/account"
+@page "/prospera/import/{id:guid}/account"
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @if (preview is null) { return; } @* still loading *@
-<PanelPage Title="Which account is it from?" Subtitle="@preview.Import.FileName" Back="@($"/import/{Id}")">
+<PanelPage Title="Which account is it from?" Subtitle="@preview.Import.FileName" Back="@($"/prospera/import/{Id}")">
     <ImportAccountPicks Preview="preview" Accounts="accounts" />
-    <PanelLink Href="@($"/import/{Id}/new-account")" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
+    <PanelLink Href="@($"/prospera/import/{Id}/new-account")" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
 </PanelPage>
 
 @code {

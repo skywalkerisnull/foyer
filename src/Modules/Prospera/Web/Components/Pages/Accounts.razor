@@ -1,4 +1,4 @@
-@page "/accounts"
+@page "/prospera/accounts"
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Goals
@@ -11,16 +11,16 @@
     <PageHead Title="Accounts" />
     <EmptyState Title="Add your first account">
         <p>Start with the account you use every day. Then add savings, super, the house and anything you owe.</p>
-        <PanelLink Href="/accounts/add" Class="btn btn--primary"><Icon Name="plus" />Add account</PanelLink>
+        <PanelLink Href="/prospera/accounts/add" Class="btn btn--primary"><Icon Name="plus" />Add account</PanelLink>
     </EmptyState>
     return;
 }
 <PageHead Title="Accounts">
     <div class="actions">
-        <PanelLink Href="/accounts/add" Class="btn btn--primary"><Icon Name="plus" />Add account</PanelLink>
+        <PanelLink Href="/prospera/accounts/add" Class="btn btn--primary"><Icon Name="plus" />Add account</PanelLink>
         <PageMenu Label="More for accounts">
-            <PanelLink Href="/loans/new" Query="false"><Icon Name="loan" />Add a loan</PanelLink>
-            <a href="/shares"><Icon Name="shares" />Shares</a>
+            <PanelLink Href="/prospera/loans/new" Query="false"><Icon Name="loan" />Add a loan</PanelLink>
+            <a href="/prospera/shares"><Icon Name="shares" />Shares</a>
             <ExportLink Page="@at.Link()" />
         </PageMenu>
     </div>
@@ -54,7 +54,7 @@
     <span class="soft">@(open.Count == 1 ? "1 account" : $"{open.Count} accounts")</span>
     <button class="btn with-popover" type="button" popovertarget="group-by"><Icon Name="down" />Group by: @AccountsAddress.Choices.Single(c => c.By == at.By).Label</button>
     <div class="pop menu acc-choices" id="group-by" popover>
-        <form method="post" action="@("/accounts/group" + Context.Request.QueryString)">
+        <form method="post" action="@("/prospera/accounts/group" + Context.Request.QueryString)">
             <AntiforgeryToken />
             @foreach (var (by, label, hint) in AccountsAddress.Choices)
             {
@@ -68,7 +68,7 @@
 @if (at.By == AccountGrouping.Owe && open.Any(r => r.Surprise.Length > 0)) { <p class="small soft">Each account goes by its balance now, so a card in credit is something you own, and an overdrawn account is something you owe.</p> }
 @if (at.By == AccountGrouping.Goals && open.Count > 0)
 {
-    <p class="small soft">Behind or on track is where your forecast has a goal on its date, as on <a href="/goals">Goals</a>. The amounts are how things are now@(who is null ? "" : ", for the whole account").@(onEnvelopes ? " Goals on envelopes aren't here." : "")</p>
+    <p class="small soft">Behind or on track is where your forecast has a goal on its date, as on <a href="/prospera/goals">Goals</a>. The amounts are how things are now@(who is null ? "" : ", for the whole account").@(onEnvelopes ? " Goals on envelopes aren't here." : "")</p>
 }
 @if (refused.Length > 0) { <Notice Tone="Notice.NoticeTone.Warn"><p>There is no forecast for the goals. @refused</p></Notice> }
 <div class="acc-cols">
@@ -78,13 +78,13 @@
             @foreach (var group in column)
             {
                 <section class="part">
-                    <div class="part-head"><h2>@group.Name</h2>@if (group.Rows.Any(r => r.Account.IsLoan())) { <a href="/loans">Loans</a> }<strong><Money Cents="group.TotalCents" /></strong></div>
+                    <div class="part-head"><h2>@group.Name</h2>@if (group.Rows.Any(r => r.Account.IsLoan())) { <a href="/prospera/loans">Loans</a> }<strong><Money Cents="group.TotalCents" /></strong></div>
                     <ul class="rows">
                         @foreach (var row in group.Rows)
                         {
                             <li>
                                 <span class="row-main">
-                                    <a class="row-name" href="/accounts/@row.Account.Id">@row.Account.Name</a>
+                                    <a class="row-name" href="/prospera/accounts/@row.Account.Id">@row.Account.Name</a>
                                     @Meta(row.Account)
                                     @foreach (var goal in row.Goals) { <span class="acc-goal"><GoalStatusBadge Goal="goal" Today="today" /> <span>@goal.Goal.Name@(AccountGroups.Position(row, goal) is { Length: > 0 } position ? $": {position}" : "")</span></span> }
                                 </span>
@@ -119,7 +119,7 @@ else if (closed.Count > 0)
                 @foreach (var account in closed)
                 {
                     <li>
-                        <span class="row-main"><a class="row-name" href="/accounts/@account.Id">@account.Name</a>@Meta(account)</span>
+                        <span class="row-main"><a class="row-name" href="/prospera/accounts/@account.Id">@account.Name</a>@Meta(account)</span>
                         <span class="row-end row-meta">Closed @DayText.Short(account.ClosedOn)</span>
                     </li>
                 }

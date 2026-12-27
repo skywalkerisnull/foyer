@@ -18,14 +18,14 @@ public partial class ImportIdTests(ProsperaFixture fixture)
         + "</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>\n";
 
     private static Task<Import> StartAsync(Household home, Account account, string text) => home.PostAsync<Import>(
-        "/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "bank.ofx", Content = ByteString.CopyFromUtf8(text) });
+        "/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "bank.ofx", Content = ByteString.CopyFromUtf8(text) });
 
-    private static Task<ImportPreview> PreviewAsync(Household home, Import draft) => home.GetAsync<ImportPreview>($"/v1/imports/{draft.Id}/preview");
+    private static Task<ImportPreview> PreviewAsync(Household home, Import draft) => home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
 
     private static async Task<Import> ImportAsync(Household home, Account account, string text)
     {
         var preview = await PreviewAsync(home, await StartAsync(home, account, text));
-        return await home.PostAsync<Import>($"/v1/imports/{preview.Import.Id}:confirm",
+        return await home.PostAsync<Import>($"/prospera/v1/imports/{preview.Import.Id}:confirm",
             new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken });
     }
 
@@ -46,7 +46,7 @@ public partial class ImportIdTests(ProsperaFixture fixture)
 
         var row = Assert.Single((await PreviewAsync(home, draft)).Rows);
         Assert.Equal((ImportRowState.PossibleDuplicate, -50_00, true), (row.State, row.Similar.AmountCents, row.Similar.SameBankId));
-        var html = await browser.ReadPageAsync($"/import/{draft.Id}");
+        var html = await browser.ReadPageAsync($"/prospera/import/{draft.Id}");
         var words = WebUtility.HtmlDecode(Pages.Words(html));
         Assert.Contains("same id as “PENDING Grocer”", words);
         Assert.Contains("$50.00 on 1 Feb 2026", words);
@@ -65,10 +65,10 @@ public partial class ImportIdTests(ProsperaFixture fixture)
         var draft = await StartAsync(home, account, Ofx(("1", "20260202", "-4.00", "d"), ("2", "20260203", "-5.00", "e"), ("3", "20260204", "-6.00", "f")));
 
         Assert.All((await PreviewAsync(home, draft)).Rows, r => Assert.Equal((ImportRowState.New, null), (r.State, r.Similar)));
-        var boxes = Box().Matches(await browser.ReadPageAsync($"/import/{draft.Id}"));
+        var boxes = Box().Matches(await browser.ReadPageAsync($"/prospera/import/{draft.Id}"));
         Assert.Equal([true, true, true], boxes.Select(b => b.Groups["ticked"].Success));
         var preview = await PreviewAsync(home, draft);
-        await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken });
+        await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken });
         Assert.Equal(6, (await home.TransactionsAsync(account)).Count);
     }
 
@@ -79,10 +79,10 @@ public partial class ImportIdTests(ProsperaFixture fixture)
         var account = await home.AddAsync(opening: 100_00);
         var pending = await ImportAsync(home, account, Pending);
         var posted = await ImportAsync(home, account, Posted);
-        var left = Assert.Single((await home.GetAsync<GetImportResponse>($"/v1/imports/{posted.Id}")).LeftOut);
+        var left = Assert.Single((await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{posted.Id}")).LeftOut);
         Assert.Equal((-52_00, -50_00), (left.AmountCents, left.Similar.AmountCents));
 
-        var keeping = (await home.GetAsync<GetImportResponse>($"/v1/imports/{pending.Id}")).Keeping;
+        var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{pending.Id}")).Keeping;
         Assert.Equal((1, 1, 50_00, 48_00), (keeping.Kept, keeping.AmountsChanged, keeping.BalanceBeforeCents, keeping.BalanceAfterCents));
         await home.RemoveImportAsync(pending);
 
@@ -100,13 +100,13 @@ public partial class ImportIdTests(ProsperaFixture fixture)
         await ImportAsync(home, account, Posted);
         var category = await home.AddCategoryAsync();
         var row = Assert.Single(await home.TransactionsAsync(account));
-        await home.PostAsync<Transaction>($"/v1/transactions/{row.Id}:split", new SplitTransactionRequest
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:split", new SplitTransactionRequest
         {
             Version = row.Version,
             Parts = { new SplitPart { CategoryId = category.Id, AmountCents = -30_00 }, new SplitPart { CategoryId = category.Id, AmountCents = -20_00 } },
         });
 
-        var keeping = (await home.GetAsync<GetImportResponse>($"/v1/imports/{pending.Id}")).Keeping;
+        var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{pending.Id}")).Keeping;
         Assert.Equal((0, 1, 50_00), (keeping.AmountsChanged, keeping.AmountsHeld, keeping.BalanceAfterCents));
         await home.RemoveImportAsync(pending);
 
@@ -122,15 +122,15 @@ public partial class ImportIdTests(ProsperaFixture fixture)
         var pending = await ImportAsync(home, account, Ofx(("B", "20260201", "-50.00", "PENDING Grocer"), ("C", "20260202", "-50.00", "Chemist")));
         await ImportAsync(home, account, Posted);
         var chemist = (await home.TransactionsAsync(account)).Single(t => t.Description == "Chemist");
-        var open = await home.PostAsync<Reconciliation>($"/v1/accounts/{account.Id}/reconciliation",
+        var open = await home.PostAsync<Reconciliation>($"/prospera/v1/accounts/{account.Id}/reconciliation",
             new StartReconciliationRequest { StatementDate = Day(2026, 2, 28), ClosingCents = -50_00 });
-        await home.PostAsync<TickTransactionsResponse>($"/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { chemist.Id } });
-        await home.PostAsync<Reconciliation>($"/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest
+        await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { chemist.Id } });
+        await home.PostAsync<Reconciliation>($"/prospera/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest
         {
-            Version = (await home.GetAsync<AccountReconciliation>($"/v1/accounts/{account.Id}/reconciliation")).Open.Version,
+            Version = (await home.GetAsync<AccountReconciliation>($"/prospera/v1/accounts/{account.Id}/reconciliation")).Open.Version,
         });
 
-        var keeping = (await home.GetAsync<GetImportResponse>($"/v1/imports/{pending.Id}")).Keeping;
+        var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{pending.Id}")).Keeping;
         Assert.Equal((1, 0, 1), (keeping.TicksMoved, keeping.AmountsChanged, keeping.AmountsHeld));
         Assert.Empty(keeping.DisagreeingStatements);
     }

@@ -1,4 +1,4 @@
-@page "/recurring/{id:guid}/edit"
+@page "/prospera/recurring/{id:guid}/edit"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
@@ -6,7 +6,7 @@
 @inject HouseholdClock Clock
 @if (names is null || item is null) { return; } @* still loading *@
 <PanelPage Title="Change" Subtitle="@item.Name" Back="@RecurringForms.Item(item.Id)">
-    <PostForm Action="@($"/recurring/{item.Id}/edit")" Submit="Save changes" Cancel="true">
+    <PostForm Action="@($"/prospera/recurring/{item.Id}/edit")" Submit="Save changes" Cancel="true">
         <input type="hidden" name="version" value="@item.Version" />
         <RecurringFields Kind="item.Kind" Names="names" Item="item" By="by" />
     </PostForm>

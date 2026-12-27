@@ -88,7 +88,7 @@ internal sealed class OldLoanStage(Ready ready, TextWriter output, string name, 
         try
         {
             await api.GetAsync<CheckLoanInterestResponse>(CheckOf(accounts[HomeLoan]), ct);
-            return (await api.GetAsync<AccountTerms>($"/v1/accounts/{accounts[HomeLoan].Id}/terms", ct)).Loan is not { OffsetPeriods: null };
+            return (await api.GetAsync<AccountTerms>($"/prospera/v1/accounts/{accounts[HomeLoan].Id}/terms", ct)).Loan is not { OffsetPeriods: null };
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
         {
@@ -96,13 +96,13 @@ internal sealed class OldLoanStage(Ready ready, TextWriter output, string name, 
         }
     }
 
-    private static string CheckOf(Account loan) => $"/v1/accounts/{loan.Id}/interestCheck";
+    private static string CheckOf(Account loan) => $"/prospera/v1/accounts/{loan.Id}/interestCheck";
 
     /// <returns>What the check doesn't find as it was meant.</returns>
     public async Task<IReadOnlyList<string>> AddAsync(CancellationToken ct)
     {
         Current = "looking at what is there";
-        var all = (await api.GetAsync<ListAccountsResponse>("/v1/accounts?include_closed=true", ct)).Accounts;
+        var all = (await api.GetAsync<ListAccountsResponse>("/prospera/v1/accounts?include_closed=true", ct)).Accounts;
         if (all.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase))) return [];
         var (accounts, _, _) = await HouseholdAccounts.FindAsync(api, [HomeLoan], ct);
         // From the household's first day, so its history begins no earlier for it.
@@ -117,7 +117,7 @@ internal sealed class OldLoanStage(Ready ready, TextWriter output, string name, 
         {
             Current = "adding its offset account";
             offset = await AccountAsync(once.Name, AccountKind.Offset, once.Cents);
-            await api.PostAsync<Transaction>("/v1/transactions", new CreateTransactionRequest
+            await api.PostAsync<Transaction>("/prospera/v1/transactions", new CreateTransactionRequest
             {
                 AccountId = offset.Id, Date = HistoryStage.ToDate(loan.ClosedOn), AmountCents = -once.Cents, Description = "WITHDRAWAL TO CLOSE", CategoryId = CategoryOf(Catalogue.OtherSpending) ?? "",
             }, ct);
@@ -125,21 +125,21 @@ internal sealed class OldLoanStage(Ready ready, TextWriter output, string name, 
         }
 
         Current = "importing its bank file";
-        var started = await api.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = loan.FileName, Content = ByteString.CopyFrom(CsvFile.Write(loan.Bank, loan.Rows, -loan.Borrowed)) }, ct);
-        var preview = await api.GetAsync<ImportPreview>($"/v1/imports/{started.Id}/preview", ct);
+        var started = await api.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = loan.FileName, Content = ByteString.CopyFrom(CsvFile.Write(loan.Bank, loan.Rows, -loan.Borrowed)) }, ct);
+        var preview = await api.GetAsync<ImportPreview>($"/prospera/v1/imports/{started.Id}/preview", ct);
         if (preview.Counts.NewRows != loan.Rows.Count) throw new ApiException($"The preview of {loan.FileName} doesn't match the file.");
-        await api.PostAsync<Import>($"/v1/imports/{started.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version }, ct);
+        await api.PostAsync<Import>($"/prospera/v1/imports/{started.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version }, ct);
         done.Add($"{loan.Rows.Count} transactions");
 
         // So that none waits to be sorted. A loan isn't in a budget, so no category is spent there.
         Current = "sorting its transactions";
-        var rows = (await api.GetAsync<ListTransactionsResponse>($"/v1/transactions?account_id={account.Id}", ct)).Transactions;
+        var rows = (await api.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={account.Id}", ct)).Transactions;
         await SortAsync(Catalogue.LoanInterest, rows.Where(t => t.AmountCents < 0));
         await SortAsync(Catalogue.OtherSpending, rows.Where(t => t.AmountCents > 0));
 
         Current = "entering its rates";
         var terms = loan.Terms;
-        await api.PutAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms", new SetAccountTermsRequest
+        await api.PutAsync<AccountTerms>($"/prospera/v1/accounts/{account.Id}/terms", new SetAccountTermsRequest
         {
             Loan = new()
             {
@@ -166,13 +166,13 @@ internal sealed class OldLoanStage(Ready ready, TextWriter output, string name, 
         {
             var category = CategoryOf(wanted);
             var ids = transactions.Where(t => category is not null && t.CategoryId != category).Select(t => t.Id).ToList();
-            if (ids.Count > 0) await api.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category, Ids = { ids } }, ct);
+            if (ids.Count > 0) await api.PostAsync<CategoriseTransactionsResponse>("/prospera/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category, Ids = { ids } }, ct);
         }
 
         // Wherever it has been moved to. Without it, they are left for the person to sort.
         string? CategoryOf(DemoCategory wanted) => ready.Categories.FirstOrDefault(c => !c.Archived && c.Name == wanted.Name && c.Kind == wanted.Kind)?.Id;
 
-        Task<Account> AccountAsync(string called, AccountKind kind, long opening) => api.PostAsync<Account>("/v1/accounts", new CreateAccountRequest
+        Task<Account> AccountAsync(string called, AccountKind kind, long opening) => api.PostAsync<Account>("/prospera/v1/accounts", new CreateAccountRequest
         {
             Name = called, Institution = loan.Bank, Kind = kind, Source = BalanceSource.Transactions, OpeningDate = HistoryStage.ToDate(loan.Start), OpeningBalanceCents = opening,
             Owners = { new AccountOwner { PersonId = accounts[First].Owners[0].PersonId, BasisPoints = 10000 } },
@@ -180,8 +180,8 @@ internal sealed class OldLoanStage(Ready ready, TextWriter output, string name, 
 
         async Task CloseAsync(Account open)
         {
-            open = await api.GetAsync<Account>($"/v1/accounts/{open.Id}", ct);
-            await api.PostAsync<Account>($"/v1/accounts/{open.Id}:close", new CloseAccountRequest { Version = open.Version, ClosedOn = HistoryStage.ToDate(loan.ClosedOn) }, ct);
+            open = await api.GetAsync<Account>($"/prospera/v1/accounts/{open.Id}", ct);
+            await api.PostAsync<Account>($"/prospera/v1/accounts/{open.Id}:close", new CloseAccountRequest { Version = open.Version, ClosedOn = HistoryStage.ToDate(loan.ClosedOn) }, ct);
         }
     }
 }

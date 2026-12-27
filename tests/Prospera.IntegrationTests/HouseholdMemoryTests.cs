@@ -61,7 +61,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
     {
         var alex = subject ?? ProsperaFixture.NewSubject();
         var api = await fixture.ApiClientAsync(host, ProsperaRoles.Member, alex);
-        await api.CallAsync<Person>(HttpMethod.Post, "/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Example" });
         var folder = Directory.CreateTempSubdirectory("prospera-demo-");
         using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         using var direct = host.CreateClient();
@@ -81,12 +81,12 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var api = await LoadDemoAsync(host);
         var memory = MemoryOf(host);
-        var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
+        var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
         Func<Task>[] questions =
         [
-            () => api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 1 }),
-            () => api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario } } } }),
-            () => api.CallAsync<ListGoalProgressResponse>(HttpMethod.Get, "/v1/goals:progress"),
+            () => api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 }),
+            () => api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/prospera/v1/scenarios:compare", new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario } } } }),
+            () => api.CallAsync<ListGoalProgressResponse>(HttpMethod.Get, "/prospera/v1/goals:progress"),
         ];
         async Task<int> WorkedOutAsync()
         {
@@ -137,7 +137,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var api = await LoadDemoAsync(host);
-        var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
+        var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
         Assert.Equal(["assistant_calls"], HouseholdVersion.LeftOut);
         foreach (var table in HouseholdVersion.LeftOut)
         {
@@ -151,9 +151,9 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
 
         var memory = MemoryOf(host);
         var before = memory.WorkedOut;
-        await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true });
-        await api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare", new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario } } } });
-        await api.CallAsync<ListGoalProgressResponse>(HttpMethod.Get, "/v1/goals:progress");
+        await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/prospera/v1/forecast:run", new RunForecastRequest { Years = 1, ByPerson = true });
+        await api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/prospera/v1/scenarios:compare", new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario } } } });
+        await api.CallAsync<ListGoalProgressResponse>(HttpMethod.Get, "/prospera/v1/goals:progress");
         Assert.Equal(3, memory.WorkedOut - before);
     }
 
@@ -172,11 +172,11 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         var addresses = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.Parameters.Count == 0 && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") != false)
             .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Where(a => !a.StartsWith("/_test", StringComparison.Ordinal)).Distinct().Order().ToList();
-        Assert.Contains("/whatif", addresses);
-        Assert.Contains("/v1/transactions", addresses);
+        Assert.Contains("/prospera/whatif", addresses);
+        Assert.Contains("/prospera/v1/transactions", addresses);
         foreach (var address in addresses)
         {
-            using var response = await (address.StartsWith("/v1/", StringComparison.Ordinal) ? api : page).GetAsync(address, Ct);
+            using var response = await (address.StartsWith("/prospera/v1/", StringComparison.Ordinal) ? api : page).GetAsync(address, Ct);
             Assert.True(before == await VersionAsync(), $"Opening {address} moved the version on, so nothing would stay remembered.");
         }
     }
@@ -211,7 +211,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var account = await home.AddAsync(home.NewAccount(AccountKind.Savings, 100_00));
-        async Task<long> ShownAsync() => (await home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = 1 })).Points[0].NetWorthCents;
+        async Task<long> ShownAsync() => (await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 })).Points[0].NetWorthCents;
         Assert.Equal(100_00, await ShownAsync());
 
         await SqlAsync(host, "UPDATE accounts SET opening_balance_cents = 20000");

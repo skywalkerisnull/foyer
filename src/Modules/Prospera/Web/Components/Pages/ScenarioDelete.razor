@@ -1,10 +1,10 @@
-@page "/whatif/{id:guid}/delete"
+@page "/prospera/whatif/{id:guid}/delete"
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (scenario is null) { return; } @* still loading *@
-<PanelPage Title="@($"Delete {scenario.Name}?")" Back="@($"/whatif/{Id}")">
+<PanelPage Title="@($"Delete {scenario.Name}?")" Back="@($"/prospera/whatif/{Id}")">
     <p>Its changes go too. Your accounts and budget stay as they are.</p>
-    <PostForm Action="@($"/whatif/{Id}/delete")" Submit="Delete what-if" Danger="true" Keep="Keep it" Said="Deleted" />
+    <PostForm Action="@($"/prospera/whatif/{Id}/delete")" Submit="Delete what-if" Danger="true" Keep="Keep it" Said="Deleted" />
 </PanelPage>
 
 @code {

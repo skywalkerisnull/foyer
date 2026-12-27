@@ -13,7 +13,7 @@ public static class RowView
     {
         foreach (var (kind, panel) in new[] { ("find", "/transfer"), ("split", "/split"), (Edit, ""), ("choose", "") })
         {
-            if (Guid.TryParse(query[kind].FirstOrDefault(), out var id)) return $"/transactions/{id}{panel}{TransactionFilter.Of(query).Url()["/transactions".Length..]}";
+            if (Guid.TryParse(query[kind].FirstOrDefault(), out var id)) return $"/prospera/transactions/{id}{panel}{TransactionFilter.Of(query).Url()["/prospera/transactions".Length..]}";
         }
 
         return null;

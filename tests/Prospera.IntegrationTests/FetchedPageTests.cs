@@ -20,7 +20,7 @@ public class FetchedPageTests(ProsperaFixture fixture)
         using var client = await ProsperaFixture.PageClientAsync(factory, username);
         clock.Ahead = TimeSpan.FromMinutes(61);
 
-        using var answer = await client.SendAsync(Fetch("/accounts"), Ct);
+        using var answer = await client.SendAsync(Fetch("/prospera/accounts"), Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
         Assert.False(answer.Headers.Contains("Set-Cookie"));
@@ -33,7 +33,7 @@ public class FetchedPageTests(ProsperaFixture fixture)
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
         client.DefaultRequestHeaders.Add("Cookie", "prospera.lost-change=1");
 
-        using var ahead = await client.SendAsync(Fetch("/accounts"), Ct);
+        using var ahead = await client.SendAsync(Fetch("/prospera/accounts"), Ct);
 
         Assert.Equal(HttpStatusCode.OK, ahead.StatusCode);
         Assert.DoesNotContain("that change wasn't saved", WebUtility.HtmlDecode(await ahead.Content.ReadAsStringAsync(Ct)), StringComparison.Ordinal);
@@ -49,7 +49,7 @@ public class FetchedPageTests(ProsperaFixture fixture)
     public async Task A_page_is_compressed_only_when_no_other_site_asked_for_it(string? askedBy, bool compressed)
     {
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        var request = new HttpRequestMessage(HttpMethod.Get, "/accounts");
+        var request = new HttpRequestMessage(HttpMethod.Get, "/prospera/accounts");
         request.Headers.Add("Accept-Encoding", "gzip, br");
         if (askedBy is not null) request.Headers.Add("Sec-Fetch-Site", askedBy);
 

@@ -18,9 +18,9 @@ internal static class BudgetSetup
     /// <summary>A new person's budget, to save with them.</summary>
     public static BudgetEntity For(PersonEntity person, DateOnly today) => new() { Id = person.Id, PersonId = person.Id, StartWeek = BudgetCalendar.WeekStart(today) };
 
-    public static async Task AddMissingBudgetsAsync(this WebApplication app)
+    public static async Task AddMissingBudgetsAsync(this IServiceProvider services)
     {
-        await using var scope = app.Services.CreateAsyncScope();
+        await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().AddMissingBudgetsAsync(scope.ServiceProvider.GetRequiredService<HouseholdClock>().Today(), CancellationToken.None);
     }
 }

@@ -1,8 +1,8 @@
 @* The first few of a budget's bills, pays and transfers that are late or due in the next five weeks, and the money in that isn't here
    yet. Each opens what can be done about it. *@
 <section class="part" aria-labelledby="due">
-    <div class="part-head"><h2 id="due">Coming up</h2><a href="/recurring">All<span class="visually-hidden"> bills and income</span></a></div>
-    @if (all.Count == 0) { <p class="soft">Nothing is due in the next five weeks. <a class="tap tap--after" href="/recurring">Add bills and pay</a></p> }
+    <div class="part-head"><h2 id="due">Coming up</h2><a href="/prospera/recurring">All<span class="visually-hidden"> bills and income</span></a></div>
+    @if (all.Count == 0) { <p class="soft">Nothing is due in the next five weeks. <a class="tap tap--after" href="/prospera/recurring">Add bills and pay</a></p> }
     <ul class="rows">
         @foreach (var each in all.Take(Most))
         {

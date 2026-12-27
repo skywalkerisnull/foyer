@@ -1,9 +1,9 @@
-@page "/forecast/details"
+@page "/prospera/forecast/details"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="@(run is null ? "Make this more accurate" : NextSteps.Title(run.Gaps, names))" Back="/forecast">
+<PanelPage Title="@(run is null ? "Make this more accurate" : NextSteps.Title(run.Gaps, names))" Back="/prospera/forecast">
     <LaterPart Id="details" Waits="waits">
         <Shape><ShapeLines Count="6" /></Shape>
         <ChildContent>

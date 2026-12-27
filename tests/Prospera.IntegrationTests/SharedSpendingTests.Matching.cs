@@ -63,11 +63,11 @@ public partial class SharedSpendingTests
         Assert.Equal(1080_00, await OwedToAsync(month, month.Sam));
 
         using var browser = await BrowserAsync(month);
-        Assert.Contains("$500.00 of it isn't marked as reaching any account yet", Pages.Words(await browser.ReadPageAsync("/transfers")));
+        Assert.Contains("$500.00 of it isn't marked as reaching any account yet", Pages.Words(await browser.ReadPageAsync("/prospera/transfers")));
 
         await MarkedAsync(month, second, Day(2026, 12, 2), 500_00, month.Scene.Everyday);
         Assert.Equal(1080_00, await OwedToAsync(month, month.Sam));
-        Assert.DoesNotContain("isn't marked as reaching", Pages.Words(await browser.ReadPageAsync("/transfers")));
+        Assert.DoesNotContain("isn't marked as reaching", Pages.Words(await browser.ReadPageAsync("/prospera/transfers")));
         Assert.Equal((1, 2, 0), (await month.Api.ListJoinedPaymentsAsync(Ct)).Select(p => (p.Left.Count, p.Arrived.Count, (int)p.MissingCents)).Single());
     }
 
@@ -173,13 +173,13 @@ public partial class SharedSpendingTests
         await month.Home.SpendAsync(month.AlexCard, Day(2026, 11, 5), -1240_00, "Grocer", month.Groceries.Id);
         using var browser = await BrowserAsync(month);
 
-        var address = $"/settle/start?from=2026-11-09&category={month.Groceries.Id}";
+        var address = $"/prospera/settle/start?from=2026-11-09&category={month.Groceries.Id}";
         var page = await browser.ReadPageAsync(address);
 
         Assert.Contains("The newest purchases still unpaid on the cards then come to $1,240.00", Pages.Words(page));
         var use = WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(page, "href=\"(/settle/start[?][^\"]*owed-[^\"]*)\"").Groups[1].Value);
-        using var on = await browser.SendFormAsync(use, "/settle/on", ($"owed-{month.Alex}", "1240.00"));
-        Assert.Equal("/settle", on.Headers.Location?.ToString());
+        using var on = await browser.SendFormAsync(use, "/prospera/settle/on", ($"owed-{month.Alex}", "1240.00"));
+        Assert.Equal("/prospera/settle", on.Headers.Location?.ToString());
         // And $180.00 since.
         Assert.Equal(1420_00, await OwedToAsync(month, month.Alex));
     }

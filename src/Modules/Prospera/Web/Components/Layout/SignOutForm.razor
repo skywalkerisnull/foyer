@@ -1,9 +1,0 @@
-<form method="post" action="/signout">
-    <AntiforgeryToken />
-    <button class="@(Icon ? null : "btn btn--quiet")" type="submit">@if (Icon) { <Icon Name="leave" /> }Sign out</button>
-</form>
-
-@code {
-    /// <summary>In a menu, where every line starts with one.</summary>
-    [Parameter] public bool Icon { get; set; }
-}

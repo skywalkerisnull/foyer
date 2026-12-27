@@ -1,13 +1,13 @@
-@page "/settle/start"
+@page "/prospera/settle/start"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
-<PanelPage Title="@(sharing.On ? "When it starts" : "Choose how it starts")" Subtitle="@(sharing.On ? $"Started on {DayText.Short(sharing.From)}" : "Nothing changes until you have seen what would.")" Back="/settle">
+<PanelPage Title="@(sharing.On ? "When it starts" : "Choose how it starts")" Subtitle="@(sharing.On ? $"Started on {DayText.Short(sharing.From)}" : "Nothing changes until you have seen what would.")" Back="/prospera/settle">
     @if (sharing.On) { <p class="soft small">What is bought before the start stays as it was, and what was owed on that day is worked out again when it changes.</p> }
-    <form class="form" method="get" action="/settle/start">
+    <form class="form" method="get" action="/prospera/settle/start">
         <div class="field">
             <label for="from">Starts on a Monday</label>
             <input class="input" id="from" name="from" type="date" value="@(asked || !sharing.On ? fromText : DayText.ForInput(sharing.From.ToDay()))" min="@DayText.ForInput(sharing.Earliest.ToDay())" aria-describedby="from-hint" />
@@ -43,7 +43,7 @@
     @if (preview is not null && choice is not null) { @Changes }
     @if (preview is not null && choice is not null)
     {
-        <PostForm Action="@(sharing.On ? "/settle/change" : "/settle/on")" Submit="@(sharing.On ? "Save the start" : "Turn shared spending on")" Said="@(sharing.On ? "Start saved" : "Shared spending is on")">
+        <PostForm Action="@(sharing.On ? "/prospera/settle/change" : "/prospera/settle/on")" Submit="@(sharing.On ? "Save the start" : "Turn shared spending on")" Said="@(sharing.On ? "Start saved" : "Shared spending is on")">
             <input type="hidden" name="version" value="@sharing.Version" />
             <input type="hidden" name="from" value="@fromText" />
             @foreach (var category in choice!.Categories) { <input type="hidden" name="@(category.ForBudgetId.Length > 0 ? "category" : "offered")" value="@category.Id" /> }
@@ -83,7 +83,7 @@
         (var called, sharing) = (await known, await read);
         var counted = called.Budgets.SelectMany(b => b.AccountIds).ToHashSet();
         budgetAccounts = [.. called.Accounts.Where(a => a.ClosedOn is null && counted.Contains(a.Id))];
-        asked = SharingForms.IsAsking(Context.Request) || Context.Request.Query.ContainsKey("from") || State.Refused is { Action: "/settle/on" or "/settle/change" };
+        asked = SharingForms.IsAsking(Context.Request) || Context.Request.Query.ContainsKey("from") || State.Refused is { Action: "/prospera/settle/on" or "/prospera/settle/change" };
         if (!sharing.On || asked) await PreviewAsync(called, ct);
         names = called;
     }
@@ -92,7 +92,7 @@
     private async Task PreviewAsync(HouseholdNames called, CancellationToken ct)
     {
         // A form that was refused has the same names as the address of its preview.
-        var posted = State.Refused is { Action: "/settle/on" or "/settle/change" } refused ? refused.Values : SharingForms.IsAsking(Context.Request) ? Context.Request.Form : null;
+        var posted = State.Refused is { Action: "/prospera/settle/on" or "/prospera/settle/change" } refused ? refused.Values : SharingForms.IsAsking(Context.Request) ? Context.Request.Form : null;
         var today = Clock.Today();
         fromText = posted is not null ? posted["from"].ToString() : asked ? Context.Request.Query["from"].ToString() : DayText.ForInput(sharing.Earliest.ToDay());
         try
@@ -144,7 +144,7 @@
         query.AddRange(choice!.Categories.Select(c => KeyValuePair.Create(c.ForBudgetId.Length > 0 ? "category" : "offered", (string?)c.Id)));
         query.AddRange(choice.Accounts.Select(a => KeyValuePair.Create("account-" + a.Id, (string?)a.ForBudgetId)));
         query.AddRange(choice.Opening.Where(o => o.BudgetId != budgetId).Append(new OwedAmount { BudgetId = budgetId, Cents = cents }).Select(o => KeyValuePair.Create("owed-" + o.BudgetId, (string?)MoneyText.ForInput(o.Cents))));
-        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/settle/start", query);
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/prospera/settle/start", query);
     }
 
     /// <summary>Where the amounts come from.</summary>
@@ -181,7 +181,7 @@
             {
                 <Notice Tone="Notice.NoticeTone.Warn">
                     <p>@names!.AccountName(passing.AccountId) is in no budget, and passes money from one budget to another: @MoneyText.Format(passing.OutCents) in the last thirteen weeks. What it pays a card for the household would count twice. Count it in a budget first.</p>
-                    <PanelLink Class="btn" Href="@($"/week/settings/accounts/{passing.AccountId}")" Query="false">Count it in a budget</PanelLink>
+                    <PanelLink Class="btn" Href="@($"/prospera/week/settings/accounts/{passing.AccountId}")" Query="false">Count it in a budget</PanelLink>
                 </Notice>
             }
         </section>;

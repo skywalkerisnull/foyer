@@ -29,7 +29,7 @@ internal sealed record PlanNames(IReadOnlyDictionary<Guid, string> Things, IRead
 internal sealed record ReadyToRun(BuiltPlan Built, IReadOnlyList<IReadOnlyList<ScenarioChangeEntity>> Combinations, PlanNames Names);
 
 /// <summary>Runs forecasts, with and without scenarios. It only reads.</summary>
-public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, PlanBuilder plans, HouseholdReading reading)
+public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, PlanBuilder plans, HouseholdReading reading, SideBySide sides)
 {
     /// <summary>Notes what is wrong with a number of years, and gives the assumptions' own for zero.</summary>
     internal async Task<int> ReadYearsAsync(Fields read, int years, CancellationToken ct)
@@ -51,7 +51,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
     internal async Task<Ran> RunAsync(int years, IReadOnlyList<Guid> scenarios, CancellationToken ct)
     {
         var ready = await ReadAsync(years, [scenarios], ct);
-        return await SideBySide.RunAsync(() => Run(ready, 0));
+        return await sides.RunAsync(() => Run(ready, 0));
     }
 
     /// <summary>Reads what it takes to run each combination of scenarios from the same plan.</summary>
@@ -96,12 +96,12 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
     /// <summary>
     /// The same run as if no change had touched a loan's rate or repayments, to see what those alone do. Null when none does.
     /// </summary>
-    internal static async Task<Ran?> WithoutLoanChangesAsync(ReadyToRun ready, int at, Task<Ran> baseline)
+    internal static async Task<Ran?> WithoutLoanChangesAsync(SideBySide sides, ReadyToRun ready, int at, Task<Ran> baseline)
     {
         var changes = ready.Combinations[at];
         var others = changes.Where(c => c.Kind is not (ChangeKind.SetRate or ChangeKind.ShiftRates or ChangeKind.SetRepayment or ChangeKind.SetRepaymentType or ChangeKind.Refinance)).ToList();
         if (others.Count == changes.Count) return null;
-        return others.Count == 0 ? await baseline : await SideBySide.RunAsync(() => Run(ready.Built, others, ready.Names));
+        return others.Count == 0 ? await baseline : await sides.RunAsync(() => Run(ready.Built, others, ready.Names));
     }
 
     private static Ran Run(BuiltPlan built, IReadOnlyList<ScenarioChangeEntity> changes, PlanNames names)

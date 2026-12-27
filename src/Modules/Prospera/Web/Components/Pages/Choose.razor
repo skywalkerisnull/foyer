@@ -1,14 +1,14 @@
-@page "/choose"
-@layout BareLayout
+@page "/prospera/choose"
 @attribute [ChoosesPerson]
 @inject ProsperaApiClient Api
 @inject PageState State
 <PageTitle>Which of these is you? · Prospera</PageTitle>
+<PageTop Tabs="false" />
 <div class="stack">
     <h1>Which of these is you?</h1>
     <p>You're signed in. Pick your name so your accounts show as yours.</p>
 </div>
-<PostForm Action="/choose/link" Submit="Continue">
+<PostForm Action="/prospera/choose/link" Submit="Continue">
     <fieldset class="choices">
         <legend class="visually-hidden">Which of these is you?</legend>
         @foreach (var (order, person) in people.Index())
@@ -22,7 +22,6 @@
     </fieldset>
     <Field Name="new_display_name" Label="Your name, if you're new" Value="@State.Me?.SuggestedDisplayName" autocomplete="off" />
 </PostForm>
-<SignOutForm />
 
 @code {
     private IReadOnlyList<Person> people = [];

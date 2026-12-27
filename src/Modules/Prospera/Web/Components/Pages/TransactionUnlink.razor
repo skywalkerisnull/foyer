@@ -1,6 +1,6 @@
-@page "/transactions/{id:guid}/unlink"
-@page "/transfers/{id:guid}/unlink"
-@page "/transfers/{id:guid}/undo-missing"
+@page "/prospera/transactions/{id:guid}/unlink"
+@page "/prospera/transfers/{id:guid}/unlink"
+@page "/prospera/transfers/{id:guid}/undo-missing"
 @attribute [Panel(Modal = true)]
 @inherits TransactionPanelBase
 @if (Row is null) { return; } @* still loading *@

@@ -66,7 +66,7 @@ internal sealed record AccountsAddress(string? Person, string? Show, AccountGrou
             Person is null ? null : $"person={Uri.EscapeDataString(Person)}", Show is null ? null : $"show={Show}", closed ? "closed=true" : null,
             SaysBy || By != AccountGrouping.Kind ? $"by={Key(By)}" : null,
         }.OfType<string>());
-        return query.Length == 0 ? "/accounts" : "/accounts?" + query;
+        return query.Length == 0 ? "/prospera/accounts" : "/prospera/accounts?" + query;
     }
 
     private static string? Text(string? value) => string.IsNullOrEmpty(value) ? null : value;

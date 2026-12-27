@@ -3,29 +3,11 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
-
-/// <summary>The API refused the caller's token: the browser session must sign in again.</summary>
-public sealed class ApiUnauthorizedException() : Exception("The API rejected the session's access token.");
-
-/// <summary>The API forbade the call for the caller's role.</summary>
-public sealed class ApiForbiddenException() : Exception("The API forbade the call.");
-
-/// <summary>NOT_FOUND from the API.</summary>
-public sealed class ApiNotFoundException() : Exception("Not found.");
-
-/// <summary>INVALID_ARGUMENT from the API, with its per-field messages.</summary>
-public sealed class ApiValidationException(string message, IReadOnlyDictionary<string, string> fields) : Exception(message)
-{
-    /// <summary>What is wrong, by the request's proto field name.</summary>
-    public IReadOnlyDictionary<string, string> Fields { get; } = fields;
-}
 
 /// <summary>FAILED_PRECONDITION from the API: not possible as things stand. The message is for the user.</summary>
 public sealed class ApiPreconditionException(string message) : Exception(message);
@@ -692,26 +674,20 @@ public sealed partial class ProsperaApiClient(HttpClient http)
 }
 
 /// <summary>
-/// Forwards the signed-in browser session's access token to the API as a bearer token. For an assistant's tool it is the request's
-/// own token instead, with the secret that says so; never the cookie.
+/// Calls the API as whoever is asking, as <see cref="AccessTokenHandler"/> does. For an assistant's tool it is the request's own token,
+/// with the secret that says so; never the cookie.
 /// </summary>
-internal sealed class AccessTokenHandler(IHttpContextAccessor accessor, AssistantLoopback loopback) : DelegatingHandler
+internal sealed class ProsperaTokenHandler(IHttpContextAccessor accessor, AssistantLoopback loopback) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         if (accessor.HttpContext is { } context)
         {
-            if (context.Request.Path.StartsWithSegments(AssistantAuth.Path))
-            {
-                if (context.User.IsAssistant() && AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization, out var own))
-                {
-                    request.Headers.Authorization = own;
-                    loopback.Sign(request);
-                }
-            }
-            else if (await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token)
+            var isAssistants = context.Request.Path.StartsWithSegments(AssistantAuth.Path);
+            if ((!isAssistants || context.User.IsAssistant()) && await AccessTokenHandler.TokenAsync(context) is { } token)
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                if (isAssistants) loopback.Sign(request);
             }
         }
 

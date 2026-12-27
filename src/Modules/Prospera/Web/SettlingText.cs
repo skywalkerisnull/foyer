@@ -5,10 +5,10 @@ namespace Prospera.Server.Web;
 /// <summary>How a payment to a card and its purchases are told.</summary>
 internal static class SettlingText
 {
-    public const string Page = "/settle/payments/{id:guid}";
+    public const string Page = "/prospera/settle/payments/{id:guid}";
 
     /// <summary>The page that says what a payment was for.</summary>
-    public static string Link(CardPayment payment) => $"/settle/payments/{payment.Id}";
+    public static string Link(CardPayment payment) => $"/prospera/settle/payments/{payment.Id}";
 
     /// <summary>"Joint everyday to Sam's card on 11 Dec 2026".</summary>
     public static string Route(CardPayment payment, HouseholdNames names) =>

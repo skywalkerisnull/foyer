@@ -5,6 +5,7 @@ using Foyer.Host;
 IModule[] catalogue =
 [
     new Mise.Server.MiseModule(),
+    new Prospera.Server.ProsperaModule(),
 #if STANDINS
     new Foyer.StandIns.Alpha(), new Foyer.StandIns.Beta(),
 #endif

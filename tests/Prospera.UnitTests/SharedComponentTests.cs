@@ -26,11 +26,11 @@ public class SharedComponentTests
     [Fact]
     public async Task A_pager_has_no_link_where_there_is_no_page()
     {
-        var html = await RenderAsync<Pager>(new() { ["From"] = 1, ["To"] = 50, ["Total"] = 1234, ["OlderHref"] = "/transactions?page=2" });
+        var html = await RenderAsync<Pager>(new() { ["From"] = 1, ["To"] = 50, ["Total"] = 1234, ["OlderHref"] = "/prospera/transactions?page=2" });
 
         Assert.Contains("1 to 50 of 1,234", html);
         Assert.Contains("<a class=\"btn\" aria-disabled=\"true\">Newer</a>", html);
-        Assert.Contains("<a class=\"btn\" href=\"/transactions?page=2\">Older</a>", html);
+        Assert.Contains("<a class=\"btn\" href=\"/prospera/transactions?page=2\">Older</a>", html);
     }
 
     [Fact]

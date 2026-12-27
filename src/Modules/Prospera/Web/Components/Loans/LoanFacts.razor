@@ -20,7 +20,7 @@
         }
         @if (Loan.Repayments.Count == 0)
         {
-            <dd>Not in Bills and income yet. <PanelLink Href="/recurring/add?kind=transfer" Query="false" Class="tap tap--after">Add the repayment</PanelLink></dd>
+            <dd>Not in Bills and income yet. <PanelLink Href="/prospera/recurring/add?kind=transfer" Query="false" Class="tap tap--after">Add the repayment</PanelLink></dd>
             @if (Loan.Terms is { } terms)
             {
                 <dd class="row-meta">The forecast repays @(terms.SetRepaymentCents == 0 ? "the minimum" : MoneyText.Format(terms.SetRepaymentCents)) @terms.RepaymentFrequency.Words().ToLowerInvariant(), from @Names.AccountName(terms.PaidFromAccountId).</dd>
@@ -33,11 +33,11 @@
             <dt>Offset</dt>
             @foreach (var offset in Loan.Offsets)
             {
-                <dd><a class="tap tap--after" href="/accounts/@offset.Id">@offset.Name</a>: @if (offset.HasBalanceCents) { <Money Cents="offset.BalanceCents" /> } else { @("no balance yet") }@if (OffsetText.Current(Loan.Terms?.OffsetPeriods?.Periods ?? [], offset.Id, Today) is { } period && OffsetText.When(period, Today) is { Length: > 0 } when) { <text>, @when</text> }</dd>
+                <dd><a class="tap tap--after" href="/prospera/accounts/@offset.Id">@offset.Name</a>: @if (offset.HasBalanceCents) { <Money Cents="offset.BalanceCents" /> } else { @("no balance yet") }@if (OffsetText.Current(Loan.Terms?.OffsetPeriods?.Periods ?? [], offset.Id, Today) is { } period && OffsetText.When(period, Today) is { Length: > 0 } when) { <text>, @when</text> }</dd>
             }
             @if (Loan.Offsets.Count == 0)
             {
-                <dd>None linked. @if (Names.Accounts.Any(a => a.Kind == AccountKind.Offset && a.ClosedOn is null)) { <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Link one</PanelLink> } else { <PanelLink Href="/accounts/add" Query="false" Class="tap tap--after">Add an offset account</PanelLink> }</dd>
+                <dd>None linked. @if (Names.Accounts.Any(a => a.Kind == AccountKind.Offset && a.ClosedOn is null)) { <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Link one</PanelLink> } else { <PanelLink Href="/prospera/accounts/add" Query="false" Class="tap tap--after">Add an offset account</PanelLink> }</dd>
             }
             else if (Loan.ChargedOnCents is { } on) { <dd class="row-meta">Interest is charged on <Money Cents="on" /></dd> }
         </div>
@@ -59,7 +59,7 @@
     <div>
         <dt>Interest check</dt>
         @{ var (words, attention) = InterestText.InShort(Loan.Check); }
-        <dd><a class="tap" href="@($"/accounts/{Loan.Account.Id}/interest")">@if (attention) { <Icon Name="alert" /> }@words</a></dd>
+        <dd><a class="tap" href="@($"/prospera/accounts/{Loan.Account.Id}/interest")">@if (attention) { <Icon Name="alert" /> }@words</a></dd>
     </div>
 </dl>
 
@@ -68,7 +68,7 @@
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
-    private string Terms => $"/accounts/{Loan.Account.Id}/terms";
+    private string Terms => $"/prospera/accounts/{Loan.Account.Id}/terms";
     private RateStep? Now => Loan.Terms is { } terms ? RateText.On(terms.Rates, Today) : null;
     private DateOnly? Fixed => Loan.Terms?.FixedUntil is { } day && day.ToDay() >= Today ? day.ToDay() : null;
 }

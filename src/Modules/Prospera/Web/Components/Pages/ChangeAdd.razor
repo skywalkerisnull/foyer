@@ -1,4 +1,4 @@
-@page "/whatif/{id:guid}/changes/add"
+@page "/prospera/whatif/{id:guid}/changes/add"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Scenarios
@@ -7,7 +7,7 @@
 @if (view is null) { return; } @* still loading *@
 @if (kind is null)
 {
-    <PanelPage Title="Add a change" Subtitle="@view.Scenario.Name" Back="@($"/whatif/{Id}")">
+    <PanelPage Title="Add a change" Subtitle="@view.Scenario.Name" Back="@($"/prospera/whatif/{Id}")">
         @if (view.Home is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@view.Refused</p></Notice> }
         else
         {
@@ -24,7 +24,7 @@
     </PanelPage>
     return;
 }
-<PanelPage Title="@kind.Group" Subtitle="@view.Scenario.Name" Back="@($"/whatif/{Id}")">
+<PanelPage Title="@kind.Group" Subtitle="@view.Scenario.Name" Back="@($"/prospera/whatif/{Id}")">
     @if (Ways.Count > 1)
     {
         <nav class="kinds" aria-label="@kind.Group">@foreach (var way in Ways) { <PanelLink Href="@At(way)" aria-current="@(way == kind ? "true" : null)">@way.Label</PanelLink> }</nav>
@@ -33,7 +33,7 @@
     else if (view.Home.Missing(kind) is { } needed) { <NeededFirst Needed="needed" /> }
     else
     {
-        <PostForm Action="@($"/whatif/{Id}/changes/add")" Submit="Add change" Cancel="true" Said="Added">
+        <PostForm Action="@($"/prospera/whatif/{Id}/changes/add")" Submit="Add change" Cancel="true" Said="Added">
             <ScenarioFields Kind="kind" Change="ScenarioDefaults.For(kind, view.Home)" Home="view.Home" New="true" />
         </PostForm>
     }
@@ -51,7 +51,7 @@
 
     private List<ScenarioKind> Ways => [.. ScenarioKinds.All.Where(k => k.Group == kind!.Group)];
 
-    private string At(ScenarioKind to) => $"/whatif/{Id}/changes/add?add={to.Slug}";
+    private string At(ScenarioKind to) => $"/prospera/whatif/{Id}/changes/add?add={to.Slug}";
 
     protected override async Task OnInitializedAsync()
     {

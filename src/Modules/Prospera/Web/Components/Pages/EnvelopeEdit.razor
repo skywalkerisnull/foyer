@@ -1,16 +1,16 @@
-@page "/week/envelopes/{id:guid}/edit"
+@page "/prospera/week/envelopes/{id:guid}/edit"
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (read is null) { return; } @* still loading *@
-<PanelPage Title="Change envelope" Subtitle="@read.Envelope.Name" Back="@($"/week/envelopes/{Id}")">
+<PanelPage Title="Change envelope" Subtitle="@read.Envelope.Name" Back="@($"/prospera/week/envelopes/{Id}")">
     <p class="env-links">
-        @if (!read.HasStopped) { <PanelLink Class="tap" Href="@($"/week/envelopes/{Id}/amount")">Change its weekly amount</PanelLink> }
-        @if (read.Envelope.ArchivedFrom is null) { <PanelLink Class="tap" Href="@($"/week/envelopes/{Id}/stop")">Stop envelope</PanelLink> }
+        @if (!read.HasStopped) { <PanelLink Class="tap" Href="@($"/prospera/week/envelopes/{Id}/amount")">Change its weekly amount</PanelLink> }
+        @if (read.Envelope.ArchivedFrom is null) { <PanelLink Class="tap" Href="@($"/prospera/week/envelopes/{Id}/stop")">Stop envelope</PanelLink> }
     </p>
-    <PostForm Action="@($"/week/envelopes/{Id}/edit")" Submit="Save changes" Cancel="true" Said="Saved">
+    <PostForm Action="@($"/prospera/week/envelopes/{Id}/edit")" Submit="Save changes" Cancel="true" Said="Saved">
         <input type="hidden" name="version" value="@read.Envelope.Version" />
         <p class="soft">Changes here apply to its earlier weeks too.</p>
         <EnvelopeFields Envelope="read.Envelope" All="read.All" Names="read.Names" BudgetAccounts="@(read.Names.Budgets.SelectMany(b => b.AccountIds).ToHashSet())">
