@@ -3,7 +3,7 @@
 @inject HomeClient Api
 @inject ShellData Shell
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 <PageTitle>Calendar</PageTitle>
 @if (what is not null && mine is not null)
 {
@@ -17,6 +17,10 @@
             }
             <a class="btn" href="@At(first.AddDays(7))">Later</a>
         </nav>
+        @if (Differs is { } by)
+        {
+            <p class="n">Times are @(Host.Home.Zones.Place(zone.Id))'s, @by. <a href="/time-zone">Your time zone</a></p>
+        }
         @if (Error is { Length: > 0 })
         {
             <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
@@ -110,10 +114,11 @@
     private Dictionary<string, int> colours = [];
     private DateOnly today, first;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
+    private string? Differs => Host.Home.Zones.Differs(zone, Zones.Home, Clock.GetUtcNow());
 
     protected override async Task OnInitializedAsync()
     {
-        zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).DateTime);
         first = DateOnly.TryParseExact(From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var said) && Math.Abs(said.DayNumber - today.DayNumber) < 3660 ? said : today;
         areas = await Shell.AreasAsync();

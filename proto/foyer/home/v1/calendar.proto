@@ -49,7 +49,7 @@ message Calendar {
 }
 
 message CalendarEntry {
-  // The days it's on, as YYYY-MM-DD in the household's time zone. The same when it's one day.
+  // The days it's on, as YYYY-MM-DD in the caller's own time zone (TimeZoneService). The same when it's one day.
   string first_day = 1;
   string last_day = 2;
   // When it starts and ends. Left out for something that lasts all day or has no time.

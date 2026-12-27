@@ -107,7 +107,7 @@ public interface IDates
     string Module { get; }
 
     /// <summary>The most it's ever asked for at once.</summary>
-    const int MostDays = 62;
+    const int MostDays = 64;
 
     /// <summary>What's on from the first day to the last, both included: <see cref="MostDays"/> at most.</summary>
     Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct);

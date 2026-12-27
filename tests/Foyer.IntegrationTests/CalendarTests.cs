@@ -73,6 +73,47 @@ public sealed class CalendarTests(Services services)
         }
     }
 
+    /// <summary>Dinner is at six at home. Far enough west, that's still the day before.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Someone_away_sees_the_days_and_times_where_they_are(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PatchAsJsonAsync("/v1/time-zone", new { device = "Mars/Base" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PatchAsJsonAsync("/v1/time-zone", new { chosen = "Etc/GMT+3" }, Ct)).StatusCode);
+        async Task<string> InUseAsync(HttpClient who) => (await who.GetFromJsonAsync<JsonElement>("/v1/time-zone", Ct)).GetProperty("inUse").GetString()!;
+        Assert.Equal("Australia/Brisbane", await InUseAsync(parent));
+
+        // Where the device is, until they choose; and nobody else's changes.
+        (await parent.PatchAsJsonAsync("/v1/time-zone", new { device = "Pacific/Kiritimati" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("Pacific/Kiritimati", await InUseAsync(parent));
+        Assert.Equal("Australia/Brisbane", await InUseAsync(child));
+        // Six in the evening in Brisbane is ten at night there: still Sunday.
+        await Arrangement.SettleAsync();
+        Assert.Equal(["0:Roast chicken", "1:Leftovers"], Titles(await OnAsync(parent)));
+
+        // In Honolulu it's ten at night the day before.
+        (await parent.PatchAsJsonAsync("/v1/time-zone", new { chosen = "Pacific/Honolulu" }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        var on = await OnAsync(parent, -1, 1);
+        // The time moves with them. A day without one doesn't.
+        Assert.Equal(["-1:Roast chicken", "1:Leftovers"], Titles(on));
+        Assert.Equal($"{Day(0)}T08:00:00Z", on.GetProperty("entries")[0].GetProperty("startTime").GetString());
+        // Asked for only that Saturday, a dinner on home's Sunday is still found, and it's not on Sunday.
+        Assert.Equal(["-1:Roast chicken"], Titles(await OnAsync(parent, -1, -1)));
+        Assert.Empty(Titles(await OnAsync(parent, 0, 0)));
+        Assert.Equal(["0:Roast chicken", "1:Leftovers"], Titles(await OnAsync(child)));
+
+        (await parent.PatchAsJsonAsync("/v1/time-zone", new { chosen = "" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("Pacific/Kiritimati", await InUseAsync(parent));
+        // Any part can ask, wherever it runs.
+        await using var scope = foyer.Of("alpha").Services.CreateAsyncScope();
+        var zones = scope.ServiceProvider.GetRequiredService<IZones>();
+        Assert.Equal("Australia/Brisbane", zones.Home.Id);
+        Assert.Equal("Australia/Brisbane", (await zones.OfAsync("nobody we know", Ct)).Id);
+    }
+
     [Fact]
     public async Task Only_whats_shared_is_asked_for_kept_or_shown()
     {

@@ -54,6 +54,25 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Area(page, name).ClickAsync();
     }
 
+    /// <summary>A phone somewhere new says so by itself, once; choosing a zone holds wherever the phone is.</summary>
+    [Fact]
+    public async Task Foyer_goes_by_where_the_device_is_until_told_otherwise()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new() { TimezoneId = "Australia/Perth", ViewportSize = new() { Width = 390, Height = 844 } });
+        await Expect(page.Locator("#said")).ToContainTextAsync("Your times are now Perth's");
+        await page.GotoAsync(foyer.Address + "calendar");
+        await Expect(page.Locator("main")).ToContainTextAsync("Times are Perth's, 2 hours behind home.");
+        await Expect(page.Locator("#app")).ToHaveAttributeAsync("data-zone", "Australia/Perth");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Your time zone" }).Last.ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("in Perth. That's 2 hours behind home");
+        await page.GetByLabel("Go by").SelectOptionAsync("Australia/Brisbane");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("in Brisbane.");
+        await page.GotoAsync(foyer.Address + "calendar");
+        await Expect(page.Locator("main")).Not.ToContainTextAsync("behind home");
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Moving_between_areas_never_loads_a_page(bool split)
     {

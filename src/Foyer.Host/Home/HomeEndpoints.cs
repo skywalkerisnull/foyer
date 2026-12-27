@@ -40,6 +40,27 @@ internal static class HomeEndpoints
             return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?{said}#access");
         }).RequireAuthorization(Policies.Adult);
 
+        app.MapPost("/time-zone", async ([FromForm] string? zone, HomeClient api, CancellationToken ct) =>
+        {
+            await api.SetTimeZoneAsync(new() { Chosen = zone ?? "" }, ct);
+            return Results.LocalRedirect("/time-zone?saved=1");
+        }).RequireAuthorization(Policies.Member);
+
+        // js/foyer.js says when the device is somewhere new. Answers with what to tell them, if what they see changes.
+        app.MapPost("/time-zone/device", async ([FromForm] string zone, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                var before = (await api.TimeZoneAsync(ct)).InUse;
+                var now = await api.SetTimeZoneAsync(new() { Device = zone }, ct);
+                return Results.Text(Zones.Find(before) is { } was && Zones.Find(now.InUse) is { } used && Zones.Differs(used, was, TimeProvider.System.GetUtcNow()) is null ? "" : $"Your times are now {Zones.Place(now.InUse)}'s. Your menu has more.");
+            }
+            catch (ApiValidationException)
+            {
+                return Results.Text("");
+            }
+        }).RequireAuthorization(Policies.Member);
+
         app.MapPost("/settings/part", async ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, HomeClient api, CancellationToken ct) =>
         {
             try

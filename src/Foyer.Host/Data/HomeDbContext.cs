@@ -37,6 +37,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.Colour).HasColumnName("colour");
             e.Property(p => p.Subject).HasColumnName("subject").HasMaxLength(200);
             e.Property(p => p.SignedInAsAdult).HasColumnName("signed_in_as_adult");
+            e.Property(p => p.TimeZone).HasColumnName("time_zone").HasMaxLength(64);
+            e.Property(p => p.DeviceZone).HasColumnName("device_zone").HasMaxLength(64);
             e.Property(p => p.CreatedAt).HasColumnName("created_at");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
@@ -265,6 +267,10 @@ public sealed class PersonEntity
     public string? Subject { get; set; }
     /// <summary>Whether their latest sign-in was an adult's, for showing what they may do. Null until they sign in.</summary>
     public bool? SignedInAsAdult { get; set; }
+    /// <summary>The zone they chose, or null to go by where their device is.</summary>
+    public string? TimeZone { get; set; }
+    /// <summary>Where their browser last was.</summary>
+    public string? DeviceZone { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
