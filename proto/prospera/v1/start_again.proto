@@ -1,0 +1,138 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Clearing all of Prospera, and putting back what was cleared.
+//
+// Every method needs the "member" role, which neither a child nor an assistant has. What is cleared is kept for 7 days. Putting it back swaps: what
+// is there at that moment is kept in its place, for 7 days of its own. Who may open Prospera isn't touched, nor is anything of Foyer's or its other parts'.
+service StartAgainService {
+  // Tells who has cleared Prospera or put something back, and what can still be put back. It works for a caller who hasn't chosen their person.
+  rpc GetStartAgain(GetStartAgainRequest) returns (GetStartAgainResponse) {
+    option (google.api.http) = {
+      get: "/v1/start-again"
+      response_body: "status"
+    };
+  }
+
+  // Clears everything, all or nothing, and leaves Prospera as a new one. FAILED_PRECONDITION when the caller's sign-in is linked to nobody, when three
+  // copies are kept already, when somebody else is saving something just then, or when latest_id isn't the latest any more.
+  rpc StartAgain(StartAgainRequest) returns (StartAgainResponse) {
+    option (google.api.http) = {
+      post: "/v1/start-again"
+      body: "*"
+      response_body: "status"
+    };
+  }
+
+  // Puts back what was kept, all or nothing. It works for a caller who hasn't chosen their person. NOT_FOUND when that isn't kept any more;
+  // FAILED_PRECONDITION when somebody else is saving something just then, when latest_id isn't the latest any more, or when what was kept doesn't fit
+  // Prospera as it is since an update.
+  rpc PutBack(PutBackRequest) returns (PutBackResponse) {
+    option (google.api.http) = {
+      post: "/v1/start-again/{id}:putBack"
+      body: "*"
+      response_body: "status"
+    };
+  }
+}
+
+// What was done to all of Prospera at once.
+enum StartAgainKind {
+  // Not said.
+  START_AGAIN_KIND_UNSPECIFIED = 0;
+  // Everything was cleared.
+  START_AGAIN_KIND_CLEARED = 1;
+  // Something kept was put back.
+  START_AGAIN_KIND_PUT_BACK = 2;
+}
+
+// What has become of the copy that was made.
+enum KeptCopyState {
+  // Not said.
+  KEPT_COPY_STATE_UNSPECIFIED = 0;
+  // It can be put back.
+  KEPT_COPY_STATE_KEPT = 1;
+  // It was put back.
+  KEPT_COPY_STATE_PUT_BACK = 2;
+  // Its time was over, and it is gone for good.
+  KEPT_COPY_STATE_DELETED = 3;
+}
+
+// One time that Prospera was cleared, or something was put back. Each keeps a copy of what was there just before.
+message StartAgainEvent {
+  // Its id, which the request gave it.
+  string id = 1;
+  // What was done.
+  StartAgainKind kind = 2;
+  // When.
+  google.protobuf.Timestamp at = 3;
+  // What whoever did it was called then.
+  string by_name = 4;
+  // Whether that was the caller.
+  bool by_caller = 5;
+  // What has become of the copy.
+  KeptCopyState copy = 6;
+  // Until when the copy can be put back.
+  google.protobuf.Timestamp kept_until = 7;
+  // How many accounts are in the copy.
+  int32 accounts = 8;
+  // How many transactions are in the copy.
+  int32 transactions = 9;
+}
+
+// What was done, and what is kept.
+message StartAgainStatus {
+  // The latest first.
+  repeated StartAgainEvent events = 1;
+  // The id of the latest event; empty when there is none. A request says it, so that nobody acts on what they haven't seen.
+  string latest_id = 2;
+  // What has to be typed to clear everything.
+  string phrase = 3;
+}
+
+// Asks what was done and what is kept.
+message GetStartAgainRequest {}
+
+// What was done and what is kept.
+message GetStartAgainResponse {
+  // The status.
+  StartAgainStatus status = 1;
+}
+
+// Clears everything.
+message StartAgainRequest {
+  // A new UUID for this request. Sent again with the same one, it is answered and not done again.
+  string request_id = 1;
+  // The latest_id of the status it was decided on.
+  string latest_id = 2;
+  // The status's phrase, as the person typed it. Capitals don't matter.
+  string phrase = 3;
+}
+
+// Everything is cleared.
+message StartAgainResponse {
+  // The status after it.
+  StartAgainStatus status = 1;
+}
+
+// Puts back a copy.
+message PutBackRequest {
+  // The event whose copy it is.
+  string id = 1;
+  // A new UUID for this request. Sent again with the same one, it is answered and not done again.
+  string request_id = 2;
+  // The latest_id of the status it was decided on.
+  string latest_id = 3;
+}
+
+// It is put back.
+message PutBackResponse {
+  // The status after it.
+  StartAgainStatus status = 1;
+}

@@ -37,7 +37,7 @@ public class ArrangementTests(Services services)
     [
         "/prospera", "/prospera/overview", "/prospera/week", "/prospera/accounts", "/prospera/people", "/prospera/people/add", "/prospera/choose", "/prospera/search", "/prospera/attention",
         "/prospera/attention/count", "/prospera/export/everything", "/prospera/export/transactions", "/prospera/whole?page=/prospera/week",
-        "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/dates?first=2026-12-01&last=2026-12-31",
+        "/prospera/profile/start-again", "/prospera/v1/start-again", "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/dates?first=2026-12-01&last=2026-12-31",
     ];
 
     private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
