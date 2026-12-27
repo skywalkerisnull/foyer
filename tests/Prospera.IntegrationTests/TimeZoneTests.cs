@@ -344,9 +344,19 @@ public class TimeZoneTests(ProsperaFixture fixture)
         }, Ct));
         Assert.Contains("once it counts", refused.Message, StringComparison.Ordinal);
 
+        // Nor a purchase that isn't counted yet by a payment that is.
+        var (sent, received) = (await scene.Home.SpendAsync(scene.Everyday, Today, -20_00, "OUT 2"), await scene.Home.SpendAsync(card, Today, 20_00, "IN 2"));
+        await scene.Api.LinkTransferAsync(new() { OutId = sent.Id, InId = received.Id }, Ct);
+        var next = await scene.Home.SpendAsync(card, Tomorrow, -20_00, "Shop 26", scene.Housing.Id);
+        refused = await Assert.ThrowsAnyAsync<Exception>(async () => await scene.Api.SettlePurchasesAsync(new()
+        {
+            Id = received.Id, Version = (await scene.Api.GetCardPaymentAsync(received.Id, false, Ct)).Version, TransactionIds = { next.Id },
+        }, Ct));
+        Assert.Contains("once it counts", refused.Message, StringComparison.Ordinal);
+
         scene.ReachMidnight();
         // Nothing runs at midnight: it waits to be asked about, or for what arrives next.
-        Assert.Equal(1, (await scene.Api.ListCardPaymentsAsync(ct: Ct)).WaitingCount);
+        Assert.Contains((await scene.Api.ListCardPaymentsAsync(ct: Ct)).Waiting, w => w.Id == arrived.Id);
         await scene.Api.SettlePurchasesAsync(new() { Id = arrived.Id, Version = (await scene.Api.GetCardPaymentAsync(arrived.Id, false, Ct)).Version, TransactionIds = { bought.Select(b => b.Id) } }, Ct);
         Assert.Equal(arrived.Id, (await scene.Home.ReadAsync(bought[0])).SettledById);
     }

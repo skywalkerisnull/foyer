@@ -99,6 +99,7 @@ public sealed partial class TransactionGrpcService
         if (payment.Row.Date > clock.Today()) throw RpcErrors.Precondition("This payment is dated tomorrow at home. You can say what it was for once it counts.");
         var purchases = (await settler.SearchAsync(sharing, [payment], older: true, ct))(payment).Candidates.Where(c => chosen.Contains(c.Row.Id)).ToList();
         if (purchases.Count != chosen.Count) throw RpcErrors.Precondition("One of these can't be settled by this payment any more. It may be settled by another one. Look again.");
+        if (purchases.Any(p => p.Row.Date > clock.Today())) throw RpcErrors.Precondition("One of these is dated tomorrow at home. You can say what paid for it once it counts.");
         if (purchases.Sum(p => p.Fit.Cents) > payment.Row.AmountCents) throw RpcErrors.Invalid("transaction_ids", "These come to more than the payment. Leave some out.");
         if (purchases.Count > 0 && purchases.Sum(p => p.Fit.Cents) <= 0) throw RpcErrors.Invalid("transaction_ids", "Refunds alone can't be what it paid for.");
         settler.Settle(payment, [.. purchases.Select(p => p.Row)], purchases.Count == 0 ? Settling.Left : Settling.Person);
