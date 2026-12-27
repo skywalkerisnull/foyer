@@ -34,6 +34,28 @@ public class MealPlanApiTests(MiseFixture fixture)
     private static async Task<JsonNode> AddAsync(HttpClient client, string date, string slot, string recipeId, int servings = 0, string status = "MEAL_ENTRY_STATUS_PLANNED") =>
         await ReadAsync(await client.PostAsJsonAsync("/mise/v1/meal-entries", new { date, slot, recipeId, servings, status }, Ct));
 
+    /// <summary>Foyer's calendar, over two weeks: planned meals with their time and page, and nothing only suggested.</summary>
+    [Fact]
+    public async Task Planned_meals_are_on_foyers_calendar()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (saturday, sunday) = FreshWeek();
+        var friday = DateOnly.Parse(saturday).AddDays(-1).ToString("yyyy-MM-dd");
+        var recipe = await CreateRecipeAsync(parent, "Calendar goulash", 4);
+        var entry = await AddAsync(parent, sunday, "MEAL_SLOT_DINNER", recipe);
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{entry["id"]}:serveTime", new { serveTime = "18:30" }, Ct));
+        await AddAsync(parent, saturday, "MEAL_SLOT_LUNCH", recipe, status: "MEAL_ENTRY_STATUS_CANDIDATE");
+        await AddAsync(parent, saturday, "MEAL_SLOT_BREAKFAST", recipe);
+
+        var on = (await ReadAsync(await parent.GetAsync($"/v1/calendar?first_day={friday}&last_day={sunday}", Ct)))["entries"]!.AsArray().Where(e => e!["title"]!.GetValue<string>() == "Calendar goulash").ToList();
+        Assert.Equal([(saturday, "Breakfast"), (sunday, "Dinner")], on.Select(e => (e!["firstDay"]!.GetValue<string>(), e["detail"]!.GetValue<string>())));
+        Assert.Equal($"{sunday}T08:30:00Z", on[1]!["startTime"]!.GetValue<string>());
+        Assert.Equal($"/mise/plan/{saturday}/day/{sunday}", on[1]!["path"]!.GetValue<string>());
+        Assert.Equal("mise", on[1]!["part"]!.GetValue<string>());
+        // Nothing but Mise's own page there.
+        Assert.Equal(HttpStatusCode.OK, (await parent.GetAsync($"/mise/v1/weeks/{sunday}", Ct)).StatusCode);
+    }
+
     [Fact]
     public async Task Planned_meals_appear_in_their_week_whatever_day_is_asked_for()
     {

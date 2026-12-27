@@ -69,6 +69,7 @@ public sealed class MiseModule : IModule, IHasCard
         services.AddSignalR();
         AddClient(services, configuration);
         services.AddScoped<ISearch, RecipeSearch>();
+        services.AddScoped<IDates, MealDates>();
     }
 
     public void Map(IEndpointRouteBuilder routes)

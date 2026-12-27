@@ -1,0 +1,147 @@
+@page "/calendar"
+@using System.Globalization
+@inject HomeClient Api
+@inject ShellData Shell
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+<PageTitle>Calendar</PageTitle>
+@if (what is not null && mine is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Calendar</h1></div>
+        <nav class="btns" aria-label="Days">
+            <a class="btn" href="@At(first.AddDays(-7))">Earlier</a>
+            @if (first != today)
+            {
+                <a class="btn" href="/calendar">Today</a>
+            }
+            <a class="btn" href="@At(first.AddDays(7))">Later</a>
+        </nav>
+        @if (Error is { Length: > 0 })
+        {
+            <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
+        }
+        @foreach (var b in what.Behind)
+        {
+            <p class="note">@(b.ReadTime is null ? $"{b.PersonName}'s calendar hasn't all been read yet. Look again in a few minutes." : $"{b.PersonName}'s calendar couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", Words)}.")</p>
+        }
+        @for (var i = 0; i < 7; i++)
+        {
+            var day = first.AddDays(i);
+            var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var on = what.Entries.Where(e => string.CompareOrdinal(e.FirstDay, key) <= 0 && string.CompareOrdinal(e.LastDay, key) >= 0).ToList();
+            <section aria-labelledby="d-@key">
+                <h2 id="d-@key">@(day == today ? "Today, " : day == today.AddDays(1) ? "Tomorrow, " : "")@day.ToString("dddd d MMMM", Words)</h2>
+                @foreach (var e in on)
+                {
+                    var from = areas.FirstOrDefault(a => a.Info.Id == e.Part);
+                    <div class="li">
+                        @if (from is not null)
+                        {
+                            <AreaTile Of="from.Info" Small="true" />
+                        }
+                        else
+                        {
+                            <span class="av sm" style="--c:var(--p@(colours.GetValueOrDefault(e.PersonId, 1)))" aria-hidden="true">@(e.PersonName is { Length: > 0 } n ? n[..1].ToUpperInvariant() : "")</span>
+                        }
+                        <span class="grow"><strong>@(e.Title.Length > 0 ? e.Title : "Busy")</strong><small>@string.Join(" · ", new[] { When(e, key), e.PersonName, e.Detail }.Where(s => s.Length > 0))</small></span>
+                        @if (e.Path.StartsWith('/'))
+                        {
+                            <a href="@e.Path" aria-label="Look: @e.Title">Look</a>
+                        }
+                    </div>
+                }
+                @if (on.Count == 0)
+                {
+                    <p class="n">@(day >= today.AddDays(-Host.Calendar.CalendarReader.Back) && day < today.AddDays(Host.Calendar.CalendarReader.Ahead) ? "Nothing on." : "Appointments aren't read this far away.")</p>
+                }
+            </section>
+        }
+        @foreach (var gone in what.UnavailableParts)
+        {
+            if (areas.FirstOrDefault(a => a.Info.Id == gone) is { } part)
+            {
+                <p class="gone"><AreaTile Of="part.Info" Small="true" />@part.Info.Name isn't available just now</p>
+            }
+        }
+        <section aria-labelledby="yours">
+            <h2 id="yours">Your calendars</h2>
+            @if (!mine.Connected)
+            {
+                <p class="n">Connect Microsoft 365 to see your appointments here. The family sees only when you're busy, until you share more.</p>
+                <div class="btns"><a class="btn" href="/connections">Connections</a></div>
+            }
+            else if (mine.Calendars.Count == 0)
+            {
+                <p class="n">They haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether Microsoft 365 is working.</p>
+            }
+            else
+            {
+                <p class="n">Choose what everyone in the family sees of each, you included. What you don't share, Foyer doesn't keep. Anything marked private or personal shows only as busy. Calendars other people share with you aren't here: they connect their own.</p>
+                @foreach (var c in mine.Calendars)
+                {
+                    <form class="li part" method="post" action="/calendar/sharing">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="id" value="@c.Id" />
+                        <input type="hidden" name="first" value="@Key(first)" />
+                        <span class="grow"><strong id="c-@c.Id">@c.Name</strong><small id="m-@c.Id" role="status">@(Saved == c.Id ? "Saved." : "")</small></span>
+                        <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id">
+                            @foreach (var (value, name) in Choices) { <option value="@((int)value)" selected="@(value == c.Sharing)">@name</option> }
+                        </select>
+                        <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name" aria-describedby="m-@c.Id">Save</button>
+                    </form>
+                }
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private static readonly CultureInfo Words = CultureInfo.GetCultureInfo("en-AU");
+    private static readonly (CalendarSharing, string)[] Choices = [(CalendarSharing.Full, "Everything"), (CalendarSharing.Busy, "Only when I'm busy"), (CalendarSharing.None, "Nothing")];
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? From { get; set; }
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private ListCalendarEntriesResponse? what;
+    private ListCalendarsResponse? mine;
+    private IReadOnlyList<Area> areas = [];
+    private Dictionary<string, int> colours = [];
+    private DateOnly today, first;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).DateTime);
+        first = DateOnly.TryParseExact(From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var said) && Math.Abs(said.DayNumber - today.DayNumber) < 3660 ? said : today;
+        areas = await Shell.AreasAsync();
+        var people = Api.PeopleAsync(Context.RequestAborted);
+        // First: a calendar just connected is read here, and then it's in what's on.
+        var own = await Api.CalendarsAsync(Context.RequestAborted);
+        what = await Api.CalendarEntriesAsync(Key(first), Key(first.AddDays(6)), Context.RequestAborted);
+        colours = (await people).ToDictionary(p => p.Id, p => p.Colour);
+        mine = own;
+    }
+
+    private static string Key(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private string At(DateOnly day) => day == today ? "/calendar" : "/calendar?from=" + Key(day);
+    private DateTimeOffset Local(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone);
+
+    /// <summary>As it is on this day, when it goes over several.</summary>
+    private string When(CalendarEntry e, string day)
+    {
+        if (e.StartTime is null) return e.Part.Length > 0 ? "" : "All day";
+        var starts = Local(e.StartTime).ToString("h:mm tt", Words);
+        if (e.EndTime is null) return starts;
+        var ends = Local(e.EndTime).ToString("h:mm tt", Words);
+        return (e.FirstDay == day, e.LastDay == day) switch
+        {
+            (true, true) => starts == ends ? starts : $"{starts} to {ends}",
+            (true, false) => "From " + starts,
+            (false, true) => "Until " + ends,
+            _ => "All day",
+        };
+    }
+}

@@ -60,6 +60,20 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
+        app.MapPost("/calendar/sharing", async ([FromForm] string id, [FromForm] int sharing, [FromForm] string? first, HomeClient api, CancellationToken ct) =>
+        {
+            var from = DateOnly.TryParseExact(first, "yyyy-MM-dd", out var day) ? "from=" + day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "";
+            try
+            {
+                await api.ShareCalendarAsync(id, (Contracts.Home.V1.CalendarSharing)sharing, ct);
+                return Results.LocalRedirect($"/calendar?{from}&saved={Uri.EscapeDataString(id)}#s-{Uri.EscapeDataString(id)}");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"/calendar?{from}&error={Uri.EscapeDataString(ex.Message)}");
+            }
+        });
+
         app.MapPost("/theme", ([FromForm] string? theme, HttpContext http) =>
         {
             if (theme is "light" or "dark")

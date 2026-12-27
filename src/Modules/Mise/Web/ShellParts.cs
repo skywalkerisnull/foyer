@@ -1,6 +1,7 @@
 using Mise.Server.Plans;
 using System.Security.Claims;
 using Mise.Contracts.Cooking.V1;
+using Mise.Contracts.Plans.V1;
 
 namespace Mise.Server.Web;
 
@@ -26,6 +27,28 @@ internal static class ShellParts
 
     private static IResult Badge(int n, string of, string? kind = null) =>
         Results.Content(n > 0 ? $"<b{(kind is null ? "" : $" class=\"{kind}\"")}>{n}<span class=\"unseen\"> {of}</span></b>" : "", "text/html");
+}
+
+/// <summary>The planned meals, on Foyer's calendar. A meal's dishes are part of it, and what's only suggested isn't on yet.</summary>
+internal sealed class MealDates(MiseApiClient api) : IDates
+{
+    public string Module => MiseModule.Id;
+
+    [Rpc("GetWeek")]
+    public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var starts = new List<DateOnly>();
+        for (var week = Weeks.StartOf(first); week <= last; week = week.AddDays(7)) starts.Add(week);
+        var weeks = await Task.WhenAll(starts.Select(w => api.GetWeekAsync(Weeks.ToText(w), ct)));
+        return [.. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))
+            .Select(m => (m.Week, m.Meal, Day: Weeks.TryParse(m.Meal.Date, out var day) ? day : default)).Where(m => m.Day >= first && m.Day <= last)
+            .Select(m => new DatedItem(m.Day, ServeTimes.TryParse(m.Meal.ServeTime, out var at) ? at : null, m.Meal.RecipeTitle, Slot(m.Meal.Slot), $"/mise/plan/{m.Week}/day/{m.Meal.Date}"))];
+    }
+
+    private static string Slot(MealSlot slot) => slot switch
+    {
+        MealSlot.Breakfast => "Breakfast", MealSlot.Lunch => "Lunch", MealSlot.Snacks => "Snacks", MealSlot.Supper => "Supper", _ => "Dinner",
+    };
 }
 
 /// <summary>Recipes, from Foyer's search.</summary>
