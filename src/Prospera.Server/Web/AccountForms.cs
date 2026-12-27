@@ -38,7 +38,7 @@ internal static class AccountForms
             var request = typed.Edit(before, version);
             typed.ThrowIfInvalid();
             await api.UpdateAccountAsync(request, ct);
-            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/accounts/{id}?became=offset#offset" : $"/accounts/{id}");
+            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/accounts/{id}/offset/add?became=offset" : $"/accounts/{id}");
         });
 
         app.MapForm("/accounts/{id:guid}/value", AccountPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
@@ -55,10 +55,12 @@ internal static class AccountForms
             await api.RecordValueAsync(request, ct);
         });
 
-        app.MapForm("/accounts/{id:guid}/values/{date}/delete", AccountPage, (Guid id, string date, ProsperaApiClient api, CancellationToken ct) =>
-            DayText.TryParse(date, out var day)
-                ? api.DeleteValueAsync(new() { AccountId = id.ToString(), Date = day.ToProto() }, ct)
-                : throw new ApiNotFoundException());
+        app.MapForm("/accounts/{id:guid}/values/{date}/delete", AccountPage, async (Guid id, string date, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            if (!DayText.TryParse(date, out var day)) throw new ApiNotFoundException();
+            await api.DeleteValueAsync(new() { AccountId = id.ToString(), Date = day.ToProto() }, ct);
+            return Results.Redirect($"/accounts/{id}/values");
+        });
 
         app.MapForm("/accounts/{id:guid}/close", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {

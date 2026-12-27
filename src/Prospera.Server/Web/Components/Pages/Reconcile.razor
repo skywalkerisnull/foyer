@@ -2,7 +2,7 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @if (names is null) { return; } @* still loading *@
-<PageHead Title="Reconcile" Subtitle="Tick your transactions off against each bank statement. The longest ago is first." />
+<PageHead Title="Reconcile" Subtitle="Tick your transactions off against a bank statement" />
 @if (rows.Count == 0)
 {
     <EmptyState Title="Nothing to reconcile yet">
@@ -12,31 +12,26 @@
 }
 else
 {
-    <section class="panel">
-        <ul class="list">
+    <div class="sheet">
+        <ul class="rows">
             @foreach (var row in rows)
             {
                 var name = names.AccountName(row.AccountId);
+                var act = row.OpenStatementDate is null ? "Start" : "Carry on";
                 <li>
-                    <span class="list-main">
-                        <a class="tap" href="/accounts/@row.AccountId">@name</a>
-                        <small>@(row.ReconciledTo is { } to ? $"Reconciled to {DayText.Short(to)}" : "Never reconciled")</small>
-                        <small>@ImportWords.Count(row.UnreconciledCount, "transaction") @(row.ReconciledTo is null ? "to check" : "since")@(row.EarlierCount > 0 ? $", {row.EarlierCount} of them dated before then" : "")</small>
-                        @if (row.DisagreesOn is { } on)
-                        {
-                            <span class="state state--maybe state--long"><Icon Name="alert" />No longer agrees: the statement of @DayText.Short(on) is out by @MoneyText.Format(Math.Abs(row.DisagreesCents))</span>
-                        }
-                        else if (row.ReconciledTo is not null)
-                        {
-                            <span class="state state--new"><Icon Name="check" />Agrees</span>
-                        }
+                    <span class="row-main">
+                        <a class="row-name" href="/accounts/@row.AccountId/reconcile" aria-label="@($"{act} reconciling {name}")">@name</a>
+                        <span class="row-meta">@(row.ReconciledTo is { } to ? $"Reconciled to {DayText.Short(to)}" : "Never reconciled") · @ImportWords.Count(row.UnreconciledCount, "transaction") @(row.ReconciledTo is null ? "to check" : "since")@(row.EarlierCount > 0 ? $", {row.EarlierCount} of them dated before then" : "")</span>
+                        @if (row.DisagreesOn is { } on) { <span><span class="badge badge--warn"><Icon Name="alert" />No longer agrees: the statement of @DayText.Short(on) is out by @MoneyText.Format(Math.Abs(row.DisagreesCents))</span></span> }
                     </span>
-                    <a class="@($"btn {(row.OpenStatementDate is null ? "" : "btn--primary")}".TrimEnd())" href="/accounts/@row.AccountId/reconcile"
-                       aria-label="@($"{(row.OpenStatementDate is null ? "Start" : "Carry on")} reconciling {name}")">@(row.OpenStatementDate is null ? "Start" : "Carry on")</a>
+                    <span class="row-end">
+                        <span class="row-act" aria-hidden="true">@act</span>
+                        @if (row.DisagreesOn is null && row.ReconciledTo is not null) { <span class="badge badge--in"><Icon Name="check" />Agrees</span> }
+                    </span>
                 </li>
             }
         </ul>
-    </section>
+    </div>
 }
 
 @code {
@@ -47,7 +42,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        rows = await Api.ListReconcileAccountsAsync(Context.RequestAborted);
+        // What is under way comes first, then the longest ago.
+        rows = [.. (await Api.ListReconcileAccountsAsync(Context.RequestAborted)).OrderBy(r => r.OpenStatementDate is null)];
         names = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
     }
 }

@@ -1,0 +1,18 @@
+@page "/shares/{account:guid}/{security:guid}/entries/{entry:guid}/delete"
+@attribute [Panel(Modal = true)]
+@inherits HoldingPanelBase
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="Delete this entry?" Subtitle="@($"{ShareText.Name(found!.Kind)}, {DayText.Short(found.Date)}, {What}")" Back="@Page">
+    <PostForm Action="@($"{Page}/entries/{Entry}/delete")" Submit="Delete entry" Danger="true" Keep="Keep it" Said="Deleted">
+        <p>Every figure from @DayText.Short(found.Date) on is worked out again without it.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Entry { get; set; }
+
+    private HoldingEntry? found;
+
+    protected override async Task LoadAsync(GetHoldingResponse all, CancellationToken ct) =>
+        found = (await Api.ListEntriesAsync($"{Account}", $"{Security}", ct)).FirstOrDefault(e => e.Id == $"{Entry}" && e.AccountId == $"{Account}") ?? throw new ApiNotFoundException();
+}

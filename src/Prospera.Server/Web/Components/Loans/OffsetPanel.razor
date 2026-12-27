@@ -1,65 +1,34 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
-@inject IHttpContextAccessor Accessor
 @* When an account is, was or will be a loan's offset. Shown for an offset account, and for any other that was one once. *@
-@if (loans is null || ((Account.Kind != AccountKind.Offset || Account.ClosedOn is not null) && times.Count == 0)) { return; }
-<section class="panel" id="offset" aria-labelledby="offset-head">
-    <h2 id="offset-head">As an offset</h2>
-    @if (JustBecame)
+@if (all is null || ((Account.Kind != AccountKind.Offset || Account.ClosedOn is not null) && all.Times.Count == 0)) { return; }
+<section class="part" id="offset" aria-labelledby="offset-head">
+    <div class="part-head">
+        <h2 id="offset-head">As an offset</h2>
+        @if (all is { Times.Count: > 0, Open.Count: > 0 }) { <PanelLink Href="@Add" Query="false">Add another time</PanelLink> }
+    </div>
+    @if (all.Times.Count == 0)
     {
-        <Notice Tone="Notice.NoticeTone.Info" Icon="check"><p><strong>This is an offset account now.</strong> Say which loan it is for, and since when. Interest from before that day is then checked without it.</p></Notice>
+        <p>It isn't linked to a loan, so it doesn't reduce any interest here.</p>
+        @if (all.Open.Count > 0) { <p><PanelLink Href="@Add" Query="false" Class="btn btn--primary">Link it to a loan</PanelLink></p> }
+        else { <p>Add a loan's rate and term first, then link it here. <a class="tap tap--after" href="/loans">Go to loans</a></p> }
     }
-    @if (times.Count == 0) { <p>It isn't linked to a loan, so it doesn't reduce any interest here.</p> }
     else
     {
-        <ul class="list">
-            @foreach (var time in times)
+        <ul class="rows">
+            @foreach (var time in all.Times)
             {
-                var action = $"/accounts/{Account.Id}/offset/{time.Loan.Id}/{time.Index}";
-                var isAsked = time == asked;
                 <li>
-                    <span class="list-main">@(time.Period.IsOver(Today) ? "Was offset" : "Offset") for <a class="tap" href="/accounts/@time.Loan.Id">@time.Loan.Name</a> @OffsetText.When(time.Period, Today)
-                        @if (time.Period.From is null) { <small>@(time.Period.To is null ? "Counted for as long as the records go." : "Counted from when the records begin.")</small> }
-                        @if (time.Loan.ClosedOn is not null) { <small>That loan is closed. Reopen it to change this.</small> }
+                    <span class="row-main">
+                        <span class="row-name">@(time.Period.IsOver(Today) ? "Was offset" : "Offset") for <a class="tap" href="/accounts/@time.Loan.Id">@time.Loan.Name</a> @OffsetText.When(time.Period, Today)</span>
+                        @if (time.Period.From is null) { <span class="row-meta">@(time.Period.To is null ? "Counted for as long as the records go." : "Counted from when the records begin.")</span> }
+                        @if (time.Loan.ClosedOn is not null) { <span class="row-meta">That loan is closed. Reopen it to change this.</span> }
                     </span>
-                    @if (time.Loan.ClosedOn is null)
-                    {
-                        <RevealForm Action="@($"{action}/change")" Label="Change" Submit="Save days" Open="isAsked">
-                            <input type="hidden" name="version" value="@time.Version" />
-                            @if (isAsked && suggested is { } day) { <p>The interest check suggests @DayText.Long(day.ToProto()!). It can be a day out, because banks count the day they charge in two ways. Check it with the bank's letter if you can. It counts once you save.</p> }
-                            <div class="form-grid">
-                                <Field Name="first_day" Label="First day as an offset (optional)" Type="date" Value="@(isAsked && suggested is { } from ? DayText.ForInput(from) : DayOf(time.Period.From))" Hint="Counts from the night of this day. Leave empty if it always was one." />
-                                <Field Name="last_day" Label="Last day (optional)" Type="date" Value="@DayOf(time.Period.To)" Hint="Counts the night of this day too. Leave empty if it still is one." />
-                            </div>
-                        </RevealForm>
-                        <RevealForm Action="@($"{action}/remove")" Label="Remove" Submit="Remove this time" Danger="true">
-                            <input type="hidden" name="version" value="@time.Version" />
-                            <p>@time.Loan.Name's interest is then worked out as if this never was its offset at that time. If it only stopped, change its last day instead.</p>
-                        </RevealForm>
-                    }
+                    @if (time.Loan.ClosedOn is null) { <PanelLink Href="@($"{time.Address}/change")" Query="false" Class="row-act">Change</PanelLink> }
                 </li>
             }
         </ul>
     }
-    @if (open.Count > 0)
-    {
-        <div class="actions">
-            <RevealForm Action="@($"/accounts/{Account.Id}/offset/add")" Label="@(times.Count == 0 ? "Link it to a loan" : "Add another time")" Submit="Save" Primary="@(times.Count == 0)" Open="@(JustBecame && IsUnlinked)">
-                <div class="form-grid">
-                    <Field Name="loan" Label="Loan" Value="@(open.Count == 1 ? Choice(open[0]) : "")" Context="f">
-                        <select class="select" @attributes="f.Attributes">
-                            @if (open.Count > 1) { <option value="">Choose a loan</option> }
-                            @foreach (var one in open) { <option value="@Choice(one)" selected="@(f.Value?.Split(':')[0] == one.Loan.Id)">@one.Loan.Name</option> }
-                        </select>
-                    </Field>
-                    <Field Name="first_day" Label="First day as an offset (optional)" Type="date" Hint="Counts from the night of this day. Leave empty if it always was one." />
-                    <Field Name="last_day" Label="Last day (optional)" Type="date" Hint="Counts the night of this day too. Leave empty if it still is one." />
-                </div>
-                <p class="small soft">On any night it is one loan's. To move it, first give the time with the other loan a last day.</p>
-            </RevealForm>
-        </div>
-    }
-    else if (times.Count == 0) { <p>Add a loan's rate and term first, then link it here. <a class="tap tap--after" href="/loans">Go to loans</a></p> }
 </section>
 
 @code {
@@ -67,36 +36,9 @@
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
-    /// <param name="Index">Its place among the loan's.</param>
-    private sealed record Time(Account Loan, uint Version, int Index, OffsetPeriod Period);
+    private OffsetTimes? all;
 
-    private List<(Account Loan, AccountTerms Terms)>? loans;
-    /// <summary>Newest first.</summary>
-    private List<Time> times = [];
-    private List<(Account Loan, AccountTerms Terms)> open = [];
-    private Time? asked;
-    private DateOnly? suggested;
+    private string Add => $"/accounts/{Account.Id}/offset/add";
 
-    private bool JustBecame => Account.Kind == AccountKind.Offset && Query("became") == "offset";
-    private bool IsUnlinked => times.All(t => t.Period.IsOver(Today));
-
-    protected override async Task OnInitializedAsync()
-    {
-        var all = Names.Accounts.Where(a => a.IsLoan()).ToList();
-        var terms = await Task.WhenAll(all.Select(l => Api.GetAccountTermsAsync(l.Id)));
-        var with = all.Zip(terms).Where(l => l.Second.TermsCase == AccountTerms.TermsOneofCase.Loan).ToList();
-        times = [.. with.SelectMany(l => l.Second.Loan.OffsetPeriods.Periods.Index().Where(p => p.Item.AccountId == Account.Id).Select(p => new Time(l.First, l.Second.Version, p.Index, p.Item)))
-            .OrderByDescending(t => t.Period.To?.ToDay() ?? DateOnly.MaxValue)];
-        open = with.FindAll(l => l.First.ClosedOn is null);
-        // Where the interest check sent someone: the time that its day would begin.
-        if (DayText.TryParse(Query("offset_from"), out var day)) suggested = day;
-        asked = Query("offset_loan") is { Length: > 0 } loan ? times.LastOrDefault(t => t.Loan.Id == loan && t.Loan.ClosedOn is null && !(t.Period.To?.ToDay() < suggested)) : null;
-        loans = with;
-    }
-
-    private string? Query(string name) => Accessor.HttpContext!.Request.Query[name];
-
-    private static string Choice((Account Loan, AccountTerms Terms) one) => $"{one.Loan.Id}:{one.Terms.Version}";
-
-    private static string DayOf(Google.Type.Date? date) => date is null ? "" : DayText.ForInput(date.ToDay());
+    protected override async Task OnInitializedAsync() => all = await OffsetTimes.LoadAsync(Api, Account.Id, Names.Accounts);
 }

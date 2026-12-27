@@ -1,5 +1,5 @@
 @* An account's recorded values over time: a step line, as each holds until the next. *@
-<LineChart Id="value" Title="@($"Recorded value of {Name} over time. Each value holds until the next. The table below has every figure.")" Series="@([new(Name, "", Points)])"
+<LineChart Id="value" Title="@($"Recorded value of {Name} over time. Each value holds until the next. The list of values has every figure.")" Series="@([new(Name, "", Points)])"
            Values="true" Stepped="true" Exact="true" LastLabel="@(Values[^1].Date < End ? EndLabel : null)" Table="@(_ => { })" />
 
 @code {

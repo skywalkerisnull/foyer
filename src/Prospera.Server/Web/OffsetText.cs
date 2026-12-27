@@ -51,5 +51,5 @@ internal static class OffsetText
     }
 
     /// <summary>The form that changes a loan's offset, with a first day filled in. Opening it saves nothing.</summary>
-    public static string Form(string offsetId, string loanId, Google.Type.Date? from = null) => $"/accounts/{offsetId}?offset_loan={loanId}{(from is null ? "" : $"&offset_from={DayText.ForInput(from.ToDay())}")}#offset";
+    public static string Form(string offsetId, string loanId, Google.Type.Date? from = null) => $"/accounts/{offsetId}/offset/{loanId}/change?offset_loan={loanId}{(from is null ? "" : $"&offset_from={DayText.ForInput(from.ToDay())}")}";
 }

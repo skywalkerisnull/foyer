@@ -5,7 +5,7 @@
 else
 {
     <LineChart Id="@Id" Title="What the holdings were worth, against what was put in less what came out" Series="Lines" Daily="IsDaily" Exact="true" LastLabel="Today">
-        <Notes>Put in is less what came out: sales, and dividends paid in cash. The gap between the lines is the gain@(History.LeavesOut > 0 ? $". {(History.LeavesOut == 1 ? "One holding is" : $"{History.LeavesOut} holdings are")} left out, because the cost isn't known" : "").</Notes>
+        <Notes>The gap between the lines is the gain.@if (History.LeavesOut > 0) { @($" {(History.LeavesOut == 1 ? "One holding is" : $"{History.LeavesOut} holdings are")} left out, because the cost isn't known.") }</Notes>
     </LineChart>
 }
 

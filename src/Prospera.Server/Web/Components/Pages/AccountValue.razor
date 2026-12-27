@@ -1,0 +1,18 @@
+@page "/accounts/{id:guid}/value"
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="@(FromValues ? "Record value" : "Record a balance")" Subtitle="@Account.Name" Back="@Page">
+    @if (!IsOpen) { <p>It is closed. Reopen it to change it.</p> }
+    else if (Account.Source == BalanceSource.Holdings) { <p>Its balance comes from what it holds, so there is nothing to record.</p> }
+    else
+    {
+        <PostForm Action="@($"{Page}/value")" Submit="@(FromValues ? "Record value" : "Record balance")" Said="Recorded">
+            @if (!FromValues) { <p>Type what the bank's statement says. It is only compared with the transactions here: it never changes the balance.</p> }
+            <BalanceField Name="amount_cents" Label="@(FromValues ? "Value" : "Statement balance")" DebtLabel="How much is owed?" Debt="Account.IsDebt" />
+            <Field Name="date" Label="@(FromValues ? "Date" : "Statement date")" Type="date" Value="@DayText.ForInput(Today)" Hint="The same date again replaces it." />
+        </PostForm>
+    }
+</PanelPage>

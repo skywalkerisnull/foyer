@@ -1,0 +1,14 @@
+@page "/shares/{account:guid}/{security:guid}/security"
+@attribute [Panel]
+@inherits HoldingPanelBase
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Holdings
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="Change its details" Subtitle="@What" Back="@Page">
+    <PostForm Action="@(Page + "/security")" Submit="Save details" Said="Saved">
+        <input type="hidden" name="version" value="@Holding.Security.Version" />
+        <SecurityFields Security="Holding.Security" />
+        <Field Name="no_longer_trades_from" Label="Stopped trading on (optional)" Type="date" Value="@(Holding.Security.NoLongerTradesFrom is { } stopped ? DayText.ForInput(stopped.ToDay()) : null)" Hint="If it was delisted or taken over. Its last price then stands." />
+        <p class="small soft">This changes it in every account that holds it.</p>
+    </PostForm>
+</PanelPage>

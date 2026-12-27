@@ -1,40 +1,19 @@
 @using Prospera.Server.Infrastructure
-@* What is held: a table on a desktop, and on a phone a list with one link a row. Drawn twice; app.css picks one. *@
-<div class="holdings-wide">
-    <table class="table">
-        <thead><tr><th scope="col">Holding</th><th scope="col" class="r">Price</th><th scope="col" class="r">Last move</th><th scope="col" class="r">Units</th><th scope="col" class="r">Worth</th><th scope="col" class="r">Gain</th><th scope="col" class="r">Dividends, 12 months</th></tr></thead>
-        <tbody>
-            @foreach (var holding in Holdings)
-            {
-                var (worth, gain) = ShareText.For(holding, PersonId);
-                <tr>
-                    <th scope="row"><a href="@Link(holding)">@holding.Security.Code</a><br /><span class="small soft">@holding.Security.Name</span></th>
-                    <td class="r">@if (holding.Price is { } price) { @UnitText.Price(price.PriceMicros)<br /><span class="small"><PriceDate Short="true" Date="price.Date.ToDay()" Today="Today" IsOld="holding.PriceIsOld" /></span> }</td>
-                    <td class="r">@if (holding.Figures.DayChange is { } day) { @ShareText.Percent(day.ChangeBp)@if (PersonId is null) { <br /><span class="small soft">@MoneyText.Format(day.ChangeCents)</span> } } else { <span class="soft">None yet</span> }</td>
-                    <td class="r num">@UnitText.Units(holding.UnitsE8)</td>
-                    <td class="r"><Money Cents="worth" /></td>
-                    <td class="r"><GainText Cents="gain" Bp="@Rate(holding)" /></td>
-                    <td class="r"><Money Cents="@Dividends(holding)" /></td>
-                </tr>
-            }
-        </tbody>
-    </table>
-</div>
-<ul class="account-list holdings-list">
+@* What is held, a row for each: its units and price, how the price last moved, what it is worth and its gain. *@
+<ul class="rows acc-held">
     @foreach (var holding in Holdings)
     {
         var (worth, gain) = ShareText.For(holding, PersonId);
         <li>
-            <a class="account" href="@Link(holding)">
-                <span class="account-name">@holding.Security.Code</span>
-                <span class="account-balance"><Money Cents="worth" /></span>
-                <span class="account-meta">
+            <span class="row-main">
+                <span class="acc-meta"><a class="row-name" href="@Link(holding)">@holding.Security.Code</a>@if (holding.Figures.DayChange is { ChangeBp: not 0 } day) { <span class="small delta @(day.ChangeBp > 0 ? "delta--up" : "delta--down")"><span class="visually-hidden">Last move </span>@ShareText.Percent(day.ChangeBp)</span> }</span>
+                <span class="row-meta">@holding.Security.Name</span>
+                <span class="row-meta acc-meta">
                     <span>@UnitText.Units(holding.UnitsE8)@(holding.Price is { } price ? $" at {UnitText.Price(price.PriceMicros)}" : "")</span>
-                    @if (holding.Figures.DayChange is { } day) { <span>@ShareText.Percent(day.ChangeBp)</span> }
-                    <GainText Cents="gain" />
-                    @if (holding.PriceIsOld) { <PriceDate Date="holding.Price.Date.ToDay()" Today="Today" IsOld="true" /> }
+                    @if (holding.Price is not null) { <PriceDate Date="holding.Price.Date.ToDay()" Today="Today" IsOld="holding.PriceIsOld" /> }
                 </span>
-            </a>
+            </span>
+            <span class="row-end"><span class="amount"><Money Cents="worth" /></span><span class="small"><GainText Cents="gain" Bp="@Rate(holding)" /></span></span>
         </li>
     }
 </ul>
@@ -51,6 +30,4 @@
 
     // A person's part grew at the same rate as the whole.
     private static int? Rate(Holding holding) => holding.Figures.HasReturnBp ? holding.Figures.ReturnBp : null;
-
-    private long Dividends(Holding holding) => PersonId is null ? holding.Figures.DividendsYearCents : holding.Parts.FirstOrDefault(p => p.PersonId == PersonId)?.DividendsYearCents ?? 0;
 }
