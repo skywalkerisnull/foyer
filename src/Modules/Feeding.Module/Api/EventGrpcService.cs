@@ -24,7 +24,7 @@ internal sealed class EventGrpcService(Records records, Feeding.Services.EventSe
             return new() { Events = { found.Select(ToContract) } };
         }
 
-        var (from, to) = new Problems().Range(request.From, request.To, records.Now);
+        var (from, to) = request.AllTime ? (DateTime.UnixEpoch, DateTime.MaxValue.ToUniversalTime()) : new Problems().Range(request.From, request.To, records.Now);
         var rows = await records.ListAsync<BabyEvent>(r => r.OccurredAt >= from && r.OccurredAt < to, r => r.OccurredAt, request.ShowDeleted, context.CancellationToken);
         return new() { Events = { rows.Select(ToContract) } };
     }

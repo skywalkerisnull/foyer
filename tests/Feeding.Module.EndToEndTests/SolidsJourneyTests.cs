@@ -121,4 +121,25 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Peach" })).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple" })).ToBeHiddenAsync();
     }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task A_day_in_the_grid_is_ticked_in_two_taps(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await StockAsync(app);
+        using var api = await app.ApiAsync();
+        foreach (var name in (string[])["Peanut", "Milk", "Wheat"]) await api.FoodAsync(name, allergen: true);
+        var foods = (await api.GetAsync<ListFoodsResponse>("foods")).Foods;
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(30), TimeZone = "UTC", FoodIds = { foods.Single(f => f.Name == "Pear").Id, foods.Single(f => f.Name == "Milk").Id } });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/solids");
+        await visit.LooksRightAsync(Named("solids-grid", script, width));
+        var today = page.Locator($"tr[data-food='{foods.Single(f => f.Name == "Egg").Id}'] td").First;
+        await today.GetByRole(AriaRole.Link).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Egg", Exact = true })).ToBeCheckedAsync();
+        await Button(page, "Save").ClickAsync();
+        if (!script) await page.GotoAsync(app.Address + "feeding/solids");
+        await Expect(page.Locator($"tr[data-food='{foods.Single(f => f.Name == "Egg").Id}'] [data-given]")).ToHaveCountAsync(1);
+    }
 }

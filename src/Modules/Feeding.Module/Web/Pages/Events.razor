@@ -1,0 +1,51 @@
+@page "/feeding/events"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+@inject Rights Rights
+<PageTitle>Events</PageTitle>
+@if (events is not null)
+{
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Events</h1></div>
+        @if (Rights.Log)
+        {
+            <div class="btns"><a class="btn p" href="/feeding/log/event"><Icon Name="plus" />Log an event</a></div>
+        }
+        <nav class="seg" aria-label="Kind">
+            @foreach (var (kind, name) in Kinds)
+            {
+                <a href="/feeding/events@(kind == 0 ? "" : $"?category={(int)kind}")" aria-current="@(only == kind ? "page" : null)"><Icon Name="check" />@name</a>
+            }
+        </nav>
+        <section id="live-events" data-fresh>
+            @if (Shown.Count == 0)
+            {
+                <p class="n">@(events.Count == 0 ? "No events yet: a first, a fall, a vaccination, or anything worth remembering." : "None of this kind.")</p>
+            }
+            @foreach (var e in Shown)
+            {
+                <div class="li"><Icon Name="star" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/event/{e.Id}" : null)">@e.Title</RowLink>
+                    <small>@Words.List([Kinds.First(k => k.Kind == e.Category).Name, .. e.Notes.Length > 0 ? new[] { e.Notes } : []])</small></span><small class="fig">@Home.When(e.Time)</small></div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private static readonly IReadOnlyList<(EventCategory Kind, string Name)> Kinds =
+        [(EventCategory.Unspecified, "All"), (EventCategory.Milestone, "Milestone"), (EventCategory.Health, "Health"), (EventCategory.Medical, "Medical"), (EventCategory.Other, "Other")];
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] private string? Category { get; set; }
+    private IReadOnlyList<Event>? events;
+    private EventCategory only;
+    private string version = "";
+    private IReadOnlyList<Event> Shown => only == 0 ? events! : [.. events!.Where(e => e.Category == only)];
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        only = Kinds.FirstOrDefault(k => ((int)k.Kind).ToString(System.Globalization.CultureInfo.InvariantCulture) == Category).Kind;
+        events = await Api.EventsAsync(Context.RequestAborted);
+    }
+}

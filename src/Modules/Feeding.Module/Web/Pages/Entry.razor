@@ -39,7 +39,7 @@
     {
         if (!Web.Corrections.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         Rights.Need(Kind);
-        at = TimelineAt.From(Context.Request.Query);
+        at = TimelineAt.Of(Context.Request.Query);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try
         {

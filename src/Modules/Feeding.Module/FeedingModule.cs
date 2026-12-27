@@ -28,7 +28,7 @@ public sealed class FeedingModule : IModule, IHasCard
     public ModuleInfo Info { get; } = new(Id, "Feeding", "Baby", "feeding", "light-dark(#ffb9a0,#ff9d7d)",
         [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/log", "Log", "plus", Needs: FeedingPolicies.Log, Plus: true),
             new("/feeding/camera", "Camera", "camera", Needs: FeedingPolicies.Camera), new("/feeding/charts", "Charts", "up", GivesWay: true),
-            new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula", "/feeding/lumen", "/feeding/baby", "/feeding/files"])], [], AdultsOnly: true,
+            new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula", "/feeding/lumen", "/feeding/events", "/feeding/baby", "/feeding/files"])], [], AdultsOnly: true,
         Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All, Settings: LumenSettings.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(FeedingModule).Assembly, "assets");

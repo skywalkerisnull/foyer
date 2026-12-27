@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests.Api;
+using Google.Protobuf.WellKnownTypes;
 
 namespace Feeding.Module.Tests.Web;
 
@@ -52,6 +53,54 @@ public class SolidsPagesTests(Containers containers)
         var (_, fields) = Browsing.Form(await piece.Content.ReadAsStringAsync(Ct), "log-solids", ("food_ids", $"{pear.Id}"));
         using var again = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/solids/panel", "/feeding/today", fields);
         Assert.Contains("Pear recorded", again.Headers.GetValues("HX-Trigger").Single());
+    }
+
+    [Fact]
+    public async Task The_week_by_food_and_day_is_one_tap_from_logging()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (egg, milk, pear, leek) = (await api.FoodAsync("Egg", allergen: true), await api.FoodAsync("Milk", allergen: true), await api.FoodAsync("Pear"), await api.FoodAsync("Leek"));
+        var omelette = await api.FoodAsync("Omelette", from: egg.Id);
+        var custard = await api.PostAsync<Meal>("meals", new Meal { Name = "Custard", Foods = { new MealFood { FoodId = milk.Id } } });
+        async Task GiveAsync(int daysAgo, int[] foods, params int[] meals) => await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest
+            { Time = LocalTimes.StartOf(Today.AddDays(-daysAgo), TimeZoneInfo.FindSystemTimeZoneById(Sydney)).AddSeconds(1).ToTimestamp(), TimeZone = Sydney, FoodIds = { foods }, MealIds = { meals } });
+        await GiveAsync(2, [omelette.Id]);
+        await GiveAsync(1, [pear.Id], custard.Id);
+        string Date(int daysAgo) => $"{Today.AddDays(-daysAgo):yyyy-MM-dd}";
+        string Row(string html, int food) => Regex.Match(html, $"<tr data-food=\"{food}\".*?</tr>", RegexOptions.Singleline).Value;
+        IEnumerable<string> Given(string row) => Regex.Matches(row, "data-day=\"([\\d-]+)\" data-given").Select(m => m.Groups[1].Value);
+
+        var page = await browser.PageAsync("/feeding/solids");
+        // Egg was had in the omelette, and milk in the custard. What it's made into has no row of its own.
+        Assert.Equal([Date(2)], Given(Row(page, egg.Id)));
+        Assert.Equal([Date(1)], Given(Row(page, milk.Id)));
+        Assert.Equal([Date(1)], Given(Row(page, pear.Id)));
+        Assert.Empty(Row(page, omelette.Id));
+        Assert.Empty(Given(Row(page, leek.Id)));
+        Assert.Equal(7, Regex.Count(Row(page, egg.Id), "data-day="));
+        // What was never had is folded away.
+        Assert.True(page.IndexOf($"data-food=\"{leek.Id}\"", StringComparison.Ordinal) > page.IndexOf("Other foods", StringComparison.Ordinal));
+
+        // An empty day leads to the form with both filled in.
+        var to = $"/feeding/log/solids?food={egg.Id}&date={Date(4)}";
+        Assert.Contains($"href=\"{to.Replace("&", "&amp;", StringComparison.Ordinal)}\"", Row(page, egg.Id));
+        var form = await browser.PageAsync(to);
+        Assert.Contains("checked", Box(form, "food_ids", egg.Id));
+        Assert.Contains($"name=\"date\" value=\"{Date(4)}\"", form);
+        using var saved = await browser.SubmitAsync(form, "log-solids");
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal([Date(2), Date(4)], Given(Row(await browser.PageAsync("/feeding/solids"), egg.Id)));
+        // The same in the sheet; and nonsense is as if it weren't said.
+        using var piece = await browser.PieceAsync(HttpMethod.Get, to.Replace("solids?", "solids/panel?", StringComparison.Ordinal), "/feeding/solids");
+        Assert.Contains($"value=\"{Date(4)}\"", await piece.Content.ReadAsStringAsync(Ct));
+        Assert.Contains($"name=\"date\" value=\"{Date(0)}\"", await browser.PageAsync("/feeding/log/solids?food=99999&date=2999-01-01"));
+
+        // Nothing here offers what was reacted to.
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Moderate, FoodIds = { omelette.Id } });
+        var after = Row(await browser.PageAsync("/feeding/solids"), egg.Id);
+        Assert.Contains("Reaction recorded", after);
+        Assert.DoesNotContain("/log/solids", after);
     }
 
     [Fact]
