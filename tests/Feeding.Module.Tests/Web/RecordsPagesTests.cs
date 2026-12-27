@@ -133,4 +133,31 @@ public class RecordsPagesTests(Containers containers)
         using var refused = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/measurement"), "log-measurement", ("length_cm", "67"), ("head_cm", "43"));
         Assert.Matches("id=\"head_cm-error\"[^>]*>Add the weight too, or record this on its own", await refused.Content.ReadAsStringAsync(Ct));
     }
+
+    [Fact]
+    public async Task Every_event_there_has_ever_been()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        Assert.Contains("No events yet", Browsing.Words(await browser.PageAsync("/feeding/events")));
+        var laugh = await api.PostAsync<Event>("events", new Event { Title = "First laugh", Category = EventCategory.Milestone, Time = Rest.At("2024-03-01T21:00Z") });
+        await api.PostAsync<Event>("events", new Event { Title = "Bumped head", Category = EventCategory.Health, Notes = "On the cot", Time = Rest.Ago(2) });
+        var gone = await api.PostAsync<Event>("events", new Event { Title = "A mistake", Category = EventCategory.Other, Time = Rest.Ago(3) });
+        await api.SendAsync<DeleteEventResponse>(HttpMethod.Delete, $"events/{gone.Id}");
+        var page = await browser.PageAsync("/feeding/events");
+        Assert.Matches("href=\"/feeding/more\"[^>]*aria-current=\"page\"", page);
+        Assert.Matches("Bumped head.*On the cot.*First laugh", Browsing.Words(page));
+        Assert.Contains($"/feeding/timeline/event/{laugh.Id}", page);
+        Assert.Contains("/feeding/log/event", page);
+        Assert.DoesNotContain("A mistake", page);
+        var firsts = Browsing.Words(await browser.PageAsync("/feeding/events?category=1"));
+        Assert.Contains("First laugh", firsts);
+        Assert.DoesNotContain("Bumped head", firsts);
+        Assert.Contains("None of this kind", Browsing.Words(await browser.PageAsync("/feeding/events?category=3")));
+        Assert.Contains("href=\"/feeding/events\"", await browser.PageAsync("/feeding/more"));
+        // The API is asked for them all outright: left out, it's still a week.
+        Assert.Single((await api.GetAsync<ListEventsResponse>("events")).Events);
+        Assert.Equal(2, (await api.GetAsync<ListEventsResponse>("events?all_time=true")).Events.Count);
+    }
 }

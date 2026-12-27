@@ -36,6 +36,8 @@
         var since = $"{Home.Today.AddDays(-14):yyyy-MM-dd}";
         first =
         [
+            // Come from the grid, with the food chosen.
+            new("Chosen", Of.Posted.Form.Length > 0 ? [] : [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))], []),
             new("Planned for today", [.. foods.Where(f => planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
             new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Lately)], []),
         ];

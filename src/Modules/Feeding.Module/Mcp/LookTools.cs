@@ -21,7 +21,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
 
     [Rpc("ListTimeline")]
     [McpServerTool(Name = "get_timeline", Title = "The timeline", ReadOnly = true, OpenWorld = false)]
-    [Description("Everything that happened on some days, of every kind, in a line each. At most 31 days.")]
+    [Description("Everything that happened on some days, of every kind, in a line each. At most 93 days.")]
     public async Task<string> Timeline([Description(First)] string from, [Description(Last)] string to, [Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) =>
         tell.List("entries", await api.TimelineAsync(Telling.Date(from), Telling.Date(to), tell.Zone, deleted, ct));
 

@@ -50,11 +50,50 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
             }
         }
 
+        // Two kinds of the nine, over a month.
+        await page.GetByText("Filter", new() { Exact = true }).ClickAsync();
+        await page.GetByLabel("Feeds", new() { Exact = true }).CheckAsync();
+        await page.GetByLabel("Medicines", new() { Exact = true }).CheckAsync();
+        await visit.LooksRightAsync(Named("filter", script, width));
+        await Button(page, "Show").ClickAsync();
+        await Expect(page.GetByText("2 of 9 kinds")).ToBeVisibleAsync();
+        await Expect(page.Locator(".mk-nappy, [data-entry^=nappy]")).ToHaveCountAsync(0);
+        // Still the last seven days, tomorrow too.
+        await Expect(page.Locator("nav.seg[aria-label='How many days'] [aria-current=page]")).ToHaveTextAsync("7d");
+        await page.GetByRole(AriaRole.Link, new() { Name = "30 days" }).ClickAsync();
+        await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(30);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Clear" }).ClickAsync();
+        await Expect(page.Locator("[data-entry^=nappy]").First).ToBeAttachedAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "7 days" }).ClickAsync();
+        await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(7);
+
         await page.GetByRole(AriaRole.Link, new() { Name = "Earlier" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Later" })).ToBeVisibleAsync();
         await page.ReloadAsync();
-        await Expect(page.Locator("nav.seg [aria-current=page]")).ToHaveTextAsync("Lanes");
+        await Expect(page.Locator("nav.seg[aria-label=View] [aria-current=page]")).ToHaveTextAsync("Lanes");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Later" })).ToBeVisibleAsync();
+    }
+}
+
+public class EventsJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Finding_a_first(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Event>("events", new Event { Title = "First laugh", Category = EventCategory.Milestone, Time = Rest.Ago(24 * 200) });
+        await api.PostAsync<Event>("events", new Event { Title = "Six week check", Category = EventCategory.Medical, Notes = "All well", Time = Rest.Ago(24 * 90) });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Events" }).ClickAsync();
+        await Expect(page.Locator("#live-events")).ToContainTextAsync("Six week check");
+        await visit.LooksRightAsync(Named("events", script, width));
+        await page.GetByRole(AriaRole.Link, new() { Name = "Milestone" }).ClickAsync();
+        await Expect(page.Locator("#live-events")).Not.ToContainTextAsync("Six week check");
+        await page.GetByRole(AriaRole.Link, new() { Name = "First laugh" }).ClickAsync();
+        await Expect(page.GetByLabel("What happened")).ToHaveValueAsync("First laugh");
     }
 }
 
@@ -92,6 +131,6 @@ public class CorrectJourneyTests(Containers containers, Browsers browsers) : Jou
         await visit.LooksRightAsync(Named("deleted", script, width));
         await Button(page, "Undo").ClickAsync();
         await Expect(row).ToContainTextAsync("95 mL");
-        await Expect(page.Locator("nav.seg [aria-current=page]")).ToHaveTextAsync("List");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "List", Exact = true })).ToHaveAttributeAsync("aria-current", "page");
     }
 }

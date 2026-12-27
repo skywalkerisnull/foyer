@@ -44,7 +44,7 @@ internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsSe
             : !Fits(guide.WeightKg, guide.AgeMonths) || !request.HasWeightKg && weights is [var last, var before] && !Follows(last, before) ? FormulaGuideState.CheckWeight : FormulaGuideState.Ready;
         if (guide.State == FormulaGuideState.Ready)
         {
-            // Published Australian guidance: 150 mL/kg a day to 3 months, 120 to 6, and 90 to 120 to 12.
+            // "Your guide to the first 12 months", Children's Health Queensland, June 2026, page 68: 150 mL/kg a day to 3 months, 120 to 6 and 100 to 12.
             guide.MlPerKg = guide.AgeMonths switch { < 3 => 150, < 6 => 120, _ => 100 };
             var day = (decimal)guide.WeightKg * guide.MlPerKg * (1 + guide.Settings.AdjustmentPercent / 100m);
             guide.MlPerDay = (int)decimal.Round(day, MidpointRounding.AwayFromZero);

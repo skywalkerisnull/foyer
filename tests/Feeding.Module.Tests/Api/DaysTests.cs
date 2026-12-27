@@ -90,6 +90,6 @@ public class DaysTests(Containers containers)
         Assert.Equal(["time_zone"], (await api.RefusedAsync(HttpMethod.Get, "today")).Keys);
         Assert.Equal(["time_zone"], (await api.RefusedAsync(HttpMethod.Get, "today?time_zone=Mars%2FBase")).Keys);
         Assert.Equal(["from", "to"], (await api.RefusedAsync(HttpMethod.Get, $"timeline?from=4%2F10%2F2026&time_zone={Sydney}")).Keys.Order());
-        Assert.Equal(["to"], (await api.RefusedAsync(HttpMethod.Get, $"timeline?from=2026-01-01&to=2026-03-01&time_zone={Sydney}")).Keys);
+        Assert.Equal(["to"], (await api.RefusedAsync(HttpMethod.Get, $"timeline?from=2026-01-01&to=2026-04-04&time_zone={Sydney}")).Keys);
     }
 }
