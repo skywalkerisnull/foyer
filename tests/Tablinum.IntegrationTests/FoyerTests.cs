@@ -49,6 +49,26 @@ public class FoyerTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
+    public async Task Jobs_and_the_end_of_a_warranty_are_on_the_calendar(bool split)
+    {
+        await using var foyer = await House.StartAsync(services, split);
+        using var adult = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        var thing = await adult.ThingAsync(warranty: House.In(9));
+        await adult.JobAsync(thing);
+        await adult.JobAsync(thing, "Replace the filter", 14);
+        await adult.JobAsync(thing, "Service it", 90);
+
+        async Task<string[]> SeenAsync(HttpClient who) => [.. (await who.GetFromJsonAsync<System.Text.Json.Nodes.JsonNode>($"/v1/calendar?first_day={House.In(-3)}&last_day={House.In(30)}", Ct))!["entries"]!.AsArray()
+            .Where(e => (string)e!["part"]! == "tablinum").Select(e => $"{e!["firstDay"]} {e["title"]}")];
+        var jobs = await SeenAsync(child);
+        Assert.Contains($"{House.In(14)} Replace the filter", jobs);
+        Assert.Contains(jobs, j => j.EndsWith("Clean the filter", StringComparison.Ordinal));
+        Assert.DoesNotContain(jobs, j => j.Contains("Service it", StringComparison.Ordinal) || j.Contains("warranty", StringComparison.Ordinal));
+        Assert.Contains(await SeenAsync(adult), j => j.StartsWith(House.In(9), StringComparison.Ordinal) && j.EndsWith(": warranty ends", StringComparison.Ordinal));
+    }
+
+    [Theory, MemberData(nameof(Both))]
     public async Task Pages_and_forms_work_without_javascript(bool split)
     {
         await using var foyer = await House.StartAsync(services, split);

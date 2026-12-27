@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Tablinum.Contracts.Upkeep.V1;
+using Tablinum.Infrastructure;
 
 namespace Tablinum.Web;
 
@@ -26,6 +27,27 @@ internal sealed class HouseAttention(TablinumClient api) : IAttention
         }
 
         return items;
+    }
+}
+
+/// <summary>Jobs on the day they're next due, and the last day of a warranty for those who keep the things. A job's later turns aren't there: when they fall depends on when it's done.</summary>
+internal sealed class HouseDates(TablinumClient api) : IDates
+{
+    public string Module => TablinumModule.Id;
+
+    [Rpc("ListJobs", "ListThings")]
+    public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var jobs = api.JobsAsync(ct, from: first.Iso(), to: last.Iso());
+        var things = user.May(TablinumPermissions.Things) ? api.ThingsAsync(ct) : Task.FromResult<IReadOnlyList<Contracts.Things.V1.Thing>>([]);
+        await Task.WhenAll(jobs, things);
+        return
+        [
+            .. (await jobs).Select(j => new DatedItem(Text.Date(j.NextDue)!.Value, null, j.Name, j.PersonName.Length > 0 ? $"{j.ThingName}, {j.PersonName}" : j.ThingName, $"/tablinum/upkeep/{j.Id}")),
+            .. from t in await things
+               where Text.Date(t.WarrantyUntil) is { } until && until >= first && until <= last
+               select new DatedItem(Text.Date(t.WarrantyUntil)!.Value, null, $"{t.Name}: warranty ends", "", $"/tablinum/things/{t.Id}"),
+        ];
     }
 }
 
