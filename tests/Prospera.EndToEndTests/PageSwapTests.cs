@@ -55,6 +55,29 @@ public class PageSwapTests(E2eFixture fixture)
         Assert.Equal("/prospera/transactions", await page.EvaluateAsync<string>("localStorage.getItem('foyer.last.prospera')"));
     }
 
+    /// <summary>A phone gives a tick no focus, so the shell goes by what was changed. Once the ticks are used the new build is taken up.</summary>
+    [Fact]
+    public async Task Ticked_transactions_are_kept_when_there_is_a_new_build()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        foreach (var shop in (string[])["Corner store", "Night market"]) await scene.SpendAsync(new(2026, 12, 20), -1_250, shop, "");
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/transactions");
+        var ticks = page.Locator("input[name=ids]");
+        for (var i = 0; i < 2; i++) await ticks.Nth(i).CheckAsync();
+        await page.EvaluateAsync("() => { window.kept = 1; document.activeElement?.blur(); foyer.newest('another-build'); }");
+
+        await Expect(page.Locator("#update-bar")).ToBeVisibleAsync();
+        await Task.Delay(5000, TestContext.Current.CancellationToken); // it looks every two seconds
+        Assert.True(await IsSameDocumentAsync(page));
+        await Expect(page.Locator("input[name=ids]:checked")).ToHaveCountAsync(2);
+
+        await page.Locator("#bulk [name=category_id]").SelectOptionAsync(new SelectOptionValue { Index = 1 });
+        await page.Locator("#bulk button[type=submit]").First.ClickAsync();
+        await UntilAsync(page, "document.readyState === 'complete' && window.kept !== 1");
+        await Expect(page.Locator("input[name=ids]:checked")).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task Going_back_returns_to_where_the_page_was()
     {
