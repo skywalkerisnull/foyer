@@ -101,7 +101,7 @@ public static class UpkeepDates
         if (rhythm is not Rhythm.Yearly y) return done is { } day ? Next(rhythm, day, was.Due) : was.Due;
         // The year before's was passed over only because the job had just been done.
         var before = On(y, was.Due.Year - 1);
-        return was.Done is { } gone && before > gone && before <= gone.AddDays(EarlyDays) && !(done?.AddDays(EarlyDays) >= before) ? before : was.Due;
+        return was.Done is { } gone && before >= gone && before <= gone.AddDays(EarlyDays) && !(done?.AddDays(EarlyDays) >= before) ? before : was.Due;
     }
 
     /// <summary>The first one after a day.</summary>

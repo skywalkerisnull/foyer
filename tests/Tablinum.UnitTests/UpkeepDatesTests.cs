@@ -195,4 +195,13 @@ public class UpkeepDatesTests
             Assert.InRange(dates.Due, D("2027-01-28"), D("2027-02-04"));
         }
     }
+
+    /// <summary>"I did it today, so every year from today", and then it hadn't been.</summary>
+    [Fact]
+    public void Made_yearly_on_the_day_it_was_said_to_be_done_it_is_due_that_day_when_taken_back()
+    {
+        Finished mistake = new(Guid.CreateVersion7(), On(3, 28), new(On(6, 14), null, DueBy.Schedule), D("2027-06-14"));
+        var (_, dates) = UpkeepDates.Without(new Rhythm.Yearly(3, 28), [mistake], mistake.Id, new(D("2027-03-28"), On(3, 28), DueBy.Schedule));
+        Assert.Equal(new JobDates(On(3, 28), null, DueBy.Schedule), dates);
+    }
 }
