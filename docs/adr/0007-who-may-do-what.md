@@ -14,8 +14,6 @@ look at the garden and nothing else", or "this assistant may read the plan". ADR
   adults or everyone. Few, and named for what someone would say, not for methods.
 - **An adult changes either, per person**, on that person's page: open or closed for each part, and each permission given or taken away. Unsaid, what the part began with holds.
   So nothing changes for anyone until an adult changes it.
-- **A part can say every adult has all of it** (`ModuleInfo.AdultsAlways`), as Prospera does: money held jointly isn't one adult's to close to the other. It's checked where the answer is
-  worked out, not only on the page, and a person's page shows it as fixed. It says nothing about assistants, who still need approving.
 - **Two limits stay.** A part that says it's for adults only (Prospera) can't be opened to a child until an adult opens the part itself to children in Settings. And only adults
   manage people, parts and permissions: that comes from the sign-in, so nobody can lock every adult out.
 - **A policy per permission.** `[Authorize(Policy = "mise.plan")]` on a method, a page or a form's address, and `user.May("mise.plan")` where a page decides what to show. The answer is
