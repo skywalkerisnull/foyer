@@ -1,22 +1,17 @@
-@* One account's period, as a table that adds up: what it started with, each thing that came in and went out, and what it ended with. *@
-@if (Route is { } line)
-{
-    <details class="flow-card flow-card--line" id="@FlowPicture.CardId(Account.AccountId)">
-        <summary><span class="flow-line-name">@Account.Name<small>@(Flow.Ongoing ? "Holds now" : "Ended with") @MoneyText.Format(Account.EndedCents)</small></span><span class="money">@MoneyText.Format(line.InCents)<small>@FlowRoute.Received(Account)</small></span></summary>
-        @Figures
-        <p class="row small"><a class="tap" href="/accounts/@Account.AccountId">Open the account<span class="visually-hidden"> @Account.Name</span></a><a class="tap" href="@FlowText.Transactions(Flow, Account.AccountId)">Transactions<span class="visually-hidden"> in @Account.Name</span></a></p>
-    </details>
-}
-else
-{
-    <section class="panel flow-card" id="@FlowPicture.CardId(Account.AccountId)" aria-labelledby="@($"{FlowPicture.CardId(Account.AccountId)}-name")">
-        <div class="panel-head">
-            <h3 id="@($"{FlowPicture.CardId(Account.AccountId)}-name")"><a href="/accounts/@Account.AccountId">@Account.Name</a></h3>
-            <a href="@FlowText.Transactions(Flow, Account.AccountId)">Transactions<span class="visually-hidden"> in @Account.Name</span></a>
+@* One account on the way the money went: a line that opens to its period as a table that adds up. What it started with, each thing
+   that came in and went out, and what it ended with. *@
+<li class="@($"flow-line flow-depth-{Math.Min(Route.Depth, 4)}")">
+    <details id="@FlowPicture.CardId(Account.AccountId)">
+        <summary>
+            <span class="row-main"><span class="row-name">@Account.Name</span><span class="row-meta">@Words</span></span>
+            <span class="amount">@MoneyText.Format(Route.OnlyReceived ? Route.InCents : Route.OutCents)</span><Icon Name="down" />
+        </summary>
+        <div class="flow-inside" id="@(FlowPicture.CardId(Account.AccountId) + "-sums")">
+            @Figures
+            <p class="actions"><a class="btn" href="@FlowText.Transactions(Flow, Account.AccountId)">Transactions<span class="visually-hidden"> in @Account.Name</span></a><a class="btn" href="/accounts/@Account.AccountId">Open the account<span class="visually-hidden"> @Account.Name</span></a></p>
         </div>
-        @Figures
-    </section>
-}
+    </details>
+</li>
 
 @code {
     private RenderFragment Figures =>
@@ -37,11 +32,11 @@ else
     </table>;
 
     [Parameter, EditorRequired] public GetFlowResponse Flow { get; set; } = null!;
-    [Parameter, EditorRequired] public FlowAccount Account { get; set; } = null!;
+    /// <summary>Its line of the route.</summary>
+    [Parameter, EditorRequired] public FlowRouteLine Route { get; set; } = null!;
 
-    /// <summary>Its line of the route, when it only received money: then it is one line that opens.</summary>
-    [Parameter] public FlowRouteLine? Route { get; set; }
-
+    private FlowAccount Account => Route.Account;
+    private string Words => (Route.OnlyReceived ? FlowRoute.Received(Account) : Route.OutCents == 0 ? "nothing left it" : FlowRoute.Words(Route)) + (Route.From.Count > 1 ? $", from {AccountText.List(Route.From)}" : "");
     private bool IsCard => Account.Kind == AccountKind.CreditCard;
     private List<FlowMovement> into = [], outOf = [];
     private long change, most;
@@ -59,7 +54,7 @@ else
     // An account leads to its own figures further on, and the rest to the transactions.
     private string Href(FlowMovement movement, FlowEnd end) => end.Kind switch
     {
-        FlowEndKind.Account => "#" + FlowPicture.CardId(end.AccountId),
+        FlowEndKind.Account => FlowPicture.CardLink(end.AccountId),
         FlowEndKind.ValuedAccount or FlowEndKind.MissingSide or FlowEndKind.OnItsWay => "/accounts/" + end.AccountId,
         _ => FlowText.Transactions(Flow, Account.AccountId, movement),
     };

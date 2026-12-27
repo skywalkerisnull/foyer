@@ -1,5 +1,5 @@
-@* The way to remove a confirmed import: its page says what that would do, and does it. *@
-<a class="btn" href="@($"/import/{Import.Id}?remove=true#remove")">Remove this import<span class="visually-hidden">, @Import.FileName</span></a>
+@* The way to remove a confirmed import: its panel says what that would do, and does it. *@
+<PanelLink Href="@($"/import/{Import.Id}/undo")" Query="false" Class="btn">Remove this import<span class="visually-hidden">, @Import.FileName</span></PanelLink>
 
 @code {
     [Parameter, EditorRequired] public Import Import { get; set; } = null!;

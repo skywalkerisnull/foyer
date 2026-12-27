@@ -32,8 +32,8 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var raw = await browser.GetStringAsync(PageOf(account), Ct);
 
         Assert.DoesNotContain("<script>alert", raw);
-        Assert.Contains("<span class=\"tx-desc\">&lt;script&gt;alert(1)&lt;/script&gt;</span>", raw);
-        Assert.Contains("<span class=\"tx-desc\">=1+1</span>", WebUtility.HtmlDecode(raw));
+        Assert.Matches("<a [^>]*class=\"tx-desc\"[^>]*>&lt;script&gt;alert\\(1\\)&lt;/script&gt;</a>", raw);
+        Assert.Matches("<a [^>]*class=\"tx-desc\"[^>]*>=1\\+1</a>", WebUtility.HtmlDecode(raw));
     }
 
     [Fact]
@@ -47,23 +47,45 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var filters = $"{PageOf(account)}&from=2026-02-01&to=2026-02-28&text=paged";
 
         var first = await browser.ReadPageAsync(filters);
-        var older = Older().Match(first).Groups[1].Value;
-        var second = await browser.ReadPageAsync(older);
+        var more = Link("Show 50 more").Match(first).Groups[1].Value.Split('#')[0];
+        var second = await browser.ReadPageAsync(more);
 
         Assert.Equal(50, RowId().Count(first));
-        var last = Assert.Single(RowId().Matches(second)).Groups[1].Value;
+        Assert.Equal(51, RowId().Count(second));
+        var last = RowId().Matches(second)[^1].Groups[1].Value;
         Assert.DoesNotContain(last, first);
-        Assert.Contains($"account_id={account.Id}", older);
-        Assert.Contains("text=paged", older);
-        Assert.Contains("value=\"2026-02-28\"", second);
+        Assert.Contains($"account_id={account.Id}", more);
+        Assert.Contains("text=paged", more);
+        Assert.Contains("28 Feb 2026", second);
+        Assert.Contains("value=\"2026-02-28\"", await browser.ReadPageAsync("/transactions/filter" + more[more.IndexOf('?', StringComparison.Ordinal)..]));
 
         Assert.Contains("51 found, newest first", second);
-        Assert.Contains("51 transactions have no category.", second);
-        using var saved = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"{older}&choose={last}"), $"/transactions/{last}/categorise",
+        Assert.Contains("51 have no category", second);
+        using var saved = await browser.SendAsync(Pages.FormRequest(await ChoicesAsync(browser, last, more), $"/transactions/{last}/categorise",
             ("category_id", (await home.AddCategoryAsync()).Id)), Ct);
         var back = saved.Headers.Location!.OriginalString;
-        Assert.StartsWith(older, back);
+        Assert.StartsWith(more, back);
         Assert.Contains($"offer={last}", back);
+    }
+
+    [Fact]
+    public async Task The_longest_page_goes_on_to_older_ones_with_its_filters()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var rows = string.Concat(Enumerable.Range(0, 301).Select(i => $"{1 + (i % 28):00}/02/2026,-{i + 1}.00,Long shop\n"));
+        var draft = await home.PostAsync<Import>("/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "long.csv", Content = Google.Protobuf.ByteString.CopyFromUtf8(rows) });
+        await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+        using var browser = await BrowserAsync();
+
+        var most = await browser.ReadPageAsync($"{PageOf(account)}&text=long&show=300");
+        var older = Link("Older").Match(most).Groups[1].Value;
+        var last = Assert.Single(RowId().Matches(await browser.ReadPageAsync(older))).Groups[1].Value;
+
+        Assert.Equal(300, RowId().Count(most));
+        Assert.DoesNotContain(last, most);
+        Assert.Contains($"account_id={account.Id}", older);
+        Assert.Contains("text=long", older);
     }
 
     [Fact]
@@ -124,7 +146,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100, $"Zz{Letters()} store 123");
         await home.SpendAsync(account, Day(2026, 2, 2), -200, row.Description.Replace("123", "456", StringComparison.Ordinal));
         using var browser = await BrowserAsync();
-        var post = Pages.FormRequest(await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}"), $"/transactions/{row.Id}/categorise", ("category_id", category.Id));
+        var post = Pages.FormRequest(await ChoicesAsync(browser, row.Id, PageOf(account)), $"/transactions/{row.Id}/categorise", ("category_id", category.Id));
         if (htmx) post.Headers.Add("HX-Request", "true");
 
         using var saved = await browser.SendAsync(post, Ct);
@@ -138,7 +160,10 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
             Assert.Contains("hx-swap-oob=\"true\"", html);
         }
 
-        Assert.Contains($"/transactions/{row.Id}/rule", html);
+        var rule = $"/transactions/{row.Id}/rule";
+        Assert.Contains(rule, html);
+        if (htmx) Assert.Contains("(1 more like it)", html);
+        html = await browser.ReadPageAsync(rule);
         Assert.Contains($"value=\"{RuleTextOf(row)}\"", html);
         Assert.Contains("is in 1 other transaction without a category", html);
         Assert.Equal(category.Id, (await home.ReadAsync(row)).CategoryId);
@@ -152,7 +177,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var category = await home.AddCategoryAsync();
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100, $"Zz{Letters()} store 123");
         using var browser = await BrowserAsync();
-        var (page, action) = ($"{PageOf(account)}&edit={row.Id}", $"/transactions/{row.Id}/edit");
+        var (page, action) = (PageOf(account), $"/transactions/{row.Id}");
 
         using var chosen = await browser.SendFormAsync(page, action, ("category_id", category.Id));
         Assert.Contains($"offer={row.Id}", chosen.Headers.Location!.OriginalString);
@@ -173,7 +198,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var (one, two) = (await home.AddCategoryAsync(), await home.AddCategoryAsync());
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
         using var browser = await BrowserAsync();
-        var old = await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}");
+        var old = await ChoicesAsync(browser, row.Id, PageOf(account));
         using var first = await browser.SendAsync(Pages.FormRequest(old, $"/transactions/{row.Id}/categorise", ("category_id", one.Id)), Ct);
         var second = Pages.FormRequest(old, $"/transactions/{row.Id}/categorise", ("category_id", two.Id));
         if (htmx) second.Headers.Add("HX-Request", "true");
@@ -193,15 +218,15 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var category = await home.AddCategoryAsync();
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
         using var browser = await BrowserAsync();
-        var old = await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}");
+        var old = await ChoicesAsync(browser, row.Id, PageOf(account));
         Assert.Contains(category.Name, old);
         await home.PostAsync<Category>($"/v1/categories/{category.Id}:archive", new ArchiveCategoryRequest { Version = category.Version });
 
-        Assert.DoesNotContain(category.Name, await browser.ReadPageAsync($"{PageOf(account)}&choose={row.Id}"));
+        Assert.DoesNotContain(category.Name, await ChoicesAsync(browser, row.Id, PageOf(account)));
         using var refused = await browser.SendAsync(Pages.FormRequest(old, $"/transactions/{row.Id}/categorise", ("category_id", category.Id)), Ct);
         var html = await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity);
         Assert.Contains("Choose a category that isn't archived.", html);
-        Assert.Contains("tx-cat--none tx-cat--open", html);
+        Assert.Contains("tx-cat--none", html);
     }
 
     [Theory]
@@ -243,9 +268,10 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
         using var browser = await BrowserAsync();
-        var (page, action) = ($"{PageOf(account)}&edit={row.Id}", $"/transactions/{row.Id}/edit");
+        var (page, action) = (PageOf(account), $"/transactions/{row.Id}");
         (string, string)[] Typed(string amount) => [("description", "Changed"), ("date", "2026-02-02"), ("direction", "in"), ("amount_cents", amount), ("category_id", ""), ("note", "New note")];
-        var old = await browser.ReadPageAsync(page);
+        var old = await browser.ReadPageAsync(action + page[page.IndexOf('?', StringComparison.Ordinal)..]);
+        var asked = await browser.ReadPageAsync($"{action}/delete?account_id={account.Id}");
 
         using var wrong = await browser.SendAsync(Pages.FormRequest(old, action, Typed("lots")), Ct);
         var html = await RefusedAsync(wrong, HttpStatusCode.UnprocessableEntity);
@@ -263,7 +289,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
 
         using var deleted = await browser.SendFormAsync(page, $"/transactions/{row.Id}/delete");
         Assert.Equal(PageOf(account), deleted.Headers.Location!.OriginalString);
-        using var twice = await browser.SendAsync(Pages.FormRequest(old, $"/transactions/{row.Id}/delete"), Ct);
+        using var twice = await browser.SendAsync(Pages.FormRequest(asked, $"/transactions/{row.Id}/delete"), Ct);
         await RefusedAsync(twice, HttpStatusCode.Conflict);
     }
 
@@ -280,14 +306,14 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         await home.PostAsync<Import>($"/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
         var row = Assert.Single(await home.TransactionsAsync(account));
         using var browser = await BrowserAsync();
-        // The filter leaves it out of the list, and it shows above.
-        var page = $"{PageOf(account)}&category_id={category.Id}&edit={row.Id}";
+        // The filter leaves it out of the list, and its panel opens all the same.
+        var page = $"/transactions/{row.Id}?account_id={account.Id}&category_id={category.Id}";
 
         var html = await browser.ReadPageAsync(page);
-        Assert.Contains("From a bank file, so its date, amount and description are fixed.", html);
-        Assert.DoesNotContain($"transactions-{row.Id}-edit-amount_cents", html);
+        Assert.Contains("Its date, amount and description are the bank's, so they can't be changed.", html);
+        Assert.DoesNotContain("name=\"amount_cents\"", html);
         Assert.DoesNotContain($"/transactions/{row.Id}/delete", html);
-        using var saved = await browser.SendFormAsync(page, $"/transactions/{row.Id}/edit", ("category_id", category.Id), ("note", "Ours"));
+        using var saved = await browser.SendFormAsync(page, $"/transactions/{row.Id}", ("category_id", category.Id), ("note", "Ours"));
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         var now = await home.ReadAsync(row);
@@ -304,7 +330,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -100, name + " 1", category.Id);
         var other = await home.SpendAsync(account, Day(2026, 2, 2), -100, name + " 2");
         using var browser = await BrowserAsync();
-        var (page, action) = ($"{PageOf(account)}&offer={row.Id}", $"/transactions/{row.Id}/rule");
+        var (page, action) = (PageOf(account), $"/transactions/{row.Id}/rule");
 
         using var refused = await browser.SendFormAsync(page, action, ("text", ""), ("account_id", account.Id));
         Assert.Contains("Enter the text to look for.", await RefusedAsync(refused, HttpStatusCode.UnprocessableEntity));
@@ -314,11 +340,11 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var now = await home.ReadAsync(other);
         Assert.Equal((category.Id, true), (now.CategoryId, now.CategorisedByRule));
         // The rule exists now, so it isn't offered again.
-        Assert.DoesNotContain(action, await browser.ReadPageAsync(page));
+        Assert.DoesNotContain(action, await browser.ReadPageAsync($"{page}&offer={row.Id}"));
     }
 
     [Fact]
-    public async Task A_row_is_fetched_alone_with_htmx_and_opens_the_page_without()
+    public async Task The_categories_are_fetched_when_asked_for_and_the_panel_has_them_too()
     {
         using var home = await CreateAsync(fixture);
         var account = await home.AddAsync();
@@ -326,18 +352,36 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         using var browser = await BrowserAsync();
         var page = await browser.ReadPageAsync(PageOf(account));
         Assert.DoesNotContain($"/transactions/{row.Id}/categorise", page);
-        Assert.Contains($"href=\"{PageOf(account)}&edit={row.Id}#tx-{row.Id}\"", page);
-        var fragment = $"/transactions/{row.Id}/row?account_id={account.Id}&choose={row.Id}";
-        Assert.Contains($"hx-get=\"{fragment}\"", page);
+        Assert.Contains($"href=\"/transactions/{row.Id}?account_id={account.Id}\"", page);
+        var choices = $"/transactions/{row.Id}/choices?account_id={account.Id}";
+        Assert.Contains($"hx-get=\"{choices}\"", page);
 
-        using var plain = await browser.GetAsync(fragment, Ct);
-        Assert.Equal($"{PageOf(account)}&choose={row.Id}", plain.Headers.Location!.OriginalString);
-        browser.DefaultRequestHeaders.Add("HX-Request", "true");
-        var alone = await browser.ReadPageAsync(fragment);
-        Assert.StartsWith("<li", alone.TrimStart());
-        Assert.Contains($"action=\"/transactions/{row.Id}/categorise?account_id={account.Id}&choose={row.Id}\"", alone);
-        using var gone = await browser.GetAsync($"/transactions/{Guid.NewGuid()}/row", Ct);
+        using var plain = await browser.GetAsync(choices, Ct);
+        Assert.Equal($"/transactions/{row.Id}?account_id={account.Id}", plain.Headers.Location!.OriginalString);
+        Assert.Contains("name=\"category_id\"", await browser.ReadPageAsync(plain.Headers.Location.OriginalString));
+        var alone = await ChoicesAsync(browser, row.Id, PageOf(account));
+        Assert.DoesNotContain("<html", alone);
+        Assert.Contains($"action=\"/transactions/{row.Id}/categorise?account_id={account.Id}\"", alone);
+        using var gone = await browser.GetAsync($"/transactions/{Guid.NewGuid()}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("edit", "")]
+    [InlineData("choose", "")]
+    [InlineData("find", "/transfer")]
+    [InlineData("split", "/split")]
+    public async Task An_older_address_goes_to_the_panel_it_means(string kind, string panel)
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var row = await home.SpendAsync(account, Day(2026, 2, 1), -100);
+        using var browser = await BrowserAsync();
+
+        using var sent = await browser.GetAsync($"{PageOf(account)}&{kind}={row.Id}", Ct);
+
+        Assert.Equal($"/transactions/{row.Id}{panel}?account_id={account.Id}", sent.Headers.Location!.OriginalString);
+        await browser.ReadPageAsync(sent.Headers.Location.OriginalString);
     }
 
     [Fact]
@@ -366,9 +410,9 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var paid = await home.SpendAsync(from, Day(2026, 2, 1), -cents, "Sent");
         using var browser = await BrowserAsync();
         var list = $"/transactions?account_id={to.Id}";
-        Assert.Contains($"find={received.Id}", await browser.ReadPageAsync($"{list}&edit={received.Id}"));
+        Assert.Contains($"/transactions/{received.Id}/transfer", await browser.ReadPageAsync($"/transactions/{received.Id}"));
 
-        var html = await browser.ReadPageAsync($"{list}&find={received.Id}");
+        var html = await browser.ReadPageAsync($"/transactions/{received.Id}/transfer?account_id={to.Id}");
         Assert.Contains("28 days earlier", html);
         var action = $"/transactions/{received.Id}/link/{paid.Id}";
         using var linked = await browser.SendAsync(Pages.FormRequest(html, action), Ct);
@@ -377,7 +421,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         Assert.Equal($"{list}&linked=true", linked.Headers.Location!.OriginalString);
         Assert.Contains("This is already a transfer.", await RefusedAsync(twice, HttpStatusCode.UnprocessableEntity));
         Assert.Equal(received.Id, (await home.ReadAsync(paid)).TransferTransactionId);
-        Assert.Contains("Unlink transfer", await browser.ReadPageAsync($"{list}&find={received.Id}"));
+        Assert.Contains($"/transactions/{received.Id}/unlink", await browser.ReadPageAsync($"/transactions/{received.Id}/transfer"));
     }
 
     [Fact]
@@ -387,8 +431,8 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var (account, food, house) = (await home.AddAsync(), await home.AddCategoryAsync(), await home.AddCategoryAsync());
         var row = await home.SpendAsync(account, Day(2026, 2, 1), -18450, "Big shop");
         using var browser = await BrowserAsync();
-        Assert.Contains($"split={row.Id}", await browser.ReadPageAsync($"{PageOf(account)}&edit={row.Id}"));
-        var open = $"{PageOf(account)}&split={row.Id}";
+        Assert.Contains($"/transactions/{row.Id}/split", await browser.ReadPageAsync($"/transactions/{row.Id}"));
+        var open = $"/transactions/{row.Id}/split?account_id={account.Id}";
         var html = await browser.ReadPageAsync(open);
         Assert.Contains("$184.50 left over", html);
         var action = $"/transactions/{row.Id}/split";
@@ -414,9 +458,9 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         Assert.Contains("$64.50, Party", list);
         Assert.DoesNotContain("name=\"ids\"", list);
         // Its amount isn't in the edit form, so a note can still be changed.
-        using var noted = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"{PageOf(account)}&edit={row.Id}"), $"/transactions/{row.Id}/edit", ("note", "Hello")), Ct);
+        using var noted = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"/transactions/{row.Id}"), $"/transactions/{row.Id}", ("note", "Hello")), Ct);
         Assert.Equal(HttpStatusCode.Redirect, noted.StatusCode);
-        using var removed = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync(open), $"/transactions/{row.Id}/unsplit"), Ct);
+        using var removed = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync($"/transactions/{row.Id}/unsplit"), $"/transactions/{row.Id}/unsplit"), Ct);
         Assert.Equal(HttpStatusCode.Redirect, removed.StatusCode);
         Assert.Empty((await home.ReadAsync(row)).Parts);
     }
@@ -426,11 +470,20 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
 
     private static string RuleTextOf(Transaction row) => Server.Categories.RuleText.Suggest(row.Description);
 
-    [GeneratedRegex("""<li class="tx tx--ticks" id="tx-([^"]+)""")]
+    [GeneratedRegex("""<li class="tx tx--ticks[^"]*" id="tx-([^"]+)""")]
     private static partial Regex RowId();
 
-    [GeneratedRegex("""href="([^"]+)"[^>]*>Older<""")]
-    private static partial Regex Older();
+    private static Regex Link(string words) => new($"href=\"([^\"]+)\"[^>]*>{words}<");
+
+    /// <summary>What a row's category button fetches, on the list at this address.</summary>
+    private static async Task<string> ChoicesAsync(HttpClient browser, string id, string list)
+    {
+        using var asked = new HttpRequestMessage(HttpMethod.Get, $"/transactions/{id}/choices{list[list.IndexOf('?', StringComparison.Ordinal)..]}");
+        asked.Headers.Add("HX-Request", "true");
+        using var answer = await browser.SendAsync(asked, Ct);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        return await answer.ReadHtmlAsync();
+    }
 
     [GeneratedRegex("""name="ids"[^>]* checked""")]
     private static partial Regex Ticked();

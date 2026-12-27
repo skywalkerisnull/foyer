@@ -221,7 +221,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             };
             return new(node.Side, node.Side switch { FlowSide.Source => BandKind.In, FlowSide.Ending when node.End.Kind == FlowEndKind.Account && account?.Kind.IsDebt() == false => BandKind.Balance, _ => IsOutside(node.End) ? BandKind.Out : BandKind.Between },
                 LeftOf(node.Column), node.Y, WidthOf(node.Column), node.Height, Wrap(name, node.Side == FlowSide.Ending ? 22 : 17), amounts, $"{name}: {string.Join(", ", amounts)}",
-                account is null ? null : planned is null ? "#" + CardId(account.AccountId) : PlannedList);
+                account is null ? null : planned is null ? CardLink(account.AccountId) : PlannedList);
         }
 
         string? Link(End from, End to, Flow each) => planned is not null ? PlannedList : each.Movements is [var only]
@@ -244,6 +244,9 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
 
     /// <summary>The id of an account's own figures on the page.</summary>
     public static string CardId(string accountId) => "flow-" + accountId;
+
+    /// <summary>To an account's figures from the same page. They are inside its line, which a browser opens to show what a link leads to.</summary>
+    public static string CardLink(string accountId) => $"#{CardId(accountId)}-sums";
 
     private static bool IsOutside(End end) => end.Kind is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.NotSorted;
 

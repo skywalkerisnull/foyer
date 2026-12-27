@@ -1,0 +1,21 @@
+@page "/import/{id:guid}/account"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (preview is null) { return; } @* still loading *@
+<PanelPage Title="Which account is it from?" Subtitle="@preview.Import.FileName" Back="@($"/import/{Id}")">
+    <ImportAccountPicks Preview="preview" Accounts="accounts" />
+    <PanelLink Href="@($"/import/{Id}/new-account")" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ImportPreview? preview;
+    private Dictionary<string, Account> accounts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        accounts = (await Api.ListAccountsAsync(true)).ToDictionary(a => a.Id);
+        preview = await Api.DraftAsync(Id);
+    }
+}

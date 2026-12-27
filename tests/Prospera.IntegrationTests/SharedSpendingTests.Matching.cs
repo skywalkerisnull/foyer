@@ -173,11 +173,11 @@ public partial class SharedSpendingTests
         await month.Home.SpendAsync(month.AlexCard, Day(2026, 11, 5), -1240_00, "Grocer", month.Groceries.Id);
         using var browser = await BrowserAsync(month);
 
-        var address = $"/settle?from=2026-11-09&category={month.Groceries.Id}";
+        var address = $"/settle/start?from=2026-11-09&category={month.Groceries.Id}";
         var page = await browser.ReadPageAsync(address);
 
         Assert.Contains("The newest purchases still unpaid on the cards then come to $1,240.00", Pages.Words(page));
-        var use = WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(page, "href=\"(/settle[?][^\"]*owed-[^\"]*)\"").Groups[1].Value);
+        var use = WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(page, "href=\"(/settle/start[?][^\"]*owed-[^\"]*)\"").Groups[1].Value);
         using var on = await browser.SendFormAsync(use, "/settle/on", ($"owed-{month.Alex}", "1240.00"));
         Assert.Equal("/settle", on.Headers.Location?.ToString());
         // And $180.00 since.

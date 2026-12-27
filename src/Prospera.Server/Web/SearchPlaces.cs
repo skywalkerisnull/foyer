@@ -42,7 +42,7 @@ internal static class SearchPlaces
     [
         new("Add account", "/accounts", "/accounts", "plus", "new account create open bank card"),
         new("Add a loan", "/loans/new", "/loans/new", "plus", "new loan mortgage home car borrow"),
-        new("Add a transaction", "/transactions", "/transactions", "plus", "new transaction spent record enter"),
+        new("Add a transaction", "/transactions/add", "/transactions/add", "plus", "new transaction spent record enter"),
         new("Add a bill", "/recurring?add=bill", "/recurring", "plus", "new bill regular payment subscription"),
         new("Add income", "/recurring?add=income", "/recurring", "plus", "new pay salary wages"),
         new("Add a goal", "/goals/add", "/goals", "plus", "new goal target save"),

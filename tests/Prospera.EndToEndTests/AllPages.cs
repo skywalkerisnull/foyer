@@ -16,8 +16,12 @@ internal static class AllPages
     /// <param name="person">The address that a person's panels are under.</param>
     /// <param name="goal">The address of a goal on an envelope.</param>
     /// <param name="change">The address that a what-if's change is under.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change)
+    /// <param name="transaction">The address of a transaction's panel, which its others are under.</param>
+    /// <param name="imported">The address of a file that has gone in.</param>
+    /// <param name="due">The address of one date a recurring item is due, which has the item's own before it; null when there is none.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string? due = null)
     {
+        var item = due?[..due.LastIndexOf('/')] ?? "/recurring";
         // One with a parameter needs an address here.
         var addresses = new Dictionary<string, string>
         {
@@ -44,6 +48,30 @@ internal static class AllPages
             ["/whatif/{id:guid}/changes/{change:guid}/save"] = change + "/save",
             ["/whatif/{id:guid}/changes/{change:guid}/remove"] = change + "/remove",
             ["/error/{Status:int}"] = "/error/404",
+            ["/week/envelopes/{id:guid}/move"] = envelope + "/move",
+            ["/week/envelopes/{id:guid}/amount"] = envelope + "/amount",
+            ["/week/envelopes/{id:guid}/edit"] = envelope + "/edit",
+            ["/week/envelopes/{id:guid}/stop"] = envelope + "/stop",
+            ["/week/settings/{budgetId:guid}/start"] = $"/week/settings/{Prospera.Server.Data.BudgetEntity.JointId}/start",
+            ["/recurring/{id:guid}"] = item,
+            ["/recurring/{id:guid}/{due}"] = due ?? item,
+            ["/recurring/{id:guid}/edit"] = due is null ? item : item + "/edit",
+            ["/recurring/{id:guid}/end"] = due is null ? item : item + "/end",
+            ["/recurring/{id:guid}/delete"] = due is null ? item : item + "/delete",
+            ["/transactions/{id:guid}"] = transaction,
+            ["/transactions/{id:guid}/split"] = transaction + "/split",
+            ["/transactions/{id:guid}/unsplit"] = transaction + "/unsplit",
+            ["/transactions/{id:guid}/transfer"] = transaction + "/transfer",
+            ["/transactions/{id:guid}/unlink"] = transaction + "/unlink",
+            ["/transactions/{id:guid}/rule"] = transaction + "/rule",
+            ["/transactions/{id:guid}/delete"] = transaction + "/delete",
+            ["/transactions/value/{accountId:guid}"] = "/transactions/value/" + holding.Split("/shares/")[1].Split('/')[0],
+            ["/transfers/{id:guid}/unlink"] = transaction.Replace("/transactions/", "/transfers/", StringComparison.Ordinal) + "/unlink",
+            ["/transfers/{id:guid}/undo-missing"] = transaction.Replace("/transactions/", "/transfers/", StringComparison.Ordinal) + "/undo-missing",
+            ["/import/{id:guid}/account"] = draft + "/account",
+            ["/import/{id:guid}/new-account"] = draft + "/new-account",
+            ["/import/{id:guid}/mapping"] = draft + "/mapping",
+            ["/import/{id:guid}/undo"] = imported + "/undo",
         };
         var all = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)
             .Where(t => t != "/choose").Select(t => addresses.GetValueOrDefault(t, t)).Append("/no-such-page").ToList();

@@ -47,7 +47,7 @@ public class JourneyTests(E2eFixture fixture)
         Assert.Equal("Check before importing", await page.Locator("h1").InnerTextAsync());
         await Assertions.Expect(page.Locator(".imp-desc").First).ToContainTextAsync("CARD PURCHASE");
 
-        await page.ClickAsync("summary:text-is('Change columns')");
+        await page.ClickAsync("a:text-is('Change columns')");
         await page.GetByLabel("Description", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Column 3: Merchant" });
         await page.ClickAsync("button:text-is('Update preview')");
         await Assertions.Expect(page.Locator(".imp-desc", new() { HasText = "Corner Store " + tag })).ToBeVisibleAsync();
@@ -79,18 +79,18 @@ public class JourneyTests(E2eFixture fixture)
         await page.GotoAsync(page.Url.Replace("&uncategorised=true", "", StringComparison.Ordinal));
 
         var north = page.Locator(".tx", new() { HasText = $"{tag} North" });
-        await north.GetByText("Choose category").ClickAsync();
+        await north.GetByRole(AriaRole.Button, new() { Name = "Choose category" }).ClickAsync();
         await north.GetByRole(AriaRole.Button, new() { Name = "Groceries", Exact = true }).ClickAsync();
 
-        await page.ClickAsync("summary:text-is('Make a rule')");
-        var offer = page.Locator(".tx-offer");
+        await north.GetByRole(AriaRole.Link, new() { Name = "Make a rule" }).ClickAsync();
+        var offer = page.Locator("#panel");
         await offer.GetByLabel("Description contains").FillAsync("Corner Store " + tag);
         await offer.GetByLabel("Run all rules now").CheckAsync();
         await offer.GetByRole(AriaRole.Button, new() { Name = "Add rule" }).ClickAsync();
 
-        await Assertions.Expect(page.Locator(".notice", new() { HasText = "Rule added." })).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#said")).ToContainTextAsync("Rule added. Your rules gave 1 transaction a category.");
         await Assertions.Expect(page.Locator(".tx", new() { HasText = $"{tag} South" }).Locator(".tx-cat")).ToContainTextAsync("Groceries by a rule");
-        await Assertions.Expect(page.Locator(".tx", new() { HasText = "Bus Fares" }).Locator(".tx-cat")).ToContainTextAsync("Choose category");
+        await Assertions.Expect(page.Locator(".tx", new() { HasText = "Bus Fares" }).Locator(".tx-cat")).ToContainTextAsync("Choose");
         await page.GotoAsync(fixture.BaseUrl + "/categories");
         await Assertions.Expect(page.Locator("#rules li", new() { HasText = $"Corner Store {tag}" })).ToContainTextAsync("Groceries");
     }
@@ -127,6 +127,8 @@ public class JourneyTests(E2eFixture fixture)
         var imported = page.Url;
         await UploadAsync(page, account, file + "nonsense,Bad date,-1.00\n05/02/2026,Another,-7.00\n");
         var draft = page.Url;
+        await page.GotoAsync(fixture.BaseUrl + "/transactions?text=merchant");
+        var transaction = (await page.GetAttributeAsync(".tx-desc", "href"))!.Split('?')[0];
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
         await page.Locator(".account", new() { HasText = account }).ClickAsync();
         await page.WaitForURLAsync("**/accounts/*");
@@ -134,13 +136,13 @@ public class JourneyTests(E2eFixture fixture)
         var accountPage = page.Url;
         await page.GotoAsync(fixture.BaseUrl + "/week");
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "alex-" + tag }).ClickAsync();
-        await page.ClickAsync("summary:has-text('Add envelope')");
+        await page.OpenPanelAsync("Add envelope");
         var adding = page.Locator("form[action^='/week/add']");
         await adding.GetByLabel("Name", new() { Exact = true }).FillAsync("Householdgoodsandgroceriesandeverythingelse " + tag);
         await adding.GetByLabel("Each week").FillAsync("1234567.89");
         await adding.GetByLabel("Groceries", new() { Exact = true }).CheckAsync();
         await adding.GetByRole(AriaRole.Button, new() { Name = "Add envelope" }).ClickAsync();
-        await page.Locator(".env .env-name").First.ClickAsync();
+        await page.Locator(".envs .row-name").First.ClickAsync();
         await page.WaitForURLAsync("**/week/envelopes/*");
         var envelopePage = page.Url;
 
@@ -177,7 +179,7 @@ public class JourneyTests(E2eFixture fixture)
         var holding = page.Url;
 
         // Shared spending is off here, so no card payment has a page. PageCheckTests looks at that one.
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person, goal, change![..change!.LastIndexOf('/')]).Append(imported).ToList();
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person, goal, change![..change!.LastIndexOf('/')], transaction, new Uri(imported).AbsolutePath).Append(imported).ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));

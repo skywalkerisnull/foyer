@@ -1,0 +1,37 @@
+@page "/transactions/add"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Add a transaction" Back="/transactions">
+    <PostForm Action="/transactions/add" Submit="Add transaction" Said="Added">
+        <Field Name="description" Label="Description" autocomplete="off" />
+        <DirectionField />
+        <div class="form-grid">
+            <Field Name="amount_cents" Label="Amount" Money="true" autocomplete="off" />
+            <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Clock.Today())" />
+        </div>
+        <Field Name="account_id" Label="Account" Value="@AccountId" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                <option value="">Choose an account</option>
+                @foreach (var account in names.TransactionAccounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+            </select>
+        </Field>
+        <Field Name="category_id" Label="Category (optional)" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                <option value="">No category</option>
+                <CategoryOptions Categories="names.Categories" Selected="@f.Value" />
+            </select>
+        </Field>
+        <Field Name="note" Label="Note (optional)" autocomplete="off" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    /// <summary>The account the page under it shows alone.</summary>
+    [SupplyParameterFromQuery(Name = "account_id")] private string? AccountId { get; set; }
+
+    private HouseholdNames? names;
+
+    protected override async Task OnInitializedAsync() => names = await HouseholdNames.LoadAsync(Api);
+}

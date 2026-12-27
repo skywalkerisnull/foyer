@@ -18,26 +18,28 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         foreach (var (label, name) in new[] { ("Add as income", "Employer Pay"), ("Add as a bill", "Power Company") })
         {
             await page.GotoAsync(scene.Host.BaseUrl + "/recurring");
+            await page.OpenPanelAsync("Look", javaScript);
             await page.GetByRole(AriaRole.Link, new() { Name = $"{label}: {name}" }).ClickAsync();
             var form = page.Locator("form[action^='/recurring/add']");
             await Assertions.Expect(form.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync(name);
-            await form.GetByRole(AriaRole.Button, new() { Name = "Add item" }).ClickAsync();
-            await Assertions.Expect(page.Locator(".notice", new() { HasText = "Added." })).ToBeVisibleAsync();
-            await Assertions.Expect(page.Locator("table", new() { HasText = name }).First).ToBeVisibleAsync();
+            await form.GetByRole(AriaRole.Button, new() { NameRegex = AddButton() }).ClickAsync();
+            await Assertions.Expect(Added(page, javaScript)).ToBeVisibleAsync();
+            await page.GotoAsync(scene.Host.BaseUrl + "/recurring?show=all");
+            await Assertions.Expect(page.Locator("main .row-name", new() { HasText = name }).First).ToBeVisibleAsync();
         }
 
         // Every envelope at once.
         await page.GotoAsync(scene.Host.BaseUrl + "/week?budget=" + scene.Alex.Id);
-        if (!await page.GetByRole(AriaRole.Button, new() { Name = "Add the ticked envelopes" }).IsVisibleAsync()) await page.GetByRole(AriaRole.Link, new() { Name = "Alex" }).First.ClickAsync();
+        await page.OpenPanelAsync("Start from what you spend", javaScript);
         await page.GetByRole(AriaRole.Button, new() { Name = "Add the ticked envelopes" }).ClickAsync();
-        var groceries = page.Locator(".env", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = "Groceries", Exact = true }) });
+        var groceries = page.Locator(".envs > li", new() { Has = page.GetByRole(AriaRole.Link, new() { Name = "Groceries", Exact = true }) });
         await Assertions.Expect(groceries).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "Electricity and gas", Exact = true })).ToBeVisibleAsync();
         var week = page.Url;
         var before = await SafeAsync(page);
 
         // A bill that no envelope covers comes straight off what is safe to spend. Pay is due today and counts from tomorrow, so the bill is due before it.
-        await page.GotoAsync(scene.Host.BaseUrl + "/recurring?add=bill");
+        await page.GotoAsync(scene.Host.BaseUrl + "/recurring/add?kind=bill");
         var bill = page.Locator("form[action^='/recurring/add']");
         await bill.GetByLabel("Name", new() { Exact = true }).FillAsync("Car insurance");
         await bill.GetByLabel("Paid from").SelectOptionAsync(new SelectOptionValue { Label = "Everyday" });
@@ -45,8 +47,8 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         await bill.GetByLabel("Amount each time").FillAsync("200");
         await bill.GetByLabel("Next due").FillAsync("2026-12-25");
         await bill.GetByLabel("Text on the statement").FillAsync("CAR INSURER");
-        await bill.GetByRole(AriaRole.Button, new() { Name = "Add item" }).ClickAsync();
-        await Assertions.Expect(page.Locator(".notice", new() { HasText = "Added." })).ToBeVisibleAsync();
+        await bill.GetByRole(AriaRole.Button, new() { NameRegex = AddButton() }).ClickAsync();
+        await Assertions.Expect(page.Locator(".notice", new() { HasText = "Added." }).Or(page.Locator("#said", new() { HasText = "Added." })).First).ToBeVisibleAsync();
         await page.GotoAsync(week);
         Assert.Equal(before - 200m, await SafeAsync(page));
 
@@ -56,13 +58,14 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:text-is('Import ticked rows')");
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Imported");
         await page.GotoAsync(week);
-        await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("Over by $400.00");
+        await Assertions.Expect(groceries.Locator(".row-end")).ToContainTextAsync("Over by $400.00");
 
         // Some of it was presents.
         await page.GotoAsync(scene.Host.BaseUrl + "/transactions?text=feast");
         var shop = page.Locator(".tx", new() { HasText = "feast" });
-        await shop.Locator(".tx-cat-link").ClickAsync();
-        await shop.GetByRole(AriaRole.Link, new() { NameRegex = SplitLink() }).ClickAsync();
+        await shop.Locator(".tx-cat").ClickAsync();
+        if (!javaScript) await shop.GetByRole(AriaRole.Link, new() { Name = "Choose on its own page" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = SplitLink() }).ClickAsync();
         foreach (var (part, amount, category) in new[] { (0, "300", "Groceries"), (1, "100", "Gifts") })
         {
             var row = page.Locator(".split-part").Nth(part);
@@ -70,24 +73,33 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
             await row.GetByLabel("Category").SelectOptionAsync(new SelectOptionValue { Label = category });
         }
         await page.ClickAsync("button:text-is('Save split')");
-        await Assertions.Expect(page.Locator(".tx", new() { HasText = "feast" }).Locator(".tx-parts")).ToContainTextAsync("Gifts");
+        await Assertions.Expect(page.Locator(".tx", new() { HasText = "feast" }).Locator(".tx-is")).ToContainTextAsync("Gifts");
         await page.GotoAsync(week);
-        await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("Over by $300.00");
+        await Assertions.Expect(groceries.Locator(".row-end")).ToContainTextAsync("Over by $300.00");
 
         // Money is moved to cover the rest. The form already says how much, and where to.
-        await groceries.Locator("summary", new() { HasText = "Move money" }).ClickAsync();
-        var move = groceries.Locator("form");
+        await page.OpenPanelAsync("Groceries", javaScript);
+        await page.Locator("a[href^='/week/envelopes/'][href*='/move']").ClickAsync();
+        var move = page.Locator("form[action*='/move']");
         await Assertions.Expect(move.GetByLabel("Amount")).ToHaveValueAsync("300.00");
         await move.GetByLabel("From").SelectOptionAsync(new SelectOptionValue { Index = await move.GetByLabel("From").Locator("option").CountAsync() - 1 });
-        await move.GetByRole(AriaRole.Button).ClickAsync();
-        await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("$0.00 left");
+        await move.GetByRole(AriaRole.Button, new() { Name = "Move money" }).ClickAsync();
+        // With scripts the panel closes and the page under it has the new figure already.
+        if (!javaScript) await page.GotoAsync(week);
+        await Assertions.Expect(groceries.Locator(".row-end")).ToContainTextAsync("$0.00 left");
     }
+
+    /// <summary>What says it was added: words over the page, or on it without scripts.</summary>
+    private static ILocator Added(IPage page, bool javaScript) => page.Locator(javaScript ? "#said" : ".notice", new() { HasText = "Added." });
 
     private static async Task<decimal> SafeAsync(IPage page)
     {
-        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Safe to spend" })).ToBeVisibleAsync();
-        return decimal.Parse(Amount().Match(await page.Locator(".safe-figure").InnerTextAsync()).Value, System.Globalization.CultureInfo.InvariantCulture);
+        await Assertions.Expect(page.Locator(".lead-says")).ToContainTextAsync("safe to spend");
+        return decimal.Parse(Amount().Match(await page.Locator(".lead-figure").InnerTextAsync()).Value, System.Globalization.CultureInfo.InvariantCulture);
     }
+
+    [GeneratedRegex("^Add (a bill|income)$")]
+    private static partial Regex AddButton();
 
     [GeneratedRegex("^Split")]
     private static partial Regex SplitLink();

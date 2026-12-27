@@ -1,0 +1,22 @@
+@page "/settle/off"
+@attribute [Panel(Modal = true)]
+@inject ProsperaApiClient Api
+@if (sharing is null) { return; } @* still loading *@
+<PanelPage Title="Turn it off" Back="/settle">
+    <PostForm Action="/settle/off" Submit="Turn shared spending off" Danger="true" Keep="Keep it on" Said="Shared spending is off">
+        <input type="hidden" name="version" value="@sharing.Version" />
+        <p>Every figure goes back to what it was before. What you tapped is kept, in case you turn it on again.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private SharedSpending? sharing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var read = await Api.GetSharingAsync(Context.RequestAborted);
+        sharing = read.On ? read : throw new ApiNotFoundException();
+    }
+}

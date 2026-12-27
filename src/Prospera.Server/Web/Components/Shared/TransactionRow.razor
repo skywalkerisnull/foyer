@@ -1,92 +1,60 @@
 @inject PageState State
 @inject IHttpContextAccessor Accessor
-@* One transaction in /transactions: a li, which htmx replaces when its category is chosen. *@
-<li class="tx tx--ticks" id="@("tx-" + Row.Id)">
+@* One transaction in /transactions: a li, which htmx replaces when its category is chosen. The whole row opens the transaction's
+   panel, and the category is a button of its own: its choices come from /choices when it is first pressed. The list says how they
+   are swapped in, since a page of rows has to stay light. *@
+<li class="@("tx tx--ticks" + (Offer is null ? "" : " tx--offer"))" id="@("tx-" + Row.Id)">
     @if (CanCategorise)
     {
         <label class="tx-pick"><input type="checkbox" name="ids" value="@Row.Id:@Row.Version" form="bulk" checked="@Ticked" aria-label="@($"Tick {Row.Description}, {MoneyText.Format(Row.AmountCents, plus: true)}")" /></label>
     }
-    <span class="tx-desc">@Row.Description</span>
-    <span class="tx-amount"><Money Cents="Row.AmountCents" Flow="true" /></span>
-    <span class="tx-meta">
-        <span>@Names.AccountName(Row.AccountId)</span>
-        @if (Names.Account(Row.AccountId) is { } account)
+    <PanelLink Href="@Panel" Class="tx-desc">@Row.Description</PanelLink><span class="tx-amount"><Money Cents="Row.AmountCents" Flow="true" /></span><div class="tx-line">
+        @if (CanCategorise)
         {
-            if (account.Owners is [var owner]) { <OwnerLabel Name="@(Names.People.FirstOrDefault(p => p.Id == owner.PersonId)?.DisplayName ?? "")" Order="Names.OrderOf(owner.PersonId)" /> }
-            else { <OwnerLabel Name="Joint" Joint="true" /> }
+            <button class="@("tx-cat" + (category is null ? " tx-cat--none" : ""))" popovertarget="@Pop" autofocus="@Focus" aria-label="@(category is null ? "Choose category" : null)">
+                <span>@if (category is null) { <text>Choose</text> } else { @category.Name }@if (Row.CategorisedByRule) { <span class="visually-hidden"> by a rule</span> }</span>
+            </button><div class="@(Row.AmountCents > 0 ? "pop tx-pop tx-pop--in" : "pop tx-pop")" id="@Pop" popover hx-get="@($"{Panel}/choices{Query}")" hx-trigger="toggle once"><a href="@(Panel + Query)">Choose on its own page</a></div>
         }
-        @if (Row.ReconciledOn is not null) { <ReconciledMark On="Row.ReconciledOn" /> }
-        @if (Row.Note.Length > 0) { <span class="tx-note">@Row.Note</span> }
-        @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <span>@paid</span> }
-    </span>
-    @if (View is { Kind: RowView.Edit or RowView.Find } && IsOpen)
-    {
-        <TransactionEdit Row="Row" Names="Names" Filter="Filter" View="View" />
-    }
-    else if (View is { Kind: RowView.Split } && IsOpen && !IsTransfer)
-    {
-        <TransactionSplit Row="Row" Names="Names" Filter="Filter" />
-    }
-    else if (IsSplit)
-    {
-        <span class="tx-cat-fixed tx-parts">
-            @foreach (var part in Row.Parts) { <span>@(Names.Category(part.CategoryId)?.Name ?? "Unknown category") @MoneyText.Format(Math.Abs(part.AmountCents))@(part.Note.Length > 0 ? $", {part.Note}" : "")@(part.CountsForBudgetId.Length > 0 && part.CountsForBudgetId != own ? $", for {SharingText.For(part.CountsForBudgetId, Names)}" : "")</span> }
-            @if (IsOpen) { <RowLink Row="Row" Filter="Filter" View="@RowView.Edit" Focus="Focus">Change</RowLink> }
-        </span>
-    }
-    else if (CanCategorise)
-    {
-        <div class="@("tx-cat" + (category is null ? " tx-cat--none" : "") + (IsChoosing ? " tx-cat--open" : ""))">
-            <RowLink Row="Row" Filter="Filter" View="@(IsChoosing ? null : RowView.Choose)" PlainView="@(IsChoosing ? null : RowView.Edit)" Css="tx-cat-link" Expanded="@(IsChoosing ? "true" : "false")" Focus="Focus">
-                @(category?.Name ?? "Choose category")@if (Row.CategorisedByRule) { <span class="soft"> by a rule</span> }<Icon Name="down" />
-            </RowLink>
-            @if (IsChoosing)
+        else if (IsSplit)
+        {
+            <span class="tx-is"><Icon Name="branch" /><span>@string.Join("; ", Row.Parts.Select(Part))</span></span>
+        }
+        else if (IsTransfer)
+        {
+            <span class="tx-is"><Icon Name="transfer" /><span>Transfer @(Row.AmountCents < 0 ? "to" : "from") @Names.AccountName(Row.TransferAccountId)@(TransferText.IsWaiting(Row, Names) ? ", " + TransferText.NotInRecords : "")</span></span>
+        }
+        else
+        {
+            <span class="tx-is">@(category?.Name ?? "No category") (closed account)</span>
+        }
+        @if (error is not null) { <p class="field-error" role="alert"><Icon Name="alert" />@error</p> }
+        @if (Offer is not null)
+        {
+            <PanelLink Href="@(Panel + "/rule")" Class="tx-rule"><Icon Name="rule" />Make a rule@(Offer.Matches > 0 ? FormattableString.Invariant($" ({Offer.Matches:N0} more like it)") : "")</PanelLink>
+        }
+        <span class="tx-meta">
+            @Names.AccountName(Row.AccountId)
+            @if (Names.Account(Row.AccountId) is { } account)
             {
-                <form class="tx-choose" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML">
-                    <AntiforgeryToken />
-                    <input type="hidden" name="version" value="@Row.Version" />
-                    @if (error is not null) { <p class="field-error" role="alert"><Icon Name="alert" />@error</p> }
-                    @foreach (var group in Choices.GroupBy(c => c.Group))
-                    {
-                        <div class="tx-choices" role="group" aria-label="@group.Key">
-                            <span class="small soft" aria-hidden="true">@group.Key</span>
-                            @foreach (var choice in group)
-                            {
-                                <button class="btn" type="submit" name="category_id" value="@choice.Id" aria-current="@(choice.Id == Row.CategoryId ? "true" : null)">@choice.Name</button>
-                            }
-                        </div>
-                    }
-                </form>
-                <div class="actions">
-                    <RowLink Row="Row" Filter="Filter" View="@RowView.Split">Split</RowLink>
-                    <RowLink Row="Row" Filter="Filter" View="@RowView.Edit">@(Row.AmountCents > 0 ? "Spending, note or transfer" : "Note, transfer and more")</RowLink>
-                </div>
+                if (account.Owners is [var owner]) { <OwnerLabel Name="@(Names.People.FirstOrDefault(p => p.Id == owner.PersonId)?.DisplayName ?? "")" Order="Names.OrderOf(owner.PersonId)" /> }
+                else { <OwnerLabel Name="Joint" Joint="true" /> }
             }
-        </div>
-    }
-    else if (IsTransfer)
-    {
-        <span class="tx-cat-fixed"><Icon Name="transfer" /><span>Transfer @(Row.AmountCents < 0 ? "to" : "from") @Names.AccountName(Row.TransferAccountId)@(TransferText.IsWaiting(Row, Names) ? ", " + TransferText.NotInRecords : "")@if (TransferText.ByProspera(Row) is { } why) { <br /><span class="small">@why</span> }</span>
-            @if (IsOpen) { <RowLink Row="Row" Filter="Filter" View="@RowView.Edit">Change</RowLink> }
+            @if (Row.ReconciledOn is not null) { <ReconciledMark On="Row.ReconciledOn" /> }
+            @if (Row.Note.Length > 0) { <span class="tx-note">@Row.Note</span> }
+            @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <span>@paid</span> }
         </span>
-    }
-    else
-    {
-        <span class="tx-cat-fixed">@(category?.Name ?? "No category")@if (!IsOpen) { <span> (closed account)</span> }</span>
-    }
-    @if (IsOpen && Row.CountsForBudgetId.Length > 0 && View is null && Names.Account(Row.AccountId) is { } payer) { <ForToggle Row="Row" Account="payer" Names="Names" /> }
-    @if (Offer is not null) { <RuleOffer Offer="Offer" /> }
+    </div>
+    @if (IsOpen && Row.CountsForBudgetId.Length > 0 && Names.Account(Row.AccountId) is { } payer) { <ForToggle Row="Row" Account="payer" Names="Names" /> }
 </li>
 
 @code {
     [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
-    /// <summary>What it is opened to; null, or another row's, for the row alone.</summary>
-    [Parameter] public RowView? View { get; set; }
     [Parameter] public bool Ticked { get; set; }
-    /// <summary>It was just fetched or saved with htmx, so the keyboard stays on it.</summary>
+    /// <summary>It was just saved with htmx, so the keyboard stays on it.</summary>
     [Parameter] public bool Focus { get; set; }
+    /// <summary>A rule that could be made from the category it was just given.</summary>
     [Parameter] public RuleSuggestion? Offer { get; set; }
 
     private Category? category;
@@ -94,23 +62,22 @@
     private string own = "";
     private string? error;
 
-    private bool IsChoosing => View is { Kind: RowView.Choose };
     private bool IsOpen => Names.IsOpen(Row.AccountId);
     private bool CanCategorise => IsOpen && !IsTransfer && !IsSplit;
     private bool IsSplit => Row.Parts.Count > 0;
     private bool IsTransfer => Row.TransferAccountId.Length > 0;
-    private string Target => "#tx-" + Row.Id;
-    private string Action => $"/transactions/{Row.Id}/categorise";
-    private string Address => Action + Accessor.HttpContext!.Request.QueryString;
+    private string Panel => "/transactions/" + Row.Id;
+    /// <summary>The end of the id is the random part, and enough for one page.</summary>
+    private string Pop => "cat-" + Row.Id[^12..];
+    private string Query => Filter.Url()["/transactions".Length..];
 
-    /// <summary>Money in is mostly income and money out is mostly spent. The others are one more tap away.</summary>
-    private IEnumerable<Category> Choices =>
-        Names.Categories.Where(c => !c.Archived && c.Kind == (Row.AmountCents > 0 ? CategoryKind.Income : CategoryKind.Spending));
+    private string Part(SplitPart part) => $"{Names.Category(part.CategoryId)?.Name ?? "Unknown category"} {MoneyText.Format(Math.Abs(part.AmountCents))}"
+        + (part.Note.Length > 0 ? $", {part.Note}" : "") + (part.CountsForBudgetId.Length > 0 && part.CountsForBudgetId != own ? $", for {SharingText.For(part.CountsForBudgetId, Names)}" : "");
 
     protected override void OnParametersSet()
     {
         category = Names.Category(Row.CategoryId);
         own = Names.Account(Row.AccountId) is { } account ? SharingText.OwnerOf(account, Names) : "";
-        error = State.Refused is { } refused && refused.Action == Action ? refused.Errors.Values.FirstOrDefault() : null;
+        error = State.Refused is { } refused && refused.Action == $"/transactions/{Row.Id}/categorise" ? refused.Errors.Values.FirstOrDefault() : null;
     }
 }

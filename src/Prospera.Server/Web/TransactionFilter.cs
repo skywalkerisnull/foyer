@@ -7,7 +7,7 @@ namespace Prospera.Server.Web;
 
 /// <summary>
 /// Which transactions /transactions shows: its query, named after ListTransactionsRequest. <see cref="Url"/> writes only what is
-/// set, so what a page was told once (what was just saved, which row is being edited) isn't carried on.
+/// set, so what a page was told once (what was just saved) isn't carried on.
 /// </summary>
 public sealed record TransactionFilter
 {
@@ -25,9 +25,15 @@ public sealed record TransactionFilter
     /// <summary>What was searched for on /search, when "See all" there led here.</summary>
     public string Search { get; init; } = "";
     public string PageToken { get; init; } = "";
+    /// <summary>How many to show at once: each "Show 50 more" adds <see cref="PageSize"/>, up to <see cref="Most"/>.</summary>
+    public int Show { get; init; } = PageSize;
 
-    /// <summary>Whether it leaves anything out. A later page of everything doesn't.</summary>
-    public bool IsSet => this with { PageToken = "" } != new TransactionFilter();
+    public const int PageSize = 50;
+    /// <summary>More than this on one page is slow to open on a phone: then it goes on to a next page.</summary>
+    public const int Most = 300;
+
+    /// <summary>Whether it leaves anything out. A later page of everything doesn't, nor does a longer one.</summary>
+    public bool IsSet => this with { PageToken = "", Show = PageSize } != new TransactionFilter();
 
     public static TransactionFilter Of(IQueryCollection query)
     {
@@ -44,6 +50,7 @@ public sealed record TransactionFilter
             Text = Read("text"),
             Search = Read("search"),
             PageToken = Read("page_token"),
+            Show = int.TryParse(Read("show"), NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Clamp(show, PageSize, Most) : PageSize,
         };
     }
 
@@ -54,6 +61,7 @@ public sealed record TransactionFilter
         [
             ("person_id", PersonId), ("account_id", AccountId), ("category_id", Uncategorised ? NoCategory : CategoryId),
             ("from", From), ("to", To), ("text", Text), ("search", Search), ("page_token", PageToken),
+            ("show", Show == PageSize ? "" : Show.ToString(CultureInfo.InvariantCulture)),
         ];
         var query = new QueryBuilder(own.Concat(more).Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value)));
         return "/transactions" + query.ToQueryString();
@@ -82,7 +90,7 @@ public sealed record TransactionFilter
         var typed = new TypedFields();
         var request = new ListTransactionsRequest
         {
-            PersonId = PersonId, AccountId = AccountId, CategoryId = CategoryId, Uncategorised = Uncategorised, Text = Text, Search = Search, PageToken = PageToken,
+            PersonId = PersonId, AccountId = AccountId, CategoryId = CategoryId, Uncategorised = Uncategorised, Text = Text, Search = Search, PageToken = PageToken, PageSize = Show,
             From = From.Length == 0 ? null : typed.Day("from", From),
             To = To.Length == 0 ? null : typed.Day("to", To),
         };

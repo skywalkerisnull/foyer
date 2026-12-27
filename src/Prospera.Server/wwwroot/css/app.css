@@ -181,6 +181,7 @@ small { font-size: var(--fs-s); }
 .switch--figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 34rem; }
 .switch--figures a { padding: var(--s-2) var(--s-3); gap: 0; text-align: left; }
 .switch--figures b { font-size: var(--fs-row); color: var(--c-ink); }
+.switch :is(.who, .num) { white-space: normal; } /* a long name or sum wraps in its choice, rather than widening the page */
 .period { display: inline-flex; align-items: center; gap: var(--s-1); font-weight: var(--fw-medium); }
 @media (min-width: 48rem) { .switch a { min-height: calc(var(--control) - 4px); } }
 
@@ -305,7 +306,7 @@ html:has(.over[open]) body { padding-right: var(--bar-w, 0); }   /* js/panel.js 
 }
 
 /* A popover: a few words about a figure, or a row's menu. Never a field. Where popovers aren't known the words show in place. */
-.explain { display: inline-grid; place-items: center; width: var(--tap); height: var(--tap); padding: 0; margin: -.5rem; border: 0; border-radius: var(--r-round); background: none; color: var(--c-ink-soft); cursor: pointer; }
+.explain { display: inline-grid; flex: none; place-items: center; width: var(--tap); height: var(--tap); padding: 0; margin: -.5rem; border: 0; border-radius: var(--r-round); background: none; color: var(--c-ink-soft); cursor: pointer; }
 .explain:hover { color: var(--c-ink); background: var(--c-sunken); }
 .pop {
   max-width: min(19rem, 100vw - 1rem); margin: 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--c-line); border-radius: 14px; background: var(--c-raised); color: var(--c-ink);

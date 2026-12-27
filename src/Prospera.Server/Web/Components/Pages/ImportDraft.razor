@@ -2,12 +2,12 @@
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
-@using Prospera.Server.Web.Components.Accounts
-<a class="back" href="/import">Back to Import</a>
+@if (sentOn) { return; }
+<a class="back" href="/import"><Icon Name="left" />Import</a>
 @if (preview is null && detail is not null && import?.Result is { } result)
 {
     var removed = import.State == ImportState.Undone;
-    <PageHead Title="@(removed ? "Import removed" : "Imported")" Subtitle="@($"{import.FileName} into {accountName}.")" />
+    <PageHead Title="@(removed ? "Import removed" : "Imported")" Subtitle="@($"{import.FileName} into {accountName}. Uploaded {DayText.Short(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset())))} by {PersonName(import.CreatedBy)}.")" />
     @if (removed)
     {
         <Notice Icon="check">
@@ -35,7 +35,7 @@
             <Notice Icon="transfer">
                 @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
                 @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") not in the other account's records yet. Import its file and they link by themselves.</p> }
-                <a class="btn" href="/transfers#linked">See them</a>
+                <a class="btn" href="/transfers?show=linked">See them</a>
             </Notice>
         }
         @if (import.RepeatCount > 0)
@@ -74,7 +74,7 @@
                 @if (result.Problems > 0) { <dt>Problems, not saved</dt><dd class="num">@Number(result.Problems)</dd> }
             </dl>
             @if (import.MovedOpening) { <p class="small">The account's opening date and balance were changed with this import.</p> }
-            <RemoveImport Detail="detail" AccountName="@accountName" Open="@(Remove == "true")" />
+            <PanelLink Href="@($"/import/{Id}/undo")" Query="false" Class="btn btn--danger">Remove this import</PanelLink>
         </section>
     }
     @if (detail.Transactions.Count > 0)
@@ -131,8 +131,8 @@ else if (preview.Import.AccountId.Length == 0)
         @AskMismatch
         <section class="panel" aria-labelledby="accounts">
             <h2 id="accounts">Your accounts</h2>
-            @AccountButtons
-            <RevealForm Action="@(action + "/new-account")" Label="It’s a new account" Submit="Add it and carry on" Title="Add the account" Icon="plus">@NewAccount</RevealForm>
+            <ImportAccountPicks Preview="preview" Accounts="accounts" />
+            <PanelLink Href="@(action + "/new-account")" Query="false" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
         </section>
     }
     <PostForm Action="@(action + "/discard")" Submit="Discard file" Danger="true" />
@@ -143,19 +143,12 @@ else
     <PageHead Title="Check before importing" Subtitle="@($"{preview.Import.FileName}. Nothing is saved until you confirm.")">
         @if (preview.Mapping is not null)
         {
-            <RevealForm Action="@(action + "/mapping")" Label="Change columns" Submit="Update preview" Title="Columns"><ImportColumns Preview="preview" /></RevealForm>
+            <PanelLink Href="@(action + "/mapping")" Query="false" Class="btn">Change columns</PanelLink>
         }
     </PageHead>
-    <Notice Icon="accounts">
-        <p class="list-main"><strong>Into @accountName.</strong> @Why</p>
-    </Notice>
-    <details class="reveal" open="@(Ask is not null)">
-        <summary class="btn">Change account</summary>
-        <div class="reveal-body stack">
-            @AccountButtons
-            <RevealForm Action="@(action + "/new-account")" Label="It’s a new account" Submit="Add it and carry on" Title="Add the account" Icon="plus">@NewAccount</RevealForm>
-        </div>
-    </details>
+    <section class="sheet imp-into">
+        <div class="part-head"><p><strong>Into @accountName.</strong> <span class="soft">@Why</span></p><PanelLink Href="@(action + "/account")" Query="false">Change account</PanelLink></div>
+    </section>
     @SameFile
     @AskMismatch
     @if (preview.Mismatch.Length > 0 && Ask is null)
@@ -254,6 +247,8 @@ else
 
     [SupplyParameterFromQuery(Name = "remove")] private string? Remove { get; set; }
 
+    /// <summary>An address from before the panel had its own: /import/{id}?remove=true.</summary>
+    private bool sentOn;
     private GetImportResponse? detail;
     private Dictionary<string, string> fileNames = [];
 
@@ -271,6 +266,13 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        if (Remove == "true")
+        {
+            sentOn = true;
+            Context.Response.Redirect($"/import/{Id}/undo");
+            return;
+        }
+
         try
         {
             preview = await Api.GetImportPreviewAsync(Id.ToString());
@@ -384,8 +386,6 @@ else
         }
     }
 
-    private static string Ending(string lastFour) => lastFour.Length > 0 ? $"ending {lastFour}" : "";
-
     private RenderFragment ColumnsFirst =>
         @<section class="panel">
             <PostForm Action="@($"/import/{Id}/mapping")" Submit="Show the rows" Title="What do the columns hold?">
@@ -418,24 +418,6 @@ else
             }
         </section>;
 
-    private RenderFragment AccountButtons =>
-        @<form method="post" action="@($"/import/{Id}/account")" class="account-picks">
-            <AntiforgeryToken />
-            <input type="hidden" name="version" value="@preview!.Import.Version" />
-            @foreach (var suggestion in preview.Suggestions.Where(s => s.AccountId != preview.Import.AccountId))
-            {
-                if (accounts.TryGetValue(suggestion.AccountId, out var each))
-                {
-                    <button type="submit" class="account-pick" name="account_id" value="@each.Id">
-                        <strong>@each.Name</strong>
-                        <small>@string.Join(", ", new[] { AccountText.Name(each.Kind), Ending(each.LastFour) }.Where(t => t.Length > 0))</small>
-                        @foreach (var reason in suggestion.Reasons) { <span>@reason</span> }
-                        @if (suggestion.Mismatch.Length > 0) { <span class="pick-warn"><Icon Name="alert" />@suggestion.Mismatch</span> }
-                    </button>
-                }
-            }
-        </form>;
-
     private RenderFragment AskMismatch =>
         @<text>@if (Ask is { } ask)
         {
@@ -451,32 +433,6 @@ else
                 </div>
             </Notice>
         }</text>;
-
-    private RenderFragment NewAccount =>
-        @<text>
-            <input type="hidden" name="draft_version" value="@preview!.Import.Version" />
-            <AccountFields People="people" Today="Clock.Today()" Start="FromFile" StartBalance="@(preview.Summary.HasOpeningBalanceCents ? preview.Summary.OpeningBalanceCents : null)" />
-        </text>;
-
-    /// <summary>A new account as far as the file describes it.</summary>
-    private Account FromFile
-    {
-        get
-        {
-            var file = preview!.Import.FileAccount;
-            var kind = file.Kind == AccountKind.Unspecified ? AccountKind.Transaction : file.Kind;
-            return new Account
-            {
-                Name = file.Name.Length > 0 ? file.Name : file.Bank.Length > 0 ? $"{file.Bank} {AccountText.Name(kind).ToLowerInvariant()}" : "",
-                Institution = file.Bank,
-                Kind = kind,
-                IsDebt = kind is AccountKind.CreditCard or AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan,
-                LastFour = file.LastFour,
-                OpeningDate = preview.Summary.From,
-                Source = BalanceSource.Transactions,
-            };
-        }
-    }
 
     private RenderFragment SameFile =>
         @<text>@if (siblings.Count > 1)

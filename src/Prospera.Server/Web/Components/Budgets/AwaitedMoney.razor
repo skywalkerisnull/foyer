@@ -9,14 +9,14 @@
         <div class="list-main">
             <p>Money coming in isn't here yet, so it isn't counted:</p>
             <ul>
-                @foreach (var each in Due.Take(Most)) { <li><a class="tap" href="@Item(each)">@each.Name</a>: @Line(each)</li> }
+                @foreach (var each in Due.Take(Most)) { <li><PanelLink Class="tap" Href="@Item(each)">@each.Name</PanelLink>: @Line(each)</li> }
                 @if (Due.Count > Most) { <li>@(Due.Count - Most) more, listed under Not here yet</li> }
             </ul>
             <p>Import the latest files to bring this up to date.</p>
         </div>
     }
     <a class="btn" href="/import">Import</a>
-    @if (Due is [var only]) { <a class="btn" href="@Item(only)">See @only.Name</a> }
+    @if (Due is [var only]) { <PanelLink Class="btn" Href="@Item(only)">See @only.Name</PanelLink> }
 </Notice>
 
 @code {
@@ -26,7 +26,7 @@
     [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Due { get; set; } = [];
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
 
-    private static string Item(BudgetDue due) => $"/recurring?edit={due.ItemId}";
+    private static string Item(BudgetDue due) => RecurringForms.Item(due.ItemId);
 
     private string One(BudgetDue due) => due.OtherAccountHasIt ? $"{MoneyText.Format(due.AmountCents)} from {From(due)} was sent, but isn't in {Names.AccountName(due.AccountId)} yet"
         : due.OtherAccountId.Length > 0 ? $"{MoneyText.Format(due.AmountCents)} due from {From(due)} on {Day(due)} isn't here yet"

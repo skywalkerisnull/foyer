@@ -1,6 +1,6 @@
-@* Whether what comes in covers what is planned, as weekly amounts, and what the budget spends from. *@
-<section class="panel" aria-labelledby="plan">
-    <div class="panel-head"><h2 id="plan">Does the plan add up?</h2><a href="/week/settings">Budget settings</a></div>
+@* Whether what comes in covers what is planned, as weekly amounts, and what the budget spends from. For the panel /week/plan. *@
+<section aria-labelledby="adds-up">
+    <h2 id="adds-up">Does the plan add up?</h2>
     @if (Plan.IncomeCents == 0 && Plan.ContributionsInCents == 0)
     {
         <p>No regular pay or contribution is known, so this can't be said yet. <a class="tap tap--after" href="/recurring">Add it to bills and income</a></p>

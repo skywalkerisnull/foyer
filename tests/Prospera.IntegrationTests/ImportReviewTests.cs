@@ -58,7 +58,7 @@ public class ImportReviewTests(ProsperaFixture fixture)
         var row = System.Text.RegularExpressions.Regex.Match(html, "name=\"row\" value=\"(\\d+)\"");
         Assert.True(row.Success);
 
-        var removal = await browser.ReadPageAsync($"/import/{first.Id}");
+        var removal = await browser.ReadPageAsync($"/import/{first.Id}/undo");
         using var confirmed = await browser.SendAsync(Pages.FormRequest(html, page + "/confirm", ("row", row.Groups[1].Value)), Ct);
         Assert.Equal(HttpStatusCode.Redirect, confirmed.StatusCode);
         Assert.Equal(2, (await home.TransactionsAsync(account)).Count);

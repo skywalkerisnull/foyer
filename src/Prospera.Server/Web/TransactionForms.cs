@@ -48,13 +48,13 @@ internal static class TransactionForms
             return new RazorComponentResult<TransactionSaved>(new { Row = saved, Names = names, Filter = filter, Uncategorised = (await left).UncategorisedCount, Offer = await offer });
         });
 
-        // One row alone for htmx, opened to what the query says. Anything else goes to the page, which shows the same.
-        app.MapGet("/transactions/{id}/row", async Task<IResult> (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
+        // The categories a row's button opens, for htmx. Anything else goes to the transaction's own page, which has them too.
+        app.MapGet("/transactions/{id:guid}/choices", async Task<IResult> (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
         {
-            if (!context.Request.IsHtmx()) return Results.Redirect(FormPage.Of(context));
-            var (row, names, view) = (api.GetTransactionAsync(id, ct), HouseholdNames.LoadAsync(api, ct), RowView.OfAsync(context.Request.Query, api, ct));
-            await Task.WhenAll(row, names, view);
-            return new RazorComponentResult<TransactionRow>(new { Row = await row, Names = await names, Filter = TransactionFilter.Of(context.Request.Query), View = await view, Focus = true });
+            if (!context.Request.IsHtmx()) return Results.Redirect(LocalUrl.Safe($"{Page}/{id}{context.Request.QueryString}"));
+            var (row, names) = (api.GetTransactionAsync(id.ToString(), ct), HouseholdNames.LoadAsync(api, ct));
+            await Task.WhenAll(row, names);
+            return new RazorComponentResult<TransactionChoices>(new { Row = await row, Names = await names });
         }).WithMetadata(new FormPageMetadata(Page));
 
         app.MapForm("/transactions/categorise", Page, async (HttpContext context, [FromForm] string[]? ids,
@@ -83,7 +83,7 @@ internal static class TransactionForms
         });
 
         // An imported transaction's form has no date, amount or description, and a transfer's has no category: what isn't sent stays.
-        app.MapForm("/transactions/{id}/edit", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm] string? date,
+        app.MapForm("/transactions/{id}", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm] string? date,
             [FromForm] string? direction, [FromForm(Name = "amount_cents")] string? amount, [FromForm] string? description,
             [FromForm(Name = "category_id")] string? categoryId, [FromForm] string? note, ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -98,6 +98,11 @@ internal static class TransactionForms
             typed.ThrowIfWrong();
             var before = await api.GetTransactionAsync(id, ct);
             var saved = await api.UpdateTransactionAsync(request, ct);
+            if (form.ContainsKey("for_budget_id") && form["for_budget_id"].ToString() is var budgetId && budgetId != before.ForBudgetId)
+            {
+                await api.SetForAsync(new() { Ids = { id }, Versions = { saved.Version }, ForBudgetId = budgetId }, ct);
+            }
+
             // A new category may suit others like it.
             return saved.CategoryId.Length > 0 && saved.CategoryId != before.CategoryId ? Back(context, ("saved", "1"), ("offer", id)) : Back(context, ("saved", "1"));
         });
@@ -113,7 +118,9 @@ internal static class TransactionForms
             ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "" }, ct);
-            return Back(context, ("ran", Number(run == true ? await api.ApplyRulesAsync(ct) : -1)));
+            var ran = run == true ? await api.ApplyRulesAsync(ct) : -1;
+            context.Say(RuleAdded(ran));
+            return Back(context, ("ran", Number(ran)));
         });
 
         // To or from an account whose side isn't here: one with a recorded value, or a file not imported yet.
@@ -123,7 +130,11 @@ internal static class TransactionForms
             if (string.IsNullOrEmpty(accountId)) typed.Wrong("account_id", "Choose an account.");
             typed.ThrowIfWrong();
             await api.MarkTransferToAccountAsync(new() { TransactionId = id, AccountId = accountId }, ct);
-            return Back(context, ("marked", accountId!));
+            // Its value is a figure someone records, so this is the time to ask for the new one.
+            var account = await api.GetAccountAsync(accountId!, ct);
+            if (account.Source != BalanceSource.Transactions) return Results.Redirect(LocalUrl.Safe($"{Page}/value/{account.Id}{context.Request.QueryString}"));
+            context.Say("Marked as a transfer");
+            return Back(context, ("saved", "1"));
         });
 
         app.MapForm("/transactions/{id}/split", Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
@@ -165,9 +176,22 @@ internal static class TransactionForms
         });
     }
 
-    /// <summary>The page with its filters, told once what happened.</summary>
-    private static IResult Back(HttpContext context, params (string Name, string Value)[] told) =>
-        Results.Redirect(LocalUrl.Safe(TransactionFilter.Of(context.Request.Query).Url(told)));
+    /// <summary>What a new rule did: how many transactions the rules then changed, or -1 when they weren't run.</summary>
+    public static string RuleAdded(int ran) => "Rule added. " + ran switch
+    {
+        < 0 => "It works on later imports.",
+        0 => "No other transaction matched your rules.",
+        1 => "Your rules gave 1 transaction a category.",
+        _ => $"Your rules gave {ran} transactions a category.",
+    };
+
+    /// <summary>How many now say whom they were for, and how many couldn't.</summary>
+    public static string SaidFor(int count, int left) => (count == 1 ? "1 transaction now says whom it was for." : $"{count} transactions now say whom they were for.")
+        + (left > 0 ? $" {left} can't be for anyone else: income, or money moved between your own accounts." : "");
+
+    /// <summary>The page with its filters, told once what happened. A panel says it itself, and goes back to the page exactly as it was.</summary>
+    private static IResult Back(HttpContext context, params (string Name, string Value)[] told) => Results.Redirect(LocalUrl.Safe(
+        context.Request.IsFromPanel() ? Page + context.Request.QueryString : TransactionFilter.Of(context.Request.Query).Url(told)));
 
     private static string Chosen(string? categoryId) =>
         string.IsNullOrEmpty(categoryId) ? throw new ApiValidationException("Choose a category.", new Dictionary<string, string> { ["category_id"] = "Choose a category." }) : categoryId;

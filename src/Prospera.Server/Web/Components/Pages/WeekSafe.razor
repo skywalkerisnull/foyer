@@ -1,0 +1,39 @@
+@page "/week/safe"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (read is null) { return; } @* still loading *@
+<PanelPage Title="How safe to spend is worked out" Subtitle="@read.At.Budget.Name" Back="/week">
+    @if (read.Now is not { } week) { <p>It is worked out for the week that today is in. <a class="tap tap--after" href="@((read.At with { Date = read.At.Today }).Url)">Go to this week</a></p> }
+    else
+    {
+        <SafePanel At="read.At" Week="week" Names="read.Names" />
+        <CoverPanel Shortfalls="shortfalls" Names="read.Names" />
+        <UnlinkedNotice Unlinked="unlinked" Budget="@read.At.Budget.Name" />
+        @if (week.SafeToSpend.Owed.Count > 0) { <div><OwedLines Safe="week.SafeToSpend" BudgetId="@read.At.Budget.Id" Budgets="read.Names.Budgets" /></div> }
+    }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private BudgetRead? read;
+    private GetUnlinkedPaymentsResponse? unlinked;
+    private IReadOnlyList<AccountShortfall> shortfalls = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var found = await BudgetRead.OfAsync(Api, Context.Request, Clock.Today(), ct);
+        if (found.Now is not null)
+        {
+            var (linking, asking) = (Api.GetUnlinkedPaymentsAsync(found.At.Budget.Id, ct), Api.ListAccountShortfallsAsync(ct));
+            await Task.WhenAll(linking, asking);
+            (unlinked, shortfalls) = (await linking, [.. (await asking).Where(s => s.BudgetId == found.At.Budget.Id)]);
+        }
+
+        read = found;
+    }
+}

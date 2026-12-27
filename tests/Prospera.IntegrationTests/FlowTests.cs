@@ -61,8 +61,8 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         var page = await PageAsync("/flow?date=2026-11-09");
         Assert.Contains("November 2026", page);
         Assert.Contains("<title>Joint everyday to Loan holding: $3,300.00, 1 transfer, 28 Nov</title>", page);
-        Assert.Contains($"href=\"#flow-{holding.Id}\"", page);
-        Assert.Contains($"id=\"flow-{holding.Id}\"", page);
+        Assert.Contains($"href=\"#flow-{holding.Id}-sums\"", page);
+        Assert.Contains($"id=\"flow-{holding.Id}-sums\"", page);
         Assert.Contains("Interest charged inside it", page);
     }
 
@@ -140,10 +140,10 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((3, 800_00), (flow.UnlinkedCount, flow.UnlinkedCents));
         Assert.All(flow.Movements, m => Assert.Contains(FlowEndKind.NotSorted, new[] { m.From.Kind, m.To.Kind }));
         var page = await PageAsync("/flow?date=2026-11-09");
-        Assert.Contains("3 movements look like transfers between your accounts and aren't linked ($800.00). Link them to see them flow.", page);
+        Assert.Contains("3 movements look like transfers between your accounts and aren't linked ($800.00)", Pages.Words(page));
         Assert.Contains("href=\"/transfers\"", page);
         // Neither side is claimed as money in from outside.
-        Assert.Contains("$0.00 came in from outside and $0.00 went out. Not sorted yet: $400.00 in and $800.00 out.", page);
+        Assert.Contains("$0.00 came in from outside and $0.00 went out. Not sorted yet: $400.00 in and $800.00 out.", Pages.Words(page));
 
         await home.PostAsync<LinkUnambiguousTransfersResponse>("/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         flow = await FlowAsync("?date.year=2026&date.month=11&date.day=9");
@@ -184,7 +184,7 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((245_50, 3_000_00), (joint.NoEnvelopeCents, joint.ContributionsInActualCents));
 
         var page = await PageAsync("/flow?date=2026-11-09");
-        Assert.Contains("$7,000.00 came in from outside and $340.50 went out.", page);
+        Assert.Contains("$7,000.00 came in from outside and $340.50 went out.", Pages.Words(page));
         Assert.Contains("<title>Joint everyday to Joint card: $245.50, 1 card payment, 27 Nov</title>", page);
         Assert.Contains("Paying the card only moves money between your accounts.", page);
         Assert.Contains("Bought on the card", page);
