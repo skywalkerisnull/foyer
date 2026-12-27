@@ -42,6 +42,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         problems.Check(planting is null || on >= planting.StartedOn, "picked_on", "That's before it went in.");
         var good = double.IsFinite(said.Amount) && said.Amount > 0 && said.Amount <= (double)HarvestRules.Most;
         var amount = good ? Math.Round((decimal)said.Amount, 3) : 0;
+        problems.Check(!(said.Amount > (double)HarvestRules.Most), "amount", $"No more than {HarvestRules.Most:#,0} at a time.");
         problems.Check(amount > 0, "amount", "Say how much: more than nothing.");
         problems.Check(said.Unit != HarvestUnit.Unspecified && Enum.IsDefined(said.Unit), "unit", "Choose grams, kilograms, how many or bunches.");
         var note = problems.Text(said.Note, "note", 500);
@@ -56,8 +57,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             Id = id == Guid.Empty ? Guid.CreateVersion7() : id, Plant = plant!, PlantId = plant!.Id, Planting = planting, PlantingId = planting?.Id, PickedOn = on, Amount = amount, Unit = (short)said.Unit, Note = note,
             PickedBy = await gardeners.WhoAsync(user, ct), PantryWanted = wanted, RecordedAt = clock.Now,
         };
-        var before = id == Guid.Empty ? null : await BeforeAsync(harvest, ct);
-        if (before is null)
+        if (id == Guid.Empty || await BeforeAsync(harvest, ct) is null)
         {
             db.Harvests.Add(harvest);
             try
@@ -66,12 +66,12 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
             {
-                before = await BeforeAsync(harvest, ct) ?? throw Rpc.NotFound("Harvest");
+                _ = await BeforeAsync(harvest, ct) ?? throw Rpc.NotFound("Harvest");
             }
         }
 
         // Theirs is saved. Whatever Mise says, or doesn't, it stays.
-        var went = wanted ? await PutAsync(before ?? harvest, owned: true, context) : Pantry.Unspecified;
+        var went = wanted ? await PutAsync(harvest.Id, owned: true, again: false, context) : Pantry.Unspecified;
         return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went };
     }
 
@@ -79,9 +79,9 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     public override async Task<PutHarvestInPantryResponse> PutHarvestInPantry(PutHarvestInPantryRequest request, ServerCallContext context)
     {
         var id = Rpc.Id(request.Id, "Harvest");
-        var harvest = await db.Harvests.AsNoTracking().Include(h => h.Plant).FirstOrDefaultAsync(h => h.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Harvest");
+        var harvest = await db.Harvests.AsNoTracking().FirstOrDefaultAsync(h => h.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Harvest");
         var who = await gardeners.WhoAsync(context.User(), context.CancellationToken);
-        var went = await PutAsync(harvest, who is not null && harvest.PickedBy == who, context);
+        var went = await PutAsync(id, who is not null && harvest.PickedBy == who, again: true, context);
         return new() { Harvest = await AgainAsync(id, context), Pantry = went };
     }
 
@@ -95,35 +95,45 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         return new();
     }
 
-    /// <param name="context">Who's asking.</param>
-    /// <param name="harvest">As it's stored.</param>
+    /// <param name="id">A harvest that's been saved.</param>
     /// <param name="owned">Whether it's this person's to stop waiting for. Someone Mise is closed to, or refuses, says nothing about another's harvest.</param>
-    private async Task<Pantry> PutAsync(HarvestEntity harvest, bool owned, ServerCallContext context)
+    /// <param name="again">Whether to ask even though it's in: they may have removed it there.</param>
+    /// <param name="context">Who's asking.</param>
+    private async Task<Pantry> PutAsync(Guid id, bool owned, bool again, ServerCallContext context)
     {
-        var (ct, plant) = (context.CancellationToken, harvest.PlantId);
+        var ct = context.CancellationToken;
+        var plant = await db.Harvests.Where(h => h.Id == id).Select(h => (Guid?)h.PlantId).FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Harvest");
+        // One at a time for a plant, so a button pressed twice waits for the first answer instead of racing it. Nobody else's change to the harvest is held up.
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"potager.pantry " + plant}, 0))", ct);
+        var harvest = await db.Harvests.AsNoTracking().Include(h => h.Plant).FirstOrDefaultAsync(h => h.Id == id, ct) ?? throw Rpc.NotFound("Harvest");
         if (!HarvestRules.ForPantry(harvest.PickedOn, clock.Today)) return Pantry.Unspecified;
+        if (harvest.InPantryAt is not null && !again) return Pantry.Ready;
+        // One that was removed was a mistake, and doesn't count.
+        var newer = await db.Harvests.AnyAsync(h => h.PlantId == plant && h.InPantryAt != null && h.PickedOn > harvest.PickedOn, ct);
         var note = HarvestRules.PantryNote(harvest.PickedOn, harvest.Amount, (Measure)harvest.Unit);
         // Ours is the last one Mise confirmed, or one it may have taken without our hearing.
         var tried = (await db.Harvests.AsNoTracking().Where(h => h.PlantId == plant && h.PantryWanted).Select(h => new { h.PickedOn, h.Amount, h.Unit }).ToListAsync(ct)).Select(h => HarvestRules.PantryNote(h.PickedOn, h.Amount, (Measure)h.Unit))
             .Append(harvest.Plant.PantryNote).Append(note).ToHashSet(StringComparer.Ordinal);
-        var went = await pantry.PutAsync(context.User(), new(harvest.Plant.Name, note, harvest.Plant.PantryPickedOn > harvest.PickedOn, tried.Contains), ct);
+        var went = await pantry.PutAsync(context.User(), new(harvest.Plant.Name, note, newer, tried.Contains), ct);
         if (went == Pantry.Ready)
         {
-            await db.Harvests.Where(h => h.Id == harvest.Id).ExecuteUpdateAsync(s => s.SetProperty(h => h.PantryWanted, true).SetProperty(h => h.InPantryAt, clock.Now), ct);
-            await db.Plants.Where(p => p.Id == plant && (p.PantryPickedOn == null || p.PantryPickedOn <= harvest.PickedOn)).ExecuteUpdateAsync(s => s.SetProperty(p => p.PantryNote, note).SetProperty(p => p.PantryPickedOn, harvest.PickedOn), ct);
+            await db.Harvests.Where(h => h.Id == id).ExecuteUpdateAsync(s => s.SetProperty(h => h.PantryWanted, true).SetProperty(h => h.InPantryAt, clock.Now), ct);
+            if (!newer) await db.Plants.Where(p => p.Id == plant).ExecuteUpdateAsync(s => s.SetProperty(p => p.PantryNote, note), ct);
         }
         else if (went == Pantry.NotAnswering || owned)
         {
-            await db.Harvests.Where(h => h.Id == harvest.Id).ExecuteUpdateAsync(s => s.SetProperty(h => h.PantryWanted, went == Pantry.NotAnswering), ct);
+            await db.Harvests.Where(h => h.Id == id).ExecuteUpdateAsync(s => s.SetProperty(h => h.PantryWanted, went == Pantry.NotAnswering), ct);
         }
 
+        await held.CommitAsync(ct);
         return went;
     }
 
     /// <summary>The same harvest, sent before: a button pressed twice, or a page sent again. Anything else under its id is refused rather than lost.</summary>
     private async Task<HarvestEntity?> BeforeAsync(HarvestEntity now, CancellationToken ct)
     {
-        if (await db.Harvests.AsNoTracking().Include(h => h.Plant).FirstOrDefaultAsync(h => h.Id == now.Id, ct) is not { } before) return null;
+        if (await db.Harvests.AsNoTracking().FirstOrDefaultAsync(h => h.Id == now.Id, ct) is not { } before) return null;
         if ((before.PlantId, before.PlantingId, before.PickedOn, before.Amount, before.Unit, before.Note, before.PickedBy) != (now.PlantId, now.PlantingId, now.PickedOn, now.Amount, now.Unit, now.Note, now.PickedBy))
         {
             Problems.Throw("id", "That one's already saved. Save again to record this as well.");

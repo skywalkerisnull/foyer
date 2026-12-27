@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227104055_Garden";
+    public override string LastMigrationId => "20261227105346_Garden";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -261,10 +261,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)")
                     .HasDefaultValue("")
                     .HasColumnName("pantry_note");
-
-                b.Property<DateOnly?>("PantryPickedOn")
-                    .HasColumnType("date")
-                    .HasColumnName("pantry_picked_on");
 
                 b.Property<string>("Source")
                     .IsRequired()

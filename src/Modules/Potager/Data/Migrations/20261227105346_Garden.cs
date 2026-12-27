@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Potager.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227104055_Garden : Migration
+public partial class _20261227105346_Garden : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -82,7 +82,6 @@ public partial class _20261227104055_Garden : Migration
                 note = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
                 source = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                 pantry_note = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false, defaultValue: ""),
-                pantry_picked_on = table.Column<DateOnly>(type: "date", nullable: true),
                 updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
             },
             constraints: table =>

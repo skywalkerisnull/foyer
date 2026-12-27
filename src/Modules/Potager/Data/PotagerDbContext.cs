@@ -67,7 +67,6 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(p => p.Source).HasColumnName("source").HasMaxLength(200);
             e.Property(p => p.PantryNote).HasColumnName("pantry_note").HasMaxLength(200).HasDefaultValue("");
-            e.Property(p => p.PantryPickedOn).HasColumnName("pantry_picked_on");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
         });

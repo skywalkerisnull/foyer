@@ -180,6 +180,49 @@ public partial class PantryLinkTests(Services services)
     }
 
     [Fact]
+    public async Task A_removed_harvest_doesnt_stand_in_a_later_ones_way()
+    {
+        await using var foyer = await Garden.StartAsync(services, split: false);
+        using var api = await foyer.ApiAsync("parent");
+        var wrong = (string)(await PickAsync(api, "Basil", grams: 5000))["harvest"]!["id"]!;
+        (await api.DeleteAsync("/potager/v1/harvests/" + wrong, Ct)).EnsureSuccessStatusCode();
+        var right = await api.AddAsync("/potager/v1/harvests", new { harvest = new { plantId = await api.PlantAsync("Basil"), amount = 50, unit = "HARVEST_UNIT_GRAM", pickedOn = Garden.Day(-1) }, putInPantry = true });
+        Assert.Equal("PANTRY_READY", (string)right["pantry"]!);
+        Assert.EndsWith(": 50 g", (string)(await InGardenAsync(api, "Basil"))!["note"]!);
+    }
+
+    /// <summary>Mise takes one new item at a time under a name, as its own key makes it: whoever comes second while the first is going in gets an error.</summary>
+    [Fact]
+    public async Task Pressed_twice_with_the_pantry_both_hear_its_in()
+    {
+        var (going, posts) = (0, 0);
+        var builder = WebApplication.CreateBuilder();
+        Microsoft.AspNetCore.Hosting.HostingAbstractionsWebHostBuilderExtensions.UseUrls(builder.WebHost, "http://127.0.0.1:0");
+        await using var mise = builder.Build();
+        mise.Run(async c =>
+        {
+            c.Response.ContentType = "application/json";
+            if (c.Request.Method == "GET") { await c.Response.WriteAsync("""{"items":[]}""", c.RequestAborted); return; }
+            Interlocked.Increment(ref posts);
+            if (Interlocked.Increment(ref going) > 1) { c.Response.StatusCode = 500; return; }
+            await Task.Delay(600, c.RequestAborted);
+            Interlocked.Exchange(ref going, 0);
+            await c.Response.WriteAsync("""{"id":"1","name":"Basil"}""", c.RequestAborted);
+        });
+        await mise.StartAsync(Ct);
+        await using var foyer = await Garden.StartAsync(services, split: false, null, $"--Self:FrontUrl={mise.Urls.First()}/");
+        using var api = await foyer.ApiAsync("parent");
+        var press = new { harvest = new { id = Guid.CreateVersion7(), plantId = await api.PlantAsync("Basil"), amount = 5, unit = "HARVEST_UNIT_GRAM" }, putInPantry = true };
+        var both = await Task.WhenAll(api.AddAsync("/potager/v1/harvests", press), api.AddAsync("/potager/v1/harvests", press));
+        Assert.All(both, b => Assert.Equal(("PANTRY_READY", true), ((string)b["pantry"]!, (bool)b["harvest"]!["inPantry"]!)));
+        Assert.Equal(1, posts);
+
+        // Two harvests of one plant at once are one after the other too.
+        both = await Task.WhenAll(PickAsync(api, "Mint", grams: 5), PickAsync(api, "Mint", grams: 6));
+        Assert.All(both, b => Assert.Equal("PANTRY_READY", (string)b["pantry"]!));
+    }
+
+    [Fact]
     public async Task Someone_closed_out_of_mise_leaves_anothers_harvest_waiting()
     {
         await using var foyer = await Garden.StartAsync(services, split: true);

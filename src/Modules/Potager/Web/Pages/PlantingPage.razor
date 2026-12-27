@@ -8,6 +8,7 @@
     <div class="wrap narrow">
         <div class="head"><h1>@planting.PlantName</h1></div>
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
+        @if (already) { <p class="wrong" role="alert">It's already finished.@(string.IsNullOrWhiteSpace(Finish?.Note) ? "" : " What you wrote is in the note below: save to keep it.")</p> }
         <section>
             <p>@string.Join(" · ", new[] { planting.BedName, GardenText.Of(GardenText.Starts, planting.Start) }.Where(t => t.Length > 0))</p>
             <div class="li"><span class="grow">Went in</span><strong>@GardenText.Day(planting.StartedOn, Clock.Today)</strong></div>
@@ -20,7 +21,8 @@
                 <div class="btns"><a class="btn p" href="/potager/harvests/new?planting=@planting.Id">Record a harvest</a></div>
             }
         </section>
-        @if (may && planting.FinishedOn.Length == 0)
+        @* Drawn for a Finish that's just been sent too, or there'd be nothing to answer it. *@
+        @if (may && !already && (planting.FinishedOn.Length == 0 || Finish is not null))
         {
             <section>
                 <h2>Finished with it?</h2>
@@ -42,6 +44,12 @@
                 <form method="post" @onsubmit="SaveAsync" @formname="planting" novalidate>
                     <AntiforgeryToken />
                     <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                    @* What each box said to begin with, so what they didn't touch can follow someone else's change. *@
+                    <input type="hidden" name="Form.WasBed" value="@Form.WasBed" />
+                    <input type="hidden" name="Form.WasStarted" value="@Form.WasStarted" />
+                    <input type="hidden" name="Form.WasReady" value="@Form.WasReady" />
+                    <input type="hidden" name="Form.WasFinished" value="@Form.WasFinished" />
+                    <input type="hidden" name="Form.WasNote" value="@Form.WasNote" />
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
                         <select class="box" id="bed" name="Form.Bed" aria-describedby="bed-error">
                             @if (planting.BedId.Length == 0) { <option value="">A bed that's gone</option> }
@@ -54,7 +62,7 @@
                     {
                         <Field Id="over" Label="Finished on" Hint="Empty it if it's still growing." Error="@Error("finished_on")"><input class="box" type="date" id="over" name="Form.Finished" value="@Form.Finished" max="@Today" aria-describedby="over-hint over-error" /></Field>
                     }
-                    <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                    <Field Id="note" Label="Note" Error="@Error("note")"><textarea class="box" style="padding-block:11px;font:inherit" id="note" name="Form.Note" rows="3" maxlength="500" autocomplete="off" aria-describedby="note-error">@Form.Note</textarea></Field>
                     <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/garden">Cancel</a></div>
                 </form>
             </section>
@@ -76,6 +84,11 @@
         public string? Ready { get; set; }
         public string? Finished { get; set; }
         public string? Note { get; set; }
+        public string? WasBed { get; set; }
+        public string? WasStarted { get; set; }
+        public string? WasReady { get; set; }
+        public string? WasFinished { get; set; }
+        public string? WasNote { get; set; }
     }
 
     public sealed class FinishInput
@@ -92,7 +105,7 @@
     private Planting? planting;
     private IReadOnlyList<Bed> beds = [];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
-    private bool may;
+    private bool may, already;
 
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private string? Error(string field) => errors.GetValueOrDefault(field);
@@ -100,17 +113,39 @@
     protected override async Task OnInitializedAsync()
     {
         may = Context.User.May(PotagerPolicies.Plan);
-        planting = (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
-        if (may) beds = await Api.BedsAsync(Context.RequestAborted);
-        Form ??= new() { Revision = planting.Revision, Bed = planting.BedId, Started = planting.StartedOn, Ready = planting.ReadyOn, Finished = planting.FinishedOn, Note = planting.Note };
+        var found = await FindAsync();
+        // A browser counts a new line as two characters.
+        if (Form is not null) (Form.Note, Form.WasNote) = (Lines(Form.Note), Lines(Form.WasNote));
+        Form ??= From(found);
+        planting = found;
     }
 
-    /// <summary>What they typed stays, over the planting as it is now. If it's been finished meanwhile that box comes with it, so saving again doesn't undo it.</summary>
+    private static string Lines(string? text) => (text ?? "").ReplaceLineEndings("\n");
+
+    private async Task<Planting> FindAsync()
+    {
+        if (may) beds = await Api.BedsAsync(Context.RequestAborted);
+        return (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+    }
+
+    private static Input From(Planting p) => new()
+    {
+        Revision = p.Revision, Bed = p.BedId, Started = p.StartedOn, Ready = p.ReadyOn, Finished = p.FinishedOn, Note = p.Note,
+        WasBed = p.BedId, WasStarted = p.StartedOn, WasReady = p.ReadyOn, WasFinished = p.FinishedOn, WasNote = p.Note,
+    };
+
+    /// <summary>What they changed stays, and the rest is the planting as it is now, so saving again undoes nobody.</summary>
     private async Task AsItIsNowAsync()
     {
-        planting = (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
-        Form!.Revision = planting.Revision;
-        if (string.IsNullOrEmpty(Form.Finished)) Form.Finished = planting.FinishedOn;
+        planting = await FindAsync();
+        var (typed, now) = (Form!, From(planting));
+        static string? Keep(string? typed, string? was, string? now) => (typed ?? "") == (was ?? "") ? now : typed;
+        now.Bed = Keep(typed.Bed, typed.WasBed, now.Bed);
+        now.Started = Keep(typed.Started, typed.WasStarted, now.Started);
+        now.Ready = Keep(typed.Ready, typed.WasReady, now.Ready);
+        now.Finished = Keep(typed.Finished, typed.WasFinished, now.Finished);
+        now.Note = Keep(typed.Note, typed.WasNote, now.Note);
+        Form = now;
     }
 
     private Task SaveAsync() => TryAsync(() => Api.SavePlantingAsync(new Planting
@@ -118,7 +153,23 @@
         Id = planting!.Id, PlantId = planting.PlantId, BedId = Form!.Bed ?? "", StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, Note = Form.Note ?? "", Revision = Form.Revision ?? "",
     }, Context.RequestAborted), "note");
 
-    private Task FinishAsync() => TryAsync(() => Api.FinishAsync(new FinishPlantingRequest { Id = planting!.Id, FinishedOn = Finish!.On ?? "", Outcome = Finish.Outcome, Note = Finish.Note ?? "" }, Context.RequestAborted), "finish_note");
+    private async Task FinishAsync()
+    {
+        var said = new FinishPlantingRequest { Id = planting!.Id, FinishedOn = Finish!.On ?? "", Outcome = Finish.Outcome, Note = Finish.Note?.Trim() ?? "" };
+        if (planting.FinishedOn.Length == 0)
+        {
+            await TryAsync(async () =>
+            {
+                planting = await Api.FinishAsync(said, Context.RequestAborted);
+                already = planting.Outcome != said.Outcome || !planting.Note.EndsWith(said.Note, StringComparison.Ordinal);
+            }, "finish_note");
+        }
+        else already = true;
+        if (!already) return;
+        // Someone got there first. Theirs stands, and what this person wrote waits in the note for them to keep.
+        Form = From(planting);
+        Form.Note = $"{planting.Note}\n{said.Note}".Trim();
+    }
 
     private async Task TryAsync(Func<Task> change, string note)
     {
@@ -131,9 +182,11 @@
             // Both forms have a note; what's wrong goes beside the one that was sent.
             errors = ex.Fields.ToDictionary(e => e.Key == "note" ? note : e.Key, e => e.Value);
             if (errors.ContainsKey("revision")) await AsItIsNowAsync();
+            // One that's gone can't be shown as chosen, and the browser would choose the first in the list.
+            if (beds.All(b => b.Id != Form!.Bed)) Form!.Bed = planting!.BedId;
             return;
         }
 
-        Nav.NavigateTo("/potager/garden");
+        if (!already) Nav.NavigateTo("/potager/garden");
     }
 }

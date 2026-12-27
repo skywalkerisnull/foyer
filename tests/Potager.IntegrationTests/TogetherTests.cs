@@ -63,7 +63,7 @@ public partial class TogetherTests(Services services)
         var (status, page) = await SendAsync(alex, path, form);
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Contains("Someone changed this while you had it open", page);
-        Assert.Contains("value=\"north end\"", page);
+        Assert.Contains(">north end</textarea>", page);
         var kept = await OnlyAsync(api);
         Assert.Equal((Garden.Day(0), "OUTCOME_WELL", "Great"), ((string)kept["finishedOn"]!, (string)kept["outcome"]!, (string)kept["note"]!));
 
@@ -76,6 +76,85 @@ public partial class TogetherTests(Services services)
 
         // The same for whoever uses the API: what they read is refused once it's old.
         Assert.Equal(["revision"], await (await api.PutAsJsonAsync("/potager/v1/plantings/" + id, With(kept, "revision", "1"), Ct)).RefusedAsync());
+    }
+
+    [Fact]
+    public async Task An_old_page_keeps_only_what_was_changed_on_it()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        await api.BedAsync("Aaa");
+        var (moved, gone) = (await api.BedAsync("Bbb"), await api.BedAsync("Ccc"));
+        var id = await api.PlantingAsync("Beans", gone, 30, 30);
+        var path = "/potager/plantings/" + id;
+        var form = await FormAsync(alex, path, "planting");
+        (form["Form.Bed"], form["Form.Note"], form["Form.Ready"]) = (gone, "", Garden.Day(40));
+
+        // Meanwhile it's moved, its bed goes, and someone writes a note over two lines.
+        (await api.PutAsJsonAsync("/potager/v1/plantings/" + id, new { plantId = await api.PlantAsync("Beans"), bedId = moved, startedOn = Garden.Day(-31), readyOn = Garden.Day(30), note = "North end\nMulched" }, Ct)).EnsureSuccessStatusCode();
+        (await api.DeleteAsync("/potager/v1/beds/" + gone, Ct)).EnsureSuccessStatusCode();
+        var (status, page) = await SendAsync(alex, path, form);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Matches($"<option value=\"{moved}\" selected", page);
+        Assert.Contains(">North end\nMulched</textarea>", page);
+        Assert.Contains($"name=\"Form.Started\" value=\"{Garden.Day(-31)}\"", page);
+        Assert.Contains($"name=\"Form.Ready\" value=\"{Garden.Day(40)}\"", page);
+
+        // Saved again as a browser would, with its line endings.
+        foreach (var box in Inputs().Matches(Forms().Matches(page).Select(m => m.Value).Single(f => f.Contains("value=\"planting\"", StringComparison.Ordinal))).Select(m => m.Value).Where(b => Name().IsMatch(b))) form[Name().Match(box).Groups[1].Value] = Value().Match(box).Groups[1].Value;
+        (form["Form.Bed"], form["Form.Note"]) = (moved, "North end\r\nMulched");
+        Assert.Equal(HttpStatusCode.Redirect, (await SendAsync(alex, path, form)).Status);
+        var kept = await OnlyAsync(api);
+        Assert.Equal((moved, "North end\nMulched", Garden.Day(-31), Garden.Day(40)), ((string)kept["bedId"]!, (string)kept["note"]!, (string)kept["startedOn"]!, (string)kept["readyOn"]!));
+
+        // A bed that goes while it's being chosen isn't quietly the first in the list.
+        form = await FormAsync(alex, path, "planting");
+        var chosen = await api.BedAsync("Ddd");
+        (await api.DeleteAsync("/potager/v1/beds/" + chosen, Ct)).EnsureSuccessStatusCode();
+        (form["Form.Bed"], form["Form.Note"]) = (chosen, "North end\r\nMulched");
+        (_, page) = await SendAsync(alex, path, form);
+        Assert.Contains("It's been removed. Choose another.", page);
+        Assert.Matches($"<option value=\"{moved}\" selected", page);
+    }
+
+    [Fact]
+    public async Task Finish_on_an_old_page_shows_that_its_finished()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var id = await api.PlantingAsync("Beans", await api.BedAsync(), 30, 30);
+        var path = "/potager/plantings/" + id;
+        var form = await FormAsync(alex, path, "finish");
+        await api.AddAsync($"/potager/v1/plantings/{id}:finish", new { outcome = "OUTCOME_WELL", note = "Great" });
+        (form["Finish.Outcome"], form["Finish.Note"]) = ("Failed", "Possums got in");
+        var (status, page) = await SendAsync(alex, path, form);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("It's already finished", page);
+        Assert.Contains("<strong>Went well</strong>", page);
+        Assert.Contains(">Great\nPossums got in</textarea>", page);
+        Assert.DoesNotContain("Finished with it?", page);
+        // Nothing is changed until they say so.
+        var kept = await OnlyAsync(api);
+        Assert.Equal(("OUTCOME_WELL", "Great"), ((string)kept["outcome"]!, (string)kept["note"]!));
+
+        form["Finish.Note"] = "";
+        Assert.Contains(">Great</textarea>", (await SendAsync(alex, path, form)).Page);
+    }
+
+    [Fact]
+    public async Task Too_much_is_told_the_limit()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        foreach (var (amount, says) in new[] { (100_000.001, "No more than 100,000"), (0, "more than nothing"), (0.0001, "more than nothing"), (-1, "more than nothing") })
+        {
+            using var answer = await api.PostAsJsonAsync("/potager/v1/harvests", new { harvest = new { plantId = await api.PlantAsync("Beans"), amount, unit = "HARVEST_UNIT_GRAM" } }, Ct);
+            Assert.Contains(says, await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        await api.AddAsync("/potager/v1/harvests", new { harvest = new { plantId = await api.PlantAsync("Beans"), amount = 100_000, unit = "HARVEST_UNIT_GRAM" } });
     }
 
     private static JsonNode With(JsonNode node, string name, string value)

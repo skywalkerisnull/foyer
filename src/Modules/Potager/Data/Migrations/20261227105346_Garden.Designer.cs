@@ -12,8 +12,8 @@ using Potager.Data;
 namespace Potager.Data.Migrations;
 
 [DbContext(typeof(PotagerDbContext))]
-[Migration("20261227104055_Garden")]
-partial class _20261227104055_Garden
+[Migration("20261227105346_Garden")]
+partial class _20261227105346_Garden
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -259,10 +259,6 @@ partial class _20261227104055_Garden
                     .HasColumnType("character varying(200)")
                     .HasDefaultValue("")
                     .HasColumnName("pantry_note");
-
-                b.Property<DateOnly?>("PantryPickedOn")
-                    .HasColumnType("date")
-                    .HasColumnName("pantry_picked_on");
 
                 b.Property<string>("Source")
                     .IsRequired()
