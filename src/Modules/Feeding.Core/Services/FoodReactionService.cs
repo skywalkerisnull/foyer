@@ -130,7 +130,7 @@ public class FoodReactionService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.FoodReactions.IgnoreQueryFilters()
+            ? context.FoodReactions.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.FoodReactions.AsQueryable();
         return await query
             .Include(r => r.SuspectedFoods)
@@ -147,7 +147,7 @@ public class FoodReactionService
     {
         using var context = _contextFactory.CreateDbContext();
         var reaction = await context.FoodReactions
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .FirstOrDefaultAsync(r => r.Id == id);
         if (reaction == null) return;
         reaction.IsDeleted = false;

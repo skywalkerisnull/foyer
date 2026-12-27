@@ -60,5 +60,6 @@ public class SubmissionDedupService
     }
 
     private static string MakeKey(string operation, Guid submissionKey) =>
-        $"dup:{operation}:{submissionKey:N}";
+        // Whose it is as well: the same key sent for another child isn't answered with this one's record.
+        $"dup:{operation}:{Data.WhoseRecords.BabyOrNull}:{submissionKey:N}";
 }

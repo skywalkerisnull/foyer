@@ -23,6 +23,7 @@ public class FeedingContext : DbContext
             w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
     }
 
+    public DbSet<Baby> Babies { get; set; }
     public DbSet<FeedingEntry> FeedingEntries { get; set; }
     public DbSet<BaseMeasurement> Measurements { get; set; }
     public DbSet<TemperatureMeasurement> TemperatureMeasurements { get; set; }
@@ -77,8 +78,57 @@ public class FeedingContext : DbContext
         entity.Property(e => e.ClientId).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
     }
 
+    /// <summary>The names of the filters. Taking off <see cref="Deleted"/> shows what's been deleted; taking off both would show every child's.</summary>
+    public const string Deleted = "deleted", Whose = "baby";
+
+    // What the filter compares with, on the context: EF keeps the filter for every context there is, but reads these for each query. A
+    // query of work that doesn't say whose it is fails here.
+    private int BabyId => WhoseRecords.IsEveryone ? 0 : WhoseRecords.Baby;
+    private bool Everyones => WhoseRecords.IsEveryone;
+
+    private void OfABaby<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> entity) where T : class, IOfABaby
+    {
+        entity.HasQueryFilter(Whose, e => Everyones || e.BabyId == BabyId);
+        entity.HasOne<Baby>().WithMany().HasForeignKey(e => e.BabyId).OnDelete(DeleteBehavior.Restrict);
+        // In the WHERE of each change: a copy that says another child than the record itself changes nothing, and fails.
+        entity.Property(e => e.BabyId).IsConcurrencyToken().Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        Stamp();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        Stamp();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>A new record is the child's whom this work is about. One of another child is neither made, changed nor taken away, and none changes hands.</summary>
+    private void Stamp()
+    {
+        // What's said in a conversation is its child's.
+        if (!WhoseRecords.IsEveryone && ChangeTracker.Entries<ChatMessage>().Any(e => e.State != EntityState.Unchanged)) _ = WhoseRecords.Baby;
+        foreach (var entry in ChangeTracker.Entries<IOfABaby>().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            var whose = entry.Property(e => e.BabyId);
+            if (entry.State == EntityState.Added && whose.CurrentValue == 0) whose.CurrentValue = WhoseRecords.Baby;
+            if (entry.State != EntityState.Added && whose.CurrentValue != whose.OriginalValue) throw new InvalidOperationException($"A {entry.Metadata.ClrType.Name} can't be given to another child.");
+            if (!WhoseRecords.IsEveryone && whose.CurrentValue != WhoseRecords.Baby) throw new InvalidOperationException($"This {entry.Metadata.ClrType.Name} is another child's.");
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<Baby>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            MadeOnce(entity);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
+        });
+
         // Configure AppSetting
         modelBuilder.Entity<AppSetting>(entity =>
         {
@@ -105,6 +155,7 @@ public class FeedingContext : DbContext
         // Configure FeedingEntry
         modelBuilder.Entity<FeedingEntry>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);
                 
@@ -131,12 +182,13 @@ public class FeedingContext : DbContext
                 .HasColumnType("timestamp with time zone");
 
             // Global query filter to exclude soft-deleted records
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
         });
 
         // Configure BaseMeasurement with Table Per Hierarchy (TPH) inheritance
         modelBuilder.Entity<BaseMeasurement>(entity =>
         {
+            OfABaby(entity);
             MadeOnce(entity);
             entity.HasKey(e => e.Id);
             
@@ -173,7 +225,7 @@ public class FeedingContext : DbContext
                 .OnDelete(DeleteBehavior.SetNull);
 
             // Global query filter to exclude soft-deleted records
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
         });
 
         // Configure TemperatureMeasurement
@@ -286,7 +338,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.Colour).HasMaxLength(50);
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
         });
 
         modelBuilder.Entity<SolidFood>(entity =>
@@ -298,7 +350,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.HasIndex(e => e.Tier);
 
             entity.HasMany(f => f.Classifications)
@@ -324,6 +376,7 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<SolidFoodLog>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
@@ -331,7 +384,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.LoggedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.HasOne(l => l.Food)
                   .WithMany(f => f.Logs)
                   .HasForeignKey(l => l.FoodId)
@@ -352,7 +405,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
         });
 
         modelBuilder.Entity<MealComponent>(entity =>
@@ -371,6 +424,7 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<MealLog>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
@@ -378,7 +432,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.LoggedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.HasOne(l => l.Meal)
                   .WithMany(m => m.Logs)
                   .HasForeignKey(l => l.MealId)
@@ -388,6 +442,7 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<FoodReaction>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);
             entity.Property(e => e.Description).IsRequired();
@@ -396,7 +451,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
 
             entity.HasMany(r => r.SuspectedFoods)
                   .WithMany()
@@ -405,13 +460,14 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<FoodPlan>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.MealType).HasConversion<string>();
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.HasOne(p => p.Food)
                   .WithMany()
                   .HasForeignKey(p => p.FoodId)
@@ -441,7 +497,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
 
             entity.HasMany(m => m.Doses)
                   .WithOne(d => d.Medicine)
@@ -451,6 +507,7 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<MedicationDose>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);
             entity.Property(e => e.AdministeredAt).HasColumnType("timestamp with time zone");
@@ -458,13 +515,14 @@ public class FeedingContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.Notes).HasMaxLength(500);
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.HasIndex(e => new { e.MedicineId, e.AdministeredAt });
         });
 
         // Configure SleepSession
         modelBuilder.Entity<SleepSession>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);
 
@@ -484,18 +542,19 @@ public class FeedingContext : DbContext
                 .HasColumnType("timestamp with time zone");
 
             // Global query filter to exclude soft-deleted records
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
         });
 
         // ── Lumen assistant (chat) ───────────────────────────────────────────
         modelBuilder.Entity<ChatConversation>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.SourceKind).HasConversion<string>().HasMaxLength(20);
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.HasMany(c => c.Messages)
                   .WithOne(m => m.Conversation)
                   .HasForeignKey(m => m.ConversationId)
@@ -513,11 +572,13 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<ChatMessage>(entity =>
         {
+            // Its conversation's child is its own.
+            entity.HasQueryFilter(Whose, e => Everyones || e.Conversation!.BabyId == BabyId);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Role).HasConversion<string>().HasMaxLength(20);
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.Property(e => e.DraftConfirmedAt).HasColumnType("timestamp with time zone");
             entity.HasIndex(e => e.ConversationId);
             entity.HasIndex(e => e.ClientId).IsUnique();
@@ -543,13 +604,15 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<ChartInsight>(entity =>
         {
+            OfABaby(entity);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.GeneratedAtUtc).HasColumnType("timestamp with time zone");
-            entity.HasIndex(e => new { e.ChartKey, e.RangeKey }).IsUnique();
+            entity.HasIndex(e => new { e.BabyId, e.ChartKey, e.RangeKey }).IsUnique();
         });
 
         modelBuilder.Entity<BabyEvent>(entity =>
         {
+            OfABaby(entity);
             MadeOnce(entity);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Category).HasConversion<string>().HasMaxLength(20);
@@ -559,7 +622,7 @@ public class FeedingContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
-            entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.HasQueryFilter(Deleted, e => !e.IsDeleted);
             entity.HasIndex(e => e.OccurredAt);
         });
 

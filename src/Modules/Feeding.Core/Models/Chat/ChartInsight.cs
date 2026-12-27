@@ -7,9 +7,10 @@ namespace Feeding.Models.Chat;
 /// repeat view is instant and free. Gated by Chatbot.Explain. See ADR-0003 and
 /// docs/features/chatbot-chart-explain.md.
 /// </summary>
-public class ChartInsight
+public class ChartInsight : IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
 
     /// <summary>Stable identifier for the chart (e.g. "sleep", "intake").</summary>
     [MaxLength(100)]

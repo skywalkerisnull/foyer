@@ -610,12 +610,12 @@ public sealed class ChatService
 
     private async Task<BabyNames?> NamesAsync(FeedingContext db, CancellationToken ct)
     {
-        if (_caps.NamesTheBaby || (await _baby.GetAsync()).Name is not { } name) return null;
-        // Deleted ones too: a reaction still names them.
-        return BabyNames.Of(name, [
-            .. await db.SolidFoods.IgnoreQueryFilters().Select(f => f.Name).ToListAsync(ct),
-            .. await db.Meals.IgnoreQueryFilters().Select(m => m.Name).ToListAsync(ct),
-            .. await db.Medicines.IgnoreQueryFilters().Select(m => m.Name).ToListAsync(ct)]);
+        if (_caps.NamesTheBaby) return null;
+        // Every child's: notes about one name the others. Deleted foods too: a reaction still names them.
+        return BabyNames.Of(string.Join(' ', await Children.NamesAsync(db, ct)), [
+            .. await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).Select(f => f.Name).ToListAsync(ct),
+            .. await db.Meals.IgnoreQueryFilters([FeedingContext.Deleted]).Select(m => m.Name).ToListAsync(ct),
+            .. await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Select(m => m.Name).ToListAsync(ct)]);
     }
 
     // ── System prompt ──────────────────────────────────────────────────────

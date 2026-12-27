@@ -29,7 +29,7 @@ public static class MedicationDataSeeder
         };
 
         var existing = await db.Medicines
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .ToDictionaryAsync(m => m.Name);
 
         foreach (var def in defaults)

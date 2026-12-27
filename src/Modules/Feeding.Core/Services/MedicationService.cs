@@ -131,7 +131,7 @@ public class MedicationService
     public async Task RestoreMedicineAsync(int id)
     {
         using var db = _contextFactory.CreateDbContext();
-        var medicine = await db.Medicines.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == id);
+        var medicine = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == id);
         if (medicine == null) return;
 
         medicine.IsDeleted = false;
@@ -225,7 +225,7 @@ public class MedicationService
     {
         using var db = _contextFactory.CreateDbContext();
         var query = db.MedicationDoses.AsQueryable();
-        if (includeDeleted) query = query.IgnoreQueryFilters();
+        if (includeDeleted) query = query.IgnoreQueryFilters([FeedingContext.Deleted]);
         return await query
             .Include(d => d.Medicine)
             .Where(d => d.AdministeredAt >= fromUtc && d.AdministeredAt <= toUtc)
@@ -236,7 +236,7 @@ public class MedicationService
     public async Task RestoreDoseAsync(int doseId)
     {
         using var db = _contextFactory.CreateDbContext();
-        var dose = await db.MedicationDoses.IgnoreQueryFilters()
+        var dose = await db.MedicationDoses.IgnoreQueryFilters([FeedingContext.Deleted])
             .FirstOrDefaultAsync(d => d.Id == doseId);
         if (dose == null) return;
 
@@ -284,7 +284,7 @@ public class MedicationService
     /// </summary>
     private static async Task<Dictionary<int, List<DateTime>>> GivenAsync(FeedingContext db, List<Medicine> meds, DateTime from, DateTime to, int? except = null, int? exceptFeed = null)
     {
-        var called = (await db.Medicines.IgnoreQueryFilters().Select(m => new { m.Id, m.Name }).ToListAsync()).ToLookup(m => MedicineNames.Key(m.Name), m => m.Id);
+        var called = (await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Select(m => new { m.Id, m.Name }).ToListAsync()).ToLookup(m => MedicineNames.Key(m.Name), m => m.Id);
         var ids = meds.SelectMany(m => called[MedicineNames.Key(m.Name)]).Distinct().ToList();
         var doses = await db.MedicationDoses
             .Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= from && d.AdministeredAt <= to && d.Id != except)
@@ -307,7 +307,7 @@ public class MedicationService
     public async Task<DoseClash?> GetClashAsync(int medicineId, DateTime at, int? except = null, int? exceptFeed = null)
     {
         using var db = _contextFactory.CreateDbContext();
-        var med = await db.Medicines.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == medicineId);
+        var med = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == medicineId);
         if (med is null) return null;
         var hours = WindowHours(med);
         return Clash(med, (await GivenAsync(db, [med], at.AddHours(-hours), at.AddHours(hours), except, exceptFeed))[med.Id], at);
