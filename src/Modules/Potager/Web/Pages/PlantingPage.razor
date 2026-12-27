@@ -7,6 +7,7 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>@planting.PlantName</h1></div>
+        @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
         <section>
             <p>@string.Join(" · ", new[] { planting.BedName, GardenText.Of(GardenText.Starts, planting.Start) }.Where(t => t.Length > 0))</p>
             <div class="li"><span class="grow">Went in</span><strong>@GardenText.Day(planting.StartedOn, Clock.Today)</strong></div>
@@ -40,6 +41,7 @@
                 <p class="n">Move it, or put a date right.</p>
                 <form method="post" @onsubmit="SaveAsync" @formname="planting" novalidate>
                     <AntiforgeryToken />
+                    <input type="hidden" name="Form.Revision" value="@Form.Revision" />
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
                         <select class="box" id="bed" name="Form.Bed" aria-describedby="bed-error">
                             @if (planting.BedId.Length == 0) { <option value="">A bed that's gone</option> }
@@ -68,6 +70,7 @@
 @code {
     public sealed class Input
     {
+        public string? Revision { get; set; }
         public string? Bed { get; set; }
         public string? Started { get; set; }
         public string? Ready { get; set; }
@@ -99,12 +102,20 @@
         may = Context.User.May(PotagerPolicies.Plan);
         planting = (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
         if (may) beds = await Api.BedsAsync(Context.RequestAborted);
-        Form ??= new() { Bed = planting.BedId, Started = planting.StartedOn, Ready = planting.ReadyOn, Finished = planting.FinishedOn, Note = planting.Note };
+        Form ??= new() { Revision = planting.Revision, Bed = planting.BedId, Started = planting.StartedOn, Ready = planting.ReadyOn, Finished = planting.FinishedOn, Note = planting.Note };
+    }
+
+    /// <summary>What they typed stays, over the planting as it is now. If it's been finished meanwhile that box comes with it, so saving again doesn't undo it.</summary>
+    private async Task AsItIsNowAsync()
+    {
+        planting = (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        Form!.Revision = planting.Revision;
+        if (string.IsNullOrEmpty(Form.Finished)) Form.Finished = planting.FinishedOn;
     }
 
     private Task SaveAsync() => TryAsync(() => Api.SavePlantingAsync(new Planting
     {
-        Id = planting!.Id, PlantId = planting.PlantId, BedId = Form!.Bed ?? "", StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, Note = Form.Note ?? "",
+        Id = planting!.Id, PlantId = planting.PlantId, BedId = Form!.Bed ?? "", StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, Note = Form.Note ?? "", Revision = Form.Revision ?? "",
     }, Context.RequestAborted), "note");
 
     private Task FinishAsync() => TryAsync(() => Api.FinishAsync(new FinishPlantingRequest { Id = planting!.Id, FinishedOn = Finish!.On ?? "", Outcome = Finish.Outcome, Note = Finish.Note ?? "" }, Context.RequestAborted), "finish_note");
@@ -119,6 +130,7 @@
         {
             // Both forms have a note; what's wrong goes beside the one that was sent.
             errors = ex.Fields.ToDictionary(e => e.Key == "note" ? note : e.Key, e => e.Value);
+            if (errors.ContainsKey("revision")) await AsItIsNowAsync();
             return;
         }
 

@@ -1,9 +1,16 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json.Serialization;
 using Potager.Contracts.Garden.V1;
 
 namespace Potager.Links;
+
+/// <summary>What's to be said of a plant in the pantry.</summary>
+/// <param name="Note">This harvest's.</param>
+/// <param name="Newer">Something picked later has already been put there.</param>
+/// <param name="Ours">Whether a note that's there is one of this part's own.</param>
+public sealed record ForPantry(string Plant, string Note, bool Newer, Func<string, bool> Ours);
 
 /// <summary>
 /// The garden's one link to Mise: what's been picked, put in its pantry. Mise is asked through its API as the person, and only when it's there for them. The
@@ -17,8 +24,8 @@ public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
 
     // As proto/mise/pantry/v1/pantry.proto has them.
-    private sealed record Item([property: JsonPropertyName("id")] string? Id, [property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("location")] string? Location,
-        [property: JsonPropertyName("note")] string? Note, [property: JsonPropertyName("inSeason")] bool InSeason);
+    private sealed record Item([property: JsonPropertyName("id")] string? Id, [property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("key"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Key,
+        [property: JsonPropertyName("location")] string? Location, [property: JsonPropertyName("note")] string? Note, [property: JsonPropertyName("inSeason")] bool InSeason);
 
     private sealed record List([property: JsonPropertyName("items")] List<Item>? Items);
 
@@ -31,21 +38,24 @@ public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry
     };
 
     /// <summary>
-    /// Says it's in the garden and ready, which the shopping list and "what can we make" go by. Ready only when Mise said so. Doing it again changes
-    /// the note and no more; a note someone wrote themselves is left alone.
+    /// Says it's in the garden and ready, which the shopping list and "what can we make" go by. Ready only when Mise gave back the item it keeps. A note
+    /// someone wrote themselves stays, and where something newer has been put there already nothing changes.
     /// </summary>
-    public async Task<Pantry> PutAsync(ClaimsPrincipal user, string plant, string picked, CancellationToken ct)
+    public async Task<Pantry> PutAsync(ClaimsPrincipal user, ForPantry what, CancellationToken ct)
     {
         if (await StateAsync(user, ct) is var state && state != Pantry.Ready) return state;
         try
         {
             using var asked = await http.GetAsync(Items, ct);
-            asked.EnsureSuccessStatusCode();
-            var there = (await asked.Content.ReadFromJsonAsync<List>(ct))?.Items?.FirstOrDefault(i => i is { Id: not null, Location: Garden, Name: { } name } && Same(name, plant));
-            var item = new Item(there?.Id, there?.Name ?? plant, Garden, there?.Note is { Length: > 0 } note && !note.StartsWith("Picked ", StringComparison.Ordinal) ? note : picked, true);
+            if (No(asked) is { } no) return no;
+            var there = (await asked.Content.ReadFromJsonAsync<List>(ct))?.Items?.FirstOrDefault(i => i is { Id.Length: > 0, Location: Garden } && i.Key == Key(what.Plant));
+            if (there is not null && what.Newer) return Pantry.Ready;
+            var item = new Item(there?.Id, there?.Name ?? what.Plant, null, Garden, there?.Note is { Length: > 0 } note && !what.Ours(note) ? note : what.Note, true);
             using var put = there is null ? await http.PostAsJsonAsync(Items, item, ct) : await http.PutAsJsonAsync($"{Items}/{Uri.EscapeDataString(there.Id!)}", item, ct);
-            put.EnsureSuccessStatusCode();
-            return Pantry.Ready;
+            // Removed from the pantry since it was read: that's for trying again, which adds it.
+            if (there is not null && put.StatusCode == HttpStatusCode.NotFound) return Pantry.NotAnswering;
+            if (No(put) is { } refused) return refused;
+            return await put.Content.ReadFromJsonAsync<Item>(ct) is { Id.Length: > 0 } ? Pantry.Ready : Pantry.NotAnswering;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -54,12 +64,34 @@ public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry
         }
     }
 
-    /// <summary>Whether two names are one thing but for its plural. Mise decides for itself; this only finds a note worth keeping.</summary>
-    internal static bool Same(string a, string b) => One(a) == One(b);
-
-    private static string One(string name)
+    /// <summary>What an answer that isn't a yes comes to. Not found is how a part that's off, or closed to them, answers.</summary>
+    private Pantry? No(HttpResponseMessage answer)
     {
-        var n = name.Trim().ToLowerInvariant();
-        return n.EndsWith("ies", StringComparison.Ordinal) ? n[..^3] + "y" : n.EndsWith("oes", StringComparison.Ordinal) ? n[..^2] : n.EndsWith('s') && !n.EndsWith("ss", StringComparison.Ordinal) ? n[..^1] : n;
+        if (answer.IsSuccessStatusCode) return null;
+        log.LogWarning("Mise answered a harvest with {Status}.", (int)answer.StatusCode);
+        return answer.StatusCode switch
+        {
+            HttpStatusCode.NotFound => Pantry.Unspecified,
+            HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests => Pantry.NotAnswering,
+            >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError => Pantry.Refused,
+            _ => Pantry.NotAnswering,
+        };
+    }
+
+    /// <summary>The key Mise gives a name, by its rule: lower case, single spaces, the last word singular.</summary>
+    internal static string Key(string name)
+    {
+        var words = name.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length > 0) words[^1] = One(words[^1]);
+        return string.Join(' ', words);
+    }
+
+    private static string One(string word)
+    {
+        bool Ends(string with) => word.EndsWith(with, StringComparison.Ordinal);
+        if (word.Length <= 3 || Ends("sses")) return word;
+        if (Ends("ies")) return word[..^3] + "y";
+        if (Ends("oes") || Ends("ches") || Ends("shes")) return word[..^2];
+        return Ends("s") && !Ends("ss") && !Ends("us") ? word[..^1] : word;
     }
 }

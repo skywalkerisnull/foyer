@@ -33,7 +33,7 @@ service PlantingService {
     };
   }
 
-  // Says a planting is finished, and how it went. Its bed is free again.
+  // Says a planting is finished, and how it went. Its bed is free again. One that's finished already is left as it is.
   rpc FinishPlanting(FinishPlantingRequest) returns (FinishPlantingResponse) {
     option (google.api.http) = {
       post: "/v1/plantings/{id}:finish"
@@ -62,7 +62,7 @@ message Planting {
   string plant_id = 2;
   // Output only.
   string plant_name = 3;
-  // Required on create. Empty once its bed has been removed.
+  // Required while it's growing. Empty once it's finished and its bed has been removed.
   string bed_id = 4;
   // Output only.
   string bed_name = 5;
@@ -80,6 +80,9 @@ message Planting {
   Outcome outcome = 11;
   // Up to 500 characters: the variety, how many, what to do differently.
   string note = 12;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if
+  // it's been changed since. Empty on an update means whatever is there.
+  string revision = 13;
 }
 
 message ListPlantingsRequest {

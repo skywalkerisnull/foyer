@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 
 namespace Potager.IntegrationTests;
 
@@ -127,6 +129,138 @@ public partial class PantryLinkTests(Services services)
         Assert.EndsWith("&pantry=in", again.Headers.Location!.ToString());
         Assert.NotNull(await InGardenAsync(api, "Beans"));
         Assert.DoesNotContain("Try again", await PageAsync(alex, "/potager/harvests"));
+    }
+
+    [Fact]
+    public async Task What_someone_wrote_in_the_pantry_is_theirs()
+    {
+        await using var foyer = await Garden.StartAsync(services, split: false);
+        using var api = await foyer.ApiAsync("parent");
+        foreach (var (plant, name, note) in new[] { ("Radishes", "radish", "By the gate"), ("Tomatoes", "Tomato", "Picked over by possums"), ("Beans", "beans", "Picked 3 January: 2 kg") })
+        {
+            await api.AddAsync("/mise/v1/pantry-items", new { name, location = "PANTRY_LOCATION_GARDEN", note });
+            await PickAsync(api, plant);
+            await PickAsync(api, plant);
+            var item = (await InGardenAsync(api, name))!;
+            Assert.Equal((name, note, true), ((string)item["name"]!, (string)item["note"]!, (bool)item["inSeason"]!));
+        }
+
+        // A mistake put right: what we wrote ourselves is ours to change, though its harvest has gone.
+        var wrong = (string)(await PickAsync(api, "Basil", grams: 5000))["harvest"]!["id"]!;
+        (await api.DeleteAsync("/potager/v1/harvests/" + wrong, Ct)).EnsureSuccessStatusCode();
+        await PickAsync(api, "Basil", grams: 50);
+        Assert.EndsWith(": 50 g", (string)(await InGardenAsync(api, "Basil"))!["note"]!);
+    }
+
+    [Fact]
+    public async Task An_old_harvest_changes_nothing_in_the_pantry()
+    {
+        await using var foyer = await Garden.StartAsync(services, split: false);
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        await PickAsync(api, "Basil", grams: 70);
+        var note = (string)(await InGardenAsync(api, "Basil"))!["note"]!;
+
+        // Last week's, found on a piece of paper: the pantry already has something newer.
+        Assert.Equal("PANTRY_READY", (string)(await OnAsync("Basil", -6, true))["pantry"]!);
+        Assert.Equal(note, (string)(await InGardenAsync(api, "Basil"))!["note"]!);
+
+        // Long ago, asked for at once or later: Mise isn't told, and it isn't offered.
+        Assert.Equal("PANTRY_UNSPECIFIED", (string)(await OnAsync("Carrots", -300, true))["pantry"]!);
+        var id = (string)(await OnAsync("Carrots", -300, false))["harvest"]!["id"]!;
+        Assert.Equal("PANTRY_UNSPECIFIED", (string)(await api.AddAsync($"/potager/v1/harvests/{id}:putInPantry", new { }))["pantry"]!);
+        Assert.Null(await InGardenAsync(api, "Carrots"));
+        var page = await PageAsync(alex, "/potager/harvests?on=" + Garden.Day(-300));
+        Assert.Contains("Carrots", page);
+        Assert.DoesNotContain("Add to the pantry", page);
+        Assert.DoesNotContain("Not in the pantry yet", page);
+
+        async Task<JsonNode> OnAsync(string plant, int day, bool pantry) =>
+            await api.AddAsync("/potager/v1/harvests", new { harvest = new { plantId = await api.PlantAsync(plant), amount = 9, unit = "HARVEST_UNIT_EACH", pickedOn = Garden.Day(day) }, putInPantry = pantry });
+    }
+
+    [Fact]
+    public async Task Someone_closed_out_of_mise_leaves_anothers_harvest_waiting()
+    {
+        await using var foyer = await Garden.StartAsync(services, split: true);
+        using var api = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        await child.ReadAsync("/v1/assistants");
+        await foyer.StopOneAsync("mise");
+        var id = (string)(await PickAsync(api, "Beans"))["harvest"]!["id"]!;
+        foreach (var p in (await api.ReadAsync("/v1/people")).All("people").Where(p => ((string)p!["role"]!).EndsWith("CHILD", StringComparison.Ordinal)))
+        {
+            (await api.PatchAsJsonAsync($"/v1/people/{(string)p!["id"]!}/access", new { changes = new Dictionary<string, bool> { ["mise"] = false } }, Ct)).EnsureSuccessStatusCode();
+        }
+
+        await Arrangement.SettleAsync();
+        Assert.Equal("PANTRY_UNSPECIFIED", (string)(await child.AddAsync($"/potager/v1/harvests/{id}:putInPantry", new { }))["pantry"]!);
+        Assert.True((bool)Assert.Single((await api.ReadAsync("/potager/v1/harvests")).All("harvests"))!["pantryWaiting"]!);
+    }
+
+    /// <summary>Only a stored item is "in the pantry". What can't work isn't offered again, and nobody's token follows a redirect.</summary>
+    [Fact]
+    public async Task What_mise_says_is_believed_only_when_its_an_answer()
+    {
+        var says = "";
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<(string Method, string Path, bool Cookie)>();
+        Func<Task>? during = null;
+        var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder();
+        Microsoft.AspNetCore.Hosting.HostingAbstractionsWebHostBuilderExtensions.UseUrls(builder.WebHost, "http://127.0.0.1:0");
+        await using var mise = builder.Build();
+        mise.Run(async c =>
+        {
+            asked.Enqueue((c.Request.Method, c.Request.Path, c.Request.Headers.Cookie.Count > 0));
+            c.Response.Headers.SetCookie = "who=someone; path=/";
+            var get = c.Request.Method == "GET";
+            if (says.StartsWith('g') != get && says is not "302" && int.TryParse(says.TrimStart('g'), out _)) { await c.Response.WriteAsync("""{"items":[]}""", c.RequestAborted); return; }
+            if (int.TryParse(says.TrimStart('g'), out var code))
+            {
+                (c.Response.StatusCode, c.Response.Headers.Location) = (code, "/elsewhere");
+                return;
+            }
+
+            if (during is not null && get) await during();
+            c.Response.ContentType = says == "html" && !get ? "text/html" : "application/json";
+            await c.Response.WriteAsync(get ? """{"items":[]}""" : says switch { "html" => "<h1>Sign in to the wifi</h1>", "empty" => "{}", _ => """{"id":"1","name":"Basil"}""" }, c.RequestAborted);
+        });
+        await mise.StartAsync(Ct);
+        await using var foyer = await Garden.StartAsync(services, split: false, null, $"--Self:FrontUrl={mise.Urls.First()}/");
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        foreach (var (answer, pantry, waiting) in new[]
+        {
+            ("html", "PANTRY_NOT_ANSWERING", true), ("empty", "PANTRY_NOT_ANSWERING", true), ("302", "PANTRY_NOT_ANSWERING", true), ("500", "PANTRY_NOT_ANSWERING", true), ("429", "PANTRY_NOT_ANSWERING", true),
+            ("400", "PANTRY_REFUSED", false), ("401", "PANTRY_REFUSED", false), ("403", "PANTRY_REFUSED", false), ("g401", "PANTRY_REFUSED", false), ("g403", "PANTRY_REFUSED", false),
+            // As if it weren't there: it was closed or turned off a moment ago.
+            ("g404", "PANTRY_UNSPECIFIED", false),
+            ("ok", "PANTRY_READY", false),
+        })
+        {
+            says = answer;
+            asked.Clear();
+            var saved = await PickAsync(api, "Basil");
+            Assert.Equal((answer, pantry, waiting), (answer, (string)saved["pantry"]!, (bool)saved["harvest"]!["pantryWaiting"]!));
+            Assert.DoesNotContain(asked, a => a.Path == "/elsewhere" || a.Cookie);
+        }
+
+        says = "403";
+        var page = await PageAsync(alex, "/potager/harvests/new");
+        using var posted = await alex.PostAsync("/potager/harvests/new", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token().Match(page).Groups[1].Value, ["_handler"] = "harvest", ["Form.What"] = "plant:" + await api.PlantAsync("Mint"), ["Form.Amount"] = "2", ["Form.Unit"] = "Bunch", ["Form.On"] = Garden.Day(0), ["Form.InPantry"] = "true",
+        }), Ct);
+        Assert.EndsWith("&pantry=refused", posted.Headers.Location!.ToString());
+        Assert.Contains("Mise wouldn&#x27;t take it", (await PageAsync(alex, posted.Headers.Location.ToString())).Replace("wouldn't", "wouldn&#x27;t"));
+
+        // Removed by someone while Mise was being asked.
+        says = "ok";
+        during = async () =>
+        {
+            foreach (var h in (await api.ReadAsync("/potager/v1/harvests")).All("harvests")) (await api.DeleteAsync("/potager/v1/harvests/" + (string)h!["id"]!, Ct)).EnsureSuccessStatusCode();
+        };
+        using var gone = await api.PostAsJsonAsync("/potager/v1/harvests", new { harvest = new { plantId = await api.PlantAsync("Basil"), amount = 1, unit = "HARVEST_UNIT_BUNCH" }, putInPantry = true }, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
     }
 
     [GeneratedRegex("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"")]

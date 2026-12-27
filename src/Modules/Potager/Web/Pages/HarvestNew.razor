@@ -11,6 +11,8 @@
         <section>
             <form method="post" @onsubmit="SaveAsync" @formname="harvest" novalidate>
                 <AntiforgeryToken />
+                <input type="hidden" name="Form.Id" value="@Form.Id" />
+                @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
                 <Field Id="what" Label="What" Error="@(Error("plant_id") ?? Error("planting_id"))">
                     <select class="box" id="what" name="Form.What" aria-describedby="what-error">
                         <option value="">Choose what was picked</option>
@@ -27,7 +29,7 @@
                 <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
                 @if (pantry == Pantry.Ready)
                 {
-                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label></div>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label><p class="n">For something picked in the last two weeks.</p></div>
                 }
                 else if (pantry == Pantry.NotAnswering)
                 {
@@ -42,6 +44,7 @@
 @code {
     public sealed class Input
     {
+        public string? Id { get; set; }
         public string? What { get; set; }
         public string? Amount { get; set; }
         public HarvestUnit Unit { get; set; } = HarvestUnit.Gram;
@@ -69,7 +72,7 @@
         growing = [.. (await g).OrderBy(x => x.ReadyOn.Length == 0).ThenBy(x => x.ReadyOn, StringComparer.Ordinal)];
         plants = await p;
         pantry = (await h).Pantry;
-        Form ??= new() { What = Planting is null ? "" : "planting:" + Planting, On = Today, InPantry = true };
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), What = Planting is null ? "" : "planting:" + Planting, On = Today, InPantry = true };
     }
 
     private async Task SaveAsync()
@@ -80,12 +83,14 @@
         {
             saved = await Api.RecordAsync(new Harvest
             {
-                PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
+                Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
             }, Form.InPantry, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
+            // Sending it again is meant this time.
+            if (errors.ContainsKey("id")) Form.Id = Guid.CreateVersion7().ToString();
             return;
         }
 

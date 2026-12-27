@@ -14,7 +14,7 @@ service HarvestService {
   }
 
   // Records something picked, as the caller. The harvest is saved first. When put_in_pantry is set Mise is then asked, and
-  // whatever it answers the harvest stays.
+  // whatever it answers the harvest stays. One picked more than two weeks ago isn't put there: the pantry says what's ready now.
   rpc RecordHarvest(RecordHarvestRequest) returns (RecordHarvestResponse) {
     option (google.api.http) = {
       post: "/v1/harvests"
@@ -23,7 +23,8 @@ service HarvestService {
   }
 
   // Puts what was picked in Mise's pantry as growing in the garden and ready, asking Mise as the caller. Safe to try again: Mise
-  // keeps one of each. Not for assistants, which use Mise's own tool.
+  // keeps one of each. A note someone wrote there, or a newer harvest's, is left alone, and one picked more than two weeks ago isn't
+  // put there. Not for assistants, which use Mise's own tool.
   rpc PutHarvestInPantry(PutHarvestInPantryRequest) returns (PutHarvestInPantryResponse) {
     option (google.api.http) = {
       post: "/v1/harvests/{id}:putInPantry"
@@ -55,10 +56,12 @@ enum Pantry {
   PANTRY_READY = 1;
   // It isn't answering just now. Offer to try again.
   PANTRY_NOT_ANSWERING = 2;
+  // It answered no, and would again. Only an answer to being asked.
+  PANTRY_REFUSED = 3;
 }
 
 message Harvest {
-  // Server-assigned identifier (UUID). Empty on create.
+  // A UUID. Empty on create, or the client's own, so that sending the same harvest twice records it once.
   string id = 1;
   // Required, unless there's a planting_id.
   string plant_id = 2;
@@ -81,8 +84,10 @@ message Harvest {
   bool may_delete = 11;
   // Whether it's been put in Mise's pantry. Output only.
   bool in_pantry = 12;
-  // Whether it was meant to be and hasn't been. Output only.
+  // Whether it was meant to be, hasn't been, and still could be. Output only.
   bool pantry_waiting = 13;
+  // Whether it was picked lately enough to go there. Output only.
+  bool for_pantry = 14;
 }
 
 message HarvestTotal {

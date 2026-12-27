@@ -48,6 +48,7 @@ internal static class GardenEndpoints
     {
         Pantry.Ready => "&pantry=in",
         Pantry.NotAnswering => "&pantry=waiting",
+        Pantry.Refused => "&pantry=refused",
         _ => "",
     };
 

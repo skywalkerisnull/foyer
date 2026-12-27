@@ -27,7 +27,8 @@ public class GardenApiTests(Services services)
             Assert.InRange((int)p["daysFrom"]!, 40, 200);
         });
         var tomatoes = plants.Single(p => (string)p!["name"]! == "Tomatoes")!;
-        Assert.Equal((8, 1), ((int)tomatoes["sowFrom"]!, (int)tomatoes["sowTo"]!));
+        // The factsheet says all year for the subtropics, and it wins.
+        Assert.Equal((1, 12), ((int)tomatoes["sowFrom"]!, (int)tomatoes["sowTo"]!));
         Assert.Empty((await api.ReadAsync("/potager/v1/jobs")).All("jobs"));
     }
 

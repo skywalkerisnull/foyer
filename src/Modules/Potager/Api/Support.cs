@@ -75,12 +75,16 @@ internal static class Rpc
     public static string Day(this DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static ClaimsPrincipal User(this ServerCallContext context) => context.GetHttpContext().User;
 
-    /// <summary>Saves, and says so of the name when another has just taken it.</summary>
-    public static async Task SaveNamedAsync(this DbContext db, string name, CancellationToken ct)
+    /// <summary>Saves, and says so of the name when another has just taken it, or of the whole thing when it's just been removed.</summary>
+    public static async Task SaveNamedAsync(this DbContext db, string what, string name, CancellationToken ct)
     {
         try
         {
             await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw NotFound(what);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {

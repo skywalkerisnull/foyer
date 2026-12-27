@@ -104,8 +104,4 @@ public class SeasonTests
         Assert.Equal(["999 g", "1 bunch", "1.85 kg", "4"], totals.Select(t => HarvestRules.Say(t.Amount, t.Unit)));
         Assert.Equal("1,200 g", HarvestRules.Say(1200.0m, Measure.Gram));
     }
-
-    [Theory]
-    [InlineData("Tomatoes", "tomato", true), InlineData("Strawberries", "strawberry", true), InlineData("Carrots", " carrot ", true), InlineData("Basil", "basil", true), InlineData("Cress", "cres", false), InlineData("Peas", "Pears", false)]
-    public void Mises_name_for_it_may_be_one_or_many(string ours, string theirs, bool same) => Assert.Equal(same, Links.MisePantry.Same(ours, theirs));
 }

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Potager.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227101417_Garden : Migration
+public partial class _20261227104055_Garden : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -81,6 +81,8 @@ public partial class _20261227101417_Garden : Migration
                 spacing_to_cm = table.Column<short>(type: "smallint", nullable: true),
                 note = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
                 source = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                pantry_note = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false, defaultValue: ""),
+                pantry_picked_on = table.Column<DateOnly>(type: "date", nullable: true),
                 updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
             },
             constraints: table =>
@@ -236,7 +238,7 @@ public partial class _20261227101417_Garden : Migration
         // What a new garden starts with, once: from then on every value is the family's.
         migrationBuilder.Sql("""
             INSERT INTO potager.plants (id, name, name_key, chosen, start, sow_from, sow_to, days_from, days_to, spacing_from_cm, spacing_to_cm, note, source, updated_at) VALUES
-            ('018f0000-0000-7000-8000-000000000001', 'Basil', 'basil', false, 2, 8, 2, 60, 90, 20, 25, 'Seedlings can go in until March. Pick it before it flowers.', 'Gardenate, sub-tropical Australia', now()),
+            ('018f0000-0000-7000-8000-000000000001', 'Basil', 'basil', false, 2, 8, 2, 60, 90, 20, 25, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000002', 'Beans', 'beans', false, 1, 8, 3, 60, 90, 10, 20, 'These figures are for climbing beans. Seedlings can go in until April.', 'Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000003', 'Beetroot', 'beetroot', false, 1, 1, 12, 60, NULL, 20, 30, '', 'Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000004', 'Broccoli', 'broccoli', false, 2, 2, 3, 60, 120, 35, 50, 'Seedlings can go in until May.', 'Gardenate, sub-tropical Australia', now()),
@@ -251,12 +253,12 @@ public partial class _20261227101417_Garden : Migration
             ('018f0000-0000-7000-8000-000000000013', 'Potatoes', 'potatoes', false, 4, 5, 9, 120, 150, 30, 40, '', 'Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000014', 'Pumpkins', 'pumpkins', false, 1, 8, 2, 120, 150, 90, 120, 'Seedlings can go in until March.', 'Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000015', 'Radishes', 'radishes', false, 1, 1, 12, 42, NULL, 10, NULL, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000016', 'Silverbeet', 'silverbeet', false, 2, 1, 12, 60, 90, 15, 30, '', 'Gardenate, sub-tropical Australia', now()),
+            ('018f0000-0000-7000-8000-000000000016', 'Silverbeet', 'silverbeet', false, 2, 1, 12, 60, 90, 15, 30, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000017', 'Snow peas', 'snow peas', false, 1, 4, 7, 90, NULL, 8, 10, 'Seedlings can go in until August.', 'Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000018', 'Strawberries', 'strawberries', false, 3, 4, 8, 90, NULL, 30, 100, '', 'Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000019', 'Sweet corn', 'sweet corn', false, 1, 8, 2, 90, NULL, 20, 30, 'Seedlings can go in until March.', 'Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000020', 'Sweet potatoes', 'sweet potatoes', false, 4, 11, 12, 180, NULL, 40, 60, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000021', 'Tomatoes', 'tomatoes', false, 2, 8, 1, 90, 120, 40, 60, 'Seedlings can go in until February.', 'Gardenate, sub-tropical Australia', now()),
+            ('018f0000-0000-7000-8000-000000000021', 'Tomatoes', 'tomatoes', false, 2, 1, 12, 90, 120, 40, 60, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
             ('018f0000-0000-7000-8000-000000000022', 'Zucchini', 'zucchini', false, 2, 8, 2, 60, NULL, 50, 90, 'Seedlings can go in until March.', 'Gardenate, sub-tropical Australia', now());
             """);
     }

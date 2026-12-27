@@ -87,7 +87,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
         problems.Throw();
         plant.UpdatedAt = clock.Now;
         if (add) db.Plants.Add(plant);
-        await db.SaveNamedAsync(plant.Name, ct);
+        await db.SaveNamedAsync("Plant", plant.Name, ct);
     }
 
     internal static Plant ToContract(PlantEntity p) => new()

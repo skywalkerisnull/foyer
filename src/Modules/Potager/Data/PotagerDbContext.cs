@@ -66,6 +66,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.SpacingToCm).HasColumnName("spacing_to_cm");
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(p => p.Source).HasColumnName("source").HasMaxLength(200);
+            e.Property(p => p.PantryNote).HasColumnName("pantry_note").HasMaxLength(200).HasDefaultValue("");
+            e.Property(p => p.PantryPickedOn).HasColumnName("pantry_picked_on");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
         });
@@ -81,7 +83,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.FinishedOn).HasColumnName("finished_on");
             e.Property(p => p.Outcome).HasColumnName("outcome");
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
-            e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
+            // What a change was drawn from: two at once can't both win.
+            e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
             e.HasIndex(p => p.ReadyOn);
             e.HasOne(p => p.Plant).WithMany().HasForeignKey(p => p.PlantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(p => p.Bed).WithMany().HasForeignKey(p => p.BedId).OnDelete(DeleteBehavior.SetNull);

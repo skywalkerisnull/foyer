@@ -31,6 +31,10 @@ public sealed class PlantEntity
     public short? SpacingToCm { get; set; }
     public string Note { get; set; } = "";
     public string Source { get; set; } = "";
+    /// <summary>What this part last wrote about it in Mise's pantry, so what someone else wrote is known from it.</summary>
+    public string PantryNote { get; set; } = "";
+    /// <summary>The day that was picked.</summary>
+    public DateOnly? PantryPickedOn { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

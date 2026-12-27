@@ -39,14 +39,13 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock) : Bed
     public override async Task<DeleteBedResponse> DeleteBed(DeleteBedRequest request, ServerCallContext context)
     {
         var id = Rpc.Id(request.Id, "Bed");
-        // In one statement, so nothing can be planted in it in between.
-        if (await db.Beds.Where(b => b.Id == id && !db.Plantings.Any(p => p.BedId == id && p.FinishedOn == null)).ExecuteDeleteAsync(context.CancellationToken) == 0)
-        {
-            if (!await db.Beds.AnyAsync(b => b.Id == id, context.CancellationToken)) throw Rpc.NotFound("Bed");
-            Problems.Throw("id", "Something is still growing there. Finish it first.");
-        }
-
+        // Its row is held first: whatever is being planted in it has either finished, and is seen here, or waits and finds it gone.
+        await using var held = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        if (await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {id} FOR UPDATE").AsNoTracking().FirstOrDefaultAsync(context.CancellationToken) is null) throw Rpc.NotFound("Bed");
+        if (await db.Plantings.AnyAsync(p => p.BedId == id && p.FinishedOn == null, context.CancellationToken)) Problems.Throw("id", "Something is still growing there. Finish it first.");
+        await db.Beds.Where(b => b.Id == id).ExecuteDeleteAsync(context.CancellationToken);
         await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
+        await held.CommitAsync(context.CancellationToken);
         return new();
     }
 
@@ -66,7 +65,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock) : Bed
         problems.Throw();
         bed.UpdatedAt = clock.Now;
         if (add) db.Beds.Add(bed);
-        await db.SaveNamedAsync(bed.Name, ct);
+        await db.SaveNamedAsync("Bed", bed.Name, ct);
     }
 
     internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today) => new()
