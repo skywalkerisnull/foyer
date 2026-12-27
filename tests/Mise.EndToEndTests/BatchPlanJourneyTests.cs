@@ -121,6 +121,7 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var name = Unique("Beef stew");
+        await RecipeAsync(page, Unique("Omelette"), "6 eggs", batchable: false);
         await page.GotoAsync(fixture.BaseUrl + "/mise/freezer");
         await page.FillAsync("#fz-name", name);
         await page.FillAsync("#fz-portions", "4");
