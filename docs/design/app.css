@@ -243,7 +243,7 @@ a.row-name:focus-visible::after { outline: 3px solid var(--c-focus); outline-off
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: var(--tap); padding: var(--s-1) var(--s-4);
   border: 1.5px solid var(--c-ink); border-radius: var(--r-control); background: none; color: var(--c-ink);
-  font: inherit; font-weight: var(--fw-medium); line-height: 1.2; text-decoration: none; cursor: pointer;
+  font: inherit; font-weight: var(--fw-medium); line-height: 1.2; text-decoration: none; cursor: pointer; max-width: 100%; overflow-wrap: break-word;
 }
 .btn:hover { background: var(--c-sunken); }
 .btn--primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); font-weight: var(--fw-bold); }
