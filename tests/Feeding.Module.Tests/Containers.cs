@@ -30,8 +30,16 @@ public sealed class Containers : IAsyncLifetime
     {
         await postgres.StartAsync();
         var options = new DbContextOptionsBuilder<FeedingContext>()
-            .UseNpgsql(new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = Template, Pooling = false }.ConnectionString).Options;
+            .UseNpgsql(new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = Template, Pooling = false, SearchPath = "feeding,public" }.ConnectionString, n => n.MigrationsHistoryTable("__EFMigrationsHistory", "feeding")).Options;
+        await using (var admin = new NpgsqlConnection(postgres.GetConnectionString()))
+        {
+            await admin.OpenAsync();
+            await using var make = new NpgsqlCommand($"CREATE DATABASE {Template}", admin);
+            await make.ExecuteNonQueryAsync();
+        }
+
         await using var context = new FeedingContext(options);
+        await context.Database.ExecuteSqlRawAsync("CREATE SCHEMA feeding");
         await context.Database.MigrateAsync();
     }
 
@@ -43,13 +51,20 @@ public sealed class Containers : IAsyncLifetime
 
     private const string Template = "feeding_template";
 
-    /// <summary>A database of its own with Feeding's tables, made as today's app makes them, so tests can run side by side.</summary>
-    public async Task<string> NewDatabaseAsync()
+    /// <summary>A database of its own with Feeding's tables, so tests can run side by side.</summary>
+    public Task<string> NewDatabaseAsync() => MakeAsync(Template);
+
+    /// <summary>With nothing in it, as Foyer's is before Feeding first starts.</summary>
+    public Task<string> EmptyDatabaseAsync() => MakeAsync("template0");
+
+    public static string Plainly(string database) => new NpgsqlConnectionStringBuilder(database) { SearchPath = "feeding,public" }.ConnectionString;
+
+    private async Task<string> MakeAsync(string template)
     {
         var name = "t" + Guid.NewGuid().ToString("N");
         await using var c = new NpgsqlConnection(postgres.GetConnectionString());
         await c.OpenAsync();
-        await using var create = new NpgsqlCommand($"CREATE DATABASE {name} TEMPLATE {Template}", c);
+        await using var create = new NpgsqlCommand($"CREATE DATABASE {name} TEMPLATE {template}", c);
         await create.ExecuteNonQueryAsync();
         return new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name, MaxPoolSize = 8 }.ConnectionString;
     }

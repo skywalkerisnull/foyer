@@ -49,7 +49,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(page.GetByLabel("Notes")).ToBeFocusedAsync();
 
         // As today's app does: save, then say so.
-        await using var db = new NpgsqlConnection(app.Database);
+        await using var db = new NpgsqlConnection(app.Tables);
         await db.OpenAsync(TestContext.Current.CancellationToken);
         await using var log = new NpgsqlCommand("""
             INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);
@@ -107,7 +107,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await page.ReloadAsync();
         await visit.ListeningAsync();
         // Nobody says so: the only reason to look again is that the day is over.
-        await using var db = new NpgsqlConnection(app.Database);
+        await using var db = new NpgsqlConnection(app.Tables);
         await db.OpenAsync(TestContext.Current.CancellationToken);
         await using var log = new NpgsqlCommand("""
             INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);

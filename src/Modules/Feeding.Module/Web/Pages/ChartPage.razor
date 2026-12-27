@@ -53,7 +53,10 @@
                 }
             </section>
         </div>
-        <div class="btns"><LumenLink Label="@($"{at.Title} chart{Asked}")" Range="Over" Text="@($"What does the {at.Title.ToLowerInvariant()} chart show{Asked}?")" /></div>
+        <div class="btns"><LumenLink Label="@($"{at.Title} chart{Asked}")" Range="Over" Text="@($"What does the {at.Title.ToLowerInvariant()} chart show{Asked}?")" />@if (chart.Rows.Count > 0)
+        {
+            <a class="btn" href="@at.Url(Home.Today).Replace("?", "/figures?", StringComparison.Ordinal)" hx-boost="false" download>Download figures</a>
+        }</div>
         @if (chart.Rows.Count > 0)
         {
             <details class="past figures"><summary>The figures</summary>

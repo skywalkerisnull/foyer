@@ -8,7 +8,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace Feeding.Module.Api;
 
-/// <summary>The baby's room now. Which of the house's sensors is the baby's is a setting, as in today's app, which takes the readings.</summary>
+/// <summary>The baby's room now. Which of the house's sensors is the baby's is a setting. <see cref="RoomReadings"/> takes the readings.</summary>
 [Authorize(Policy = Policies.Member)]
 internal sealed class RoomGrpcService(Records records, IConfiguration configuration, IDbContextFactory<FeedingContext> contexts) : RoomService.RoomServiceBase
 {

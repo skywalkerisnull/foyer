@@ -167,6 +167,21 @@ public sealed class Forms(Household home)
 
     public Posted Of(Dose d) => Read(d.UpdateTime, d.Time, new() { ["medicine_id"] = Text(d.MedicineId), ["was_medicine_id"] = Text(d.MedicineId), ["was_medicine"] = d.MedicineName, ["notes"] = d.Notes });
 
+    public static void Fill(Baby b, Posted p, Dictionary<string, string> errors)
+    {
+        (b.Name, b.BirthDate, b.Sex, b.Notes) = (p["name"].Trim(), p["birth_date"].Trim(), (BabySex)p.Choice("sex"), p["notes"].Trim());
+        b.ClearBirthWeightKg();
+        b.ClearBirthLengthCm();
+        if (p.Figure("birth_weight_kg", "kg", errors) is { } weight) b.BirthWeightKg = weight;
+        if (p.Figure("birth_length_cm", "cm", errors) is { } length) b.BirthLengthCm = length;
+    }
+
+    public static Posted Of(Baby b) => new Posted(new Dictionary<string, string>
+    {
+        ["seen"] = b.UpdateTime is { } seen ? Seen(seen) : "", ["name"] = b.Name, ["birth_date"] = b.BirthDate, ["sex"] = Text((int)b.Sex), ["notes"] = b.Notes,
+        ["birth_weight_kg"] = b.HasBirthWeightKg ? Words.Figure(b.BirthWeightKg) : "", ["birth_length_cm"] = b.HasBirthLengthCm ? Words.Figure(b.BirthLengthCm) : "",
+    }).Opened();
+
     private Posted Read(Timestamp seen, Timestamp? time, Dictionary<string, string> fields)
     {
         fields["seen"] = Seen(seen);

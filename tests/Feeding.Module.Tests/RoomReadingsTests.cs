@@ -1,0 +1,71 @@
+using Feeding.Contracts.V1;
+using Feeding.Module.Api;
+using Feeding.Module.Tests.Api;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+namespace Feeding.Module.Tests;
+
+public class RoomReadingsTests(Containers containers)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<(WebApplication Server, string Address)> SensorAsync()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        var server = builder.Build();
+        server.Urls.Add("http://127.0.0.1:0");
+        server.MapGet("/get_livedata_info", () => Results.Text("""{"wh25":[{"intemp":"23.4","unit":"C","inhumi":"51%"}],"ch_aisle":[{"channel":"1","name":"Nursery","temp":"70.7","unit":"F","humidity":"48%"}]}""", "application/json"));
+        await server.StartAsync(Ct);
+        return (server, server.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First());
+    }
+
+    private static async Task<long> CountAsync(FeedingApp app, string first = "")
+    {
+        await using var data = NpgsqlDataSource.Create(app.Tables);
+        await using var command = data.CreateCommand(first + "SELECT count(*) FROM \"EnvironmentReadings\"");
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private static async Task UntilAsync(Func<Task<bool>> met)
+    {
+        for (var i = 0; i < 100; i++, await Task.Delay(50, Ct)) if (await met()) return;
+        Assert.Fail("It didn't happen in time.");
+    }
+
+    [Fact]
+    public async Task The_rooms_are_read_once_a_round_however_many_servers_there_are()
+    {
+        var (server, address) = await SensorAsync();
+        await using var _ = server;
+        string[] settings = ["--Ecowitt:Enabled=true", "--Ecowitt:NurseryChannel=1", "--Ecowitt:PollMinutes=5", "--Ecowitt:BaseUrl=" + address];
+        await using var app = await FeedingApp.StartAsync(containers, null, settings);
+        await using var other = await FeedingApp.StartAsync(containers, app.Database, settings);
+        await UntilAsync(async () => await CountAsync(app) == 2);
+        using var api = await app.ApiAsync();
+        var room = await api.GetAsync<GetRoomResponse>("room");
+        Assert.Equal((RoomState.Ready, "Nursery", 21.5, 48), (room.State, room.Sensor, room.TemperatureC, room.HumidityPercent));
+        await Task.WhenAll(app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct), other.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct));
+        Assert.Equal(2, await CountAsync(app));
+        // The next round, and both servers at once.
+        await CountAsync(app, "UPDATE \"EnvironmentReadings\" SET \"RecordedAt\" = \"RecordedAt\" - interval '5 minutes'; ");
+        await Task.WhenAll(app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct), other.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct));
+        Assert.Equal(4, await CountAsync(app));
+    }
+
+    [Fact]
+    public async Task With_no_sensor_answering_everything_else_works()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:NurseryChannel=1", "--Ecowitt:BaseUrl=http://127.0.0.1:9");
+        await app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct);
+        using var api = await app.ApiAsync();
+        Assert.Equal(RoomState.NoReading, (await api.GetAsync<GetRoomResponse>("room")).State);
+        await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(5), Ebm = true, EbmMl = 90 });
+    }
+}

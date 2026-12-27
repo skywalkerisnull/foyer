@@ -1,0 +1,208 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Feeding.Data;
+using Feeding.Models;
+using Feeding.Models.Events;
+using Feeding.Models.Measurements;
+using Feeding.Models.Medications;
+using Feeding.Models.Solids;
+using Microsoft.EntityFrameworkCore;
+
+namespace Feeding.Module.Api;
+
+/// <summary>All the records in one file, and back. Its shape is the one today's app writes, with more in it.</summary>
+internal static class Everything
+{
+    private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString, Converters = { new JsonStringEnumConverter() } };
+
+    public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, CancellationToken ct)
+    {
+        using var file = new MemoryStream();
+        await using (var json = new Utf8JsonWriter(file, new() { Indented = true }))
+        {
+            json.WriteStartObject();
+            json.WriteString("exportedAtUtc", now);
+            await PutAsync<FeedingEntry>("feedingEntries");
+            await PutAsync<TemperatureMeasurement>("temperatureMeasurements");
+            await PutAsync<WeightMeasurement>("weightMeasurements");
+            await PutAsync<HeightMeasurement>("heightMeasurements");
+            await PutAsync<GrowthMeasurement>("growthMeasurements");
+            await PutAsync<HeadCircumferenceMeasurement>("headCircumferenceMeasurements");
+            await PutAsync<SleepMeasurement>("sleepMeasurements");
+            await PutAsync<SleepSession>("sleepSessions");
+            await PutAsync<BabyEvent>("events");
+            await PutAsync<Models.Medications.Medicine>("medicines");
+            await PutAsync<MedicationDose>("medicationDoses");
+            await PutAsync<SolidFood>("foods");
+            await PutAsync<FoodClassification>("foodClassifications");
+            await PutAsync<SolidFoodHierarchy>("foodHierarchy");
+            await PutAsync<SolidFoodLog>("foodLogs");
+            await PutAsync<Models.Solids.Meal>("meals");
+            await PutAsync<MealComponent>("mealComponents");
+            await PutAsync<MealLog>("mealLogs");
+            await PutAsync<FoodReaction>("reactions");
+            await PutAsync<FoodPlan>("plans");
+            await PutAsync<PumpSession>("pumpSessions");
+            await PutAsync<PumpSessionSegment>("pumpSessionSegments");
+            // Which kinds a food is of, and which foods are suspected: tables EF keeps for itself.
+            foreach (var between in db.Model.GetEntityTypes().Where(e => e.HasSharedClrType).OrderBy(e => e.Name, StringComparer.Ordinal))
+            {
+                Start(JsonNamingPolicy.CamelCase.ConvertName(between.GetTableName()!));
+                foreach (var row in await db.Set<Dictionary<string, object>>(between.Name).AsNoTracking().ToListAsync(ct)) JsonSerializer.Serialize(json, row, Options);
+                json.WriteEndArray();
+            }
+
+            await PutAsync<AppSetting>("settings");
+            json.WriteEndObject();
+
+            async Task PutAsync<T>(string name) where T : class
+            {
+                // What's stored, and not what it leads to.
+                var stored = db.Model.FindEntityType(typeof(T))!.GetProperties().Select(p => p.PropertyInfo).OfType<PropertyInfo>().ToList();
+                Start(name);
+                foreach (var row in await db.Set<T>().AsNoTracking().IgnoreQueryFilters().ToListAsync(ct))
+                {
+                    json.WriteStartObject();
+                    foreach (var property in stored)
+                    {
+                        if (property.GetValue(row) is not { } value) continue;
+                        json.WritePropertyName(property.Name);
+                        JsonSerializer.Serialize(json, value, Options);
+                    }
+
+                    json.WriteEndObject();
+                }
+
+                json.WriteEndArray();
+            }
+
+            void Start(string name)
+            {
+                json.WritePropertyName(name);
+                json.WriteStartArray();
+            }
+        }
+
+        return file.ToArray();
+    }
+
+    private static readonly IReadOnlyDictionary<string, string> LeftOut = new Dictionary<string, string>
+    {
+        ["medicationDoses"] = "doses", ["medicines"] = "medicines", ["foodLogs"] = "solids given", ["foods"] = "foods", ["meals"] = "meals", ["reactions"] = "reactions", ["plans"] = "planned meals", ["pumpSessions"] = "pumping", ["settings"] = "settings",
+    };
+
+    /// <summary>What a file has, each with how to tell whether it's there already.</summary>
+    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<string> LeftOut);
+
+    public static Contents Read(byte[] file, DateTime now)
+    {
+        var problems = new Problems();
+        JsonDocument? json = null;
+        try
+        {
+            json = JsonDocument.Parse(file.AsMemory(file.AsSpan().StartsWith("\uFEFF"u8) ? 3 : 0));
+        }
+        catch (JsonException)
+        {
+            NotOurs();
+        }
+
+        using var _ = json;
+        var root = json!.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.EnumerateObject().Any(p => p.Name is "feedingEntries" or "sleepSessions" or "events" || p.Name.EndsWith("Measurements", StringComparison.Ordinal))) NotOurs();
+        var feeds = Rows<FeedingEntry>("feedingEntries", e => e.DateTime, (e, t) => e.DateTime = t).ToList();
+        var measurements = ((IEnumerable<BaseMeasurement>)[.. Rows<TemperatureMeasurement>("temperatureMeasurements"), .. Rows<WeightMeasurement>("weightMeasurements"), .. Rows<HeightMeasurement>("heightMeasurements"), .. Rows<GrowthMeasurement>("growthMeasurements"),
+                .. Rows<HeadCircumferenceMeasurement>("headCircumferenceMeasurements"), .. Rows<SleepMeasurement>("sleepMeasurements")]).ToList();
+        var sleeps = Rows<SleepSession>("sleepSessions", s => s.StartTime, (s, t) => s.StartTime = t, s =>
+            {
+                if (s.EndTime is not { } end) return null;
+                (s.EndTime, s.DurationMinutes) = (Utc(end), (int)(Utc(end) - s.StartTime).TotalMinutes);
+                return s.EndTime <= s.StartTime || s.EndTime > now.AddMinutes(5) ? "an end that can't be right" : null;
+            }).ToList();
+        var events = Rows<BabyEvent>("events", e => e.OccurredAt, (e, t) => e.OccurredAt = t, e => string.IsNullOrWhiteSpace(e.Title) ? "no title" : e.Title.Length > 160 || e.Notes?.Length > 2000 ? "too many words" : null).ToList();
+        problems.ThrowIfAny();
+
+        // What can't be right is left out and said, and doesn't stop the rest: this may be the family's only copy.
+        var leftOut = LeftOut.Where(l => root.TryGetProperty(l.Key, out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0).Select(l => l.Value).ToList();
+        if (sleeps.RemoveAll(s => s.EndTime is null) > 0) leftOut.Add("a sleep that hasn't ended");
+        Without(feeds, e => Can(e.AmountEBM) && Can(e.AmountFormula) && e.BFDurationMinutes is null or (>= 0 and <= 1440), "feed with an amount that can't be right", "feeds with amounts that can't be right");
+        Without(measurements, Can, "measurement that can't be right", "measurements that can't be right");
+        return new(feeds, measurements, sleeps, events, leftOut);
+
+        void Without<T>(List<T> rows, Predicate<T> can, string one, string many)
+        {
+            if (rows.RemoveAll(r => !can(r)) is > 0 and var n) leftOut.Add($"{n} {(n == 1 ? one : many)}");
+        }
+
+        void NotOurs()
+        {
+            problems.Add("file", "This isn't a file of records. Choose one that Everything made, ending in .json.");
+            problems.ThrowIfAny();
+        }
+
+        IEnumerable<T> Rows<T>(string name, Func<T, DateTime>? time = null, Action<T, DateTime>? at = null, Func<T, string?>? wrong = null) where T : class, IMadeOnce, new()
+        {
+            if (!root.TryGetProperty(name, out var rows)) yield break;
+            if (rows.ValueKind != JsonValueKind.Array) NotOurs();
+            var n = 0;
+            foreach (var row in rows.EnumerateArray())
+            {
+                n++;
+                T? one = null;
+                try
+                {
+                    one = row.Deserialize<T>(Options);
+                }
+                catch (JsonException)
+                {
+                }
+
+                string? why = one is null ? "something that can't be read" : null;
+                if (one is not null)
+                {
+                    if (one.IsDeleted) continue;
+                    // Its kind is the list it's in, whatever it says.
+                    if (one is BaseMeasurement kind) kind.MeasurementType = new T() is BaseMeasurement usual ? usual.MeasurementType : "";
+                    var when = Utc(one is BaseMeasurement m ? m.DateTime : time!(one));
+                    if (one is BaseMeasurement measured) (measured.DateTime, measured.FeedingEntryId, measured.FeedingEntry) = (when, null, null);
+                    else at!(one, when);
+                    why = !Defined(one) ? "a choice there isn't" : when.Year < 2000 || when > now.AddMinutes(5) ? "a time that can't be right" : wrong?.Invoke(one);
+                }
+
+                if (why is not null)
+                {
+                    problems.Add("file", $"Nothing can be brought in: number {n} of {name} has {why}.");
+                    yield break;
+                }
+
+                yield return one!;
+            }
+        }
+    }
+
+    /// <summary>As what's typed on a page, but for clothes in a weight. Words have no figure to doubt.</summary>
+    private static bool Can(BaseMeasurement m) => m switch
+    {
+        WeightMeasurement w => Weight(w.WeightGrams, w.ClothingWeightGrams),
+        HeightMeasurement h => h.HeightCentimetres is >= 20 and <= 130,
+        HeadCircumferenceMeasurement h => h.HeadCircumferenceCm is >= 15 and <= 65,
+        TemperatureMeasurement t => t.TemperatureCelsius is >= 30 and <= 45,
+        GrowthMeasurement g => Weight(g.WeightGrams, g.ClothingWeightGrams) && g.HeightCentimetres is >= 20 and <= 130 && g.HeadCircumferenceCm is null or (>= 15 and <= 65),
+        SleepMeasurement s => s.DurationMinutes is >= 0 and <= 1440,
+        _ => false,
+    };
+
+    private static bool Weight(decimal grams, decimal? clothes) => grams is >= 300 and <= 45_000 && clothes is null or (>= 0 and <= 5000);
+
+    private static bool Can(string? amount) => Amounts.Read(amount).Ml is null or (>= 0 and <= 2000);
+
+    private static bool Defined(object row) => row.GetType().GetProperties().All(p => (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) is not { IsEnum: true } choice || !p.CanWrite || p.GetValue(row) is not { } value || Enum.IsDefined(choice, value));
+
+    /// <summary>As the database keeps it: to the microsecond.</summary>
+    private static DateTime Utc(DateTime time)
+    {
+        var utc = time.Kind == DateTimeKind.Local ? time.ToUniversalTime() : DateTime.SpecifyKind(time, DateTimeKind.Utc);
+        return new(utc.Ticks / 10 * 10, DateTimeKind.Utc);
+    }
+}

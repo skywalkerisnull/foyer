@@ -1,0 +1,285 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Feeding.Contracts.V1;
+using Feeding.Data;
+using Feeding.Module.Tests.Api;
+using Google.Protobuf;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Feeding.Module.Tests.Web;
+
+public class FilesTests(Containers containers)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<string> FileAsync(HttpClient api, FileKind kind, string more = "")
+    {
+        using var response = await api.GetAsync($"/feeding/v1/files/export?kind={(int)kind}&time_zone=Australia/Sydney{more}", Ct);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(kind == FileKind.Everything ? "application/json" : "text/csv", response.Content.Headers.ContentType!.MediaType);
+        return Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    private static async Task<(HttpStatusCode Status, string Text)> SendAsync(HttpClient api, string file, bool save)
+    {
+        using var content = new StringContent(file, Encoding.UTF8, "application/json");
+        using var response = await api.PostAsync($"/feeding/v1/files:import?save={(save ? "true" : "false")}", content, Ct);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    private static async Task<ImportRecordsResponse> BringAsync(HttpClient api, string file, bool save)
+    {
+        var (status, text) = await SendAsync(api, file, save);
+        Assert.True(status == HttpStatusCode.OK, text);
+        return JsonParser.Default.Parse<ImportRecordsResponse>(text);
+    }
+
+    private static async Task FillAsync(HttpClient api)
+    {
+        var egg = await api.FoodAsync("Egg, whole", allergen: true);
+        await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.At("2026-12-20T14:30Z"), Ebm = true, EbmMl = 120, Notes = "=1+1, \"quoted\"\nand more" });
+        await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-12-20T15:00Z"), Wet = NappySize.Large });
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At("2026-12-20T10:00Z"), EndTime = Rest.At("2026-12-20T12:30Z") });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), WeightKg = 7.85 });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), TemperatureC = 37.2 });
+        await api.PostAsync<Event>("events", new Event { Time = Rest.At("2026-12-18T01:00Z"), Title = "First word", Category = EventCategory.Milestone });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.At("2026-12-18T02:00Z") });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { egg.Id }, Time = Rest.At("2026-12-18T03:00Z"), MealOfDay = MealOfDay.Lunch });
+        await api.PostAsync<Reaction>("reactions?time_zone=Australia/Sydney", new Reaction { Time = Rest.At("2026-12-18T04:00Z"), Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
+    }
+
+    [Fact]
+    public async Task Each_kind_is_a_table_a_spreadsheet_opens_with_words_as_words()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await FillAsync(api);
+        var feeds = await FileAsync(api, FileKind.Feeds);
+        // The mark that tells Excel it's UTF-8.
+        Assert.StartsWith("\uFEFFWhen,Breast,Minutes,", feeds);
+        Assert.Contains("\r\n2026-12-21 01:30,", feeds);
+        // Not a sum, whatever it begins with.
+        Assert.Contains("\"'=1+1, \"\"quoted\"\"\nand more\"", feeds);
+        Assert.Contains("2026-12-21 02:00,L,", await FileAsync(api, FileKind.Nappies));
+        Assert.Contains("2026-12-20 21:00,2026-12-20 23:30,150", await FileAsync(api, FileKind.Sleeps));
+        Assert.Contains("\"Egg, whole\"", await FileAsync(api, FileKind.Solids));
+        Assert.Contains("Hives,Mild,\"Egg, whole\"", await FileAsync(api, FileKind.Reactions));
+        Assert.Contains("2026-12-18 13:00,Paracetamol", await FileAsync(api, FileKind.Doses));
+        Assert.Contains("2026-12-19 12:00,7.85,", await FileAsync(api, FileKind.Measurements));
+        Assert.Contains("First word", await FileAsync(api, FileKind.Events));
+        // The days are the household's: the feed was on the 21st there.
+        Assert.DoesNotContain("120", await FileAsync(api, FileKind.Feeds, "&last=2026-12-20"));
+        Assert.Contains("120", await FileAsync(api, FileKind.Feeds, "&first=2026-12-21&last=2026-12-21"));
+        Assert.Equal(["kind"], (await api.RefusedAsync(HttpMethod.Get, "files/export")).Keys);
+        Assert.Equal(["first"], (await api.RefusedAsync(HttpMethod.Get, "files/export?kind=2&first=2026-12-22&last=2026-12-21")).Keys);
+    }
+
+    [Fact]
+    public async Task Everything_goes_into_another_household_once()
+    {
+        await using var from = await FeedingApp.StartAsync(containers);
+        using var there = await from.ApiAsync();
+        await FillAsync(there);
+        var gone = await there.PostAsync<Event>("events", new Event { Time = Rest.At("2026-12-17T01:00Z"), Title = "Mistake", Category = EventCategory.Other });
+        using (await there.DeleteAsync($"/feeding/v1/events/{gone.Id}", Ct)) { }
+        var file = await FileAsync(there, FileKind.Everything);
+        // All of it is there, for keeping, and nothing that belongs to the program.
+        foreach (var said in (string[])["Paracetamol", "Egg, whole", "Hives", "Mistake", "First word"]) Assert.Contains(said, file);
+        Assert.Contains("medicationDoses", file);
+        Assert.DoesNotContain("dataProtection", file, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("chat", file, StringComparison.OrdinalIgnoreCase);
+
+        await using var to = await FeedingApp.StartAsync(containers);
+        using var api = await to.ApiAsync();
+        var check = await BringAsync(api, file, save: false);
+        Assert.Equal([("Feeds and nappies", 2, 0), ("Measurements", 2, 0), ("Sleeps", 1, 0), ("Events", 1, 0)], check.Kinds.Select(k => (k.Name, k.Added, k.AlreadyThere)));
+        Assert.Contains(check.LeftOut, l => l.Contains("solids", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty((await api.GetAsync<ListEventsResponse>("events?query=first")).Events);
+
+        // Pressed twice at once, and again: once each.
+        await Task.WhenAll(BringAsync(api, file, true), BringAsync(api, file, true));
+        Assert.All((await BringAsync(api, file, true)).Kinds, k => Assert.Equal(0, k.Added));
+        await using var db = await to.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
+        Assert.Equal((2, 2, 1, 1), (await db.FeedingEntries.CountAsync(Ct), await db.Measurements.CountAsync(Ct), await db.SleepSessions.CountAsync(Ct), await db.Events.CountAsync(Ct)));
+        var feed = await db.FeedingEntries.SingleAsync(e => e.IsEBM, Ct);
+        Assert.Equal(("120", "=1+1, \"quoted\"\nand more", new DateTime(2026, 12, 20, 14, 30, 0, DateTimeKind.Utc)), (feed.AmountEBM, feed.ClinicalComments, feed.DateTime));
+        Assert.Equal(7850m, (await db.WeightMeasurements.SingleAsync(Ct)).WeightGrams);
+    }
+
+    [Fact]
+    public async Task What_todays_app_made_is_read_and_two_alike_are_two()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        // As its ExportAsJsonAsync writes it: enums as numbers, and what isn't set left out.
+        const string Entry = """{"Id":7,"DateTime":"2026-05-01T03:04:05.678901Z","IsBF":true,"IsEBM":false,"IsIF":false,"BFDurationMinutes":12,"VitaminDAdministered":false,"WetNappies":1,"CreatedAt":"2026-05-01T03:05:00Z","IsDeleted":false}""";
+        var file = $$"""{"exportedAtUtc":"2026-12-27T00:00:00Z","range":{},"feedingEntries":[{{Entry}},{{Entry}}],"temperatureMeasurements":[{"TemperatureCelsius":37.5,"Method":0,"Id":3,"DateTime":"2026-05-02T00:00:00Z","MeasurementType":"Temperature","FeedingEntryId":7,"CreatedAt":"2026-05-02T00:00:00Z","IsDeleted":false}],"weightMeasurements":[],"heightMeasurements":[],"growthMeasurements":[]}""";
+        Assert.Equal([("Feeds and nappies", 2, 0), ("Measurements", 1, 0)], (await BringAsync(api, file, true)).Kinds.Select(k => (k.Name, k.Added, k.AlreadyThere)));
+        Assert.Equal([("Feeds and nappies", 0, 2), ("Measurements", 0, 1)], (await BringAsync(api, file, true)).Kinds.Select(k => (k.Name, k.Added, k.AlreadyThere)));
+    }
+
+    [Fact]
+    public async Task What_was_corrected_since_the_file_was_made_isnt_doubled()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { ClientId = Guid.NewGuid().ToString(), Time = Rest.At("2026-12-20T14:00Z"), Formula = true, FormulaMl = 90 });
+        await api.PostAsync<Sleep>("sleeps", new Sleep { ClientId = Guid.NewGuid().ToString(), StartTime = Rest.At("2026-12-20T10:00Z"), EndTime = Rest.At("2026-12-20T12:30Z") });
+        var file = JsonNode.Parse(await FileAsync(api, FileKind.Everything))!;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        {
+            await db.FeedingEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.DateTime, e => e.DateTime.AddMinutes(30)), Ct);
+            await db.SleepSessions.ExecuteUpdateAsync(s => s.SetProperty(e => e.StartTime, e => e.StartTime.AddMinutes(10)), Ct);
+        }
+
+        // Another at the corrected time, from before records had numbers of their own: it's a second feed.
+        file["feedingEntries"]!.AsArray().Add(JsonNode.Parse("""{"DateTime":"2026-12-20T14:30:00Z","IsIF":true,"AmountFormula":"60"}"""));
+        Assert.Equal([("Feeds and nappies", 1, 1), ("Sleeps", 0, 1)], (await BringAsync(api, file.ToJsonString(), true)).Kinds.Select(k => (k.Name, k.Added, k.AlreadyThere)));
+        Assert.True(feed.Id > 0);
+    }
+
+    [Fact]
+    public async Task A_file_made_while_the_baby_sleeps_comes_in_without_that_sleep()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(90), Ebm = true, EbmMl = 90 });
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
+        var file = await FileAsync(api, FileKind.Everything);
+        await using var to = await FeedingApp.StartAsync(containers);
+        using var there = await to.ApiAsync();
+        var brought = await BringAsync(there, file, true);
+        Assert.Equal(1, brought.Kinds.Sum(k => k.Added));
+        Assert.Contains("a sleep that hasn't ended", brought.LeftOut);
+        Assert.Empty((await there.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+    }
+
+    [Fact]
+    public async Task Figures_that_cant_be_right_are_left_out_and_said()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        const string At = "\"DateTime\":\"2026-12-19T02:00:00Z\"";
+        var brought = await BringAsync(api, $$"""
+            {"weightMeasurements":[{ {{At}},"MeasurementType":"Bogus","WeightGrams":4000},{ {{At}},"WeightGrams":-4000},{ {{At}},"WeightGrams":1000000000}],"temperatureMeasurements":[{ {{At}},"TemperatureCelsius":90}],
+             "feedingEntries":[{ {{At}},"IsIF":true,"AmountFormula":"1000000"},{ {{At}},"IsIF":true,"AmountFormula":"60-90 ml"}]}
+            """, true);
+        Assert.Equal([("Feeds and nappies", 1), ("Measurements", 1)], brought.Kinds.Select(k => (k.Name, k.Added)));
+        Assert.Contains("1 feed with an amount that can't be right", brought.LeftOut);
+        Assert.Contains("3 measurements that can't be right", brought.LeftOut);
+        // Whatever it called itself, it's a weight, and every page that shows weights still opens.
+        var browser = await app.SignInAsync("sam");
+        foreach (var page in (string[])["baby", "charts/growth", "observations"]) Assert.Contains("4", await browser.PageAsync("/feeding/" + page));
+        await FileAsync(api, FileKind.Measurements);
+    }
+
+    [Fact]
+    public async Task A_file_thats_too_big_is_refused_in_words()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var (status, text) = await SendAsync(api, "{\"events\":[]" + new string(' ', 26 * 1024 * 1024) + "}", save: false);
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("25 MB", text);
+    }
+
+    [Theory]
+    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":"x","Category":99}]}""")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","WetNappies":7}]}""")]
+    [InlineData("""{"temperatureMeasurements":[{"DateTime":"2026-05-01T03:04:05Z","TemperatureCelsius":37,"RoomTemperature":99999999999}]}""")]
+    [InlineData("not a file at all")]
+    [InlineData("[1,2]")]
+    [InlineData("{}")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true},{"DateTime":"someday","IsBF":true}]}""")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true},{"DateTime":"2096-05-01T03:04:05Z","IsBF":true}]}""")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true},null]}""")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true}],"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":""}]}""")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true}""")]
+    public async Task A_file_that_cant_be_read_brings_in_nothing(string file)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var (status, text) = await SendAsync(api, file, save: true);
+        Assert.True(status == HttpStatusCode.BadRequest, $"{status} {text}");
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
+        Assert.Equal(0, await db.FeedingEntries.CountAsync(Ct));
+    }
+
+    [Fact]
+    public async Task The_page_gives_files_and_brings_one_in_after_saying_whats_in_it()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Sydney");
+        using var api = await app.ApiAsync();
+        await FillAsync(api);
+        var browser = await app.SignInAsync("sam");
+        Assert.Contains("href=\"/feeding/files\"", await browser.PageAsync("/feeding/more"));
+        var page = await browser.PageAsync("/feeding/files");
+        using var csv = await browser.GetAsync("/feeding/files/export?kind=Sleeps&first=&last=", Ct);
+        Assert.Equal(("attachment", $"feeding-sleeps-{Today()}.csv"), (csv.Content.Headers.ContentDisposition!.DispositionType, csv.Content.Headers.ContentDisposition.FileName));
+        using var wrong = await browser.GetAsync("/feeding/files/export?kind=Sleeps&first=2026-12-21&last=2026-12-20", Ct);
+        Assert.Equal(HttpStatusCode.Found, wrong.StatusCode);
+        Assert.Contains("Start before the end", Browsing.Words(await browser.PageAsync(wrong.Headers.Location!.OriginalString)));
+        using var all = await browser.GetAsync("/feeding/files/export?kind=Everything", Ct);
+        var file = JsonNode.Parse(await all.Content.ReadAsStringAsync(Ct))!;
+        file["sleepSessions"]!.AsArray().Add(JsonNode.Parse("""{"StartTime":"2026-12-01T10:00:00Z","EndTime":"2026-12-01T11:00:00Z"}"""));
+
+        using var nothing = await UploadAsync(browser, page, null);
+        Assert.Contains("Choose a file.", Browsing.Words(await nothing.Content.ReadAsStringAsync(Ct)));
+        using var bad = await UploadAsync(browser, page, "hello");
+        Assert.Contains("isn't a file of records", Browsing.Words(await bad.Content.ReadAsStringAsync(Ct)));
+        using var check = await UploadAsync(browser, page, file.ToJsonString());
+        var shown = await check.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("1 to bring in", Browsing.Words(shown));
+        Assert.DoesNotContain("First word", shown);
+        Assert.Empty((await api.GetAsync<ListSleepsResponse>("sleeps?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z")).Sleeps);
+        // Someone else can't bring in what was checked here.
+        var alex = await app.SignInAsync("alex");
+        using var theirs = await alex.PostAsync("/feeding/files/bring", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["ready"] = Browsing.Form(shown, "bring").Fields["ready"], ["__RequestVerificationToken"] = Browsing.Form(await alex.PageAsync("/feeding/files"), "check").Fields["__RequestVerificationToken"],
+        }), Ct);
+        Assert.Contains("Choose it again", Browsing.Words(await alex.PageAsync(theirs.Headers.Location!.OriginalString)));
+        using var saved = await browser.SubmitAsync(shown, "bring");
+        Assert.Contains("1 brought in", Browsing.Words(await browser.PageAsync(saved.Headers.Location!.OriginalString)));
+        Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z")).Sleeps);
+
+        await AccessTests.LeaveAsync(app, browser, "feeding.food");
+        var look = await browser.PageAsync("/feeding/files");
+        Assert.Contains("Everything", look);
+        Assert.DoesNotContain("type=\"file\"", look);
+        using var refused = await UploadAsync(browser, page, file.ToJsonString());
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_charts_figures_are_a_table_too()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Sydney");
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Large });
+        var browser = await app.SignInAsync("sam");
+        Assert.Contains("/feeding/charts/nappies/figures?range=", await browser.PageAsync("/feeding/charts/nappies"));
+        using var figures = await browser.GetAsync("/feeding/charts/nappies/figures?range=30", Ct);
+        Assert.Equal($"feeding-nappies-{Today()}.csv", figures.Content.Headers.ContentDisposition!.FileName);
+        Assert.StartsWith("\uFEFFDay,", Encoding.UTF8.GetString(await figures.Content.ReadAsByteArrayAsync(Ct)));
+        using var none = await browser.GetAsync("/feeding/charts/luck/figures", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+    }
+
+    private static string Today() => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Australia/Sydney").ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static async Task<HttpResponseMessage> UploadAsync(HttpClient browser, string page, string? file)
+    {
+        using var form = new MultipartFormDataContent();
+        foreach (var (name, value) in Browsing.Form(page, "check").Fields.Where(f => f.Key != "file")) form.Add(new StringContent(value), name);
+        var sent = new ByteArrayContent(Encoding.UTF8.GetBytes(file ?? ""));
+        sent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        if (file is not null) form.Add(sent, "file", "records.json");
+        return await browser.PostAsync("/feeding/files", form, Ct);
+    }
+}

@@ -1,0 +1,120 @@
+@page "/feeding/files"
+@using Microsoft.Extensions.Caching.Memory
+@inject FeedingClient Api
+@inject Household Home
+@inject IMemoryCache Held
+@inject NavigationManager Nav
+@inject Rights Rights
+<PageTitle>Files</PageTitle>
+<div class="wrap narrow fd">
+    <div class="head"><h1>Files</h1></div>
+    @if (Added is { } added)
+    {
+        <div class="done" role="status"><Icon Name="check" /><span>@added brought in</span></div>
+    }
+    @* What was found in a file is all there is to look at until it's answered. *@
+    @if (ready is null)
+    {
+        <section>
+            <h2>Take records out</h2>
+            @* Not through htmx, which would put the file in the page. *@
+            <form method="get" action="/feeding/files/export" hx-boost="false">
+                <fieldset><legend>What</legend><div class="seg">
+                    @foreach (var (value, name) in Kinds)
+                    {
+                        <label><input type="radio" name="kind" value="@value" checked="@(value.ToString() == (Kind ?? "Feeds"))" /><span><Icon Name="check" />@name</span></label>
+                    }
+                </div><p class="wrong">@(Wrong == "kind" ? "Choose what to take out." : null)</p></fieldset>
+                <div class="when even">
+                    <div class="field"><label for="first">From</label><input class="box" type="date" id="first" name="first" value="@First" /></div>
+                    <div class="field"><label for="last">To</label><input class="box" type="date" id="last" name="last" value="@Last" /></div>
+                </div>
+                <p class="wrong" role="@(Wrong == "days" ? "alert" : null)">@(Wrong == "days" ? "Start before the end." : null)</p>
+                <p class="n">Without dates it's all of them. The file opens in Excel, Numbers or Google Sheets.</p>
+                <div class="btns"><button class="btn p">Download</button></div>
+            </form>
+        </section>
+        <section>
+            <h2>Everything</h2>
+            <p>All that's recorded in one file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
+            <div class="btns"><a class="btn" href="/feeding/files/export?kind=Everything" hx-boost="false" download>Download everything</a></div>
+        </section>
+    }
+    @if (Rights.Log)
+    {
+        <section>
+            <h2>Bring records in</h2>
+            @if (found is not null && ready is not null)
+            {
+                var some = found.Kinds.Sum(k => k.Added);
+                @foreach (var kind in found.Kinds)
+                {
+                    <div class="li"><span class="grow">@kind.Name<small>@kind.AlreadyThere there already</small></span><strong class="fig">@kind.Added to bring in</strong></div>
+                }
+                @if (found.LeftOut.Count > 0)
+                {
+                    <p class="n">Also in the file, and not brought in: @Words.And(found.LeftOut).</p>
+                }
+                @if (some > 0)
+                {
+                    <p>Nothing that's here changes. They can only be taken away again one at a time.</p>
+                    <form method="post" action="/feeding/files/bring" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="bring" /><input type="hidden" name="ready" value="@ready" />
+                        <div class="btns"><button class="btn p">Bring in @some</button><a class="btn" href="/feeding/files">Cancel</a></div></form>
+                }
+                else
+                {
+                    <p>There's nothing new in it.</p>
+                    <div class="btns"><a class="btn" href="/feeding/files">Choose another</a></div>
+                }
+            }
+            else
+            {
+                <form method="post" action="/feeding/files" enctype="multipart/form-data" hx-encoding="multipart/form-data" @formname="check" @onsubmit="CheckAsync" hx-disabled-elt="find button"><AntiforgeryToken />
+                    <div class="field"><label for="file">A file that Everything made, here or in the old app</label><input class="box" type="file" id="file" name="file" accept=".json,application/json" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="file-error" />
+                        <p class="wrong" id="file-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
+                    <p class="n">Feeds, nappies, measurements, sleeps and events that aren't here yet. You see how many first.</p>
+                    <div class="btns"><button class="btn">Look at it</button></div>
+                </form>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private const int Most = 25 * 1024 * 1024;
+    private static readonly IReadOnlyList<(FileKind, string)> Kinds = [(FileKind.Feeds, "Feeds"), (FileKind.Nappies, "Nappies"), (FileKind.Sleeps, "Sleeps"), (FileKind.Solids, "Solids"), (FileKind.Reactions, "Reactions"), (FileKind.Doses, "Doses"), (FileKind.Measurements, "Measurements"), (FileKind.Events, "Events")];
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] private string? Kind { get; set; }
+    [SupplyParameterFromQuery] private string? First { get; set; }
+    [SupplyParameterFromQuery] private string? Last { get; set; }
+    [SupplyParameterFromQuery] private string? Wrong { get; set; }
+    [SupplyParameterFromQuery] private int? Added { get; set; }
+    private ImportRecordsResponse? found;
+    private string? ready;
+    private string? wrong;
+
+    protected override void OnInitialized()
+    {
+        if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("file");
+        wrong = Wrong switch { "gone" => "That file isn't held any more. Choose it again.", "file" => "Nothing was brought in. Choose the file again to see why.", _ => null };
+    }
+
+    private async Task CheckAsync()
+    {
+        var file = (await Context.Request.ReadFormAsync(Context.RequestAborted)).Files["file"];
+        if (file is null || file.Length == 0) wrong = file is null || file.FileName.Length == 0 ? "Choose a file." : "That file is empty.";
+        else if (file.Length > Most) wrong = "That file is over 25 MB.";
+        if (wrong is not null) return;
+        using var copy = new MemoryStream();
+        await file!.CopyToAsync(copy, Context.RequestAborted);
+        try
+        {
+            found = await Api.ImportAsync(copy.ToArray(), save: false, Context.RequestAborted);
+            ready = FileEndpoints.Hold(Held, Context.User, copy.ToArray());
+        }
+        catch (ApiValidationException e)
+        {
+            wrong = e.Message;
+        }
+    }
+}

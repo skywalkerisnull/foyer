@@ -47,6 +47,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         "event" => SaveAsync<Event>(kind, id, p, forms.Of, forms.Fill, (e, v) => e.UpdateTime = v, Lines, ct),
         "solids" or "meal" => SaveAsync<Serving>(kind, id, p, forms.Of, forms.Fill, (s, v) => s.UpdateTime = v, Lines, ct),
         "reaction" => SaveAsync<Reaction>(kind, id, p, forms.Of, forms.Fill, (r, v) => r.UpdateTime = v, Lines, ct),
+        "baby" => SaveAsync<Baby>(kind, id, p, Forms.Of, Forms.Fill, (b, v) => b.UpdateTime = v, Lines, ct),
         "food" => SaveAsync<Food>(kind, id, p, forms.Of, Forms.Fill, (f, v) => f.UpdateTime = v, Lines, ct),
         "recipe" => SaveAsync<Meal>(kind, id, p, forms.Of, Forms.Fill, (m, v) => m.UpdateTime = v, Lines, ct),
         _ => throw new ApiNotFoundException(),
@@ -146,6 +147,10 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
     private IEnumerable<(string, string)> Lines(Food f) =>
         [("Name", f.Name), ("What it is", Or(f.Tier)), ("Allergen", f.Allergen ? "Yes" : "No"), ("Kinds", Or(Listed(f.KindIds, names.Kinds))), ("Made from", Or(Foods(f.MadeFrom))), ("How often", f.HasEveryDays ? Words.Count(f.EveryDays, "day", "days") : "As its kinds say")];
     private IEnumerable<(string, string)> Lines(Meal m) => [("Name", m.Name), ("Foods", Or(string.Join(", ", m.Foods.Select(f => $"{Foods([f.FoodId])} {f.Amount}".TrimEnd())))), ("Notes", Or(m.Notes))];
+
+    public static IEnumerable<(string, string)> Lines(Baby b) =>
+        [("Name", Or(b.Name, "Not said")), ("Date of birth", DateOnly.TryParseExact(b.BirthDate, "yyyy-MM-dd", out var born) ? born.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : Or(b.BirthDate, "Not said")), ("Sex", Or(b.Sex)),
+            ("Weight at birth", b.HasBirthWeightKg ? $"{Words.Figure(b.BirthWeightKg)} kg" : "Not said"), ("Length at birth", b.HasBirthLengthCm ? $"{Words.Figure(b.BirthLengthCm)} cm" : "Not said"), ("Notes", Or(b.Notes))];
 
     private sealed record Known(IReadOnlyDictionary<int, string> Foods, IReadOnlyDictionary<int, string> Kinds, IReadOnlyDictionary<int, string> Meals);
     private Known names = new(new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>());

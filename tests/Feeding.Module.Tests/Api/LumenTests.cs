@@ -30,7 +30,7 @@ public class LumenTests(Containers containers)
 
     private static async Task RunAsync(FeedingApp app, string sql)
     {
-        await using var data = NpgsqlDataSource.Create(app.Database);
+        await using var data = NpgsqlDataSource.Create(app.Tables);
         await using var command = data.CreateCommand(sql);
         await command.ExecuteNonQueryAsync(Ct);
     }

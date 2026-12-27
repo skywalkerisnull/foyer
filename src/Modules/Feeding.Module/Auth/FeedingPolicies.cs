@@ -10,6 +10,7 @@ public static class FeedingPolicies
     public const string Log = "feeding.log";
     public const string Medicines = "feeding.medicines";
     public const string Food = "feeding.food";
+    public const string Baby = "feeding.baby";
     public const string Lumen = "feeding.lumen";
 
     public static IReadOnlyList<Permission> All { get; } =
@@ -17,6 +18,7 @@ public static class FeedingPolicies
         new(Log, "Log what happens", "Add, change and delete feeds, sleeps, nappies, doses, measurements, events, solids and reactions."),
         new(Medicines, "Change medicines", "Which there are and how often they may be given, and the formula guide's settings."),
         new(Food, "Look after foods and the plan", "Foods, meals, and what's planned."),
+        new(Baby, "Change the baby's details", "The name, date of birth and sex, which the formula guide and the growth curves go by, and notes on allergies and conditions."),
         new(Lumen, "Ask Lumen", "Asking sends some of the baby's records to the language model's provider. Saving what it drafts needs the permission for that too."),
     ];
 }
@@ -30,6 +32,7 @@ public sealed class Rights(IHttpContextAccessor accessor)
     public bool Medicines => User?.May(FeedingPolicies.Medicines) == true;
     public bool Food => User?.May(FeedingPolicies.Food) == true;
 
+    public bool Baby => User?.May(FeedingPolicies.Baby) == true;
     public bool Lumen => User?.May(FeedingPolicies.Lumen) == true;
 
     public bool May(string permission) => User?.May(permission) == true;
@@ -40,7 +43,7 @@ public sealed class Rights(IHttpContextAccessor accessor)
     }
 
     /// <summary>By the kind of form.</summary>
-    public bool Change(string kind) => kind switch { "medicine" or "formula" => Medicines, "food" or "recipe" or "plan" => Food, _ => Log };
+    public bool Change(string kind) => kind switch { "medicine" or "formula" => Medicines, "food" or "recipe" or "plan" => Food, "baby" => Baby, _ => Log };
 
     /// <summary>For a page that is only a form: the shell then says it isn't theirs to change.</summary>
     public void Need(string kind)

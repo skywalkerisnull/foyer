@@ -16,7 +16,7 @@ public class ChangeSignalTests(Containers containers)
         var builder = Host.CreateEmptyApplicationBuilder(new());
         builder.Services.AddLogging();
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
-        new FeedingModule().AddServices(builder.Services, new ConfigurationBuilder().Build());
+        new FeedingModule().AddServices(builder.Services, new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:foyer", database)]).Build());
         var host = builder.Build();
         await host.StartAsync(Ct);
         await UntilAsync(() => host.Services.GetRequiredService<ChangeSignal>().IsListening);
@@ -78,7 +78,7 @@ public class ChangeSignalTests(Containers containers)
     {
         var database = await containers.NewDatabaseAsync();
         using var one = await ProgramAsync(database);
-        await using var admin = NpgsqlDataSource.Create(database);
+        await using var admin = NpgsqlDataSource.Create(Containers.Plainly(database));
         // Written by something that says nothing, then the listening connection is cut.
         await using (var c = admin.CreateCommand("""INSERT INTO "SleepSessions" ("StartTime", "CreatedAt", "IsDeleted") VALUES (now(), now(), false)""")) await c.ExecuteNonQueryAsync(Ct);
         Assert.False(Kept(one).IsCurrentlySleeping);

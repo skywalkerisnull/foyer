@@ -14,6 +14,7 @@ public sealed class CameraGateway : IAsyncDisposable
     private WebApplication app = null!;
     public List<string> Asked { get; } = [];
     public int Answer { get; set; } = 201;
+    public string? Password { get; private set; }
     public string Address { get; private set; } = "";
 
     public static async Task<CameraGateway> StartAsync()
@@ -28,6 +29,7 @@ public sealed class CameraGateway : IAsyncDisposable
             using var body = new StreamReader(http.Request.Body);
             var sent = await body.ReadToEndAsync();
             lock (g.Asked) g.Asked.Add($"{http.Request.Method} {http.Request.Path} {http.Request.ContentType} {sent} {http.Request.Headers.Cookie.Count + http.Request.Headers.Authorization.Count}");
+            g.Password = http.Request.Headers.Authorization;
             http.Response.StatusCode = http.Request.Method == "POST" ? g.Answer : 200;
             if (http.Request.Method != "POST" || g.Answer != 201) return;
             http.Response.Headers.Location = "/nursery/whep/5e55-10";

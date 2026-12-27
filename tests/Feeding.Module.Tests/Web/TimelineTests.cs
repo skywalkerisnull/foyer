@@ -155,7 +155,7 @@ public class TimelineTests(Containers containers)
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-01T23:00Z") });
         Assert.DoesNotContain("The nappy recorded with it goes too", Browsing.Words(await browser.PageAsync($"/feeding/timeline/feed/{feed.Id}")));
         // Today's app can record both as one.
-        await using var db = new Npgsql.NpgsqlConnection(app.Database);
+        await using var db = new Npgsql.NpgsqlConnection(app.Tables);
         await db.OpenAsync(Ct);
         await using var both = new Npgsql.NpgsqlCommand($"UPDATE \"FeedingEntries\" SET \"WetNappies\" = 'S' WHERE \"Id\" = {feed.Id}", db);
         await both.ExecuteNonQueryAsync(Ct);

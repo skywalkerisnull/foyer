@@ -18,6 +18,9 @@ public sealed class FeedingApp : IAsyncDisposable
 
     public Uri Address => new($"http://localhost:{port}/");
     public string Database { get; }
+
+    /// <summary>The same, for a test's own SQL: Feeding's tables by their plain names.</summary>
+    public string Tables => Containers.Plainly(Database);
     public IServiceProvider Services => app.Services;
 
     private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);

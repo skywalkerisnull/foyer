@@ -25,9 +25,6 @@ public static class FeedingCore
         services.AddScoped<MeasurementService>();
         services.AddScoped<FormulaEstimationService>();
         services.AddScoped<FormulaSettingsService>();
-        services.AddScoped<ExportService>();
-        services.AddScoped<ImportService>();
-        services.AddScoped<DatabaseManagementService>();
         services.AddScoped<PumpSessionService>();
         services.AddScoped<SleepSessionService>();
         services.AddScoped<SleepAnalyticsService>();

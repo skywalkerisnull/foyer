@@ -1,0 +1,80 @@
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests;
+using Feeding.Module.Tests.Api;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Feeding.Module.EndToEndTests;
+
+public class FilesJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, MemberData(nameof(Ways))]
+    public async Task The_babys_details_are_kept_and_said_back(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/more");
+        await page.GetByRole(AriaRole.Link, new() { Name = "The baby" }).ClickAsync();
+        await Expect(page.GetByText("There's no date of birth yet")).ToBeVisibleAsync();
+        await page.GetByLabel("Name", new() { Exact = true }).FillAsync("Wren");
+        await page.GetByLabel("Date of birth").FillAsync(DateTime.UtcNow.AddYears(2).ToString("yyyy-MM-dd"));
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        // Refused, with what was typed still there.
+        await Expect(page.GetByLabel("Date of birth")).ToHaveAttributeAsync("aria-invalid", "true");
+        await Expect(page.GetByLabel("Name", new() { Exact = true })).ToHaveValueAsync("Wren");
+        await visit.LooksRightAsync(Named("baby-refused", script, width));
+        await page.GetByLabel("Date of birth").FillAsync(DateTime.UtcNow.AddDays(-200).ToString("yyyy-MM-dd"));
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Female", Exact = true }).CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Wren", Level = 1 })).ToBeVisibleAsync();
+        await Expect(page.GetByText("6 months")).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("baby", script, width));
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Records_go_out_as_a_file_and_come_in_again(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using (var api = await app.ApiAsync())
+        {
+            await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(2), Ebm = true, EbmMl = 120 });
+            await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.Ago(1), Wet = NappySize.Large });
+        }
+
+        string file;
+        await using (var visit = await Visit.StartAsync(Browsers, app, script, width, dark))
+        {
+            var page = visit.Page;
+            await page.GotoAsync(app.Address + "feeding/more");
+            await page.GetByRole(AriaRole.Link, new() { Name = "Files" }).ClickAsync();
+            await visit.LooksRightAsync(Named("files", script, width));
+            await page.GetByRole(AriaRole.Radio, new() { Name = "Nappies", Exact = true }).CheckAsync();
+            var table = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true }).ClickAsync());
+            Assert.EndsWith(".csv", table.SuggestedFilename);
+            var all = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Link, new() { Name = "Download everything" }).ClickAsync());
+            Assert.EndsWith(".json", all.SuggestedFilename);
+            using var reader = new StreamReader(await all.CreateReadStreamAsync());
+            file = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Files", Level = 1 })).ToBeVisibleAsync();
+        }
+
+        // Another household's Foyer, with nothing in it.
+        await using var empty = await FeedingApp.StartAsync(Containers);
+        await using var other = await Visit.StartAsync(Browsers, empty, script, width, dark);
+        var there = other.Page;
+        await there.GotoAsync(empty.Address + "feeding/files");
+        await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
+        await Expect(there.GetByText("Choose a file.")).ToBeVisibleAsync();
+        await there.GetByLabel("A file that Everything made").SetInputFilesAsync(new FilePayload { Name = "everything.json", MimeType = "application/json", Buffer = System.Text.Encoding.UTF8.GetBytes(file) });
+        await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
+        await Expect(there.GetByRole(AriaRole.Button, new() { Name = "Bring in 2" })).ToBeVisibleAsync();
+        await Expect(there.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true })).ToHaveCountAsync(0);
+        await other.LooksRightAsync(Named("files-found", script, width));
+        await there.GetByRole(AriaRole.Button, new() { Name = "Bring in 2" }).ClickAsync();
+        await Expect(there.GetByText("2 brought in")).ToBeVisibleAsync();
+        await other.LooksRightAsync(Named("files-in", script, width));
+        await there.GotoAsync(empty.Address + "feeding");
+        await Expect(there.GetByText("120").First).ToBeVisibleAsync();
+    }
+}

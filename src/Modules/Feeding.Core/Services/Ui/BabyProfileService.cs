@@ -19,7 +19,7 @@ namespace Feeding.Services.Ui;
 /// </summary>
 public class BabyProfileService
 {
-    private const string SettingsKey = "BabyProfile";
+    public const string SettingsKey = "BabyProfile";
 
     private readonly IDbContextFactory<FeedingContext> _contextFactory;
     private readonly Feeding.Services.IRealTimeService? _realTime;

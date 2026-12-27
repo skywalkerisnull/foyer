@@ -16,7 +16,7 @@ public partial class BoundaryTests(Containers containers)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static IReadOnlyList<Google.Protobuf.Reflection.ServiceDescriptor> Services =>
-        [.. new[] { FeedsReflection.Descriptor, MeasurementsReflection.Descriptor, EventsReflection.Descriptor, NappiesReflection.Descriptor, SleepReflection.Descriptor, MedicinesReflection.Descriptor, TodayReflection.Descriptor, TimelineReflection.Descriptor, VitaminDReflection.Descriptor, FormulaReflection.Descriptor, ChartsReflection.Descriptor, FoodsReflection.Descriptor, MealsReflection.Descriptor, ServingsReflection.Descriptor, ReactionsReflection.Descriptor, PlansReflection.Descriptor, RoomReflection.Descriptor, LumenReflection.Descriptor }.SelectMany(f => f.Services)];
+        [.. new[] { FeedsReflection.Descriptor, MeasurementsReflection.Descriptor, EventsReflection.Descriptor, NappiesReflection.Descriptor, SleepReflection.Descriptor, MedicinesReflection.Descriptor, TodayReflection.Descriptor, TimelineReflection.Descriptor, VitaminDReflection.Descriptor, FormulaReflection.Descriptor, ChartsReflection.Descriptor, FoodsReflection.Descriptor, MealsReflection.Descriptor, ServingsReflection.Descriptor, ReactionsReflection.Descriptor, PlansReflection.Descriptor, RoomReflection.Descriptor, LumenReflection.Descriptor, BabyReflection.Descriptor, FilesReflection.Descriptor }.SelectMany(f => f.Services)];
 
     [Fact]
     public async Task Every_route_comes_from_a_proto_and_every_method_has_one()
@@ -37,7 +37,7 @@ public partial class BoundaryTests(Containers containers)
         using var stranger = app.NewBrowser();
         using var child = await app.ApiAsync("child");
         using var nobody = await app.ApiAsync("nobody");
-        foreach (var path in (string[])["feeds", "nappies", "sleeps", "medicines", "doses", "measurements", "events", "vitamin-d", "formula-guide", "today", "timeline", "charts/days", "charts/doses", "charts/growth", "charts/solids", "charts/room", "lumen", "lumen/preview", "lumen/conversations", "foods", "food-kinds", "allergens", "meals"])
+        foreach (var path in (string[])["feeds", "nappies", "sleeps", "medicines", "doses", "measurements", "events", "vitamin-d", "formula-guide", "today", "timeline", "charts/days", "charts/doses", "charts/growth", "charts/solids", "charts/room", "baby", "files/export?kind=1", "lumen", "lumen/preview", "lumen/conversations", "foods", "food-kinds", "allergens", "meals"])
         {
             Assert.Equal(HttpStatusCode.Unauthorized, await stranger.StatusAsync(HttpMethod.Get, path));
             Assert.Equal(HttpStatusCode.NotFound, await child.StatusAsync(HttpMethod.Get, path));

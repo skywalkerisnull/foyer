@@ -113,4 +113,14 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     [McpServerTool(Name = "get_room_temperatures", Title = "The nursery's temperature", ReadOnly = true, OpenWorld = false)]
     [Description("The nursery's temperature in °C, averaged over parts of each day.")]
     public async Task<string> Room([Description(First)] string from, [Description(Last)] string to, CancellationToken ct) => tell.Of(await api.ChartRoomAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
+
+    [Rpc("GetExport")]
+    [McpServerTool(Name = "export_records", Title = "Records as a table", ReadOnly = true, OpenWorld = false)]
+    [Description("One kind of record on some days as CSV, a line each, in the household's own time. At most 92 days. list_entries has the ids; this is for a table.")]
+    public async Task<string> Export(Entry kind, [Description(First)] string from, [Description(Last)] string to, CancellationToken ct = default)
+    {
+        if (Telling.Date(to).DayNumber - Telling.Date(from).DayNumber >= 92) throw new McpException("Ask for 92 days or fewer.");
+        var file = kind switch { Entry.Feed => FileKind.Feeds, Entry.Nappy => FileKind.Nappies, Entry.Sleep => FileKind.Sleeps, Entry.Dose => FileKind.Doses, Entry.Measurement => FileKind.Measurements, Entry.Reaction => FileKind.Reactions, Entry.Event => FileKind.Events, _ => FileKind.Solids };
+        return System.Text.Encoding.UTF8.GetString((await api.ExportAsync(file, from, to, tell.Zone, ct)).Data).TrimStart('\uFEFF');
+    }
 }

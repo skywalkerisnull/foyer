@@ -44,6 +44,18 @@ public class CameraTests(Containers containers)
     }
 
     [Fact]
+    public async Task The_gateway_is_told_who_asks_and_the_page_never_is()
+    {
+        await using var gateway = await CameraGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Camera:Gateway=" + gateway.Address, "--Camera:User=foyer", "--Camera:Password=s3cret:x");
+        var browser = await app.SignInAsync("sam");
+        using var answer = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
+        Assert.Equal(HttpStatusCode.Created, answer.StatusCode);
+        Assert.Equal("Basic " + Convert.ToBase64String("foyer:s3cret:x"u8), gateway.Password);
+        Assert.DoesNotContain("s3cret", await browser.PageAsync("/feeding/camera"));
+    }
+
+    [Fact]
     public async Task Without_a_camera_or_with_it_unplugged_its_said()
     {
         await using var app = await FeedingApp.StartAsync(containers);

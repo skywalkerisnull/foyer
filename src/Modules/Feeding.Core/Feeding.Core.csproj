@@ -9,10 +9,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
-    <PackageReference Include="EPPlus" />
     <PackageReference Include="Markdig" />
-    <PackageReference Include="Microsoft.FeatureManagement.AspNetCore" />
-    <PackageReference Include="Microsoft.Bcl.TimeProvider" />
   </ItemGroup>
   <!-- What the web SDK gives today's app without asking. -->
   <ItemGroup>

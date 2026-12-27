@@ -1,0 +1,60 @@
+using Feeding.Data;
+using Feeding.Models.Environment;
+using Feeding.Services;
+using Feeding.Services.Ambient;
+using Foyer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Feeding.Module.Api;
+
+/// <summary>Takes the house's room temperatures from its sensors' gateway, every few minutes. With several servers one takes each round.</summary>
+internal sealed class RoomReadings(IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptions<EcowittOptions> options, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
+{
+    private readonly TimeSpan every = TimeSpan.FromMinutes(Math.Max(1, options.Value.PollMinutes));
+    private bool lost;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!options.Value.Enabled) return;
+        using var timer = new PeriodicTimer(every, clock);
+        do await TakeAsync(stoppingToken);
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>One round. The log says when the sensors stop answering and when they're back, not every round between.</summary>
+    public async Task TakeAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Telemetry.RoundAsync(FeedingModule.Id, "room readings", () => SaveAsync(ct));
+            if (lost) log.LogInformation("The room sensors answer again");
+            lost = false;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            if (!lost) log.LogWarning(e, "The room sensors can't be read; trying again each round");
+            lost = true;
+        }
+    }
+
+    private async Task SaveAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var readings = await scope.ServiceProvider.GetRequiredService<IEcowittClient>().GetReadingsAsync(ct);
+        if (readings.Count == 0) return;
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        await using var turn = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.room'))", ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var since = now - every + TimeSpan.FromSeconds(30);
+        if (await db.EnvironmentReadings.AnyAsync(r => r.RecordedAt > since, ct)) return;
+        db.EnvironmentReadings.AddRange(readings.Select(r => new EnvironmentReading { RecordedAt = now, Source = "ecowitt", Channel = r.Channel, SensorName = r.Name, TemperatureCelsius = r.TemperatureCelsius, HumidityPercent = r.HumidityPercent }));
+        await db.SaveChangesAsync(ct);
+        await turn.CommitAsync(ct);
+        await changes.NotifyEnvironmentChangedAsync();
+    }
+}

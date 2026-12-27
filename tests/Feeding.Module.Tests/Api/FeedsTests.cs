@@ -10,7 +10,7 @@ public class FeedsTests(Containers containers)
 
     private static async Task SqlAsync(FeedingApp app, string sql)
     {
-        await using var data = NpgsqlDataSource.Create(app.Database);
+        await using var data = NpgsqlDataSource.Create(app.Tables);
         await using var command = data.CreateCommand(sql);
         await command.ExecuteNonQueryAsync(Ct);
     }

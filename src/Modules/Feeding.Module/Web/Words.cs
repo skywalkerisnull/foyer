@@ -39,6 +39,17 @@ internal static class Words
 
     public static string Count(int n, string one, string many) => $"{n} {(n == 1 ? one : many)}";
 
+    /// <summary>In days for a fortnight, in weeks for three months, and then in months.</summary>
+    public static string Age(DateOnly born, DateOnly today)
+    {
+        var days = today.DayNumber - born.DayNumber;
+        if (days < 0) return "Not born yet";
+        if (days < 14) return Count(days, "day", "days") + " old";
+        var months = (today.Year - born.Year) * 12 + today.Month - born.Month - (today.Day < born.Day ? 1 : 0);
+        if (months < 3) return Count(days / 7, "week", "weeks") + " old";
+        return months < 24 ? Count(months, "month", "months") + " old" : List(Count(months / 12, "year", "years"), months % 12 > 0 ? Count(months % 12, "month", "months") : "") + " old";
+    }
+
     private static string Amount(int? ml, string note) => ml is null ? note : $"{ml} mL";
     private static string Size(NappySize size) => size switch { NappySize.Small => "S", NappySize.Medium => "M", _ => "L" };
 }

@@ -61,7 +61,8 @@ public class ToolTests(Containers containers)
         var methods = typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))
             .Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!).SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToHashSet();
         var tools = new FeedingModule().Tools.SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
-        Assert.Empty(methods.Except(tools));
+        // A file is more than an assistant can send in a call.
+        Assert.Equal(["ImportRecords"], methods.Except(tools));
         Assert.Empty(tools.Except(methods));
     }
 
@@ -166,6 +167,10 @@ public class ToolTests(Containers containers)
         Assert.NotNull(dose["medicine"]!["status"]!["nextDoseTime"]);
         // Its notes are where an amount is kept, so they're seen whole, however long.
         var amount = string.Concat(Enumerable.Repeat("With food. ", 12)) + "10 mL";
+        var (told, baby) = await helper.AskAsync("change_baby", new { birthDate = "2026-06-01", notes = "Eczema" });
+        Assert.Contains("Date of birth: “01/06/2026”. It was: “Not said”.", told);
+        Assert.DoesNotContain("Name:", told);
+        Assert.Contains("2026-06-01", baby);
         var noted = await helper.AskAsync("change_medicine", new { id, notes = amount });
         Assert.Contains("10 mL", noted.Asked);
         Assert.Equal(amount, (string)JsonNode.Parse(noted.Text)!["notes"]!);

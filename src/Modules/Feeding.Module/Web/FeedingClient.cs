@@ -12,6 +12,8 @@ public sealed class ApiChangedException() : Exception("The record has changed si
 public sealed class FeedingClient(HttpClient http) : ApiClient(http)
 {
     private const string At = "feeding/v1/";
+    /// <summary>For files, which aren't messages.</summary>
+    private readonly HttpClient files = http;
 
     public Task<GetTodayResponse> TodayAsync(string zone, CancellationToken ct) => SendAsync<GetTodayResponse>(HttpMethod.Get, $"{At}today?time_zone={Uri.EscapeDataString(zone)}", null, ct);
     public async Task<IReadOnlyList<TimelineEntry>> TimelineAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
@@ -83,7 +85,8 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
         }
     }
 
-    private static string One(string kind, int id) => At + kind switch
+    /// <summary>There's one baby, so that has no number.</summary>
+    private static string One(string kind, int id) => kind == "baby" ? At + "baby" : At + kind switch
     {
         "feed" => "feeds/", "nappy" => "nappies/", "sleep" => "sleeps/", "dose" => "doses/", "measurement" => "measurements/", "event" => "events/", "medicine" => "medicines/", "reaction" => "reactions/",
         // A food or a meal as it was given, and then as something to give.
@@ -93,6 +96,31 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     public Task<Sleep> StartSleepAsync(StartSleepRequest start, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps:start", start, ct);
     public Task<Sleep> EndSleepAsync(int id, Google.Protobuf.WellKnownTypes.Timestamp? at, CancellationToken ct) =>
         SendAsync<Sleep>(HttpMethod.Post, $"{At}sleeps/{id}:end{(at is null ? "" : "?end_time=" + Iso(at.ToDateTime()))}", null, ct);
+
+    public async Task<(byte[] Data, string Type)> ExportAsync(FileKind kind, string first, string last, string zone, CancellationToken ct)
+    {
+        var url = $"{At}files/export?kind={(int)kind}&first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}";
+        using var response = await files.GetAsync(url, ct);
+        // What it refuses is said as for any other call.
+        if (!response.IsSuccessStatusCode) await SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Get, url, null, ct);
+        return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.MediaType ?? "");
+    }
+
+    public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, CancellationToken ct)
+    {
+        using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/json") } };
+        using var response = await files.PostAsync($"{At}files:import?save={(save ? "true" : "false")}", content, ct);
+        var text = await response.Content.ReadAsStringAsync(ct);
+        switch (response.StatusCode)
+        {
+            case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();
+            case HttpStatusCode.Forbidden: throw new ApiForbiddenException();
+            case HttpStatusCode.BadRequest: throw new ApiValidationException(System.Text.Json.Nodes.JsonNode.Parse(text)?["message"]?.GetValue<string>() ?? "That file can't be read.", new Dictionary<string, string>());
+        }
+
+        response.EnsureSuccessStatusCode();
+        return JsonParser.Default.Parse<ImportRecordsResponse>(text);
+    }
 
     public Task<GetLumenResponse> LumenAsync(CancellationToken ct) => SendAsync<GetLumenResponse>(HttpMethod.Get, At + "lumen", null, ct);
     public Task<GetLumenPreviewResponse> LumenPreviewAsync(LumenSubject about, string zone, CancellationToken ct) =>
