@@ -22,7 +22,7 @@ public sealed partial class ConnectionTests(Services services)
     private static Task<HttpResponseMessage> ConnectHouseAsync(HttpClient http, string token = Outside.HouseToken, string address = House) =>
         http.PutAsJsonAsync("/v1/connections/home-assistant", new { address, token }, Ct);
 
-    private static async Task<HttpResponseMessage> PostAsync(HttpClient browser, string to, params (string, string)[] fields)
+    internal static async Task<HttpResponseMessage> PostAsync(HttpClient browser, string to, params (string, string)[] fields)
     {
         var token = Field().Match(await browser.GetStringAsync("/connections", Ct)).Groups[1].Value;
         return await browser.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
@@ -131,7 +131,7 @@ public sealed partial class ConnectionTests(Services services)
     }
 
     /// <summary>To Microsoft and back, as a browser goes. The mock provider stands in for it.</summary>
-    private static async Task<Uri> AgreeAsync(HttpClient browser, string account = "alex")
+    internal static async Task<Uri> AgreeAsync(HttpClient browser, string account = "alex")
     {
         var sent = await PostAsync(browser, "/connections/microsoft-365");
         Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);

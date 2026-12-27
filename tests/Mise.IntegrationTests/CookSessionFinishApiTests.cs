@@ -8,7 +8,7 @@ using Mise.Server.Plans;
 namespace Mise.IntegrationTests;
 
 /// <summary><c>/v1/cook-sessions/{id}:finish</c>: marks the meal cooked, freezes the extra and keeps the note.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class CookSessionFinishApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

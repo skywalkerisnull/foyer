@@ -1,0 +1,139 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+import "potager/garden/v1/plants.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// A plant in a bed, from going in to being finished with. Changing them needs "potager.plan".
+service PlantingService {
+  // Lists plantings, the newest first. With no filter: everything there has ever been.
+  rpc ListPlantings(ListPlantingsRequest) returns (ListPlantingsResponse) {
+    option (google.api.http) = {get: "/v1/plantings"};
+  }
+
+  // Records something sown or planted. Without a ready_on, it's worked out from the plant's days to harvest.
+  rpc CreatePlanting(CreatePlantingRequest) returns (CreatePlantingResponse) {
+    option (google.api.http) = {
+      post: "/v1/plantings"
+      body: "planting"
+      response_body: "planting"
+    };
+  }
+
+  // Replaces what's said of a planting: its bed, dates, note, and how it went. An empty ready_on is worked out again; an empty
+  // finished_on means it's still growing.
+  rpc UpdatePlanting(UpdatePlantingRequest) returns (UpdatePlantingResponse) {
+    option (google.api.http) = {
+      put: "/v1/plantings/{planting.id}"
+      body: "planting"
+      response_body: "planting"
+    };
+  }
+
+  // Says a planting is finished, and how it went. Its bed is free again. One that's finished already is left as it is.
+  rpc FinishPlanting(FinishPlantingRequest) returns (FinishPlantingResponse) {
+    option (google.api.http) = {
+      post: "/v1/plantings/{id}:finish"
+      body: "*"
+      response_body: "planting"
+    };
+  }
+
+  // Removes a planting recorded by mistake. What was picked from it is kept.
+  rpc DeletePlanting(DeletePlantingRequest) returns (DeletePlantingResponse) {
+    option (google.api.http) = {delete: "/v1/plantings/{id}"};
+  }
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_WELL = 1;
+  OUTCOME_SO_SO = 2;
+  OUTCOME_FAILED = 3;
+}
+
+message Planting {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // Required.
+  string plant_id = 2;
+  // Output only.
+  string plant_name = 3;
+  // Required while it's growing. Empty once it's finished and its bed has been removed.
+  string bed_id = 4;
+  // Output only.
+  string bed_name = 5;
+  // When it was sown or planted. Empty on create means today.
+  string started_on = 6;
+  // How. Unspecified on create means the plant's own way.
+  Start start = 7;
+  // When to expect the first of it.
+  string ready_on = 8;
+  // Whether that day has come and it isn't finished. Output only.
+  bool ready = 9;
+  // Empty while it's growing.
+  string finished_on = 10;
+  // How it went, once it's finished.
+  Outcome outcome = 11;
+  // Up to 500 characters: the variety, how many, what to do differently.
+  string note = 12;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if
+  // it's been changed since. Empty on an update means whatever is there.
+  string revision = 13;
+}
+
+message ListPlantingsRequest {
+  // Only what's still in the ground.
+  bool growing = 1;
+  // Only what's expected on or after this day.
+  string ready_from = 2;
+  // Only what's expected on or before this day.
+  string ready_to = 3;
+}
+
+message ListPlantingsResponse {
+  repeated Planting plantings = 1;
+}
+
+message CreatePlantingRequest {
+  Planting planting = 1;
+}
+
+message CreatePlantingResponse {
+  // The planting as stored.
+  Planting planting = 1;
+}
+
+message UpdatePlantingRequest {
+  // The planting, with its id.
+  Planting planting = 1;
+}
+
+message UpdatePlantingResponse {
+  // The planting as stored.
+  Planting planting = 1;
+}
+
+message FinishPlantingRequest {
+  string id = 1;
+  // Empty means today.
+  string finished_on = 2;
+  // Required.
+  Outcome outcome = 3;
+  // Added to the planting's own note.
+  string note = 4;
+}
+
+message FinishPlantingResponse {
+  // The planting as stored.
+  Planting planting = 1;
+}
+
+message DeletePlantingRequest {
+  string id = 1;
+}
+
+message DeletePlantingResponse {}

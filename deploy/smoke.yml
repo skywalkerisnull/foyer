@@ -10,6 +10,7 @@ x-foyer: &foyer
 x-split: &split
   <<: *settings
   ConnectionStrings__foyer: Host=db;Username=postgres;Password=smoke;Database=split
+  Self__FrontUrl: http://front:8080/
 services:
   db:
     image: postgres:17-alpine

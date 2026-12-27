@@ -12,7 +12,7 @@ namespace Mise.IntegrationTests;
 /// works out DONE on read, lets any member manage any timer, and announces changes on <c>/hubs/cook</c>.
 /// The timers are household-wide and other tests make them too, so each test finds its own by id or label.
 /// </summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class KitchenTimersApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

@@ -1,0 +1,97 @@
+using Potager.Rules;
+
+namespace Potager.UnitTests;
+
+public class JobRulesTests
+{
+    private static readonly DateOnly Today = new(2027, 1, 15);
+    private static readonly Guid Id = Guid.NewGuid();
+
+    private static IReadOnlyList<DueJob> Due(BedToTend? bed = null, PlantToSow? sow = null, PlantToPick? pick = null, (JobSort Sort, int DaysAgo)? tick = null) =>
+        JobRules.Due(bed is null ? [] : [bed], sow is null ? [] : [sow], pick is null ? [] : [pick], tick is { } t ? new Dictionary<JobKey, DateOnly> { [new(t.Sort, Id)] = Today.AddDays(-t.DaysAgo) } : [], Today);
+
+    private static BedToTend Bed(int? water = 2, int? feed = null, int? since = 30) => new(Id, "Back fence", ["Tomatoes", "Basil"], water, feed, since is { } s ? Today.AddDays(-s) : null);
+
+    [Theory]
+    [InlineData(null, true), InlineData(0, false), InlineData(1, false), InlineData(2, true), InlineData(9, true)]
+    public void Watering_comes_round_from_when_it_was_last_done(int? daysAgo, bool due) => Assert.Equal(due ? 1 : 0, Due(Bed(), tick: daysAgo is { } d ? (JobSort.Water, d) : null).Count);
+
+    [Fact]
+    public void A_bed_that_asks_for_nothing_or_has_nothing_in_it_is_left_alone()
+    {
+        Assert.Empty(Due(Bed(water: null)));
+        Assert.Empty(Due(Bed(since: null)));
+    }
+
+    [Fact]
+    public void What_was_done_before_this_went_in_doesnt_count()
+    {
+        Assert.Single(Due(Bed(water: 30, since: 0), tick: (JobSort.Water, 1)));
+        Assert.Equal("Water Back fence", Due(Bed(water: 30, since: 0), tick: (JobSort.Water, 1))[0].Title);
+    }
+
+    [Fact]
+    public void Feeding_is_by_the_week_and_says_what_and_when()
+    {
+        Assert.Empty(Due(Bed(null, 2), tick: (JobSort.Feed, 13)));
+        var job = Assert.Single(Due(Bed(null, 2), tick: (JobSort.Feed, 14)));
+        Assert.Equal(("Feed Back fence", "Tomatoes, Basil. Every 2 weeks, last done Friday 1 January", false), (job.Title, job.Detail, job.Pressing));
+        Assert.Equal("Tomatoes, Basil. Every week", Due(Bed(null, 1))[0].Detail);
+    }
+
+    [Theory]
+    [InlineData(8, 1, null, null, "Last weeks: until Sunday 31 January", true)]
+    [InlineData(8, 2, null, null, "Until Sunday 28 February", false)]
+    [InlineData(8, 1, "2026-07-31", null, "Last weeks: until Sunday 31 January", true)] // last season's
+    [InlineData(8, 1, "2026-08-01", null, null, false)] // this season's, begun last year
+    [InlineData(8, 1, null, "2026-09-01", null, false)] // ticked off
+    [InlineData(8, 1, null, "2026-07-01", "Last weeks: until Sunday 31 January", true)]
+    [InlineData(3, 5, null, null, null, false)]
+    [InlineData(1, 12, null, null, null, false)]
+    public void Sowing_is_once_a_season(int from, int to, string? started, string? ticked, string? says, bool pressing)
+    {
+        static DateOnly? D(string? d) => d is null ? null : DateOnly.Parse(d, System.Globalization.CultureInfo.InvariantCulture);
+        var jobs = JobRules.Due([], [new(Id, "Tomatoes", false, new(from, to), D(started))], [], D(ticked) is { } t ? new Dictionary<JobKey, DateOnly> { [new(JobSort.Sow, Id)] = t } : [], Today);
+        Assert.Equal(says, jobs.SingleOrDefault()?.Detail);
+        Assert.Equal(pressing, jobs.SingleOrDefault()?.Pressing == true);
+    }
+
+    [Fact]
+    public void A_clove_is_planted_not_sown() => Assert.Equal("Plant garlic", Due(sow: new(Id, "Garlic", true, new(1, 3), null))[0].Title);
+
+    private static PlantToPick Pick(int readyIn, int? pickedAgo = null) => new(Id, "Tomatoes", "Back fence", Today.AddDays(readyIn), pickedAgo is { } p ? Today.AddDays(-p) : null);
+
+    [Theory]
+    [InlineData(8, null, null, null)]
+    [InlineData(7, null, null, "Tomatoes: nearly ready|Back fence. From Friday 22 January")]
+    [InlineData(1, null, null, "Tomatoes: nearly ready|Back fence. From tomorrow")]
+    [InlineData(3, null, 1, null)] // looked at
+    [InlineData(3, 0, null, null)] // picked early
+    [InlineData(0, null, null, "Pick tomatoes|Back fence. Ready from today")]
+    [InlineData(-1, null, 3, "Pick tomatoes|Back fence. Ready since yesterday")] // looked at before it was ready
+    [InlineData(-20, 6, null, null)]
+    [InlineData(-20, 7, null, "Pick tomatoes|Back fence. Last picked Friday 8 January")]
+    [InlineData(-20, 9, 2, null)] // ticked since
+    [InlineData(-20, 2, 9, null)]
+    public void Picking_comes_up_a_week_ahead_then_each_week(int readyIn, int? pickedAgo, int? tickedAgo, string? says)
+    {
+        var job = Due(pick: Pick(readyIn, pickedAgo), tick: tickedAgo is { } t ? (JobSort.Harvest, t) : null).SingleOrDefault();
+        Assert.Equal(says, job is null ? null : $"{job.Title}|{job.Detail}");
+        if (job is not null) Assert.Equal(readyIn <= 0, job.Pressing);
+    }
+
+    [Fact]
+    public void What_cant_wait_comes_first()
+    {
+        var jobs = JobRules.Due([Bed()], [new(Guid.NewGuid(), "Carrots", false, new(1, 1), null), new(Guid.NewGuid(), "Beans", false, new(1, 6), null)], [new(Guid.NewGuid(), "Snow peas", null, Today, null)], new Dictionary<JobKey, DateOnly>(), Today);
+        Assert.Equal(["Pick snow peas", "Sow carrots", "Sow beans", "Water Back fence"], jobs.Select(j => j.Title));
+    }
+
+    [Fact]
+    public void A_key_reads_back_and_nothing_else_does()
+    {
+        var key = new JobKey(JobSort.Water, Id);
+        Assert.Equal(key, JobKey.Parse(key.ToString()));
+        foreach (var bad in (string[])["", "water", "water-", "dig-" + Id, "1-" + Id, Id.ToString()]) Assert.Null(JobKey.Parse(bad));
+    }
+}

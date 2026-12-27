@@ -66,7 +66,7 @@ public sealed class Arrangement : IAsyncDisposable
         var modules = split ? name : string.Join(',', (string[])["foyer", .. parts]);
         var app = FoyerApp.Create(
         [
-            "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Modules={modules}",
+            "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Self:FrontUrl=http://127.0.0.1:{ports["foyer"]}/", $"--Modules={modules}",
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
             $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Microsoft365:Offered=true", "--Auth:Assistants:helper=Helper", "--Auth:Assistants:other=Other",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,

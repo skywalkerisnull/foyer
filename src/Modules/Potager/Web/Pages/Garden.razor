@@ -1,0 +1,64 @@
+@page "/potager/garden"
+@inject PotagerClient Api
+@inject GardenClock Clock
+<PageTitle>Garden</PageTitle>
+@if (beds is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Garden</h1></div>
+        @if (beds.Count == 0)
+        {
+            <section class="empty">
+                <h2>No beds yet</h2>
+                <p>@(may ? "Add the places things grow: a bed, a pot, or a tree. Then say what's in each." : "Whoever looks after the garden can add some.")</p>
+                @if (may) { <div class="btns"><a class="btn p" href="/potager/beds/new"><Icon Name="plus" />Add a bed, pot or tree</a></div> }
+            </section>
+        }
+        else if (may)
+        {
+            <div class="btns"><a class="btn p" href="/potager/plantings/new"><Icon Name="plus" />Plant something</a><a class="btn" href="/potager/beds/new">Add a bed, pot or tree</a></div>
+        }
+        @foreach (var bed in beds)
+        {
+            <section id="bed-@bed.Id">
+                <div class="sh"><h2>@bed.Name</h2>@if (may) { <a href="/potager/beds/@bed.Id" aria-label="Edit @bed.Name">Edit</a> }</div>
+                <p class="n">@GardenText.Bed(bed)</p>
+                @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
+                @foreach (var g in bed.Growing)
+                {
+                    <a class="li" href="/potager/plantings/@g.PlantingId"><span class="grow"><strong>@g.PlantName</strong><small>@GardenText.Ready(g.ReadyOn, g.Ready, Clock.Today)</small></span><Icon Name="right" /></a>
+                }
+                @if (bed.Growing.Count == 0 && bed.Kind != BedKind.Tree)
+                {
+                    <div><div class="li"><span class="grow">Nothing growing here</span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant something</a> }</div></div>
+                }
+            </section>
+        }
+        @if (past.Count > 0)
+        {
+            <section>
+                <h2>Finished lately</h2>
+                @foreach (var p in past)
+                {
+                    <a class="li" href="/potager/plantings/@p.Id"><span class="grow"><strong>@p.PlantName</strong><small>@string.Join(" · ", new[] { p.BedName, GardenText.Day(p.FinishedOn, Clock.Today), GardenText.Of(GardenText.Outcomes, p.Outcome) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Bed>? beds;
+    private IReadOnlyList<Planting> past = [];
+    private bool may;
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        var all = Api.PlantingsAsync(ct: Context.RequestAborted);
+        var found = await Api.BedsAsync(Context.RequestAborted);
+        past = [.. (await all).Where(p => p.FinishedOn.Length > 0).OrderByDescending(p => p.FinishedOn, StringComparer.Ordinal).Take(8)];
+        beds = found;
+    }
+}

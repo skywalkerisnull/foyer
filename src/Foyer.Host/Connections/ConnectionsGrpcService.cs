@@ -38,7 +38,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     {
         var (person, ct) = (await WhoseAsync(request.Id, context), context.CancellationToken);
         if (await store.FindAsync(request.Id, person, ct) is { } connection) tokens.Forget(connection.Id);
-        await store.RemoveAsync(request.Id, person, ct);
+        await store.RemoveAsync(request.Id, person);
         return new();
     }
 
@@ -116,7 +116,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         Id = service, Shared = service == ConnectionStore.HomeAssistant,
         Name = service == ConnectionStore.HomeAssistant ? "Home Assistant" : "Microsoft 365",
         About = service == ConnectionStore.HomeAssistant ? "For the whole house: how things around it are, and telling it what's happening in Foyer."
-            : "Your own account. Foyer reads your calendars and never changes them. Nobody else sees them unless you share them.",
+            : "Your own account. Foyer reads your calendars and never changes them. The family sees only when you're busy, until you share more.",
         State = c is null ? ConnectionState.NotConnected : c.State switch { ConnectionEntity.Working => ConnectionState.Working, ConnectionEntity.Failing => ConnectionState.NotAnswering, _ => ConnectionState.NeedsAgain },
         Account = c?.Account ?? "", Address = c?.Address ?? "", ConnectedAt = c?.ConnectedAt.ToTimestamp(), WorkedAt = c?.WorkedAt?.ToTimestamp(),
     };

@@ -1,0 +1,138 @@
+using System.Globalization;
+using Foyer.Contracts.Home.V1;
+using Foyer.Host.Connections;
+using Foyer.Host.Data;
+using Foyer.Host.Home;
+using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
+using Google.Protobuf.WellKnownTypes;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+
+namespace Foyer.Host.Calendar;
+
+[Authorize(Policy = Policies.Member)]
+internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, PartsGateway gateway, TimeProvider clock, IConfiguration configuration) : CalendarService.CalendarServiceBase
+{
+    /// <summary>Missed twice, and a bit.</summary>
+    private static readonly TimeSpan Late = TimeSpan.FromMinutes(40);
+
+    public override async Task<ListCalendarEntriesResponse> ListCalendarEntries(ListCalendarEntriesRequest request, ServerCallContext context)
+    {
+        if (!TryDay(request.FirstDay, out var first)) throw RpcErrors.Invalid("first_day", "Give a day, like 2026-12-27.");
+        if (!TryDay(request.LastDay, out var last) || last < first || last.DayNumber - first.DayNumber >= IDates.MostDays) throw RpcErrors.Invalid("last_day", $"Give a day from the first on, {IDates.MostDays} days at most.");
+        var ct = context.CancellationToken;
+        var asked = gateway.DatesAsync(first, last, context.GetHttpContext().User, ct);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        // A day wider at each end than any zone needs; which day each is on is settled below.
+        var (from, to) = (Midnight(first).AddDays(-1), Midnight(last).AddDays(2));
+        var kept = await (from e in db.CalendarEvents.AsNoTracking()
+                          join c in db.Calendars on e.CalendarId equals c.Id
+                          join p in db.People on c.PersonId equals p.Id
+                          // Only while they're connected, so what they can no longer see to is never on show.
+                          where e.StartsAt < to && e.EndsAt >= @from && c.IsListed && db.Connections.Any(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId == p.Id)
+                          select new { Event = e, p.Id, p.Name }).ToListAsync(ct);
+        var entries = new List<(int Kind, TimeOnly At, CalendarEntry Entry)>();
+        foreach (var k in kept)
+        {
+            var (starts, ends) = k.Event.AllDay ? (k.Event.StartsAt.UtcDateTime, k.Event.EndsAt.UtcDateTime) : (TimeZoneInfo.ConvertTime(k.Event.StartsAt, zone).DateTime, TimeZoneInfo.ConvertTime(k.Event.EndsAt, zone).DateTime);
+            // Until midnight is the day before, not the next one too.
+            var firstDay = DateOnly.FromDateTime(starts);
+            var lastDay = DateOnly.FromDateTime(ends > starts ? ends.AddTicks(-1) : ends);
+            if (lastDay < first || firstDay > last) continue;
+            entries.Add((k.Event.AllDay ? 0 : 1, TimeOnly.FromDateTime(starts), new()
+            {
+                FirstDay = Say(firstDay), LastDay = Say(lastDay), Title = k.Event.Title ?? "", Detail = k.Event.Place ?? "", PersonId = k.Id.ToString(), PersonName = k.Name,
+                StartTime = k.Event.AllDay ? null : k.Event.StartsAt.ToTimestamp(), EndTime = k.Event.AllDay ? null : k.Event.EndsAt.ToTimestamp(),
+            }));
+        }
+
+        var parts = await asked;
+        foreach (var part in parts)
+        {
+            foreach (var item in (part.Answer ?? []).Where(i => i.Day >= first && i.Day <= last))
+            {
+                entries.Add((item.Time is null ? 2 : 1, item.Time ?? default, new()
+                {
+                    FirstDay = Say(item.Day), LastDay = Say(item.Day), Title = item.Title, Detail = item.Detail, Part = part.Part.Id, Path = item.Path,
+                    StartTime = item.Time is { } at ? At(item.Day, at, zone).ToTimestamp() : null,
+                }));
+            }
+        }
+
+        var before = clock.GetUtcNow() - Late;
+        var behind = await (from c in db.Calendars.AsNoTracking()
+                            join p in db.People on c.PersonId equals p.Id
+                            where c.IsListed && c.Sharing != CalendarEntity.NotShared && (c.ReadAt == null || c.ReadAt < before) && db.Connections.Any(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId == p.Id)
+                            group c by p.Name into g
+                            select new { g.Key, Read = g.Any(c => c.ReadAt == null) ? null : g.Min(c => c.ReadAt) }).ToListAsync(ct);
+        return new()
+        {
+            // The order parts and calendars gave stays, for things at the same time.
+            Entries = { entries.OrderBy(e => e.Entry.FirstDay, StringComparer.Ordinal).ThenBy(e => e.Kind).ThenBy(e => e.At).Select(e => e.Entry) },
+            UnavailableParts = { parts.Where(p => p.Answer is null).Select(p => p.Part.Id) },
+            Behind = { behind.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => new CalendarBehind { PersonName = b.Key, ReadTime = b.Read?.ToTimestamp() }) },
+        };
+    }
+
+    public override async Task<ListCalendarsResponse> ListCalendars(ListCalendarsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        if (await MeAsync(context) is not { } me) return new();
+        var connected = await connections.FindAsync(ConnectionStore.Microsoft365, me, ct) is not null;
+        var mine = await MineAsync(me, ct);
+        // Just connected: they needn't wait for the next round to choose.
+        if (connected && mine.Count == 0)
+        {
+            await reader.ReadSoonAsync(me, ct);
+            mine = await MineAsync(me, ct);
+        }
+
+        return new() { Connected = connected, Calendars = { mine.Select(ToContract) } };
+    }
+
+    public override async Task<UpdateCalendarResponse> UpdateCalendar(UpdateCalendarRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var sharing = (short)request.Sharing;
+        if (sharing is < CalendarEntity.NotShared or > CalendarEntity.Full) throw RpcErrors.Invalid("sharing", "Choose how much of it to share.");
+        // Someone else's doesn't exist.
+        if (await MeAsync(context) is not { } me || !Guid.TryParse(request.Id, out var id)) throw RpcErrors.NotFound("Calendar");
+        bool changed;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var held = await db.Calendars.FromSql($"SELECT * FROM home.calendars WHERE id = {id} AND person_id = {me} AND is_listed FOR UPDATE").AsNoTracking().ToListAsync(ct);
+            if (held is not [{ } calendar]) throw RpcErrors.NotFound("Calendar");
+            changed = calendar.Sharing != sharing;
+            if (changed)
+            {
+                // Sharing more, what there was can stay until the rest has been read.
+                if (sharing < calendar.Sharing) await db.CalendarEvents.Where(e => e.CalendarId == id).ExecuteDeleteAsync(ct);
+                await db.Calendars.Where(c => c.Id == id).ExecuteUpdateAsync(c => c.SetProperty(x => x.Sharing, sharing).SetProperty(x => x.ReadAt, (DateTimeOffset?)null), ct);
+                await transaction.CommitAsync(ct);
+            }
+        }
+
+        // If it can't be just now, the next round does.
+        if (changed && sharing != CalendarEntity.NotShared) await reader.ReadSoonAsync(me, ct, id);
+        return new() { Calendar = ToContract(await db.Calendars.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw RpcErrors.NotFound("Calendar")) };
+    }
+
+    private Task<List<CalendarEntity>> MineAsync(Guid me, CancellationToken ct) => db.Calendars.AsNoTracking().Where(c => c.PersonId == me && c.IsListed).OrderByDescending(c => c.IsMain).ThenBy(c => c.Name).ThenBy(c => c.Id).ToListAsync(ct);
+
+    private async Task<Guid?> MeAsync(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) is { } signIn
+        ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(context.CancellationToken) : null;
+
+    private static Contracts.Home.V1.Calendar ToContract(CalendarEntity c) => new() { Id = c.Id.ToString(), Name = c.Name, Sharing = (CalendarSharing)c.Sharing, ReadTime = c.ReadAt?.ToTimestamp() };
+
+    private static DateTimeOffset Midnight(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+    private static bool TryDay(string text, out DateOnly day) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day) && day.Year is > 2000 and < 2200;
+    private static string Say(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static DateTimeOffset At(DateOnly day, TimeOnly time, TimeZoneInfo zone)
+    {
+        var local = day.ToDateTime(time, DateTimeKind.Unspecified);
+        return new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime();
+    }
+}

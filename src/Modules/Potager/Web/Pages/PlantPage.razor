@@ -1,0 +1,131 @@
+@page "/potager/plants/new"
+@page "/potager/plants/{Id:guid}"
+@inject PotagerClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@title</h1></div>
+        @if (Kept is not null) { <p class="wrong">It's been planted or picked, so it's part of the garden's history. Take it off your list instead.</p> }
+        @if (plant is not null)
+        {
+            <section>
+                @foreach (var (label, text) in facts)
+                {
+                    <div class="li"><span class="grow">@label</span><strong>@text</strong></div>
+                }
+                @if (plant.Note.Length > 0) { <p>@plant.Note</p> }
+                @if (plant.Source.Length > 0) { <p class="n">Figures from: @plant.Source</p> }
+                @if (may) { <div class="btns"><a class="btn p" href="/potager/plantings/new?plant=@plant.Id">Plant some</a></div> }
+            </section>
+        }
+        @if (may)
+        {
+            <section>
+                @if (plant is not null) { <h2>Change it</h2><p class="n">Every figure is yours to correct.</p> }
+                <form method="post" @onsubmit="SaveAsync" @formname="plant" novalidate>
+                    <AntiforgeryToken />
+                    <Field Id="name" Label="Name" Hint="As the kitchen would say it: tomatoes." Error="@Error("name")"><input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="60" autocomplete="off" aria-invalid="@(Error("name") is null ? null : "true")" aria-describedby="name-hint name-error" /></Field>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Chosen" value="true" checked="@Form.Chosen" />On our list: remind us when it can go in</label></div>
+                    <Field Id="start" Label="How it's started" Error="@Error("start")">
+                        <select class="box" id="start" name="Form.Start" aria-describedby="start-error">@foreach (var (value, name) in GardenText.Starts) { <option value="@value" selected="@(Form.Start == value)">@name</option> }</select>
+                    </Field>
+                    <Field Id="from" Label="First month to start it" Error="@Error("sow_from")">@Month("from", "Form.From", Form.From)</Field>
+                    <Field Id="to" Label="Last month to start it" Hint="It can go over the new year: August to January." Error="@Error("sow_to")">@Month("to", "Form.To", Form.To)</Field>
+                    <Field Id="days" Label="Days to harvest, at the soonest" Error="@Error("days_from")">@Number("days", "Form.Days", Form.Days, 3650)</Field>
+                    <Field Id="days2" Label="Days to harvest, at the latest" Error="@Error("days_to")">@Number("days2", "Form.DaysTo", Form.DaysTo, 3650)</Field>
+                    <Field Id="space" Label="Centimetres apart, at the closest" Error="@Error("spacing_from_cm")">@Number("space", "Form.Space", Form.Space, 2000)</Field>
+                    <Field Id="space2" Label="Centimetres apart, at the widest" Error="@Error("spacing_to_cm")">@Number("space2", "Form.SpaceTo", Form.SpaceTo, 2000)</Field>
+                    <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                    <Field Id="source" Label="Where the figures came from" Error="@Error("source")"><input class="box" id="source" name="Form.Source" value="@Form.Source" maxlength="200" autocomplete="off" aria-describedby="source-error" /></Field>
+                    <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/plants">Cancel</a></div>
+                </form>
+            </section>
+            @if (plant is not null)
+            {
+                <section>
+                    <h2>Remove @plant.Name</h2>
+                    <p class="n">Only one that's never been planted or picked.</p>
+                    <form method="post" action="/potager/plants/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@plant.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
+                </section>
+            }
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Name { get; set; }
+        public bool Chosen { get; set; }
+        public Start Start { get; set; }
+        public int From { get; set; }
+        public int To { get; set; }
+        public string? Days { get; set; }
+        public string? DaysTo { get; set; }
+        public string? Space { get; set; }
+        public string? SpaceTo { get; set; }
+        public string? Note { get; set; }
+        public string? Source { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "plant")] private Input? Form { get; set; }
+    [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Plant? plant;
+    private (string, string)[] facts = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Add a plant";
+    private bool may;
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    private static RenderFragment Month(string id, string name, int chosen) =>
+        @<select class="box" id="@id" name="@name" aria-describedby="@(id)-error"><option value="0">Not known</option>@for (var m = 1; m <= 12; m++) { <option value="@m" selected="@(m == chosen)">@GardenText.Months[m - 1]</option> }</select>;
+
+    private static RenderFragment Number(string id, string name, string? value, int most) =>
+        @<input class="box" type="number" min="1" max="@most" inputmode="numeric" id="@id" name="@name" value="@value" aria-describedby="@(id)-error" />;
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        if (Id is { } id)
+        {
+            plant = (await Api.PlantsAsync(Context.RequestAborted)).FirstOrDefault(p => p.Id == id.ToString()) ?? throw new ApiNotFoundException();
+            title = plant.Name;
+            facts = [.. new[]
+            {
+                ("When to start it", GardenText.Window(plant)), ("How", plant.Start == Start.Unspecified ? "" : GardenText.Of(GardenText.Starts, plant.Start)),
+                ("Ready in", GardenText.Between(plant.DaysFrom, plant.DaysTo, "days")), ("Apart", GardenText.Between(plant.SpacingFromCm, plant.SpacingToCm, "cm")),
+            }.Where(f => f.Item2.Length > 0)];
+        }
+        else if (!may) throw new ApiForbiddenException();
+
+        Form ??= plant is null ? new() { Chosen = true } : new()
+        {
+            Name = plant.Name, Chosen = plant.Chosen, Start = plant.Start, From = plant.SowFrom, To = plant.SowTo, Days = Numbers.Box(plant.DaysFrom), DaysTo = Numbers.Box(plant.DaysTo),
+            Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Note = plant.Note, Source = plant.Source,
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Api.SavePlantAsync(new Plant
+            {
+                Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Chosen = Form.Chosen, Start = Form.Start, SowFrom = Form.From, SowTo = Form.To, DaysFrom = Numbers.Read(Form.Days), DaysTo = Numbers.Read(Form.DaysTo),
+                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), Note = Form.Note ?? "", Source = Form.Source ?? "",
+            }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/potager/plants");
+    }
+}

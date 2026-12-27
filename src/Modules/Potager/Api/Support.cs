@@ -1,0 +1,115 @@
+using System.Globalization;
+using System.Security.Claims;
+using Google.Rpc;
+using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Potager.Data;
+using Status = Grpc.Core.Status;
+
+namespace Potager.Api;
+
+/// <summary>Everything wrong with what was sent, by field, so a form can say each beside its own box.</summary>
+internal sealed class Problems
+{
+    private readonly Dictionary<string, string> found = [];
+
+    public void Add(string field, string says) => found.TryAdd(field, says);
+
+    public void Check(bool good, string field, string says)
+    {
+        if (!good) Add(field, says);
+    }
+
+    public string Text(string value, string field, int most, string? required = null)
+    {
+        var text = value.Trim();
+        if (text.Length == 0 && required is not null) Add(field, required);
+        Check(text.Length <= most, field, $"Keep it to {most} characters.");
+        return text;
+    }
+
+    /// <summary>A name as it's written and as it's compared.</summary>
+    public (string Name, string Key) Name(string value, string required)
+    {
+        var name = string.Join(' ', Text(value, "name", 60, required).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return (name, name.ToLowerInvariant());
+    }
+
+    /// <summary>Zero is "not said".</summary>
+    public short? Number(int value, string field, int most)
+    {
+        Check(value >= 0 && value <= most, field, $"Between 1 and {most}, or leave it empty.");
+        return value is > 0 && value <= most ? (short)value : null;
+    }
+
+    public DateOnly? Day(string value, string field)
+    {
+        if (value.Length == 0) return null;
+        if (DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is >= 2000 and < 2200) return day;
+        Add(field, "Give a date.");
+        return null;
+    }
+
+    public void Throw()
+    {
+        if (found.Count == 0) return;
+        var bad = new BadRequest();
+        bad.FieldViolations.AddRange(found.Select(e => new BadRequest.Types.FieldViolation { Field = e.Key, Description = e.Value }));
+        throw new Google.Rpc.Status { Code = (int)Code.InvalidArgument, Message = string.Join(" ", found.Values), Details = { Google.Protobuf.WellKnownTypes.Any.Pack(bad) } }.ToRpcException();
+    }
+
+    public static void Throw(string field, string says)
+    {
+        var one = new Problems();
+        one.Add(field, says);
+        one.Throw();
+    }
+}
+
+internal static class Rpc
+{
+    public static RpcException NotFound(string what) => new(new Status(StatusCode.NotFound, $"{what} not found."));
+    public static Guid Id(string id, string what) => Guid.TryParse(id, out var guid) ? guid : throw NotFound(what);
+    public static string Day(this DateOnly? day) => day is { } d ? Day(d) : "";
+    public static string Day(this DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public static ClaimsPrincipal User(this ServerCallContext context) => context.GetHttpContext().User;
+
+    /// <summary>Saves, and says so of the name when another has just taken it, or of the whole thing when it's just been removed.</summary>
+    public static async Task SaveNamedAsync(this DbContext db, string what, string name, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw NotFound(what);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            Problems.Throw("name", $"There's already one called {name}.");
+        }
+    }
+
+    /// <summary>Saves, when what it points at could have been removed a moment ago.</summary>
+    public static async Task SaveLinkedAsync(this DbContext db, string field, string says, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            Problems.Throw(field, says);
+        }
+    }
+}
+
+/// <summary>Who is asking, as a person of <c>home</c>. Null for a sign-in Foyer hasn't linked to anyone yet.</summary>
+public sealed class Gardeners(PotagerDbContext db)
+{
+    public async Task<Guid?> WhoAsync(ClaimsPrincipal user, CancellationToken ct) =>
+        (user.FindFirst("sub") ?? user.FindFirst(ClaimTypes.NameIdentifier))?.Value is { Length: > 0 } subject
+            ? await db.People.Where(p => p.Subject == subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
+}

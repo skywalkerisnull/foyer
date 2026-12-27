@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>A shop's page shared to the installed app.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class InstallTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

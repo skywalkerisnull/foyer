@@ -1,0 +1,70 @@
+using Potager.Api;
+using Potager.Data;
+using Potager.Links;
+using Potager.Mcp;
+using Potager.Notifications;
+using Potager.Rules;
+using Potager.Web;
+
+namespace Potager;
+
+/// <summary>The garden: what grows where, what to do in it now, and what was picked.</summary>
+public sealed class PotagerModule : IModule, IHasCard
+{
+    public const string Id = "potager";
+
+    public ModuleInfo Info { get; } = new(Id, "Potager", "Garden", "potager", "light-dark(#d9c4f5,#bd9df0)",
+        [
+            new("/potager/garden", "Garden", "potager", ["/potager/beds", "/potager/plantings"]),
+            new("/potager/jobs", "Jobs", "check", Badge: "/potager/_parts/jobs"),
+            new("/potager/plants", "Plants", "book"),
+            new("/potager/harvests", "Harvests", "box"),
+        ],
+        [], Notifications: [ReadyNotices.Kind], Permissions: PotagerPolicies.All);
+
+    public Type Card => typeof(Web.Parts.HomeCard);
+
+    public IReadOnlyList<Type> Tools => [typeof(GardenTools)];
+    public string ToolsGuide => GardenTools.Guide;
+
+    public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddFoyerApiClient<PotagerClient>(configuration);
+
+    public void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddModuleDatabase<PotagerDbContext>(PotagerDbContext.Schema);
+        services.AddSingleton<GardenClock>();
+        services.AddScoped<Gardeners>();
+        services.AddScoped<ReadyNotices>();
+        services.AddHostedService<ReadyWorker>();
+        services.AddOtherPartClient<MisePantry>(configuration, MisePantry.Limit);
+        services.AddScoped<ISearch, GardenSearch>();
+        services.AddScoped<IAttention, GardenAttention>();
+        AddClient(services, configuration);
+    }
+
+    public void Map(IEndpointRouteBuilder routes)
+    {
+        routes.MapGrpcService<BedGrpcService>();
+        routes.MapGrpcService<PlantGrpcService>();
+        routes.MapGrpcService<PlantingGrpcService>();
+        routes.MapGrpcService<JobGrpcService>();
+        routes.MapGrpcService<HarvestGrpcService>();
+        routes.MapGardenEndpoints();
+    }
+
+    public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateAsync<PotagerDbContext>(services, ct);
+}
+
+public static class PotagerPolicies
+{
+    public const string Plan = "potager.plan";
+    public const string Jobs = "potager.jobs";
+    public const string Harvests = "potager.harvests";
+
+    public static IReadOnlyList<Permission> All { get; } =
+    [
+        new(Plan, "Look after the garden", "Add and change beds, plants and what's planted."),
+        new(Jobs, "Tick off garden jobs", "Watering, feeding, sowing and picking.", Everyone: true),
+        new(Harvests, "Record what's picked", "And put it in Mise's pantry.", Everyone: true),
+    ];
+}

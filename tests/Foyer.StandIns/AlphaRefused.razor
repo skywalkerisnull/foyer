@@ -1,0 +1,9 @@
+@page "/alpha/refused/{Status:int}"
+<PageTitle>Refused</PageTitle>
+
+@code {
+    [Parameter] public int Status { get; set; }
+
+    /// <summary>As when the API refuses what the page asks it for.</summary>
+    protected override void OnInitialized() => throw (Status == 403 ? new ApiForbiddenException() : new ApiNotFoundException());
+}

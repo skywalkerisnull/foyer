@@ -16,7 +16,7 @@ public sealed record Me(string Name, int Colour);
 /// </summary>
 public sealed class ShellData(PartsStore parts, ModuleSet modules, NpgsqlDataSource data, IHttpContextAccessor accessor)
 {
-    public static readonly ModuleInfo HomeArea = new("home", "Home", "Everything today", "home", "var(--ink)", [new("/", "Today", "home")], []);
+    public static readonly ModuleInfo HomeArea = new("home", "Home", "Everything today", "home", "var(--ink)", [new("/", "Today", "home"), new("/calendar", "Calendar", "week")], []);
 
     private Task<IReadOnlyList<Area>>? areas;
 

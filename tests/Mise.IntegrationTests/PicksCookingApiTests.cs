@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Mise.IntegrationTests;
 
 /// <summary>"Pick from these" groups when cooking: the cook plan and a cook session use only what's picked.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class PicksCookingApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

@@ -96,20 +96,26 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
         using var _ = await UseAsync(connection, Try, ct);
     }
 
-    /// <summary>Asks Graph as that person. One they have to connect again is left alone until they do.</summary>
-    public Task<JsonDocument> GetAsync(ConnectionEntity connection, string path, CancellationToken ct) =>
-        connection.State == ConnectionEntity.NeedsAgain ? throw new ConnectionException("It needs connecting again.", again: true) : UseAsync(connection, path, ct);
+    private Uri Graph => new(configuration["Microsoft365:Graph"] ?? "https://graph.microsoft.com/v1.0/");
 
-    private Task<JsonDocument> UseAsync(ConnectionEntity connection, string path, CancellationToken ct) => store.UseAsync(connection, async () =>
+    /// <summary>What's after Graph's own address in a link it gave, for <see cref="GetAsync"/>. Null for one that goes anywhere else: a token would go with it.</summary>
+    public string? PathOf(string link) => link.StartsWith(Graph.AbsoluteUri, StringComparison.Ordinal) && Uri.TryCreate(Graph, link[Graph.AbsoluteUri.Length..], out var whole) && Graph.IsBaseOf(whole) ? link[Graph.AbsoluteUri.Length..] : null;
+
+    /// <summary>Asks Graph as that person. One they have to connect again is left alone until they do.</summary>
+    /// <param name="one">It's one thing among several: that it isn't there or isn't theirs says nothing of the connection.</param>
+    public Task<JsonDocument> GetAsync(ConnectionEntity connection, string path, CancellationToken ct, bool one = false) =>
+        connection.State == ConnectionEntity.NeedsAgain ? throw new ConnectionException("It needs connecting again.", again: true) : UseAsync(connection, path, ct, one);
+
+    private Task<JsonDocument> UseAsync(ConnectionEntity connection, string path, CancellationToken ct, bool one = false) => store.UseAsync(connection, async () =>
     {
         try
         {
-            return await GraphAsync(await AccessAsync(connection, ct), path, ct);
+            return await GraphAsync(await AccessAsync(connection, ct), path, ct, one);
         }
         catch (ConnectionException ex) when (ex.Again && tokens.Forget(connection.Id))
         {
             // An access token can be refused before its time. A new one says whether the connection still holds.
-            return await GraphAsync(await AccessAsync(connection, ct), path, ct);
+            return await GraphAsync(await AccessAsync(connection, ct), path, ct, one);
         }
     });
 
@@ -161,15 +167,19 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
         }, ct);
     }
 
-    private Task<JsonDocument> GraphAsync(string access, string path, CancellationToken ct) => AskAsync(async http =>
+    private Task<JsonDocument> GraphAsync(string access, string path, CancellationToken ct, bool one = false) => AskAsync(async http =>
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(configuration["Microsoft365:Graph"] ?? "https://graph.microsoft.com/v1.0/"), path));
+        var to = new Uri(Graph, path);
+        // The token goes to Graph and nowhere else, whatever a link says.
+        if (!Graph.IsBaseOf(to)) throw new ConnectionException("Microsoft isn't answering as expected.");
+        using var request = new HttpRequestMessage(HttpMethod.Get, to);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
         using var response = await http.SendAsync(request, ct);
         return response.StatusCode switch
         {
             HttpStatusCode.OK => JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)),
             HttpStatusCode.Unauthorized => throw new ConnectionException("Microsoft won't let Foyer see this any more.", again: true),
+            HttpStatusCode.Forbidden or HttpStatusCode.NotFound when one => throw new ConnectionException("Microsoft no longer has it.", onlyThis: true),
             _ => throw new ConnectionException("Microsoft isn't answering as expected."),
         };
     }, ct);
