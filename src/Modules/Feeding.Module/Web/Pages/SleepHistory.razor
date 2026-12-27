@@ -3,6 +3,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 <PageTitle>Sleep</PageTitle>
 @if (sleeps is not null)
 {
@@ -26,7 +27,7 @@
                     <div class="sh"><h2>@(Home.Day(day.Key) is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "Today")</h2><small>@Words.Count(day.Count(), "sleep", "sleeps"), @Household.Span(day.Sum(Minutes))</small></div>
                     @foreach (var s in day.OrderByDescending(s => s.StartTime.ToDateTime()))
                     {
-                        <div class="li slept"><span class="grow"><a class="over-row" href="/feeding/timeline/sleep/@s.Id">@Home.Time(s.StartTime) to @(s.EndTime is null ? UnderWay(s) ? "now" : "not said" : Home.Time(s.EndTime))</a>
+                        <div class="li slept"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/sleep/{s.Id}" : null)">@Home.Time(s.StartTime) to @(s.EndTime is null ? UnderWay(s) ? "now" : "not said" : Home.Time(s.EndTime))</RowLink>
                             <i style="width:@((Math.Min(720, Minutes(s)) / 7.2).ToString("0.#", CultureInfo.InvariantCulture))%"></i></span><small class="fig">@Household.Span(Minutes(s))</small></div>
                     }
                 </section>

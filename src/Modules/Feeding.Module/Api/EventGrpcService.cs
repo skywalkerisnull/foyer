@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using BabyEvent = Feeding.Models.Events.BabyEvent;
 using Foyer;
 using Grpc.Core;
@@ -31,6 +32,7 @@ internal sealed class EventGrpcService(Records records, Feeding.Services.EventSe
     public override async Task<GetEventResponse> GetEvent(GetEventRequest request, ServerCallContext context) =>
         new() { Event = ToContract(await records.GetAsync<BabyEvent>(request.Id, What, IsOne, context.CancellationToken)) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateEventResponse> CreateEvent(CreateEventRequest request, ServerCallContext context)
     {
         var @event = request.Event ?? new();
@@ -44,6 +46,7 @@ internal sealed class EventGrpcService(Records records, Feeding.Services.EventSe
         return new() { Event = ToContract(await records.MakeOnceAsync<BabyEvent>(id, What, IsOne, MakeAsync, context.CancellationToken)) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateEventResponse> UpdateEvent(UpdateEventRequest request, ServerCallContext context)
     {
         var @event = request.Event ?? new();
@@ -58,6 +61,7 @@ internal sealed class EventGrpcService(Records records, Feeding.Services.EventSe
         };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteEventResponse> DeleteEvent(DeleteEventRequest request, ServerCallContext context)
     {
         await records.GetAsync<BabyEvent>(request.Id, What, IsOne, context.CancellationToken);
@@ -65,6 +69,7 @@ internal sealed class EventGrpcService(Records records, Feeding.Services.EventSe
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreEventResponse> RestoreEvent(RestoreEventRequest request, ServerCallContext context)
     {
         await records.GetAsync<BabyEvent>(request.Id, What, IsOne, context.CancellationToken, evenDeleted: true);

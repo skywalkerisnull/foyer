@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Models.Solids;
 using Feeding.Services;
@@ -36,6 +37,7 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
 
     public override async Task<GetServingResponse> GetServing(GetServingRequest request, ServerCallContext context) => new() { Serving = await OneAsync(request.Id, context.CancellationToken) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateServingsResponse> CreateServings(CreateServingsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -122,6 +124,7 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
         Guid? Next() => id is { } sent ? Nth(sent, n++) : null;
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateServingResponse> UpdateServing(UpdateServingRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Serving ?? new(), context.CancellationToken);
@@ -154,6 +157,7 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
         }
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteServingResponse> DeleteServing(DeleteServingRequest request, ServerCallContext context)
     {
         var (ct, now) = (context.CancellationToken, records.Now);
@@ -175,6 +179,7 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreServingResponse> RestoreServing(RestoreServingRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

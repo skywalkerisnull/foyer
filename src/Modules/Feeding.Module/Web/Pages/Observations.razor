@@ -2,6 +2,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 <PageTitle>Observations</PageTitle>
 @if (rows is not null)
 {
@@ -20,7 +21,7 @@
             }
             @foreach (var r in rows)
             {
-                <div class="li"><Icon Name="@Marks.IconOf(r.Entry)" /><span class="grow"><a class="over-row" href="/feeding/timeline/@r.Kind/@r.Id">@r.What</a>
+                <div class="li"><Icon Name="@Marks.IconOf(r.Entry)" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/{r.Kind}/{r.Id}" : null)">@r.What</RowLink>
                     @if (r.Notes.Length > 0)
                     {
                         <small class="lines">@r.Notes</small>

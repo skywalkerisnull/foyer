@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Models.Solids;
 using Feeding.Services;
@@ -42,6 +43,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         return new() { Allergens = { page.Groups.Select(page.ToContract) } };
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<CreateFoodResponse> CreateFood(CreateFoodRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Food ?? new(), context.CancellationToken);
@@ -61,6 +63,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         return new() { Food = await ReadAsync(made.Id, "", ct) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<UpdateFoodResponse> UpdateFood(UpdateFoodRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Food ?? new(), context.CancellationToken);
@@ -73,6 +76,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         return new() { Food = await ReadAsync(sent.Id, "", ct) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<DeleteFoodResponse> DeleteFood(DeleteFoodRequest request, ServerCallContext context)
     {
         await records.ChangeAsync<SolidFood>(request.Id, What, Any, row =>
@@ -83,6 +87,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<RestoreFoodResponse> RestoreFood(RestoreFoodRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

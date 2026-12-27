@@ -58,6 +58,7 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
 
     public async Task<IReadOnlyList<Food>> FoodsAsync(string zone, CancellationToken ct, bool deleted = false) =>
         (await SendAsync<ListFoodsResponse>(HttpMethod.Get, $"{At}foods?time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Foods;
+    public Task<Food> FoodAsync(int id, string zone, CancellationToken ct) => SendAsync<Food>(HttpMethod.Get, $"{One("food", id)}?time_zone={Uri.EscapeDataString(zone)}", null, ct);
     public async Task<IReadOnlyList<FoodKind>> FoodKindsAsync(CancellationToken ct) => (await SendAsync<ListFoodKindsResponse>(HttpMethod.Get, At + "food-kinds", null, ct)).Kinds;
     public async Task<IReadOnlyList<Allergen>> AllergensAsync(string zone, CancellationToken ct) => (await SendAsync<ListAllergensResponse>(HttpMethod.Get, $"{At}allergens?time_zone={Uri.EscapeDataString(zone)}", null, ct)).Allergens;
     public async Task<IReadOnlyList<Meal>> MealsAsync(CancellationToken ct, bool deleted = false) => (await SendAsync<ListMealsResponse>(HttpMethod.Get, $"{At}meals{(deleted ? "?show_deleted=true" : "")}", null, ct)).Meals;

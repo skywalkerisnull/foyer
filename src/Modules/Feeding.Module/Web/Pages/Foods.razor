@@ -2,6 +2,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 <PageTitle>Foods and meals</PageTitle>
 @if (foods is not null)
 {
@@ -16,7 +17,10 @@
                 }
             </div>
         }
+        @if (Rights.Food)
+        {
         <div class="btns"><a class="btn p" href="/feeding/foods/new"><Icon Name="plus" />Add a food</a><a class="btn" href="/feeding/meals/new"><Icon Name="plus" />Add a meal</a></div>
+        }
         <div class="field sift" hidden><input class="box" type="search" aria-label="Find a food or a meal" placeholder="Find a food or a meal" autocomplete="off" /><p class="n" role="status"></p></div>
         @if (meals.Count > 0)
         {
@@ -31,14 +35,14 @@
                         }
                         else
                         {
-                            <a class="over-row" href="/feeding/meals/@m.Id">@m.Name</a>
+                            <RowLink To="@(Rights.Food ? $"/feeding/meals/{m.Id}" : null)">@m.Name</RowLink>
                         }
                         <small>@(m.Deleted ? "Deleted. " : "")@Inside(m)</small>
                         @if (m.Reacted)
                         {
                             <FoodStateLine Is="FoodState.Reacted" />
                         }
-                    </span>@if (m.Deleted)
+                    </span>@if (m.Deleted && Rights.Food)
                     {
                         @Restore("recipe", m.Id, "Restore")
                     }</div>
@@ -67,7 +71,7 @@
                             <FoodStateLine Is="f.State" />
                         }
                     }
-                </span>@if (f.Deleted)
+                </span>@if (f.Deleted && Rights.Food)
                 {
                     @Restore("food", f.Id, "Restore")
                 }</div>

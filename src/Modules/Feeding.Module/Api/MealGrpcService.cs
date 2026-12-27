@@ -1,5 +1,6 @@
 using System.Globalization;
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Services;
 using Foyer;
@@ -20,6 +21,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
 
     public override async Task<GetMealResponse> GetMeal(GetMealRequest request, ServerCallContext context) => new() { Meal = await OneAsync(request.Id, context.CancellationToken) };
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<CreateMealResponse> CreateMeal(CreateMealRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Meal ?? new(), context.CancellationToken);
@@ -39,6 +41,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         return new() { Meal = await OneAsync(made.Id, ct) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<UpdateMealResponse> UpdateMeal(UpdateMealRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Meal ?? new(), context.CancellationToken);
@@ -50,6 +53,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         return new() { Meal = await OneAsync(sent.Id, ct) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<DeleteMealResponse> DeleteMeal(DeleteMealRequest request, ServerCallContext context)
     {
         await records.ChangeAsync<MealRow>(request.Id, What, Any, row =>
@@ -60,6 +64,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<RestoreMealResponse> RestoreMeal(RestoreMealRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

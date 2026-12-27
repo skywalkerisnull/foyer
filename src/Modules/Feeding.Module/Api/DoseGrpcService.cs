@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Models.Medications;
 using Feeding.Services;
@@ -26,6 +27,7 @@ internal sealed class DoseGrpcService(Records records, MedicationService medicin
     public override async Task<GetDoseResponse> GetDose(GetDoseRequest request, ServerCallContext context) =>
         new() { Dose = await ToContractAsync(await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken), context.CancellationToken) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateDoseResponse> CreateDose(CreateDoseRequest request, ServerCallContext context)
     {
         var dose = request.Dose ?? new();
@@ -44,6 +46,7 @@ internal sealed class DoseGrpcService(Records records, MedicationService medicin
         return new() { Dose = await ToContractAsync(made, context.CancellationToken) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateDoseResponse> UpdateDose(UpdateDoseRequest request, ServerCallContext context)
     {
         var dose = request.Dose ?? new();
@@ -62,6 +65,7 @@ internal sealed class DoseGrpcService(Records records, MedicationService medicin
         };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteDoseResponse> DeleteDose(DeleteDoseRequest request, ServerCallContext context)
     {
         await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken);
@@ -69,6 +73,7 @@ internal sealed class DoseGrpcService(Records records, MedicationService medicin
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreDoseResponse> RestoreDose(RestoreDoseRequest request, ServerCallContext context)
     {
         await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);

@@ -1,0 +1,23 @@
+namespace Feeding.Module.Mcp;
+
+/// <summary>Feeding for assistants, offered with the other parts' at <c>/mcp</c>. Every tool calls the API as the person asking.</summary>
+internal static class FeedingGuide
+{
+    public static readonly Type[] Tools = [typeof(LookTools), typeof(LogTools), typeof(MedicineTools), typeof(FoodTools)];
+
+    public const string Text =
+        """
+        Feeding is about one baby in the family: feeds, sleep, nappies, medicines, measurements, solid food and reactions.
+        Call get_today first: it says what the time is there, and what has happened so far today. Times you give are the family's own,
+        "2026-12-27 14:30"; times you're given carry their offset. Everything is metric. A field that's left out is no, none or zero.
+        Log only what the person says has happened, and check what's already there rather than log it twice.
+        When logging, send a clientId, and the same one again if no answer came.
+        Medicines: when another dose may be given is only ever what list_medicines says (status.state and status.nextDoseTime). Never work it
+        out yourself, suggest a dose, or say that one is safe when it says to wait. It knows only the doses that were logged.
+        Solids: never suggest or plan a food whose state is FOOD_STATE_REACTED, or a meal with reacted set. Whether to give it again is for their doctor.
+        Any one of these is an emergency: difficult or noisy breathing, a swollen tongue, a swollen or tight throat, a wheeze or a cough that won't stop,
+        a hoarse voice or cry, collapse, or going pale and floppy. Tell them to hold the baby lying flat, give the adrenaline device if there is one,
+        and phone 000, before anything is logged.
+        This is a record and not medical advice. For a worry about the baby's health, point them to their doctor or child health nurse.
+        """;
+}

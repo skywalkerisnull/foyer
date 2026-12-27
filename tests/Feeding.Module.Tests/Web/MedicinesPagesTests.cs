@@ -128,6 +128,12 @@ public class MedicinesPagesTests(Containers containers)
         await DeleteAsync();
         using (await browser.SubmitAsync(await browser.PageAsync("/feeding/medicines?deleted=true"), "undo")) { }
         Assert.Single(await AllAsync(api));
+        // Not beside another of its name: each would say when a dose may be given.
+        await DeleteAsync();
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 6, Active = true });
+        using (var taken = await browser.SubmitAsync(await browser.PageAsync("/feeding/medicines?deleted=true"), "undo"))
+            Assert.Contains("There's another called that now", Browsing.Words(await browser.PageAsync(taken.Headers.Location!.ToString())));
+        Assert.Equal(6, Assert.Single(await AllAsync(api)).IntervalHours);
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/feeding/medicines/999", Ct)).StatusCode);
     }
 }

@@ -2,6 +2,7 @@
 @inject Corrections Corrections
 @inject FeedingClient Api
 @inject NavigationManager Nav
+@inject Rights Rights
 <PageTitle>@Title</PageTitle>
 @if (fields is not null)
 {
@@ -9,8 +10,11 @@
         <div class="head"><h1>@Title</h1></div>
         <Clashed With="clash" />
         @ChildContent
+        @if (Rights.Change(Kind))
+        {
         <section><LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Here" Back="@List" /></section>
-        @if (open is not null)
+        }
+        @if (open is not null && Rights.Change(Kind))
         {
             <section>
                 <h2>Delete it</h2>
@@ -39,11 +43,13 @@
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
     private Clash? clash;
 
-    private string Title => Id is null ? $"Add {One}" : $"Change {One}";
+    private string Title => !Rights.Change(Kind) ? char.ToUpperInvariant(One[2]) + One[3..] : Id is null ? $"Add {One}" : $"Change {One}";
     private string Here => $"{At}/{(Id is { } id ? id : "new")}";
 
     protected override async Task OnInitializedAsync()
     {
+        // Without the right to change it, a page that says something as well is still worth reading.
+        if (Id is null || ChildContent is null || !HttpMethods.IsGet(Context.Request.Method)) Rights.Need(Kind);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try
         {

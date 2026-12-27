@@ -1,5 +1,9 @@
+@inject Rights Rights
 @* To the form for logging something: a page, or with JavaScript a panel here. *@
-<a class="@Class" href="@($"/feeding/log/{Kind}{Asked}")" hx-get="@($"/feeding/log/{Kind}/panel{Asked}")" hx-target="#log" hx-select="unset" hx-swap="innerHTML show:#log:top" data-panel>@ChildContent</a>
+@if (Rights.Log)
+{
+    <a class="@Class" href="@($"/feeding/log/{Kind}{Asked}")" hx-get="@($"/feeding/log/{Kind}/panel{Asked}")" hx-target="#log" hx-select="unset" hx-swap="innerHTML show:#log:top" data-panel>@ChildContent</a>
+}
 
 @code {
     [Parameter, EditorRequired] public string Kind { get; set; } = "";

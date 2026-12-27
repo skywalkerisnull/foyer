@@ -1,3 +1,4 @@
+@inject Rights Rights
 @* An entry on a day's strip: a block for a sleep, a mark for a moment. Its words are there for a screen reader and on hover. *@
 @if (Link)
 {
@@ -13,6 +14,6 @@ else
     [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
     [Parameter, EditorRequired] public string Place { get; set; } = "";
     [Parameter, EditorRequired] public string Time { get; set; } = "";
-    private bool Link => !Of.Deleted && Corrections.Kinds.Contains(Marks.Id(Of));
+    private bool Link => Rights.Log && !Of.Deleted && Corrections.Kinds.Contains(Marks.Id(Of));
     private string Words => $"{Of.Title}, {Web.Words.List(Of.Detail, Time)}{(Of.Deleted ? ", deleted" : "")}";
 }

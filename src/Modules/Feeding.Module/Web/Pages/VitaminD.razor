@@ -2,6 +2,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 <PageTitle>Vitamin D</PageTitle>
 @if (answer is not null)
 {
@@ -31,7 +32,10 @@
             </ol>
         </section>
         <p class="n">Tick it when you log a feed, or give a medicine called “Vitamin D”.</p>
-        <div class="btns"><a class="btn" href="/feeding/log/feed">Log a feed</a></div>
+        @if (Rights.Log)
+        {
+            <div class="btns"><a class="btn" href="/feeding/log/feed">Log a feed</a></div>
+        }
     </div>
 }
 

@@ -1,5 +1,6 @@
 @inject FeedingClient Api
 @inject Household Home
+@inject Rights Rights
 @* Feeding on Foyer's Home. Its root is a section, as Foyer asks. *@
 @if (today is not null)
 {
@@ -23,7 +24,10 @@
         {
             <p class="state"><Icon Name="moon" /><span>Awake <Since At="woke" />, since @Home.When(woke)</span></p>
         }
-        <div class="btns"><a class="btn" href="/feeding/log/feed"><Icon Name="plus" />Log a feed</a></div>
+        @if (Rights.Log)
+        {
+            <div class="btns"><a class="btn" href="/feeding/log/feed"><Icon Name="plus" />Log a feed</a></div>
+        }
     </section>
 }
 

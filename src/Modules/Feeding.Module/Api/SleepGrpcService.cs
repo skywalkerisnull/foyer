@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Models;
 using Feeding.Services;
 using Foyer;
@@ -25,6 +26,7 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
     public override async Task<GetSleepResponse> GetSleep(GetSleepRequest request, ServerCallContext context) =>
         new() { Sleep = ToContract(await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken)) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateSleepResponse> CreateSleep(CreateSleepRequest request, ServerCallContext context)
     {
         var sleep = request.Sleep ?? new();
@@ -37,6 +39,7 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
         return new() { Sleep = ToContract(await records.MakeOnceAsync(id, What, Any, () => sleeps.AddHistoricalSessionAsync(start, end, id), context.CancellationToken)) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<StartSleepResponse> StartSleep(StartSleepRequest request, ServerCallContext context)
     {
         var problems = new Problems();
@@ -55,6 +58,7 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
         };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<EndSleepResponse> EndSleep(EndSleepRequest request, ServerCallContext context) => new()
     {
         Sleep = ToContract(await records.ChangeAsync<SleepSession>(request.Id, What, Any, s =>
@@ -76,6 +80,7 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
         }, context.CancellationToken)),
     };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateSleepResponse> UpdateSleep(UpdateSleepRequest request, ServerCallContext context)
     {
         var sleep = request.Sleep ?? new();
@@ -93,6 +98,7 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
         };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteSleepResponse> DeleteSleep(DeleteSleepRequest request, ServerCallContext context)
     {
         await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken);
@@ -100,6 +106,7 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreSleepResponse> RestoreSleep(RestoreSleepRequest request, ServerCallContext context)
     {
         await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);

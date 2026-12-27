@@ -1,0 +1,123 @@
+using System.ComponentModel;
+using System.Text.Json;
+using Feeding.Contracts.V1;
+using Feeding.Module.Web;
+using Foyer;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+
+namespace Feeding.Module.Mcp;
+
+/// <summary>Which medicines there are and how often they may be given. A wrong limit could harm, so each one is the person's to approve.</summary>
+[McpServerToolType]
+internal sealed class MedicineTools(FeedingClient api, Telling tell)
+{
+    private const string Hours = "The least time between doses, from the label, a pharmacist or a doctor. Never your own figure.";
+    private const string Most = "The most doses in any periodHours. 0 for no such limit.";
+
+    [Rpc("ListMedicines")]
+    [McpServerTool(Name = "list_medicines", Title = "Medicines", ReadOnly = true, OpenWorld = false)]
+    [Description("Every medicine, how often it may be given, and whether another dose may be given now: status.state, and status.nextDoseTime when it's too soon.")]
+    public async Task<string> List([Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) =>
+        tell.List("medicines", deleted ? await api.MedicinesWithDeletedAsync(ct) : await api.MedicinesAsync(ct));
+
+    [Rpc("CreateMedicine")]
+    [AsksFirst(Says = nameof(SaysAdd))]
+    [McpServerTool(Name = "add_medicine", Title = "Add a medicine", Destructive = false, OpenWorld = false)]
+    [Description("Adds a medicine with the limits the person gives.")]
+    public async Task<string> Add(string name, [Description(Hours)] int hoursBetween, [Description(Most)] int? maxDoses = null, int? periodHours = null, string? notes = null, CancellationToken ct = default) =>
+        tell.Of(await api.AddAsync(Fill(new() { Active = true }, name, hoursBetween, maxDoses, periodHours, notes, null), ct));
+
+    private static Task<string?> SaysAdd(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var medicine = Filled(new() { Active = true }, call);
+        return Task.FromResult<string?>($"Add the medicine {AsksFirstAttribute.Named(medicine.Name)}. {All(medicine)}");
+    }
+
+    [Rpc("GetMedicine", "UpdateMedicine")]
+    [AsksFirst(Says = nameof(SaysChange))]
+    [McpServerTool(Name = "change_medicine", Title = "Change a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Changes a medicine. Only what's given changes.")]
+    public async Task<string> Change([Description("From list_medicines.")] int id, string? name = null, [Description(Hours)] int? hoursBetween = null, [Description(Most)] int? maxDoses = null, int? periodHours = null,
+        [Description("Leave out to keep them; empty takes them away.")] string? notes = null, [Description("Whether it's still given.")] bool? active = null, CancellationToken ct = default) =>
+        tell.Of(await tell.ChangeAsync<Medicine>("medicine", id, m => Fill(m, name, hoursBetween, maxDoses, periodHours, notes, active), ct));
+
+    [Rpc("GetMedicine")]
+    private async Task<string?> SaysChange(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var was = await api.GetAsync<Medicine>("medicine", Telling.Held<int>(call, "id"), ct);
+        var now = Filled(was.Clone(), call);
+        if ((was.Name, was.Active, was.Notes, Words.Rules(was)) == (now.Name, now.Active, now.Notes, Words.Rules(now))) return null;
+        string[] changes =
+        [
+            was.Name == now.Name ? "" : $"Call it {AsksFirstAttribute.Named(now.Name)}.", Words.Rules(was) == Words.Rules(now) ? "" : $"{Words.Rules(now)}. It was: {Words.Rules(was)}.",
+            was.Active == now.Active ? "" : now.Active ? "Give it again." : "No longer given.",
+            // Where an amount is kept.
+            was.Notes == now.Notes ? "" : $"{Noted(now)} {(was.Notes.Length == 0 ? "It had none." : $"They were: {Telling.Quoted(was.Notes)}.")}",
+        ];
+        return $"Change the medicine {AsksFirstAttribute.Named(was.Name)}. {string.Join(" ", changes.Where(c => c.Length > 0))}";
+    }
+
+    private static string Noted(Medicine m) => m.Notes.Length == 0 ? "No notes." : $"Notes: {Telling.Quoted(m.Notes)}.";
+    private static string All(Medicine m) => $"{Words.Rules(m)}. {Noted(m)}";
+
+    private static Medicine Filled(Medicine m, IReadOnlyDictionary<string, JsonElement> call) => Fill(m, Telling.HeldOr<string>(call, "name"), Telling.HeldOr<int?>(call, "hoursBetween"),
+        Telling.HeldOr<int?>(call, "maxDoses"), Telling.HeldOr<int?>(call, "periodHours"), Telling.HeldOr<string>(call, "notes"), Telling.HeldOr<bool?>(call, "active"));
+
+    private static Medicine Fill(Medicine m, string? name, int? hoursBetween, int? maxDoses, int? periodHours, string? notes, bool? active)
+    {
+        (m.Name, m.IntervalHours, m.Notes, m.Active) = (name ?? m.Name, hoursBetween ?? m.IntervalHours, notes ?? m.Notes, active ?? m.Active);
+        if (maxDoses is { } most) m.MaxDoses = most;
+        if (periodHours is { } hours) m.PeriodHours = hours;
+        if (maxDoses != 0) return m;
+        m.ClearMaxDoses();
+        m.ClearPeriodHours();
+        return m;
+    }
+
+    [Rpc("DeleteMedicine")]
+    [AsksFirst(Says = nameof(SaysDelete))]
+    [McpServerTool(Name = "delete_medicine", Title = "Delete a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Deletes a medicine. Its doses stay, and restore_medicine brings it back. For one that's only finished with, change_medicine with active false is better.")]
+    public async Task<string> Delete([Description("From list_medicines.")] int id, CancellationToken ct)
+    {
+        await api.DeleteAsync("medicine", id, ct);
+        return "Deleted. restore_medicine brings it back.";
+    }
+
+    [Rpc("GetMedicine")]
+    private async Task<string?> SaysDelete(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        $"Delete the medicine {AsksFirstAttribute.Named((await api.GetAsync<Medicine>("medicine", Telling.Held<int>(call, "id"), ct)).Name)}. The doses given stay.";
+
+    [Rpc("RestoreMedicine", "GetMedicine")]
+    [AsksFirst(Says = nameof(SaysRestore))]
+    [McpServerTool(Name = "restore_medicine", Title = "Restore a medicine", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Brings back a medicine that was deleted, as it was, with its limits.")]
+    public async Task<string> Restore([Description("From list_medicines with deleted.")] int id, CancellationToken ct)
+    {
+        await api.RestoreAsync("medicine", id, ct);
+        return tell.Of(await api.GetAsync<Medicine>("medicine", id, ct));
+    }
+
+    [Rpc("ListMedicines")]
+    private async Task<string?> SaysRestore(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var (id, all) = (Telling.Held<int>(call, "id"), await api.MedicinesWithDeletedAsync(ct));
+        var medicine = all.FirstOrDefault(m => m.Id == id) ?? throw new McpException("Not found.");
+        if (!medicine.Deleted) return null;
+        if (all.Any(m => !m.Deleted && string.Equals(m.Name, medicine.Name, StringComparison.OrdinalIgnoreCase))) throw new McpException($"There's already a medicine called {medicine.Name}. Change that one.");
+        return $"Bring back the medicine {AsksFirstAttribute.Named(medicine.Name)}. {All(medicine)}";
+    }
+
+    [Rpc("GetFormulaGuide", "UpdateFormulaSettings")]
+    [McpServerTool(Name = "change_formula_settings", Title = "Change the formula guide's settings", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Changes how the formula guide works out a feed. Only what's given changes.")]
+    public async Task<string> Formula([Description("1 to 24.")] double? feedsPerDay = null, [Description("More or less than the published amount, -50 to 50.")] int? adjustmentPercent = null, [Description("1, 5 or 10.")] int? roundToMl = null,
+        [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, CancellationToken ct = default)
+    {
+        var settings = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
+        (settings.FeedsPerDay, settings.AdjustmentPercent, settings.RoundToMl, settings.Suggest) =
+            (feedsPerDay ?? settings.FeedsPerDay, adjustmentPercent ?? settings.AdjustmentPercent, roundToMl ?? settings.RoundToMl, suggest ?? settings.Suggest);
+        return tell.Of(await api.ChangeAsync(settings, ct));
+    }
+}

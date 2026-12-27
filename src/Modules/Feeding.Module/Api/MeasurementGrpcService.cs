@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Models.Measurements;
 using Foyer;
 using Grpc.Core;
@@ -21,6 +22,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
     public override async Task<GetMeasurementResponse> GetMeasurement(GetMeasurementRequest request, ServerCallContext context) =>
         new() { Measurement = ToContract(await records.GetAsync<BaseMeasurement>(request.Id, What, IsOne, context.CancellationToken)) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateMeasurementResponse> CreateMeasurement(CreateMeasurementRequest request, ServerCallContext context)
     {
         var measurement = request.Measurement ?? new();
@@ -49,6 +51,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         return new() { Measurement = ToContract(await records.MakeOnceAsync<BaseMeasurement>(id, What, IsOne, MakeAsync, context.CancellationToken)) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateMeasurementResponse> UpdateMeasurement(UpdateMeasurementRequest request, ServerCallContext context)
     {
         var measurement = request.Measurement ?? new();
@@ -63,6 +66,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteMeasurementResponse> DeleteMeasurement(DeleteMeasurementRequest request, ServerCallContext context)
     {
         await records.GetAsync<BaseMeasurement>(request.Id, What, IsOne, context.CancellationToken);
@@ -70,6 +74,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreMeasurementResponse> RestoreMeasurement(RestoreMeasurementRequest request, ServerCallContext context)
     {
         await records.GetAsync<BaseMeasurement>(request.Id, What, IsOne, context.CancellationToken, evenDeleted: true);

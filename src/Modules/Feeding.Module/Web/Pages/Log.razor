@@ -2,6 +2,7 @@
 @inject Household Home
 @inject Logbook Book
 @inject NavigationManager Nav
+@inject Rights Rights
 <PageTitle>@LogForm.TitleOf(Kind)</PageTitle>
 @if (posted is not null)
 {
@@ -25,6 +26,7 @@
     protected override async Task OnInitializedAsync()
     {
         if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
+        Rights.Need(Kind);
         posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh();
     }
 

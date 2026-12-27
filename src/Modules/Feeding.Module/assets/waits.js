@@ -129,12 +129,7 @@
     }
   });
   for (const changed of ['feeding:fresh', 'htmx:afterSettle']) document.addEventListener(changed, waiting);
-  document.addEventListener('foyer:back', () => {
-    waiting();
-    // What was just sent has made every kept page out of date, the medicines above all.
-    foyer.updated();
-    foyer.save(false);
-  });
+  document.addEventListener('foyer:back', waiting);
 
   // A panel has to be fetched; its page is kept.
   const panel = link => link?.matches?.('a[data-panel][href^="/feeding/log/"]') && link;

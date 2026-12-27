@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Models;
 using Feeding.Services;
 using Foyer;
@@ -29,6 +30,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds) : 
     public override async Task<GetNappyResponse> GetNappy(GetNappyRequest request, ServerCallContext context) =>
         new() { Nappy = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsNappy, context.CancellationToken)) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateNappyResponse> CreateNappy(CreateNappyRequest request, ServerCallContext context)
     {
         var nappy = request.Nappy ?? new();
@@ -38,6 +40,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds) : 
         return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, () => feeds.CreateEntryAsync(entry), context.CancellationToken)) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateNappyResponse> UpdateNappy(UpdateNappyRequest request, ServerCallContext context)
     {
         var nappy = request.Nappy ?? new();
@@ -52,6 +55,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds) : 
         };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteNappyResponse> DeleteNappy(DeleteNappyRequest request, ServerCallContext context)
     {
         await records.GetAsync<FeedingEntry>(request.Id, What, IsNappy, context.CancellationToken);
@@ -59,6 +63,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds) : 
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreNappyResponse> RestoreNappy(RestoreNappyRequest request, ServerCallContext context)
     {
         await records.GetAsync<FeedingEntry>(request.Id, What, IsNappy, context.CancellationToken, evenDeleted: true);

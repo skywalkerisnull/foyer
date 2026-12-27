@@ -2,6 +2,7 @@
 @inject Corrections Corrections
 @inject Household Home
 @inject NavigationManager Nav
+@inject Rights Rights
 <PageTitle>@Title</PageTitle>
 @if (fields is not null)
 {
@@ -29,6 +30,7 @@
     {
         meal = Words.MealsOfDay.FirstOrDefault(m => string.Equals(m.Name, Meal, StringComparison.OrdinalIgnoreCase)).Meal;
         if (meal == MealOfDay.Unspecified || !DateOnly.TryParseExact(Date, "yyyy-MM-dd", out day) || day.Year is < 2000 or > 9998) throw new ApiNotFoundException();
+        Rights.Need("plan");
         fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Forms.Of(await Corrections.PlannedAsync(day, meal, Context.RequestAborted));
     }
 

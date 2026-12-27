@@ -2,6 +2,7 @@
 @page "/feeding/foods/{Id:int}"
 @inject FeedingClient Api
 @inject Household Home
+@inject Rights Rights
 @if (ready)
 {
     <EditRecord Kind="food" One="a food" Id="Id" At="/feeding/foods" List="/feeding/foods" Fresh="Fresh">
@@ -18,9 +19,9 @@
                 {
                     <p class="n">Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
                 }
-                @Links("Made from", food.MadeFrom.Select(id => ($"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
-                @Links("Found in", food.UsedIn.Select(id => ($"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
-                @Links("In these meals", meals.Where(m => food.MealIds.Contains(m.Id)).Select(m => ($"/feeding/meals/{m.Id}", m.Name)))
+                @Links("Made from", food.MadeFrom.Select(id => ((string?)$"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
+                @Links("Found in", food.UsedIn.Select(id => ((string?)$"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
+                @Links("In these meals", meals.Where(m => food.MealIds.Contains(m.Id)).Select(m => (Rights.Food ? $"/feeding/meals/{m.Id}" : null, m.Name)))
             </section>
         }
     </EditRecord>
@@ -50,12 +51,19 @@
         ready = true;
     }
 
-    private static RenderFragment Links(string title, IEnumerable<(string Url, string Name)> links) => @<text>@if (links.Any())
+    private static RenderFragment Links(string title, IEnumerable<(string? Url, string Name)> links) => @<text>@if (links.Any())
     {
         <p class="sub">@title</p>
         <p class="tags">@foreach (var (url, name) in links)
         {
-            <a class="btn" href="@url">@name</a>
+            if (url is null)
+            {
+                <span>@name</span>
+            }
+            else
+            {
+                <a class="btn" href="@url">@name</a>
+            }
         }</p>
     }</text>;
 }

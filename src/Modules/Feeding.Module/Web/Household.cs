@@ -9,7 +9,8 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
 {
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-AU");
 
-    public TimeZoneInfo Zone { get; } = TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+    /// <summary>Asked for each time: it can be changed in Foyer's settings, and holds from then. .NET keeps the zones it has read.</summary>
+    public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
     public DateTime Now => LocalTimes.ToLocal(clock.GetUtcNow().UtcDateTime, Zone);
     public DateOnly Today => DateOnly.FromDateTime(Now);
 

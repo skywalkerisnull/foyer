@@ -1,3 +1,4 @@
+using Feeding.Module.Auth;
 using Feeding.Module.Web.Partials;
 using Foyer;
 using Microsoft.AspNetCore.Builder;
@@ -14,13 +15,18 @@ internal static class FeedingEndpoints
     public static void MapPieces(this IEndpointRouteBuilder routes)
     {
         MapUndo(routes);
-        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, Logbook book) => Panel(kind, book.Fresh(), Logbook.NoErrors, medicine));
+        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, Logbook book, Rights rights) =>
+        {
+            rights.Need(kind);
+            return Panel(kind, book.Fresh(), Logbook.NoErrors, medicine);
+        });
 
         // Saved: today again, with what was saved. Not saved: the form again, where it was.
-        routes.MapPost("/log/{kind}/panel", async Task<IResult> (string kind, [FromForm] IFormCollection form, Logbook book, HttpContext http, CancellationToken ct) =>
+        routes.MapPost("/log/{kind}/panel", async Task<IResult> (string kind, [FromForm] IFormCollection form, Logbook book, Rights rights, HttpContext http, CancellationToken ct) =>
         {
             var posted = Posted.From(form);
-            var outcome = await book.SaveAsync(posted.With("ended", ""), ct);
+            // Taken away with the form open: said in it, as the shell would blame the connection.
+            var outcome = rights.Change(kind) ? await book.SaveAsync(posted.With("ended", ""), ct) : new(null, new Dictionary<string, string> { [""] = "This isn't yours to change any more. Ask an adult to do it, or to let you." });
             if (outcome.Said is { } said) return new RazorComponentResult<TodayBody>(new { Said = said });
             http.Response.Headers["HX-Retarget"] = "#log";
             http.Response.Headers["HX-Reswap"] = "innerHTML show:#log:top";
@@ -33,7 +39,15 @@ internal static class FeedingEndpoints
         routes.MapPost("/medicines/{id:int}/restore", async (int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.
-            await api.RestoreAsync("medicine", id, ct);
+            try
+            {
+                await api.RestoreAsync("medicine", id, ct);
+            }
+            catch (ApiValidationException)
+            {
+                return Results.LocalRedirect("/feeding/medicines?deleted=true&done=taken");
+            }
+
             return Results.LocalRedirect("/feeding/medicines?done=restored");
         });
         routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>

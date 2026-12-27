@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Services;
 using Foyer;
@@ -31,6 +32,7 @@ internal sealed class MedicineGrpcService(Records records, MedicationService med
     public override async Task<GetMedicineResponse> GetMedicine(GetMedicineRequest request, ServerCallContext context) =>
         new() { Medicine = await WithStatusAsync(await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken)) };
 
+    [Authorize(Policy = FeedingPolicies.Medicines)]
     public override async Task<CreateMedicineResponse> CreateMedicine(CreateMedicineRequest request, ServerCallContext context)
     {
         var sent = request.Medicine ?? new();
@@ -40,6 +42,7 @@ internal sealed class MedicineGrpcService(Records records, MedicationService med
         return new() { Medicine = await WithStatusAsync(await records.GetAsync<MedicineRow>(made.Id, What, Any, context.CancellationToken)) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Medicines)]
     public override async Task<UpdateMedicineResponse> UpdateMedicine(UpdateMedicineRequest request, ServerCallContext context)
     {
         var sent = request.Medicine ?? new();
@@ -47,6 +50,7 @@ internal sealed class MedicineGrpcService(Records records, MedicationService med
         return new() { Medicine = await WithStatusAsync(await records.UpdateAsync<MedicineRow>(sent.Id, sent.UpdateTime, What, Any, row => Apply(row, sent, taken), context.CancellationToken)) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Medicines)]
     public override async Task<DeleteMedicineResponse> DeleteMedicine(DeleteMedicineRequest request, ServerCallContext context)
     {
         await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken);
@@ -54,9 +58,14 @@ internal sealed class MedicineGrpcService(Records records, MedicationService med
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Medicines)]
     public override async Task<RestoreMedicineResponse> RestoreMedicine(RestoreMedicineRequest request, ServerCallContext context)
     {
-        await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);
+        var row = await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);
+        var problems = new Problems();
+        // Two of a name would each say when another may be given.
+        problems.Unless(!row.IsDeleted || !await TakenAsync(new() { Id = row.Id, Name = row.Name }, context.CancellationToken), "name", $"There's already a medicine called {row.Name}.");
+        problems.ThrowIfAny();
         await medicines.RestoreMedicineAsync(request.Id);
         return new() { Medicine = await WithStatusAsync(await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken)) };
     }

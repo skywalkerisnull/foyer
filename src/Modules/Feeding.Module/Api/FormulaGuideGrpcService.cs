@@ -1,5 +1,6 @@
 using System.Globalization;
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Models.Measurements;
 using Feeding.Services;
@@ -53,6 +54,7 @@ internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsSe
         return new() { Guide = guide };
     }
 
+    [Authorize(Policy = FeedingPolicies.Medicines)]
     public override async Task<UpdateFormulaSettingsResponse> UpdateFormulaSettings(UpdateFormulaSettingsRequest request, ServerCallContext context)
     {
         var sent = request.Settings ?? new();

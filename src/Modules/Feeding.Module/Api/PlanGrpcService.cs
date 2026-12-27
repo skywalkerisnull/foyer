@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Models.Solids;
 using Feeding.Services;
@@ -22,6 +23,7 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
         return new() { PlannedMeals = { await ReadAsync(first, last, context.CancellationToken) } };
     }
 
+    [Authorize(Policy = FeedingPolicies.Food)]
     public override async Task<SetPlannedMealResponse> SetPlannedMeal(SetPlannedMealRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.PlannedMeal ?? new(), context.CancellationToken);

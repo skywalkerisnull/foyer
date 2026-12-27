@@ -1,5 +1,7 @@
 using Feeding.Data;
 using Feeding.Module.Api;
+using Feeding.Module.Auth;
+using Feeding.Module.Mcp;
 using Feeding.Module.Web;
 using Feeding.Module.Web.Partials;
 using Feeding.Services;
@@ -21,7 +23,7 @@ public sealed class FeedingModule : IModule, IHasCard
     public ModuleInfo Info { get; } = new("feeding", "Feeding", "Baby", "feeding", "light-dark(#ffb9a0,#ff9d7d)",
         [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/charts", "Charts", "up"),
             new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula"])], [], AdultsOnly: true,
-        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js"], Worker: "/feeding/_assets/worker.js");
+        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(FeedingModule).Assembly, "assets");
 
@@ -38,17 +40,28 @@ public sealed class FeedingModule : IModule, IHasCard
         services.AddSingleton<LiveChanges>();
         services.AddScoped<ZonedSession>();
         services.AddScoped<ITimezoneSessionService>(sp => sp.GetRequiredService<ZonedSession>());
-        services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<Records>();
         services.AddSingleton<FoodBook>();
-        services.AddFoyerApiClient<FeedingClient>(configuration);
-        services.AddSingleton<Household>();
+        AddClient(services, configuration);
+        services.AddSingleton<Rights>();
         services.AddSingleton<Forms>();
         services.AddScoped<Logbook>();
         services.AddScoped<Corrections>();
         services.AddScoped<ChartMaker>();
         services.AddScoped<IAttention, FeedingAttention>();
         services.AddScoped<ISearch, FeedingSearch>();
+    }
+
+    public IReadOnlyList<Type> Tools => FeedingGuide.Tools;
+    public string ToolsGuide => FeedingGuide.Text;
+
+    /// <summary>What the tools use as well, in Foyer's front.</summary>
+    public void AddClient(IServiceCollection services, IConfiguration configuration)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddFoyerApiClient<FeedingClient>(configuration);
+        services.AddSingleton<Household>();
+        services.AddScoped<Telling>();
     }
 
     /// <summary>On the part's own routes, so REST and gRPC alike are behind Foyer's gate for it.</summary>

@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Data;
 using Feeding.Models.Solids;
 using Feeding.Services;
@@ -21,6 +22,7 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
 
     public override async Task<GetReactionResponse> GetReaction(GetReactionRequest request, ServerCallContext context) => new() { Reaction = await OneAsync(request.Id, context.CancellationToken) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateReactionResponse> CreateReaction(CreateReactionRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Reaction ?? new(), context.CancellationToken);
@@ -42,6 +44,7 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
         return new() { Reaction = await OneAsync(made.Id, ct, evenDeleted: true) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateReactionResponse> UpdateReaction(UpdateReactionRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Reaction ?? new(), context.CancellationToken);
@@ -58,6 +61,7 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
         return new() { Reaction = await OneAsync(sent.Id, ct) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteReactionResponse> DeleteReaction(DeleteReactionRequest request, ServerCallContext context)
     {
         await records.ChangeAsync<FoodReaction>(request.Id, What, Any, row =>
@@ -68,6 +72,7 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreReactionResponse> RestoreReaction(RestoreReactionRequest request, ServerCallContext context)
     {
         await records.ChangeAsync<FoodReaction>(request.Id, What, Any, row =>

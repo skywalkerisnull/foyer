@@ -1,6 +1,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 @* What changes by itself is in the regions marked data-fresh; the forms, and what was just said, are outside them. *@
 @if (today is not null)
 {
@@ -25,16 +26,19 @@
             </div>
         </div>
         <div class="col">
-            <section>
-                <div class="sh"><h2>Log</h2></div>
-                <div class="quick" id="live-quick" data-fresh>
-                    @foreach (var (kind, name, icon) in new[] { ("feed", "Feed", "drop"), ("nappy", "Nappy", "box"), ("sleep", today.CurrentSleep is null ? "Sleep" : "Awake", "moon"), ("dose", "Medicine", "pill"), ("measurement", "Measure", "up"), ("event", "Event", "book"), ("solids", "Solids", "mise"), ("reaction", "Reaction", "bell") })
-                    {
-                        <LogLink Kind="@kind"><span class="tile s" style="--k:var(--t-feeding)"><Icon Name="@icon" /></span>@name</LogLink>
-                    }
-                </div>
-                <div id="log"></div>
-            </section>
+            @if (Rights.Log)
+            {
+                <section>
+                    <div class="sh"><h2>Log</h2></div>
+                    <div class="quick" id="live-quick" data-fresh>
+                        @foreach (var (kind, name, icon) in new[] { ("feed", "Feed", "drop"), ("nappy", "Nappy", "box"), ("sleep", today.CurrentSleep is null ? "Sleep" : "Awake", "moon"), ("dose", "Medicine", "pill"), ("measurement", "Measure", "up"), ("event", "Event", "book"), ("solids", "Solids", "mise"), ("reaction", "Reaction", "bell") })
+                        {
+                            <LogLink Kind="@kind"><span class="tile s" style="--k:var(--t-feeding)"><Icon Name="@icon" /></span>@name</LogLink>
+                        }
+                    </div>
+                    <div id="log"></div>
+                </section>
+            }
             <div class="col" id="live-now" data-fresh>
             <section>
                 <div class="sh"><h2>Now</h2></div>
@@ -108,7 +112,7 @@
                 @foreach (var e in latest)
                 {
                     <div class="li"><Icon Name="@Marks.IconOf(e.Kind)" /><span class="grow">
-                        @if (Corrections.Kinds.Contains(Marks.Id(e)))
+                        @if (Rights.Log && Corrections.Kinds.Contains(Marks.Id(e)))
                         {
                             <a class="over-row" href="/feeding/timeline/@Marks.Id(e)/@e.Id">@e.Title</a>
                         }

@@ -2,6 +2,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 <PageTitle>Reactions</PageTitle>
 @if (reactions is not null)
 {
@@ -15,11 +16,14 @@
             }
             @foreach (var r in reactions)
             {
-                <div class="li"><Icon Name="bell" /><span class="grow"><a class="over-row" href="/feeding/timeline/reaction/@r.Id">@r.Description</a>
+                <div class="li"><Icon Name="bell" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/reaction/{r.Id}" : null)">@r.Description</RowLink>
                     <small>@Words.List([r.Severity.ToString(), .. r.Foods.Select(f => f.Name)])@(r.FoodIds.Count == 0 ? ". No food chosen, so reminders carry on" : "")</small></span><small class="fig">@Home.When(r.Time)</small></div>
             }
         </section>
-        <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
+        @if (Rights.Log)
+        {
+            <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
+        }
     </div>
 }
 

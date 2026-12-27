@@ -3,6 +3,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject NavigationManager Nav
+@inject Rights Rights
 <PageTitle>@Title</PageTitle>
 @if (fields is not null)
 {
@@ -37,6 +38,7 @@
     protected override async Task OnInitializedAsync()
     {
         if (!Web.Corrections.Kinds.Contains(Kind)) throw new ApiNotFoundException();
+        Rights.Need(Kind);
         at = TimelineAt.From(Context.Request.Query);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try

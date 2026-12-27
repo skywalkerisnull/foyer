@@ -48,7 +48,7 @@ public sealed class FeedingApp : IAsyncDisposable
         var server = FoyerApp.Create(
         [
             "--environment=Testing", $"--urls=http://127.0.0.1:{at};http://[::1]:{at}", $"--Self:BaseUrl=http://127.0.0.1:{at}/",
-            $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false",
+            $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
         ], [new FeedingModule()]);
         await server.StartFoyerAsync();
@@ -69,12 +69,25 @@ public sealed class FeedingApp : IAsyncDisposable
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
 
     /// <summary>An API client whose role comes from the scope asked for: "parent" or "child".</summary>
-    public async Task<HttpClient> ApiAsync(string scope = "parent")
+    public Task<HttpClient> ApiAsync(string scope = "parent") => TokenAsync(scope, "tests");
+
+    /// <summary>An assistant, and the person it's for has let it use Feeding: to look, or to make changes too.</summary>
+    public async Task<HttpClient> AssistantAsync(bool changes = true)
+    {
+        using (var person = await ApiAsync()) (await person.GetAsync("/v1/assistants")).EnsureSuccessStatusCode();
+        await using var data = Npgsql.NpgsqlDataSource.Create(Database);
+        await using var grant = data.CreateCommand("INSERT INTO home.assistant_grants SELECT id, 'helper', p, $1, NULL, now() FROM home.people, unnest(ARRAY['feeding','home']) p WHERE subject = 'test-parent' ON CONFLICT DO NOTHING");
+        grant.Parameters.Add(new Npgsql.NpgsqlParameter { Value = changes });
+        await grant.ExecuteNonQueryAsync();
+        return await TokenAsync("assistant parent", "helper");
+    }
+
+    private async Task<HttpClient> TokenAsync(string scope, string client)
     {
         using var http = new HttpClient();
         var answer = await http.PostAsync(containers.Issuer + "/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["grant_type"] = "client_credentials", ["client_id"] = "tests", ["client_secret"] = "unused", ["scope"] = "openid " + scope,
+            ["grant_type"] = "client_credentials", ["client_id"] = client, ["client_secret"] = "unused", ["scope"] = "openid " + scope,
         }));
         using var json = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
         return new HttpClient { BaseAddress = Address, DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", json.RootElement.GetProperty("access_token").GetString()) } };

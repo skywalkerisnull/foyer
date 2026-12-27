@@ -3,6 +3,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject NavigationManager Nav
+@inject Rights Rights
 <PageTitle>Formula guide</PageTitle>
 @if (guide is not null)
 {
@@ -22,7 +23,10 @@
                     break;
                 case FormulaGuideState.NoWeight:
                     <p class="lead">Record a weight, or enter one below.</p>
-                    <div class="btns"><a class="btn" href="/feeding/log/measurement">Record a weight</a></div>
+                    @if (Rights.Log)
+                    {
+                        <div class="btns"><a class="btn" href="/feeding/log/measurement">Record a weight</a></div>
+                    }
                     break;
                 case FormulaGuideState.FirstDays:
                     <p class="lead">In the first 5 days amounts build up day by day. Ask your midwife or nurse.</p>
@@ -56,7 +60,10 @@
                 <button class="btn">Work it out</button>
             </form>
         </section>
-        <section><h2>Settings</h2><LogForm Kind="formula" Posted="fields!" Errors="errors" OnSave="SaveAsync" Action="/feeding/formula" /></section>
+        @if (Rights.Medicines)
+        {
+            <section><h2>Settings</h2><LogForm Kind="formula" Posted="fields!" Errors="errors" OnSave="SaveAsync" Action="/feeding/formula" /></section>
+        }
         <section>
             <h2>By age</h2>
             <table><thead><tr><th>Age</th><th>mL for each kg a day</th></tr></thead><tbody>
@@ -78,6 +85,7 @@
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
+        if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("formula");
         asked = new(Context.Request.Query.ToDictionary(q => q.Key, q => q.Value.ToString()));
         var (weight, months) = (asked.Figure("weight_kg", "kg", wrong), asked.Number("age_months", wrong));
         try

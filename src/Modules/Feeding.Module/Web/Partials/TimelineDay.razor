@@ -1,5 +1,6 @@
 @using System.Globalization
 @inject Household Home
+@inject Rights Rights
 <section data-day="@Day.ToString("yyyy-MM-dd")">
     <div class="sh"><h2>@Name</h2><small>@Words.List(Words.Count(mine.Count(e => Counts(e, EntryKind.Feed)), "feed", "feeds"), Words.Count(mine.Count(e => Counts(e, EntryKind.Nappy)), "nappy", "nappies"), $"{Household.Span(asleep)} sleep")</small></div>
     @if (mine.Count == 0)
@@ -13,7 +14,7 @@
             <div class="li @(e.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(e)}-{e.Id}")">
                 <Icon Name="@Marks.IconOf(e.Kind)" />
                 <span class="grow">
-                    @if (!e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
+                    @if (Rights.Log && !e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
                     {
                         <a class="over-row" href="@At.Url($"/feeding/timeline/{Marks.Id(e)}/{e.Id}")">@e.Title</a>
                     }
@@ -23,7 +24,7 @@
                     }
                     <small>@(e.Deleted ? Words.Before("Deleted") : "")@e.Detail</small>
                 </span>
-                @if (e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
+                @if (Rights.Log && e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
                 {
                     <UndoButton Kind="@Marks.Id(e)" Id="e.Id" At="At" Name="Restore" />
                 }

@@ -2,6 +2,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 <PageTitle>Plan</PageTitle>
 @if (planned is not null)
 {
@@ -19,7 +20,7 @@
                 @foreach (var (meal, name) in Words.MealsOfDay)
                 {
                     var items = planned.FirstOrDefault(m => m.MealOfDay == meal && m.Date == $"{day:yyyy-MM-dd}")?.Items;
-                    <div class="li"><span class="grow"><a class="over-row" href="@($"/feeding/solids/plan/{day:yyyy-MM-dd}/{name.ToLowerInvariant()}")" aria-label="@name, @Named(day)">@name</a>
+                    <div class="li"><span class="grow"><RowLink To="@(Rights.Food ? $"/feeding/solids/plan/{day:yyyy-MM-dd}/{name.ToLowerInvariant()}" : null)" Label="@($"{name}, {Named(day)}")">@name</RowLink>
                         @if (items is null)
                         {
                             <small>Nothing planned</small>
@@ -37,7 +38,10 @@
                                 }</span>
                             }
                         }
-                    </span><Icon Name="right" /></div>
+                    </span>@if (Rights.Food)
+                    {
+                        <Icon Name="right" />
+                    }</div>
                 }
             </section>
         }

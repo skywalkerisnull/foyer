@@ -1,5 +1,6 @@
 using System.Globalization;
 using Feeding.Contracts.V1;
+using Feeding.Module.Auth;
 using Feeding.Models;
 using Feeding.Services;
 using Foyer;
@@ -23,6 +24,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds) : F
     public override async Task<GetFeedResponse> GetFeed(GetFeedRequest request, ServerCallContext context) =>
         new() { Feed = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken)) };
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateFeedResponse> CreateFeed(CreateFeedRequest request, ServerCallContext context)
     {
         var feed = request.Feed ?? new();
@@ -32,6 +34,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds) : F
         return new() { Feed = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsFeed, () => feeds.CreateEntryAsync(entry), context.CancellationToken)) };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateFeedResponse> UpdateFeed(UpdateFeedRequest request, ServerCallContext context)
     {
         var feed = request.Feed ?? new();
@@ -46,6 +49,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds) : F
         };
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<DeleteFeedResponse> DeleteFeed(DeleteFeedRequest request, ServerCallContext context)
     {
         await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken);
@@ -53,6 +57,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds) : F
         return new();
     }
 
+    [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<RestoreFeedResponse> RestoreFeed(RestoreFeedRequest request, ServerCallContext context)
     {
         await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken, evenDeleted: true);

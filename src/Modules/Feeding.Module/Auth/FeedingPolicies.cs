@@ -1,0 +1,39 @@
+using System.Security.Claims;
+using Foyer;
+using Microsoft.AspNetCore.Http;
+
+namespace Feeding.Module.Auth;
+
+/// <summary>What an adult can give someone or take away (Foyer's ADR-0007). Adults have them all to begin with, and children none. Looking needs only the part.</summary>
+public static class FeedingPolicies
+{
+    public const string Log = "feeding.log";
+    public const string Medicines = "feeding.medicines";
+    public const string Food = "feeding.food";
+
+    public static IReadOnlyList<Permission> All { get; } =
+    [
+        new(Log, "Log what happens", "Add, change and delete feeds, sleeps, nappies, doses, measurements, events, solids and reactions."),
+        new(Medicines, "Change medicines", "Which there are and how often they may be given, and the formula guide's settings."),
+        new(Food, "Look after foods and the plan", "Foods, meals, and what's planned."),
+    ];
+}
+
+/// <summary>What the person asking may change. The API decides, whatever a page offers.</summary>
+public sealed class Rights(IHttpContextAccessor accessor)
+{
+    private ClaimsPrincipal? User => accessor.HttpContext?.User;
+
+    public bool Log => User?.May(FeedingPolicies.Log) == true;
+    public bool Medicines => User?.May(FeedingPolicies.Medicines) == true;
+    public bool Food => User?.May(FeedingPolicies.Food) == true;
+
+    /// <summary>By the kind of form.</summary>
+    public bool Change(string kind) => kind switch { "medicine" or "formula" => Medicines, "food" or "recipe" or "plan" => Food, _ => Log };
+
+    /// <summary>For a page that is only a form: the shell then says it isn't theirs to change.</summary>
+    public void Need(string kind)
+    {
+        if (!Change(kind)) throw new ApiForbiddenException();
+    }
+}

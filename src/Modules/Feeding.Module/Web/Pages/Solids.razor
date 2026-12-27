@@ -2,12 +2,19 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject Rights Rights
 <PageTitle>Solids</PageTitle>
 @if (allergens is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
         <div class="head"><h1>Solids</h1></div>
-        <div class="btns"><a class="btn p" href="/feeding/log/solids"><Icon Name="plus" />Log solids</a><a class="btn" href="/feeding/solids/plan">Plan</a><a class="btn" href="/feeding/foods">Foods and meals</a><a class="btn" href="/feeding/log/reaction">Record a reaction</a></div>
+        <div class="btns">@if (Rights.Log)
+        {
+            <a class="btn p" href="/feeding/log/solids"><Icon Name="plus" />Log solids</a>
+        }<a class="btn" href="/feeding/solids/plan">Plan</a><a class="btn" href="/feeding/foods">Foods and meals</a>@if (Rights.Log)
+        {
+            <a class="btn" href="/feeding/log/reaction">Record a reaction</a>
+        }</div>
         <section id="live-allergens" data-fresh>
             <div class="sh"><h2>Allergens</h2></div>
             <p class="n">Once your baby has had one with no reaction, ASCIA suggests at least once a week.</p>
@@ -35,6 +42,12 @@
                     <div class="li"><span class="grow"><strong>@(meal.Key == MealOfDay.Unspecified ? "Some time" : meal.Key.ToString())</strong>
                         <span class="tags">@foreach (var s in meal)
                         {
+                            if (!Rights.Log)
+                            {
+                                <span>@s.Name</span>
+                                continue;
+                            }
+
                             <a href="/feeding/timeline/@(s.HasMealId ? "meal" : "solids")/@s.Id[5..]">@s.Name</a>
                         }</span></span></div>
                 }
