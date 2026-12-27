@@ -64,8 +64,9 @@ public sealed record ModuleInfo(string Id, string Name, string About, string Ico
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>
 /// <param name="Title">"Change the week's plan".</param>
+/// <param name="Assistants">Whether someone's assistants may have it when they do.</param>
 /// <param name="Everyone">Whether children have it too until an adult says otherwise. Adults always start with it.</param>
-public sealed record Permission(string Id, string Title, string Description, bool Everyone = false);
+public sealed record Permission(string Id, string Title, string Description, bool Everyone = false, bool Assistants = true);
 
 /// <param name="Covers">Other addresses the tab is lit for, besides its own and what's below it.</param>
 /// <param name="Badge">Where to fetch a small number for it, under <c>/{id}/_parts/</c>. The page doesn't wait for it.</param>

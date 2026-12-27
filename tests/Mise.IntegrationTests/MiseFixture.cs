@@ -96,6 +96,23 @@ public sealed class MiseFixture : IAsyncLifetime
         return client;
     }
 
+    /// <summary>An assistant of the same person as <see cref="ApiClientAsync(string)"/>'s, let look and change everywhere.</summary>
+    public async Task<HttpClient> AssistantAsync(string role)
+    {
+        using var person = await ApiClientAsync(role);
+        (await person.GetAsync("/v1/assistants")).EnsureSuccessStatusCode();
+        await using (var data = Npgsql.NpgsqlDataSource.Create(postgres.GetConnectionString()))
+        await using (var grant = data.CreateCommand("INSERT INTO home.assistant_grants SELECT id, 'helper', p, true, NULL, now() FROM home.people, unnest(ARRAY['mise','home']) p WHERE subject = $1 ON CONFLICT DO NOTHING"))
+        {
+            grant.Parameters.Add(new Npgsql.NpgsqlParameter { Value = "test-" + role });
+            await grant.ExecuteNonQueryAsync();
+        }
+
+        var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync("assistant " + role, "helper"));
+        return client;
+    }
+
     /// <summary>A bearer token whose role is chosen by scope (parent or child), for clients that aren't an HttpClient.</summary>
     public Task<string> TokenForAsync(string role) => TokenAsync(role);
 
@@ -137,6 +154,8 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
         builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        builder.UseSetting("Auth:AssistantScope", "assistant");
+        builder.UseSetting("Auth:Assistants:helper", "Helper");
         builder.ConfigureTestServices(services =>
         {
             // The web front end reaches the API over HTTP; in-process, that's the test server.

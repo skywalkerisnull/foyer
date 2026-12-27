@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using Mise.Contracts.Household.V1;
 using Mise.Server.Web;
@@ -30,7 +31,7 @@ internal sealed class PeopleTools(MiseApiClient api)
         return McpJson.Of(await api.CreatePersonAsync(person, ct));
     }
 
-    [Rpc("UpdatePerson")]
+    [Rpc("UpdatePerson", "GetPerson")]
     [McpServerTool(Name = "update_person", Title = "Change a person", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes someone who eats here. Only what's given changes; a given list replaces the whole list, so keep the allergies that still apply.")]
     public async Task<string> Update(
@@ -66,6 +67,7 @@ internal sealed class PeopleTools(MiseApiClient api)
     }
 
     [Rpc("DeletePerson")]
+    [AsksFirst(Says = nameof(SaysRemove))]
     [McpServerTool(Name = "remove_person", Title = "Remove a person", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Removes someone, with who they're marked as eating and when they're out. Check with the person first.")]
     public async Task<string> Remove([Description(PersonId)] string personId, CancellationToken ct)
@@ -75,18 +77,21 @@ internal sealed class PeopleTools(MiseApiClient api)
     }
 
     [Rpc("MergePeople")]
+    [AsksFirst(Says = nameof(SaysMerge))]
     [McpServerTool(Name = "merge_people", Title = "Merge two people", Destructive = true, OpenWorld = false)]
     [Description("For someone who's in the list twice: folds one into the other and removes it. Can't be undone.")]
     public async Task<string> Merge([Description("The one to keep.")] string keepPersonId, [Description("The one folded in and removed.")] string otherPersonId, CancellationToken ct) =>
         McpJson.Of(await api.MergePeopleAsync(keepPersonId, otherPersonId, ct));
 
     [Rpc("LinkPerson")]
+    [AsksFirst(Says = nameof(SaysLink))]
     [McpServerTool(Name = "move_sign_in", Title = "Move a sign-in", Destructive = true, OpenWorld = false)]
     [Description("Moves a sign-in that landed on the wrong person to the right one, who must not have one.")]
     public async Task<string> Link([Description("Who the sign-in belongs to.")] string personId, [Description("Who has it now.")] string fromPersonId, CancellationToken ct) =>
         McpJson.Of(await api.LinkPersonAsync(personId, fromPersonId, ct));
 
     [Rpc("UnlinkPerson")]
+    [AsksFirst(Says = nameof(SaysUnlink))]
     [McpServerTool(Name = "unlink_sign_in", Title = "Unlink a sign-in", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Takes the sign-in off a person.")]
     public async Task<string> Unlink([Description(PersonId)] string personId, CancellationToken ct) => McpJson.Of(await api.UnlinkPersonAsync(personId, ct));
@@ -101,4 +106,21 @@ internal sealed class PeopleTools(MiseApiClient api)
     [Description("The allergies and dislikes that recipes hit. Nothing found isn't a promise that a recipe is safe: it reads ingredient names only.")]
     public async Task<string> Warnings(string[] recipeIds, [Description("Leave out for everyone.")] string[]? personIds = null, CancellationToken ct = default) =>
         recipeIds.Length == 0 ? throw new McpException("Say which recipes.") : McpJson.Of(("warnings", await api.ListFoodWarningsAsync(recipeIds, personIds, ct)));
+
+    [Rpc("ListPeople")]
+    private async Task<string> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Remove {await NameAsync(call, "personId", ct)} from the household.";
+
+    [Rpc("ListPeople")]
+    private async Task<string> SaysMerge(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        $"Fold {await NameAsync(call, "otherPersonId", ct)} into {await NameAsync(call, "keepPersonId", ct)} and remove them. This can't be undone.";
+
+    [Rpc("ListPeople")]
+    private async Task<string> SaysLink(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        $"Move the sign-in of {await NameAsync(call, "fromPersonId", ct)} to {await NameAsync(call, "personId", ct)}.";
+
+    [Rpc("ListPeople")]
+    private async Task<string> SaysUnlink(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Take the sign-in off {await NameAsync(call, "personId", ct)}.";
+
+    private async Task<string> NameAsync(IReadOnlyDictionary<string, JsonElement> call, string argument, CancellationToken ct) =>
+        (await api.ListPeopleAsync(ct)).FirstOrDefault(p => p.Id == McpJson.Text(call, argument))?.Name ?? "someone who isn't there any more";
 }

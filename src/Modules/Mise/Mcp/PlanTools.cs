@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using Mise.Contracts.Household.V1;
 using Mise.Contracts.Plans.V1;
@@ -229,7 +230,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     public async Task<string> AddTakeaway(string name, string? menuUrl = null, string? note = null, CancellationToken ct = default) =>
         McpJson.Of(await api.CreateTakeawayPlaceAsync(new TakeawayPlace { Name = name, MenuUrl = menuUrl ?? "", Note = note ?? "" }, ct));
 
-    [Rpc("UpdateTakeawayPlace")]
+    [Rpc("UpdateTakeawayPlace", "ListTakeawayPlaces")]
     [McpServerTool(Name = "update_takeaway_place", Title = "Change a takeaway place", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a takeaway place. Only what's given changes.")]
     public async Task<string> UpdateTakeaway([Description("From list_takeaway_places.")] string placeId, string? name = null, string? menuUrl = null, string? note = null, CancellationToken ct = default)
@@ -242,6 +243,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     }
 
     [Rpc("DeleteTakeawayPlace")]
+    [AsksFirst(Says = nameof(SaysRemoveTakeaway))]
     [McpServerTool(Name = "remove_takeaway_place", Title = "Remove a takeaway place", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Removes a takeaway place. Nights already planned from it stay, by name.")]
     public async Task<string> RemoveTakeaway([Description("From list_takeaway_places.")] string placeId, CancellationToken ct)
@@ -249,4 +251,8 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
         await api.DeleteTakeawayPlaceAsync(placeId, ct);
         return "Removed.";
     }
+
+    [Rpc("ListTakeawayPlaces")]
+    private async Task<string> SaysRemoveTakeaway(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        (await api.ListTakeawayPlacesAsync(ct)).FirstOrDefault(x => x.Id == McpJson.Text(call, "placeId")) is { } it ? $"Remove the takeaway place {it.Name}." : "Remove a takeaway place that isn't there any more.";
 }

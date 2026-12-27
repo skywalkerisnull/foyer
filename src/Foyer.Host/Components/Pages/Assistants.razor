@@ -1,0 +1,96 @@
+@page "/assistants"
+@inject HomeClient Api
+@inject IConfiguration Settings
+<PageTitle>Assistants</PageTitle>
+@if (acts is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Assistants</h1></div>
+        @if (Gone is not null) { <p class="wrong" role="alert">That one has been answered already, or has run out.</p> }
+        @foreach (var ask in asks)
+        {
+            <section class="ask" aria-labelledby="ask-@ask.Id">
+                <h2 id="ask-@ask.Id">@(ask.Call.Length > 0 ? $"{ask.AssistantName}: {ask.Call}?" : $"Let {ask.AssistantName} use {ask.PartName}?")</h2>
+                @if (ask.Call.Length > 0)
+                {
+                    <p class="says">@(ask.Says.Length > 0 ? ask.Says : "Foyer can't say what this would do. Better to say no.")</p>
+                    <p class="n">It happens once, when the assistant next asks after it. Your yes lasts 15 minutes.</p>
+                }
+                else
+                {
+                    <p>@(ask.Change ? $"It wants to see what's in {ask.PartName} and change it." : $"It wants to see what's in {ask.PartName}. It couldn't change anything.")</p>
+                    <p class="n">It can never do more than you can, and some things still ask you each time.</p>
+                }
+                <form method="post" action="/assistants/answer">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="id" value="@ask.Id" />
+                    @if (ask.Call.Length == 0)
+                    {
+                        <label class="lasts"><span>For</span>
+                            <select name="hours"><option value="1">an hour</option><option value="24">a day</option><option value="720" selected>30 days</option><option value="0">until I take it back</option></select>
+                        </label>
+                    }
+                    <div class="btns">
+                        <button class="btn p" name="answer" value="yes">@(ask.Call.Length > 0 ? "Yes, do it" : ask.Change ? "Look and change" : "Let it look")</button>
+                        @if (ask.Call.Length == 0 && ask.Change) { <button class="btn" name="answer" value="look">Look only</button> }
+                        <button class="btn" name="answer" value="no">No</button>
+                    </div>
+                </form>
+                <p class="n">Asked at @When(ask.AskedAt). If you weren't expecting this, say no.</p>
+            </section>
+        }
+        <section>
+            <h2>What they may use</h2>
+            @foreach (var a in assistants.Where(a => a.Grants.Count > 0))
+            {
+                @foreach (var g in a.Grants)
+                {
+                    <form class="li" method="post" action="/assistants/remove">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="id" value="@a.Id" /><input type="hidden" name="part" value="@g.Part" />
+                        <span class="grow"><strong>@a.Name: @g.PartName</strong><small>@(g.MayChange ? "Looks and changes" : "Looks only")@(g.Until is null ? ", until you take it back" : $", until {When(g.Until)}")</small></span>
+                        <button class="btn" aria-label="Take back @g.PartName from @a.Name">Take back</button>
+                    </form>
+                }
+            }
+            @if (assistants.All(a => a.Grants.Count == 0))
+            {
+                <p class="n">@(assistants.Count == 0 ? "No assistant is set up for this Foyer." : $"Nothing yet. When {string.Join(" or ", assistants.Select(a => a.Name))} asks for something, it shows here.")</p>
+            }
+        </section>
+        @if (acts.Count > 0)
+        {
+            <section>
+                <h2>What they've done for you</h2>
+                @foreach (var act in acts)
+                {
+                    <div class="li"><span class="grow"><strong>@act.Tool</strong><small>@act.AssistantName, @act.PartName, @When(act.At)</small></span><span class="n">@Said(act.Outcome)</span></div>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "gone")] private string? Gone { get; set; }
+    private IReadOnlyList<AssistantAsk> asks = [];
+    private IReadOnlyList<Assistant> assistants = [];
+    private IReadOnlyList<AssistantAct>? acts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        asks = await Api.AssistantAsksAsync(ct);
+        assistants = await Api.AssistantsAsync(ct);
+        acts = await Api.AssistantActsAsync(ct);
+    }
+
+    private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane"))
+        .ToString("h:mm tt, d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+
+    private static string Said(AssistantOutcome outcome) => outcome switch
+    {
+        AssistantOutcome.Done => "Done", AssistantOutcome.Failed => "Didn't work", AssistantOutcome.Refused => "Not allowed", AssistantOutcome.Held => "Asked you", _ => "",
+    };
+}

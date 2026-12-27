@@ -37,7 +37,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         var known = await KnownAsync(ct);
         var said = known.Of(user);
         return known.Parts.GetValueOrDefault(id) is { } part && PartRules.MayOpen(part, user.IsMember(), user.IsAdult(), said)
-            ? modules.Known.First(m => m.Id == id).Permissions?.Where(p => PartRules.Has(p, user.IsAdult(), said)).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) ?? []
+            ? modules.Known.First(m => m.Id == id).Permissions?.Where(p => PartRules.Has(p, user.IsAdult(), said) && (p.Assistants || !user.IsAssistant())).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) ?? []
             : new HashSet<string>();
     }
 

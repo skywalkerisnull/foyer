@@ -182,6 +182,8 @@
       stuck = !(await sendChanges());
       offline = false;
       bar();
+      // What was sent isn't on the kept pages yet, however lately they were saved.
+      if (some) { sessionStorage.removeItem(SAVED_AT); save(false); }
       later();
       // A part's page may have somewhere better to go, or something to finish.
       if (!document.dispatchEvent(new CustomEvent('foyer:back', { cancelable: true }))) return;
@@ -224,6 +226,8 @@
   for (const name of ['pointerdown', 'keydown', 'scroll']) document.addEventListener(name, later, { passive: true, capture: true });
 
   document.addEventListener('submit', event => {
+    if (event.target.getAttribute?.('action') === '/signout' && (list(OUTBOX).length > 0 || senders.some(s => s.waiting()))
+      && !confirm("Something you did offline hasn't been sent yet. Signing out now loses it. Sign out anyway?")) { event.preventDefault(); return; }
     if (event.target instanceof HTMLFormElement && event.target.method === 'post') sessionStorage.removeItem(SAVED_AT);
     // Signing out leaves nothing behind: sw.js drops the pages, this drops the rest.
     if (event.target.getAttribute?.('action') === '/signout') localStorage.clear();

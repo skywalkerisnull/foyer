@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using Foyer.Host.Assistants;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
@@ -13,7 +14,7 @@ public sealed record FromPart<T>(ModuleInfo Part, T? Answer) where T : class;
 /// and as them, from this container or another, so the part's own rules decide what they see. All at once, a
 /// second at most, and one that fails takes only itself.
 /// </summary>
-public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, ILogger<PartsGateway> log)
+public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, IServiceProvider services, ILogger<PartsGateway> log)
 {
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
     public const string FormCookie = "foyer.af";
@@ -38,7 +39,9 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, Words? words = null) where T : class
     {
         var asked = new List<Task<FromPart<T>>>();
-        foreach (var part in modules.Known.Where(p => modules.IsInstalled(p.Id)))
+        // For an assistant, only the parts it has been let look in.
+        var grants = user.IsAssistant() ? await services.GetRequiredService<AssistantStore>().GrantsAsync(user, ct) : null;
+        foreach (var part in modules.Known.Where(p => modules.IsInstalled(p.Id) && grants?.ContainsKey(p.Id) != false))
         {
             switch (await parts.StateAsync(part.Id, user, ct: ct))
             {
@@ -68,6 +71,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
             else if (accessor.HttpContext is { } context && await AccessTokenHandler.TokenAsync(context) is { } token)
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                if (context.User.IsAssistant()) request.Headers.TryAddWithoutValidation(AssistantCall.Header, services.GetRequiredService<AssistantProof>().Make(token, part.Id, [what]));
             }
 
             using var response = await http.SendAsync(request, limit.Token);

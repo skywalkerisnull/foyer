@@ -25,6 +25,14 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words }, ct);
     public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention", null, ct);
 
+    public async Task<IReadOnlyList<Assistant>> AssistantsAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantsResponse>(HttpMethod.Get, "v1/assistants", null, ct)).Assistants;
+    public async Task<IReadOnlyList<AssistantAsk>> AssistantAsksAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantAsksResponse>(HttpMethod.Get, "v1/assistant-asks", null, ct)).Asks;
+    public async Task<IReadOnlyList<AssistantAct>> AssistantActsAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantActivityResponse>(HttpMethod.Get, "v1/assistant-activity", null, ct)).Acts;
+    public Task AnswerAssistantAsync(string id, bool yes, bool lookOnly, int hours, CancellationToken ct = default) =>
+        SendAsync<AnswerAssistantAskResponse>(HttpMethod.Post, $"v1/assistant-asks/{Uri.EscapeDataString(id)}:answer", new AnswerAssistantAskRequest { Yes = yes, LookOnly = lookOnly, Hours = hours }, ct);
+    public Task RemoveAssistantAsync(string assistant, string part, CancellationToken ct = default) =>
+        SendAsync<RemoveAssistantAccessResponse>(HttpMethod.Post, $"v1/assistants/{Uri.EscapeDataString(assistant)}:remove", new RemoveAssistantAccessRequest { Part = part }, ct);
+
     public async Task<string> PushKeyAsync(CancellationToken ct = default) => (await SendAsync<GetVapidPublicKeyResponse>(HttpMethod.Get, "v1/push-config", null, ct)).PublicKey;
     public async Task<IReadOnlyList<PushDevice>> DevicesAsync(CancellationToken ct = default) => (await SendAsync<ListPushDevicesResponse>(HttpMethod.Get, "v1/push-devices", null, ct)).Devices;
     public Task AddDeviceAsync(PushDevice device, CancellationToken ct = default) => SendAsync<PushDevice>(HttpMethod.Post, "v1/push-devices", device, ct);

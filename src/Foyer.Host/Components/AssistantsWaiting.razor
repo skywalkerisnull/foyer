@@ -1,0 +1,16 @@
+@inject HomeClient Api
+@* An assistant waiting for this person's answer. *@
+@if (asks.Count > 0)
+{
+    <section>
+        <h2>@(asks.Count == 1 ? $"{asks[0].AssistantName} is waiting for your answer" : $"{asks.Count} questions from assistants")</h2>
+        <div class="btns"><a class="btn p" href="/assistants">@(asks.Count == 1 ? "See what it wants" : "See them")</a></div>
+    </section>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<AssistantAsk> asks = [];
+
+    protected override async Task OnInitializedAsync() => asks = Context.User.IsMember() ? await Api.AssistantAsksAsync(Context.RequestAborted) : [];
+}

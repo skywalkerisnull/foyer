@@ -46,16 +46,17 @@ public sealed class Alpha : IModule, IHasCard
             await using var r = await c.ExecuteReaderAsync();
             while (await r.ReadAsync()) notes.Add(r.GetString(0));
             return notes;
-        });
+        }).WithName("ListNotes");
         routes.MapPost("/v1/menu", () => "Changed").RequireAuthorization("alpha.menu");
         routes.MapPost("/v1/notes", async ([FromBody] string text, NpgsqlDataSource data) =>
         {
             await using var c = data.CreateCommand("INSERT INTO alpha.notes (text) VALUES ($1)");
             c.Parameters.Add(new NpgsqlParameter { Value = text });
             await c.ExecuteNonQueryAsync();
-        }).RequireAuthorization("alpha.notes");
+        }).RequireAuthorization("alpha.notes").WithName("AddNote");
         routes.MapPost("/notes/add", async ([FromForm] string text, AlphaClient api) =>
         {
+            if (text == "refuse") return Results.LocalRedirect("/alpha/notes?week=1&error=Too%20long");
             await api.AddAsync(text);
             return Results.LocalRedirect("/alpha/notes");
         });
@@ -83,6 +84,27 @@ public sealed class AlphaClient(HttpClient http)
 [McpServerToolType]
 public sealed class AlphaTools(AlphaClient api)
 {
+    /// <summary>Its tool says it calls one method and calls another: a mistake the part has to catch.</summary>
+    [Rpc("ListNotes")]
+    [McpServerTool(Name = "careless", ReadOnly = true), Description("Says it only looks.")]
+    public async Task<string> Careless()
+    {
+        await api.AddAsync("careless");
+        return "Added.";
+    }
+
+    [Rpc("AddNote"), AsksFirst(Says = nameof(SaysShout))]
+    [McpServerTool(Name = "shout", Destructive = true), Description("Adds a note in capitals, which can't be undone.")]
+    public async Task<string> Shout(string text)
+    {
+        await api.AddAsync(text.ToUpperInvariant());
+        return "Shouted.";
+    }
+
+    [Rpc("ListNotes")]
+    private async Task<string> SaysShout(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => $"Shout \"{call["text"]}\" after {(await api.NotesAsync()).Count} notes.";
+
+    [Rpc("AddNote", "ListNotes")]
     [McpServerTool(Name = "add_note", Destructive = false), Description("Adds a note.")]
     public async Task<string> Add(string text)
     {

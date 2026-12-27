@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Net;
 using System.Reflection;
 using System.Text;
@@ -11,11 +13,11 @@ namespace Foyer.IntegrationTests;
 public class AssistantTests(Services services)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
-    private static readonly string[] Ours = ["get_notification_settings", "list_my_devices", "needs_a_look", "push_signup_help", "remove_device", "search_foyer", "send_test_notification", "set_device_notifications", "set_notification"];
+    private static readonly string[] Always = ["ask_for_access", "check_on_call", "find_tools", "my_access", "needs_a_look", "search_foyer", "use_tool"];
     public static TheoryData<bool> Both => [false, true];
 
-    private static async Task<McpClient> ConnectAsync(Arrangement foyer, string role) => await McpClient.CreateAsync(
-        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.ApiAsync(role), ownsHttpClient: true), cancellationToken: Ct);
+    private static async Task<McpClient> ConnectAsync(Arrangement foyer, string role, string client = "helper") => await McpClient.CreateAsync(
+        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.AssistantAsync(role, client), ownsHttpClient: true), cancellationToken: Ct);
 
     private static async Task<string[]> NamesAsync(McpClient client) => [.. (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).Order()];
 
@@ -25,31 +27,198 @@ public class AssistantTests(Services services)
         return (result.IsError == true, string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text)));
     }
 
+    private static async Task<JsonElement> ReadAsync(HttpClient api, string path) => await api.GetFromJsonAsync<JsonElement>(path, Ct);
+
+    /// <summary>The person's answer to whatever is waiting.</summary>
+    private static async Task<HttpResponseMessage> AnswerAsync(HttpClient person, bool yes = true, bool lookOnly = false, int hours = 1)
+    {
+        var ask = (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks").EnumerateArray().Last();
+        return await person.PostAsJsonAsync($"/v1/assistant-asks/{ask.GetProperty("id").GetString()}:answer", new { yes, lookOnly, hours }, Ct);
+    }
+
+    private static async Task LetAsync(McpClient assistant, HttpClient person, string part, bool change)
+    {
+        Assert.StartsWith("Asked.", (await CallAsync(assistant, "ask_for_access", new() { ["part"] = part, ["change"] = change })).Text);
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+    }
+
     [Theory]
     [MemberData(nameof(Both))]
-    public async Task Someone_is_offered_the_tools_of_the_parts_they_can_open(bool split)
+    public async Task An_assistant_starts_with_nothing_and_is_let_in_part_by_part(bool split)
     {
         await using var foyer = await Arrangement.StartAsync(services, split);
-        await using var adult = await ConnectAsync(foyer, "parent");
-        await using var child = await ConnectAsync(foyer, "child");
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        Assert.Equal(Always, await NamesAsync(helper));
+        Assert.DoesNotContain("Alpha is about", helper.ServerInstructions);
+        Assert.Contains("alpha: Alpha (Meals). Not allowed yet.", (await CallAsync(helper, "my_access")).Text);
+        Assert.Contains("ask_for_access with part \"alpha\" and change true", (await CallAsync(helper, "add_note", new() { ["text"] = "No" })).Text);
+        // Nothing's found in, or waiting from, what it hasn't been let see.
+        Assert.DoesNotContain("Roast chicken", (await CallAsync(helper, "search_foyer", new() { ["words"] = "chicken" })).Text);
+        Assert.DoesNotContain("Home insurance", (await CallAsync(helper, "needs_a_look")).Text);
 
-        Assert.Equal((IEnumerable<string>)Ours.Concat(["add_note", "count_costs"]).Order(), await NamesAsync(adult));
-        Assert.Contains("Beta is about money.", adult.ServerInstructions);
-        Assert.Equal((IEnumerable<string>)Ours.Append("add_note").Order(), await NamesAsync(child));
-        Assert.DoesNotContain("Beta", child.ServerInstructions);
-        Assert.Equal((true, "Unknown tool: 'count_costs'"), await CallAsync(child, "count_costs"));
+        // Asked twice is one question, and asking gives it nothing.
+        Assert.Contains("/assistants", (await CallAsync(helper, "ask_for_access", new() { ["part"] = "alpha", ["change"] = true })).Text);
+        await CallAsync(helper, "ask_for_access", new() { ["part"] = "alpha", ["change"] = true });
+        var ask = Assert.Single((await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks").EnumerateArray());
+        Assert.Equal(("Helper", "Alpha", true), (ask.GetProperty("assistantName").GetString(), ask.GetProperty("partName").GetString(), ask.GetProperty("change").GetBoolean()));
+        Assert.True((await CallAsync(helper, "add_note", new() { ["text"] = "No" })).Failed);
 
-        // The tool runs in the front and calls the part, wherever it is, as the person asking.
-        Assert.Equal((false, "Buy eggs"), await CallAsync(adult, "add_note", new() { ["text"] = "Buy eggs" }));
-        Assert.Contains("Roast chicken", (await CallAsync(child, "search_foyer", new() { ["words"] = "chicken" })).Text);
-        Assert.Contains("Home insurance", (await CallAsync(adult, "needs_a_look")).Text);
-        Assert.DoesNotContain("Home insurance", (await CallAsync(child, "needs_a_look")).Text);
+        // Let look, and no more.
+        (await AnswerAsync(person, lookOnly: true)).EnsureSuccessStatusCode();
+        Assert.Contains("Roast chicken", (await CallAsync(helper, "search_foyer", new() { ["words"] = "chicken" })).Text);
+        Assert.True((await CallAsync(helper, "add_note", new() { ["text"] = "No" })).Failed);
+        await LetAsync(helper, person, "alpha", true);
+        Assert.Equal((false, "Buy eggs"), await CallAsync(helper, "add_note", new() { ["text"] = "Buy eggs" }));
+        // The same through the tool for those not in its list yet.
+        Assert.Equal((false, "Buy eggs, Buy milk"), await CallAsync(helper, "use_tool", new() { ["name"] = "add_note", ["arguments"] = new Dictionary<string, object?> { ["text"] = "Buy milk" } }));
+        Assert.Contains("add_note", await NamesAsync(helper));
+        Assert.DoesNotContain("count_costs", await NamesAsync(helper));
+        Assert.Contains("\"name\":\"count_costs\",\"part\":\"beta\",\"allowed\":false", (await CallAsync(helper, "find_tools", new() { ["words"] = "costs" })).Text);
 
-        // A part turned off takes its tools with it.
-        using var api = await foyer.ApiAsync("parent");
-        (await api.PutAsync("/v1/parts/alpha", new StringContent("{\"on\":false}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+        // Another assistant of theirs has none of it, and it's taken back from the next call.
+        await using var other = await ConnectAsync(foyer, "parent", "other");
+        Assert.True((await CallAsync(other, "add_note", new() { ["text"] = "No" })).Failed);
+        (await person.PostAsJsonAsync("/v1/assistants/helper:remove", new { part = "alpha" }, Ct)).EnsureSuccessStatusCode();
+        Assert.True((await CallAsync(helper, "add_note", new() { ["text"] = "No" })).Failed);
+
+        var acts = (await ReadAsync(person, "/v1/assistant-activity")).GetProperty("acts").EnumerateArray().Select(a => (a.GetProperty("tool").GetString(), a.GetProperty("outcome").GetString())).ToList();
+        Assert.Equal(("add_note", "ASSISTANT_OUTCOME_REFUSED"), acts[0]);
+        Assert.Contains(("add_note", "ASSISTANT_OUTCOME_DONE"), acts);
+        Assert.DoesNotContain("Buy eggs", (await ReadAsync(person, "/v1/assistant-activity")).GetRawText());
+    }
+
+    /// <summary>The token is the assistant's to hold, so what it can do outside its tools is what matters.</summary>
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task Its_token_is_no_use_outside_its_tools(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await LetAsync(helper, person, "alpha", true);
+        await LetAsync(helper, person, "beta", true);
+        using var token = await foyer.AssistantAsync("parent");
+        foreach (var path in (string[])["/v1/people", "/v1/me/access", "/v1/assistant-asks", "/v1/assistants", "/v1/parts", "/alpha/v1/notes", "/beta/v1/costs", "/beta/_parts/attention"])
+        {
+            Assert.Equal((path, HttpStatusCode.Unauthorized), (path, (await token.GetAsync(path, Ct)).StatusCode));
+        }
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await token.PostAsJsonAsync($"/v1/assistant-asks/{Guid.NewGuid()}:answer", new { yes = true }, Ct)).StatusCode);
+        token.DefaultRequestHeaders.Add(AssistantCall.Header, "made-up");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await token.GetAsync("/alpha/v1/notes", Ct)).StatusCode);
+        // A tool can't call what it doesn't name, whatever it's been let do.
+        Assert.True((await CallAsync(helper, "careless")).Failed);
+        Assert.DoesNotContain("careless", await person.GetStringAsync("/alpha/v1/notes", Ct));
+        // An ordinary token isn't an assistant's.
+        using var body = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.Forbidden, (await person.PostAsync("/mcp", body, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task It_never_has_more_than_its_person_or_a_part_thats_off()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        await ReadAsync(child, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "child");
+        Assert.DoesNotContain("beta", (await CallAsync(helper, "my_access")).Text);
+        Assert.Equal((true, "There's no such part: check my_access."), await CallAsync(helper, "ask_for_access", new() { ["part"] = "beta" }));
+        Assert.Equal((true, "Unknown tool: 'count_costs'"), await CallAsync(helper, "count_costs"));
+        Assert.Equal((true, "Unknown tool: 'count_costs'"), await CallAsync(helper, "use_tool", new() { ["name"] = "count_costs" }));
+
+        await LetAsync(helper, child, "alpha", true);
+        Assert.False((await CallAsync(helper, "add_note", new() { ["text"] = "Hi" })).Failed);
+        // Taken from the person, it's taken from the assistant.
+        var id = (await ReadAsync(child, "/v1/people/me/access")).GetProperty("personId").GetString();
+        (await parent.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { ["alpha.notes"] = false } }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
-        Assert.Equal((IEnumerable<string>)Ours.Append("count_costs").Order(), await NamesAsync(adult));
+        Assert.True((await CallAsync(helper, "add_note", new() { ["text"] = "Hi" })).Failed);
+        (await parent.PutAsJsonAsync("/v1/parts/alpha", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal((true, "Unknown tool: 'add_note'"), await CallAsync(helper, "add_note", new() { ["text"] = "Hi" }));
+    }
+
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task A_call_that_asks_first_waits_for_a_yes_and_runs_once(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await LetAsync(helper, person, "alpha", true);
+        async Task<string> HoldAsync(string text) => System.Text.RegularExpressions.Regex.Match((await CallAsync(helper, "shout", new() { ["text"] = text })).Text, "callId \"([^\"]+)\"").Groups[1].Value;
+        async Task<string> CheckAsync(string id, McpClient? by = null) => (await CallAsync(by ?? helper, "check_on_call", new() { ["callId"] = id })).Text;
+
+        var call = await HoldAsync("dinner");
+        Assert.Equal("Shout \"dinner\" after 0 notes.", (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks")[0].GetProperty("says").GetString());
+        Assert.StartsWith("Still waiting", await CheckAsync(call));
+        Assert.Equal("[]", await person.GetStringAsync("/alpha/v1/notes", Ct));
+        // Nobody else's to answer or to ask after.
+        using var child = await foyer.ApiAsync("child");
+        Assert.Equal(HttpStatusCode.NotFound, (await child.PostAsJsonAsync($"/v1/assistant-asks/{call}:answer", new { yes = true }, Ct)).StatusCode);
+        await using var other = await ConnectAsync(foyer, "parent", "other");
+        Assert.Equal("There's no such call.", await CheckAsync(call, other));
+
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+        // At once, twice: one of them does it.
+        var both = await Task.WhenAll(CheckAsync(call), CheckAsync(call));
+        Assert.Single(both, "Shouted.");
+        Assert.StartsWith("That call has run already", await CheckAsync(call));
+        Assert.Equal("[\"DINNER\"]", await person.GetStringAsync("/alpha/v1/notes", Ct));
+
+        call = await HoldAsync("again");
+        (await AnswerAsync(person, yes: false)).EnsureSuccessStatusCode();
+        Assert.StartsWith("They said no", await CheckAsync(call));
+        Assert.Equal(HttpStatusCode.BadRequest, (await person.PostAsJsonAsync($"/v1/assistant-asks/{call}:answer", new { yes = true }, Ct)).StatusCode);
+
+        // Said yes to, then everything taken back.
+        call = await HoldAsync("later");
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+        (await person.PostAsJsonAsync("/v1/assistants/helper:remove", new { }, Ct)).EnsureSuccessStatusCode();
+        Assert.StartsWith("They said no", await CheckAsync(call));
+
+        // What it was is gone once it's over, and was never readable in the database.
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var left = data.CreateCommand("SELECT count(*) FROM home.assistant_asks WHERE arguments IS NOT NULL OR says IS NOT NULL");
+        Assert.Equal(0L, await left.ExecuteScalarAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Access_ends_when_it_was_said_to_and_the_page_answers_and_takes_back()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        // The page's own sign-in is another person: hers is hers.
+        using var alex = await foyer.SignInAsync("alex");
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await CallAsync(helper, "ask_for_access", new() { ["part"] = "alpha" });
+        Assert.DoesNotContain("Let Helper use", await alex.GetStringAsync("/assistants", Ct));
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var pass = data.CreateCommand("UPDATE home.assistant_grants SET until = now() - interval '1 second'")) await pass.ExecuteNonQueryAsync(Ct);
+        Assert.Contains("alpha: Alpha (Meals). Not allowed yet.", (await CallAsync(helper, "my_access")).Text);
+
+        // Given to Alex instead, as if hers: the page asks, and its forms do the rest.
+        await CallAsync(helper, "ask_for_access", new() { ["part"] = "alpha", ["change"] = true });
+        await using (var move = data.CreateCommand("UPDATE home.assistant_asks SET person_id = (SELECT id FROM home.people WHERE subject = 'alex')")) await move.ExecuteNonQueryAsync(Ct);
+        var page = await alex.GetStringAsync("/assistants", Ct);
+        Assert.Contains("Let Helper use Alpha?", page);
+        Assert.Contains("is waiting for your answer", await alex.GetStringAsync("/", Ct));
+        string Field(string name, string html) => System.Text.RegularExpressions.Regex.Match(html, $"name=\"{name}\"[^>]* value=\"([^\"]+)\"").Groups[1].Value;
+        Task<HttpResponseMessage> PostAsync(string to, params (string, string)[] fields) => alex.PostAsync(to, new FormUrlEncodedContent(fields.Append(("__RequestVerificationToken", Field("__RequestVerificationToken", page))).Select(f => KeyValuePair.Create(f.Item1, f.Item2))), Ct);
+        var ask = Field("id", page);
+        Assert.Equal("/assistants", (await PostAsync("/assistants/answer", ("id", ask), ("answer", "look"), ("hours", "24"))).Headers.Location!.OriginalString);
+        Assert.Equal("/assistants?gone=1", (await PostAsync("/assistants/answer", ("id", ask), ("answer", "yes"), ("hours", "24"))).Headers.Location!.OriginalString);
+        page = await alex.GetStringAsync("/assistants", Ct);
+        Assert.Contains("Looks only", page);
+        await PostAsync("/assistants/remove", ("id", "helper"), ("part", "alpha"));
+        Assert.DoesNotContain("Looks only", await alex.GetStringAsync("/assistants", Ct));
     }
 
     [Fact]

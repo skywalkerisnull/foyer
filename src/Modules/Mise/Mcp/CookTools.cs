@@ -89,7 +89,7 @@ internal sealed class CookTools(MiseApiClient api)
     public async Task<string> StartTimer([Description(Cook)] string cookId, int? step = null, string? label = null, int? minutes = null, CancellationToken ct = default) =>
         McpJson.Of(await api.StartCookTimerAsync(cookId, null, step, label, minutes, ct));
 
-    [Rpc("PauseCookTimer", "ResetCookTimer", "StopCookTimer")]
+    [Rpc("PauseCookTimer", "ResetCookTimer", "StopCookTimer", "StartCookTimer")]
     [McpServerTool(Name = "change_cook_timer", Title = "Change a cooking timer", Destructive = false, OpenWorld = false)]
     [Description("Pauses, resumes, resets or stops a cook's timer. Stop silences one that's gone off.")]
     public async Task<string> ChangeTimer([Description(Cook)] string cookId, [Description("From the cook's timers.")] string timerId, CookTimerChange change, CancellationToken ct) =>

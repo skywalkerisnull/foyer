@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using Mise.Contracts.Products.V1;
 using Mise.Server.Plans;
@@ -46,6 +47,7 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
     }
 
     [Rpc("SendToColes")]
+    [AsksFirst(Says = nameof(SaysSend))]
     [McpServerTool(Name = "send_to_coles", Title = "Send to Coles", Destructive = false, OpenWorld = false)]
     [Description("Gives a link that adds what's still to buy to the Coles trolley of whoever opens it, and counts it as sent: give the person the link to open. Coles adds to what's in the trolley, so later calls give only what's new. get_shopping_list's colesTrolley says what would go. Not everyone may.")]
     public async Task<string> SendToColes([Description(AnyDate)] string? date = null,
@@ -112,7 +114,7 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
             Ingredient = ingredient, Url = url, Name = name ?? "", PackQuantity = packQuantity, PackUnit = packQuantity > 0 ? packUnit ?? "" : "", RecipeId = recipeId ?? "", Usual = usual,
         }, ct));
 
-    [Rpc("UpdateProductLink")]
+    [Rpc("UpdateProductLink", "ListProductLinks")]
     [McpServerTool(Name = "update_product", Title = "Change a product link", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a product link: its address, name, pack size, or whether it's the one usually bought. Only what's given changes.")]
     public async Task<string> Update([Description("From list_products.")] string productLinkId, string? url = null, string? name = null,
@@ -136,4 +138,9 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
         await api.DeleteProductLinkAsync(productLinkId, ct);
         return "Removed.";
     }
+
+    private static Task<string> SaysSend(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => Task.FromResult(
+        call.TryGetValue("again", out var again) && again.ValueKind == JsonValueKind.True
+            ? "Make a link that adds the whole shopping list to the Coles trolley again, even what was sent before."
+            : "Make a link that adds what's still to buy to the Coles trolley, and count it as sent.");
 }

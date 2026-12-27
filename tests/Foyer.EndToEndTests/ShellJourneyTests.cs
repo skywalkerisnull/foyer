@@ -207,13 +207,21 @@ public class ShellJourneyTests(Services services, Browser browser)
     public async Task Nothing_scrolls_sideways_and_every_control_can_be_pressed()
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await SignInAsync(foyer, "alex");
+        await using (var data = Npgsql.NpgsqlDataSource.Create(foyer.Database))
+        await using (var asks = data.CreateCommand("""
+            INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, NULL, NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
+            INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, 'shout', NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
+            INSERT INTO home.assistant_grants SELECT id, 'helper', 'beta', false, now() + interval '3 days', now() FROM home.people WHERE subject = 'alex';
+            INSERT INTO home.assistant_acts (person_id, assistant, part, tool, outcome, at) SELECT id, 'helper', 'beta', 'count_costs', 1, now() FROM home.people WHERE subject = 'alex'
+            """)) await asks.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         var wrong = new List<string>();
         var shots = Environment.GetEnvironmentVariable("FOYER_SHOTS");
         await Task.WhenAll(new[] { (360, 740, ColorScheme.Light), (390, 844, ColorScheme.Dark), (799, 900, ColorScheme.Light), (1280, 860, ColorScheme.Light), (1280, 860, ColorScheme.Dark) }.Select(async size =>
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "settings", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");
@@ -287,5 +295,37 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.EvaluateAsync(Save);
         await page.WaitForTimeoutAsync(1000);
         Assert.True(await page.EvaluateAsync<bool>(Kept));
+    }
+
+    /// <summary>A change still waiting isn't thrown away by signing out without a word.</summary>
+    [Fact]
+    public async Task Signing_out_with_something_unsent_asks_first()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex");
+        // As one that's stuck: made by somebody else, so it isn't sent.
+        await page.EvaluateAsync("() => localStorage.setItem('foyer.outbox', JSON.stringify([{ id: crypto.randomUUID(), url: '/alpha/notes/add', fields: [['text', 'x']], label: 'Note', user: 'robin' }]))");
+        var said = new List<string>();
+        var agree = false;
+        page.Dialog += async (_, d) => { said.Add(d.Message); await (agree ? d.AcceptAsync() : d.DismissAsync()); };
+        await page.Locator("#me > summary").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        Assert.Contains("hasn't been sent yet", Assert.Single(said));
+        Assert.Contains("Note", await page.EvaluateAsync<string>("() => localStorage.getItem('foyer.outbox')"));
+        await Expect(page.Locator("#me")).ToBeVisibleAsync();
+        agree = true;
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
+    }
+
+    /// <summary>Saved a moment ago, then something waiting is sent: the kept pages are fetched again, now rather than in five minutes.</summary>
+    [Fact]
+    public async Task What_was_sent_later_is_on_the_kept_pages()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex");
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; sessionStorage.setItem('foyer.saved', Date.now() + 1000000); localStorage.setItem('foyer.outbox', JSON.stringify([{ id: crypto.randomUUID(), url: '/alpha/notes/add', fields: [['text', 'x']], label: 'Note', user: document.querySelector('meta[name=foyer-user]').content }])); window.dispatchEvent(new Event('online')); }");
+        await page.WaitForFunctionAsync("() => localStorage.getItem('foyer.outbox') === '[]'");
+        await page.WaitForFunctionAsync("() => Number(sessionStorage.getItem('foyer.saved') ?? 0) < Date.now() + 500000");
     }
 }

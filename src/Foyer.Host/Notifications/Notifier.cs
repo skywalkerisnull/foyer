@@ -112,6 +112,7 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimePro
                         await using var scope = scopes.CreateAsyncScope();
                         var before = clock.GetUtcNow() - Notifier.Kept;
                         await scope.ServiceProvider.GetRequiredService<HomeDbContext>().NotificationsSent.Where(n => n.SentAt < before).ExecuteDeleteAsync(stoppingToken);
+                        await scope.ServiceProvider.GetRequiredService<Assistants.AssistantStore>().TidyAsync(stoppingToken);
                     });
                 }
                 catch (Exception e) when (e is not OperationCanceledException)

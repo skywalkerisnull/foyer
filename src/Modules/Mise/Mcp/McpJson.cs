@@ -18,6 +18,10 @@ internal static class McpJson
         return json.ToJsonString();
     }
 
+    /// <summary>One of a held call's arguments, when it's words.</summary>
+    public static string Text(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, string name) =>
+        call.TryGetValue(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString()! : "";
+
     private static JsonNode? Node(object? value) => value switch
     {
         null => null,

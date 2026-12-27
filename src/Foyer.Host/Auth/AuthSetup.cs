@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -182,7 +183,14 @@ internal static class AuthSetup
                 {
                     OnTokenValidated = context =>
                     {
-                        if (scopes.Length > 0 && !ApiScope.IsFrom(context.Principal!, o.ApiClients.Length > 0 ? o.ApiClients : [o.ClientId])) context.Fail("The token was given to a program that isn't one of Foyer's.");
+                        // An assistant's: good at /mcp, and beyond it only for the call its tool was allowed (ADR-0006).
+                        if (ApiScope.ClientOf(context.Principal!) is { } client && o.Assistants.Keys.FirstOrDefault(k => k.Equals(client, StringComparison.OrdinalIgnoreCase)) is { } assistant)
+                        {
+                            if (string.IsNullOrWhiteSpace(o.AssistantScope) || !ApiScope.IsMet(context.Principal!, [o.AssistantScope])) context.Fail("The token isn't one for assistants.");
+                            else if (!IsMcpRequest(context.Request) && !context.HttpContext.RequestServices.GetRequiredService<Assistants.AssistantProof>().Covers(context.HttpContext)) context.Fail("An assistant can only use its tools.");
+                            else ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(Roles.AssistantClaim, assistant));
+                        }
+                        else if (scopes.Length > 0 && !ApiScope.IsFrom(context.Principal!, o.ApiClients.Length > 0 ? o.ApiClients : [o.ClientId])) context.Fail("The token was given to a program that isn't one of Foyer's.");
                         else if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
                         return Task.CompletedTask;
                     },
@@ -201,14 +209,15 @@ internal static class AuthSetup
                     // The same provider as the pages. The address it's for is worked out from the request.
                     AuthorizationServers = { o.Authority }, ScopesSupported = { "openid", "profile" }, ResourceName = "Foyer",
                 };
-                // Foyer's own API scope (Entra ID's api://…/access_as_user): what an assistant must ask for to get a token that works here.
-                foreach (var scope in o.Scopes.Where(s => !string.IsNullOrWhiteSpace(s))) mcp.ResourceMetadata.ScopesSupported.Add(scope.Trim());
+                // The assistants' own scope: Foyer's ordinary one gets them nowhere.
+                if (!string.IsNullOrWhiteSpace(o.AssistantScope)) mcp.ResourceMetadata.ScopesSupported.Add(o.AssistantScope.Trim());
             });
 
         var policies = services.AddAuthorizationBuilder();
         foreach (var id in permissions.Select(p => p.Id)) policies.AddPolicy(id, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.May(id)));
         policies
             .AddPolicy(Policies.Member, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child))
+            .AddPolicy(Assistants.McpSetup.Policy, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.IsAssistant()))
             .AddPolicy(Policies.Adult, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult))
             // Deny by default (IDN-032): anything not explicitly public needs a household role.
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child).Build());

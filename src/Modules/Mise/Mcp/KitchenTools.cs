@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Mise.Contracts.Cooking.V1;
@@ -40,7 +41,7 @@ internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfi
             Location = Location(place),
         }, ct));
 
-    [Rpc("UpdatePantryItem")]
+    [Rpc("UpdatePantryItem", "ListPantryItems")]
     [McpServerTool(Name = "update_pantry_item", Title = "Change a pantry item", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes something we have: its name, where it is, its note, or whether a garden plant can be picked now. Only what's given changes.")]
     public async Task<string> UpdatePantry([Description("From list_pantry.")] string itemId, string? name = null, Place? place = null, string? note = null, bool? inSeason = null, CancellationToken ct = default)
@@ -91,7 +92,7 @@ internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfi
             FrozenOn = frozenOn ?? Weeks.ToText(Weeks.Today(clock, configuration)),
         }, ct));
 
-    [Rpc("UpdateFreezerBatch")]
+    [Rpc("UpdateFreezerBatch", "ListFreezerBatches")]
     [McpServerTool(Name = "update_freezer_batch", Title = "Change a freezer batch", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a batch, such as how many portions are left. Only what's given changes. Planning a freezer meal already takes its portions.")]
     public async Task<string> UpdateBatch([Description("From list_freezer.")] string batchId, [Description("How many are left; 0 when it's gone.")] int? portions = null,
@@ -112,6 +113,7 @@ internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfi
     }
 
     [Rpc("DeleteFreezerBatch")]
+    [AsksFirst(Says = nameof(SaysRemoveBatch))]
     [McpServerTool(Name = "remove_from_freezer", Title = "Remove a freezer batch", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Removes a batch from the list altogether. Meals already planned from it stay on the plan by name.")]
     public async Task<string> RemoveBatch([Description("From list_freezer.")] string batchId, CancellationToken ct)
@@ -171,6 +173,7 @@ internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfi
     }
 
     [Rpc("DeleteRoastProfile")]
+    [AsksFirst(Says = nameof(SaysRemoveRoast))]
     [McpServerTool(Name = "remove_roast_guide", Title = "Remove a roasting guide", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Removes a roasting guide. Recipes that used it lose their roast timing.")]
     public async Task<string> RemoveRoast([Description("From list_roast_guides.")] string guideId, CancellationToken ct)
@@ -205,4 +208,12 @@ internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfi
     [McpServerTool(Name = "dismiss_kitchen_timer", Title = "Stop a timer", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Stops and removes a timer.")]
     public async Task<string> StopTimer([Description("From list_kitchen_timers.")] string timerId, CancellationToken ct) => McpJson.Of(await api.DismissKitchenTimerAsync(timerId, ct));
+
+    [Rpc("ListFreezerBatches")]
+    private async Task<string> SaysRemoveBatch(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        (await api.ListFreezerBatchesAsync(includeEmpty: true, ct)).FirstOrDefault(x => x.Id == McpJson.Text(call, "batchId")) is { } it ? $"Take {it.Name} off the freezer list." : "Take off a freezer meal that isn't there any more.";
+
+    [Rpc("ListRoastProfiles")]
+    private async Task<string> SaysRemoveRoast(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        (await api.ListRoastProfilesAsync(ct)).FirstOrDefault(x => x.Id == McpJson.Text(call, "guideId")) is { } it ? $"Remove the roasting guide for {it.Name}. Recipes that use it lose their times." : "Remove a roasting guide that isn't there any more.";
 }

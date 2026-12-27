@@ -7,4 +7,5 @@ TestResults/
 .ci-trx/
 artifacts/
 deploy/.env
+deploy/assistants.env
 .claude-offload/
