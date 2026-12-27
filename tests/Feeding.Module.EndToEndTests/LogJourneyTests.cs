@@ -39,19 +39,19 @@ public class LogFeedJourneyTests(Containers containers, Browsers browsers) : Jou
         if (script) await page.EvaluateAsync("window.same = true");
         await OpenAsync(page, "Feed");
         // Only the boxes for what's ticked.
-        await Expect(page.GetByLabel("Formula, mL")).ToBeHiddenAsync();
+        await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToBeHiddenAsync();
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Breast" }).UncheckAsync();
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
-        await Expect(page.GetByLabel("Minutes at the breast")).ToBeHiddenAsync();
-        await page.GetByLabel("Formula, mL").FillAsync("lots");
+        await Expect(page.GetByLabel("Minutes at the breast", new() { Exact = true })).ToBeHiddenAsync();
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("lots");
         await page.GetByLabel("Notes").FillAsync("Sleepy");
         await visit.LooksRightAsync(Named("feed", script, width));
         await Button(page, "Save").ClickAsync();
 
         await Expect(page.Locator("#formula_ml-error")).ToHaveTextAsync("Enter a whole number.");
         await Expect(page.GetByLabel("Notes")).ToHaveValueAsync("Sleepy");
-        if (script) await Expect(page.GetByLabel("Formula, mL")).ToBeFocusedAsync();
-        await page.GetByLabel("Formula, mL").FillAsync("95");
+        if (script) await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToBeFocusedAsync();
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("95");
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .head")).ToContainTextAsync("Formula 95 mL");
         await Expect(page).ToHaveURLAsync(app.Address + "feeding/today");
@@ -72,7 +72,7 @@ public class LogAgainJourneyTests(Containers containers, Browsers browsers) : Jo
         await page.GotoAsync(app.Address + "feeding/log/feed");
         foreach (var minutes in (string[])["5", "15"])
         {
-            await page.GetByLabel("Minutes at the breast").FillAsync(minutes);
+            await page.GetByLabel("Minutes at the breast", new() { Exact = true }).FillAsync(minutes);
             await Button(page, "Save").ClickAsync();
             await Expect(page.Locator("#today")).ToContainTextAsync(minutes == "5" ? "5 min" : "15 min");
             if (minutes == "5") await page.GoBackAsync();
@@ -136,7 +136,7 @@ public class ElapsedTimeJourneyTests(Containers containers, Browsers browsers) :
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(1) });
         // A phone whose clock is years out.
         await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        var since = visit.Page.Locator("#today .head time");
+        var since = visit.Page.Locator("#today .nt time");
         await Expect(since).ToHaveTextAsync("1h");
         await visit.Page.Clock.FastForwardAsync("10:00");
         await Expect(since).ToHaveTextAsync("1h 10m");

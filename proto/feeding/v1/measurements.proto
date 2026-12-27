@@ -69,8 +69,21 @@ message Measurement {
   string client_id = 9;
   // Read only.
   bool deleted = 10;
-  // Read only: what was taken off the scales' figure for clothes.
+  // What was taken off the scales' figure for clothes: weight_kg is without them. Up to 2000, with a weight, and only when it's recorded.
   optional double clothing_grams = 11;
+  // Where a temperature was taken. Left out: under the arm, or as it was.
+  TemperatureSite temperature_site = 12;
+}
+
+enum TemperatureSite {
+  TEMPERATURE_SITE_UNSPECIFIED = 0;
+  TEMPERATURE_SITE_UNDER_ARM = 1;
+  TEMPERATURE_SITE_MOUTH = 2;
+  TEMPERATURE_SITE_EAR = 3;
+  TEMPERATURE_SITE_FOREHEAD = 4;
+  TEMPERATURE_SITE_BOTTOM = 5;
+  // Held near, without touching.
+  TEMPERATURE_SITE_NO_CONTACT = 6;
 }
 
 message ListMeasurementsRequest {

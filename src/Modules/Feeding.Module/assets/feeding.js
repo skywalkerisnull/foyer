@@ -8,6 +8,8 @@
       const words = span(Math.max(0, Math.floor((Date.now() - ahead - Date.parse(t.dateTime)) / 60000)));
       if (t.textContent !== words) t.textContent = words;
     }
+    // After three hours it was only never timed, as Household.StillGoing has it.
+    for (const link of document.querySelectorAll('.fd [data-going]')) link.hidden = Date.now() - ahead - Date.parse(link.querySelector('time').dateTime) >= 3 * 3600000;
     for (const one of document.querySelectorAll('.fd [data-of]')) {
       const hours = (Date.now() - ahead - Date.parse(one.dataset.of)) / 3600000, band = hours >= one.dataset.red ? 'red' : hours >= one.dataset.amber ? 'amber' : '';
       if ((one.dataset.band ?? '') === band) continue;
@@ -15,6 +17,13 @@
       one.querySelector('span').textContent = band ? `Over ${one.dataset[band]}h` : '';
     }
   };
+  // A feed under way counts its seconds, where someone's watching it.
+  setInterval(() => {
+    for (const t of document.querySelectorAll('.fd time[data-clock]')) {
+      const s = Math.max(0, Math.floor((Date.now() - ahead - Date.parse(t.dateTime)) / 1000)), two = n => String(n).padStart(2, '0');
+      t.textContent = `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+    }
+  }, 1000);
   let known = '';
   const arrived = () => {
     const now = document.querySelector('.fd[data-now]')?.dataset.now;
@@ -80,7 +89,61 @@
   });
   document.addEventListener('feeding:kept', close);
 
-  const came = () => { ready(); arrived(); };
+  // Less and more beside each amount: a thumb is quicker than a keyboard. Made here, as without this they'd do nothing.
+  const number = box => Number(box.value.trim().replace(/[^\d.,-]+$/, '').replace(',', '.'));
+  const places = box => (box.dataset.step.split('.')[1] ?? '').length;
+  const steps = () => {
+    for (const box of document.querySelectorAll('.fd input[data-step]')) {
+      if (box.parentElement.matches('.steps')) continue;
+      const row = Object.assign(document.createElement('div'), { className: 'steps' }), named = box.labels[0]?.textContent ?? '';
+      box.replaceWith(row);
+      row.append(box);
+      for (const [by, sign, word] of [[-1, '\u2212', 'Less'], [1, '+', 'More']]) {
+        const press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: sign });
+        press.dataset.by = by;
+        press.setAttribute('aria-label', `${word}: ${named}`);
+        row[by < 0 ? 'prepend' : 'append'](press);
+      }
+      const says = Object.assign(document.createElement('p'), { className: 'n says' });
+      says.setAttribute('role', 'status');
+      row.after(says);
+      say(box);
+    }
+  };
+  // How it has changed, or what a temperature is called: today's app's own words and limits.
+  const say = box => {
+    const says = box.closest('.field')?.querySelector('.says'), now = number(box);
+    if (!says) return;
+    let words = '';
+    if (box.value.trim() && Number.isFinite(now)) {
+      if (box.name === 'temperature_c') {
+        if (now >= 30 && now <= 45) words = (now < 36 ? 'Below normal' : now <= 37.5 ? 'Normal' : now <= 38.5 ? 'Mild fever' : 'High fever') + (now >= 38 ? '. Under 3 months old, see a doctor straight away.' : '');
+      } else if (box.dataset.last && now >= box.dataset.least && now <= box.dataset.most) {
+        // Without the clothes, as the last one is.
+        const worn = box.name === 'weight_kg' ? Number(box.form.querySelector('[name=clothing_grams]:checked')?.value ?? 0) / 1000 : 0;
+        const by = now - worn - box.dataset.last, amount = box.name === 'weight_kg' ? Math.round(Math.abs(by) * 1000) : Math.round(Math.abs(by) * 10) / 10;
+        words = amount === 0 ? 'The same as last time' : `${amount} ${box.name === 'weight_kg' ? 'g' : 'cm'} ${by > 0 ? 'more' : 'less'} than last time`;
+      }
+    }
+    if (says.textContent !== words) says.textContent = words;
+  };
+  document.addEventListener('click', event => {
+    const press = event.target.closest?.('.fd .steps button');
+    if (!press) return;
+    const box = press.parentElement.querySelector('input'), empty = !box.value.trim(), now = number(box);
+    if (!empty && !Number.isFinite(now)) return;
+    // An empty one starts from what it was, and moves from there.
+    const next = empty && box.dataset.from ? Number(box.dataset.from) : (empty ? 0 : now) + press.dataset.by * box.dataset.step;
+    box.value = Math.min(Number(box.dataset.most || 9999), Math.max(Number(box.dataset.least || 0), next)).toFixed(places(box));
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  for (const kind of ['input', 'change']) document.addEventListener(kind, event => {
+    if (event.target.matches?.('.fd input[data-step]')) say(event.target);
+    if (event.target.name === 'clothing_grams') { const box = event.target.form.elements.weight_kg; if (box) say(box); }
+  });
+
+  const came = () => { ready(); steps(); arrived(); };
   came();
   document.addEventListener('foyer:page', came);
   // Kept with the page it was in, where it can't be open as it was.

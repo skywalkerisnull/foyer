@@ -37,6 +37,14 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
             _ => new WeightMeasurement(),
         };
         (row.ClientId, row.DateTime) = (id, time);
+        if (measurement.HasClothingGrams)
+        {
+            problems.Unless(measurement is { HasWeightKg: true, ClothingGrams: >= 0 and <= 2000 }, "clothing_grams", measurement.HasWeightKg ? "Use 0 to 2000 g." : "Clothes are only for a weight.");
+            // Added back to the weight as it's stored, which is what the scales said.
+            if (row is WeightMeasurement w) (w.IsClothed, w.ClothingWeightGrams) = (true, decimal.Round((decimal)Math.Clamp(measurement.ClothingGrams, 0, 2000), 1));
+            if (row is GrowthMeasurement g) (g.IsClothed, g.ClothingWeightGrams) = (true, decimal.Round((decimal)Math.Clamp(measurement.ClothingGrams, 0, 2000), 1));
+        }
+
         Apply(row, measurement, problems);
 
         async Task<BaseMeasurement> MakeAsync() => row switch
@@ -111,7 +119,10 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
             case WeightMeasurement w when row.Id == 0 || !Same(sent.WeightKg, old.WeightKg): w.WeightGrams = Grams(sent.WeightKg) + Clothes(w.IsClothed, w.ClothingWeightGrams); break;
             case HeightMeasurement h: h.HeightCentimetres = (decimal)sent.LengthCm; break;
             case HeadCircumferenceMeasurement h: h.HeadCircumferenceCm = (decimal)sent.HeadCm; break;
-            case TemperatureMeasurement t: t.TemperatureCelsius = (decimal)sent.TemperatureC; break;
+            case TemperatureMeasurement t:
+                t.TemperatureCelsius = (decimal)sent.TemperatureC;
+                if (Sites.FirstOrDefault(s => s.Site == sent.TemperatureSite) is { Site: not TemperatureSite.Unspecified } at) t.Method = at.Method;
+                break;
             case GrowthMeasurement g:
                 if (row.Id == 0 || !Same(sent.WeightKg, old.WeightKg)) g.WeightGrams = Grams(sent.WeightKg) + Clothes(g.IsClothed, g.ClothingWeightGrams);
                 (g.HeightCentimetres, g.HeadCircumferenceCm) = ((decimal)sent.LengthCm, sent.HasHeadCm ? (decimal)sent.HeadCm : null);
@@ -126,6 +137,12 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
                 : field == "head_cm" && row is WeightMeasurement && sent.HasWeightKg ? "Add the length too, or record this on its own." : $"This has no {what[2..]} to change. Record {what} as well.");
         }
     }
+
+    private static readonly (TemperatureSite Site, TemperatureMethod Method)[] Sites =
+    [
+        (TemperatureSite.UnderArm, TemperatureMethod.Axillary), (TemperatureSite.Mouth, TemperatureMethod.Oral), (TemperatureSite.Ear, TemperatureMethod.Ear),
+        (TemperatureSite.Forehead, TemperatureMethod.Temporal), (TemperatureSite.Bottom, TemperatureMethod.Rectal), (TemperatureSite.NoContact, TemperatureMethod.NonContactInfrared),
+    ];
 
     private static decimal Grams(double kg) => decimal.Round((decimal)kg * 1000m, 1);
     private static decimal Clothes(bool clothed, decimal? grams) => clothed ? grams ?? 0 : 0;
@@ -146,7 +163,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
                 break;
             case HeightMeasurement h: m.LengthCm = (double)h.HeightCentimetres; break;
             case HeadCircumferenceMeasurement h: m.HeadCm = (double)h.HeadCircumferenceCm; break;
-            case TemperatureMeasurement t: m.TemperatureC = (double)t.TemperatureCelsius; break;
+            case TemperatureMeasurement t: (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, Sites.FirstOrDefault(s => s.Method == t.Method).Site); break;
             case GrowthMeasurement g:
                 (m.WeightKg, m.LengthCm) = ((double)g.NetWeightKilograms, (double)g.HeightCentimetres);
                 if (g.HeadCircumferenceCm is { } head) m.HeadCm = (double)head;

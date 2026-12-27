@@ -16,6 +16,8 @@ public sealed class Forms(Household home)
         feed.ClearEbmMl();
         feed.ClearFormulaMl();
         if (feed.Breast && p.Number("breast_minutes", errors) is { } minutes) feed.BreastMinutes = minutes;
+        // "End feed": until now, unless the minutes were said.
+        else if (feed.Breast && p.Ticked("ended") && feed.Time is { } began) feed.BreastMinutes = Math.Max(1, home.MinutesSince(began));
         if (feed.Ebm && p.Number("ebm_ml", errors) is { } ebm) feed.EbmMl = ebm;
         if (feed.Formula && p.Number("formula_ml", errors) is { } formula) feed.FormulaMl = formula;
     }
@@ -44,10 +46,16 @@ public sealed class Forms(Household home)
         m.ClearLengthCm();
         m.ClearHeadCm();
         m.ClearTemperatureC();
-        if (p.Figure("weight_kg", "kg", errors) is { } weight) m.WeightKg = weight;
+        if (p.Figure("weight_kg", "kg", errors) is { } weight)
+        {
+            m.WeightKg = weight;
+            // The box is what the scales say.
+            if (m.Id == 0 && p.Choice("clothing_grams") is > 0 and var worn) (m.WeightKg, m.ClothingGrams) = (Math.Round(weight - worn / 1000d, 4), worn);
+        }
+
         if (p.Figure("length_cm", "cm", errors) is { } length) m.LengthCm = length;
         if (p.Figure("head_cm", "cm", errors) is { } head) m.HeadCm = head;
-        if (p.Figure("temperature_c", "°C", errors) is { } heat) m.TemperatureC = heat;
+        if (p.Figure("temperature_c", "°C", errors) is { } heat) (m.TemperatureC, m.TemperatureSite) = (heat, (TemperatureSite)p.Choice("temperature_site"));
     }
 
     public void Fill(Event e, Posted p, Dictionary<string, string> errors) =>
@@ -117,7 +125,7 @@ public sealed class Forms(Household home)
     public Posted Of(Measurement m) => Read(m.UpdateTime, m.Time, new()
     {
         ["weight_kg"] = m.HasWeightKg ? Words.Figure(m.WeightKg) : "", ["length_cm"] = m.HasLengthCm ? Words.Figure(m.LengthCm) : "", ["head_cm"] = m.HasHeadCm ? Words.Figure(m.HeadCm) : "",
-        ["temperature_c"] = m.HasTemperatureC ? Words.Figure(m.TemperatureC) : "", ["notes"] = m.Notes, ["clothing"] = m.HasClothingGrams ? Words.Figure(m.ClothingGrams) : "",
+        ["temperature_c"] = m.HasTemperatureC ? Words.Figure(m.TemperatureC) : "", ["temperature_site"] = Text((int)m.TemperatureSite), ["notes"] = m.Notes, ["clothing"] = m.HasClothingGrams ? Words.Figure(m.ClothingGrams) : "",
         ["of"] = m.HasTemperatureC ? "temperature_c" : m is { HasWeightKg: true, HasLengthCm: true } ? "weight_kg length_cm head_cm" : m.HasWeightKg ? "weight_kg" : m.HasLengthCm ? "length_cm" : "head_cm",
     });
 

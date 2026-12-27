@@ -46,6 +46,10 @@
                     }
                 </NowTile>
                 <RoomNow Tile="true" />
+                @if (Rights.Log && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time))
+                {
+                    <a class="btn wide" data-going href="/feeding/timeline/feed/@going.Id"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
+                }
             </div>
         </div>
         <div class="col">

@@ -143,10 +143,12 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         await tabs.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Charts" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Charts", Level = 1 })).ToBeVisibleAsync();
-        // The lit tab is where it was found.
+        // The lit tab is where it was found, for those who can't see it too.
+        await Expect(tabs.Locator("[aria-current=page]").Filter(new() { Visible = true })).ToHaveTextAsync(camera ? "More" : "Charts");
         await Expect(tabs.GetByRole(AriaRole.Link, new() { Name = camera ? "More" : "Charts" })).ToHaveCSSAsync("font-weight", "720");
         await visit.LooksRightAsync($"tabs-{(camera ? "camera" : "none")}");
         await page.SetViewportSizeAsync(1280, 844);
+        await Expect(tabs.Locator("[aria-current=page]").Filter(new() { Visible = true })).ToHaveTextAsync("Charts");
         await Expect(tabs.GetByRole(AriaRole.Link, new() { Name = "Charts" })).ToBeVisibleAsync();
     }
 }

@@ -32,6 +32,9 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
 
     public int MinutesSince(Timestamp at) => Math.Max(0, (int)(clock.GetUtcNow() - at.ToDateTimeOffset()).TotalMinutes);
 
+    /// <summary>Whether a breastfeed nobody has said the length of may still be going: after three hours it was only never timed.</summary>
+    public bool StillGoing(Timestamp began) => began.ToDateTimeOffset() <= clock.GetUtcNow() && MinutesSince(began) < 180;
+
     /// <summary>Why a dose is, or would be, wrong.</summary>
     public string Against(GetDoseCheckResponse check) => string.Join(" ", new[]
     {
