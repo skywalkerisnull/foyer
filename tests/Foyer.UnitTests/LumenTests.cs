@@ -55,6 +55,68 @@ public class LumenTests
         Assert.Equal("{mise-child-1", Outgoing.Each("{Mary", hiding.Out, out _));
     }
 
+    [Theory]
+    [InlineData("J.R.", "J.R.", "JR", "J. R.", "j.r")]
+    [InlineData("robin.smith", "robin.smith", "Robin Smith", "Robin.Smith", "robin_smith")]
+    [InlineData("Anna (Annie) Lee", "Anna (Annie) Lee", "Anna Annie Lee", "Anna “Annie” Lee", "anna-annie-lee")]
+    [InlineData("St Clair", "St Clair", "St. Clair", "St** Clair", "St.Clair")]
+    public void A_name_with_marks_in_it_is_hidden(string name, params string[] said)
+    {
+        foreach (var one in said)
+        {
+            Assert.Equal("Did mise-child-1 eat?", Hide(name).Out($"Did {one} eat?"));
+            Assert.Equal($"Did {name} eat?", Hide(name).Back(Hide(name).Out($"Did {one} eat?")));
+        }
+    }
+
+    [Fact]
+    public void What_is_round_a_name_stays()
+    {
+        // The stop is the sentence's, or the name's own.
+        Assert.Equal("Ask mise-child-1. Then go.", Hide("Tom").Out("Ask Tom. Then go."));
+        Assert.Equal("Ask J.R. Then go.", Hide("J.R.").Back(Hide("J.R.").Out("Ask J. R. Then go.")));
+        // Two people in a list, or in two sentences, aren't the one with both their names.
+        foreach (var two in new[] { "Anna, Lee and Tom", "Is that Anna? Lee is home", "I saw Anna. Lee is home", "Anna & Lee", "Anna (Lee is home)", "[\"Anna\",\"Lee\"]" })
+        {
+            Assert.Equal(two, Hide("Anna Lee").Out(two));
+            var each = Hide("Anna", "Anna Lee", "Lee");
+            var gone = each.Out(two);
+            Assert.Equal(two.Replace("Anna", "mise-child-1").Replace("Lee", "mise-child-3"), gone);
+            Assert.Equal(two, each.Back(gone));
+        }
+
+        // Digits beside a name don't run into the number that stands for it, and part of a letter isn't a name.
+        foreach (var text in new[] { "Mia2015", "Mia_2015", "2015Mia", "Mia0" }) Assert.Equal(text, Hide("Mia").Back(Hide("Mia").Out(text)));
+        Assert.Equal("小mise-child-1好", Hide("美").Out("小美好"));
+        Assert.Equal("小美好", Hide("美").Back("小mise-child-1好"));
+        foreach (var text in new[] { "Hi🦄", "x_🦄 🦄_2", "🦄🦄" }) Assert.Equal(text, Hide("🦄").Back(Hide("🦄").Out(text)));
+        Assert.Equal("All. Of, it?", Hide(".", "?", "-").Out("All. Of, it?"));
+        Assert.Equal("난", Hide("나").Out("난"));
+        Assert.Equal("R22 and 17", Hide("R2", "7").Out("R22 and 17"));
+    }
+
+    [Fact]
+    public void Any_name_is_hidden_as_it_was_saved_and_comes_back()
+    {
+        string[] pieces = ["Mia", "O", "é", "e\u0301", "ß", "Ł", "İ", "ﬁ", "7", "42", "Ольга", "Σοφίας", "美", "さくら", "나", "محمد", "नीता", "ณัฐ", "𐐷", "①", "™",
+            " ", " ", "-", "–", "_", "+", ".", ",", ";", ":", "!", "?", "(", ")", "[", "]", "{", "}", "<", ">", "'", "’", "\"", "“", "/", "\\", "|", "&", "%", "#", "@", "*", "~", "^", "$", "=", "·", "…", "`", "\u00ad", "\u200d", "\u00a0", "🦄", "👩‍🍳", "❤️", "🇦🇺", "1️⃣"];
+#pragma warning disable CA5394 // The same names each time.
+        var random = new Random(11);
+        var names = pieces.Concat(Enumerable.Range(0, 4000).Select(_ => string.Concat(Enumerable.Range(0, random.Next(1, 7)).Select(_ => pieces[random.Next(pieces.Length)])))).Select(n => n.Trim())
+#pragma warning restore CA5394
+            // Marks alone aren't a name, and hiding every full stop would leave nothing to read.
+            .Where(n => n.EnumerateRunes().Any(r => System.Text.Rune.IsLetterOrDigit(r) || System.Text.Rune.GetUnicodeCategory(r) is System.Globalization.UnicodeCategory.OtherSymbol or System.Globalization.UnicodeCategory.OtherNumber)).Distinct().ToList();
+        var wrong = new List<string>();
+        foreach (var name in names)
+        {
+            var (hiding, text) = (Hide(name), $"Did {name}, who is little, eat? Ask {name}.");
+            var gone = hiding.Out(text);
+            if (!gone.StartsWith("Did mise-child-1, ", StringComparison.Ordinal) || !gone.EndsWith(" mise-child-1.", StringComparison.Ordinal) || hiding.Back(gone) != text) wrong.Add($"{name} => {gone} => {hiding.Back(gone)}");
+        }
+
+        Assert.True(wrong.Count == 0, $"{wrong.Count} of {names.Count}:\n{string.Join('\n', wrong.Take(25))}");
+    }
+
     private static NameHiding Hide(params string[] names) => new([("mise", new Hidden("child", names))]);
 
     [Theory]

@@ -13,57 +13,107 @@ namespace Foyer.Host.Lumen;
 /// </summary>
 internal sealed class NameHiding
 {
-    private const char Gap = ' ', Other = '\u0001';
-    private readonly Dictionary<string, string> instead = new(StringComparer.Ordinal);
+    private const char Gap = ' ', Other = '\uFFFD';
+    /// <summary>What stands for each name, by its group in the pattern, with the marks the name itself starts and ends with.</summary>
+    private readonly Dictionary<string, (string Token, string Head, string Tail)> instead = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> given = new(StringComparer.OrdinalIgnoreCase);
     private readonly Regex? names, written;
 
     public NameHiding(IEnumerable<(string Part, Hidden Hidden)> all)
     {
-        var (patterns, kept, back) = (new List<(string Key, string Pattern)>(), new List<string>(), new List<string>());
+        var (patterns, kept, back) = (new List<(int Length, string Pattern)>(), new List<string>(), new List<string>());
         foreach (var (part, hidden) in all)
         {
             if (hidden.Kind.Length == 0 || !hidden.Kind.All(char.IsAsciiLetterLower)) throw new ArgumentException($"'{hidden.Kind}' isn't one lower-case word.");
             kept.Add($@"{part} *{hidden.Kind} *\d+");
             back.Add($@"{part}[-‐‑–_\s]?{hidden.Kind}[-‐‑–_\s]?\d+");
-            var n = 0;
+            var (n, seen) = (0, new HashSet<string>(StringComparer.Ordinal));
             foreach (var name in Sorted(hidden))
             {
-                // D'Arcy, Darcy and D Arcy are one.
-                var pieces = new string([.. Fold(new string([.. name.Select(c => IsApostrophe(c) ? ' ' : c)]), false).Text.ToString().Select(c => c == Other ? Gap : c)]).Split(Gap, StringSplitOptions.RemoveEmptyEntries);
-                var key = string.Concat(pieces);
-                if (key.Length == 0) continue;
-                var token = $"{part}-{hidden.Kind}-{n + 1}";
-                if (!instead.TryAdd(key, token)) continue;
-                n++;
+                if (PatternOf(name) is not var (key, pattern, head, tail) || !seen.Add(key)) continue;
+                var (token, group) = ($"{part}-{hidden.Kind}-{++n}", $"n{instead.Count}");
+                instead[group] = (token, head, tail);
                 given[token] = name;
-                var pattern = string.Join(" *", pieces.Select(Regex.Escape));
-                // Some scripts leave no space between a name and the next word.
-                patterns.Add((key, key.Any(c => char.GetUnicodeCategory(c) == UnicodeCategory.OtherLetter) ? pattern : $@"(?<!\p{{L}}){pattern}(?=s?(?!\p{{L}}))"));
+                patterns.Add((key.Length, $"(?<{group}>{pattern})"));
             }
         }
 
         if (patterns.Count == 0) return;
         // "Mary Ann" before "Mary", and what has been swapped already before either.
-        names = new($@"(?<kept>(?<!\p{{L}})(?:{string.Join('|', kept)}))|{string.Join('|', patterns.OrderByDescending(p => p.Key.Length).Select(p => p.Pattern))}", RegexOptions.CultureInvariant);
-        written = new($@"(?<![\p{{L}}\p{{N}}])(?:{string.Join('|', back)})(?!\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        names = new($@"(?<kept>(?<![a-z])(?:{string.Join('|', kept)}))|{string.Join('|', patterns.OrderByDescending(p => p.Length).Select(p => p.Pattern))}", RegexOptions.CultureInvariant);
+        written = new($@"(?:(?<=[A-Za-z]_?)_)?(?<![A-Za-z])(?<token>{string.Join('|', back)})(?!\d)(?:_(?=_?\d))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     /// <summary>The same for as long as the same names are hidden, and different otherwise.</summary>
     public static string KeyOf(Hidden? hidden) => hidden is null ? "" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', Sorted(hidden).Prepend(hidden.Kind)))))[..16];
 
     private static IEnumerable<string> Sorted(Hidden hidden) =>
-        hidden.Names.Select(n => n.Normalize().Trim()).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal);
+        hidden.Names.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal);
 
     /// <summary>Without the names: read once as JSON or an address would be, and once as it stands, since "\nina" can be Ina on a new line or Nina after a stroke.</summary>
     public string Out(string text) => names is null ? text : Swap(Swap(text, true), false);
 
     public string Back(string text) => written?.Replace(text, m =>
     {
-        var parts = Regex.Split(m.Value, @"[-‐‑–_\s]");
-        var plain = string.Join('-', parts);
+        var plain = string.Join('-', Regex.Split(m.Groups["token"].Value, @"[-‐‑–_\s]"));
         return given.TryGetValue(plain, out var name) ? name : m.Value;
     }) ?? text;
+
+    /// <summary>
+    /// How to find a name in a folded copy, or null for one with no letter, digit or picture in it: a full stop tells nobody anything, and is everywhere. Between its words any mark will do where the name has one.
+    /// Where it hasn't, only what's written inside a name: a comma, or the end of a sentence, is between two people.
+    /// </summary>
+    private static (string Key, string Pattern, string Head, string Tail)? PatternOf(string name)
+    {
+        var copy = Fold(name, false);
+        var folded = copy.Text.ToString();
+        var letters = Letters(folded);
+        var (first, last) = (Array.IndexOf(letters, true), Array.LastIndexOf(letters, true));
+        var marksOnly = first < 0;
+        if (marksOnly) (first, last) = (folded.Length - folded.TrimStart(Gap).Length, folded.TrimEnd(Gap).Length - 1);
+        if (marksOnly && !folded.EnumerateRunes().Any(r => Rune.GetUnicodeCategory(r) == UnicodeCategory.OtherSymbol)) return null;
+        var (head, tail) = (name[..copy.Start[first]], name[copy.End[last]..]);
+        if (marksOnly) return (folded[first..(last + 1)], Regex.Escape(folded[first..(last + 1)]), head, tail);
+
+        // D'Arcy, Darcy and D Arcy are one, so an apostrophe is a gap here.
+        folded = Fold(new string([.. name.Select(c => IsApostrophe(c) ? Gap : c)]), false).Text.ToString();
+        letters = Letters(folded);
+        var (key, pattern, any) = (new StringBuilder(), new StringBuilder(), false);
+        for (int i = 0, from = 0; i <= folded.Length; i++)
+        {
+            if (i < folded.Length && letters[i]) continue;
+            if (i > from)
+            {
+                var word = folded[from..i];
+                // "St. Clair" and "J. R.", but not "I saw Anna. Lee came".
+                if (key.Length > 0) pattern.Append(any ? @"[^\p{L}\p{N}]*" : Regex.Match(pattern.ToString(), @"[\p{L}\p{N}]{4}\z").Success ? @"(?:[ *~·]|\.(?! ))*" : "[ *~·.]*");
+                key.Append(word);
+                pattern.Append(Regex.Escape(word));
+                any = false;
+            }
+
+            any |= i < folded.Length && folded[i] != Gap;
+            from = i + 1;
+        }
+
+        var all = key.ToString();
+        var made = $"{(char.IsDigit(all[0]) ? @"(?<!\d)" : "")}{pattern}{(char.IsDigit(all[^1]) ? @"(?!\d)" : "")}";
+        // Some scripts leave no space between a name and the next word. A plural of one letter is a word: "is", "as".
+        return (all, all.Any(c => char.GetUnicodeCategory(c) == UnicodeCategory.OtherLetter) ? made : $@"(?<!\p{{L}}){made}(?={(all.Length > 1 ? "s?" : "")}(?!\p{{L}}))", head, tail);
+    }
+
+    /// <summary>Which of them are part of a letter or a digit.</summary>
+    private static bool[] Letters(string folded)
+    {
+        var (letters, at) = (new bool[folded.Length], 0);
+        foreach (var rune in folded.EnumerateRunes())
+        {
+            Array.Fill(letters, Rune.IsLetterOrDigit(rune) || Rune.GetUnicodeCategory(rune) == UnicodeCategory.SpacingCombiningMark, at, rune.Utf16SequenceLength);
+            at += rune.Utf16SequenceLength;
+        }
+
+        return letters;
+    }
 
     private string Swap(string text, bool escapes)
     {
@@ -72,9 +122,20 @@ internal sealed class NameHiding
         var (made, at) = (new StringBuilder(), 0);
         foreach (Match m in names!.Matches(folded.Text.ToString()))
         {
-            if (m.Groups["kept"].Success) continue;
-            made.Append(text, at, folded.Start[m.Index] - at).Append(instead[m.Value.Replace(" ", "", StringComparison.Ordinal)]);
-            at = folded.End[m.Index + m.Length - 1];
+            var (first, last) = (m.Index, m.Index + m.Length - 1);
+            // Taken already, or only part of a letter that comes apart in the copy.
+            if (m.Groups["kept"].Success || (first > 0 && folded.Start[first - 1] == folded.Start[first]) || (last + 1 < folded.Start.Count && folded.Start[last + 1] == folded.Start[last])) continue;
+            var (token, head, tail) = instead[m.Groups.Values.First(g => g.Success && g.Name[0] == 'n').Name];
+            var (start, end) = (folded.Start[first], folded.End[last]);
+            // The marks that are the name's own come back with it.
+            if (start - head.Length >= at && text.AsSpan(at, start - at).EndsWith(head, StringComparison.Ordinal)) start -= head.Length;
+            if (text.AsSpan(end).StartsWith(tail, StringComparison.Ordinal)) end += tail.Length;
+            made.Append(text, at, start - at);
+            // A letter before it would be read as part of it, and digits after it as more of its number. Going back takes these out.
+            if (start > at && (char.IsAsciiLetter(text[start - 1]) || (text[start - 1] == '_' && start - 1 > at && char.IsAsciiLetter(text[start - 2])))) made.Append('_');
+            made.Append(token);
+            if (end < text.Length && (char.IsDigit(text[end]) || (text[end] == '_' && end + 1 < text.Length && char.IsDigit(text[end + 1])))) made.Append('_');
+            at = end;
         }
 
         return at == 0 ? text : made.Append(text, at, text.Length - at).ToString();
@@ -98,7 +159,7 @@ internal sealed class NameHiding
             if (rune.IsAscii)
             {
                 var c = (char)rune.Value;
-                if (!IsApostrophe(c)) Add(char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : c is '-' or '+' or '_' || char.IsWhiteSpace(c) ? Gap : Other, start, end);
+                if (!IsApostrophe(c)) Add(char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : c is '-' or '+' or '_' || char.IsWhiteSpace(c) ? Gap : c, start, end);
                 return;
             }
 
@@ -112,7 +173,8 @@ internal sealed class NameHiding
                     if (End.Count > 0 && kind != UnicodeCategory.Control) End[^1] = end;
                 }
                 else if (Rune.IsLetterOrDigit(part) || kind == UnicodeCategory.SpacingCombiningMark) foreach (var c in Plain(Rune.ToLowerInvariant(part))) Add(c, start, end);
-                else Add(kind is UnicodeCategory.DashPunctuation or UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator || part.Value == 0x2212 ? Gap : Other, start, end);
+                else if (kind is UnicodeCategory.DashPunctuation or UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator || part.Value == 0x2212) Add(Gap, start, end);
+                else foreach (var c in part.ToString()) Add(c, start, end);
             }
         }
 

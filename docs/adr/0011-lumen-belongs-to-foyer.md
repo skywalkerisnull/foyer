@@ -35,7 +35,8 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
   stops it by deleting the conversation or signing out.
 - **Names go out as something else and come back.** A part says which names to hide (`Hidden`), and Foyer does the hiding, the same for every part. Mise hides children's names: the model reads "mise-child-1 can't have
   peanuts" and the person reads the name. The part's id is in it, so two parts can't mean different children by one. A name is found without regard to case, accents, apostrophes, hyphens, letters that can't be seen, wide
-  letters, a plural s, digits beside it, or being written as JSON, HTML or an address would. A nickname or a misspelling is not.
+  letters, a plural s, digits beside it, or being written as JSON, HTML or an address would. A name saved with other marks in it (J.R., Anna (Annie) Lee) is found with or without them, and always as it was saved. "Anna, Lee" isn't
+  taken for Anna Lee, as that would make one of two people. A nickname or a misspelling is not found.
 - **Hiding fails closed.** If any part Lumen may look in can't say what to hide, nothing is sent and the answer says which part isn't answering, rather than going on without that part: the question itself, or something
   said earlier, may have a name in it that only that part knows to hide. All that goes to the gateway is an `Outgoing`, which can't be made without every part's hiding. Only parts in it are looked in, by tools,
   search and "Needs a look" alike, and each is checked again before every request, so one turned off or closed while an answer is written ends that answer.
