@@ -87,7 +87,7 @@
     });
     xhr.addEventListener('load', function () {
       var to = new URL(xhr.responseURL || location.href);
-      if (xhr.status === 200 && /^\/import\/[0-9a-f-]{36}$/.test(to.pathname)) {
+      if (xhr.status === 200 && /^\/prospera\/import\/[0-9a-f-]{36}$/.test(to.pathname)) {
         if (f.isConnected) location.assign(to.pathname);
         else sending = null;
         return;

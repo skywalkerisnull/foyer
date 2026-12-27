@@ -49,6 +49,7 @@ small { font-size: var(--fs-s); }
 /* The pages of one area, at the top of each. */
 .subtabs { display: flex; gap: clamp(.75rem, 4.2vw, 1.5rem); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--c-line); }
 .subtabs a {
+  flex: none;
   display: grid; align-items: center; min-width: var(--tap); min-height: var(--tap); padding: 3px 1px 0; white-space: nowrap;
   color: var(--c-ink-soft); font-weight: var(--fw-medium); text-decoration: none; border-bottom: 3px solid transparent;
 }
@@ -56,18 +57,20 @@ small { font-size: var(--fs-s); }
 .subtabs a[aria-current] { color: var(--c-ink); font-weight: var(--fw-bold); border-bottom-color: var(--c-accent); }
 .subtabs a:focus-visible { outline-offset: -3px; }
 
-main:scope { padding: var(--s-4) var(--s-2) var(--s-6); max-width: var(--page-max); min-width: 0; width: 100%; }
+/* It is what scrolls, so it is as wide as the window, and what is in it stays in the middle. */
+main:scope { --gutter: var(--s-2); padding: var(--s-2) max(var(--gutter), (100% - var(--page-max)) / 2) var(--s-6); min-width: 0; }
 main:scope > * + *, .whose > * + *, main:scope > .later > * + * { margin-top: var(--s-4); }
+main:scope > .subtabs { margin-top: 0; }
 /* What stands on the ground itself lines up with the words in a sheet, not with its edge. */
 :is(main:scope, main:scope > .later) > :is(.page-head, .back, .switches, h2, h3, p, .row, .stack, .soft, .pager, .search-form, .kinds, .segmented, .switch, .actions, .reveal, .headline) { margin-inline: var(--s-2); }
 
 /* A panel opened by its own address: a narrow page. */
-:scope:has(> #panel) { max-width: calc(var(--over-w) + 2 * var(--s-5)); }
+main:scope:has(> #panel) { padding-inline: max(var(--gutter), (100% - var(--over-w)) / 2); }
 :scope:has(> #panel) > #panel { background: var(--c-surface); border-radius: var(--r-sheet); }
 
 @media (min-width: 48rem) {
   .subtabs { gap: var(--s-5); border-bottom: 0; }
-  main:scope { padding: var(--s-4) var(--s-5) var(--s-7) var(--s-2); }
+  main:scope { --gutter: var(--s-5); padding-bottom: var(--s-7); }
   :is(main:scope, main:scope > .later) > :is(.page-head, .back, .switches, h2, h3, p, .row, .stack, .soft, .pager, .search-form, .kinds, .segmented, .switch, .actions, .reveal, .headline) { margin-inline: var(--s-3); }
 }
 /* ---------- what leads a page: one figure, said in a sentence, on the ground itself ---------- */
@@ -593,7 +596,7 @@ main:scope:focus { outline: none; }
 .split-left { font-weight: var(--fw-bold); }
 .split-part { border: 0; border-top: 1px solid var(--c-line); margin: 0; padding: var(--s-3) 0; display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); align-items: start; }
 .split-part legend { float: left; grid-column: 1 / -1; font-weight: var(--fw-bold); padding: 0; }
-.tx-bulk { position: sticky; bottom: calc(3.5rem + env(safe-area-inset-bottom)); z-index: 5; margin: var(--s-4) calc(-1 * var(--s-4)) calc(-1 * var(--s-4)); padding: var(--s-3) var(--s-4); background: var(--c-surface); border-top: 1px solid var(--c-line-strong); }
+.tx-bulk { position: sticky; bottom: 0; z-index: 5; margin: var(--s-4) calc(-1 * var(--s-4)) calc(-1 * var(--s-4)); padding: var(--s-3) var(--s-4); background: var(--c-surface); border-top: 1px solid var(--c-line-strong); }
 .tx-bulk .form { gap: var(--s-2); }
 /* it shows once something is ticked; a browser that can't tell always shows it */
 @supports selector(:has(*)) { .tx-list:not(:has(.tx-pick input:checked)) .tx-bulk:not(:has(.notice)) { display: none; } }
