@@ -112,6 +112,21 @@ public partial class BoundaryTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
+    public async Task What_the_api_refuses_a_page_is_said_on_a_page(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        foreach (var (status, words) in new[] { (HttpStatusCode.Forbidden, "isn't yours to change"), (HttpStatusCode.NotFound, "There's nothing here") })
+        {
+            var r = await alex.GetAsync($"/alpha/refused/{(int)status}", Ct);
+            var text = WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(Ct));
+            Assert.Equal(status, r.StatusCode);
+            Assert.Contains(words, text);
+            Assert.Contains("id=\"app\"", text);
+        }
+    }
+
+    [Theory, MemberData(nameof(Both))]
     public async Task An_expired_session_sends_a_swapped_page_to_sign_in(bool split)
     {
         await using var foyer = await Arrangement.StartAsync(services, split);
