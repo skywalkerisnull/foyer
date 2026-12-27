@@ -67,7 +67,6 @@ internal static class ExportEndpoints
             return book;
         });
 
-        // The history is on Overview, whose own address is no name for it.
         app.MapExport("/export/loans", "/loans", "loans", async (context, api, today, ct) =>
         {
             var names = await HouseholdNames.LoadAsync(api, ct);
@@ -77,7 +76,7 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/export/net-worth", "/", "net-worth", async (context, api, today, ct) =>
+        app.MapExport("/export/net-worth", "/net-worth", "net-worth", async (context, api, today, ct) =>
         {
             var range = context.Request.Query["range"].FirstOrDefault() switch { "5-years" => HistoryRange.FiveYears, "all" => HistoryRange.All, _ => HistoryRange.OneYear };
             var (names, points) = (ToldApart.LoadAsync(api, ct), api.GetNetWorthHistoryAsync(range, ct));
