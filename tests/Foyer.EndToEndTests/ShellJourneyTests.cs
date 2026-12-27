@@ -360,6 +360,31 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
     }
 
+    /// <summary>A page that opened just as the first worker took over isn't that worker's. A reload past the worker gives the same page every time. It keeps the pages all the same.</summary>
+    [Fact]
+    public async Task A_page_the_worker_missed_still_has_the_pages_kept()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false);
+        var page = await SignInAsync(foyer, "alex");
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+        await page.EvaluateAsync("async () => { await caches.delete('foyer-pages-v1'); }");
+        var browser = await page.Context.NewCDPSessionAsync(page);
+        await page.EvaluateAsync("() => { window.before = true; }");
+        await browser.SendAsync("Page.reload", new() { ["ignoreCache"] = true });
+        await page.WaitForFunctionAsync("() => !window.before && document.readyState === 'complete'");
+        Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller === null"));
+
+        var kept = false;
+        for (var i = 0; i < 100 && !kept; i++)
+        {
+            await page.WaitForTimeoutAsync(200);
+            kept = await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
+        }
+
+        Assert.True(kept, "Nothing was kept.");
+    }
+
     /// <summary>A part can say that it keeps nothing on a device. Home shows it as ever, and the Home that is kept leaves it out, one kept before that too.</summary>
     [Theory, MemberData(nameof(Both))]
     public async Task The_home_a_phone_keeps_leaves_out_a_part_that_keeps_nothing(bool split)
