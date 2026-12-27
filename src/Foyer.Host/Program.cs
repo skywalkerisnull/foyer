@@ -5,6 +5,7 @@ using Foyer.Host;
 IModule[] catalogue =
 [
     new Mise.Server.MiseModule(),
+    new Potager.PotagerModule(),
 #if STANDINS
     new Foyer.StandIns.Alpha(), new Foyer.StandIns.Beta(),
 #endif

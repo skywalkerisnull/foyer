@@ -1,0 +1,51 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Foyer.Tests;
+
+[assembly: AssemblyFixture(typeof(Services))]
+
+namespace Potager.IntegrationTests;
+
+/// <summary>Foyer with the real garden and the real kitchen, whole or a container each, over real ports.</summary>
+internal static class Garden
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) =>
+        Arrangement.StartAsync(services, split, () => [new Mise.Server.MiseModule(), new PotagerModule()], parts ?? ["mise", "potager"], ["--Push:Enabled=false", .. extra]);
+
+    public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(10));
+    public static string Day(int fromToday) => Today.AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static async Task<JsonNode> ReadAsync(this HttpClient api, string path) => (await api.GetFromJsonAsync<JsonNode>(path, Ct))!;
+
+    /// <summary>Posts, expecting it to work.</summary>
+    public static async Task<JsonNode> AddAsync(this HttpClient api, string path, object body)
+    {
+        using var answer = await api.PostAsJsonAsync(path, body, Ct);
+        var text = await answer.Content.ReadAsStringAsync(Ct);
+        Assert.True(answer.IsSuccessStatusCode, $"{path}: {(int)answer.StatusCode} {text}");
+        return JsonNode.Parse(text)!;
+    }
+
+    /// <summary>What was wrong, by field.</summary>
+    public static async Task<string[]> RefusedAsync(this HttpResponseMessage answer)
+    {
+        using (answer)
+        {
+            var text = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True((int)answer.StatusCode == 400, $"{(int)answer.StatusCode} {text}");
+            return [.. JsonNode.Parse(text)!["details"]![0]!["fieldViolations"]!.AsArray().Select(v => (string)v!["field"]!)];
+        }
+    }
+
+    public static async Task<string> BedAsync(this HttpClient api, string name = "Back fence", object? also = null) => (string)(await api.AddAsync("/potager/v1/beds", also ?? new { name }))["id"]!;
+
+    public static async Task<string> PlantAsync(this HttpClient api, string name) =>
+        (string)(await api.ReadAsync("/potager/v1/plants"))["plants"]!.AsArray().First(p => (string)p!["name"]! == name)!["id"]!;
+
+    public static async Task<string> PlantingAsync(this HttpClient api, string plant, string bed, int startedAgo, int readyIn) =>
+        (string)(await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync(plant), bedId = bed, startedOn = Day(-startedAgo), readyOn = Day(readyIn) }))["id"]!;
+
+    public static JsonArray All(this JsonNode answer, string name) => answer[name]?.AsArray() ?? [];
+}

@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// The garden's small jobs. Nobody writes them: they follow from the beds, the plants on the family's list and what's growing, and
+// come back by themselves. Ticking one needs "potager.jobs", which children start with.
+service JobService {
+  // Lists what's to do now, and what's been ticked off today.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
+    option (google.api.http) = {get: "/v1/jobs"};
+  }
+
+  // Ticks a job off as the caller. Ticking one twice in a day is once.
+  rpc MarkJobDone(MarkJobDoneRequest) returns (MarkJobDoneResponse) {
+    option (google.api.http) = {
+      post: "/v1/jobs/{id}:done"
+      body: "*"
+    };
+  }
+
+  // Takes back a tick made today.
+  rpc UndoJob(UndoJobRequest) returns (UndoJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/jobs/{id}:undo"
+      body: "*"
+    };
+  }
+}
+
+enum JobKind {
+  JOB_KIND_UNSPECIFIED = 0;
+  JOB_KIND_WATER = 1;
+  JOB_KIND_FEED = 2;
+  // Something on the family's list whose window is open, and none of it in yet.
+  JOB_KIND_SOW = 3;
+  // Something ready to pick, or about to be.
+  JOB_KIND_HARVEST = 4;
+}
+
+message Job {
+  // What kind and what about: the same job has the same id each time it comes round.
+  string id = 1;
+  JobKind kind = 2;
+  // "Water Back fence".
+  string title = 3;
+  // "Every 2 days, last done on Thursday".
+  string detail = 4;
+  // The bed, plant or planting it's about, by kind: a bed to water or feed, a plant to sow, a planting to pick.
+  string about_id = 5;
+  // It won't wait: something is ready now, or these are the last weeks to sow it.
+  bool pressing = 6;
+  // Who ticked it off, for one done today. Empty when they aren't known.
+  string done_by = 7;
+}
+
+message ListJobsRequest {}
+
+message ListJobsResponse {
+  // What's pressing first.
+  repeated Job jobs = 1;
+  repeated Job done_today = 2;
+}
+
+message MarkJobDoneRequest {
+  string id = 1;
+}
+
+message MarkJobDoneResponse {}
+
+message UndoJobRequest {
+  string id = 1;
+}
+
+message UndoJobResponse {}

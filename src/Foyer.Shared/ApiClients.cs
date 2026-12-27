@@ -14,6 +14,20 @@ public static class ApiClients
 
     public static IHttpClientBuilder AddFoyerApiClient<TClient>(this IServiceCollection services, IConfiguration configuration) where TClient : ApiClient =>
         services.AddHttpClient<TClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
+
+    /// <summary>
+    /// Where every part answers, wherever it runs: Foyer's front. That's this container, unless it runs parts by itself; then its settings say
+    /// (<c>Self:FrontUrl</c>, "http://foyer:8080/").
+    /// </summary>
+    public static Uri FrontAddress(this IConfiguration configuration) => configuration["Self:FrontUrl"] is { Length: > 0 } said ? new(said) : configuration.SelfAddress();
+
+    /// <summary>
+    /// For a link that changes something in another part: a client that calls that part's REST API as whoever is asking, so its rules decide.
+    /// Write its JSON out in the client; never use the other part's classes. Ask <see cref="IParts"/> first whether the part is there for them, and
+    /// save what's this part's own before calling. It gives up after <paramref name="limit"/>. An assistant's call isn't allowed through: it has the other part's own tools.
+    /// </summary>
+    public static IHttpClientBuilder AddOtherPartClient<TClient>(this IServiceCollection services, IConfiguration configuration, TimeSpan limit) where TClient : class =>
+        services.AddHttpClient<TClient>(c => (c.BaseAddress, c.Timeout) = (configuration.FrontAddress(), limit)).AddHttpMessageHandler<AccessTokenHandler>();
 }
 
 /// <summary>Calls the API as whoever is asking: the signed-in session's access token, or the one an app sent.</summary>

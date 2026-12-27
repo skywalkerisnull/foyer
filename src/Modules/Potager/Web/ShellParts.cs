@@ -1,0 +1,42 @@
+using System.Security.Claims;
+using Potager.Contracts.Garden.V1;
+
+namespace Potager.Web;
+
+/// <summary>The garden in Foyer's search: plants, and beds with what's in them.</summary>
+internal sealed class GardenSearch(PotagerClient api) : ISearch
+{
+    public string Module => PotagerModule.Id;
+
+    [Rpc("ListPlants", "ListBeds")]
+    public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var (plants, beds) = (api.PlantsAsync(ct), api.BedsAsync(ct));
+        bool Has(string text) => text.Contains(words, StringComparison.OrdinalIgnoreCase);
+        var found = (await beds).Where(b => Has(b.Name) || b.Growing.Any(g => Has(g.PlantName)))
+            .Select(b => new SearchHit(b.Name, b.Growing.Count == 0 ? "In the garden" : $"In the garden: {string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/garden#bed-" + b.Id));
+        return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id))).Take(8)];
+    }
+}
+
+/// <summary>What won't wait: something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
+internal sealed class GardenAttention(PotagerClient api) : IAttention
+{
+    public string Module => PotagerModule.Id;
+
+    [Rpc("ListJobs")]
+    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
+    [
+        .. from j in (await api.JobsAsync(ct)).Jobs
+           where j.Pressing && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
+           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant"),
+    ];
+
+    /// <summary>Where a job is done.</summary>
+    public static string Do(Job job) => job.Kind switch
+    {
+        JobKind.Harvest => "/potager/harvests/new?planting=" + job.AboutId,
+        JobKind.Sow => "/potager/plantings/new?plant=" + job.AboutId,
+        _ => "/potager/jobs",
+    };
+}

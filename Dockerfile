@@ -7,6 +7,8 @@ COPY src/Foyer.Shared/Foyer.Shared.csproj src/Foyer.Shared/
 COPY src/Foyer.Host/Foyer.Host.csproj src/Foyer.Host/
 COPY src/Modules/Mise/Mise.Server.csproj src/Modules/Mise/
 COPY src/Modules/Mise.Contracts/Mise.Contracts.csproj src/Modules/Mise.Contracts/
+COPY src/Modules/Potager/Potager.csproj src/Modules/Potager/
+COPY src/Modules/Potager.Contracts/Potager.Contracts.csproj src/Modules/Potager.Contracts/
 RUN dotnet restore src/Foyer.Host/Foyer.Host.csproj
 COPY proto/ proto/
 COPY src/ src/

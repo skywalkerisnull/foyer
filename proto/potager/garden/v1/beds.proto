@@ -1,0 +1,117 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// Where things grow: beds, pots and trees. Anyone who can open the garden may look; changing them needs the permission
+// "potager.plan". Dates everywhere in this package are YYYY-MM-DD in the household's own time zone.
+service BedService {
+  // Lists every bed, pot and tree by name, with what's growing in each.
+  rpc ListBeds(ListBedsRequest) returns (ListBedsResponse) {
+    option (google.api.http) = {get: "/v1/beds"};
+  }
+
+  // Adds a bed, a pot or a tree. Two can't have the same name.
+  rpc CreateBed(CreateBedRequest) returns (CreateBedResponse) {
+    option (google.api.http) = {
+      post: "/v1/beds"
+      body: "bed"
+      response_body: "bed"
+    };
+  }
+
+  // Replaces what's said of a bed.
+  rpc UpdateBed(UpdateBedRequest) returns (UpdateBedResponse) {
+    option (google.api.http) = {
+      put: "/v1/beds/{bed.id}"
+      body: "bed"
+      response_body: "bed"
+    };
+  }
+
+  // Removes a bed with nothing growing in it. What grew there before is kept, without its bed.
+  rpc DeleteBed(DeleteBedRequest) returns (DeleteBedResponse) {
+    option (google.api.http) = {delete: "/v1/beds/{id}"};
+  }
+}
+
+enum BedKind {
+  BED_KIND_UNSPECIFIED = 0;
+  BED_KIND_BED = 1;
+  BED_KIND_POT = 2;
+  // One tree or long-lived bush. It's looked after whether or not a planting is recorded.
+  BED_KIND_TREE = 3;
+}
+
+enum Sun {
+  SUN_UNSPECIFIED = 0;
+  SUN_FULL = 1;
+  SUN_PART = 2;
+  SUN_SHADE = 3;
+}
+
+// Somewhere things grow.
+message Bed {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // Up to 60 characters: "Back fence". Required.
+  string name = 2;
+  // Unspecified on create means a bed.
+  BedKind kind = 3;
+  // In the family's own words: "2.4 by 1.2 m", "40 cm pot".
+  string size = 4;
+  // Unspecified when nobody has said.
+  Sun sun = 5;
+  // Anything else worth knowing, up to 500 characters.
+  string note = 6;
+  // How often to water it, in days, 1 to 60. Zero: no reminder.
+  int32 water_every_days = 7;
+  // How often to feed it, in weeks, 1 to 52. Zero: no reminder.
+  int32 feed_every_weeks = 8;
+  // What's in it now. Output only.
+  repeated Growing growing = 9;
+}
+
+// One planting, as its bed shows it.
+message Growing {
+  string planting_id = 1;
+  string plant_name = 2;
+  // When it's expected to be ready; empty when that can't be said.
+  string ready_on = 3;
+  // Whether that day has come.
+  bool ready = 4;
+}
+
+message ListBedsRequest {}
+
+message ListBedsResponse {
+  repeated Bed beds = 1;
+}
+
+message CreateBedRequest {
+  Bed bed = 1;
+}
+
+message CreateBedResponse {
+  // The bed as stored.
+  Bed bed = 1;
+}
+
+message UpdateBedRequest {
+  // The bed, with its id.
+  Bed bed = 1;
+}
+
+message UpdateBedResponse {
+  // The bed as stored.
+  Bed bed = 1;
+}
+
+message DeleteBedRequest {
+  string id = 1;
+}
+
+message DeleteBedResponse {}

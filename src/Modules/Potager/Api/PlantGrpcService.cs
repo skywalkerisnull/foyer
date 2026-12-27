@@ -1,0 +1,98 @@
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Potager.Contracts.Garden.V1;
+using Potager.Data;
+using Potager.Rules;
+
+namespace Potager.Api;
+
+[Authorize(Policy = Policies.Member)]
+public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : PlantService.PlantServiceBase
+{
+    public override async Task<ListPlantsResponse> ListPlants(ListPlantsRequest request, ServerCallContext context) =>
+        new() { Plants = { (await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(context.CancellationToken)).Select(ToContract) } };
+
+    public override async Task<GetPlantingGuideResponse> GetPlantingGuide(GetPlantingGuideRequest request, ServerCallContext context)
+    {
+        var (today, ct) = (clock.Today, context.CancellationToken);
+        var plants = await db.Plants.AsNoTracking().OrderByDescending(p => p.Chosen).ThenBy(p => p.NameKey)
+            .Select(p => new { Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
+        var free = await db.Beds.AsNoTracking().Where(b => b.Kind != (short)BedKind.Tree && !db.Plantings.Any(p => p.BedId == b.Id && p.FinishedOn == null)).OrderBy(b => b.NameKey).ToListAsync(ct);
+        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today)) } };
+        foreach (var p in plants)
+        {
+            if (SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo) is not { } window || !window.Has(today.Month)) continue;
+            var open = window.Around(today);
+            response.Plants.Add(new PlantNow { Plant = ToContract(p.Plant), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First });
+        }
+
+        return response;
+    }
+
+    [Authorize(Policy = PotagerPolicies.Plan)]
+    public override async Task<CreatePlantResponse> CreatePlant(CreatePlantRequest request, ServerCallContext context)
+    {
+        var plant = new PlantEntity { Id = Guid.CreateVersion7() };
+        await SaveAsync(plant, request.Plant, context.CancellationToken, add: true);
+        return new() { Plant = ToContract(plant) };
+    }
+
+    [Authorize(Policy = PotagerPolicies.Plan)]
+    public override async Task<UpdatePlantResponse> UpdatePlant(UpdatePlantRequest request, ServerCallContext context)
+    {
+        var id = Rpc.Id(request.Plant?.Id ?? "", "Plant");
+        var plant = await db.Plants.FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Plant");
+        await SaveAsync(plant, request.Plant, context.CancellationToken);
+        return new() { Plant = ToContract(plant) };
+    }
+
+    [Authorize(Policy = PotagerPolicies.Plan)]
+    public override async Task<DeletePlantResponse> DeletePlant(DeletePlantRequest request, ServerCallContext context)
+    {
+        var id = Rpc.Id(request.Id, "Plant");
+        try
+        {
+            if (await db.Plants.Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Plant");
+        }
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation)
+        {
+            Problems.Throw("id", "It's been planted or picked, so it's part of the garden's history. Take it off your list instead.");
+        }
+
+        await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
+        return new();
+    }
+
+    private async Task SaveAsync(PlantEntity plant, Plant? said, CancellationToken ct, bool add = false)
+    {
+        said ??= new();
+        var problems = new Problems();
+        (plant.Name, plant.NameKey) = problems.Name(said.Name, "Give it a name.");
+        problems.Check(Enum.IsDefined(said.Start), "start", "Choose how it's started.");
+        plant.Start = (short)said.Start;
+        plant.Chosen = said.Chosen;
+        plant.SowFrom = problems.Number(said.SowFrom, "sow_from", 12);
+        plant.SowTo = problems.Number(said.SowTo, "sow_to", 12);
+        problems.Check(plant.SowFrom is null == plant.SowTo is null, "sow_to", "Choose both months, or neither.");
+        plant.DaysFrom = problems.Number(said.DaysFrom, "days_from", 3650);
+        plant.DaysTo = problems.Number(said.DaysTo, "days_to", 3650);
+        problems.Check(plant.DaysTo is null || plant.DaysTo >= (plant.DaysFrom ?? short.MaxValue), "days_to", "The second number can't be less than the first.");
+        plant.SpacingFromCm = problems.Number(said.SpacingFromCm, "spacing_from_cm", 2000);
+        plant.SpacingToCm = problems.Number(said.SpacingToCm, "spacing_to_cm", 2000);
+        problems.Check(plant.SpacingToCm is null || plant.SpacingToCm >= (plant.SpacingFromCm ?? short.MaxValue), "spacing_to_cm", "The second number can't be less than the first.");
+        plant.Note = problems.Text(said.Note, "note", 500);
+        plant.Source = problems.Text(said.Source, "source", 200);
+        problems.Throw();
+        plant.UpdatedAt = clock.Now;
+        if (add) db.Plants.Add(plant);
+        await db.SaveNamedAsync(plant.Name, ct);
+    }
+
+    internal static Plant ToContract(PlantEntity p) => new()
+    {
+        Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
+        SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source,
+    };
+}
