@@ -51,6 +51,8 @@ message ListTimelineRequest {
   // An IANA name, such as Australia/Sydney: it decides when each day begins.
   string time_zone = 3;
   bool show_deleted = 4;
+  // Whose, as BabyService says.
+  int32 baby_id = 5;
 }
 
 message ListTimelineResponse { repeated TimelineEntry entries = 1; }

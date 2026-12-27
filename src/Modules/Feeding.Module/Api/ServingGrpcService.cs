@@ -60,6 +60,14 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
             if (id is null) return [];
             var ids = Enumerable.Range(0, Most).Select(n => (Guid?)Nth(id.Value, n)).ToList();
             await using var db = await contexts.CreateDbContextAsync(ct);
+            var whose = WhoseRecords.Baby;
+            using (WhoseRecords.Everyone())
+            {
+                problems.Unless(!await db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(l => ids.Contains(l.ClientId) && l.BabyId != whose, ct)
+                    && !await db.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(l => ids.Contains(l.ClientId) && l.BabyId != whose, ct), "client_id", "That id was used for something else.");
+                problems.ThrowIfAny();
+            }
+
             return await ReadAsync(db.SolidFoodLogs.Where(l => ids.Contains(l.ClientId)), db.MealLogs.Where(l => ids.Contains(l.ClientId)), ct);
         }
     }
@@ -88,7 +96,7 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
 
         var names = added.Select(f => f.Name.ToLowerInvariant()).ToList();
         var known = await db.SolidFoods.Where(f => names.Contains(f.Name.ToLower())).OrderBy(f => f.Id).ToListAsync(ct);
-        var order = added.Count > 0 ? await db.SolidFoods.IgnoreQueryFilters().MaxAsync(f => (int?)f.SortOrder, ct) ?? 0 : 0;
+        var order = added.Count > 0 ? await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0 : 0;
         var n = 0;
         foreach (var (name, allergen) in added)
         {
@@ -189,7 +197,7 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
             {
                 if (!row.IsDeleted) return false;
                 // Those that went with it, and not one that was taken out before.
-                foreach (var part in await db.SolidFoodLogs.IgnoreQueryFilters().Where(l => l.MealLogId == id && l.DeletedAt == row.DeletedAt).ToListAsync(ct)) (part.IsDeleted, part.DeletedAt) = (false, null);
+                foreach (var part in await db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.MealLogId == id && l.DeletedAt == row.DeletedAt).ToListAsync(ct)) (part.IsDeleted, part.DeletedAt) = (false, null);
                 (row.IsDeleted, row.DeletedAt) = (false, null);
                 return true;
             }, ct, evenDeleted: true);
@@ -230,8 +238,8 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
     /// <summary>Whatever is asked for, deleted or not, with the names of foods and meals deleted since.</summary>
     private static async Task<List<Serving>> ReadAsync(IQueryable<SolidFoodLog> foods, IQueryable<MealLog> meals, CancellationToken ct)
     {
-        var alone = await foods.IgnoreQueryFilters().AsNoTracking().Include(l => l.Food).Where(l => l.MealLogId == null).ToListAsync(ct);
-        var whole = await meals.IgnoreQueryFilters().AsNoTracking().Include(l => l.Meal).Include(l => l.ComponentLogs).ThenInclude(c => c.Food).ToListAsync(ct);
+        var alone = await foods.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Include(l => l.Food).Where(l => l.MealLogId == null).ToListAsync(ct);
+        var whole = await meals.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Include(l => l.Meal).Include(l => l.ComponentLogs).ThenInclude(c => c.Food).ToListAsync(ct);
         return
         [
             .. alone.Select(l => (l.LogDate, l.LoggedAt, One: new Serving

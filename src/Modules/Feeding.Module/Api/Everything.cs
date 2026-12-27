@@ -18,11 +18,14 @@ internal static class Everything
 
     public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, CancellationToken ct)
     {
+        // The household's: every child, and each record says whose it is.
+        using var all = WhoseRecords.Everyone();
         using var file = new MemoryStream();
         await using (var json = new Utf8JsonWriter(file, new() { Indented = true }))
         {
             json.WriteStartObject();
             json.WriteString("exportedAtUtc", now);
+            await PutAsync<Models.Baby>("babies");
             await PutAsync<FeedingEntry>("feedingEntries");
             await PutAsync<TemperatureMeasurement>("temperatureMeasurements");
             await PutAsync<WeightMeasurement>("weightMeasurements");
@@ -61,7 +64,7 @@ internal static class Everything
                 // What's stored, and not what it leads to.
                 var stored = db.Model.FindEntityType(typeof(T))!.GetProperties().Select(p => p.PropertyInfo).OfType<PropertyInfo>().ToList();
                 Start(name);
-                foreach (var row in await db.Set<T>().AsNoTracking().IgnoreQueryFilters().ToListAsync(ct))
+                foreach (var row in await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync(ct))
                 {
                     json.WriteStartObject();
                     foreach (var property in stored)
@@ -95,7 +98,11 @@ internal static class Everything
     /// <summary>What a file has, each with how to tell whether it's there already.</summary>
     public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<string> LeftOut);
 
-    public static Contents Read(byte[] file, DateTime now)
+    /// <summary>The child the records are to be, by the number that says who they are in a file, and the others there are here.</summary>
+    public sealed record Who(Guid? Child, IReadOnlyList<Guid> Others);
+
+    /// <summary>Only one child's records are read: the one chosen here, found in the file by their number. A file from before there were several, or of one child nobody here is, is all of it theirs.</summary>
+    public static Contents Read(byte[] file, DateTime now, Who who)
     {
         var problems = new Problems();
         JsonDocument? json = null;
@@ -111,6 +118,8 @@ internal static class Everything
         using var _ = json;
         var root = json!.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.EnumerateObject().Any(p => p.Name is "feedingEntries" or "sleepSessions" or "events" || p.Name.EndsWith("Measurements", StringComparison.Ordinal))) NotOurs();
+        var theirs = Theirs();
+        var others = 0;
         var feeds = Rows<FeedingEntry>("feedingEntries", e => e.DateTime, (e, t) => e.DateTime = t).ToList();
         var measurements = ((IEnumerable<BaseMeasurement>)[.. Rows<TemperatureMeasurement>("temperatureMeasurements"), .. Rows<WeightMeasurement>("weightMeasurements"), .. Rows<HeightMeasurement>("heightMeasurements"), .. Rows<GrowthMeasurement>("growthMeasurements"),
                 .. Rows<HeadCircumferenceMeasurement>("headCircumferenceMeasurements"), .. Rows<SleepMeasurement>("sleepMeasurements")]).ToList();
@@ -125,10 +134,33 @@ internal static class Everything
 
         // What can't be right is left out and said, and doesn't stop the rest: this may be the family's only copy.
         var leftOut = LeftOut.Where(l => root.TryGetProperty(l.Key, out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0).Select(l => l.Value).ToList();
+        if (others > 0) leftOut.Add($"{others} {(others == 1 ? "record" : "records")} of another child");
         if (sleeps.RemoveAll(s => s.EndTime is null) > 0) leftOut.Add("a sleep that hasn't ended");
         Without(feeds, e => Can(e.AmountEBM) && Can(e.AmountFormula) && e.BFDurationMinutes is null or (>= 0 and <= 1440), "feed with an amount that can't be right", "feeds with amounts that can't be right");
         Without(measurements, Can, "measurement that can't be right", "measurements that can't be right");
         return new(feeds, measurements, sleeps, events, leftOut);
+
+        // Null when it's all of one child.
+        int? Theirs()
+        {
+            if (!root.TryGetProperty("babies", out var rows)) return null;
+            if (rows.ValueKind != JsonValueKind.Array) NotOurs();
+            List<Models.Baby> babies = [];
+            try
+            {
+                babies = [.. rows.Deserialize<List<Models.Baby>>(Options)!.Where(b => !b.IsDeleted)];
+            }
+            catch (JsonException)
+            {
+                NotOurs();
+            }
+
+            if (babies.FirstOrDefault(b => b.ClientId is not null && b.ClientId == who.Child) is { } one) return one.Id;
+            if (babies.Any(b => b.ClientId is { } id && who.Others.Contains(id))) problems.Add("file", "This file is about another child here. Choose that child first.");
+            else if (babies.Count > 1) problems.Add("file", "There's more than one child in this file, and none of them is this one.");
+            problems.ThrowIfAny();
+            return null;
+        }
 
         void Without<T>(List<T> rows, Predicate<T> can, string one, string many)
         {
@@ -141,7 +173,7 @@ internal static class Everything
             problems.ThrowIfAny();
         }
 
-        IEnumerable<T> Rows<T>(string name, Func<T, DateTime>? time = null, Action<T, DateTime>? at = null, Func<T, string?>? wrong = null) where T : class, IMadeOnce, new()
+        IEnumerable<T> Rows<T>(string name, Func<T, DateTime>? time = null, Action<T, DateTime>? at = null, Func<T, string?>? wrong = null) where T : class, IMadeOnce, IOfABaby, new()
         {
             if (!root.TryGetProperty(name, out var rows)) yield break;
             if (rows.ValueKind != JsonValueKind.Array) NotOurs();
@@ -162,6 +194,14 @@ internal static class Everything
                 if (one is not null)
                 {
                     if (one.IsDeleted) continue;
+                    if (theirs is { } id && one.BabyId != id)
+                    {
+                        others++;
+                        continue;
+                    }
+
+                    // Whose it is here is settled as it's saved.
+                    one.BabyId = 0;
                     // Its kind is the list it's in, whatever it says.
                     if (one is BaseMeasurement kind) kind.MeasurementType = new T() is BaseMeasurement usual ? usual.MeasurementType : "";
                     var when = Utc(one is BaseMeasurement m ? m.DateTime : time!(one));

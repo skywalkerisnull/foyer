@@ -82,15 +82,15 @@ message Meal {
   bool reacted = 10;
 }
 
-message ListMealsRequest { bool show_deleted = 1; }
-message GetMealRequest { int32 id = 1; }
+message ListMealsRequest { bool show_deleted = 1; int32 baby_id = 2; }
+message GetMealRequest { int32 id = 1; int32 baby_id = 2; }
 message ListMealsResponse { repeated Meal meals = 1; }
 message GetMealResponse { Meal meal = 1; }
-message CreateMealRequest { Meal meal = 1; }
+message CreateMealRequest { Meal meal = 1; int32 baby_id = 2; }
 message CreateMealResponse { Meal meal = 1; }
-message UpdateMealRequest { Meal meal = 1; }
+message UpdateMealRequest { Meal meal = 1; int32 baby_id = 2; }
 message UpdateMealResponse { Meal meal = 1; }
 message DeleteMealRequest { int32 id = 1; }
 message DeleteMealResponse {}
-message RestoreMealRequest { int32 id = 1; }
+message RestoreMealRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreMealResponse { Meal meal = 1; }

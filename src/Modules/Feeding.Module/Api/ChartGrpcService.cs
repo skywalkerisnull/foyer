@@ -114,7 +114,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         await using var db = await contexts.CreateDbContextAsync(ct);
         var ids = await db.MedicationDoses.Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).Select(d => d.MedicineId).Distinct().ToListAsync(ct);
         // One deleted since was still given.
-        var medicines = await db.Medicines.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.Id)).ToListAsync(ct);
+        var medicines = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Where(m => ids.Contains(m.Id)).ToListAsync(ct);
         var earliest = from.AddHours(-medicines.Select(Period).DefaultIfEmpty(0).Max());
         var doses = (await db.MedicationDoses.Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= earliest && d.AdministeredAt < to).Select(d => new { d.MedicineId, d.AdministeredAt }).ToListAsync(ct)).ToLookup(d => d.MedicineId, d => d.AdministeredAt);
         var answer = new ListDoseDaysResponse();
@@ -180,7 +180,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var ct = context.CancellationToken;
         await using var db = await contexts.CreateDbContextAsync(ct);
         var given = await db.SolidFoodLogs.Where(l => l.LogDate >= first && l.LogDate <= last).Select(l => new { l.LogDate, l.FoodId }).Distinct().ToListAsync(ct);
-        var allergens = await db.SolidFoods.IgnoreQueryFilters().Where(f => f.Classifications.Any(c => c.Name == "Allergen")).Select(f => f.Id).ToHashSetAsync(ct);
+        var allergens = await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).Where(f => f.Classifications.Any(c => c.Name == "Allergen")).Select(f => f.Id).ToHashSetAsync(ct);
         var reactions = (await db.FoodReactions.Where(r => r.ReactionDate >= first && r.ReactionDate <= last).Select(r => r.ReactionDate).ToListAsync(ct)).ToLookup(Monday);
         var foods = given.ToLookup(l => Monday(l.LogDate), l => l.FoodId);
         return new()

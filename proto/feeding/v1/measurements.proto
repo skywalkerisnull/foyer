@@ -91,15 +91,17 @@ message ListMeasurementsRequest {
   google.protobuf.Timestamp from = 1;
   google.protobuf.Timestamp to = 2;
   bool show_deleted = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message ListMeasurementsResponse { repeated Measurement measurements = 1; }
-message GetMeasurementRequest { int32 id = 1; }
+message GetMeasurementRequest { int32 id = 1; int32 baby_id = 2; }
 message GetMeasurementResponse { Measurement measurement = 1; }
-message CreateMeasurementRequest { Measurement measurement = 1; }
+message CreateMeasurementRequest { Measurement measurement = 1; int32 baby_id = 2; }
 message CreateMeasurementResponse { Measurement measurement = 1; }
-message UpdateMeasurementRequest { Measurement measurement = 1; }
+message UpdateMeasurementRequest { Measurement measurement = 1; int32 baby_id = 2; }
 message UpdateMeasurementResponse { Measurement measurement = 1; }
-message DeleteMeasurementRequest { int32 id = 1; }
+message DeleteMeasurementRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteMeasurementResponse {}
-message RestoreMeasurementRequest { int32 id = 1; }
+message RestoreMeasurementRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreMeasurementResponse { Measurement measurement = 1; }

@@ -31,7 +31,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         var made = await records.MakeOnceAsync<MealRow>(id, What, Any, async () =>
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
-            var row = new MealRow { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.Meals.IgnoreQueryFilters().MaxAsync(m => (int?)m.SortOrder, ct) ?? 0) + 10 };
+            var row = new MealRow { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.Meals.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(m => (int?)m.SortOrder, ct) ?? 0) + 10 };
             await ApplyAsync(db, row, sent, ct);
             db.Add(row);
             await db.SaveChangesAsync(ct);
@@ -89,7 +89,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         // Which day it is matters only to when a food is due, which isn't asked here.
         var foods = await book.OpenAsync(DateOnly.FromDateTime(records.Now), ct);
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var rows = await db.Meals.AsNoTracking().IgnoreQueryFilters().Where(m => id == null || m.Id == id)
+        var rows = await db.Meals.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => id == null || m.Id == id)
             .Select(m => new { Meal = m, m.Components, Last = m.Logs.Where(l => !l.IsDeleted).Max(l => (DateOnly?)l.LogDate), Times = m.Logs.Count(l => !l.IsDeleted) })
             .AsSplitQuery().ToListAsync(ct);
         return [.. rows.OrderBy(r => r.Meal.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Meal.Id).Select(r => new Meal

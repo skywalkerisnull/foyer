@@ -55,15 +55,15 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             FileKind.Solids => ((string[])["Day", "Logged", "Food", "Meal", "Meal of the day", "Notes"],
                 (await db.SolidFoodLogs.AsNoTracking().Where(l => l.LogDate >= first && l.LogDate <= last).OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id)
                     // A food that has been deleted since was still given.
-                    .Select(l => new { l.LogDate, l.LoggedAt, l.MealType, l.Notes, Food = db.SolidFoods.IgnoreQueryFilters().First(f => f.Id == l.FoodId), Meal = db.MealLogs.IgnoreQueryFilters().Where(m => m.Id == l.MealLogId).Select(m => db.Meals.IgnoreQueryFilters().First(x => x.Id == m.MealId).Name).FirstOrDefault() }).ToListAsync(ct))
+                    .Select(l => new { l.LogDate, l.LoggedAt, l.MealType, l.Notes, Food = db.SolidFoods.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(f => f.Id == l.FoodId), Meal = db.MealLogs.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).Where(m => m.Id == l.MealLogId).Select(m => db.Meals.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(x => x.Id == m.MealId).Name).FirstOrDefault() }).ToListAsync(ct))
                 .Select(l => (string[])[Date(l.LogDate), When(l.LoggedAt), l.Food.Name, l.Meal ?? "", Text(l.MealType), l.Notes ?? ""])),
             FileKind.Reactions => ((string[])["When", "What was seen", "How bad", "Foods", "Suspected", "Notes"],
                 (await db.FoodReactions.AsNoTracking().Where(r => r.ReactionDate >= first && r.ReactionDate <= last).OrderBy(r => r.ReactionDate).ThenBy(r => r.ObservedAt)
-                    .Select(r => new { Row = r, Foods = db.FoodReactions.IgnoreQueryFilters().Where(x => x.Id == r.Id).SelectMany(x => x.SuspectedFoods).Select(f => f.Name).ToList() }).ToListAsync(ct))
+                    .Select(r => new { Row = r, Foods = db.FoodReactions.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).Where(x => x.Id == r.Id).SelectMany(x => x.SuspectedFoods).Select(f => f.Name).ToList() }).ToListAsync(ct))
                 .Select(r => (string[])[When(r.Row.ObservedAt), r.Row.Description, Text<Feeding.Models.Solids.ReactionSeverity>(r.Row.Severity), string.Join(", ", r.Foods.Order(StringComparer.CurrentCultureIgnoreCase)), r.Row.SuspectedCause ?? "", r.Row.Notes ?? ""])),
             FileKind.Doses => ((string[])["When", "Medicine", "Notes"],
                 (await db.MedicationDoses.AsNoTracking().Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).OrderBy(d => d.AdministeredAt)
-                    .Select(d => new { d.AdministeredAt, d.Notes, Name = db.Medicines.IgnoreQueryFilters().First(m => m.Id == d.MedicineId).Name }).ToListAsync(ct))
+                    .Select(d => new { d.AdministeredAt, d.Notes, Name = db.Medicines.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(m => m.Id == d.MedicineId).Name }).ToListAsync(ct))
                 .Select(d => (string[])[When(d.AdministeredAt), d.Name, d.Notes ?? ""])),
             FileKind.Measurements => ((string[])["When", "Weight kg", "Length cm", "Head cm", "Temperature °C", "Notes"],
                 (await db.Measurements.AsNoTracking().Where(m => m.DateTime >= from && m.DateTime < to && m.MeasurementType != "Sleep").OrderBy(m => m.DateTime).ThenBy(m => m.Id).ToListAsync(ct)).Select(MeasurementGrpcService.ToContract)
@@ -92,8 +92,8 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var problems = new Problems();
         problems.Unless((request.File?.Data.Length ?? 0) <= Most, "file", "That file is over 25 MB.");
         problems.ThrowIfAny();
-        var sent = Everything.Read(request.File?.Data.ToByteArray() ?? [], records.Now);
         await using var db = await contexts.CreateDbContextAsync(ct);
+        var sent = Everything.Read(request.File?.Data.ToByteArray() ?? [], records.Now, await WhoAsync(db, ct));
         await using var held = await db.Database.BeginTransactionAsync(ct);
         // One file at a time, so that the same one sent twice finds itself there.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
@@ -118,10 +118,13 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await changes.NotifyDataChanged();
         return answer;
 
-        async Task PutAsync<T, TKey>(string name, IReadOnlyList<T> rows, Func<T, TKey> same) where T : class, IMadeOnce where TKey : notnull
+        async Task PutAsync<T, TKey>(string name, IReadOnlyList<T> rows, Func<T, TKey> same) where T : class, IMadeOnce, IOfABaby where TKey : notnull
         {
             if (rows.Count == 0) return;
-            var there = (await db.Set<T>().AsNoTracking().IgnoreQueryFilters().ToListAsync(ct));
+            var there = await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync(ct);
+            // Another child's too, as a number is used once in all.
+            HashSet<Guid> taken;
+            using (WhoseRecords.Everyone()) taken = [.. await db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => r.ClientId != null).Select(r => r.ClientId!.Value).ToListAsync(ct)];
             // The same record by its number, though its time was corrected since. The rest by what they are: two alike in the file are two, and as many as are missing are brought in.
             var ids = there.Select(r => r.ClientId).OfType<Guid>().ToHashSet();
             var known = rows.Select(r => r.ClientId).OfType<Guid>().Where(ids.Contains).ToHashSet();
@@ -146,13 +149,20 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
                 var entry = db.Entry(row);
                 (entry.Property(nameof(IRecord.Id)).CurrentValue, entry.Property(nameof(IRecord.UpdatedAt)).CurrentValue, entry.Property("DeletedAt").CurrentValue) = (0, null, null);
                 entry.Property(nameof(IRecord.CreatedAt)).CurrentValue = records.Now;
-                if (row.ClientId is { } id && !ids.Add(id)) entry.Property(nameof(IMadeOnce.ClientId)).CurrentValue = null;
+                if (row.ClientId is { } id && !taken.Add(id)) entry.Property(nameof(IMadeOnce.ClientId)).CurrentValue = null;
                 db.Add(row);
                 kind.Added++;
             }
 
             answer.Kinds.Add(kind);
         }
+    }
+
+    /// <summary>Whose the records are to be, and which others there are here.</summary>
+    private static async Task<Everything.Who> WhoAsync(FeedingContext db, CancellationToken ct)
+    {
+        var all = await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).Select(b => new { b.Id, b.ClientId }).ToListAsync(ct);
+        return new(all.Single(b => b.Id == WhoseRecords.Baby).ClientId, [.. all.Where(b => b.Id != WhoseRecords.Baby).Select(b => b.ClientId).OfType<Guid>()]);
     }
 
     private static string Yes(bool so) => so ? "Yes" : "";

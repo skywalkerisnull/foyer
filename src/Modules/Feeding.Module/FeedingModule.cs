@@ -15,13 +15,14 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Feeding.Module;
 
 /// <summary>Feeds, sleep, nappies and medicines, as a part of Foyer.</summary>
-public sealed class FeedingModule : IModule, IHasCard
+public sealed partial class FeedingModule : IModule, IHasCard
 {
     public const string Id = "feeding";
 
@@ -50,7 +51,29 @@ public sealed class FeedingModule : IModule, IHasCard
         services.AddSingleton<IRealTimeService, ModuleChanges>();
         services.AddSignalR();
         // A file of everything is more than the 4 MB a call may otherwise bring.
-        services.AddGrpc().AddServiceOptions<FileGrpcService>(o => o.MaxReceiveMessageSize = FileGrpcService.Most + 1024);
+        var grpc = services.AddGrpc().AddServiceOptions<FileGrpcService>(o => o.MaxReceiveMessageSize = FileGrpcService.Most + 1024);
+        // Which child each call is about, for these alone: other parts' calls aren't touched.
+        ForAChild<FeedGrpcService>(grpc);
+        ForAChild<NappyGrpcService>(grpc);
+        ForAChild<SleepGrpcService>(grpc);
+        ForAChild<MedicineGrpcService>(grpc);
+        ForAChild<DoseGrpcService>(grpc);
+        ForAChild<MeasurementGrpcService>(grpc);
+        ForAChild<EventGrpcService>(grpc);
+        ForAChild<VitaminDGrpcService>(grpc);
+        ForAChild<FormulaGuideGrpcService>(grpc);
+        ForAChild<ChartGrpcService>(grpc);
+        ForAChild<FoodGrpcService>(grpc);
+        ForAChild<MealGrpcService>(grpc);
+        ForAChild<ServingGrpcService>(grpc);
+        ForAChild<ReactionGrpcService>(grpc);
+        ForAChild<PlanGrpcService>(grpc);
+        ForAChild<TodayGrpcService>(grpc);
+        ForAChild<TimelineGrpcService>(grpc);
+        ForAChild<RoomGrpcService>(grpc);
+        ForAChild<LumenGrpcService>(grpc);
+        ForAChild<BabyGrpcService>(grpc);
+        ForAChild<FileGrpcService>(grpc);
         services.AddSingleton<Live>();
         services.AddSingleton<LiveChanges>();
         services.AddScoped<ZonedSession>();
@@ -84,6 +107,8 @@ public sealed class FeedingModule : IModule, IHasCard
         services.AddScoped<ISearch, FeedingSearch>();
     }
 
+    private static void ForAChild<TService>(Grpc.AspNetCore.Server.IGrpcServerBuilder grpc) where TService : class => grpc.AddServiceOptions<TService>(o => o.Interceptors.Add<WhoseInterceptor>());
+
     public IReadOnlyList<Type> Tools => FeedingGuide.Tools;
     public string ToolsGuide => FeedingGuide.Text;
 
@@ -91,12 +116,21 @@ public sealed class FeedingModule : IModule, IHasCard
     public void AddClient(IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<CurrentBaby>();
         services.AddFoyerApiClient<FeedingClient>(configuration);
         services.AddSingleton<Household>();
         services.AddScoped<Telling>();
     }
 
-    public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateItsOwnAsync<FeedingContext>(services, Id, ct);
+    public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await ModuleDatabase.MigrateItsOwnAsync<FeedingContext>(services, Id, ct);
+        await using var scope = services.CreateAsyncScope();
+        if (await scope.ServiceProvider.GetRequiredService<FeedingContext>().AppSettings.AnyAsync(s => s.Key == Feeding.Services.Ui.Children.Unread, ct)) Unread(services.GetRequiredService<ILogger<FeedingModule>>());
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The baby's details couldn't be read, so there's a child without a name or a date of birth. They're kept as they were in AppSettings, under BabyProfile, until someone enters them again")]
+    private static partial void Unread(ILogger logger);
 
     /// <summary>On the part's own routes, so REST and gRPC alike are behind Foyer's gate for it.</summary>
     public void Map(IEndpointRouteBuilder routes)

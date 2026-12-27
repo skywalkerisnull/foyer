@@ -33,6 +33,45 @@ internal sealed class BabyTools(FeedingClient api, Telling tell)
         return changes.Count == 0 ? null : "Change the baby's details. " + string.Join(" ", changes);
     }
 
+    private const string ChildId = "From list_children.";
+
+    [Rpc("ListBabies")]
+    [McpServerTool(Name = "list_children", Title = "The children", ReadOnly = true, OpenWorld = false)]
+    [Description("Every child there are records of. putAway means they're kept, but no longer shown.")]
+    public async Task<string> List([Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) => tell.List("children", deleted ? await api.BabiesWithDeletedAsync(ct) : await api.BabiesAsync());
+
+    [Rpc("CreateBaby")]
+    [AsksFirst(Says = nameof(SaysAdd))]
+    [McpServerTool(Name = "add_child", Title = "Add a child", Destructive = false, OpenWorld = false)]
+    [Description("Adds another child, with records of their own. With more than one, everything logged has to say whose it is.")]
+    public async Task<string> Add(string name, [Description("YYYY-MM-DD.")] string? birthDate = null, BabySex? sex = null, [Description("A UUID; send the same one again if no answer came.")] string? clientId = null, CancellationToken ct = default) =>
+        tell.Of(await api.AddAsync(new Baby { Name = name, BirthDate = birthDate ?? "", Sex = sex ?? BabySex.Unspecified, ClientId = clientId ?? Guid.NewGuid().ToString() }, ct));
+
+    private static string SaysAdd(IReadOnlyDictionary<string, JsonElement> call) =>
+        $"Add another child, {AsksFirstAttribute.Named(Telling.Held<string>(call, "name"))}{(Telling.HeldOr<string>(call, "birthDate") is { Length: > 0 } born ? $", born {born}" : "")}. From then on everything logged says whose it is.";
+
+    [Rpc("DeleteBaby")]
+    [AsksFirst(Says = nameof(SaysDelete))]
+    [McpServerTool(Name = "delete_child", Title = "Delete a child", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Deletes a child who has no records: one added by mistake. One with records can't be. restore_child brings them back.")]
+    public async Task<string> Delete([Description(ChildId)] int id, CancellationToken ct)
+    {
+        await api.DeleteBabyAsync(id, ct);
+        return "Deleted. restore_child brings them back.";
+    }
+
+    [Rpc("ListBabies")]
+    private async Task<string?> SaysDelete(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var id = Telling.Held<int>(call, "id");
+        return $"Delete the child {AsksFirstAttribute.Named(((await api.BabiesAsync()).FirstOrDefault(b => b.Id == id) ?? throw new ApiNotFoundException()).Name)}, who has no records.";
+    }
+
+    [Rpc("RestoreBaby")]
+    [McpServerTool(Name = "restore_child", Title = "Restore a child", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Brings back a child who was deleted.")]
+    public async Task<string> Restore([Description("From list_children with deleted.")] int id, CancellationToken ct) => tell.Of(await api.RestoreBabyAsync(id, ct));
+
     private static Baby Fill(Baby b, string? name, string? birthDate, BabySex? sex, double? weight, double? length, string? notes)
     {
         (b.Name, b.BirthDate, b.Sex, b.Notes) = (name ?? b.Name, birthDate ?? b.BirthDate, sex ?? b.Sex, notes ?? b.Notes);

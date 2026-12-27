@@ -97,9 +97,11 @@ message ListServingsRequest {
   string first = 1;
   string last = 2;
   bool show_deleted = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message ListServingsResponse { repeated Serving servings = 1; }
-message GetServingRequest { string id = 1; }
+message GetServingRequest { string id = 1; int32 baby_id = 2; }
 message GetServingResponse { Serving serving = 1; }
 message CreateServingsRequest {
   // A UUID made by whoever creates them. Sent again, it's answered with what was made the first time.
@@ -116,14 +118,18 @@ message CreateServingsRequest {
   repeated NewFood new_foods = 7;
   // Of each. At most 500 characters.
   string notes = 8;
+  // Whose, as BabyService says.
+  int32 baby_id = 9;
 }
 message CreateServingsResponse { repeated Serving servings = 1; }
 message UpdateServingRequest {
   Serving serving = 1;
   string time_zone = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message UpdateServingResponse { Serving serving = 1; }
-message DeleteServingRequest { string id = 1; }
+message DeleteServingRequest { string id = 1; int32 baby_id = 2; }
 message DeleteServingResponse {}
-message RestoreServingRequest { string id = 1; }
+message RestoreServingRequest { string id = 1; int32 baby_id = 2; }
 message RestoreServingResponse { Serving serving = 1; }

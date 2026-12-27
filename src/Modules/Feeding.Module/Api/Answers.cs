@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Feeding.Data;
 using Feeding.Services.Lumen;
 using Foyer;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,12 +49,14 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHostApplicat
 
     public void Start(int conversation, int question, TimeZoneInfo zone)
     {
-        // Nothing of the request goes along: it's over long before the answer is.
-        using (ExecutionContext.SuppressFlow()) _ = Task.Run(() => AnswerAsync(conversation, question, zone));
+        // Nothing of the request goes along but whose it is: it's over long before the answer is.
+        var baby = WhoseRecords.Baby;
+        using (ExecutionContext.SuppressFlow()) _ = Task.Run(() => AnswerAsync(baby, conversation, question, zone));
     }
 
-    private async Task AnswerAsync(int conversation, int question, TimeZoneInfo zone)
+    private async Task AnswerAsync(int baby, int conversation, int question, TimeZoneInfo zone)
     {
+        using var whose = WhoseRecords.Of(baby);
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(life.ApplicationStopping);

@@ -151,17 +151,17 @@ message Dose {
   bool deleted = 8;
 }
 
-message ListMedicinesRequest { bool show_deleted = 1; }
+message ListMedicinesRequest { bool show_deleted = 1; int32 baby_id = 2; }
 message ListMedicinesResponse { repeated Medicine medicines = 1; }
-message GetMedicineRequest { int32 id = 1; }
+message GetMedicineRequest { int32 id = 1; int32 baby_id = 2; }
 message GetMedicineResponse { Medicine medicine = 1; }
-message CreateMedicineRequest { Medicine medicine = 1; }
+message CreateMedicineRequest { Medicine medicine = 1; int32 baby_id = 2; }
 message CreateMedicineResponse { Medicine medicine = 1; }
-message UpdateMedicineRequest { Medicine medicine = 1; }
+message UpdateMedicineRequest { Medicine medicine = 1; int32 baby_id = 2; }
 message UpdateMedicineResponse { Medicine medicine = 1; }
 message DeleteMedicineRequest { int32 id = 1; }
 message DeleteMedicineResponse {}
-message RestoreMedicineRequest { int32 id = 1; }
+message RestoreMedicineRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreMedicineResponse { Medicine medicine = 1; }
 
 message ListDosesRequest {
@@ -171,9 +171,11 @@ message ListDosesRequest {
   bool show_deleted = 3;
   // Left out: every medicine's.
   int32 medicine_id = 4;
+  // Whose, as BabyService says.
+  int32 baby_id = 5;
 }
 message ListDosesResponse { repeated Dose doses = 1; }
-message GetDoseRequest { int32 id = 1; }
+message GetDoseRequest { int32 id = 1; int32 baby_id = 2; }
 message GetDoseResponse { Dose dose = 1; }
 message GetDoseCheckRequest {
   int32 medicine_id = 1;
@@ -183,6 +185,8 @@ message GetDoseCheckRequest {
   string client_id = 3;
   // Instead of a medicine: any that's called vitamin D, as for a tick on a feed. With none, it's fine.
   bool vitamin_d = 4;
+  // Whose, as BabyService says.
+  int32 baby_id = 5;
 }
 message GetDoseCheckResponse {
   // Nothing is against it.
@@ -201,11 +205,13 @@ message CreateDoseRequest {
   // Refuse it, under this field's name, when it's too soon or more than the most. Left out, what happened is recorded whatever it was,
   // even of a medicine deleted since.
   bool only_if_due = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message CreateDoseResponse { Dose dose = 1; }
-message UpdateDoseRequest { Dose dose = 1; }
+message UpdateDoseRequest { Dose dose = 1; int32 baby_id = 2; }
 message UpdateDoseResponse { Dose dose = 1; }
-message DeleteDoseRequest { int32 id = 1; }
+message DeleteDoseRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteDoseResponse {}
-message RestoreDoseRequest { int32 id = 1; }
+message RestoreDoseRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreDoseResponse { Dose dose = 1; }

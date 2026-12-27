@@ -84,15 +84,17 @@ message ListEventsRequest {
   string query = 4;
   // Every one there has ever been: "from" and "to" aren't needed. For a query, it changes nothing.
   bool all_time = 5;
+  // Whose, as BabyService says.
+  int32 baby_id = 6;
 }
 message ListEventsResponse { repeated Event events = 1; }
-message GetEventRequest { int32 id = 1; }
+message GetEventRequest { int32 id = 1; int32 baby_id = 2; }
 message GetEventResponse { Event event = 1; }
-message CreateEventRequest { Event event = 1; }
+message CreateEventRequest { Event event = 1; int32 baby_id = 2; }
 message CreateEventResponse { Event event = 1; }
-message UpdateEventRequest { Event event = 1; }
+message UpdateEventRequest { Event event = 1; int32 baby_id = 2; }
 message UpdateEventResponse { Event event = 1; }
-message DeleteEventRequest { int32 id = 1; }
+message DeleteEventRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteEventResponse {}
-message RestoreEventRequest { int32 id = 1; }
+message RestoreEventRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreEventResponse { Event event = 1; }

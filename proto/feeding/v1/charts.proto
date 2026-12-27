@@ -40,6 +40,8 @@ message ListDaysRequest {
   string first = 1;
   string last = 2;
   string time_zone = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 
 message ChartDay {
@@ -83,6 +85,8 @@ message ListDoseDaysRequest {
   string first = 1;
   string last = 2;
   string time_zone = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 
 message DoseDay {
@@ -107,7 +111,7 @@ message ListDoseDaysResponse {
   repeated MedicineDoses medicines = 1;
 }
 
-message GetGrowthRequest { string time_zone = 1; }
+message GetGrowthRequest { string time_zone = 1; int32 baby_id = 2; }
 
 enum GrowthMeasure {
   GROWTH_MEASURE_UNSPECIFIED = 0;
@@ -160,6 +164,8 @@ message ListSolidsWeeksRequest {
   // The weeks these are in are whole.
   string first = 1;
   string last = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 
 message SolidsWeek {

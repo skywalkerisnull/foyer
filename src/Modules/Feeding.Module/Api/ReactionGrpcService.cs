@@ -53,7 +53,7 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
             var problems = new Problems();
             var at = problems.Time(sent.Time, "time", records.Now, required: true);
             var zone = problems.Zone(request.TimeZone);
-            await db.Entry(row).Collection(r => r.SuspectedFoods).Query().IgnoreQueryFilters().LoadAsync(ct);
+            await db.Entry(row).Collection(r => r.SuspectedFoods).Query().IgnoreQueryFilters([FeedingContext.Deleted]).LoadAsync(ct);
             await ApplyAsync(db, row, sent, problems, ct);
             // As with a serving, the day follows the time only when that's changed.
             if (at != row.ObservedAt) (row.ObservedAt, row.ReactionDate) = (at, LocalTimes.DayOf(at, zone));
@@ -109,7 +109,7 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
     private async Task<List<Reaction>> ReadAsync(int? id, bool withDeleted, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var rows = await db.FoodReactions.AsNoTracking().IgnoreQueryFilters().Include(r => r.SuspectedFoods).Where(r => (id == null || r.Id == id) && (withDeleted || !r.IsDeleted))
+        var rows = await db.FoodReactions.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).Include(r => r.SuspectedFoods).Where(r => (id == null || r.Id == id) && (withDeleted || !r.IsDeleted))
             .OrderByDescending(r => r.ReactionDate).ThenByDescending(r => r.ObservedAt).ThenByDescending(r => r.Id).ToListAsync(ct);
         return
         [

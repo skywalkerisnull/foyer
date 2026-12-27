@@ -16,6 +16,8 @@ service VitaminDService {
 message GetVitaminDRequest {
   // An IANA name, such as Australia/Sydney: it decides when each day began.
   string time_zone = 1;
+  // Whose, as BabyService says.
+  int32 baby_id = 2;
 }
 
 message VitaminDDay {

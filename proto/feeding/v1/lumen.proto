@@ -102,6 +102,8 @@ message GetLumenPreviewRequest {
   LumenSubject subject = 1;
   // An IANA name. UTC when left out.
   string time_zone = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message GetLumenPreviewResponse {
   message Total {
@@ -186,6 +188,8 @@ message LumenDraft {
 message ListConversationsRequest {
   // Only those with these words, or something like them, in the title or a message.
   string query = 1;
+  // Whose, as BabyService says.
+  int32 baby_id = 2;
 }
 message ListConversationsResponse {
   repeated ConversationSummary conversations = 1;
@@ -195,6 +199,8 @@ message ListConversationsResponse {
 message GetConversationRequest {
   int32 id = 1;
   string time_zone = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message GetConversationResponse { Conversation conversation = 1; }
 message AskRequest {
@@ -208,22 +214,28 @@ message AskRequest {
   string client_id = 5;
   // Answer the last question again, when it's unfinished. Text is left out.
   bool again = 6;
+  // Whose, as BabyService says.
+  int32 baby_id = 7;
 }
 message AskResponse { Conversation conversation = 1; }
 message PinConversationRequest {
   int32 id = 1;
   // False takes the pin away.
   bool pinned = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message PinConversationResponse {}
-message DeleteConversationRequest { int32 id = 1; }
+message DeleteConversationRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteConversationResponse {}
-message RestoreConversationRequest { int32 id = 1; }
+message RestoreConversationRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreConversationResponse {}
 message ConfirmDraftRequest {
   int32 id = 1;
   // Which of its rows, counted from 0.
   repeated int32 rows = 2;
   string time_zone = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message ConfirmDraftResponse { LumenDraft draft = 1; }

@@ -53,7 +53,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         var made = await records.MakeOnceAsync<SolidFood>(id, What, Any, async () =>
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
-            var row = new SolidFood { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.SolidFoods.IgnoreQueryFilters().MaxAsync(f => (int?)f.SortOrder, ct) ?? 0) + 10 };
+            var row = new SolidFood { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0) + 10 };
             await ApplyAsync(db, row, sent, ct);
             db.Add(row);
             await db.SaveChangesAsync(ct);

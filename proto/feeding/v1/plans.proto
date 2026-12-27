@@ -51,7 +51,9 @@ message ListPlannedMealsRequest {
   string first = 1;
   // At most 92 days.
   string last = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message ListPlannedMealsResponse { repeated PlannedMeal planned_meals = 1; }
-message SetPlannedMealRequest { PlannedMeal planned_meal = 1; }
+message SetPlannedMealRequest { PlannedMeal planned_meal = 1; int32 baby_id = 2; }
 message SetPlannedMealResponse { PlannedMeal planned_meal = 1; }

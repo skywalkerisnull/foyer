@@ -48,12 +48,16 @@ message GetExportRequest {
   string last = 3;
   // An IANA name. Left out: UTC.
   string time_zone = 4;
+  // Whose, as BabyService says.
+  int32 baby_id = 5;
 }
 
 message ImportRecordsRequest {
   google.api.HttpBody file = 1;
   // False: only counts what there is to bring in.
   bool save = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 
 message ImportedKind {

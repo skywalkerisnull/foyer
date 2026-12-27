@@ -22,7 +22,7 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
     {
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
         var rows = db.Medicines.AsNoTracking();
-        if (request.ShowDeleted) rows = rows.IgnoreQueryFilters();
+        if (request.ShowDeleted) rows = rows.IgnoreQueryFilters([FeedingContext.Deleted]);
         var all = await rows.OrderBy(m => m.SortOrder).ThenBy(m => m.Name).ToListAsync(context.CancellationToken);
         var active = (await medicines.GetActiveStatusesAsync()).ToDictionary(s => s.Medicine.Id);
         var answer = new ListMedicinesResponse();
@@ -60,13 +60,15 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
                 var now = MedicineNames.Key(row.Name);
                 if (now == was) return;
                 // Another medicine once, with doses of its own: they'd count as this one's, and couldn't be told apart again.
-                var others = (await db.Medicines.IgnoreQueryFilters().Where(m => m.IsDeleted && m.Id != row.Id).Select(m => new { m.Id, m.Name }).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == now).Select(m => m.Id).ToList();
+                var others = (await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => m.IsDeleted && m.Id != row.Id).Select(m => new { m.Id, m.Name }).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == now).Select(m => m.Id).ToList();
                 var problems = new Problems();
-                problems.Unless(others.Count == 0 || !await db.MedicationDoses.IgnoreQueryFilters().AnyAsync(d => others.Contains(d.MedicineId), context.CancellationToken),
+                // Whichever child's: a medicine is the household's.
+                using var all = WhoseRecords.Everyone();
+                problems.Unless(others.Count == 0 || !await db.MedicationDoses.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(d => others.Contains(d.MedicineId), context.CancellationToken),
                     "name", $"A deleted medicine called {row.Name} has doses of its own. Use another name. Or restore that one, but it counts only its own doses: first change the medicine on any recorded here that were {row.Name}.");
                 problems.ThrowIfAny();
                 // Deleted ones of the old name are this medicine too, and what was given of them goes on counting.
-                foreach (var same in (await db.Medicines.IgnoreQueryFilters().Where(m => m.IsDeleted && m.Id != row.Id).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == was)) same.Name = row.Name;
+                foreach (var same in (await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => m.IsDeleted && m.Id != row.Id).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == was)) same.Name = row.Name;
             }, context.CancellationToken);
         }, context.CancellationToken);
         return new() { Medicine = await WithStatusAsync(changed) };

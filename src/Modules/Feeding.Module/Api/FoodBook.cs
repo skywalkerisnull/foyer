@@ -82,14 +82,14 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
     public async Task<Page> OpenAsync(DateOnly today, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var foods = await db.SolidFoods.AsNoTrackingWithIdentityResolution().IgnoreQueryFilters()
+        var foods = await db.SolidFoods.AsNoTrackingWithIdentityResolution().IgnoreQueryFilters([FeedingContext.Deleted])
             .Include(f => f.Classifications.Where(c => !c.IsDeleted)).Include(f => f.HierarchyAsChild).Include(f => f.HierarchyAsParent).AsSplitQuery()
             .OrderBy(f => f.Name.ToLower()).ThenBy(f => f.Id).ToListAsync(ct);
         var week = today.AddDays(-6);
         var given = await db.SolidFoodLogs.GroupBy(l => l.FoodId)
             .Select(g => new { g.Key, First = g.Min(l => l.LogDate), Last = g.Max(l => l.LogDate), Times = g.Count(), Lately = g.Count(l => l.LogDate >= week && l.LogDate <= today) })
             .ToDictionaryAsync(g => g.Key, g => new Given(g.First, g.Last, g.Times, g.Lately), ct);
-        var suspected = (await db.FoodReactions.IgnoreQueryFilters().Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
+        var suspected = (await db.FoodReactions.IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
         // One deleted and added again, or down twice, is the same food to a baby.
         var names = foods.Where(f => suspected.Contains(f.Id)).Select(f => f.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         suspected.UnionWith(foods.Where(f => names.Contains(f.Name.Trim())).Select(f => f.Id));

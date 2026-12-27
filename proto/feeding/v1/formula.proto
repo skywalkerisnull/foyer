@@ -73,7 +73,9 @@ message GetFormulaGuideRequest {
   optional int32 age_months = 2;
   // An IANA name, such as Australia/Sydney: it decides what day it is. Left out: UTC.
   string time_zone = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message GetFormulaGuideResponse { FormulaGuide guide = 1; }
-message UpdateFormulaSettingsRequest { FormulaSettings settings = 1; }
+message UpdateFormulaSettingsRequest { FormulaSettings settings = 1; int32 baby_id = 2; }
 message UpdateFormulaSettingsResponse { FormulaSettings settings = 1; }

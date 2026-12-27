@@ -39,7 +39,7 @@ internal sealed class VitaminDGrpcService(Records records, IDbContextFactory<Fee
         var (from, to) = (LocalTimes.StartOf(first, zone), LocalTimes.StartOf(last.AddDays(1), zone));
         var feeds = await db.FeedingEntries.Where(e => e.VitaminDAdministered && e.DateTime >= from && e.DateTime < to).Select(e => e.DateTime).ToListAsync(ct);
         // A medicine deleted since was still given.
-        var called = (await db.Medicines.IgnoreQueryFilters().Select(m => new { m.Id, m.Name }).ToListAsync(ct)).Where(m => MedicineNames.IsVitaminD(m.Name)).Select(m => m.Id).ToList();
+        var called = (await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Select(m => new { m.Id, m.Name }).ToListAsync(ct)).Where(m => MedicineNames.IsVitaminD(m.Name)).Select(m => m.Id).ToList();
         var doses = await db.MedicationDoses.Where(d => called.Contains(d.MedicineId) && d.AdministeredAt >= from && d.AdministeredAt < to).Select(d => d.AdministeredAt).ToListAsync(ct);
         return [.. feeds.Concat(doses).Select(at => LocalTimes.DayOf(at, zone))];
     }

@@ -42,7 +42,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         }
 
         // One recorded may be of a medicine deleted since. One still to be given can't.
-        var medicine = vitaminD ? null : await db.Medicines.AsNoTracking().IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == which && (itself != null || !m.IsDeleted), context.CancellationToken);
+        var medicine = vitaminD ? null : await db.Medicines.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == which && (itself != null || !m.IsDeleted), context.CancellationToken);
         problems.Unless(vitaminD || medicine is not null, "medicine_id", "Choose a medicine.");
         problems.ThrowIfAny();
         var clash = vitaminD ? await medicines.GetVitaminDClashAsync(at, feed) : await medicines.GetClashAsync(which, at, itself);
@@ -112,7 +112,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
     private async Task<bool> IsMedicineAsync(int id, CancellationToken ct, bool evenDeleted = false)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return await (evenDeleted ? db.Medicines.IgnoreQueryFilters() : db.Medicines).AnyAsync(m => m.Id == id, ct);
+        return await (evenDeleted ? db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]) : db.Medicines).AnyAsync(m => m.Id == id, ct);
     }
 
     /// <summary>Deleted medicines too: a dose still says what it was.</summary>
@@ -120,7 +120,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
     {
         var ids = doses.Select(d => d.MedicineId).Distinct().ToList();
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return await db.Medicines.IgnoreQueryFilters().Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
+        return await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
     }
 
     private async Task<Dose> ToContractAsync(MedicationDose dose, CancellationToken ct) => ToContract(dose, await NamesAsync([dose], ct));

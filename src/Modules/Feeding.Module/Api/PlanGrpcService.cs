@@ -74,7 +74,7 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
     {
         var foods = await book.OpenAsync(last, ct);
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var rows = await db.FoodPlans.AsNoTracking().IgnoreQueryFilters().Include(p => p.Meal!.Components).Where(p => !p.IsDeleted && p.PlanDate >= first && p.PlanDate <= last).OrderBy(p => p.Id).ToListAsync(ct);
+        var rows = await db.FoodPlans.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).Include(p => p.Meal!.Components).Where(p => !p.IsDeleted && p.PlanDate >= first && p.PlanDate <= last).OrderBy(p => p.Id).ToListAsync(ct);
         var given = (await db.SolidFoodLogs.Where(l => l.LogDate >= first && l.LogDate <= last).Select(l => new { l.LogDate, l.FoodId }).ToListAsync(ct)).Select(l => (l.LogDate, l.FoodId)).ToHashSet();
         var had = (await db.MealLogs.Where(l => l.LogDate >= first && l.LogDate <= last).Select(l => new { l.LogDate, l.MealId }).ToListAsync(ct)).Select(l => (l.LogDate, l.MealId)).ToHashSet();
         return
