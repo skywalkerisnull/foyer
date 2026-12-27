@@ -1,0 +1,58 @@
+using System.Security.Claims;
+using Tablinum.Contracts.Upkeep.V1;
+
+namespace Tablinum.Web;
+
+/// <summary>What Tablinum adds to "Needs a look": jobs due, warranties about to end, and what to buy, for those who'd do something about it.</summary>
+internal sealed class HouseAttention(TablinumClient api) : IAttention
+{
+    public string Module => TablinumModule.Id;
+
+    [Rpc("GetOverview")]
+    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
+        For(await api.OverviewAsync(ct), user.May(TablinumPermissions.Things), user.May(TablinumPermissions.Upkeep));
+
+    internal static IReadOnlyList<AttentionItem> For(GetOverviewResponse now, bool keepsThings, bool setsUpkeep)
+    {
+        var today = Text.Date(now.Today)!.Value;
+        var items = now.Due.Select(j => new AttentionItem(j.Name, $"{j.ThingName}. {(j.NextDue == now.Today ? $"{Text.Often(j.Schedule)}. {Text.LastDone(j.LastDone, today)}" : Text.Due(j.NextDue, today))}", $"/tablinum/upkeep/{j.Id}", "How")).ToList();
+        if (keepsThings) items.AddRange(now.WarrantiesEnding.Select(w => new AttentionItem($"{w.ThingName}: warranty ends {Text.Day(w.Until, today)}", "Anything not right with it is best raised before then", $"/tablinum/things/{w.ThingId}")));
+        if (setsUpkeep && now.ToBuy.Count > 0)
+        {
+            var first = now.ToBuy[0];
+            items.Add(now.ToBuy.Count == 1
+                ? new AttentionItem($"Buy {first.ShortBy} × {Text.InSentence(Text.Sized(first.Name, first.Size))}", $"{first.NeededFor}, {Text.Day(first.NeededBy, today)}", "/tablinum/consumables")
+                : new AttentionItem($"{now.ToBuy.Count} things to buy for upkeep", $"The first for {Text.InSentence(first.NeededFor)}, {Text.Day(first.NeededBy, today)}", "/tablinum/consumables"));
+        }
+
+        return items;
+    }
+}
+
+/// <summary>
+/// Things, papers, jobs and trades, from Foyer's search. There are at most a few hundred, so it looks through what the API lists: what
+/// someone searches for is then never in an address.
+/// </summary>
+internal sealed class HouseSearch(TablinumClient api, Infrastructure.HomeClock clock) : ISearch
+{
+    private const int Most = 12;
+    public string Module => TablinumModule.Id;
+
+    [Rpc("ListThings", "ListPapers", "ListJobs", "ListTrades")]
+    public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var asked = words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        bool Has(params string[] texts) => asked.All(w => texts.Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)));
+        var (things, papers, jobs, trades) = (api.ThingsAsync(ct), api.PapersAsync(ct), api.JobsAsync(ct), api.TradesAsync(ct));
+        await Task.WhenAll(things, papers, jobs, trades);
+        var today = clock.Today;
+        return
+        [
+            .. (await things).Where(t => Has(t.Name, t.Place, t.Make, t.Model, t.Serial, t.Notes)).Select(t => new SearchHit(t.Name, t.Place.Length > 0 ? t.Place : "Thing", $"/tablinum/things/{t.Id}"))
+                .Concat((await jobs).Where(j => Has(j.Name, j.ThingName)).Select(j => new SearchHit(j.Name, $"{j.ThingName}. {Text.Due(j.NextDue, today)}", $"/tablinum/upkeep/{j.Id}")))
+                .Concat((await papers).Where(p => Has(p.Name, p.ThingName, Text.Of(p.Kind))).Select(p => new SearchHit(p.Name, $"{Text.Of(p.Kind)}, {p.ThingName}", $"/tablinum/things/{p.ThingId}")))
+                .Concat((await trades).Where(t => Has(t.Name, t.Does)).Select(t => new SearchHit(t.Name, t.Does.Length > 0 ? t.Does : "Trade", "/tablinum/trades")))
+                .Take(Most),
+        ];
+    }
+}

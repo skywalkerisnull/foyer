@@ -486,4 +486,39 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.WaitForFunctionAsync("() => localStorage.getItem('foyer.outbox') === '[]'");
         await page.WaitForFunctionAsync("() => Number(sessionStorage.getItem('foyer.saved') ?? 0) < Date.now() + 500000");
     }
+
+    /// <summary>A kept page gives way to the real one when the signal is back, but not over what somebody has tapped. An iPhone doesn't focus what is tapped.</summary>
+    [Fact]
+    public async Task What_was_tapped_and_not_sent_keeps_the_page()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex");
+        await page.GotoAsync(new Uri(foyer.Address, "/alpha/notes").ToString());
+        await page.EvaluateAsync("""
+            () => {
+              document.querySelector('main form').insertAdjacentHTML('afterbegin', '<label><input type="radio" name="kind" value="wet">Wet</label><label><input type="radio" name="kind" value="dirty">Dirty</label>');
+              document.querySelector('main').insertAdjacentHTML('beforeend', '<form id="tick" action="/alpha/notes/add"><label><input type="checkbox" name="on">Tick</label></form>');
+              document.querySelector('#tick input').addEventListener('change', e => { e.target.form.addEventListener('submit', s => s.preventDefault()); e.target.form.requestSubmit(); });
+            }
+            """);
+        Task<bool> BusyAsync() => page.EvaluateAsync<bool>("() => { document.activeElement?.blur(); return foyer.busy(); }");
+        Assert.False(await BusyAsync());
+        await page.GetByText("Tick").ClickAsync();
+        Assert.False(await BusyAsync());   // sent itself
+        await page.GetByText("Wet").ClickAsync();
+        Assert.True(await BusyAsync());
+        await page.EvaluateAsync("() => document.querySelector('main form').reset()");
+        Assert.False(await BusyAsync());
+    }
+
+    /// <summary>However many were refused, each is said.</summary>
+    [Fact]
+    public async Task Every_change_that_was_refused_later_is_said()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex");
+        await page.EvaluateAsync("() => { localStorage.setItem('foyer.outbox', JSON.stringify([...Array(12).keys()].map(n => ({ id: crypto.randomUUID(), url: '/alpha/notes/add', fields: [['text', 'refuse']], label: `Note ${n}`, user: document.querySelector('meta[name=foyer-user]').content })))); window.dispatchEvent(new Event('online')); }");
+        await Expect(page.Locator("#sync-bar [role=alert]")).ToHaveCountAsync(12);
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Note 0");
+    }
 }

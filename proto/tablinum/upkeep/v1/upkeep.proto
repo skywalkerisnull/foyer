@@ -1,0 +1,324 @@
+syntax = "proto3";
+
+package tablinum.upkeep.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Tablinum.Contracts.Upkeep.V1";
+
+// The jobs that keep the house going, and the record of what was done. Anyone who can open Tablinum can read them. Setting jobs up
+// needs the permission tablinum.upkeep; finishing one or recording work needs tablinum.done; costs are only shown to, and taken
+// from, those with tablinum.costs. Dates are YYYY-MM-DD in the household's time zone, empty when there isn't one.
+service UpkeepService {
+  // What matters now, for whoever is asking: what Home's card, "Needs a look" and an app's first page show.
+  rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse) {
+    option (google.api.http) = {get: "/v1/overview"};
+  }
+
+  // Lists jobs, the soonest due first: all of them, one thing's, or those due between two days.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
+    option (google.api.http) = {get: "/v1/jobs"};
+  }
+
+  // Gets one job.
+  rpc GetJob(GetJobRequest) returns (GetJobResponse) {
+    option (google.api.http) = {
+      get: "/v1/jobs/{id}"
+      response_body: "job"
+    };
+  }
+
+  // Adds a job to a thing. With no next_due it's worked out: one interval from today, or the next time that day of the year comes.
+  rpc CreateJob(CreateJobRequest) returns (CreateJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/jobs"
+      body: "job"
+      response_body: "job"
+    };
+  }
+
+  // Replaces what's said of a job; its thing stays the same. When next_due is empty, or the schedule changes and next_due is as it
+  // was, it's worked out again from when the job was last done.
+  rpc UpdateJob(UpdateJobRequest) returns (UpdateJobResponse) {
+    option (google.api.http) = {
+      put: "/v1/jobs/{job.id}"
+      body: "job"
+      response_body: "job"
+    };
+  }
+
+  // Removes a job. The record of when it was done stays with the thing.
+  rpc DeleteJob(DeleteJobRequest) returns (DeleteJobResponse) {
+    option (google.api.http) = {delete: "/v1/jobs/{id}"};
+  }
+
+  // Records that a job was done, uses up its consumables and sets when it's next due.
+  rpc FinishJob(FinishJobRequest) returns (FinishJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/jobs/{id}:finish"
+      body: "*"
+    };
+  }
+
+  // What was done, newest first: everything, or one thing's, one job's or one trade's.
+  rpc ListWork(ListWorkRequest) returns (ListWorkResponse) {
+    option (google.api.http) = {get: "/v1/work"};
+  }
+
+  // Records something done to a thing that isn't one of its jobs, such as a repair.
+  rpc RecordWork(RecordWorkRequest) returns (RecordWorkResponse) {
+    option (google.api.http) = {
+      post: "/v1/work"
+      body: "work"
+      response_body: "work"
+    };
+  }
+
+  // Takes a record back: what it used is put back, and the job's dates are what the records that stay make them. A date somebody chose
+  // stays. For whoever recorded it, or anyone with the permission tablinum.upkeep.
+  rpc DeleteWork(DeleteWorkRequest) returns (DeleteWorkResponse) {
+    option (google.api.http) = {delete: "/v1/work/{id}"};
+  }
+
+  // The people a job can be given to: everyone in the household.
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
+    option (google.api.http) = {get: "/v1/people"};
+  }
+}
+
+enum Unit {
+  UNIT_UNSPECIFIED = 0;
+  UNIT_WEEKS = 1;
+  UNIT_MONTHS = 2;
+}
+
+// Counted from when the job was last done.
+message Every {
+  // 1 to 520 weeks, or 1 to 120 months.
+  int32 count = 1;
+  Unit unit = 2;
+}
+
+// The same day every year, however late or early it was last done.
+message Yearly {
+  // 1 to 12.
+  int32 month = 1;
+  // 1 to that month's last day. 29 February is the 28th in most years.
+  int32 day = 2;
+}
+
+message Schedule {
+  // One is needed.
+  oneof when {
+    Every every = 1;
+    Yearly yearly = 2;
+  }
+}
+
+// How much of a consumable a job uses each time.
+message Use {
+  string consumable_id = 1;
+  // 1 to 999.
+  int32 amount = 2;
+  // From the consumable. Set by the server.
+  string name = 3;
+  string size = 4;
+  int32 left = 5;
+}
+
+message Job {
+  // Set by the server.
+  string id = 1;
+  string thing_id = 2;
+  // Set by the server.
+  string thing_name = 3;
+  string place = 4;
+  // 1 to 80 characters: "Clean the filter".
+  string name = 5;
+  Schedule schedule = 6;
+  // In order, up to 40 of up to 500 characters.
+  repeated string steps = 7;
+  // How long it takes; 0 when not known.
+  int32 minutes = 8;
+  // Up to 300 characters.
+  string tools = 9;
+  // The page of the thing's manual the steps came from; 0 when not known.
+  int32 manual_page = 10;
+  // Whose job it is; empty for anyone.
+  string person_id = 11;
+  // Set by the server.
+  string person_name = 12;
+  bool is_mine = 13;
+  string next_due = 14;
+  // When it was last done. Set by the server.
+  string last_done = 15;
+  repeated Use uses = 16;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 17;
+  // Another each time it's finished, even when its dates stay the same. Set by the server.
+  string round = 18;
+}
+
+// Something done to a thing: a job finished, or a repair.
+message Work {
+  // A UUID. Empty on create, or the client's own, so that sending the same record twice keeps it once.
+  string id = 1;
+  string thing_id = 2;
+  // Set by the server.
+  string thing_name = 3;
+  // Empty when it wasn't a job, or the job has gone. Set by the server.
+  string job_id = 4;
+  // 1 to 80 characters. A finished job's is the job's name.
+  string what = 5;
+  // Empty is today. It can't be ahead.
+  string done_on = 6;
+  // Who did it, by the household's people; empty is whoever is asking.
+  string person_id = 7;
+  // Set by the server, and kept when the person goes.
+  string person_name = 8;
+  // The trade who did it, when it wasn't one of the household.
+  string trade_id = 9;
+  // Set by the server.
+  string trade_name = 10;
+  // Up to 1000 characters.
+  string note = 11;
+  // In cents; 0 when there was none, it isn't known, or it isn't yours to see.
+  int32 cost_cents = 12;
+  // Whether the caller may take it back. Set by the server.
+  bool can_undo = 13;
+}
+
+// A warranty with little time left.
+message WarrantyEnding {
+  string thing_id = 1;
+  string thing_name = 2;
+  string until = 3;
+}
+
+// A consumable there won't be enough of.
+message ToBuy {
+  string consumable_id = 1;
+  string name = 2;
+  string size = 3;
+  // How many more are needed.
+  int32 short_by = 4;
+  // The first day there won't be enough, and the job then.
+  string needed_by = 5;
+  string needed_for = 6;
+}
+
+message GetOverviewRequest {}
+
+message GetOverviewResponse {
+  // The household's day, which everything here is worked out from.
+  string today = 1;
+  // Due today or before, and the caller's own or anyone's.
+  repeated Job due = 2;
+  // The first one after today that's the caller's own or anyone's.
+  Job next = 3;
+  // Warranties ending within 30 days, today included.
+  repeated WarrantyEnding warranties_ending = 4;
+  // What to buy for jobs due within 14 days.
+  repeated ToBuy to_buy = 5;
+  int32 things = 6;
+  int32 jobs = 7;
+}
+
+message ListJobsRequest {
+  // Empty for every thing.
+  string thing_id = 1;
+  // The first and last day of when they're due; either can be empty.
+  string due_from = 2;
+  string due_to = 3;
+}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+}
+
+message GetJobRequest {
+  string id = 1;
+}
+
+message GetJobResponse {
+  Job job = 1;
+}
+
+message CreateJobRequest {
+  Job job = 1;
+}
+
+message CreateJobResponse {
+  Job job = 1;
+}
+
+message UpdateJobRequest {
+  Job job = 1;
+}
+
+message UpdateJobResponse {
+  Job job = 1;
+}
+
+message DeleteJobRequest {
+  string id = 1;
+}
+
+message DeleteJobResponse {}
+
+message FinishJobRequest {
+  string id = 1;
+  // Required: the job's round as the caller saw it. When it's another by now, somebody has finished it since and nothing is done.
+  string round = 2;
+  // As in Work.
+  string done_on = 3;
+  string person_id = 4;
+  string trade_id = 5;
+  string note = 6;
+  int32 cost_cents = 7;
+}
+
+message FinishJobResponse {
+  // As it is now, with when it's next due.
+  Job job = 1;
+  Work work = 2;
+}
+
+message ListWorkRequest {
+  string thing_id = 1;
+  string job_id = 2;
+  string trade_id = 3;
+  // 1 to 200; 0 is 50.
+  int32 limit = 4;
+}
+
+message ListWorkResponse {
+  repeated Work work = 1;
+}
+
+message RecordWorkRequest {
+  Work work = 1;
+}
+
+message RecordWorkResponse {
+  Work work = 1;
+}
+
+message DeleteWorkRequest {
+  string id = 1;
+}
+
+message DeleteWorkResponse {}
+
+message Person {
+  string id = 1;
+  string name = 2;
+  bool is_me = 3;
+}
+
+message ListPeopleRequest {}
+
+message ListPeopleResponse {
+  repeated Person people = 1;
+}

@@ -1,0 +1,21 @@
+@* What was done, newest first. *@
+@foreach (var w in Work)
+{
+    <div class="li">
+        <span class="grow"><strong>@w.What</strong><small>@(ShowThing ? w.ThingName + ". " : "")@Text.About(w, Today)</small>@if (w.Note.Length > 0) { <p class="words-of">@w.Note</p> }</span>
+        @if (w.CanUndo)
+        {
+            <form method="post" action="/tablinum/work/@w.Id/undo"><AntiforgeryToken /><input type="hidden" name="@Back.Name" value="@Back.Id" /><button class="words" aria-label="@TakeBack(w): @w.What, @Text.Day(w.DoneOn, Today)">@TakeBack(w)</button></form>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>A job goes back to when it was due; a repair was only written down.</summary>
+    private static string TakeBack(Work of) => of.JobId.Length > 0 ? "Undo" : "Remove";
+    [Parameter, EditorRequired] public IReadOnlyList<Work> Work { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>Where undoing goes back to: "thing" or "job", and which.</summary>
+    [Parameter, EditorRequired] public (string Name, string Id) Back { get; set; }
+    [Parameter] public bool ShowThing { get; set; }
+}
