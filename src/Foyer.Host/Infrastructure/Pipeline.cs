@@ -145,8 +145,10 @@ internal static class Pipeline
         try
         {
             await next(context);
-            // A form refused for want of its token: the page it was for had begun, and nothing of it was written.
-            if (!context.Response.HasStarted && context.Response.StatusCode == StatusCodes.Status400BadRequest && context.Response.ContentType?.StartsWith("text/html", StringComparison.Ordinal) == true)
+            // A form refused for want of its token: the page it was for had begun, and nothing of it was written. No other 400:
+            // those say what's wrong themselves.
+            if (!context.Response.HasStarted && context.Response.StatusCode == StatusCodes.Status400BadRequest
+                && context.Features.Get<Microsoft.AspNetCore.Antiforgery.IAntiforgeryValidationFeature>() is { IsValid: false })
             {
                 Refuse(context, StatusCodes.Status400BadRequest);
             }

@@ -544,6 +544,18 @@ public partial class BoundaryTests(Services services)
         }
     }
 
+    /// <summary>A part's own short answer to a form, saying what's wrong with it, is left as it is.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task What_a_part_says_is_wrong_with_a_form_is_kept(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        var token = FormToken().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        var r = await alex.PostAsync("/alpha/notes/add", new FormUrlEncodedContent([new("text", "short"), new("__RequestVerificationToken", token)]), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.Equal("<p class=\"err\">Only 1 portion is left.</p>", (await r.Content.ReadAsStringAsync(Ct)).Trim());
+    }
+
     [Fact]
     public async Task Signing_out_takes_the_forms_own_token()
     {
@@ -552,6 +564,9 @@ public partial class BoundaryTests(Services services)
         Assert.Equal(HttpStatusCode.BadRequest, (await alex.PostAsync("/signout", null, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/", Ct)).StatusCode);
     }
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"")]
+    private static partial Regex FormToken();
 
     [GeneratedRegex("\"(/(?:_foyer/|manifest)[^\"?]+\\.[a-z0-9]+)\"")]
     private static partial Regex KeptFile();
