@@ -57,6 +57,7 @@ internal static class CsvReader
         var start = at;
         var startLine = line;
         var cell = new StringBuilder();
+        var blank = true; // nothing in the cell but spaces: kept as it is read, since looking back at every quote takes quadratic time
         var quoted = false;
         while (true)
         {
@@ -78,15 +79,18 @@ internal static class CsvReader
                     else quoted = false;
                     if (!quoted) continue;
                     cell.Append('"');
+                    blank = false;
                 }
                 else if (c is '\r' or '\n')
                 {
                     SkipLineBreak(text, ref at, ref line);
                     cell.Append('\n');
+                    blank = false;
                 }
                 else
                 {
                     cell.Append(c);
+                    blank &= c == ' ';
                     at++;
                 }
             }
@@ -95,6 +99,7 @@ internal static class CsvReader
                 cells.Add(cell.ToString());
                 if (cells.Count >= MaxCells) return "The row has too many columns.";
                 cell.Clear();
+                blank = true;
                 at++;
             }
             else if (c is '\r' or '\n')
@@ -106,7 +111,7 @@ internal static class CsvReader
             else
             {
                 at++;
-                if (c == '"' && IsBlank(cell))
+                if (c == '"' && blank)
                 {
                     cell.Clear();
                     quoted = true;
@@ -114,19 +119,10 @@ internal static class CsvReader
                 else
                 {
                     cell.Append(c);
+                    blank &= c == ' ';
                 }
             }
         }
-    }
-
-    private static bool IsBlank(StringBuilder cell)
-    {
-        for (var i = 0; i < cell.Length; i++)
-        {
-            if (cell[i] != ' ') return false;
-        }
-
-        return true;
     }
 
     private static void SkipLineBreak(string text, ref int at, ref int line)

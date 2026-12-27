@@ -242,4 +242,27 @@ public class CsvParserTests
         Assert.Equal(-300, Assert.Single(file.Rows).AmountCents);
         Assert.Equal([(2, "The amount is in USD, not Australian dollars."), (4, "The amount is in a currency other than Australian dollars.")], file.Problems.Select(p => (p.Line, p.Reason)));
     }
+
+    /// <summary>Spaces and then a letter, and then nothing but quotes: each quote once looked through all the spaces again.</summary>
+    [Fact]
+    public void Quotes_after_many_spaces_are_read_in_one_pass()
+    {
+        var line = new string(' ', 5_000) + "x" + new string('"', 4_900) + "\n";
+        var text = string.Concat(Enumerable.Repeat(line, 500));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(500, CsvReader.Read(text).Count());
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1.5), $"{clock.Elapsed}");
+    }
+
+    /// <summary>Finding the account looks at every row, so it is what has to stop.</summary>
+    [Fact]
+    public void Finding_the_account_stops_at_the_limit()
+    {
+        const string Head = "Date,Amount,Description\n", Row = "25/12/2026,1.00,X\n";
+        Assert.Single(CsvAccount.ReadAll(Encoding.UTF8.GetBytes(Head + string.Concat(Enumerable.Repeat(Row, 20_000)))));
+        var many = Encoding.UTF8.GetBytes(Head + string.Concat(Enumerable.Repeat(Row, 200_000)));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal("The file has more than 20,000 rows. Export a shorter period.", Assert.Throws<ImportFileException>(() => CsvAccount.ReadAll(many)).Message);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 40_000_000);
+    }
 }

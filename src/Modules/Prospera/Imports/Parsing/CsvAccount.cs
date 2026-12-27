@@ -46,7 +46,11 @@ internal static partial class CsvAccount
     /// </summary>
     public static IReadOnlyList<Part> ReadAll(byte[] content)
     {
-        var records = CsvReader.Read(ImportText.Decode(content)).Where(r => r.Problem is null).ToList();
+        // Any file past this has too many rows, whichever of its first lines are above them. CsvParser counts the rows themselves.
+        const int Most = ImportText.MaxRows + HeaderWithin;
+        var all = CsvReader.Read(ImportText.Decode(content)).Take(Most + 1).ToList();
+        if (all.Count > Most) throw ImportText.TooManyRows();
+        var records = all.FindAll(r => r.Problem is null);
         var header = HeaderIndex(records);
         var firstDated = records.FindIndex(r => r.Cells.Any(IsDate));
         var above = header >= 0 ? header : firstDated < 0 ? 0 : firstDated;
