@@ -13,7 +13,7 @@ internal sealed class Fields(string prefix = "")
     public const long MaxCents = 10_000_000_000_000;
 
     public const int EarliestYear = 1900;
-    private const int PlanYears = 10;
+    internal const int PlanYears = 10;
     private readonly Dictionary<string, string> errors = [];
 
     /// <summary>Notes what is wrong with a field; its first error is the one shown.</summary>

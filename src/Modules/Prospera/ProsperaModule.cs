@@ -119,6 +119,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddSingleton<ExportTurn>();
         services.AddScoped<IAttention, ShellAttention>();
         services.AddScoped<ISearch, ShellSearch>();
+        services.AddScoped<IDates, ShellDates>();
     }
 
     public void AddClient(IServiceCollection services, IConfiguration configuration)

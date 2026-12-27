@@ -61,8 +61,10 @@
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
+        // Any date it can be due on, since the calendar leads to those far ahead too.
+        if (!DayText.TryParse(Due, out var day) || day > Clock.Today().AddYears(Fields.PlanYears)) throw new ApiNotFoundException();
         var known = await HouseholdNames.LoadAsync(Api, ct);
-        choosing = (await RecurringRead.DatesAsync(Api, Clock.Today(), ct)).FirstOrDefault(o => o.ItemId == Id.ToString() && DayText.ForInput(o.Due.ToDay()) == Due) ?? throw new ApiNotFoundException();
+        choosing = (await Api.ListOccurrencesAsync(new() { From = day.ToProto(), To = day.ToProto() }, ct)).FirstOrDefault(o => o.ItemId == Id.ToString()) ?? throw new ApiNotFoundException();
         payments = await PaymentsAsync(choosing, ct);
         names = known;
     }

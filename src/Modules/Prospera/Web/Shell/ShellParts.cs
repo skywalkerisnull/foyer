@@ -1,11 +1,15 @@
 using System.Security.Claims;
 using Prospera.Server.Auth;
+using Prospera.Server.Infrastructure;
+using Occurrence = Prospera.Contracts.V1.Occurrence;
+using OccurrenceState = Prospera.Contracts.V1.OccurrenceState;
+using RecurringKind = Prospera.Contracts.V1.RecurringKind;
 
 namespace Prospera.Server.Web.Shell;
 
 /// <summary>
 /// Whom Prospera answers when Foyer asks every part. Never a child, whatever Settings says, and never an assistant: what is found has single transactions and
-/// shares in it, which people were told aren't sent. So neither class has an <see cref="RpcAttribute"/>.
+/// shares in it, which people were told aren't sent. So none of them calls anything for one, and only the calendar's, which has neither, names what it calls.
 /// </summary>
 internal static class ShellAsker
 {
@@ -32,4 +36,41 @@ internal sealed class ShellSearch(ProsperaApiClient api) : ISearch
         ShellAsker.MayBeTold(user)
             ? [.. (await SearchView.ForAsync(api, words, user.May(ProsperaPolicies.Change), ct)).Sections.SelectMany(s => s.Rows.Take(FewOfEach).Select(r => new SearchHit(r.Title, r.What.Length > 0 ? r.What : s.Title, r.Href)))]
             : [];
+}
+
+/// <summary>
+/// Bills, pays and transfers that come again, on the day each is due, for Foyer's calendar. By name and never with an amount: a calendar is often open where others see it.
+/// </summary>
+internal sealed class ShellDates(ProsperaApiClient api, HouseholdClock home, PersonClock theirs) : IDates
+{
+    public string Module => ProsperaModule.Id;
+
+    [Rpc("GetMe", "ListOccurrences")]
+    public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!ShellAsker.MayBeTold(user)) return [];
+        // As much as Foyer ever asks for, and no further ahead than anything can be planned.
+        last = Earliest(last, first.AddDays(IDates.MostDays - 1), home.Today().AddYears(Fields.PlanYears));
+        if (last < first || (await api.GetMeAsync(ct)).Person is null) return [];
+        await theirs.FindAsync(ct);
+        return [.. (await api.ListOccurrencesAsync(new Contracts.V1.ListOccurrencesRequest { From = first.ToProto(), To = last.ToProto() }, ct)).Select(o => o.For(theirs))
+            .Select(o => new DatedItem(o.Due.ToDay(), null, o.Name, Detail(o), RecurringForms.OccurrencePage(o.ItemId, o.Due.ToDay())))];
+    }
+
+    private static DateOnly Earliest(params DateOnly[] days) => days.Min();
+
+    /// <summary>"Bill · Paid". Its day says the rest of one that is still to come.</summary>
+    private string Detail(Occurrence due)
+    {
+        var kind = due.Kind switch { RecurringKind.Income => "Money in", RecurringKind.Transfer => "Transfer", _ => "Bill" };
+        var became = due.State switch
+        {
+            OccurrenceState.Paid => due.Kind == RecurringKind.Income ? "Arrived" : "Paid",
+            OccurrenceState.Skipped => "Skipped",
+            OccurrenceState.Missed => "Missed",
+            OccurrenceState.Late => $"Late, {DueText.DaysLate(due.Due, due.TimeZone, theirs)}",
+            _ => DueText.Entered(due.EnteredOn, theirs) ?? (DueText.IsToday(due.Due, due.TimeZone, theirs) ? "Due today" : null),
+        };
+        return became is null ? kind : $"{kind} · {became}";
+    }
 }

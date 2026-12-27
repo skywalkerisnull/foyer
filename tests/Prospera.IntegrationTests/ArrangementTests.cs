@@ -37,7 +37,7 @@ public class ArrangementTests(Services services)
     [
         "/prospera", "/prospera/overview", "/prospera/week", "/prospera/accounts", "/prospera/people", "/prospera/people/add", "/prospera/choose", "/prospera/search", "/prospera/attention",
         "/prospera/attention/count", "/prospera/export/everything", "/prospera/export/transactions", "/prospera/whole?page=/prospera/week",
-        "/prospera/_parts/card", "/prospera/_parts/attention",
+        "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/dates?first=2026-12-01&last=2026-12-31",
     ];
 
     private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
@@ -180,9 +180,93 @@ public class ArrangementTests(Services services)
         // Foyer's own Home asks the part for the same.
         Assert.DoesNotContain("Phone hasn", await alex.GetStringAsync("/", Ct), StringComparison.Ordinal);
         Assert.Contains("Phone hasn", await robin.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        var week = $"/calendar?from={TodayIn("Pacific/Pago_Pago"):yyyy-MM-dd}";
+        Assert.Contains("Bill · Due today", WebUtility.HtmlDecode(await alex.GetStringAsync(week, Ct)), StringComparison.Ordinal);
+        Assert.Contains("Bill · Late, ", WebUtility.HtmlDecode(await robin.GetStringAsync(week, Ct)), StringComparison.Ordinal);
         Assert.Contains($"value=\"{TodayIn("Pacific/Kiritimati"):yyyy-MM-dd}\"", await robin.ReadPageAsync("/prospera/transactions/add"), StringComparison.Ordinal);
 
         static DateOnly TodayIn(string zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime);
+    }
+
+    /// <summary>What is due is on Foyer's calendar by name, for those who are in. No amount is, for anyone.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_is_due_is_on_the_calendar_for_those_who_are_in_and_no_amount_for_anyone(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+        using var alex = await foyer.SignInAsync("alex");
+        using var gran = await foyer.SignInAsync("gran");
+        using var robin = await foyer.SignInAsync("child-robin");
+        using var api = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).DateTime);
+        string Entries(DateOnly from, int days) => $"/v1/calendar?first_day={from:yyyy-MM-dd}&last_day={from.AddDays(days):yyyy-MM-dd}";
+        const string Amount = @"4,321|4321\.09|432109"; // $4,321.09, however it's written
+        var addresses = new[] { "/calendar", Entries(today.AddDays(-3), 30) };
+        (await api.GetAsync("/v1/time-zone", Ct)).EnsureSuccessStatusCode(); // which makes them a person of Foyer's
+        // Nobody is in but these two, and a child whom somebody let in all the same.
+        await SayAsync("INSERT INTO home.person_access (person_id, what, allowed, updated_at) SELECT id, 'prospera', true, now() FROM home.people WHERE name NOT LIKE 'gran%'");
+
+        var me = await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Tests" });
+        using var home = new Household { Client = api, Alex = me, Sam = me };
+        var (account, bills) = (await home.AddAsync(), await home.AddCategoryAsync());
+        var due = new List<RecurringItem>();
+        foreach (var name in new[] { Name, "ZQPAID", "ZQSKIPPED" })
+        {
+            due.Add(await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+            {
+                Name = name, Kind = RecurringKind.Bill, AccountId = account.Id, CategoryId = bills.Id, AmountCents = -4321_09, Frequency = Frequency.Weekly, FirstDue = today.ToProto(), MatchText = name,
+            }));
+        }
+
+        await home.SpendAsync(account, today.ToProto(), -4321_09, "ZQPAID", bills.Id);
+        await home.PostAsync<Occurrence>($"/prospera/v1/recurring/{due[2].Id}:skip", new SkipOccurrenceRequest { Id = due[2].Id, Due = today.ToProto() });
+
+        // Let in, but nobody of the household yet.
+        Assert.DoesNotContain("ZQ", await alex.GetStringAsync("/calendar", Ct), StringComparison.Ordinal);
+        using (var linked = await alex.SendAsync(Pages.FormRequest(await alex.ReadPageAsync("/prospera/choose"), "/prospera/choose/link", ("person_id", "new"), ("new_display_name", "Alex")), Ct)) Assert.Equal(HttpStatusCode.Redirect, linked.StatusCode);
+
+        foreach (var read in new[] { await alex.GetStringAsync("/calendar", Ct), await api.GetStringAsync(addresses[1], Ct) })
+        {
+            var said = WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Unescape(read));
+            foreach (var part in new[] { Name, "Bill · Due today", "Bill · Paid", "Bill · Skipped", $"/prospera/recurring/{due[0].Id}/{today:yyyy-MM-dd}" }) Assert.Contains(part, said, StringComparison.Ordinal);
+            Assert.DoesNotMatch(Amount, said);
+        }
+
+        await NothingAsync("not in", (gran, addresses[0]), (robin, addresses[0]), (child, addresses[1]));
+
+        // Every date shown opens, however far ahead, and past what can be planned there are none.
+        var far = today.AddDays(7 * 30);
+        Assert.Contains($"/prospera/recurring/{due[0].Id}/{far:yyyy-MM-dd}", await api.GetStringAsync(Entries(far, 0), Ct), StringComparison.Ordinal);
+        Assert.Contains(Name, await alex.ReadPageAsync($"/prospera/recurring/{due[0].Id}/{far:yyyy-MM-dd}"), StringComparison.Ordinal);
+        var never = await api.GetStringAsync(Entries(today.AddYears(20), 30), Ct);
+        Assert.DoesNotContain("prospera", never, StringComparison.Ordinal);
+        foreach (var no in new[] { $"{today.AddYears(20):yyyy-MM-dd}", $"{today.AddDays(1):yyyy-MM-dd}", "nonsense" })
+        {
+            using var gone = await alex.GetAsync($"/prospera/recurring/{due[0].Id}/{no}", Ct);
+            Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+        }
+
+        await SayAsync("UPDATE home.person_access SET allowed = false WHERE what = 'prospera'");
+        await NothingAsync("put out", (alex, addresses[0]), (api, addresses[1]), (robin, addresses[0]));
+
+        async Task NothingAsync(string who, params (HttpClient Client, string Address)[] asked)
+        {
+            foreach (var (client, address) in asked)
+            {
+                var read = await client.GetStringAsync(address, Ct);
+                Assert.True(!read.Contains("ZQ", StringComparison.Ordinal) && !System.Text.RegularExpressions.Regex.IsMatch(read, Amount), $"{who}: {address}");
+            }
+        }
+
+        async Task SayAsync(string sql)
+        {
+            await using var say = db.CreateCommand(sql);
+            Assert.NotEqual(0, await say.ExecuteNonQueryAsync(Ct));
+            await Arrangement.SettleAsync();
+        }
     }
 
     /// <summary>What an adult's visit left in memory is for those who may see it: the right is asked before anything remembered is given.</summary>
