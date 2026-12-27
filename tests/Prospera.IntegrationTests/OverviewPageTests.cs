@@ -161,7 +161,7 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         var page = await browser.ReadPageAsync("/prospera/net-worth");
 
         Assert.Contains("2 accounts need a new value", page);
-        Assert.Contains($"""href="/prospera/accounts/{valued.Id}">Beach <b>house</b></a><span class="row-meta">Last valued on {DayText.Short(old)}, more than 90 days ago</span>""", page);
+        Assert.Matches($"""href="/prospera/accounts/{valued.Id}"[^>]*>Beach <b>house</b></a><span class="row-meta">Last valued on {DayText.Short(old)}, more than 90 days ago</span>""", page);
         Assert.DoesNotContain("Fresh fund</a>", page);
         Assert.Contains("Unvalued shares No value yet, so it isn't counted", Pages.Words(page));
         // Home says so once, in what needs a look.
