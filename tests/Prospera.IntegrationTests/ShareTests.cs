@@ -317,7 +317,7 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((1_200_00, 1_200_00, 120 * Dollar), (history.Points[0].WorthCents, history.Points[0].PutInCents, history.Points[0].PriceMicros));
         Assert.Equal((2_620_00, 2_420_00), (history.Points[^1].WorthCents, history.Points[^1].PutInCents));
 
-        var overview = Pages.Words(await browser.GetStringAsync("/", TestContext.Current.CancellationToken));
+        var overview = Pages.Words(await browser.GetStringAsync("/net-worth", TestContext.Current.CancellationToken));
         Assert.Contains("Tsau1".ToUpperInvariant(), overview, StringComparison.Ordinal);
         foreach (var period in ShareText.Periods) Assert.Contains("$2,620.00", await browser.GetStringAsync($"/shares?period={period.Slug}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains("Where the gain came from", await browser.GetStringAsync($"/shares/{account.Id}/{security}", TestContext.Current.CancellationToken), StringComparison.Ordinal);

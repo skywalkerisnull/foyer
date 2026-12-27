@@ -56,7 +56,7 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
         var first = await ReadAsync(address, cookie: Script);
         Assert.Contains(Waiting, first, StringComparison.Ordinal);
         Assert.DoesNotContain(figures, first, StringComparison.Ordinal);
-        Assert.Contains("<h1>", first, StringComparison.Ordinal);
+        Assert.Contains("<h1", first, StringComparison.Ordinal);
         Assert.Contains("url=/whole?page=" + Uri.EscapeDataString(address), first, StringComparison.Ordinal);
 
         // What the script then asks for has everything, and the same parts to put it in.

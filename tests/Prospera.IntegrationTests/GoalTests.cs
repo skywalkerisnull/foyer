@@ -244,7 +244,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("The joint budget has $200.00 a week that isn't given a job.", words);
         Assert.Contains("Goal: $3,000.00 by 31 Mar 2027", await browser.ReadPageAsync("/week"));
         Assert.Contains("$38 more a week to make it", await browser.ReadPageAsync(own));
-        Assert.Contains("Plan: ", await browser.ReadPageAsync("/"));
+        Assert.Contains("$1,325 of $3,000. $38 more a week makes it", Pages.Words(await browser.ReadPageAsync("/")));
         Assert.Contains("the goal Cupboards", await browser.ReadPageAsync("/changes"));
 
         var goal = Assert.Single((await home.GetAsync<ListGoalsResponse>("/v1/goals")).Goals);
@@ -331,8 +331,8 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((GoalStatus.Behind, 300_00), (progress.Status, progress.ShortCents));
         Assert.Contains("It gets there in February 2027, but what is due after that takes it below again.", await browser.ReadPageAsync("/goals"));
         var overview = await browser.ReadPageAsync("/");
-        Assert.Contains("more a week to make it", overview);
-        Assert.DoesNotContain("Forecast: Feb 2027", overview);
+        Assert.Contains("more a week makes it", overview);
+        Assert.DoesNotContain("Feb 2027", overview);
     }
 
     [Fact]
@@ -477,7 +477,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("Lately the account grows by about $301 a month. At that pace it gets there in February 2027.", page);
         Assert.Contains("Show these figures as a table", page);
         Assert.DoesNotContain("<b></h2>", await browser.GetStringAsync("/goals", TestContext.Current.CancellationToken));
-        Assert.Contains("$12 more a week to make it", await browser.ReadPageAsync("/"));
+        Assert.Contains("$1,900 of $2,500. $12 more a week makes it", Pages.Words(await browser.ReadPageAsync("/")));
         Assert.Contains("the goal Trip <b>", await browser.ReadPageAsync("/changes"));
     }
 }
