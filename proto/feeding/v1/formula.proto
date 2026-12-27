@@ -48,6 +48,8 @@ message FormulaSettings {
   int32 round_to_ml = 3;
   // Whether the amount is mentioned where a feed is logged.
   bool suggest = 4;
+  // Said this way instead, feeds_per_day is worked out from it and what's sent there isn't read. 1 to 24.
+  optional double hours_between_feeds = 5;
 }
 
 message FormulaGuide {

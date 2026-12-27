@@ -186,6 +186,7 @@ public class ToolTests(Containers containers)
         Assert.Contains("Feeds a day: 6. It was: ", guide);
         Assert.Contains("Adjustment: 20%. It was: 0%.", guide);
         await helper.ReadAsync("change_formula_settings", new { feedsPerDay = 6 });
+        Assert.Contains("Feeds a day: one every 3 hours. It was: 6.", (await helper.AskAsync("change_formula_settings", new { hoursBetweenFeeds = 3 })).Asked);
         // Its notes are where an amount is kept, so they're seen whole, however long.
         var amount = string.Concat(Enumerable.Repeat("With food. ", 12)) + "10 mL";
         var (told, baby) = await helper.AskAsync("change_baby", new { birthDate = "2026-06-01", notes = "Eczema" });
