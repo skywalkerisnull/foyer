@@ -73,7 +73,7 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
-        if (Done?.Split('-') is ["deleted", var id] && int.TryParse(id, out var gone)) (said, undo) = ("Medicine deleted", gone);
+        if (Done?.Split('-') is ["deleted", "medicine", var id] && int.TryParse(id, out var gone)) (said, undo) = ("Medicine deleted", gone);
         else said = Done switch { "saved" => "Saved", "restored" => "Restored", _ => null };
         var all = Deleted ? await Api.MedicinesWithDeletedAsync(Context.RequestAborted) : await Api.MedicinesAsync(Context.RequestAborted);
         medicines = [.. all.OrderBy(m => m.Deleted).ThenByDescending(m => m.Active)];

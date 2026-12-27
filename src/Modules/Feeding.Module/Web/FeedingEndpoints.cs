@@ -36,6 +36,21 @@ internal static class FeedingEndpoints
             await api.RestoreAsync("medicine", id, ct);
             return Results.LocalRedirect("/feeding/medicines?done=restored");
         });
+        routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
+        {
+            _ = form; // Taking a form is what has its token checked.
+            try
+            {
+                await api.RestoreAsync(kind, id, ct);
+            }
+            catch (ApiValidationException)
+            {
+                // Its name has been given to another since.
+                return Results.LocalRedirect("/feeding/foods?deleted=true&done=taken");
+            }
+
+            return Results.LocalRedirect("/feeding/foods?done=restored");
+        });
         routes.MapPost("/timeline/{kind}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, HttpRequest request, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.

@@ -31,15 +31,12 @@ public class FoodsTests(Containers containers)
         await db.SaveChangesAsync(Ct);
     }
 
-    internal static Task<Food> FoodAsync(HttpClient api, string name, bool allergen = false, params int[] from) =>
-        api.PostAsync<Food>("foods", new Food { Name = name, Tier = from.Length > 0 ? FoodTier.Food : FoodTier.Ingredient, Allergen = allergen, MadeFrom = { from } });
-
     [Fact]
     public async Task Added_once_changed_deleted_and_restored()
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var wheat = await FoodAsync(api, "Wheat", allergen: true);
+        var wheat = await api.FoodAsync("Wheat", allergen: true);
         var sent = new Food { Name = " Toast ", Tier = FoodTier.Food, EveryDays = 3, MadeFrom = { wheat.Id }, ClientId = Rest.NewId() };
         var made = await api.PostAsync<Food>("foods", sent);
         Assert.Equal(made, await api.PostAsync<Food>("foods", sent));
@@ -64,11 +61,11 @@ public class FoodsTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         Assert.Equal(["every_days", "kind_ids", "made_from", "name", "tier"], (await api.RefusedAsync(HttpMethod.Post, "foods", new Food { Name = " ", EveryDays = 400, KindIds = { 99 }, MadeFrom = { 99 } })).Keys.Order());
-        var egg = await FoodAsync(api, "Egg");
+        var egg = await api.FoodAsync("Egg");
         Assert.Equal("There's already a food called egg.", (await api.RefusedAsync(HttpMethod.Post, "foods", new Food { Name = "egg", Tier = FoodTier.Food }))["name"]);
         await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{egg.Id}");
         // One that's deleted gives its name up, until it's wanted back.
-        await FoodAsync(api, "Egg");
+        await api.FoodAsync("Egg");
         Assert.Equal(["name"], (await api.RefusedAsync(HttpMethod.Post, $"foods/{egg.Id}:restore")).Keys);
     }
 
@@ -77,9 +74,9 @@ public class FoodsTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var wheat = await FoodAsync(api, "Wheat");
-        var bread = await FoodAsync(api, "Bread", from: wheat.Id);
-        var toast = await FoodAsync(api, "Toast", from: bread.Id);
+        var wheat = await api.FoodAsync("Wheat");
+        var bread = await api.FoodAsync("Bread", from: wheat.Id);
+        var toast = await api.FoodAsync("Toast", from: bread.Id);
         wheat.MadeFrom.Add(toast.Id);
         Assert.Equal("Toast is made from this.", (await api.RefusedAsync(HttpMethod.Put, $"foods/{wheat.Id}", wheat))["made_from"]);
         wheat.MadeFrom[0] = wheat.Id;
@@ -91,10 +88,10 @@ public class FoodsTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var milk = await FoodAsync(api, "Milk", allergen: true);
-        var yoghurt = await FoodAsync(api, "Yoghurt", allergen: true, milk.Id);
-        var egg = await FoodAsync(api, "Egg", allergen: true);
-        await FoodAsync(api, "Soy", allergen: true);
+        var milk = await api.FoodAsync("Milk", allergen: true);
+        var yoghurt = await api.FoodAsync("Yoghurt", allergen: true, milk.Id);
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        await api.FoodAsync("Soy", allergen: true);
         await GivenAsync(app, milk.Id, 20);
         await GivenAsync(app, yoghurt.Id, 1);
         await GivenAsync(app, egg.Id, 9);
@@ -116,9 +113,9 @@ public class FoodsTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var egg = await FoodAsync(api, "Egg", allergen: true);
-        var milk = await FoodAsync(api, "Milk", allergen: true);
-        var omelette = await FoodAsync(api, "Omelette", from: [egg.Id, milk.Id]);
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        var milk = await api.FoodAsync("Milk", allergen: true);
+        var omelette = await api.FoodAsync("Omelette", from: [egg.Id, milk.Id]);
         await GivenAsync(app, omelette.Id, 30);
         await ReactedAsync(app, egg.Id);
         var all = (await api.GetAsync<ListAllergensResponse>("allergens")).Allergens.ToDictionary(a => a.Name);
@@ -134,7 +131,7 @@ public class FoodsTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         Assert.Equal(["time_zone"], (await api.RefusedAsync(HttpMethod.Get, "foods?time_zone=Mars")).Keys);
-        var egg = await FoodAsync(api, "Egg", allergen: true);
+        var egg = await api.FoodAsync("Egg", allergen: true);
         await GivenAsync(app, egg.Id, 7);
         // Between these two there's always a day's difference.
         var states = new HashSet<FoodState>();
@@ -147,8 +144,8 @@ public class FoodsTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var egg = await FoodAsync(api, "Egg", allergen: true);
-        var omelette = await FoodAsync(api, "Omelette", from: egg.Id);
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        var omelette = await api.FoodAsync("Omelette", from: egg.Id);
         await GivenAsync(app, omelette.Id, 30);
         await ReactedAsync(app, omelette.Id);
         await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{omelette.Id}");

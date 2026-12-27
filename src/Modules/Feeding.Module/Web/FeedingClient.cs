@@ -51,11 +51,29 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     public Task<T> GetAsync<T>(string kind, int id, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, One(kind, id), null, ct);
     public Task DeleteAsync(string kind, int id, CancellationToken ct) => SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Delete, One(kind, id), null, ct);
     public Task RestoreAsync(string kind, int id, CancellationToken ct) => SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Post, One(kind, id) + ":restore", null, ct);
-    public async Task ChangeAsync<T>(string kind, int id, T record, CancellationToken ct) where T : IMessage, new()
+    /// <summary>The zone decides which day a changed time falls on.</summary>
+    public Task ChangeAsync<T>(string kind, int id, T record, string zone, CancellationToken ct) where T : IMessage, new() =>
+        PutAsync(One(kind, id) + (kind is "solids" or "meal" or "reaction" ? $"?time_zone={Uri.EscapeDataString(zone)}" : ""), record, ct);
+    public Task SetPlanAsync(PlannedMeal planned, CancellationToken ct) => PutAsync(At + "plans", planned, ct);
+
+    public async Task<IReadOnlyList<Food>> FoodsAsync(string zone, CancellationToken ct, bool deleted = false) =>
+        (await SendAsync<ListFoodsResponse>(HttpMethod.Get, $"{At}foods?time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Foods;
+    public async Task<IReadOnlyList<FoodKind>> FoodKindsAsync(CancellationToken ct) => (await SendAsync<ListFoodKindsResponse>(HttpMethod.Get, At + "food-kinds", null, ct)).Kinds;
+    public async Task<IReadOnlyList<Allergen>> AllergensAsync(string zone, CancellationToken ct) => (await SendAsync<ListAllergensResponse>(HttpMethod.Get, $"{At}allergens?time_zone={Uri.EscapeDataString(zone)}", null, ct)).Allergens;
+    public async Task<IReadOnlyList<Meal>> MealsAsync(CancellationToken ct, bool deleted = false) => (await SendAsync<ListMealsResponse>(HttpMethod.Get, $"{At}meals{(deleted ? "?show_deleted=true" : "")}", null, ct)).Meals;
+    public async Task<IReadOnlyList<Serving>> ServingsAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListServingsResponse>(HttpMethod.Get, $"{At}servings?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).Servings;
+    public async Task<IReadOnlyList<PlannedMeal>> PlanAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListPlannedMealsResponse>(HttpMethod.Get, $"{At}plans?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).PlannedMeals;
+    public async Task<IReadOnlyList<Reaction>> ReactionsAsync(CancellationToken ct) => (await SendAsync<ListReactionsResponse>(HttpMethod.Get, At + "reactions", null, ct)).Reactions;
+    public async Task<IReadOnlyList<Serving>> AddAsync(CreateServingsRequest sitting, CancellationToken ct) => (await SendAsync<CreateServingsResponse>(HttpMethod.Post, At + "servings", sitting, ct)).Servings;
+    public Task<Reaction> AddAsync(Reaction reaction, string zone, CancellationToken ct) => SendAsync<Reaction>(HttpMethod.Post, $"{At}reactions?time_zone={Uri.EscapeDataString(zone)}", reaction, ct);
+    public Task<Food> AddAsync(Food food, CancellationToken ct) => SendAsync<Food>(HttpMethod.Post, At + "foods", food, ct);
+    public Task<Meal> AddAsync(Meal meal, CancellationToken ct) => SendAsync<Meal>(HttpMethod.Post, At + "meals", meal, ct);
+
+    private async Task PutAsync<T>(string path, T record, CancellationToken ct) where T : IMessage, new()
     {
         try
         {
-            await SendAsync<T>(HttpMethod.Put, One(kind, id), record, ct);
+            await SendAsync<T>(HttpMethod.Put, path, record, ct);
         }
         catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Conflict)
         {
@@ -63,7 +81,12 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
         }
     }
 
-    private static string One(string kind, int id) => At + kind switch { "feed" => "feeds", "nappy" => "nappies", "sleep" => "sleeps", "dose" => "doses", "measurement" => "measurements", "event" => "events", "medicine" => "medicines", _ => throw new ApiNotFoundException() } + "/" + id;
+    private static string One(string kind, int id) => At + kind switch
+    {
+        "feed" => "feeds/", "nappy" => "nappies/", "sleep" => "sleeps/", "dose" => "doses/", "measurement" => "measurements/", "event" => "events/", "medicine" => "medicines/", "reaction" => "reactions/",
+        // A food or a meal as it was given, and then as something to give.
+        "solids" => "servings/food-", "meal" => "servings/meal-", "food" => "foods/", "recipe" => "meals/", _ => throw new ApiNotFoundException(),
+    } + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     public Task<Sleep> StartSleepAsync(StartSleepRequest start, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps:start", start, ct);
     public Task<Sleep> EndSleepAsync(int id, Google.Protobuf.WellKnownTypes.Timestamp? at, CancellationToken ct) =>

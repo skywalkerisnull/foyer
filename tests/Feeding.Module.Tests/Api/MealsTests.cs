@@ -10,7 +10,7 @@ public class MealsTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var (oats, milk, pear) = (await FoodsTests.FoodAsync(api, "Oats"), await FoodsTests.FoodAsync(api, "Milk", allergen: true), await FoodsTests.FoodAsync(api, "Pear"));
+        var (oats, milk, pear) = (await api.FoodAsync("Oats"), await api.FoodAsync("Milk", allergen: true), await api.FoodAsync("Pear"));
         var sent = new Meal { Name = "Porridge", Notes = "Thick", ClientId = Rest.NewId(), Foods = { new MealFood { FoodId = oats.Id, Amount = "2 spoons" }, new MealFood { FoodId = milk.Id } } };
         var made = await api.PostAsync<Meal>("meals", sent);
         Assert.Equal(made, await api.PostAsync<Meal>("meals", sent));
@@ -34,7 +34,7 @@ public class MealsTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         Assert.Equal(["foods", "name"], (await api.RefusedAsync(HttpMethod.Post, "meals", new Meal())).Keys.Order());
-        var egg = await FoodsTests.FoodAsync(api, "Egg");
+        var egg = await api.FoodAsync("Egg");
         Assert.Equal(["foods"], (await api.RefusedAsync(HttpMethod.Post, "meals", new Meal { Name = "Eggs", Foods = { new MealFood { FoodId = egg.Id }, new MealFood { FoodId = egg.Id } } })).Keys);
         Assert.Equal(["foods"], (await api.RefusedAsync(HttpMethod.Post, "meals", new Meal { Name = "Eggs", Foods = { new MealFood { FoodId = 99 } } })).Keys);
     }
@@ -44,7 +44,7 @@ public class MealsTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var (egg, ham) = (await FoodsTests.FoodAsync(api, "Egg"), await FoodsTests.FoodAsync(api, "Ham"));
+        var (egg, ham) = (await api.FoodAsync("Egg"), await api.FoodAsync("Ham"));
         var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = egg.Id }, new MealFood { FoodId = ham.Id } } });
         await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{ham.Id}");
         var now = await api.GetAsync<Meal>($"meals/{meal.Id}");

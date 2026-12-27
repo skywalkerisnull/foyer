@@ -1,3 +1,4 @@
+using Feeding.Contracts.V1;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -54,4 +55,8 @@ internal static class Rest
 
     public static Timestamp At(string utc) => Timestamp.FromDateTimeOffset(DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture));
     public static string NewId() => Guid.NewGuid().ToString();
+
+    /// <summary>A food to test with: an ingredient, or a dish when it's made from others.</summary>
+    public static Task<Food> FoodAsync(this HttpClient api, string name, bool allergen = false, params int[] from) =>
+        api.PostAsync<Food>("foods", new Food { Name = name, Tier = from.Length > 0 ? FoodTier.Food : FoodTier.Ingredient, Allergen = allergen, MadeFrom = { from } });
 }

@@ -53,6 +53,28 @@ public class LogFeedJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 }
 
+public class LogAgainJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Going_back_to_the_form_and_saving_another_makes_another(bool script)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, script, 390, false);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/log/feed");
+        foreach (var minutes in (string[])["5", "15"])
+        {
+            await page.GetByLabel("Minutes at the breast").FillAsync(minutes);
+            await Button(page, "Save").ClickAsync();
+            await Expect(page.Locator("#today")).ToContainTextAsync(minutes == "5" ? "5 min" : "15 min");
+            if (minutes == "5") await page.GoBackAsync();
+        }
+
+        using var api = await app.ApiAsync();
+        Assert.Equal([5, 15], (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds.Select(f => f.BreastMinutes).Order());
+    }
+}
+
 public class LogSleepJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
 {
     [Theory, MemberData(nameof(Ways))]

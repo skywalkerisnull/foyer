@@ -13,7 +13,7 @@
             <div class="li @(e.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(e)}-{e.Id}")">
                 <Icon Name="@Marks.IconOf(e.Kind)" />
                 <span class="grow">
-                    @if (!e.Deleted && Logbook.Kinds.Contains(Marks.Id(e)))
+                    @if (!e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
                     {
                         <a class="over-row" href="@At.Url($"/feeding/timeline/{Marks.Id(e)}/{e.Id}")">@e.Title</a>
                     }
@@ -23,7 +23,7 @@
                     }
                     <small>@(e.Deleted ? Words.Before("Deleted") : "")@e.Detail</small>
                 </span>
-                @if (e.Deleted && Logbook.Kinds.Contains(Marks.Id(e)))
+                @if (e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
                 {
                     <UndoButton Kind="@Marks.Id(e)" Id="e.Id" At="At" Name="Restore" />
                 }

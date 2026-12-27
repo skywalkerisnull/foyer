@@ -7,6 +7,10 @@
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
         <div class="head"><h1>@LogForm.TitleOf(Kind)</h1></div>
+        @if (Kind == "reaction")
+        {
+            <PhoneFirst />
+        }
         <section><LogForm Kind="@Kind" Posted="posted" Errors="errors" Medicine="Medicine" OnSave="SaveAsync" /></section>
     </div>
 }

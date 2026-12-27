@@ -6,7 +6,7 @@
         <input type="hidden" name="seen" value="@Of.Posted["seen"]" />
         <input type="hidden" name="opened" value="@Of.Posted["opened"]" />
     }
-    else
+    @if (!Of.Editing || Of.Action!.EndsWith("/new", StringComparison.Ordinal))
     {
         <input type="hidden" name="client_id" value="@(Of.Posted.Form == Name ? Of.Posted["client_id"] : Guid.NewGuid().ToString())" />
     }

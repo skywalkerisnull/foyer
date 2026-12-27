@@ -6,7 +6,7 @@ namespace Feeding.Module.Web;
 /// <summary>What a form holds, as text, so that a mistake is shown back exactly as it was typed.</summary>
 public sealed class Posted(IReadOnlyDictionary<string, string> values)
 {
-    public static Posted From(IFormCollection form) => new(form.ToDictionary(f => f.Key, f => f.Value.ToString().ReplaceLineEndings("\n")));
+    public static Posted From(IFormCollection form) => new(form.ToDictionary(f => f.Key, f => IsSet(f.Key) ? Text(Split(f.Value.ToString())) : f.Value.ToString().ReplaceLineEndings("\n")));
 
     /// <summary>Which form it was; empty for one not sent yet.</summary>
     public string Form => this["_handler"];
@@ -35,11 +35,22 @@ public sealed class Posted(IReadOnlyDictionary<string, string> values)
         var (before, fields) = (Before(), new Dictionary<string, string>(values));
         // A box that isn't ticked isn't sent, which is the same as one that wasn't when it was opened.
         foreach (var field in before.Fields.Where(f => this[f] == before[f])) fields[field] = now[field];
+        // Of several, what was added here is added and what was taken away is taken away.
+        foreach (var field in before.Fields.Concat(Fields).Where(IsSet).Distinct()) fields[field] = Text(now.Ids(field).Except(before.Ids(field).Except(Ids(field))).Concat(Ids(field).Except(before.Ids(field))));
+        // A box there wasn't then, for something added since.
+        foreach (var field in now.Fields.Where(f => !before.Has(f) && !Has(f))) fields[field] = now[field];
         (fields["seen"], fields["opened"]) = (now["seen"], now["opened"]);
         return new(fields);
     }
 
     private IEnumerable<string> Fields => values.Keys;
+    public bool Has(string field) => values.ContainsKey(field);
+
+    /// <summary>Boxes of one name, any number of them ticked. In order, so that the same ones are always the same words.</summary>
+    public IReadOnlyList<int> Ids(string field) => Split(this[field]);
+    public static string Text(IEnumerable<int> ids) => string.Join(',', ids.Distinct().Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));
+    private static bool IsSet(string field) => field.EndsWith("_ids", StringComparison.Ordinal);
+    private static List<int> Split(string text) => [.. text.Split(',').Select(one => int.TryParse(one, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0).Where(id => id > 0)];
 
     public bool Ticked(string field) => this[field] == "true";
 

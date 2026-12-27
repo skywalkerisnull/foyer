@@ -28,7 +28,7 @@
             <section>
                 <div class="sh"><h2>Log</h2></div>
                 <div class="quick" id="live-quick" data-fresh>
-                    @foreach (var (kind, name, icon) in new[] { ("feed", "Feed", "drop"), ("nappy", "Nappy", "box"), ("sleep", today.CurrentSleep is null ? "Sleep" : "Awake", "moon"), ("dose", "Medicine", "pill"), ("measurement", "Measure", "up"), ("event", "Event", "book") })
+                    @foreach (var (kind, name, icon) in new[] { ("feed", "Feed", "drop"), ("nappy", "Nappy", "box"), ("sleep", today.CurrentSleep is null ? "Sleep" : "Awake", "moon"), ("dose", "Medicine", "pill"), ("measurement", "Measure", "up"), ("event", "Event", "book"), ("solids", "Solids", "mise"), ("reaction", "Reaction", "bell") })
                     {
                         <LogLink Kind="@kind"><span class="tile s" style="--k:var(--t-feeding)"><Icon Name="@icon" /></span>@name</LogLink>
                     }
@@ -63,6 +63,20 @@
                     }
                 </span></div>
             </section>
+            @if (planned is not null || due.Count > 0)
+            {
+                <section>
+                    <div class="sh"><h2>Solids</h2><a href="/feeding/solids">All</a></div>
+                    @if (planned is not null)
+                    {
+                        <div class="li"><Icon Name="week" /><span class="grow"><strong>Planned for @planned.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", planned.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : "")))</small></span></div>
+                    }
+                    @foreach (var a in due)
+                    {
+                        <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" /></span></div>
+                    }
+                </section>
+            }
             @if (today.Medicines.Count > 0)
             {
                 <section>
@@ -94,7 +108,7 @@
                 @foreach (var e in latest)
                 {
                     <div class="li"><Icon Name="@Marks.IconOf(e.Kind)" /><span class="grow">
-                        @if (Logbook.Kinds.Contains(Marks.Id(e)))
+                        @if (Corrections.Kinds.Contains(Marks.Id(e)))
                         {
                             <a class="over-row" href="/feeding/timeline/@Marks.Id(e)/@e.Id">@e.Title</a>
                         }
@@ -115,12 +129,20 @@
     private GetTodayResponse? today;
     private string version = "";
     private IReadOnlyList<TimelineEntry> latest = [];
+    private IReadOnlyList<Allergen> due = [];
+    private PlannedMeal? planned;
 
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version; // Before reading: behind is only a look too many, ahead would be a change missed.
         var entries = Api.TimelineAsync(Home.Today.AddDays(-1), Home.Today, Home.Zone.Id, false, default);
         var answer = await Api.TodayAsync(Home.Zone.Id, default);
+        var (allergens, plan) = (Api.AllergensAsync(Home.Zone.Id, default), Api.PlanAsync(Home.Today, Home.Today, default));
+        due = [.. (await allergens).Where(a => a.State is FoodState.Overdue or FoodState.Due).OrderByDescending(a => a.State == FoodState.Overdue).ThenBy(a => a.Name)];
+        // The next of today's that hasn't all been given: this meal's, by the hour, or one after it.
+        MealOfDay[] order = [MealOfDay.Breakfast, MealOfDay.Lunch, MealOfDay.Snack, MealOfDay.Dinner];
+        var now = Home.Now.Hour switch { < 10 => 0, < 14 => 1, < 17 => 2, _ => 3 };
+        planned = (await plan).Where(m => Array.IndexOf(order, m.MealOfDay) >= now && m.Items.Any(i => !i.Given)).MinBy(m => Array.IndexOf(order, m.MealOfDay));
         latest = [.. (await entries).Take(8)];
         today = answer;
     }

@@ -1,0 +1,41 @@
+@page "/feeding/solids/plan/{Date}/{Meal}"
+@inject Corrections Corrections
+@inject Household Home
+@inject NavigationManager Nav
+<PageTitle>@Title</PageTitle>
+@if (fields is not null)
+{
+    <div class="wrap narrow fd">
+        <div class="head"><h1>@Title</h1></div>
+        <Clashed With="clash" />
+        <section><LogForm Kind="plan" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@($"{List}/{Date}/{Meal}")" Back="@List" /></section>
+    </div>
+}
+
+@code {
+    private const string List = "/feeding/solids/plan";
+    [Parameter] public string Date { get; set; } = "";
+    [Parameter] public string Meal { get; set; } = "";
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private DateOnly day;
+    private MealOfDay meal;
+    private Posted? fields;
+    private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
+    private Clash? clash;
+
+    private string Title => $"{Words.MealsOfDay.First(m => m.Meal == meal).Name} {(Home.Day(day) is { Length: > 0 } name ? name : "today")}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        meal = Words.MealsOfDay.FirstOrDefault(m => string.Equals(m.Name, Meal, StringComparison.OrdinalIgnoreCase)).Meal;
+        if (meal == MealOfDay.Unspecified || !DateOnly.TryParseExact(Date, "yyyy-MM-dd", out day) || day.Year is < 2000 or > 9998) throw new ApiNotFoundException();
+        fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Forms.Of(await Corrections.PlannedAsync(day, meal, Context.RequestAborted));
+    }
+
+    private async Task SaveAsync()
+    {
+        var outcome = await Corrections.PlanAsync(day, meal, fields!, Context.RequestAborted);
+        (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
+        if (outcome.Saved) Nav.NavigateTo(List + "?done=saved");
+    }
+}

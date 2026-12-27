@@ -36,7 +36,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
+        if (!Web.Corrections.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         at = TimelineAt.From(Context.Request.Query);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try

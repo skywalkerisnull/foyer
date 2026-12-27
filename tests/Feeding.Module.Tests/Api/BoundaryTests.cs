@@ -16,7 +16,7 @@ public partial class BoundaryTests(Containers containers)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static IReadOnlyList<Google.Protobuf.Reflection.ServiceDescriptor> Services =>
-        [.. new[] { FeedsReflection.Descriptor, MeasurementsReflection.Descriptor, EventsReflection.Descriptor, NappiesReflection.Descriptor, SleepReflection.Descriptor, MedicinesReflection.Descriptor, TodayReflection.Descriptor, TimelineReflection.Descriptor, VitaminDReflection.Descriptor, FormulaReflection.Descriptor, ChartsReflection.Descriptor, FoodsReflection.Descriptor, MealsReflection.Descriptor }.SelectMany(f => f.Services)];
+        [.. new[] { FeedsReflection.Descriptor, MeasurementsReflection.Descriptor, EventsReflection.Descriptor, NappiesReflection.Descriptor, SleepReflection.Descriptor, MedicinesReflection.Descriptor, TodayReflection.Descriptor, TimelineReflection.Descriptor, VitaminDReflection.Descriptor, FormulaReflection.Descriptor, ChartsReflection.Descriptor, FoodsReflection.Descriptor, MealsReflection.Descriptor, ServingsReflection.Descriptor, ReactionsReflection.Descriptor, PlansReflection.Descriptor }.SelectMany(f => f.Services)];
 
     [Fact]
     public async Task Every_route_comes_from_a_proto_and_every_method_has_one()

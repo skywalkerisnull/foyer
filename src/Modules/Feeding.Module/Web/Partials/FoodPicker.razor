@@ -1,0 +1,75 @@
+@* Any number of foods, and of meals. What's likeliest comes first and the rest by kind, each once. foods.js adds a box to find one by name. *@
+<fieldset class="finds" aria-describedby="food_ids-error meal_ids-error">
+    <legend>@Label</legend>
+    <div class="field sift" hidden><input class="box" type="search" aria-label="Find a food" placeholder="Find a food" autocomplete="off" /><p class="n" role="status"></p></div>
+    @foreach (var (title, foods, meals) in likely.Where(g => g.Foods.Count + g.Meals.Count > 0))
+    {
+        <p class="sub">@title</p>
+        @foreach (var m in meals)
+        {
+            @Box(m)
+        }
+        @foreach (var f in foods)
+        {
+            @Box(f)
+        }
+    }
+    @foreach (var (title, foods) in rest)
+    {
+        <details class="past" open="@(rest.Count == 1 || foods.Any(f => chosen.Contains(f.Id)))"><summary>@title&nbsp;<small>@foods.Count</small></summary>
+            @foreach (var f in foods)
+            {
+                @Box(f)
+            }
+        </details>
+    }
+    <p class="wrong" id="food_ids-error">@Of.Error("food_ids")</p>
+    <p class="wrong" id="meal_ids-error">@Of.Error("meal_ids")</p>
+</fieldset>
+
+@code {
+    public sealed record Group(string Title, IReadOnlyList<Food> Foods, IReadOnlyList<Meal> Meals);
+
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>With those deleted, which are shown only if they're chosen.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Food> Foods { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<FoodKind> Kinds { get; set; } = [];
+    [Parameter] public IReadOnlyList<Meal> Meals { get; set; } = [];
+    /// <summary>What to put first.</summary>
+    [Parameter] public IReadOnlyList<Group> First { get; set; } = [];
+    private HashSet<int> chosen = [], meant = [];
+    private List<Group> likely = [];
+    private List<(string Title, List<Food> Foods)> rest = [];
+
+    protected override void OnParametersSet()
+    {
+        (chosen, meant) = ([.. Of.Posted.Ids("food_ids")], [.. Of.Posted.Ids("meal_ids")]);
+        var (foods, meals) = (Foods.Where(f => !f.Deleted || chosen.Contains(f.Id)).ToList(), Meals.Where(m => !m.Deleted || meant.Contains(m.Id)).ToList());
+        likely = [];
+        foreach (var group in First.Append(new("Meals", [], meals)))
+        {
+            var mine = new Group(group.Title, [.. group.Foods.Where(foods.Contains)], [.. group.Meals.Where(meals.Contains)]);
+            foods.RemoveAll(mine.Foods.Contains);
+            meals.RemoveAll(mine.Meals.Contains);
+            likely.Add(mine);
+        }
+
+        var names = Kinds.ToDictionary(k => k.Id, k => k.Name);
+        rest = [.. foods.GroupBy(f => f.KindIds.Select(id => names.GetValueOrDefault(id)).FirstOrDefault(n => n is not null)).OrderBy(g => g.Key is null).ThenBy(g => g.Key).Select(g => (g.Key ?? (names.Count == 0 ? "All foods" : "Other"), g.ToList()))];
+    }
+
+    private RenderFragment Box(Food f) => @<label class="pick" data-name="@f.Name"><input type="checkbox" name="food_ids" value="@f.Id" checked="@chosen.Contains(f.Id)" /><span class="grow"><span class="name">@f.Name</span>@(f.Deleted ? " (deleted)" : "")
+        @if (f.State is FoodState.Reacted or FoodState.Overdue or FoodState.Due or FoodState.DueSoon)
+        {
+            <FoodStateLine Is="f.State" />
+        }
+        </span></label>;
+    private RenderFragment Box(Meal m) => @<label class="pick" data-name="@m.Name @string.Join(' ', m.Foods.Select(f => f.Name))"><input type="checkbox" name="meal_ids" value="@m.Id" checked="@meant.Contains(m.Id)" /><span class="grow"><span class="name">@m.Name</span>
+        <small>@string.Join(", ", m.Foods.Select(f => f.Name))</small>
+        @if (m.Reacted)
+        {
+            <FoodStateLine Is="FoodState.Reacted" />
+        }
+        </span></label>;
+}

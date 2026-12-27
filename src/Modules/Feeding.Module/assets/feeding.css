@@ -55,3 +55,9 @@
 .fd .figures td,.fd .figures th{white-space:nowrap;font-variant-numeric:tabular-nums}
 @media (forced-colors:active){.fd .heap i,.fd .dot,.fd .plot .key i{forced-color-adjust:none}}
 .fd .seg.tight{gap:6px}.fd .seg.tight a{padding:0 11px}
+/* Foods to choose from: the likeliest, then the rest by kind. */
+.fd .finds .pick{margin:0;padding:8px 0;align-items:flex-start}.fd .pick small{display:block;color:var(--soft)}.fd .pick .state,.fd .li .state{display:flex}.fd .finds [hidden]{display:none}
+.fd .sub{margin:14px 0 4px;color:var(--soft);font-weight:640;font-size:15px}.fd .finds .past{margin-top:8px}.fd .sift{margin:0 0 8px}.fd .past summary small{font-weight:400;color:var(--soft)}
+.fd .tags{display:flex;flex-wrap:wrap;gap:4px 16px}.fd .tags a:not(.btn){display:inline-flex;align-items:center;min-height:44px}.fd h3{margin:18px 0 0;font-size:16px;font-weight:680}
+.fd .clash ol{margin:10px 0;padding-left:22px}.fd .clash ol li{padding:3px 0}
+.fd .pick input{flex:none}.fd .clash h2{margin-bottom:8px}.fd .finds+.n{margin-bottom:18px}.fd .sh+.n{padding-bottom:10px}

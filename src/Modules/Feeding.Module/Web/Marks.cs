@@ -17,5 +17,5 @@ internal static class Marks
         EntryKind.Feed => "drop", EntryKind.Nappy => "box", EntryKind.Sleep => "moon", EntryKind.Dose => "pill", EntryKind.Solids or EntryKind.Meal => "mise", EntryKind.Measurement => "up", EntryKind.Reaction => "bell", _ => "book",
     };
 
-    public static string NameOf(string kind) => kind switch { "feed" => "Feed", "nappy" => "Nappy", "sleep" => "Sleep", "dose" => "Dose", "measurement" => "Measurement", "event" => "Event", _ => "" };
+    public static string NameOf(string kind) => kind switch { "feed" => "Feed", "nappy" => "Nappy", "sleep" => "Sleep", "dose" => "Dose", "measurement" => "Measurement", "event" => "Event", "solids" => "Solid food", "meal" => "Meal", "reaction" => "Reaction", _ => "" };
 }

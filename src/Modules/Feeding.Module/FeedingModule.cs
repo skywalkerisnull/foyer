@@ -20,8 +20,8 @@ public sealed class FeedingModule : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("feeding", "Feeding", "Baby", "feeding", "light-dark(#ffb9a0,#ff9d7d)",
         [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/charts", "Charts", "up"),
-            new("/feeding/more", "More", "book", Covers: ["/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula"])], [], AdultsOnly: true,
-        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js"], Worker: "/feeding/_assets/worker.js");
+            new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula"])], [], AdultsOnly: true,
+        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js"], Worker: "/feeding/_assets/worker.js");
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(FeedingModule).Assembly, "assets");
 
@@ -66,6 +66,9 @@ public sealed class FeedingModule : IModule, IHasCard
         routes.MapGrpcService<ChartGrpcService>();
         routes.MapGrpcService<FoodGrpcService>();
         routes.MapGrpcService<MealGrpcService>();
+        routes.MapGrpcService<ServingGrpcService>();
+        routes.MapGrpcService<ReactionGrpcService>();
+        routes.MapGrpcService<PlanGrpcService>();
         routes.MapGrpcService<TodayGrpcService>();
         routes.MapGrpcService<TimelineGrpcService>();
         routes.MapPieces();

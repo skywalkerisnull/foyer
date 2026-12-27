@@ -2,6 +2,10 @@
 @if (Panel)
 {
     <h2 tabindex="-1">@TitleOf(Kind)</h2>
+    @if (Kind == "reaction")
+    {
+        <PhoneFirst />
+    }
 }
 @* Not fixed: a form sent and refused draws its boxes again with what was wrong. *@
 <CascadingValue Value="this">
@@ -13,6 +17,11 @@
         case "dose": <DoseForm /> break;
         case "measurement": <MeasureForm /> break;
         case "event": <EventForm /> break;
+        case "solids" or "meal": <SolidsForm /> break;
+        case "reaction": <ReactionForm /> break;
+        case "food": <FoodForm /> break;
+        case "recipe": <RecipeForm /> break;
+        case "plan": <PlanForm /> break;
         case "medicine": <MedicineForm /> break;
         case "formula": <FormulaForm /> break;
     }
@@ -30,7 +39,7 @@
     [Parameter] public string Back { get; set; } = "/feeding/today";
     public bool Editing => Action is not null;
 
-    public static string TitleOf(string kind) => kind switch { "feed" => "Log a feed", "nappy" => "Log a nappy", "sleep" => "Log a sleep", "dose" => "Give a medicine", "measurement" => "Record a measurement", "event" => "Record an event", _ => "Feeding" };
+    public static string TitleOf(string kind) => kind switch { "feed" => "Log a feed", "nappy" => "Log a nappy", "sleep" => "Log a sleep", "dose" => "Give a medicine", "measurement" => "Record a measurement", "event" => "Record an event", "solids" => "Log solids", "reaction" => "Record a reaction", _ => "Feeding" };
 
     public string? Error(string field) => Errors.GetValueOrDefault(field);
 }

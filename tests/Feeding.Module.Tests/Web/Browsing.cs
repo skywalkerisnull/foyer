@@ -39,7 +39,9 @@ internal static partial class Browsing
         {
             var (key, type) = (Attribute(input.Value, "name"), Attribute(input.Value, "type"));
             if (key is null || (type is "checkbox" or "radio" && !input.Value.Contains(" checked", StringComparison.Ordinal))) continue;
-            fields[key] = Attribute(input.Value, "value") ?? "";
+            var value = Attribute(input.Value, "value") ?? "";
+            // Several ticked boxes of one name are sent together.
+            fields[key] = key.EndsWith("_ids", StringComparison.Ordinal) && fields.TryGetValue(key, out var others) ? $"{others},{value}" : value;
         }
 
         foreach (Match area in Areas().Matches(form.Value)) fields[Attribute(area.Value, "name")!] = WebUtility.HtmlDecode(area.Groups[1].Value);

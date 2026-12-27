@@ -1,0 +1,81 @@
+@* Adding one of the things there are to give, or changing or deleting one: a medicine, a food or a meal. *@
+@inject Corrections Corrections
+@inject FeedingClient Api
+@inject NavigationManager Nav
+<PageTitle>@Title</PageTitle>
+@if (fields is not null)
+{
+    <div class="wrap narrow fd">
+        <div class="head"><h1>@Title</h1></div>
+        <Clashed With="clash" />
+        @ChildContent
+        <section><LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Here" Back="@List" /></section>
+        @if (open is not null)
+        {
+            <section>
+                <h2>Delete it</h2>
+                <p class="n">@open.GoesToo It can be undone. @Instead</p>
+                <form method="post" action="@Here" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    /// <summary>In words, such as "a food".</summary>
+    [Parameter, EditorRequired] public string One { get; set; } = "";
+    [Parameter] public int? Id { get; set; }
+    /// <summary>Where one of these is, and where they're all listed.</summary>
+    [Parameter, EditorRequired] public string At { get; set; } = "";
+    [Parameter, EditorRequired] public string List { get; set; } = "";
+    [Parameter] public string? Instead { get; set; }
+    /// <summary>What a new one starts with.</summary>
+    [Parameter] public IReadOnlyDictionary<string, string> Fresh { get; set; } = Logbook.NoErrors;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Open? open;
+    private Posted? fields;
+    private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
+    private Clash? clash;
+
+    private string Title => Id is null ? $"Add {One}" : $"Change {One}";
+    private string Here => $"{At}/{(Id is { } id ? id : "new")}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
+        try
+        {
+            if (Id is { } id) open = await Corrections.OpenAsync(Kind, id, Context.RequestAborted);
+        }
+        catch (ApiNotFoundException) when (sent is not null)
+        {
+            // Deleted meanwhile: saving says so, and deleting it again ends in the same place.
+            if (sent.Form == "delete") open = new(sent, default, null);
+        }
+
+        fields = sent is { Form: not "delete" } ? sent : open?.Fields ?? new(Fresh);
+    }
+
+    private async Task SaveAsync()
+    {
+        var outcome = Id is { } id ? await Corrections.SaveAsync(Kind, id, fields!, Context.RequestAborted) : await Corrections.AddAsync(Kind, fields!, Context.RequestAborted);
+        (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
+        if (outcome.Saved) Nav.NavigateTo(List + "?done=saved");
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            await Api.DeleteAsync(Kind, Id!.Value, Context.RequestAborted);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already deleted, which is what was asked for.
+        }
+
+        Nav.NavigateTo($"{List}?done=deleted-{Kind}-{Id}");
+    }
+}

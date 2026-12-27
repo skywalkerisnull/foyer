@@ -1,0 +1,129 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// What was eaten: a food on its own, or a meal with its foods. The rules on update_time and restoring are FeedService's.
+service ServingService {
+  // The newest first.
+  rpc ListServings(ListServingsRequest) returns (ListServingsResponse) {
+    option (google.api.http) = {get: "/v1/servings"};
+  }
+
+  rpc GetServing(GetServingRequest) returns (GetServingResponse) {
+    option (google.api.http) = {
+      get: "/v1/servings/{id}"
+      response_body: "serving"
+    };
+  }
+
+  // Everything eaten at one sitting: all of it is recorded, or none.
+  rpc CreateServings(CreateServingsRequest) returns (CreateServingsResponse) {
+    option (google.api.http) = {
+      post: "/v1/servings"
+      body: "*"
+    };
+  }
+
+  // Changes when it was, which meal of the day, and its notes. What was eaten stays: delete it and add another.
+  rpc UpdateServing(UpdateServingRequest) returns (UpdateServingResponse) {
+    option (google.api.http) = {
+      put: "/v1/servings/{serving.id}"
+      body: "serving"
+      response_body: "serving"
+    };
+  }
+
+  // A meal's foods go with it.
+  rpc DeleteServing(DeleteServingRequest) returns (DeleteServingResponse) {
+    option (google.api.http) = {delete: "/v1/servings/{id}"};
+  }
+
+  rpc RestoreServing(RestoreServingRequest) returns (RestoreServingResponse) {
+    option (google.api.http) = {
+      post: "/v1/servings/{id}:restore"
+      response_body: "serving"
+    };
+  }
+}
+
+enum MealOfDay {
+  MEAL_OF_DAY_UNSPECIFIED = 0;
+  MEAL_OF_DAY_BREAKFAST = 1;
+  MEAL_OF_DAY_LUNCH = 2;
+  MEAL_OF_DAY_DINNER = 3;
+  MEAL_OF_DAY_SNACK = 4;
+}
+
+message ServedFood {
+  int32 food_id = 1;
+  string name = 2;
+  // How much, in words.
+  string amount = 3;
+}
+
+message Serving {
+  // food-12 for a food, meal-7 for a meal.
+  string id = 1;
+  google.protobuf.Timestamp time = 2;
+  MealOfDay meal_of_day = 3;
+  // At most 500 characters.
+  string notes = 4;
+  google.protobuf.Timestamp update_time = 5;
+
+  // The rest is read only.
+  // The family's day it was given on, YYYY-MM-DD.
+  string date = 6;
+  string name = 7;
+  // The meal, unless it was a food on its own.
+  optional int32 meal_id = 8;
+  // The food, or what was in the meal that time.
+  repeated ServedFood foods = 9;
+  bool deleted = 10;
+}
+
+message NewFood {
+  // At most 200 characters. When there's a food called this already, it's that one.
+  string name = 1;
+  bool allergen = 2;
+}
+
+message ListServingsRequest {
+  // The first and last days wanted, as YYYY-MM-DD. At most 92 days.
+  string first = 1;
+  string last = 2;
+  bool show_deleted = 3;
+}
+message ListServingsResponse { repeated Serving servings = 1; }
+message GetServingRequest { string id = 1; }
+message GetServingResponse { Serving serving = 1; }
+message CreateServingsRequest {
+  // A UUID made by whoever creates them. Sent again, it's answered with what was made the first time.
+  string client_id = 1;
+  // Left out: now.
+  google.protobuf.Timestamp time = 2;
+  // Whose day it is, such as Australia/Sydney.
+  string time_zone = 3;
+  // Left out: by the time of day there.
+  MealOfDay meal_of_day = 4;
+  // At least one of something, and at most 40 of everything.
+  repeated int32 food_ids = 5;
+  repeated int32 meal_ids = 6;
+  repeated NewFood new_foods = 7;
+  // Of each. At most 500 characters.
+  string notes = 8;
+}
+message CreateServingsResponse { repeated Serving servings = 1; }
+message UpdateServingRequest {
+  Serving serving = 1;
+  string time_zone = 2;
+}
+message UpdateServingResponse { Serving serving = 1; }
+message DeleteServingRequest { string id = 1; }
+message DeleteServingResponse {}
+message RestoreServingRequest { string id = 1; }
+message RestoreServingResponse { Serving serving = 1; }

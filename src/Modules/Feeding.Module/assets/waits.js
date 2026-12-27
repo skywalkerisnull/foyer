@@ -2,7 +2,7 @@
 // time right on a page that was saved earlier, and shows on today and beside the medicines what hasn't been sent yet.
 (() => {
   'use strict';
-  const LOG = /^\/feeding\/log\/(feed|nappy|sleep|dose|measurement|event)$/;
+  const LOG = /^\/feeding\/log\/(feed|nappy|sleep|dose|measurement|event|solids|reaction)$/;
   const value = (form, name) => form.elements[name]?.value ?? '';
   const zone = () => document.querySelector('.fd[data-zone]')?.dataset.zone;
   const MEASURES = [['weight_kg', 'kg'], ['length_cm', 'cm'], ['head_cm', 'cm'], ['temperature_c', '°C']];
@@ -18,6 +18,8 @@
       case 'log-past': return `Sleep ${value(form, 'start_time')} to ${value(form, 'end_time')}`;
     }
     if (kind === 'dose') return `${form.querySelector('[name=medicine_id]:checked')?.closest('label').querySelector('strong').textContent ?? 'Medicine'} ${when}`;
+    if (kind === 'solids') return `${[...form.querySelectorAll('[name=food_ids]:checked, [name=meal_ids]:checked')].map(one => one.closest('label').querySelector('.name').textContent).concat(value(form, 'new_food').trim() || []).join(', ')} ${when}`;
+    if (kind === 'reaction') return `Reaction: ${value(form, 'description').trim()} ${when}`;
     if (kind === 'event') return `${value(form, 'title').trim()} ${when}`;
     if (kind === 'measurement') return `${MEASURES.map(([name, unit]) => [value(form, name).replace(unit, '').trim(), unit]).filter(([figure]) => figure).map(measure => measure.join(' ')).join(', ')} ${when}`;
     if (kind === 'nappy') return `Nappy ${when}`;
@@ -34,6 +36,9 @@
     if (value(form, '_handler') === 'log-feed' && !ticked(['breast', 'ebm', 'formula'])) return [form.elements.breast, 'Choose what it was.'];
     if (value(form, '_handler') === 'log-nappy' && !Number(value(form, 'wet')) && !Number(value(form, 'dirty'))) return [form.elements.wet[0], 'Say whether it was wet or dirty.'];
     if (value(form, '_handler') === 'log-dose' && !value(form, 'medicine_id')) return [form.querySelector('[name=medicine_id]'), 'Choose a medicine.'];
+    if (value(form, '_handler') === 'log-solids' && !form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') && !value(form, 'new_food').trim()) return [form.elements.new_food, 'Choose what was eaten.'];
+    if (value(form, '_handler') === 'log-reaction' && !value(form, 'description').trim()) return [form.elements.description, 'Say what you saw.'];
+    if (value(form, '_handler') === 'log-reaction' && !value(form, 'severity')) return [form.querySelector('[name=severity]'), 'Say how bad it was.'];
     if (value(form, '_handler') === 'log-event' && !value(form, 'title').trim()) return [form.elements.title, 'Say what happened.'];
     if (value(form, '_handler') === 'log-measurement') {
       const filled = MEASURES.map(([name]) => name).filter(name => value(form, name).trim());
@@ -115,6 +120,7 @@
     if (!foyer.saved || !foyer.offline()) return;
     // Saved some time ago, and shown each time: a new record and the time now, or two feeds would count as one.
     const [date, now] = at(new Date()).split(' ');
+    if (at(new Date(foyer.saved)).slice(0, 10) !== date) for (const title of document.querySelectorAll('.fd .sub')) if (title.textContent === 'Planned for today') title.textContent = 'Planned for the day this page was kept';
     for (const form of document.querySelectorAll('.fd form')) {
       if (!LOG.test(form.getAttribute('action') ?? '')) continue;
       for (const [name, is] of [['client_id', crypto.randomUUID()], ['date', date], ['time', now], ['start_date', date], ['end_date', date], ['end_time', now]]) if (form.elements[name]) form.elements[name].value = is;

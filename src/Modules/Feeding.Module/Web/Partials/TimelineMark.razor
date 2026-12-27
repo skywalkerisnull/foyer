@@ -13,6 +13,6 @@ else
     [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
     [Parameter, EditorRequired] public string Place { get; set; } = "";
     [Parameter, EditorRequired] public string Time { get; set; } = "";
-    private bool Link => !Of.Deleted && Logbook.Kinds.Contains(Marks.Id(Of));
+    private bool Link => !Of.Deleted && Corrections.Kinds.Contains(Marks.Id(Of));
     private string Words => $"{Of.Title}, {Web.Words.List(Of.Detail, Time)}{(Of.Deleted ? ", deleted" : "")}";
 }

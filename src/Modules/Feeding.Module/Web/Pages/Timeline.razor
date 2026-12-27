@@ -76,7 +76,7 @@
         at = TimelineAt.From(Context.Request.Query);
         last = at.Day is { } day && day < Home.Today ? day : Home.Today;
         var parts = Done?.Split('-') ?? [];
-        if (parts is ["deleted", var kind, var id] && Logbook.Kinds.Contains(kind) && int.TryParse(id, out var gone)) (said, undo) = ($"{Marks.NameOf(kind)} deleted", (kind, gone));
+        if (parts is ["deleted", var kind, var id] && Corrections.Kinds.Contains(kind) && int.TryParse(id, out var gone)) (said, undo) = ($"{Marks.NameOf(kind)} deleted", (kind, gone));
         else said = Done switch { "saved" => "Saved", "restored" => "Restored", _ => null };
         // A day more at each end: a sleep is listed by when it ended, and shown on every day it was part of.
         var found = await Api.TimelineAsync(last.AddDays(-Days), last.AddDays(1), Home.Zone.Id, at.Deleted, Context.RequestAborted);

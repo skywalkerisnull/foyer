@@ -16,6 +16,9 @@ public sealed record Corrected(bool Saved, Posted Fields, IReadOnlyDictionary<st
 /// <summary>Changing what's already recorded, without undoing a change someone else made meanwhile.</summary>
 public sealed class Corrections(FeedingClient api, Forms forms, Household home)
 {
+    /// <summary>What on the timeline can be changed: a meal is logged with its foods, and is one of its own afterwards.</summary>
+    public static readonly IReadOnlySet<string> Kinds = new HashSet<string>(Logbook.Kinds) { "meal" };
+
     public Task<Open> OpenAsync(string kind, int id, CancellationToken ct) => kind switch
     {
         "feed" => ReadAsync<Feed>(kind, id, f => new(forms.Of(f), Day(f.Time), f.WithNappy ? "The nappy recorded with it goes too." : null), ct),
@@ -25,6 +28,11 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         "measurement" => ReadAsync<Measurement>(kind, id, m => new(forms.Of(m), Day(m.Time), null), ct),
         "medicine" => ReadAsync<Medicine>(kind, id, m => new(forms.Of(m), home.Today, "The doses given stay."), ct),
         "event" => ReadAsync<Event>(kind, id, e => new(forms.Of(e), Day(e.Time), null), ct),
+        "solids" => ReadAsync<Serving>(kind, id, s => new(forms.Of(s), Day(s.Time), null), ct),
+        "meal" => ReadAsync<Serving>(kind, id, s => new(forms.Of(s), Day(s.Time), "The foods in it go too."), ct),
+        "reaction" => ReadAsync<Reaction>(kind, id, r => new(forms.Of(r), Day(r.Time), r.FoodIds.Count > 0 ? "Its foods may then be said to be due again." : null), ct),
+        "food" => ReadAsync<Food>(kind, id, f => new(forms.Of(f), home.Today, "When it was given, and any reaction to it, stay."), ct),
+        "recipe" => ReadAsync<Meal>(kind, id, m => new(forms.Of(m), home.Today, "When it was given stays."), ct),
         _ => throw new ApiNotFoundException(),
     };
 
@@ -37,22 +45,44 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         "measurement" => SaveAsync<Measurement>(kind, id, p, forms.Of, forms.Fill, (m, v) => m.UpdateTime = v, Lines, ct),
         "medicine" => SaveAsync<Medicine>(kind, id, p, forms.Of, Forms.Fill, (m, v) => m.UpdateTime = v, Lines, ct),
         "event" => SaveAsync<Event>(kind, id, p, forms.Of, forms.Fill, (e, v) => e.UpdateTime = v, Lines, ct),
+        "solids" or "meal" => SaveAsync<Serving>(kind, id, p, forms.Of, forms.Fill, (s, v) => s.UpdateTime = v, Lines, ct),
+        "reaction" => SaveAsync<Reaction>(kind, id, p, forms.Of, forms.Fill, (r, v) => r.UpdateTime = v, Lines, ct),
+        "food" => SaveAsync<Food>(kind, id, p, forms.Of, Forms.Fill, (f, v) => f.UpdateTime = v, Lines, ct),
+        "recipe" => SaveAsync<Meal>(kind, id, p, forms.Of, Forms.Fill, (m, v) => m.UpdateTime = v, Lines, ct),
         _ => throw new ApiNotFoundException(),
     };
 
-    public async Task<Corrected> AddMedicineAsync(Posted p, CancellationToken ct)
+    /// <summary>A new medicine, food or meal.</summary>
+    public async Task<Corrected> AddAsync(string kind, Posted p, CancellationToken ct)
     {
-        var (medicine, errors) = (new Medicine(), new Dictionary<string, string>());
-        Forms.Fill(medicine, p, errors);
-        if (errors.Count > 0) return new(false, p, errors);
+        var errors = new Dictionary<string, string>();
         try
         {
-            await api.AddAsync(medicine, ct);
-            return new(true, p, Logbook.NoErrors);
+            switch (kind)
+            {
+                case "medicine":
+                    var medicine = new Medicine();
+                    Forms.Fill(medicine, p, errors);
+                    if (errors.Count == 0) await api.AddAsync(medicine, ct);
+                    break;
+                case "food":
+                    var food = new Food { ClientId = p["client_id"] };
+                    Forms.Fill(food, p, errors);
+                    if (errors.Count == 0) await api.AddAsync(food, ct);
+                    break;
+                case "recipe":
+                    var meal = new Meal { ClientId = p["client_id"] };
+                    Forms.Fill(meal, p, errors);
+                    if (errors.Count == 0) await api.AddAsync(meal, ct);
+                    break;
+                default: throw new ApiNotFoundException();
+            }
+
+            return new(errors.Count == 0, p, errors);
         }
         catch (ApiValidationException e)
         {
-            return new(false, p, e.Fields);
+            return new(false, p, Named(e));
         }
     }
 
@@ -72,7 +102,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
             seen(mine, Forms.Seen(p["seen"]));
             try
             {
-                await api.ChangeAsync(kind, id, mine, ct);
+                await api.ChangeAsync(kind, id, mine, home.Zone.Id, ct);
                 return new(true, p, Logbook.NoErrors);
             }
             catch (ApiChangedException)
@@ -88,16 +118,17 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
                 if (mine is Dose given && now is Dose { MedicineId: var before } && given.MedicineId != before) given.MedicineName = await NameAsync(given.MedicineId, ct);
                 // Already as typed: Save was pressed twice, and the first did it.
                 if (errors.Count == 0 && mine.Equals(now)) return new(true, p, Logbook.NoErrors);
+                if (now is Reaction or Food or Meal) names = await NamesAsync(ct);
                 return new(false, p, errors, new([.. lines(now).Zip(lines(mine), lines(opened)).Where(l => l.First != l.Second || l.First != l.Third).Select(l => (l.First.Item1, l.First.Item2, l.Second.Item2))]));
             }
         }
         catch (ApiNotFoundException)
         {
-            return new(false, p, new Dictionary<string, string> { [""] = $"This was deleted while you had it open. It can be restored from the {(kind == "medicine" ? "list of medicines" : "timeline")}." });
+            return new(false, p, new Dictionary<string, string> { [""] = $"This was deleted while you had it open. It can be restored from the {(kind switch { "medicine" => "list of medicines", "food" or "recipe" => "list of foods", _ => "timeline" })}." });
         }
         catch (ApiValidationException e)
         {
-            return new(false, p, e.Fields.Count > 0 ? e.Fields : new Dictionary<string, string> { [""] = e.Message });
+            return new(false, p, Named(e));
         }
     }
 
@@ -109,6 +140,53 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
     private IEnumerable<(string, string)> Lines(Measurement m) => [("Measured", Or(Words.Of(m), "Nothing")), ("When", home.When(m.Time)), ("Notes", Or(m.Notes))];
     private static IEnumerable<(string, string)> Lines(Medicine m) => [("Name", m.Name), ("How often", Words.Rules(m)), ("Given now", m.Active ? "Yes" : "No"), ("Notes", Or(m.Notes))];
     private IEnumerable<(string, string)> Lines(Event e) => [("What", e.Title), ("Kind", Or(e.Category)), ("When", home.When(e.Time)), ("Notes", Or(e.Notes))];
+
+    private IEnumerable<(string, string)> Lines(Serving s) => [("What", s.Name), ("Meal", s.MealOfDay == MealOfDay.Unspecified ? "Not said" : s.MealOfDay.ToString()), ("When", home.When(s.Time)), ("Notes", Or(s.Notes))];
+    private IEnumerable<(string, string)> Lines(Reaction r) => [("What you saw", r.Description), ("How bad", Or(r.Severity)), ("Foods", Or(Foods(r.FoodIds))), ("When", home.When(r.Time)), ("Notes", Or(r.Notes))];
+    private IEnumerable<(string, string)> Lines(Food f) =>
+        [("Name", f.Name), ("What it is", Or(f.Tier)), ("Allergen", f.Allergen ? "Yes" : "No"), ("Kinds", Or(Listed(f.KindIds, names.Kinds))), ("Made from", Or(Foods(f.MadeFrom))), ("How often", f.HasEveryDays ? Words.Count(f.EveryDays, "day", "days") : "As its kinds say")];
+    private IEnumerable<(string, string)> Lines(Meal m) => [("Name", m.Name), ("Foods", Or(string.Join(", ", m.Foods.Select(f => $"{Foods([f.FoodId])} {f.Amount}".TrimEnd())))), ("Notes", Or(m.Notes))];
+
+    private sealed record Known(IReadOnlyDictionary<int, string> Foods, IReadOnlyDictionary<int, string> Kinds, IReadOnlyDictionary<int, string> Meals);
+    private Known names = new(new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>());
+    private async Task<Known> NamesAsync(CancellationToken ct) => new((await api.FoodsAsync(home.Zone.Id, ct, deleted: true)).ToDictionary(f => f.Id, f => f.Name),
+        (await api.FoodKindsAsync(ct)).ToDictionary(k => k.Id, k => k.Name), (await api.MealsAsync(ct, deleted: true)).ToDictionary(m => m.Id, m => m.Name));
+    private string Foods(IEnumerable<int> ids) => Listed(ids, names.Foods);
+    private static string Listed(IEnumerable<int> ids, IReadOnlyDictionary<int, string> names) => string.Join(", ", ids.Select(id => names.GetValueOrDefault(id, "One that's gone")).Order(StringComparer.CurrentCultureIgnoreCase));
+
+    /// <summary>What's wrong, under the names the boxes have.</summary>
+    private static IReadOnlyDictionary<string, string> Named(ApiValidationException e) =>
+        e.Fields.Count > 0 ? e.Fields.ToDictionary(f => f.Key is "foods" or "made_from" or "items" ? "food_ids" : f.Key, f => f.Value) : new Dictionary<string, string> { [""] = e.Message };
+
+    /// <summary>What's planned for one meal of one day. Someone else's change to the same one is put together with this one, to be looked at before it's saved.</summary>
+    public async Task<Corrected> PlanAsync(DateOnly day, MealOfDay meal, Posted p, CancellationToken ct)
+    {
+        var wanted = Planned(p);
+        try
+        {
+            await api.SetPlanAsync(wanted, ct);
+            return new(true, p, Logbook.NoErrors);
+        }
+        catch (ApiValidationException e)
+        {
+            return new(false, p, Named(e));
+        }
+        catch (ApiChangedException)
+        {
+            var now = await PlannedAsync(day, meal, ct);
+            p = p.Onto(Forms.Of(now));
+            names = await NamesAsync(ct);
+            return new(false, p, Logbook.NoErrors, new([("Planned", Line(now), Line(Planned(p)))]));
+        }
+
+        PlannedMeal Planned(Posted from) => new()
+        {
+            Date = $"{day:yyyy-MM-dd}", MealOfDay = meal, Version = from["seen"], Items = { from.Ids("food_ids").Select(id => new PlannedItem { FoodId = id }), from.Ids("meal_ids").Select(id => new PlannedItem { MealId = id }) },
+        };
+        string Line(PlannedMeal of) => Or(Words.List(Listed(of.Items.Where(i => i.HasMealId).Select(i => i.MealId), names.Meals), Foods(of.Items.Where(i => i.HasFoodId).Select(i => i.FoodId))), "Nothing");
+    }
+
+    public async Task<PlannedMeal> PlannedAsync(DateOnly day, MealOfDay meal, CancellationToken ct) => (await api.PlanAsync(day, day, ct)).SingleOrDefault(m => m.MealOfDay == meal) ?? new() { Date = $"{day:yyyy-MM-dd}", MealOfDay = meal };
 
     private async Task<string> NameAsync(int medicine, CancellationToken ct) => (await api.TodayAsync(home.Zone.Id, ct)).Medicines.FirstOrDefault(m => m.Id == medicine)?.Name ?? "Another medicine";
 

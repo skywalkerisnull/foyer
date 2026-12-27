@@ -22,7 +22,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
 
         public IReadOnlyList<SolidFood> All => all;
         /// <summary>Worked out with the deleted foods, as a reaction to one is still a reaction, and one given was still given.</summary>
-        public IReadOnlyList<AllergenGroup> Groups => groups ??= [.. FoodRules.Groups(all, suspected).Where(g => !g.Top.IsDeleted)];
+        public IReadOnlyList<AllergenGroup> Groups => groups ??= FoodRules.Groups(all, suspected);
         public IReadOnlySet<int> Reacted => reacted ??= FoodRules.Reacted(all, suspected);
         private Dictionary<int, SolidFood> ById => byId ??= all.ToDictionary(f => f.Id);
         public SolidFood? Find(int id) => ById.GetValueOrDefault(id);
@@ -41,7 +41,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
             var usual = f.DefaultFrequencyDays is null && Groups.Any(g => g.Top.Id != f.Id && g.Foods.Any(o => o.Id == f.Id)) ? null : FoodRules.EveryDays(f);
             if (usual is { } days) food.UsualEveryDays = days;
             if (given.TryGetValue(f.Id, out var itself)) (food.FirstGiven, food.LastGiven, food.TimesGiven) = (Text(itself.First), Text(itself.Last), itself.Times);
-            var last = Last(FoodRules.Reacted(all, [f.Id]));
+            var last = Last(FoodRules.AndMadeFrom(all, [f.Id]));
             food.LastHad = Text(last);
             food.State = ToContract(FoodRules.State(last, usual, today, Reacted.Contains(f.Id)));
             return food;
@@ -74,6 +74,11 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
 
     public static bool IsAllergen(FoodClassification kind) => string.Equals(kind.Name, "Allergen", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The kind that says a food's an allergen, made if there isn't one. As today's app sets it: at least once a week, which is ASCIA's advice.</summary>
+    public static async Task<FoodClassification> AllergenAsync(FeedingContext db, DateTime now, CancellationToken ct) =>
+        db.FoodClassifications.Local.FirstOrDefault(IsAllergen) ?? (await db.FoodClassifications.ToListAsync(ct)).FirstOrDefault(IsAllergen)
+        ?? db.Add(new FoodClassification { Name = "Allergen", DefaultFrequencyDays = 7, CreatedAt = now }).Entity;
+
     public async Task<Page> OpenAsync(DateOnly today, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
@@ -85,6 +90,9 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
             .Select(g => new { g.Key, First = g.Min(l => l.LogDate), Last = g.Max(l => l.LogDate), Times = g.Count(), Lately = g.Count(l => l.LogDate >= week && l.LogDate <= today) })
             .ToDictionaryAsync(g => g.Key, g => new Given(g.First, g.Last, g.Times, g.Lately), ct);
         var suspected = (await db.FoodReactions.IgnoreQueryFilters().Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
+        // One deleted and added again, or down twice, is the same food to a baby.
+        var names = foods.Where(f => suspected.Contains(f.Id)).Select(f => f.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        suspected.UnionWith(foods.Where(f => names.Contains(f.Name.Trim())).Select(f => f.Id));
         var meals = (await db.Meals.SelectMany(m => m.Components.Select(c => new { c.FoodId, c.MealId })).ToListAsync(ct)).ToLookup(c => c.FoodId, c => c.MealId);
         return new(foods, given, suspected, meals, today);
     }

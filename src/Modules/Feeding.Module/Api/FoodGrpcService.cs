@@ -120,7 +120,8 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         var (problems, name) = (new Problems(), sent.Name.Trim());
         problems.Unless(name.Length > 0, "name", "Enter a name.");
         problems.Unless(name.Length <= 200, "name", "Use 200 characters or fewer.");
-        if (name.Length > 0) await UnusedAsync(db, row.Id, name, problems, ct);
+        // Today's app lets two have one name: each can still be changed.
+        if (name.Length > 0 && name != row.Name) await UnusedAsync(db, row.Id, name, problems, ct);
         problems.Unless(sent.Tier is Contracts.V1.FoodTier.Food or Contracts.V1.FoodTier.Ingredient, "tier", "Say whether it's one thing or made from others.");
         problems.Unless(!sent.HasEveryDays || sent.EveryDays is >= 0 and <= 365, "every_days", "Use 0 to 365 days.");
 
@@ -133,7 +134,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         var had = row.HierarchyAsChild.Select(l => l.ParentId).ToHashSet();
         problems.Unless(!from.Contains(row.Id) || row.Id == 0, "made_from", "It can't be made from itself.");
         problems.Unless(from.All(id => foods.Any(f => f.Id == id)), "made_from", "Choose from the foods there are.");
-        if (row.Id != 0 && foods.FirstOrDefault(f => from.Contains(f.Id) && FoodRules.Reacted(foods, [row.Id]).Contains(f.Id) && !had.Contains(f.Id)) is { } loop)
+        if (row.Id != 0 && foods.FirstOrDefault(f => from.Contains(f.Id) && FoodRules.AndMadeFrom(foods, [row.Id]).Contains(f.Id) && !had.Contains(f.Id)) is { } loop)
             problems.Add("made_from", $"{loop.Name} is made from this.");
         problems.ThrowIfAny();
 
@@ -141,8 +142,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         var allergen = kinds.FirstOrDefault(FoodBook.IsAllergen);
         if (sent.Allergen && allergen is null)
         {
-            // As today's app sets it: at least once a week, which is ASCIA's advice.
-            allergen = new() { Name = "Allergen", DefaultFrequencyDays = 7, CreatedAt = row.CreatedAt };
+            allergen = await FoodBook.AllergenAsync(db, row.CreatedAt, ct);
             kinds.Add(allergen);
         }
 

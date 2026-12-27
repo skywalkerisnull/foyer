@@ -20,22 +20,33 @@ public static class FoodRules
         return kinds.Where(d => d > 0).Select(d => (int?)d).Min() ?? (kinds.Contains(0) ? 0 : null);
     }
 
-    /// <summary>One for each allergen that isn't made from another, with everything made from it.</summary>
+    /// <summary>One for each allergen that isn't made from another, with everything made from it. One that's been deleted heads no group, and hides none made from it.</summary>
     public static IReadOnlyList<AllergenGroup> Groups(IReadOnlyCollection<SolidFood> foods, IReadOnlyCollection<int> suspected)
     {
         var below = Below(foods);
-        var allergens = foods.Where(IsAllergen).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Id).ToList();
+        var allergens = foods.Where(f => !f.IsDeleted && IsAllergen(f)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Id).ToList();
         var from = allergens.ToDictionary(f => f.Id, f => From([f.Id], below));
-        var reacted = From(suspected, below);
+        var reacted = Reacted(foods, suspected);
         // Two that are each made from the other are one group, under the first added.
         return [.. allergens.Where(f => !allergens.Any(other => other.Id != f.Id && from[other.Id].Contains(f.Id) && (!from[f.Id].Contains(other.Id) || other.Id < f.Id)))
-            .Select(f => new AllergenGroup(f, [.. foods.Where(g => from[f.Id].Contains(g.Id))],
-                // To something made from it, it may have been this. To something else that's in the same dish, it wasn't.
-                reacted.Contains(f.Id) || suspected.Any(from[f.Id].Contains)))];
+            .Select(f => new AllergenGroup(f, [.. foods.Where(g => from[f.Id].Contains(g.Id))], reacted.Contains(f.Id)))];
     }
 
-    /// <summary>What's suspected of a reaction, and everything made from it.</summary>
-    public static IReadOnlySet<int> Reacted(IReadOnlyCollection<SolidFood> foods, IReadOnlyCollection<int> suspected) => From(suspected, Below(foods));
+    /// <summary>
+    /// Nothing here may be said to be due: what's suspected of a reaction, everything made from it, and the whole of any allergen it's made from. After one to yoghurt, that's milk
+    /// and cheese as well. After one to egg it's an omelette, but not the milk in it. A deleted allergen still counts.
+    /// </summary>
+    public static IReadOnlySet<int> Reacted(IReadOnlyCollection<SolidFood> foods, IReadOnlyCollection<int> suspected)
+    {
+        var below = Below(foods);
+        var all = From(suspected, below);
+        foreach (var allergen in foods.Where(IsAllergen))
+            if (From([allergen.Id], below) is var its && suspected.Any(its.Contains)) all.UnionWith(its);
+        return all;
+    }
+
+    /// <summary>These, and everything made from them.</summary>
+    public static IReadOnlySet<int> AndMadeFrom(IReadOnlyCollection<SolidFood> foods, IReadOnlyCollection<int> these) => From(these, Below(foods));
 
     public static FoodState State(DateOnly? last, int? everyDays, DateOnly today, bool reacted)
     {

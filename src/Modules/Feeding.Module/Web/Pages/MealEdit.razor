@@ -1,0 +1,7 @@
+@page "/feeding/meals/new"
+@page "/feeding/meals/{Id:int}"
+<EditRecord Kind="recipe" One="a meal" Id="Id" At="/feeding/meals" List="/feeding/foods" />
+
+@code {
+    [Parameter] public int? Id { get; set; }
+}

@@ -23,6 +23,14 @@ internal static class Words
 
     public static string List(params string[] parts) => string.Join(", ", parts.Where(p => p.Length > 0));
 
+    /// <summary>"Egg", "Egg and Pear", "Egg, Pear and 3 others".</summary>
+    public static string And(IReadOnlyList<string> all) => all.Count switch
+    {
+        0 => "", 1 => all[0], <= 4 => $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}", _ => $"{string.Join(", ", all.Take(2))} and {all.Count - 2} others",
+    };
+
+    public static readonly IReadOnlyList<(MealOfDay Meal, string Name)> MealsOfDay = [(MealOfDay.Breakfast, "Breakfast"), (MealOfDay.Lunch, "Lunch"), (MealOfDay.Dinner, "Dinner"), (MealOfDay.Snack, "Snack")];
+
     /// <summary>With a comma after, when there's anything to say.</summary>
     public static string Before(string words) => words.Length > 0 ? words + ", " : "";
 

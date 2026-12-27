@@ -10,7 +10,7 @@ public sealed record Outcome(string? Said, IReadOnlyDictionary<string, string> E
 /// <summary>Turns the logging forms into calls to the API, for the page and for the panel alike.</summary>
 public sealed class Logbook(FeedingClient api, Household home, Forms forms)
 {
-    public static readonly IReadOnlySet<string> Kinds = new HashSet<string> { "feed", "nappy", "sleep", "dose", "measurement", "event" };
+    public static readonly IReadOnlySet<string> Kinds = new HashSet<string> { "feed", "nappy", "sleep", "dose", "measurement", "event", "solids", "reaction" };
     public static readonly IReadOnlyDictionary<string, string> NoErrors = new Dictionary<string, string>();
 
     /// <summary>What a form starts with. The amounts are those today's app offers.</summary>
@@ -21,7 +21,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         return new(new Dictionary<string, string>
         {
             ["date"] = date, ["time"] = time, ["start_date"] = date, ["end_date"] = date, ["end_time"] = time,
-            ["category"] = "1", ["breast"] = "true", ["ebm_ml"] = "60", ["formula_ml"] = "110",
+            ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true", ["ebm_ml"] = "60", ["formula_ml"] = "110",
             ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
         });
     }
@@ -41,6 +41,8 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
                 "log-dose" => await DoseAsync(p, errors, ct),
                 "log-measurement" => await MeasureAsync(p, errors, ct),
                 "log-event" => await EventAsync(p, errors, ct),
+                "log-solids" => await SolidsAsync(p, errors, ct),
+                "log-reaction" => await ReactionAsync(p, errors, ct),
                 _ => throw new ApiNotFoundException(),
             };
             return new(said, errors);
@@ -113,6 +115,36 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         if (errors.Count > 0) return null;
         var made = await api.AddAsync(measured, ct);
         return $"{Words.Of(made)} recorded, {home.When(made.Time)}";
+    }
+
+    private async Task<string?> SolidsAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
+    {
+        var sitting = new CreateServingsRequest
+        {
+            ClientId = p["client_id"], Time = home.Instant(p, "date", "time", errors), TimeZone = home.Zone.Id, MealOfDay = (MealOfDay)p.Choice("meal_of_day"), Notes = p["notes"].Trim(),
+            FoodIds = { p.Ids("food_ids") }, MealIds = { p.Ids("meal_ids") },
+        };
+        if (p["new_food"].Trim() is { Length: > 0 } name) sitting.NewFoods.Add(new NewFood { Name = name, Allergen = p.Ticked("new_allergen") });
+        if (errors.Count > 0) return null;
+        try
+        {
+            var made = await api.AddAsync(sitting, ct);
+            return $"{Words.And([.. made.Select(s => s.Name)])} recorded, {home.When(made[0].Time)}";
+        }
+        catch (ApiValidationException e) when (e.Fields.TryGetValue("new_foods", out var wrong))
+        {
+            errors["new_food"] = wrong;
+            return null;
+        }
+    }
+
+    private async Task<string?> ReactionAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
+    {
+        var reaction = new Reaction { ClientId = p["client_id"] };
+        forms.Fill(reaction, p, errors);
+        if (errors.Count > 0) return null;
+        var made = await api.AddAsync(reaction, home.Zone.Id, ct);
+        return $"Reaction recorded, {home.When(made.Time)}{(made.FoodIds.Count == 0 ? ". No food chosen, so reminders carry on" : "")}";
     }
 
     private async Task<string?> EventAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)

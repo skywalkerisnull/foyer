@@ -110,7 +110,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         var (problems, name) = (new Problems(), sent.Name.Trim());
         problems.Unless(name.Length > 0, "name", "Enter a name.");
         problems.Unless(name.Length <= 200, "name", "Use 200 characters or fewer.");
-        if (name.Length > 0) await UnusedAsync(db, row.Id, name, problems, ct);
+        if (name.Length > 0 && name != row.Name) await UnusedAsync(db, row.Id, name, problems, ct);
         var notes = problems.Notes(sent.Notes, row.Notes, 500);
         var ids = sent.Foods.Select(f => f.FoodId).ToList();
         problems.Unless(ids.Count > 0, "foods", "Choose at least one food.");

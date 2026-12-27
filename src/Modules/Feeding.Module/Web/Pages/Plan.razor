@@ -1,0 +1,61 @@
+@page "/feeding/solids/plan"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+<PageTitle>Plan</PageTitle>
+@if (planned is not null)
+{
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Plan</h1></div>
+        @if (Done == "saved")
+        {
+            <div class="done" role="status"><Icon Name="check" /><span>Saved</span></div>
+        }
+        <div class="col" id="live-plan" data-fresh>
+        @foreach (var day in Enumerable.Range(0, Days).Select(n => Home.Today.AddDays(n)))
+        {
+            <section>
+                <div class="sh"><h2>@Named(day)</h2></div>
+                @foreach (var (meal, name) in Words.MealsOfDay)
+                {
+                    var items = planned.FirstOrDefault(m => m.MealOfDay == meal && m.Date == $"{day:yyyy-MM-dd}")?.Items;
+                    <div class="li"><span class="grow"><a class="over-row" href="@($"/feeding/solids/plan/{day:yyyy-MM-dd}/{name.ToLowerInvariant()}")" aria-label="@name, @Named(day)">@name</a>
+                        @if (items is null)
+                        {
+                            <small>Nothing planned</small>
+                        }
+                        else
+                        {
+                            @foreach (var i in items)
+                            {
+                                <span class="state">@if (i.Given)
+                                {
+                                    <Icon Name="check" />
+                                }<span>@i.Name@(i.Given ? ", given" : "")@(i.Deleted ? ", deleted since" : "")</span>@if (i.Reacted)
+                                {
+                                    <FoodStateLine Is="FoodState.Reacted" />
+                                }</span>
+                            }
+                        }
+                    </span><Icon Name="right" /></div>
+                }
+            </section>
+        }
+        </div>
+    </div>
+}
+
+@code {
+    private const int Days = 14;
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<PlannedMeal>? planned;
+    private string version = "";
+    private string Named(DateOnly day) => Home.Day(day) is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "Today";
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        planned = await Api.PlanAsync(Home.Today, Home.Today.AddDays(Days - 1), Context.RequestAborted);
+    }
+}

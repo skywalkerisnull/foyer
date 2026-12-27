@@ -26,7 +26,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         Task<bool> KeptAsync() => visit.Page.EvaluateAsync<bool>("""
             async () => {
               const kept = (await (await caches.open('foyer-pages-v1')).keys()).map(r => new URL(r.url).pathname);
-              return ['today', 'log/feed', 'log/nappy', 'log/sleep', 'log/dose', 'log/measurement', 'log/event'].every(p => kept.includes('/feeding/' + p));
+              return ['today', 'log/feed', 'log/nappy', 'log/sleep', 'log/dose', 'log/measurement', 'log/event', 'log/solids', 'log/reaction'].every(p => kept.includes('/feeding/' + p));
             }
             """);
     }
@@ -262,5 +262,41 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await BackAsync(app, visit);
         using var api = await app.ApiAsync();
         Assert.Equal(7.85, Assert.Single((await api.GetAsync<ListMeasurementsResponse>("measurements")).Measurements).WeightKg);
+    }
+
+    [Fact]
+    public async Task Solids_and_a_reaction_wait_too()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        foreach (var name in (string[])["Egg", "Pear"]) await api.FoodAsync(name);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/solids");
+        await Button(page, "Save").ClickAsync();
+        Assert.Equal("Choose what was eaten.", await page.GetByLabel("Something new").EvaluateAsync<string>("box => box.validationMessage"));
+        // Finding one works as well.
+        await page.GetByRole(AriaRole.Searchbox).FillAsync("pear");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Pear" }).CheckAsync();
+        await page.GetByRole(AriaRole.Searchbox).FillAsync("");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Egg", Exact = true }).CheckAsync();
+        await page.GetByLabel("Something new").FillAsync("Kiwi");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToContainTextAsync("Egg, Pear, Kiwi");
+
+        await page.GotoAsync(app.Address + "feeding/log/reaction");
+        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await Button(page, "Save").ClickAsync();
+        Assert.Equal("Say how bad it was.", await page.Locator("[name=severity]").First.EvaluateAsync<string>("box => box.validationMessage"));
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Egg", Exact = true }).CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(2);
+        await BackAsync(app, visit);
+        using var after = await app.ApiAsync();
+        Assert.Equal(["Egg", "Kiwi", "Pear"], (await after.GetAsync<ListFoodsResponse>("foods")).Foods.Where(f => f.TimesGiven == 1).Select(f => f.Name));
+        Assert.Equal(["Egg"], Assert.Single((await after.GetAsync<ListReactionsResponse>("reactions")).Reactions).Foods.Select(f => f.Name));
     }
 }

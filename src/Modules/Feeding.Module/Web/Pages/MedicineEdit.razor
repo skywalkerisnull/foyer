@@ -1,72 +1,8 @@
 @page "/feeding/medicines/new"
 @page "/feeding/medicines/{Id:int}"
-@inject Corrections Corrections
-@inject FeedingClient Api
-@inject NavigationManager Nav
-<PageTitle>@Title</PageTitle>
-@if (fields is not null)
-{
-    <div class="wrap narrow fd">
-        <div class="head"><h1>@Title</h1></div>
-        <Clashed With="clash" />
-        <section><LogForm Kind="medicine" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Here" Back="@List" /></section>
-        @if (open is not null)
-        {
-            <section>
-                <h2>Delete it</h2>
-                <p class="n">@open.GoesToo It can be undone. If it's only that you've stopped giving it, untick “Given now” instead.</p>
-                <form method="post" action="@Here" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
-            </section>
-        }
-    </div>
-}
+<EditRecord Kind="medicine" One="a medicine" Id="Id" At="/feeding/medicines" List="/feeding/medicines" Fresh="Fresh" Instead="If it's only that you've stopped giving it, untick “Given now” instead." />
 
 @code {
-    private const string List = "/feeding/medicines";
+    private static readonly Dictionary<string, string> Fresh = new() { ["active"] = "true" };
     [Parameter] public int? Id { get; set; }
-    [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    private Open? open;
-    private Posted? fields;
-    private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
-    private Clash? clash;
-
-    private string Title => Id is null ? "Add a medicine" : "Change a medicine";
-    private string Here => $"{List}/{(Id is { } id ? id : "new")}";
-
-    protected override async Task OnInitializedAsync()
-    {
-        var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
-        try
-        {
-            if (Id is { } id) open = await Corrections.OpenAsync("medicine", id, Context.RequestAborted);
-        }
-        catch (ApiNotFoundException) when (sent is not null)
-        {
-            // Deleted meanwhile: saving says so, and deleting it again ends in the same place.
-            if (sent.Form == "delete") open = new(sent, default, null);
-        }
-
-        fields = sent is { Form: not "delete" } ? sent : open?.Fields ?? new(new Dictionary<string, string> { ["active"] = "true" });
-    }
-
-    private async Task SaveAsync()
-    {
-        var outcome = Id is { } id ? await Corrections.SaveAsync("medicine", id, fields!, Context.RequestAborted) : await Corrections.AddMedicineAsync(fields!, Context.RequestAborted);
-        (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo(List + "?done=saved");
-    }
-
-    private async Task DeleteAsync()
-    {
-        try
-        {
-            await Api.DeleteAsync("medicine", Id!.Value, Context.RequestAborted);
-        }
-        catch (ApiNotFoundException)
-        {
-            // Already deleted, which is what was asked for.
-        }
-
-        Nav.NavigateTo($"{List}?done=deleted-{Id}");
-    }
 }

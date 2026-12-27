@@ -1,0 +1,32 @@
+@inject FeedingClient Api
+@inject Household Home
+<LogShell Name="recipe">
+    <Field Name="name" Label="Name" Max="200" />
+    <FoodPicker Label="What's in it" Foods="foods" Kinds="kinds" First="first" />
+    @if (chosen.Count > 0)
+    {
+        <fieldset><legend>How much of each</legend>
+            @foreach (var f in chosen)
+            {
+                <Field Name="@Forms.Amount(f.Id)" Label="@f.Name" Max="200" />
+            }
+            <p class="wrong" id="amounts-error">@Of.Error("amounts")</p>
+        </fieldset>
+    }
+    <Field Name="notes" Label="Notes" Long="true" Max="500" />
+</LogShell>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private IReadOnlyList<Food> foods = [];
+    private IReadOnlyList<FoodKind> kinds = [];
+    private IReadOnlyList<Food> chosen = [];
+    private IReadOnlyList<FoodPicker.Group> first = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        (foods, kinds) = (await Api.FoodsAsync(Home.Zone.Id, default, deleted: true), await Api.FoodKindsAsync(default));
+        chosen = [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))];
+        first = [new("In it now", chosen, [])];
+    }
+}
