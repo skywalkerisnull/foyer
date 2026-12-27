@@ -179,8 +179,10 @@ message GetDoseCheckRequest {
   int32 medicine_id = 1;
   // Left out: now.
   google.protobuf.Timestamp time = 2;
-  // Instead of those two: one already recorded.
+  // Instead of those two: one already recorded, or a feed with vitamin D ticked.
   string client_id = 3;
+  // Instead of a medicine: any that's called vitamin D, as for a tick on a feed. With none, it's fine.
+  bool vitamin_d = 4;
 }
 message GetDoseCheckResponse {
   // Nothing is against it.
@@ -194,7 +196,8 @@ message GetDoseCheckResponse {
 }
 message CreateDoseRequest {
   Dose dose = 1;
-  // Refuse it, under this field's name, when it's too soon or more than the most. Left out, what happened is recorded whatever it was.
+  // Refuse it, under this field's name, when it's too soon or more than the most. Left out, what happened is recorded whatever it was,
+  // even of a medicine deleted since.
   bool only_if_due = 2;
 }
 message CreateDoseResponse { Dose dose = 1; }

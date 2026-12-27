@@ -57,7 +57,14 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
             {
                 var was = MedicineNames.Key(row.Name);
                 Apply(row, sent, taken);
-                if (MedicineNames.Key(row.Name) == was) return;
+                var now = MedicineNames.Key(row.Name);
+                if (now == was) return;
+                // Another medicine once, with doses of its own: they'd count as this one's, and couldn't be told apart again.
+                var others = (await db.Medicines.IgnoreQueryFilters().Where(m => m.IsDeleted && m.Id != row.Id).Select(m => new { m.Id, m.Name }).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == now).Select(m => m.Id).ToList();
+                var problems = new Problems();
+                problems.Unless(others.Count == 0 || !await db.MedicationDoses.IgnoreQueryFilters().AnyAsync(d => others.Contains(d.MedicineId), context.CancellationToken),
+                    "name", $"A deleted medicine was called {row.Name}, and its doses count by that name. Restore that one, or use another name.");
+                problems.ThrowIfAny();
                 // Deleted ones of the old name are this medicine too, and what was given of them goes on counting.
                 foreach (var same in (await db.Medicines.IgnoreQueryFilters().Where(m => m.IsDeleted && m.Id != row.Id).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == was)) same.Name = row.Name;
             }, context.CancellationToken);

@@ -32,19 +32,22 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         var problems = new Problems();
         var id = problems.ClientId(request.ClientId);
         var at = request.Time?.ToDateTime() ?? records.Now;
-        var (which, itself) = (request.MedicineId, (int?)null);
+        var (which, vitaminD, itself, feed) = (request.MedicineId, request.VitaminD, (int?)null, (int?)null);
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
         if (id is not null)
         {
-            var dose = await db.MedicationDoses.AsNoTracking().FirstOrDefaultAsync(d => d.ClientId == id, context.CancellationToken) ?? throw Problems.NotFound(What);
-            (which, at, itself) = (dose.MedicineId, dose.AdministeredAt, dose.Id);
+            if (await db.MedicationDoses.AsNoTracking().FirstOrDefaultAsync(d => d.ClientId == id, context.CancellationToken) is { } dose) (which, vitaminD, at, itself) = (dose.MedicineId, false, dose.AdministeredAt, dose.Id);
+            else if (await db.FeedingEntries.AsNoTracking().FirstOrDefaultAsync(e => e.ClientId == id && e.VitaminDAdministered, context.CancellationToken) is { } entry) (vitaminD, at, feed) = (true, entry.DateTime, entry.Id);
+            else throw Problems.NotFound(What);
         }
 
-        var medicine = await db.Medicines.AsNoTracking().IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == which, context.CancellationToken);
-        problems.Unless(medicine is not null, "medicine_id", "Choose a medicine.");
+        // One recorded may be of a medicine deleted since. One still to be given can't.
+        var medicine = vitaminD ? null : await db.Medicines.AsNoTracking().IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == which && (itself != null || !m.IsDeleted), context.CancellationToken);
+        problems.Unless(vitaminD || medicine is not null, "medicine_id", "Choose a medicine.");
         problems.ThrowIfAny();
-        var clash = await medicines.GetClashAsync(which, at, itself);
-        return new() { Fine = clash is null, Medicine = MedicineGrpcService.ToContract(medicine!, null), Time = at.ToTimestamp(), NearTime = clash?.Near?.ToTimestamp(), Given = clash?.Given ?? 0 };
+        var clash = vitaminD ? await medicines.GetVitaminDClashAsync(at, feed) : await medicines.GetClashAsync(which, at, itself);
+        medicine ??= clash?.Medicine;
+        return new() { Fine = clash is null, Medicine = medicine is null ? null : MedicineGrpcService.ToContract(medicine, null), Time = at.ToTimestamp(), NearTime = clash?.Near?.ToTimestamp(), Given = clash?.Given ?? 0 };
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
@@ -59,8 +62,8 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         // One at a time, or two parents giving it at once would each be told nothing's against it.
         var made = await turns.TakeAsync("doses", () => records.MakeOnceAsync(id, What, Any, async () =>
         {
-            // Checked only if it's new: the medicine may have been deleted since it was first sent.
-            problems.Unless(await IsMedicineAsync(dose.MedicineId, context.CancellationToken), "medicine_id", "Choose a medicine.");
+            // Checked only if it's new. What was given is recorded though its medicine was deleted before this arrived: it counts by name.
+            problems.Unless(await IsMedicineAsync(dose.MedicineId, context.CancellationToken, evenDeleted: !request.OnlyIfDue), "medicine_id", "Choose a medicine.");
             problems.ThrowIfAny();
             problems.Unless(!request.OnlyIfDue || await medicines.GetClashAsync(dose.MedicineId, time) is null, "only_if_due", "It's too soon, or more than the most.");
             problems.ThrowIfAny();
@@ -106,10 +109,10 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
 
     private static bool Any(MedicationDose _) => true;
 
-    private async Task<bool> IsMedicineAsync(int id, CancellationToken ct)
+    private async Task<bool> IsMedicineAsync(int id, CancellationToken ct, bool evenDeleted = false)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return await db.Medicines.AnyAsync(m => m.Id == id, ct);
+        return await (evenDeleted ? db.Medicines.IgnoreQueryFilters() : db.Medicines).AnyAsync(m => m.Id == id, ct);
     }
 
     /// <summary>Deleted medicines too: a dose still says what it was.</summary>

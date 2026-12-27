@@ -61,7 +61,9 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     {
         var feed = new Feed { ClientId = p["client_id"] };
         forms.Fill(feed, p, errors);
-        return errors.Count > 0 ? null : $"Feed recorded, {home.When((await api.AddAsync(feed, ct)).Time)}";
+        if (errors.Count > 0) return null;
+        var made = await AskedAsync(p, errors, "vitamin-d", due => api.AddAsync(feed, ct, due), () => api.VitaminDCheckAsync(feed.Time?.ToDateTime(), ct));
+        return made is null ? null : $"Feed recorded, {home.When(made.Time)}";
     }
 
     private async Task<string?> NappyAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
@@ -164,24 +166,34 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         return errors.Count > 0 ? null : $"Event recorded, {home.When((await api.AddAsync(happened, ct)).Time)}";
     }
 
-    /// <summary>Which dose someone was asked about, so a yes to one isn't a yes to another.</summary>
-    public static string Sure(Posted p) => $"{p.Choice("medicine_id")} {p["date"]} {p["time"]}";
-
     private async Task<string?> DoseAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
     {
         var dose = new Dose { ClientId = p["client_id"] };
         forms.Fill(dose, p, errors);
         if (errors.Count > 0) return null;
-        // What was said is only about that medicine then. One sent later has happened, and is told of afterwards (waits.js).
-        var sure = Sure(p);
+        var made = await AskedAsync(p, errors, $"{dose.MedicineId}", due => api.AddAsync(dose, ct, due), () => api.DoseCheckAsync(dose.MedicineId, dose.Time?.ToDateTime(), ct));
+        return made is null ? null : $"{made.MedicineName} recorded, {home.When(made.Time)}";
+    }
+
+    /// <summary>
+    /// Records something given unless it's early or over the most, and then only on a yes to that: the same medicine, time and reason. So one
+    /// given by somebody else meanwhile is asked about again. What's sent late has happened, and is told of afterwards (waits.js).
+    /// </summary>
+    private async Task<T?> AskedAsync<T>(Posted p, Dictionary<string, string> errors, string what, Func<bool, Task<T>> add, Func<Task<GetDoseCheckResponse>> check) where T : class
+    {
+        if (p["later"] == "true") return await add(false);
         try
         {
-            var made = await api.AddAsync(dose, ct, onlyIfDue: p["sure"] != sure && p["later"] != "true");
-            return $"{made.MedicineName} recorded, {home.When(made.Time)}";
+            return await add(true);
         }
         catch (ApiValidationException e) when (e.Fields.ContainsKey("only_if_due"))
         {
-            errors["sure"] = home.Against(await api.DoseCheckAsync(dose.MedicineId, dose.Time?.ToDateTime(), ct));
+            var against = await check();
+            // No longer so.
+            if (against.Fine) return await add(true);
+            var sure = $"{what} {p["date"]} {p["time"]} {against.NearTime?.Seconds} {against.Given}";
+            if (p["sure"] == sure) return await add(false);
+            (errors["sure"], errors["sure_of"]) = (home.Against(against), sure);
             return null;
         }
     }

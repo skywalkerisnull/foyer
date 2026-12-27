@@ -151,6 +151,27 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task Vitamin_d_on_a_feed_sent_later_is_said_to_be_early()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        int id;
+        using (var api = await app.ApiAsync()) id = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true })).Id;
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        using (var api = await app.ApiAsync()) await api.PostAsync<Dose>("doses", new Dose { MedicineId = id });
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/feed");
+        await page.GetByText("Vitamin D given").ClickAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await BackAsync(app, visit);
+        await Expect(page.Locator("#late-doses")).ToContainTextAsync("Vitamin D at");
+        using var after = await app.ApiAsync();
+        Assert.True(Assert.Single((await after.GetAsync<ListFeedsResponse>("feeds")).Feeds).VitaminD);
+    }
+
+    [Fact]
     public async Task What_cant_be_saved_is_said_while_it_can_be_put_right()
     {
         await using var app = await FeedingApp.StartAsync(Containers);

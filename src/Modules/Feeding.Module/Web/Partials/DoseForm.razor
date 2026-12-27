@@ -27,11 +27,7 @@ else if (medicines is not null)
         }
         <When />
         <Field Name="notes" Label="Notes" Long="true" Max="500" />
-        @if (Of.Error("sure") is { } against)
-        {
-            <div class="wrong" role="alert" id="sure-error"><p>@against</p><p>Nothing has been recorded.</p></div>
-            <label class="pick"><input type="checkbox" name="sure" value="@Logbook.Sure(Of.Posted)" aria-describedby="sure-error" />It was given. Record it anyway</label>
-        }
+        <AskSure />
     </LogShell>
 }
 

@@ -21,12 +21,14 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
 
     public async Task<IReadOnlyList<Medicine>> MedicinesAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines", null, ct)).Medicines;
 
-    public Task<Feed> AddAsync(Feed feed, CancellationToken ct) => SendAsync<Feed>(HttpMethod.Post, At + "feeds", feed, ct);
+    /// <summary><paramref name="onlyIfDue"/> is about its vitamin D, as for a dose.</summary>
+    public Task<Feed> AddAsync(Feed feed, CancellationToken ct, bool onlyIfDue = false) => SendAsync<Feed>(HttpMethod.Post, At + (onlyIfDue ? "feeds?only_if_due=true" : "feeds"), feed, ct);
     public Task<Nappy> AddAsync(Nappy nappy, CancellationToken ct) => SendAsync<Nappy>(HttpMethod.Post, At + "nappies", nappy, ct);
     public Task<Sleep> AddAsync(Sleep sleep, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps", sleep, ct);
     /// <summary><paramref name="onlyIfDue"/>: refused, for "only_if_due", when it's too soon or over the most.</summary>
     public Task<Dose> AddAsync(Dose dose, CancellationToken ct, bool onlyIfDue = false) => SendAsync<Dose>(HttpMethod.Post, At + (onlyIfDue ? "doses?only_if_due=true" : "doses"), dose, ct);
     public Task<GetDoseCheckResponse> DoseCheckAsync(int medicine, DateTime? at, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?medicine_id={medicine}{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
+    public Task<GetDoseCheckResponse> VitaminDCheckAsync(DateTime? at, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?vitamin_d=true{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
     public Task<GetDoseCheckResponse> DoseCheckAsync(Guid client, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?client_id={client}", null, ct);
     public Task<Measurement> AddAsync(Measurement measured, CancellationToken ct) => SendAsync<Measurement>(HttpMethod.Post, At + "measurements", measured, ct);
     public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);

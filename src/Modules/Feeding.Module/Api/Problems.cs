@@ -43,7 +43,7 @@ internal sealed class Problems
         }
 
         var at = sent.ToDateTime();
-        Unless(at <= now.AddMinutes(5), field, "That time hasn't come yet.");
+        Unless(at <= now + Feeding.Services.MedicationService.Ahead, field, "That time hasn't come yet.");
         Unless(at.Year >= 2000, field, "Check the date.");
         return at;
     }

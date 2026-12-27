@@ -137,4 +137,106 @@ public class MedicineSafetyTests(Containers containers)
         Assert.Contains("Medicine, last given", found);
         Assert.DoesNotContain("never given", found);
     }
+
+    /// <summary>Phones' clocks differ, so a time a few minutes ahead is taken. It has to count at once.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task One_timed_a_few_minutes_ahead_counts_already(bool onAFeed)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var medicine = await api.PostAsync<Medicine>("medicines", Of("Vitamin D"));
+        var ahead = Rest.Ago(-4 / 60.0);
+        if (onAFeed) await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = ahead });
+        else await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = ahead });
+        var status = await StatusAsync(api, medicine.Id);
+        Assert.Equal((MedicineState.Waiting, ahead, ahead.ToDateTime().AddHours(4)), (status.State, status.LastDoseTime, status.NextDoseTime.ToDateTime()));
+        Assert.Equal(MedicineState.Waiting, Assert.Single((await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines).Status.State);
+        Assert.Equal(MedicineState.Waiting, Assert.Single((await api.GetAsync<GetTodayResponse>("today?time_zone=UTC")).Medicines).Status.State);
+    }
+
+    [Fact]
+    public async Task One_given_before_its_medicine_was_deleted_is_still_taken_when_it_arrives()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var first = await api.PostAsync<Medicine>("medicines", Of("Panadol"));
+        await api.SendAsync<DeleteMedicineResponse>(HttpMethod.Delete, $"medicines/{first.Id}");
+        var again = await api.PostAsync<Medicine>("medicines", Of("Panadol"));
+        // Whoever is still asking chooses one there is.
+        Assert.Contains("medicine_id", await api.RefusedAsync(HttpMethod.Post, "doses?only_if_due=true", new Dose { MedicineId = first.Id }));
+        Assert.Equal("Panadol", (await api.PostAsync<Dose>("doses", new Dose { MedicineId = first.Id, Time = Rest.Ago(1) })).MedicineName);
+        Assert.Equal(MedicineState.Waiting, (await StatusAsync(api, again.Id)).State);
+        Assert.Contains("medicine_id", await api.RefusedAsync(HttpMethod.Post, "doses", new Dose { MedicineId = 999 }));
+    }
+
+    [Fact]
+    public async Task A_rename_doesnt_take_a_deleted_ones_doses()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var nurofen = await api.PostAsync<Medicine>("medicines", Of("Nurofen"));
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = nurofen.Id, Time = Rest.Ago(1) });
+        await api.SendAsync<DeleteMedicineResponse>(HttpMethod.Delete, $"medicines/{nurofen.Id}");
+        var panadol = await api.PostAsync<Medicine>("medicines", Of("Panadol"));
+        panadol.Name = " nurofen";
+        Assert.Contains("deleted", (await api.RefusedAsync(HttpMethod.Put, $"medicines/{panadol.Id}", panadol))["name"]);
+        Assert.Equal(MedicineState.Safe, (await StatusAsync(api, panadol.Id)).State);
+        Assert.Equal(MedicineState.Waiting, (await api.PostAsync<Medicine>("medicines", Of("Nurofen"))).Status.State);
+        // A deleted one nothing was ever given of is in nobody's way, nor is one's own old name.
+        var typo = await api.PostAsync<Medicine>("medicines", Of("Iron"));
+        await api.SendAsync<DeleteMedicineResponse>(HttpMethod.Delete, $"medicines/{typo.Id}");
+        foreach (var name in (string[])["Iron", "Panadol"])
+        {
+            panadol.Name = name;
+            panadol = await api.PutAsync<Medicine>($"medicines/{panadol.Id}", panadol);
+        }
+    }
+
+    [Fact]
+    public async Task Vitamin_d_on_a_feed_is_asked_about_as_the_medicine_is()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        const string IfDue = "feeds?only_if_due=true";
+        // With no such medicine there's no rule to break.
+        await api.PostAsync<Feed>(IfDue, new Feed { Breast = true, VitaminD = true, Time = Rest.Ago(60) });
+        await api.PostAsync<Feed>(IfDue, new Feed { Breast = true, VitaminD = true, Time = Rest.Ago(59) });
+        var drops = await api.PostAsync<Medicine>("medicines", Of("Vit D drops", 20));
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = drops.Id, Time = Rest.Ago(1) });
+        Assert.Contains("only_if_due", await api.RefusedAsync(HttpMethod.Post, IfDue, new Feed { Breast = true, VitaminD = true }));
+        await api.PostAsync<Feed>(IfDue, new Feed { Breast = true });
+
+        async Task<string> SaveAsync(string page, params (string, string?)[] typed)
+        {
+            using var answer = await browser.SubmitAsync(page, "log-feed", [("breast", "true"), ("vitamin_d", "true"), .. typed]);
+            return await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        }
+
+        async Task<int> GivenAsync() => (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds.Count(f => f.VitaminD);
+        static string Sure(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"sure\" value=\"([^\"]+)\"").Groups[1].Value;
+        var asked = await SaveAsync(await browser.PageAsync("/feeding/log/feed"));
+        Assert.Contains("needs 20h between doses", Browsing.Words(asked));
+        Assert.Equal(2, await GivenAsync());
+        // The yes was to what was said, and not to another given since.
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = drops.Id, Time = Rest.Ago(0.5) });
+        var again = await SaveAsync(asked, ("sure", Sure(asked)));
+        Assert.Contains("Nothing has been recorded", Browsing.Words(again));
+        await SaveAsync(again, ("sure", Sure(again)));
+        Assert.Equal(3, await GivenAsync());
+        // Sent late, it's recorded, and said afterwards.
+        var id = Rest.NewId();
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, ClientId = id });
+        Assert.Contains("Vit D drops at", Browsing.Words(await browser.PageAsync($"/feeding/doses/late?id={id}")));
+    }
+
+    [Fact]
+    public async Task Vitamin_d_given_only_on_a_feed_long_ago_was_still_given()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var drops = await api.PostAsync<Medicine>("medicines", Of("Vitamin D"));
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = Rest.Ago(24 * 9) });
+        Assert.Equal(feed.Time, (await StatusAsync(api, drops.Id)).LastDoseTime);
+    }
 }

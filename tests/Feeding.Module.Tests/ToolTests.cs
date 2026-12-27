@@ -172,6 +172,11 @@ public class ToolTests(Containers containers)
         Assert.Contains("“Paracetamol” was given at", early);
         Assert.Contains("needs 4h between doses", early);
         await helper.ReadAsync("log_dose", new { medicineId = id, clientId = again });
+        await helper.AskAsync("add_medicine", new { name = "Vitamin D", hoursBetween = 20 });
+        await helper.ReadAsync("log_feed", new { breastMinutes = 5, vitaminD = true });
+        var (second, _) = await helper.AskAsync("log_feed", new { breastMinutes = 6, vitaminD = true });
+        Assert.Contains("needs 20h between doses", second);
+        await helper.ReadAsync("log_feed", new { breastMinutes = 7 });
         var (guide, _) = await helper.AskAsync("change_formula_settings", new { feedsPerDay = 6, adjustmentPercent = 20 });
         Assert.Contains("Feeds a day: 6. It was: ", guide);
         Assert.Contains("Adjustment: 20%. It was: 0%.", guide);

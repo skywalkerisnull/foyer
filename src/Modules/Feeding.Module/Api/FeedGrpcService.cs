@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class FeedGrpcService(Records records, FeedingService feeds) : FeedService.FeedServiceBase
+internal sealed class FeedGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines) : FeedService.FeedServiceBase
 {
     private const string What = "Feed";
 
@@ -31,7 +31,15 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds) : F
         var problems = new Problems();
         var entry = new FeedingEntry { ClientId = problems.ClientId(feed.ClientId), DateTime = problems.Time(feed.Time, "time", records.Now) };
         Apply(entry, feed, problems);
-        return new() { Feed = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsFeed, () => feeds.CreateEntryAsync(entry), context.CancellationToken)) };
+        // Vitamin D is a dose too, and takes its turn with them.
+        return new() { Feed = ToContract(feed.VitaminD ? await turns.TakeAsync("doses", MakeAsync, context.CancellationToken) : await MakeAsync()) };
+
+        Task<FeedingEntry> MakeAsync() => records.MakeOnceAsync(entry.ClientId, What, IsFeed, async () =>
+        {
+            problems.Unless(!request.OnlyIfDue || !feed.VitaminD || await medicines.GetVitaminDClashAsync(entry.DateTime) is null, "only_if_due", "It's too soon for vitamin D, or more than the most.");
+            problems.ThrowIfAny();
+            return await feeds.CreateEntryAsync(entry);
+        }, context.CancellationToken);
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

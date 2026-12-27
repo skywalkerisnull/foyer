@@ -90,7 +90,7 @@
   // Only their ids are kept, over the reload that follows, until they've been read.
   const SENT = 'feeding.doses';
   const late = async () => {
-    const queued = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'dose').map(change => foyer.field(change, 'client_id'));
+    const queued = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'dose' || foyer.field(change, 'vitamin_d') === 'true').map(change => foyer.field(change, 'client_id'));
     const ids = [...new Set([...JSON.parse(sessionStorage.getItem(SENT) ?? '[]'), ...queued])];
     if (ids.length === 0) return;
     sessionStorage.setItem(SENT, JSON.stringify(ids));

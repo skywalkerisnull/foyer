@@ -18,6 +18,7 @@
     <label class="pick"><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" />Vitamin D given</label>
     <When />
     <Field Name="notes" Label="Notes" Long="true" Max="4000" />
+    <AskSure Before="Vitamin D: " Label="Vitamin D was given. Record it anyway" />
 </LogShell>
 
 @code {

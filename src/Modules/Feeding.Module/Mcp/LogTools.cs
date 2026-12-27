@@ -21,15 +21,24 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     private const string Notes = "Leave out to keep them; empty takes them away.";
     private const string Attached = "How the baby attached: A good attachment, B none, C no suck, D uncoordinated, E good rhythm.";
 
-    [Rpc("CreateFeed")]
+    [Rpc("CreateFeed", "GetDoseCheck")]
     [McpServerTool(Name = "log_feed", Title = "Log a feed", Destructive = false, OpenWorld = false)]
-    [Description("Logs a feed: breast, expressed milk (ebm), formula, or more than one. An amount or minutes is enough to say which. Vitamin D is ticked on the feed it was given with. One in the last five minutes also ends a sleep that's under way.")]
+    [AsksFirst(Says = nameof(SaysFeed))]
+    [Description("Logs a feed: breast, expressed milk (ebm), formula, or more than one. An amount or minutes is enough to say which. Vitamin D is ticked on the feed it was given with, and asks first when it was too soon for the medicine of that name. One in the last five minutes also ends a sleep that's under way.")]
     public async Task<string> Feed(int? breastMinutes = null, int? ebmMl = null, int? formulaMl = null, [Description("For a breastfeed without minutes.")] bool breast = false, [Description("For expressed milk without an amount.")] bool ebm = false,
         [Description("For formula without an amount.")] bool formula = false, bool vitaminD = false, [Description(Attached)] string? attachment = null, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
     {
         var feed = new Feed { ClientId = Telling.IdOr(clientId), Time = tell.At(time), Breast = breast, Ebm = ebm, Formula = formula, VitaminD = vitaminD };
         Fill(feed, breastMinutes, ebmMl, formulaMl, attachment, notes);
-        return tell.Of(await api.AddAsync(feed, ct));
+        return tell.Of(await api.AddAsync(feed, ct, onlyIfDue: vitaminD && (await api.VitaminDCheckAsync(feed.Time?.ToDateTime(), ct)).Fine));
+    }
+
+    [Rpc("GetDoseCheck")]
+    private async Task<string?> SaysFeed(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        if (!Telling.HeldOr<bool>(call, "vitaminD") || await IsRecordedAsync(call, ct)) return null;
+        var check = await api.VitaminDCheckAsync(tell.At(Telling.HeldOr<string>(call, "time"))?.ToDateTime(), ct);
+        return check.Fine ? null : $"Record a feed with vitamin D, given at {tell.Said(check.Time)}. {tell.Against(check)}";
     }
 
     [Rpc("GetFeed", "UpdateFeed")]
@@ -125,22 +134,24 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("GetDoseCheck")]
     private async Task<string?> SaysDose(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
-        // Sent again because no answer came: it's recorded already, and isn't in its own way.
-        if (Guid.TryParse(Telling.HeldOr<string>(call, "clientId"), out var sent))
-        {
-            try
-            {
-                await api.DoseCheckAsync(sent, ct);
-                return null;
-            }
-            catch (ApiNotFoundException)
-            {
-                // The first time.
-            }
-        }
-
+        if (await IsRecordedAsync(call, ct)) return null;
         var check = await api.DoseCheckAsync(Telling.Held<int>(call, "medicineId"), tell.At(Telling.HeldOr<string>(call, "time"))?.ToDateTime(), ct);
         return check.Fine ? null : $"Record that {AsksFirstAttribute.Named(check.Medicine.Name)} was given at {tell.Said(check.Time)}. {tell.Against(check)}";
+    }
+
+    /// <summary>Sent again because no answer came: it's recorded already, and isn't in its own way.</summary>
+    private async Task<bool> IsRecordedAsync(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        if (!Guid.TryParse(Telling.HeldOr<string>(call, "clientId"), out var sent)) return false;
+        try
+        {
+            await api.DoseCheckAsync(sent, ct);
+            return true;
+        }
+        catch (ApiNotFoundException)
+        {
+            return false;
+        }
     }
 
     [Rpc("GetDose", "UpdateDose")]

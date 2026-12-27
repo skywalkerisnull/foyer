@@ -92,7 +92,11 @@ message ListFeedsRequest {
 message ListFeedsResponse { repeated Feed feeds = 1; }
 message GetFeedRequest { int32 id = 1; }
 message GetFeedResponse { Feed feed = 1; }
-message CreateFeedRequest { Feed feed = 1; }
+message CreateFeedRequest {
+  Feed feed = 1;
+  // Refuse it, under this field's name, when its vitamin D is too soon or more than the most of a medicine called that.
+  bool only_if_due = 2;
+}
 message CreateFeedResponse { Feed feed = 1; }
 message UpdateFeedRequest { Feed feed = 1; }
 message UpdateFeedResponse { Feed feed = 1; }

@@ -248,6 +248,9 @@ public class MedicationService
 
     // ── Status ───────────────────────────────────────────────────────────────
 
+    /// <summary>How far ahead of the server a phone's clock may be. A dose timed there is taken, so it counts from the moment it is.</summary>
+    public static readonly TimeSpan Ahead = TimeSpan.FromMinutes(5);
+
     public async Task<List<MedicineStatus>> GetActiveStatusesAsync()
     {
         using var db = _contextFactory.CreateDbContext();
@@ -259,7 +262,7 @@ public class MedicationService
         if (meds.Count == 0) return new List<MedicineStatus>();
 
         var now = DateTime.UtcNow;
-        var given = await GivenAsync(db, meds, now.AddHours(-meds.Max(WindowHours)), now);
+        var given = await GivenAsync(db, meds, now.AddHours(-meds.Max(WindowHours)), now + Ahead);
         var result = new List<MedicineStatus>(meds.Count);
         foreach (var med in meds) result.Add(BuildStatus(med, given[med.Id], now));
         return result;
@@ -272,14 +275,14 @@ public class MedicationService
         if (med == null) return null;
 
         var now = DateTime.UtcNow;
-        return BuildStatus(med, (await GivenAsync(db, [med], now.AddHours(-WindowHours(med)), now))[med.Id], now);
+        return BuildStatus(med, (await GivenAsync(db, [med], now.AddHours(-WindowHours(med)), now + Ahead))[med.Id], now);
     }
 
     /// <summary>
     /// When each was given, newest first, by its name and not only its record: one deleted and added again, or recorded twice, is still the
     /// same medicine to the baby. Vitamin D ticked on a feed is a dose of a medicine called that.
     /// </summary>
-    private static async Task<Dictionary<int, List<DateTime>>> GivenAsync(FeedingContext db, List<Medicine> meds, DateTime from, DateTime to, int? except = null)
+    private static async Task<Dictionary<int, List<DateTime>>> GivenAsync(FeedingContext db, List<Medicine> meds, DateTime from, DateTime to, int? except = null, int? exceptFeed = null)
     {
         var called = (await db.Medicines.IgnoreQueryFilters().Select(m => new { m.Id, m.Name }).ToListAsync()).ToLookup(m => MedicineNames.Key(m.Name), m => m.Id);
         var ids = meds.SelectMany(m => called[MedicineNames.Key(m.Name)]).Distinct().ToList();
@@ -287,11 +290,12 @@ public class MedicationService
             .Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= from && d.AdministeredAt <= to && d.Id != except)
             .Select(d => new { d.MedicineId, d.AdministeredAt }).ToListAsync();
         var feeds = meds.Any(m => MedicineNames.IsVitaminD(m.Name))
-            ? await db.FeedingEntries.Where(e => e.VitaminDAdministered && e.DateTime >= from && e.DateTime <= to).Select(e => e.DateTime).ToListAsync()
+            ? await db.FeedingEntries.Where(e => e.VitaminDAdministered && e.DateTime >= from && e.DateTime <= to && e.Id != exceptFeed).Select(e => e.DateTime).ToListAsync()
             : [];
         // Before all that matters, the last there was: "never given" is only said when it's so.
         var before = await db.MedicationDoses.Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt < from).GroupBy(d => d.MedicineId)
             .Select(g => new { MedicineId = g.Key, AdministeredAt = g.Max(d => d.AdministeredAt) }).ToListAsync();
+        if (meds.Any(m => MedicineNames.IsVitaminD(m.Name)) && await db.FeedingEntries.Where(e => e.VitaminDAdministered && e.DateTime < from).MaxAsync(e => (DateTime?)e.DateTime) is { } fed) feeds.Add(fed);
         return meds.ToDictionary(m => m.Id, m =>
         {
             var same = called[MedicineNames.Key(m.Name)].ToHashSet();
@@ -299,14 +303,24 @@ public class MedicationService
         });
     }
 
-    /// <summary>What's against giving this medicine then, or null. <paramref name="except"/> is a dose already recorded, asked about itself.</summary>
-    public async Task<DoseClash?> GetClashAsync(int medicineId, DateTime at, int? except = null)
+    /// <summary>What's against giving this medicine then, or null. <paramref name="except"/> is a dose already recorded, asked about itself, and <paramref name="exceptFeed"/> a feed it was ticked on.</summary>
+    public async Task<DoseClash?> GetClashAsync(int medicineId, DateTime at, int? except = null, int? exceptFeed = null)
     {
         using var db = _contextFactory.CreateDbContext();
         var med = await db.Medicines.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == medicineId);
         if (med is null) return null;
         var hours = WindowHours(med);
-        return Clash(med, (await GivenAsync(db, [med], at.AddHours(-hours), at.AddHours(hours), except))[med.Id], at);
+        return Clash(med, (await GivenAsync(db, [med], at.AddHours(-hours), at.AddHours(hours), except, exceptFeed))[med.Id], at);
+    }
+
+    /// <summary>The same for vitamin D ticked on a feed: null too when no medicine is called that, as then there's no rule.</summary>
+    public async Task<DoseClash?> GetVitaminDClashAsync(DateTime at, int? exceptFeed = null)
+    {
+        List<Medicine> all;
+        using (var db = _contextFactory.CreateDbContext()) all = await db.Medicines.OrderBy(m => m.Id).ToListAsync();
+        foreach (var med in all.Where(m => MedicineNames.IsVitaminD(m.Name)))
+            if (await GetClashAsync(med.Id, at, exceptFeed: exceptFeed) is { } clash) return clash;
+        return null;
     }
 
     internal static DoseClash? Clash(Medicine med, IReadOnlyList<DateTime> others, DateTime at)
@@ -338,7 +352,7 @@ public class MedicationService
         {
             var last = recentDoses[0];
             status.LastDoseAt = last;
-            status.TimeSinceLastDose = now - last;
+            status.TimeSinceLastDose = last > now ? TimeSpan.Zero : now - last;
 
             var nextAllowed = last.AddHours(med.IntervalHours);
             if (nextAllowed > now)
