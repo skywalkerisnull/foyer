@@ -106,16 +106,16 @@
   // The tapped tab is the lit one straight away, and the old one again if this page is come back to.
   let lit = null;
   const light = tab => {
-    const old = tab.closest('nav').querySelector('[aria-current=page]');
-    if (old === tab) return;
+    const old = [...tab.closest('nav').querySelectorAll('[aria-current=page]')];
+    if (old.includes(tab)) return;
     lit = { tab, old };
-    old?.removeAttribute('aria-current');
+    for (const a of old) a.removeAttribute('aria-current');
     tab.setAttribute('aria-current', 'page');
   };
   const unlight = () => {
     if (!lit) return;
     lit.tab.removeAttribute('aria-current');
-    lit.old?.setAttribute('aria-current', 'page');
+    for (const a of lit.old) a.setAttribute('aria-current', 'page');
     lit = null;
   };
   window.addEventListener('pageshow', event => { if (event.persisted) unlight(); });
