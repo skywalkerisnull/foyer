@@ -32,6 +32,9 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
 
     public int MinutesSince(Timestamp at) => Math.Max(0, (int)(clock.GetUtcNow() - at.ToDateTimeOffset()).TotalMinutes);
 
+    /// <summary>To the end of the minute: "in 5m" is never too soon.</summary>
+    public int MinutesUntil(Timestamp at) => Math.Max(0, (int)Math.Ceiling((at.ToDateTimeOffset() - clock.GetUtcNow()).TotalMinutes));
+
     /// <summary>Whether a breastfeed nobody has said the length of may still be going: after three hours it was only never timed.</summary>
     public bool StillGoing(Timestamp began) => began.ToDateTimeOffset() <= clock.GetUtcNow() && MinutesSince(began) < 180;
 

@@ -6,12 +6,13 @@
 <PageTitle>Vitamin D</PageTitle>
 @if (answer is not null)
 {
-    <div class="wrap narrow fd" id="vitamin-d" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+    <div class="wrap narrow fd" id="vitamin-d" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
         <div class="head"><h1>Vitamin D</h1></div>
         <section id="live-vitamin-d" data-fresh>
-            <p class="state"><Icon Name="@(answer.Days[^1].Given ? "check" : "bell")" /><strong>@(answer.Days[^1].Given ? "Given today" : "Not given yet today")</strong></p>
-            <dl class="sums">
+            <p class="state"><Icon Name="@(answer.Days[^1].Given ? "check" : "bell")" /><strong>@(answer.Days[^1].Given ? "Given today" : "Not given yet today")</strong>@(How.Length > 0 ? $", {How}" : "")</p>
+            <dl class="sums three" style="@Marks.Colour("dose")">
                 <div><dt>Given</dt><dd><b>@answer.DaysGiven of @answer.Days.Count days</b></dd></div>
+                <div><dt>That's</dt><dd><b>@(100 * answer.DaysGiven / answer.Days.Count)%</b></dd></div>
                 <div><dt>Without a gap</dt><dd><b>@Words.Count(answer.DaysInARow, "day", "days") in a row</b></dd></div>
             </dl>
             <ol class="days">
@@ -30,21 +31,32 @@
                         <span class="unseen">@(Home.Day(date) is { Length: > 0 } name ? name : "today"): @(day.Given ? "given" : "not given")</span></li>
                 }
             </ol>
+            <p class="key"><span><Icon Name="check" />Given</span><span><b aria-hidden="true">–</b>Not given</span></p>
+            @if (Rights.Log)
+            {
+                <div class="btns">
+                    @foreach (var m in medicines)
+                    {
+                        <LogLink Kind="dose" Medicine="m.Id" Class="btn p"><Icon Name="plus" />Give @m.Name</LogLink>
+                    }
+                    <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
+                </div>
+            }
         </section>
         <p class="n">Tick it when you log a feed, or give a medicine called “Vitamin D”.</p>
-        @if (Rights.Log)
-        {
-            <div class="btns"><a class="btn" href="/feeding/log/feed">Log a feed</a></div>
-        }
     </div>
 }
 
 @code {
     private GetVitaminDResponse? answer;
+    private IReadOnlyList<Medicine> medicines = [];
     private string version = "";
+    private string How => Words.And([.. new[] { answer!.FeedsToday > 0 ? $"{Words.Count(answer.FeedsToday, "time", "times")} with a feed" : "", answer.DosesToday > 0 ? Words.Count(answer.DosesToday, "time", "times") + " as a medicine" : "" }.Where(s => s.Length > 0)]);
+
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
         answer = await Api.VitaminDAsync(Home.Zone.Id, default);
+        if (answer.MedicineIds.Count > 0) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];
     }
 }

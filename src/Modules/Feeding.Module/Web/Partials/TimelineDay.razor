@@ -23,7 +23,7 @@
                     {
                         <strong>@e.Title</strong>
                     }
-                    <small>@(e.Deleted ? Words.Before("Deleted") : "")@e.Detail</small>
+                    <small>@(e.Deleted ? Words.Before(e.DeleteTime is { } gone ? $"Deleted {Home.When(gone)}" : "Deleted") : "")@e.Detail</small>
                 </span>
                 @if (Rights.Log && e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
                 {

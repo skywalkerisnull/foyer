@@ -1,3 +1,4 @@
+using Feeding.Contracts.V1;
 using Feeding.Module.Auth;
 using Feeding.Module.Web.Partials;
 using Foyer;
@@ -66,6 +67,25 @@ internal static class FeedingEndpoints
             }
 
             return Results.LocalRedirect("/feeding/medicines?done=restored");
+        });
+        // Stopping one, or giving it again, without opening it. What it's to be is said, so that pressed twice is the same as once.
+        routes.MapPost("/medicines/{id:int}/given", async (int id, [FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, CancellationToken ct) =>
+        {
+            rights.Need("medicine");
+            for (var again = true; ; again = false)
+            {
+                var medicine = await api.GetAsync<Medicine>("medicine", id, ct);
+                medicine.Active = form["given"] == "true";
+                try
+                {
+                    await api.ChangeAsync("medicine", id, medicine, home.Zone.Id, ct);
+                    return Results.LocalRedirect($"/feeding/medicines?done={(medicine.Active ? "started" : "stopped")}");
+                }
+                catch (ApiChangedException) when (again)
+                {
+                    // Its rules were changed just then: those stay.
+                }
+            }
         });
         routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
         {
