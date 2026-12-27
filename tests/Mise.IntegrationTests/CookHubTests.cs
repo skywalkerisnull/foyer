@@ -12,7 +12,7 @@ namespace Mise.IntegrationTests;
 /// <c>/hubs/cook</c> (ADR-0004): open pages watch a session and hear <c>changed(id, version)</c> after every commit.
 /// The hub carries no state and takes no changes; an unauthenticated request gets 401, never a sign-in redirect.
 /// </summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class CookHubTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

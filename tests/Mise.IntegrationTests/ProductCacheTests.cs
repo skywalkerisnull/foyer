@@ -6,7 +6,7 @@ using Mise.Server.Data;
 namespace Mise.IntegrationTests;
 
 /// <summary>Products found are kept, and the same words answered from what was kept.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class ProductCacheTests(MiseFixture fixture)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

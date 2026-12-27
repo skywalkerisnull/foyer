@@ -9,7 +9,7 @@ namespace Mise.IntegrationTests;
 /// "Check you have these": the shopping list says why an item is worth checking at home (on hand, a usual pantry staple,
 /// or out-of-season garden produce) and whether someone has answered; "Remember it's in the pantry" adds it to the pantry.
 /// </summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class ShoppingChecksApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

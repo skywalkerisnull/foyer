@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace Mise.IntegrationTests;
 
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class PantryAndCookingApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

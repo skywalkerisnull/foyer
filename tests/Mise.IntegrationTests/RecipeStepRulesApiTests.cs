@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>Step timing rules on <c>Recipe.method</c>: storage, the <c>steps</c> mirror and carry-over for steps-only clients.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class RecipeStepRulesApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

@@ -12,7 +12,7 @@ namespace Mise.IntegrationTests;
 /// worked-out number (or a phone still running the old panel.js) posted it, and the meal was stored with fixed servings
 /// (shown on the shopping list as "1" with "Reset to who's eating"); a meal planned across days fixed every day.
 /// </summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class ServingsLeftAsWorkedOutTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
