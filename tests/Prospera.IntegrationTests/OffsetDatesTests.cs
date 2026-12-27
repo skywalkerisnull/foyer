@@ -154,7 +154,8 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         // As on the server: a user who owns the database, and is nobody special.
         var own = new Npgsql.NpgsqlConnectionStringBuilder(fixture.NewDatabase());
         var name = own.Database!;
-        await using (var admin = new Npgsql.NpgsqlConnection(new Npgsql.NpgsqlConnectionStringBuilder(own.ConnectionString) { Database = "postgres", Pooling = false }.ConnectionString))
+        var admins = new Npgsql.NpgsqlConnectionStringBuilder(own.ConnectionString) { Database = "postgres", Pooling = false }.ConnectionString;
+        await using (var admin = new Npgsql.NpgsqlConnection(admins))
         {
             await admin.OpenAsync(ct);
             foreach (var sql in new[] { $"CREATE ROLE {name} LOGIN PASSWORD 'invented'", $"ALTER DATABASE {name} OWNER TO {name}" })
@@ -184,7 +185,14 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(new[] { one, two }.Order(), kept.Select(o => o.OffsetId).Order());
         Assert.All(kept, o => Assert.Equal((debt, null, null), (o.LoanId, o.From, o.To)));
         Assert.Equal(2, kept.Select(o => o.Id).Distinct().Count());
-        await db.Database.EnsureDeletedAsync(ct);
+
+        // By the administrator: its owner may not send away Postgres' own vacuum, if that's in it just then.
+        await db.Database.CloseConnectionAsync();
+        await using var last = new Npgsql.NpgsqlConnection(admins);
+        await last.OpenAsync(ct);
+        await using var drop = last.CreateCommand();
+        drop.CommandText = $"DROP DATABASE {name} WITH (FORCE)";
+        await drop.ExecuteNonQueryAsync(ct);
     }
 
     [Fact]

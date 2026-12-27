@@ -25,7 +25,7 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
         {
             if (only is null) await ListAsync(person, connection, ct);
             // The longest unread first, so one that always fails doesn't keep the rest waiting.
-            foreach (var calendar in await db.Calendars.AsNoTracking().Where(c => c.PersonId == person && c.IsListed && c.Sharing != CalendarEntity.NotShared && (only == null || c.Id == only))
+            foreach (var calendar in await db.Calendars.AsNoTracking().Where(c => c.PersonId == person && c.Address == null && c.IsListed && c.Sharing != CalendarEntity.NotShared && (only == null || c.Id == only))
                 .OrderBy(c => c.ReadAt != null).ThenBy(c => c.ReadAt).ThenBy(c => c.Id).ToListAsync(ct))
             {
                 try
@@ -91,8 +91,8 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
         }
 
         var ids = found.Select(f => f.Id).ToList();
-        await db.CalendarEvents.Where(e => db.Calendars.Any(c => c.Id == e.CalendarId && c.PersonId == person && !ids.Contains(c.SourceId))).ExecuteDeleteAsync(ct);
-        await db.Calendars.Where(c => c.PersonId == person && c.IsListed && !ids.Contains(c.SourceId)).ExecuteUpdateAsync(c => c.SetProperty(x => x.IsListed, false).SetProperty(x => x.ReadAt, (DateTimeOffset?)null), ct);
+        await db.CalendarEvents.Where(e => db.Calendars.Any(c => c.Id == e.CalendarId && c.PersonId == person && c.Address == null && !ids.Contains(c.SourceId))).ExecuteDeleteAsync(ct);
+        await db.Calendars.Where(c => c.PersonId == person && c.Address == null && c.IsListed && !ids.Contains(c.SourceId)).ExecuteUpdateAsync(c => c.SetProperty(x => x.IsListed, false).SetProperty(x => x.ReadAt, (DateTimeOffset?)null), ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -158,7 +158,7 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
     private static string Day(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd'T'00:00:00'Z'", CultureInfo.InvariantCulture);
 
     /// <summary>To fit, without what the database can't keep, and never half an emoji.</summary>
-    private static string Cut(string text, int most)
+    internal static string Cut(string text, int most)
     {
         text = text.Replace("\0", "", StringComparison.Ordinal);
         return text.Length <= most ? text : text[..(char.IsHighSurrogate(text[most - 1]) ? most - 1 : most)];
@@ -219,7 +219,7 @@ internal sealed class CalendarWatch(IServiceScopeFactory scopes, TimeProvider cl
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         var all = await db.Connections.AsNoTracking().Where(c => c.Service == ConnectionStore.Microsoft365 && c.PersonId != null && c.State != ConnectionEntity.NeedsAgain)
-            .Select(c => new { c.Id, Person = c.PersonId!.Value, Waiting = db.Calendars.Any(x => x.PersonId == c.PersonId && x.IsListed && x.Sharing != CalendarEntity.NotShared && x.ReadAt == null) }).ToListAsync(ct);
+            .Select(c => new { c.Id, Person = c.PersonId!.Value, Waiting = db.Calendars.Any(x => x.PersonId == c.PersonId && x.Address == null && x.IsListed && x.Sharing != CalendarEntity.NotShared && x.ReadAt == null) }).ToListAsync(ct);
         var now = clock.GetUtcNow();
         var due = all.Where(c => !tried.TryGetValue(c.Id, out var last) || now - last >= (c.Waiting ? Unread : Every)).ToList();
         foreach (var gone in tried.Keys.Except(all.Select(c => c.Id))) tried.TryRemove(gone, out _);

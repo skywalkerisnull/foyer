@@ -26,5 +26,5 @@ tokens there'd be several places to look when something stops, and several to le
 
 - Foyer's registration at Entra needs one more address to come back to (`/connections/microsoft-365/callback`) and the delegated Graph permission `Calendars.Read`.
 - Home Assistant takes events only from an administrator's token. With another's, Foyer can still read what that person can see.
-- Only the account someone signs in to Foyer with can be connected. Calendars from elsewhere will come by their subscription address ([ADR-0010](0010-the-shared-calendar.md)).
+- Only the account someone signs in to Foyer with can be connected. Calendars from elsewhere come by their address on the web ([ADR-0010](0010-the-shared-calendar.md)).
 - One of each: a second Home Assistant or a second Microsoft account for one person isn't possible yet.

@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227154252_PeopleZones";
+    public override string LastMigrationId => "20261227193831_WebCalendars";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -225,6 +225,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<string>("Address")
+                    .HasColumnType("text")
+                    .HasColumnName("address");
+
                 b.Property<bool>("IsListed")
                     .HasColumnType("boolean")
                     .HasColumnName("is_listed");
@@ -242,6 +246,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
+
+                b.Property<string>("Problem")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("problem");
 
                 b.Property<DateTimeOffset?>("ReadAt")
                     .HasColumnType("timestamp with time zone")

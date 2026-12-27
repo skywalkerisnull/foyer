@@ -72,7 +72,7 @@ public sealed class Arrangement : IAsyncDisposable
         ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)], s =>
         {
             s.AddSingleton<IPushTransport>(Pushes);
-            foreach (var client in (string[])["home-assistant", "microsoft-365"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            foreach (var client in (string[])["home-assistant", "microsoft-365", "web-calendars"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             also?.Invoke(s);
         });
         await app.StartFoyerAsync();

@@ -61,6 +61,10 @@ public static class FoyerApp
         services.AddSingleton<AccessTokens>();
         services.AddScoped<Calendar.CalendarReader>();
         if (modules.IsFront) services.AddHostedService<Calendar.CalendarWatch>();
+        services.AddScoped<Calendar.WebCalendars>();
+        services.AddHttpClient(Calendar.WebCalendars.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), Calendar.WebCalendars.MostBytes))
+            .ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler).RemoveAllLoggers();
+        if (modules.IsFront) services.AddHostedService<Calendar.WebCalendarWatch>();
         services.AddScoped<Microsoft365Link>();
         services.AddHttpClient(Microsoft365Link.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 8 << 20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);

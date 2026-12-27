@@ -26,6 +26,7 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="Ical.Net" />
     <PackageReference Include="Lib.Net.Http.WebPush" />
     <PackageReference Include="Yarp.ReverseProxy" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />

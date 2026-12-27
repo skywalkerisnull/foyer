@@ -27,7 +27,7 @@
         }
         @foreach (var b in what.Behind)
         {
-            <p class="note">@(b.ReadTime is null ? $"{b.PersonName}'s calendar hasn't all been read yet. Look again in a few minutes." : $"{b.PersonName}'s calendar couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", Words)}.")</p>
+            <p class="note">@(b.ReadTime is null ? $"{Whose(b)} hasn't all been read yet. Look again in a few minutes." : $"{Whose(b)} couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", Words)}.")</p>
         }
         @for (var i = 0; i < 7; i++)
         {
@@ -44,11 +44,15 @@
                         {
                             <AreaTile Of="from.Info" Small="true" />
                         }
+                        else if (e.CalendarName.Length > 0)
+                        {
+                            <span class="av sm" style="--c:var(--p@(colours.GetValueOrDefault(e.PersonId, 1)))" aria-hidden="true">@char.ToUpperInvariant(e.CalendarName[0])</span>
+                        }
                         else
                         {
                             <span class="av sm" style="--c:var(--p@(colours.GetValueOrDefault(e.PersonId, 1)))" aria-hidden="true">@(e.PersonName is { Length: > 0 } n ? n[..1].ToUpperInvariant() : "")</span>
                         }
-                        <span class="grow"><strong>@(e.Title.Length > 0 ? e.Title : "Busy")</strong><small>@string.Join(" · ", new[] { When(e, key), e.PersonName, e.Detail }.Where(s => s.Length > 0))</small></span>
+                        <span class="grow"><strong>@(e.Title.Length > 0 ? e.Title : "Busy")</strong><small>@string.Join(" · ", new[] { When(e, key), e.CalendarName.Length > 0 ? e.CalendarName : e.PersonName, e.Detail }.Where(s => s.Length > 0))</small></span>
                         @if (e.Path.StartsWith('/'))
                         {
                             <a href="@e.Path" aria-label="Look: @e.Title">Look</a>
@@ -75,27 +79,54 @@
                 <p class="n">Connect Microsoft 365 to see your appointments here. The family sees only when you're busy, until you share more.</p>
                 <div class="btns"><a class="btn" href="/connections">Connections</a></div>
             }
-            else if (mine.Calendars.Count == 0)
+            else if (mine.Calendars.All(c => c.FromWeb))
             {
-                <p class="n">They haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether Microsoft 365 is working.</p>
+                <p class="n">Your Microsoft 365 calendars haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether it's working.</p>
             }
-            else
+            @if (mine.Calendars.Count > 0)
             {
-                <p class="n">Choose what everyone in the family sees of each, you included. What you don't share, Foyer doesn't keep. Anything marked private or personal shows only as busy. Calendars other people share with you aren't here: they connect their own.</p>
+                <p class="n">Choose what everyone in the family sees of each, you included. What you don't share, Foyer doesn't keep. Anything marked private or personal shows only as busy.@(mine.Connected ? " Calendars other people share with you aren't here: they connect their own." : "")</p>
                 @foreach (var c in mine.Calendars)
                 {
-                    <form class="li part" method="post" action="/calendar/sharing">
-                        <AntiforgeryToken />
-                        <input type="hidden" name="id" value="@c.Id" />
-                        <input type="hidden" name="first" value="@Key(first)" />
-                        <span class="grow"><strong id="c-@c.Id">@c.Name</strong><small id="m-@c.Id" role="status">@(Saved == c.Id ? "Saved." : "")</small></span>
-                        <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id">
-                            @foreach (var (value, name) in Choices) { <option value="@((int)value)" selected="@(value == c.Sharing)">@name</option> }
-                        </select>
-                        <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name" aria-describedby="m-@c.Id">Save</button>
-                    </form>
+                    <div class="cal">
+                        <form class="li part" method="post" action="/calendar/sharing">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="id" value="@c.Id" />
+                            <input type="hidden" name="first" value="@Key(first)" />
+                            <span class="grow"><strong id="c-@c.Id">@c.Name</strong><small id="m-@c.Id" role="status">@Says(c)</small></span>
+                            <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id" data-land="@(Added == c.Id)">
+                                @foreach (var (value, name) in Choices) { <option value="@((int)value)" selected="@(value == c.Sharing)">@name</option> }
+                            </select>
+                            <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name" aria-describedby="m-@c.Id">Save</button>
+                        </form>
+                        @if (c.FromWeb)
+                        {
+                            <form method="post" action="/calendar/remove"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn danger" aria-label="Remove @c.Name">Remove</button></form>
+                        }
+                    </div>
                 }
             }
+        </section>
+        <section aria-labelledby="add">
+            <h2 id="add">Add a calendar from the web</h2>
+            <p class="n">A school, a club or Google Calendar can give you an address for a calendar, often under "subscribe". Paste it here.</p>
+            <form method="post" action="/calendar/add">
+                <AntiforgeryToken />
+                <div class="field">
+                    <label for="web-address">Its address</label>
+                    <input class="box" id="web-address" name="address" type="url" autocomplete="off" spellcheck="false" maxlength="2000" required data-land="@(Refused is { Length: > 0 })" aria-describedby="web-wrong web-about" aria-invalid="@(Refused is { Length: > 0 } ? "true" : null)" />
+                    <p class="wrong" id="web-wrong" role="alert">@(Refused is { Length: > 300 } ? Refused[..300] : Refused)</p>
+                    <p class="n" id="web-about">It starts with https:// or webcal://. Foyer keeps it secret: anyone who has it may be able to read the calendar.</p>
+                </div>
+                <div class="field"><label for="web-name">What to call it</label><input class="box" id="web-name" name="name" maxlength="60" autocomplete="off" placeholder="Its own name" /></div>
+                <div class="field">
+                    <label for="web-sharing">What the family sees</label>
+                    <select class="box" id="web-sharing" name="sharing">
+                        @foreach (var (value, name) in Choices.Where(c => c.Item1 != CalendarSharing.None)) { <option value="@((int)value)">@name</option> }
+                    </select>
+                </div>
+                <div class="btns"><button class="btn p">Add</button></div>
+            </form>
         </section>
     </div>
 }
@@ -108,6 +139,8 @@
     [SupplyParameterFromQuery] public string? From { get; set; }
     [SupplyParameterFromQuery] public string? Saved { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public string? Added { get; set; }
+    [SupplyParameterFromQuery] public string? Refused { get; set; }
     private ListCalendarEntriesResponse? what;
     private ListCalendarsResponse? mine;
     private IReadOnlyList<Area> areas = [];
@@ -129,6 +162,9 @@
         colours = (await people).ToDictionary(p => p.Id, p => p.Colour);
         mine = own;
     }
+
+    private static string Whose(CalendarBehind b) => b.CalendarName.Length > 0 ? b.CalendarName : $"{b.PersonName}'s calendar";
+    private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : "";
 
     private static string Key(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private string At(DateOnly day) => day == today ? "/calendar" : "/calendar?from=" + Key(day);
