@@ -17,6 +17,7 @@
 {
     <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@refused.Message</p></Notice>
 }
+@if (savedAlready) { <Notice><p>@SavedAlready.Words.</p></Notice> }
 @* What js/panel.js opens over the page: one, so never a panel on a panel. Then what it says once something is saved. *@
 <dialog class="over" id="over" aria-labelledby="panel-title"></dialog>
 <p class="toast" id="prospera-said" role="status"></p>
@@ -49,6 +50,10 @@
 
     /// <summary>Not for a panel, nor before a person is chosen.</summary>
     [Parameter] public bool Tabs { get; set; } = true;
+
+    private bool savedAlready;
+
+    protected override void OnInitialized() => savedAlready = State.Refused is null && SavedAlready.IsToldTo(Context);
 
     private PathString Path => Context.Request.Path;
 

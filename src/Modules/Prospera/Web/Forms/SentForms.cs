@@ -9,11 +9,10 @@ using Prospera.Server.Data;
 
 namespace Prospera.Server.Web;
 
-/// <summary>How a form that was done was answered. In memory only: what it says can have names and amounts in it.</summary>
+/// <summary>Where the browser went when a form was done. In memory only.</summary>
 /// <param name="Then">Where the browser went; null for back to the form's page.</param>
-/// <param name="Said">The <c>X-Prospera-Said</c> it had.</param>
 /// <param name="Go">The <c>HX-Redirect</c> it had.</param>
-internal sealed record SentAnswer(string? Then = null, string? Said = null, string? Go = null);
+internal sealed record SentAnswer(string? Then = null, string? Go = null);
 
 /// <summary>
 /// Does a form once, however often it is sent. PostForm and PostButton give each form an id of its own (<see cref="Field"/>). The same id from the same

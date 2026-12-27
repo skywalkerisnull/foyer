@@ -103,25 +103,25 @@ internal static class FormEndpoints
                 throw;
             }
 
-            var headers = context.Response.Headers;
             // The form's page shown again has only asked for more.
             if (result is PageAgain) await sent.ForgetAsync();
-            else await sent.DoneAsync(new((result as RedirectHttpResult)?.Url, headers["X-Prospera-Said"], headers["HX-Redirect"]));
+            else await sent.DoneAsync(new((result as RedirectHttpResult)?.Url, context.Response.Headers["HX-Redirect"]));
             return result;
         }
 
         IResult AnswerAgain(SentAnswer before)
         {
             var headers = context.Response.Headers;
+            if (!context.Request.IsFromPanel()) SavedAlready.TellNextPage(context);
             if (before.Go is not null)
             {
                 headers["HX-Redirect"] = before.Go;
                 return Results.Ok();
             }
 
-            var then = before.Then ?? FormPage.Of(context);
+            var then = SavedAlready.Without(before.Then ?? FormPage.Of(context));
             if (!context.Request.IsFromPanel()) return Results.Redirect(then);
-            if (before.Said is not null) headers["X-Prospera-Said"] = before.Said;
+            context.Say(SavedAlready.Words);
             headers["X-Prospera-Then"] = then;
             return Results.NoContent();
         }
