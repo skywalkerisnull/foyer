@@ -131,6 +131,6 @@ public class CorrectJourneyTests(Containers containers, Browsers browsers) : Jou
         await visit.LooksRightAsync(Named("deleted", script, width));
         await Button(page, "Undo").ClickAsync();
         await Expect(row).ToContainTextAsync("95 mL");
-        await Expect(page.Locator("nav.seg [aria-current=page]")).ToHaveTextAsync("List");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "List", Exact = true })).ToHaveAttributeAsync("aria-current", "page");
     }
 }
