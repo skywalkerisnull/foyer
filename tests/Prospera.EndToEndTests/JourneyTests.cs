@@ -161,7 +161,16 @@ public class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync("**/whatif/*-*"); // not /whatif/add, where it is already
         var whatIf = page.Url;
         await page.GotoAsync(whatIf + "/changes/add?add=rates");
-        await page.ClickAsync("button:text-is('Add change')");
+        try
+        {
+            await page.ClickAsync("button:text-is('Add change')");
+        }
+        catch (TimeoutException e)
+        {
+            // Seen once, on 27 December 2026, and never explained: what was there instead of the form?
+            throw new InvalidOperationException($"No form at {page.Url}, but: {await page.Locator("body").InnerTextAsync()}", e);
+        }
+
         var change = await page.Locator(".change-rows a").First.GetAttributeAsync("href");
 
         await page.GotoAsync(fixture.BaseUrl + "/shares");

@@ -151,7 +151,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
         await page.Locator(".gauge--goal a", new() { HasText = "Emergency fund" }).TapAsync();
         await Expect(page.Locator("#over[open] #panel")).ToBeVisibleAsync();
-        await page.EvaluateAsync("Promise.all(document.getElementById('over').getAnimations({ subtree: true }).map(a => a.finished))");
+        await page.EvaluateAsync("Promise.allSettled(document.getElementById('over').getAnimations({ subtree: true }).map(a => a.finished))");
         // In its panel, which is what scrolls.
         var (chart, panel) = (page.Locator("#over .chart"), page.Locator("#over .over-body"));
         var (shown, map) = (chart.Locator(".window-shown"), chart.Locator(".window-map"));

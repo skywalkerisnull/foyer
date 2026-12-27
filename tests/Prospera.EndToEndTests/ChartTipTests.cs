@@ -111,7 +111,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await page.Locator(".gauge--goal a", new() { HasText = "Emergency fund" }).TapAsync();
         await Expect(page.Locator("#over[open] #panel")).ToBeVisibleAsync();
         await page.FiguresAsync();
-        await page.EvaluateAsync("Promise.all(document.getElementById('over').getAnimations({ subtree: true }).map(a => a.finished))");
+        await page.EvaluateAsync("Promise.allSettled(document.getElementById('over').getAnimations({ subtree: true }).map(a => a.finished))");
         // In its panel, which is what scrolls.
         var chart = page.Locator("#over .chart svg[role=img]:visible").First;
         var panel = page.Locator("#over .over-body");
