@@ -108,11 +108,11 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 else await page.EvaluateAsync(Checks.CloseEverything);
                 await LookAsync("");
 
-                // Each panel that opens from here, once for each shape of address: over the page this time.
+                // Each panel that opens from here, once for each shape of address: over the page this time. A panel's own page has nothing to open one over.
                 await page.GotoAsync(scene.Host.BaseUrl + url);
                 await page.FiguresAsync();
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.PopoverOff)).Select(p => $"{on} {url}: popover {p}"));
-                foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app a[data-panel]')].map(a => a.getAttribute('href'))"))
+                foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app:not(:has(#panel)) a[data-panel]')].map(a => a.getAttribute('href'))"))
                     .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
                 {
                     var link = page.Locator($"#app a[data-panel][href='{href}']").First;
@@ -139,6 +139,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
             async Task LookAsync(string over)
             {
                 await page.EvaluateAsync(Checks.Shorten);
+                // Half faded in, nothing has its own colours.
+                await page.EvaluateAsync("Promise.allSettled(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished))");
                 var axe = await page.RunAxe(new AxeRunOptions { ResultTypes = [ResultType.Violations] });
                 Assert.NotEmpty(axe.Passes);
                 wrong.AddRange(axe.Violations.Select(v => $"{on} {url}{over}: {v.Id}: {v.Help}: {string.Join(" | ", v.Nodes.Take(3).Select(n => n.Html))}"));
