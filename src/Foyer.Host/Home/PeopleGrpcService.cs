@@ -9,7 +9,7 @@ using Npgsql;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PeopleGrpcService(HomeDbContext db, TimeProvider clock) : PeopleService.PeopleServiceBase
+public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, TimeProvider clock) : PeopleService.PeopleServiceBase
 {
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
@@ -48,8 +48,11 @@ public sealed class PeopleGrpcService(HomeDbContext db, TimeProvider clock) : Pe
     {
         var entity = await FindAsync(request.Id, context.CancellationToken);
         if (entity.Subject is not null && entity.Subject == Me(context)) throw RpcErrors.Invalid("id", "You can't remove yourself.");
+        await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        if (await letting.RemovalStoppedByAsync(entity.Id, Me(context), context.CancellationToken) is { } part) throw RpcErrors.Invalid("id", $"Only an adult who's in {part} can remove {entity.Name}.");
         db.People.Remove(entity);
         await db.SaveChangesAsync(context.CancellationToken);
+        await transaction.CommitAsync(context.CancellationToken);
         return new DeletePersonResponse();
     }
 

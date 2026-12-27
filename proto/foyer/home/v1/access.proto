@@ -20,7 +20,8 @@ service AccessService {
     };
   }
 
-  // Changes what one person may open and do. Adults only. What isn't named stays as it is.
+  // Changes what one person may open and do. Adults only, and for a part only those let in may open, only an adult who is in: the last of
+  // them can't be put out. What isn't named stays as it is.
   rpc UpdatePersonAccess(UpdatePersonAccessRequest) returns (UpdatePersonAccessResponse) {
     option (google.api.http) = {
       patch: "/v1/people/{person_id}/access"
@@ -43,12 +44,17 @@ message PartAccess {
   string name = 2;
   // Whether they may open it.
   bool open = 3;
-  // It's open to adults only and they aren't one, so it can't be opened to them alone: PartsService.UpdatePart opens it to children.
+  // It's for adults and they aren't one: they can open it only if they're let in.
   bool adults_only = 4;
   // What they may do in it, while it's open to them.
   repeated PermissionAccess permissions = 5;
-  // An adult has closed it to them. For a part open to adults only, it says what happens if it's opened to children.
+  // An adult has closed it to them. It stays closed if the part is opened wider.
   bool closed = 6;
+  // Nobody opens it, adults too, unless they're let in.
+  bool let_in_only = 7;
+  // Whether the caller may change this. For a part only those let in may open, that takes an adult who is in. Someone
+  // the server's settings name may let themselves in. Nobody is let in before they have signed in once.
+  bool yours_to_change = 8;
 }
 
 message PermissionAccess {

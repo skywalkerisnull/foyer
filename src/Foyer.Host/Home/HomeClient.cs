@@ -15,10 +15,11 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<PersonAccess> SetAccessAsync(string id, IDictionary<string, bool> changes, CancellationToken ct = default) =>
         SendAsync<PersonAccess>(HttpMethod.Patch, $"v1/people/{Uri.EscapeDataString(id)}/access", new UpdatePersonAccessRequest { Changes = { changes } }, ct);
     public async Task<IReadOnlyList<Part>> PartsAsync(CancellationToken ct = default) => (await SendAsync<ListPartsResponse>(HttpMethod.Get, "v1/parts", null, ct)).Parts;
-    public Task<Part> SetPartAsync(string id, bool on, bool? adultsOnly, CancellationToken ct = default)
+    public Task<Part> SetPartAsync(string id, bool on, bool? adultsOnly, bool? letInOnly, CancellationToken ct = default)
     {
         var change = new UpdatePartRequest { On = on };
         if (adultsOnly is { } said) change.AdultsOnly = said;
+        if (letInOnly is { } only) change.LetInOnly = only;
         return SendAsync<Part>(HttpMethod.Put, "v1/parts/" + Uri.EscapeDataString(id), change, ct);
     }
 

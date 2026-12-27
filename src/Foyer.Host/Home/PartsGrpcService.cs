@@ -1,13 +1,14 @@
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PartsGrpcService(PartsStore parts, ModuleSet modules, TimeProvider clock) : PartsService.PartsServiceBase
+public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, PersonDirectory people, ModuleSet modules, TimeProvider clock) : PartsService.PartsServiceBase
 {
     public override async Task<ListPartsResponse> ListParts(ListPartsRequest request, ServerCallContext context)
     {
@@ -17,7 +18,7 @@ public sealed class PartsGrpcService(PartsStore parts, ModuleSet modules, TimePr
         foreach (var info in modules.Known.Where(m => all.ContainsKey(m.Id)))
         {
             var open = await parts.StateAsync(info.Id, user, ct: context.CancellationToken) != PartState.Hidden;
-            if (open || user.IsAdult()) response.Parts.Add(ToContract(info, all[info.Id], open));
+            if (open || user.IsAdult()) response.Parts.Add(await ToContractAsync(info, all[info.Id], open, context));
         }
 
         return response;
@@ -27,12 +28,27 @@ public sealed class PartsGrpcService(PartsStore parts, ModuleSet modules, TimePr
     public override async Task<UpdatePartResponse> UpdatePart(UpdatePartRequest request, ServerCallContext context)
     {
         var info = modules.Known.FirstOrDefault(m => m.Id == request.Id);
-        if (info is null || !await parts.SetAsync(info.Id, request.HasOn ? request.On : null, request.HasAdultsOnly ? request.AdultsOnly : null, context.CancellationToken)) throw RpcErrors.NotFound("Part");
-        return new UpdatePartResponse { Part = ToContract(info, (await parts.AllAsync(context.CancellationToken))[info.Id], await parts.StateAsync(info.Id, context.GetHttpContext().User, ct: context.CancellationToken) != PartState.Hidden) };
+        if (info is { NoChildren: true } && request is { HasAdultsOnly: true, AdultsOnly: false }) throw RpcErrors.Invalid("who", $"{info.Name} isn't ready for children yet.");
+        // Whoever closes it is known by then, and so kept in.
+        var me = await people.EnsureAsync(PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), context.CancellationToken);
+        if (info is not null && (await parts.AllAsync(context.CancellationToken)).GetValueOrDefault(info.Id) is { LetInOnly: true } now
+            && (request.HasLetInOnly && !request.LetInOnly || request.HasAdultsOnly && request.AdultsOnly != now.AdultsOnly))
+        {
+            if (!LettingIn.MayChange(now, await letting.AdultsInAsync(info.Id, context.CancellationToken), me.Id)) throw RpcErrors.Invalid("who", $"Only an adult who's in {info.Name} can open it to others.");
+        }
+
+        if (info is null || !await parts.SetAsync(info.Id, request.HasOn ? request.On : null, request.HasAdultsOnly ? request.AdultsOnly : null, request.HasLetInOnly ? request.LetInOnly : null, context.CancellationToken)) throw RpcErrors.NotFound("Part");
+        return new UpdatePartResponse { Part = await ToContractAsync(info, (await parts.AllAsync(context.CancellationToken))[info.Id], await parts.StateAsync(info.Id, context.GetHttpContext().User, ct: context.CancellationToken) != PartState.Hidden, context) };
     }
 
-    private Part ToContract(ModuleInfo info, PartStatus p, bool open) => new()
+    private async Task<Part> ToContractAsync(ModuleInfo info, PartStatus p, bool open, ServerCallContext context)
     {
-        Id = info.Id, Name = info.Name, About = info.About, On = p.On, AdultsOnly = p.AdultsOnly, Open = open, Answering = p.SeenAt is { } seen && clock.GetUtcNow() - seen <= PartRules.Silence,
-    };
+        var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
+        var nobody = p.LetInOnly && (await letting.AdultsInAsync(p.Id, ct)).Count == 0;
+        return new Part
+        {
+        Id = info.Id, Name = info.Name, About = info.About, On = p.On, AdultsOnly = p.AdultsOnly, LetInOnly = p.LetInOnly, NobodyIn = nobody, YoursToEnter = p.LetInOnly && !open && letting.MayEnter(user), NoChildren = info.NoChildren, Open = open, Answering = p.SeenAt is { } seen && clock.GetUtcNow() - seen <= PartRules.Silence,
+            Changes = { p.LetInOnly && open && user.IsAdult() ? (await letting.ChangesAsync(p.Id, ct)).Select(c => new AccessChange { Who = c.Who, By = c.ByWhom, Allowed = c.Allowed, At = Timestamp.FromDateTimeOffset(c.At) }) : [] },
+        };
+    }
 }

@@ -3,6 +3,7 @@ syntax = "proto3";
 package foyer.home.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
@@ -35,6 +36,24 @@ message Part {
   bool answering = 6;
   // Whether the caller may open it: an adult is told of parts that are off or closed to them too.
   bool open = 7;
+  // Nobody may open it, adults too, unless they're let in: AccessService.UpdatePersonAccess does that.
+  bool let_in_only = 8;
+  // No adult has been let in yet.
+  bool nobody_in = 9;
+  // Only those let in may open it, the caller isn't, and they may let themselves in: the server's settings name them.
+  bool yours_to_enter = 10;
+  // It turns children away itself, so it can't be opened to them.
+  bool no_children = 11;
+  // Who was let in and put out lately, newest first, while only those let in may open it. Told to the adults who are in.
+  repeated AccessChange changes = 12;
+}
+
+message AccessChange {
+  string who = 1;
+  string by = 2;
+  // Let in, or put out.
+  bool allowed = 3;
+  google.protobuf.Timestamp at = 4;
 }
 
 message ListPartsRequest {}
@@ -49,6 +68,8 @@ message UpdatePartRequest {
   optional bool on = 2;
   // Left out, it stays as it is: opening a part to children is always said.
   optional bool adults_only = 3;
+  // Left out, it stays as it is. Turned on, the adults who have signed in and can open it now stay in. Turned off by an adult who is in.
+  optional bool let_in_only = 4;
 }
 
 message UpdatePartResponse {

@@ -38,8 +38,11 @@ public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
 
         if (person.SignedInAsAdult != signIn.IsAdult)
         {
+            var changed = person.SignedInAsAdult is not null;
             person.SignedInAsAdult = signIn.IsAdult;
             await db.SaveChangesAsync(ct);
+            // Let in as an adult, they aren't as a child, nor the other way: someone says so again.
+            if (changed) await db.Database.ExecuteSqlAsync($"DELETE FROM home.person_access WHERE person_id = {person.Id} AND allowed AND position('.' in what) = 0", ct);
         }
 
         await transaction.CommitAsync(ct);

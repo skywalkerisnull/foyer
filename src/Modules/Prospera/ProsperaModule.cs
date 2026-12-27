@@ -42,6 +42,8 @@ public sealed class ProsperaModule : IModule, IHasCard
         ],
         [],
         AdultsOnly: true,
+        // Its own rules refuse a child, whatever is said here.
+        NoChildren: true,
         Stylesheets: [.. ((string[])["tokens", "app", "home", "budget", "accounts", "plan", "activity", "setup"]).Select(n => $"{Files}css/{n}.css")],
         // In this order: a panel's links are its own before pages.js looks at them.
         Scripts: [.. ((string[])["app", "panel", "pages", "charts", "drop"]).Select(n => $"{Files}js/{n}.js")],

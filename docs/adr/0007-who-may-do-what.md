@@ -14,7 +14,12 @@ look at the garden and nothing else", or "this assistant may read the plan". ADR
   adults or everyone. Few, and named for what someone would say, not for methods.
 - **An adult changes either, per person**, on that person's page: open or closed for each part, and each permission given or taken away. Unsaid, what the part began with holds.
   So nothing changes for anyone until an adult changes it.
-- **Two limits stay.** A part that says it's for adults only (Prospera) can't be opened to a child until an adult opens the part itself to children in Settings. And only adults
+- **A part is open to everyone, to adults, or only to those let in** (28 December 2026). A person's own yes or no beats all three, so one child can be let into an adults' part.
+  For one only those let in may open (Prospera), an adult who's in decides who else is, what they may do there, and whether it opens wider, and the last adult stays. The first in is
+  someone the server's settings name (`Home:FirstIn`), never whoever signs in first; they can always let themselves in, which is also the way back when the only one in has lost their sign-in.
+  Only someone who has signed in can be let in: until then they're a name, and whoever signs in by it first would have their place. Someone whose sign-in changes between adult and child is let in afresh. Who was let in and put out, and by whom, is shown to the adults who are in. Changing a part to this keeps in the adults
+  who can open it. A part not ready for children says so (`NoChildren`), and letting one in isn't offered.
+- **One limit stays.** Only adults
   manage people, parts and permissions: that comes from the sign-in, so nobody can lock every adult out.
 - **A policy per permission.** `[Authorize(Policy = "mise.plan")]` on a method, a page or a form's address, and `user.May("mise.plan")` where a page decides what to show. The answer is
   worked out in the container that's asked, from `home`, a second old at most like the parts themselves, and never put in a token or a session.
@@ -27,7 +32,7 @@ look at the garden and nothing else", or "this assistant may read the plan". ADR
 - Notifications, search, Home's cards, links between parts and `/mcp` all ask the same question, so they follow without work of their own.
 - Mise has five: `mise.plan`, `mise.recipes`, `mise.shopping`, `mise.freezer` (which marks meals cooked) and `mise.kitchen`. Adults have them all to begin with.
 - Who the household is (removing and merging people, moving sign-ins) is no permission: it stays with adults, in Mise too.
-- Closing a part to one child holds from before it's opened to children: said while it's for adults only, it waits.
+- Closing a part to one person holds if the part is opened wider later.
 - The API takes only tokens given to Foyer's own programs (`Auth:ApiClients`, Foyer itself unless said), so another program's can't arrive as someone nobody has set anything for.
 - What was said is kept in `home.person_access`, only where it differs; for someone not yet seen signing in, always. Whether someone counts as an adult is still asked of the sign-in in front of us; `people.signed_in_as_adult`
   only lets their page show it.

@@ -32,9 +32,9 @@ internal static class HomeEndpoints
             {
                 await api.SetAccessAsync(id, (shown ?? []).Distinct().Where(s => (was?.Contains(s) == true) != (on?.Contains(s) == true)).ToDictionary(s => s, s => on?.Contains(s) == true), ct);
             }
-            catch (ApiValidationException)
+            catch (ApiValidationException ex)
             {
-                said = "changed=1";
+                said = "changed=" + Uri.EscapeDataString(ex.Message);
             }
 
             return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?{said}#access");
@@ -42,8 +42,15 @@ internal static class HomeEndpoints
 
         app.MapPost("/settings/part", async ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, HomeClient api, CancellationToken ct) =>
         {
-            await api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, ct);
-            return Results.LocalRedirect("/settings");
+            try
+            {
+                await api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct);
+                return Results.LocalRedirect("/settings");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
         }).RequireAuthorization(Policies.Adult);
 
         // An unticked switch sends only the "false" before it.
