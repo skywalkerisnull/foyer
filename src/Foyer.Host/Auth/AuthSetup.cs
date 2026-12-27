@@ -48,6 +48,12 @@ internal static class AuthSetup
                 // It ends when the sign-in does, however busy: the next one, usually without a word, picks up a role that was taken away.
                 c.SlidingExpiration = false;
                 c.AccessDeniedPath = "/denied";
+                c.Events.OnSigningIn = context =>
+                {
+                    var latest = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow() + o.LongestSession;
+                    if (context.Properties.ExpiresUtc is not { } ends || ends > latest) context.Properties.ExpiresUtc = latest;
+                    return Task.CompletedTask;
+                };
                 c.Events.OnRedirectToAccessDenied = context =>
                 {
                     // A page put into a piece of a page would ask for that piece again, for ever.

@@ -15,6 +15,8 @@ public sealed class FoyerAuthOptions
     public string[] Scopes { get; set; } = [];
     /// <summary>The audience API bearer tokens must carry.</summary>
     public string Audience { get; set; } = "foyer-api";
+    /// <summary>A session ends when the sign-in's token does, and never later than this.</summary>
+    public TimeSpan LongestSession { get; set; } = TimeSpan.FromHours(12);
     public bool RequireHttpsMetadata { get; set; } = true;
     public string RoleClaimType { get; set; } = "roles";
     /// <summary>Foyer role to the claim values that grant it (IDN-030). "parent" is what Mise's registration already sends.</summary>
