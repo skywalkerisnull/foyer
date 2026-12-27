@@ -1,0 +1,38 @@
+@page "/time-zone"
+@inject HomeClient Api
+@inject TimeProvider Clock
+<PageTitle>Your time zone</PageTitle>
+@if (mine is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Your time zone</h1></div>
+        <section>
+            <p>It's @Now(mine.InUse) for you, in @Zones.Place(mine.InUse).@(Differs is { } by ? $" That's {by}, where it's {Now(mine.Household)}." : "")</p>
+            <form method="post" action="/time-zone">
+                <AntiforgeryToken />
+                <div class="field">
+                    <label for="zone">Go by</label>
+                    <select id="zone" name="zone">
+                        <option value="" selected="@(mine.Chosen.Length == 0)">Wherever I am@(mine.Device.Length > 0 ? $" ({Zones.Place(mine.Device)})" : "")</option>
+                        @foreach (var id in Foyer.Setting.TimeZones.Order(StringComparer.Ordinal)) { <option value="@id" selected="@(id == mine.Chosen)">@id.Replace('_', ' ')</option> }
+                    </select>
+                </div>
+                <div class="btns"><button class="btn p">Save</button></div>
+                @if (Saved is not null) { <p class="note" role="status">Saved.</p> }
+            </form>
+            <p class="n">What happens at home, like dinner, goes by home's time (@Zones.Place(mine.Household)) wherever you are.</p>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+    private GetTimeZoneResponse? mine;
+
+    private string? Differs => Zones.Differs(Zone(mine!.InUse), Zone(mine.Household), Clock.GetUtcNow());
+    private static TimeZoneInfo Zone(string id) => Zones.Find(id) ?? TimeZoneInfo.Utc;
+    private string Now(string id) => TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone(id)).ToString("h:mm tt", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+
+    protected override async Task OnInitializedAsync() => mine = await Api.TimeZoneAsync(Context.RequestAborted);
+}

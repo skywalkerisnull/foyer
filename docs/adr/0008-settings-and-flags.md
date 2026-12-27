@@ -27,3 +27,9 @@ files that must agree. New features also need a way to be turned off without a d
 - Changing the time zone moves when reminders come. One already sent isn't sent again: they're remembered by the clock on the wall.
 - Turning assistants off (`home.assistants`) refuses every assistant's token at the door, in every container.
 - Few settings. One that nobody would change is a constant.
+
+## A person's own time zone
+
+28 December 2026. Built. Moments are kept in UTC. The household's time zone (`Home:TimeZone`) is what the house goes by: dinner, watering, reminders of them. A person also has their own,
+for what happens or falls due for them: the one they chose, else where their browser last was, else the household's. A part asks `IZones` for either, by the person or by their
+subject. Things with a time are shown at the reader's own; a date without a time stays that date and is never moved. When theirs differs, the page says by how much.

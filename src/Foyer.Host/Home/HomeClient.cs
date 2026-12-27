@@ -14,6 +14,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<PersonAccess> AccessAsync(string id, CancellationToken ct = default) => SendAsync<PersonAccess>(HttpMethod.Get, $"v1/people/{Uri.EscapeDataString(id)}/access", null, ct);
     public Task<PersonAccess> SetAccessAsync(string id, IDictionary<string, bool> changes, CancellationToken ct = default) =>
         SendAsync<PersonAccess>(HttpMethod.Patch, $"v1/people/{Uri.EscapeDataString(id)}/access", new UpdatePersonAccessRequest { Changes = { changes } }, ct);
+    public Task<GetTimeZoneResponse> TimeZoneAsync(CancellationToken ct = default) => SendAsync<GetTimeZoneResponse>(HttpMethod.Get, "v1/time-zone", null, ct);
+    public Task<UpdateTimeZoneResponse> SetTimeZoneAsync(UpdateTimeZoneRequest change, CancellationToken ct = default) => SendAsync<UpdateTimeZoneResponse>(HttpMethod.Patch, "v1/time-zone", change, ct);
     public async Task<IReadOnlyList<Part>> PartsAsync(CancellationToken ct = default) => (await SendAsync<ListPartsResponse>(HttpMethod.Get, "v1/parts", null, ct)).Parts;
     public Task<Part> SetPartAsync(string id, bool on, bool? adultsOnly, bool? letInOnly, CancellationToken ct = default)
     {

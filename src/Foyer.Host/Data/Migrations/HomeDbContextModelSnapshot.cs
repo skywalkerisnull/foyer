@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227153456_LettingIn";
+    public override string LastMigrationId => "20261227154252_PeopleZones";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -534,6 +534,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
+                b.Property<string>("DeviceZone")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("device_zone");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(40)
@@ -558,6 +563,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("subject");
+
+                b.Property<string>("TimeZone")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("time_zone");
 
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")

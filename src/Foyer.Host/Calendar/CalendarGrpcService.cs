@@ -13,18 +13,22 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Calendar;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, PartsGateway gateway, TimeProvider clock, IConfiguration configuration) : CalendarService.CalendarServiceBase
+internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, PartsGateway gateway, TimeProvider clock, IZones zones) : CalendarService.CalendarServiceBase
 {
+    /// <summary>Parts are asked for a day more at each end.</summary>
+    private const int Most = IDates.MostDays - 2;
     /// <summary>Missed twice, and a bit.</summary>
     private static readonly TimeSpan Late = TimeSpan.FromMinutes(40);
 
     public override async Task<ListCalendarEntriesResponse> ListCalendarEntries(ListCalendarEntriesRequest request, ServerCallContext context)
     {
         if (!TryDay(request.FirstDay, out var first)) throw RpcErrors.Invalid("first_day", "Give a day, like 2026-12-27.");
-        if (!TryDay(request.LastDay, out var last) || last < first || last.DayNumber - first.DayNumber >= IDates.MostDays) throw RpcErrors.Invalid("last_day", $"Give a day from the first on, {IDates.MostDays} days at most.");
+        if (!TryDay(request.LastDay, out var last) || last < first || last.DayNumber - first.DayNumber >= Most) throw RpcErrors.Invalid("last_day", $"Give a day from the first on, {Most} days at most.");
         var ct = context.CancellationToken;
-        var asked = gateway.DatesAsync(first, last, context.GetHttpContext().User, ct);
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        var (home, zone) = (zones.Home, await zones.OfAsync(context.GetHttpContext().User, ct));
+        // Parts go by the house's clock: away from it, something late or early is on another day.
+        var away = !home.HasSameRules(zone);
+        var asked = gateway.DatesAsync(first.AddDays(away ? -1 : 0), last.AddDays(away ? 1 : 0), context.GetHttpContext().User, ct);
         // A day wider at each end than any zone needs; which day each is on is settled below.
         var (from, to) = (Midnight(first).AddDays(-1), Midnight(last).AddDays(2));
         var kept = await (from e in db.CalendarEvents.AsNoTracking()
@@ -51,12 +55,16 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         var parts = await asked;
         foreach (var part in parts)
         {
-            foreach (var item in (part.Answer ?? []).Where(i => i.Day >= first && i.Day <= last))
+            foreach (var item in part.Answer ?? [])
             {
-                entries.Add((item.Time is null ? 2 : 1, item.Time ?? default, new()
+                var at = item.Time is { } t ? At(item.Day, t, home) : (DateTimeOffset?)null;
+                var local = at is { } moment ? TimeZoneInfo.ConvertTime(moment, zone).DateTime : item.Day.ToDateTime(TimeOnly.MinValue);
+                var day = DateOnly.FromDateTime(local);
+                if (day < first || day > last) continue;
+                entries.Add((at is null ? 2 : 1, TimeOnly.FromDateTime(local), new()
                 {
-                    FirstDay = Say(item.Day), LastDay = Say(item.Day), Title = item.Title, Detail = item.Detail, Part = part.Part.Id, Path = item.Path,
-                    StartTime = item.Time is { } at ? At(item.Day, at, zone).ToTimestamp() : null,
+                    FirstDay = Say(day), LastDay = Say(day), Title = item.Title, Detail = item.Detail, Part = part.Part.Id, Path = item.Path,
+                    StartTime = at?.ToTimestamp(),
                 }));
             }
         }

@@ -20,7 +20,8 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     private long? failed;
 
     /// <param name="Said">By sign-in, what an adult has said of that person.</param>
-    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said)
+    /// <param name="Zones">By sign-in, the time zone they chose or their device is in.</param>
+    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones)
     {
         public IReadOnlyDictionary<string, bool>? Of(ClaimsPrincipal user) => PeopleRules.Read(user) is { } signIn ? Said.GetValueOrDefault(signIn.Subject) : null;
     }
@@ -40,6 +41,9 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
             ? modules.Known.First(m => m.Id == id).Permissions?.Where(p => PartRules.Has(p, user.IsAdult(), said) && (p.Assistants || !user.IsAssistant())).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) ?? []
             : new HashSet<string>();
     }
+
+    /// <summary>The name of a person's own time zone, or null for the household's.</summary>
+    public async Task<string?> ZoneAsync(string subject, CancellationToken ct) => (await KnownAsync(ct)).Zones.GetValueOrDefault(subject);
 
     /// <summary>What was kept is out of date: an adult has just changed something here.</summary>
     public void Forget() => kept = null;
@@ -89,7 +93,8 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         // How long ago, by the database's clock: containers' own may differ.
         await using var command = data.CreateCommand("""
             SELECT id, is_on, adults_only, features, extract(epoch FROM now() - seen_at)::float8, files, let_in_only FROM home.parts WHERE is_installed;
-            SELECT p.subject, a.what, a.allowed FROM home.person_access a JOIN home.people p ON p.id = a.person_id WHERE p.subject IS NOT NULL
+            SELECT p.subject, a.what, a.allowed FROM home.person_access a JOIN home.people p ON p.id = a.person_id WHERE p.subject IS NOT NULL;
+            SELECT subject, coalesce(time_zone, device_zone) FROM home.people WHERE subject IS NOT NULL AND coalesce(time_zone, device_zone) IS NOT NULL
             """);
         await using var rows = await command.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
@@ -106,7 +111,10 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
             of[rows.GetString(1)] = rows.GetBoolean(2);
         }
 
-        return new Known(parts, said);
+        var zones = new Dictionary<string, string>(StringComparer.Ordinal);
+        await rows.NextResultAsync(ct);
+        while (await rows.ReadAsync(ct)) zones[rows.GetString(0)] = rows.GetString(1);
+        return new Known(parts, said, zones);
     }
 
     /// <summary>The front says which parts there are. Those no longer in its settings keep their row and their data.</summary>

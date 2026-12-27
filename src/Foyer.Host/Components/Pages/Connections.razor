@@ -1,6 +1,6 @@
 @page "/connections"
 @inject HomeClient Api
-@inject IConfiguration Configuration
+@inject IZones Zones
 <PageTitle>Connections</PageTitle>
 @if (all is not null)
 {
@@ -66,7 +66,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         all = await Api.ConnectionsAsync(Context.RequestAborted);
     }
 

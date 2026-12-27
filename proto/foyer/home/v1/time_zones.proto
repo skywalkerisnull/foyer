@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// The caller's own time zone. Every moment in Foyer's API is in UTC; this says how to show one to them, and what a time they give means.
+// What happens in the house goes by the household's time zone, which is a setting.
+service TimeZoneService {
+  // Gets the zone in use for the caller, and why.
+  rpc GetTimeZone(GetTimeZoneRequest) returns (GetTimeZoneResponse) {
+    option (google.api.http) = {get: "/v1/time-zone"};
+  }
+
+  // Chooses one, or says where the caller's device is. A child may change their own.
+  rpc UpdateTimeZone(UpdateTimeZoneRequest) returns (UpdateTimeZoneResponse) {
+    option (google.api.http) = {
+      patch: "/v1/time-zone"
+      body: "*"
+    };
+  }
+}
+
+message GetTimeZoneRequest {}
+
+// Zones are named as browsers name them: "Australia/Perth".
+message GetTimeZoneResponse {
+  // Chosen, else the device's, else the household's.
+  string in_use = 1;
+  // Empty while they follow their device.
+  string chosen = 2;
+  // Where their browser last was. Empty until it has said.
+  string device = 3;
+  string household = 4;
+}
+
+message UpdateTimeZoneRequest {
+  // Empty to follow the device. Left out, it stays as it is.
+  optional string chosen = 1;
+  // Where the device is now. Left out, it stays as it is.
+  optional string device = 2;
+}
+
+message UpdateTimeZoneResponse {
+  string in_use = 1;
+  string chosen = 2;
+  string device = 3;
+  string household = 4;
+}

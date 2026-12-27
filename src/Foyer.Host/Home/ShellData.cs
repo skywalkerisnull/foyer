@@ -8,7 +8,7 @@ namespace Foyer.Host.Home;
 /// <param name="Files">Changes with the part's stylesheets and scripts.</param>
 public sealed record Area(ModuleInfo Info, bool Answering, string Files = "");
 
-public sealed record Me(string Name, int Colour);
+public sealed record Me(string Name, int Colour, string? DeviceZone = null);
 
 /// <summary>
 /// What the frame around every page needs. It reads <c>home</c> itself rather than through the API: a part running alone draws
@@ -32,11 +32,11 @@ public sealed class ShellData(PartsStore parts, ModuleSet modules, NpgsqlDataSou
         {
             try
             {
-                await using var command = data.CreateCommand("SELECT name, colour FROM home.people WHERE subject = $1");
+                await using var command = data.CreateCommand("SELECT name, colour, device_zone FROM home.people WHERE subject = $1");
                 command.CommandTimeout = 2;
                 command.Parameters.Add(new NpgsqlParameter { Value = signIn.Subject });
                 await using var row = await command.ExecuteReaderAsync();
-                if (await row.ReadAsync()) return new Me(row.GetString(0), row.GetInt16(1));
+                if (await row.ReadAsync()) return new Me(row.GetString(0), row.GetInt16(1), row.IsDBNull(2) ? "" : row.GetString(2));
             }
             catch (NpgsqlException)
             {

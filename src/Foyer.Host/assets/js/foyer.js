@@ -35,6 +35,19 @@
     } catch { /* storage may be refused: the switcher goes to each area's first tab */ }
   };
 
+  // Tells Foyer when this device is in a new time zone, once a page load. A browser that hides where it is says UTC: that's no answer.
+  let told = false;
+  const whereabouts = async () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, was = app().dataset.zone;
+    const token = document.querySelector('#me input[name=__RequestVerificationToken]')?.value;
+    if (told || was === undefined || !zone || !zone.includes('/') || zone.startsWith('Etc/') || zone === was || !token) return;
+    told = true;
+    try {
+      const { response, text } = await foyer.live('/time-zone/device', { method: 'POST', body: new URLSearchParams({ __RequestVerificationToken: token, zone }) });
+      if (response.ok && text) say(text);
+    } catch { told = false; }
+  };
+
   let shell = app()?.dataset.shell;
   const arrived = () => {
     // Said once: loading the page again doesn't say it again.
@@ -44,6 +57,7 @@
       // The parts this person can open have changed, or their files have: this page has the wrong ones for it.
       if (app().dataset.shell !== shell) { location.reload(); return; }
       remember();
+      whereabouts();
     }
     foyer.arrived();
     aheadSoon();

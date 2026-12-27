@@ -1,6 +1,6 @@
 @page "/assistants"
 @inject HomeClient Api
-@inject IConfiguration Settings
+@inject IZones Zones
 <PageTitle>Assistants</PageTitle>
 @if (acts is not null)
 {
@@ -82,15 +82,18 @@
     [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
     private ListAssistantActivityResponse? acts;
 
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
+        zone = await Zones.OfAsync(Context.User, ct);
         asks = await Api.AssistantAsksAsync(ct);
         assistants = await Api.AssistantsAsync(ct);
         acts = await Api.AssistantActsAsync(Looks, long.TryParse(From, out _) ? From : null, ct);
     }
 
-    private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane"))
+    private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone)
         .ToString("h:mm tt, d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
 
     private static string Said(AssistantOutcome outcome) => outcome switch

@@ -45,6 +45,7 @@ public static class FoyerApp
         services.AddHostedService<SettingsWatch>();
         services.AddScoped<PersonDirectory>();
         services.AddScoped<LettingIn>();
+        services.AddSingleton<IZones, Zones>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
         services.AddScoped<ShellData>();
@@ -128,6 +129,7 @@ public static class FoyerApp
             app.MapGrpcService<PeopleGrpcService>();
             app.MapGrpcService<PartsGrpcService>();
             app.MapGrpcService<AccessGrpcService>();
+            app.MapGrpcService<TimeZonesGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();

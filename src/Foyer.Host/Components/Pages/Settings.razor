@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = Policies.Adult)]
 @inject HomeClient Api
 @inject ModuleSet Modules
-@inject IConfiguration Configuration
+@inject IZones Zones
 <PageTitle>Settings</PageTitle>
 @if (parts is not null)
 {
@@ -66,7 +66,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         settings = await Api.SettingsAsync(Context.RequestAborted);
         var all = await Api.PartsAsync(Context.RequestAborted);
         if (all.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", Context.RequestAborted)).PersonId;

@@ -3,7 +3,7 @@
 @inject HomeClient Api
 @inject ModuleSet Modules
 @inject TimeProvider Clock
-@inject IConfiguration Settings
+@inject IZones Zones
 <PageTitle>Foyer</PageTitle>
 @if (cards is not null)
 {
@@ -41,7 +41,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane");
+        var zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         today = TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
         var asked = Gateway.CardsAsync(Context.User, Context.RequestAborted);
         kept = Context.Request.Headers.ContainsKey(Kept);

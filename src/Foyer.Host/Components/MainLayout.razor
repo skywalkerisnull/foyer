@@ -5,7 +5,7 @@
 {
     <a class="skip" href="#main" hx-boost="false">Skip to content</a>
     @* What js/foyer.js swaps for the next page's. *@
-    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")">
+    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Context.User.IsMember() ? me.DeviceZone : null)">
         <header>
             @if (areas.Count == 1)
             {
@@ -46,6 +46,7 @@
                     {
                     <a class="row" href="/people"><Icon Name="people" /><span>People</span></a>
                     <a class="row" href="/notifications"><Icon Name="bell" /><span>Notifications</span></a>
+                    <a class="row" href="/time-zone"><Icon Name="clock" /><span>Your time zone</span></a>
                     <a class="row" href="/connections"><Icon Name="link" /><span>Connections</span></a>
                     <a class="row" href="/assistants"><Icon Name="list" /><span>Assistants</span></a>
                     }

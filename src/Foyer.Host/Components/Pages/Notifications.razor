@@ -2,7 +2,7 @@
 @using Foyer.Host.Notifications
 @inject HomeClient Api
 @inject ModuleSet Modules
-@inject IConfiguration Settings
+@inject IZones Zones
 <PageTitle>Notifications</PageTitle>
 @if (kinds is not null)
 {
@@ -105,7 +105,7 @@
     {
         var (asked, mine, choices) = (Api.PushKeyAsync(Context.RequestAborted), Api.DevicesAsync(Context.RequestAborted), Api.KindsAsync(Context.RequestAborted));
         (key, devices) = (await asked, await mine);
-        zone = TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane");
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         kinds = await choices;
     }
 }
