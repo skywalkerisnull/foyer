@@ -15,6 +15,14 @@ public abstract class Journey(Containers containers, Browsers browsers)
     public static TheoryData<bool, int, bool> Ways => new() { { true, 390, true }, { false, 390, false }, { true, 1280, false }, { false, 1280, true } };
 
     protected static string Named(string what, bool script, int width) => $"{what}-{width}-{(script ? "js" : "plain")}";
+    /// <summary>On a phone they're under More.</summary>
+    protected static async Task ToChartsAsync(IPage page, int width)
+    {
+        var tabs = page.Locator("nav.tabs");
+        if (width < 800) await tabs.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await (width < 800 ? page.Locator("main") : tabs).GetByRole(AriaRole.Link, new() { Name = "Charts" }).ClickAsync();
+    }
+
     protected static ILocator Button(IPage page, string name) => page.Locator("main").GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
     protected static Task OpenAsync(IPage page, string name) => page.Locator(".quick").GetByRole(AriaRole.Link, new() { Name = name }).ClickAsync();
 }
