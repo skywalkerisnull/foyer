@@ -183,7 +183,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
             ],
             ["When", "°C", "Taken"], [.. Enumerable.Reverse(taken).Select(m => (IReadOnlyList<string>)[Moment(m.Time), $"{m.TemperatureC:0.0}", Taken(m.TemperatureSite)])])
         {
-            Parts = [new("line", "Joined up", "line", "measurement"), new("usual", $"Normal range, {Usual.From} to {Usual.To} °C", "band"), new("fever", "Fever, 38 °C", "dashes")],
+            Parts = [new("line", "Joined up", "line", "measurement"), new("usual", $"Normal, {Usual.From} to {Usual.To} °C", "band"), new("fever", "Fever, 38 °C", "dashes")],
             Sums = [("Readings", $"{taken.Count}"), ("Average", $"{taken.Average(m => m.TemperatureC):0.0} °C"), ("Lowest", $"{taken.Min(m => m.TemperatureC):0.0} °C")],
         };
 
@@ -299,7 +299,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
 
     private const string Average = "An average of the full days with any recorded.";
 
-    private static ChartPart Bar(string id, string name, string? colour = null) => new(id, name, "bar", colour ?? id);
+    private static ChartPart Bar(string id, string name, string? colour = null) => new(id, name, "block", colour ?? id);
 
     /// <summary>The days asked for, and with the six before, which the average of the last seven needs.</summary>
     private async Task<(Dictionary<DateOnly, ChartDay> Days, Dictionary<DateOnly, ChartDay> Wide)> DaysAsync(ChartAt at, Func<ChartDay, bool> counts, CancellationToken ct)

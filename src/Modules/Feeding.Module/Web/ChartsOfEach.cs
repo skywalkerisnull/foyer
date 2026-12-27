@@ -99,7 +99,7 @@ public sealed partial class ChartMaker
         }
 
         var most = feeds.CountBy(f => home.Local(f.Time).Hour / 6).MaxBy(p => p.Value);
-        return new($"Most often from {most.Key * 6:00}:00 to {(most.Key + 1) * 6 % 24:00}:00", $"{Words.Count(most.Value, "feed", "feeds")} of {feeds.Count} then. A row for each day, midnight to midnight, the newest at the top.",
+        return new($"Mostly from {most.Key * 6:00}:00 to {(most.Key + 1) * 6 % 24:00}:00", $"{Words.Count(most.Value, "feed", "feeds")} of {feeds.Count} then. A row for each day, midnight to midnight, the newest at the top.",
             [ByDay(at, "When each feed was", "time of day", ["Breast", "Expressed", "Formula"]) with { Colours = MilkColours, Dots = dots }],
             ["When", "Feed"], [.. Enumerable.Reverse(feeds).Select(f => (IReadOnlyList<string>)[Moment(f.Time), Words.Of(f)])])
         { Parts = Milks };

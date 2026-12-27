@@ -74,9 +74,10 @@
             }
             @if (Of.Dots.Count == 0)
             {
-                @foreach (var point in Of.Measured.SelectMany(l => l.Points))
+                @foreach (var (point, alone) in Of.Measured.SelectMany(l => l.Points.Select(p => (p, l.Points.Count == 1))))
                 {
-                    <span class="dot quiet" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%"></span>
+                    // One alone has no line to be seen by.
+                    <span class="@(alone ? "dot" : "dot quiet")" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%"></span>
                 }
             }
         </div>

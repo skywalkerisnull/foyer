@@ -19,7 +19,7 @@ public sealed record PlotPoint(double Across, double Figure, string Say = "")
 public sealed record PlotCell(int Hour, int Row, double Share, string Say);
 
 /// <summary>Something in a chart that can be turned off, and so its key too.</summary>
-/// <param name="Look">"bar", "dot1" to "dot3", "line", "dashes" or "band".</param>
+/// <param name="Look">"block", "dot1" to "dot3", "line", "dashes" or "band".</param>
 public sealed record ChartPart(string Id, string Name, string Look, string Colour = "");
 
 /// <param name="Strong">Drawn heavier, as the one in the middle.</param>
@@ -128,17 +128,17 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
     public IReadOnlyList<(string Id, string Name)> Ranges => Name switch
     {
         "growth" => [("6", "6 months"), ("12", "12 months"), ("24", "2 years")],
-        "solids" => [("30", "30 days"), ("90", "90 days"), ("year", "Year")],
-        "nursery" => [("1", "24 hours"), ("7", "Week"), ("30", "30 days"), ("90", "90 days"), ("year", "Year")],
-        _ when Each => [("7", "Week"), ("30", "30 days"), ("90", "90 days")],
-        _ => [("7", "Week"), ("30", "30 days"), ("90", "90 days"), ("year", "Year")],
+        "solids" => [("30", "30d"), ("90", "90d"), ("year", "1y")],
+        "nursery" => [("1", "24h"), ("7", "7d"), ("30", "30d"), ("90", "90d"), ("year", "1y")],
+        _ when Each => [("7", "7d"), ("30", "30d"), ("90", "90d")],
+        _ => [("7", "7d"), ("30", "30d"), ("90", "90d"), ("year", "1y")],
     };
 
     public IReadOnlyList<(string Id, string Name)> Views => Name switch
     {
         "intake" => [("total", "By day"), ("side", "Side by side"), ("each", "Each bottle")],
-        "feeds" => [("count", "How many"), ("clock", "Time of day"), ("gap", "How far apart"), ("gaps", "Each gap")],
-        "breastfeeding" => [("total", "By day"), ("count", "How many"), ("each", "Each feed")],
+        "feeds" => [("count", "Count"), ("clock", "Clock"), ("gap", "Usual gap"), ("gaps", "Each gap")],
+        "breastfeeding" => [("total", "By day"), ("count", "Count"), ("each", "Each feed")],
         "sleep" => [("total", "Total"), ("longest", "Longest"), ("grid", "Each day"), ("hours", "By hour")], _ => [],
     };
 

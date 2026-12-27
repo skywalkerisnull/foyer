@@ -83,10 +83,10 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
 
         await visit.LooksRightAsync(Named("chart-feeds-off", script, width));
         // Another view keeps it off, and so do other dates.
-        await page.GetByRole(AriaRole.Link, new() { Name = "Time of day" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Clock", Exact = true }).ClickAsync();
         await Expect(page.Locator(".area.rows .dot").First).ToBeVisibleAsync();
         await Expect(page.Locator(".dot.c2")).ToHaveCountAsync(0);
-        await page.GetByText("Choose the dates").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Dates", Exact = true }).ClickAsync();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         await page.GetByLabel("From", new() { Exact = true }).FillAsync($"{today.AddDays(-14):yyyy-MM-dd}");
         await page.GetByLabel("To", new() { Exact = true }).FillAsync($"{today.AddDays(-3):yyyy-MM-dd}");
@@ -97,6 +97,8 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
         await expressed.ClickAsync();
         await Expect(page.Locator(".dot.c2").First).ToBeVisibleAsync();
         if (!script) return;
+        // Not while the page is still changing into this one: nothing hears the mouse then.
+        await visit.LooksRightAsync(Named("chart-clock-dates", script, width));
         // On the clock the nearest is the nearest both ways: what's pointed at is what's said.
         var dot = page.Locator(".rows .dot.c3").First;
         await dot.EvaluateAsync("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })");
