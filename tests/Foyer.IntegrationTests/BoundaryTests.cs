@@ -251,8 +251,10 @@ public partial class BoundaryTests(Services services)
 
         var plan = new Uri(foyer.Address, "/alpha/plan?week=2").AbsoluteUri;
         Assert.Equal("/alpha/plan?week=2", await BackFrom(HttpMethod.Get, "/attention/count", ("HX-Current-URL", plan)));
-        Assert.Equal("/alpha/plan?week=2", await BackFrom(HttpMethod.Post, "/alpha/notes/add", ("Referer", plan)));
-        Assert.Equal("/", await BackFrom(HttpMethod.Post, "/alpha/notes/add", ("Referer", "https://evil.example/x")));
+        Assert.Equal("/alpha/plan?week=2&unsaved=1", await BackFrom(HttpMethod.Post, "/alpha/notes/add", ("Referer", plan)));
+        Assert.Equal("/alpha/plan?week=2", await BackFrom(HttpMethod.Post, "/theme", ("Referer", plan)));
+        Assert.Equal("/alpha/plan?week=2", await BackFrom(HttpMethod.Post, "/alpha/notes/add", ("Referer", plan), ("X-Foyer-Change", Guid.NewGuid().ToString())));
+        Assert.Equal("/?unsaved=1", await BackFrom(HttpMethod.Post, "/alpha/notes/add", ("Referer", "https://evil.example/x")));
         Assert.Equal("/alpha/notes", await BackFrom(HttpMethod.Get, "/alpha/notes", ("HX-Boosted", "true"), ("HX-Current-URL", plan)));
     }
 
@@ -460,6 +462,25 @@ public partial class BoundaryTests(Services services)
         Assert.Equal("/denied?unfinished=1", await ComeBackAsync());
         Assert.Contains("Sign in again", await browser.GetStringAsync("/denied?unfinished=1", Ct));
         Assert.Equal("/", await ComeBackAsync());
+    }
+
+    [Fact]
+    public async Task What_was_lost_or_failed_is_said_and_trying_again_goes_to_the_same_page()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Contains("your last change wasn't saved", await alex.GetStringAsync("/alpha/plan?unsaved=1", Ct));
+        Assert.DoesNotContain("your last change", await alex.GetStringAsync("/alpha/plan", Ct));
+        Assert.Contains("href=\"/alpha/fails?week=2\"", await (await alex.GetAsync("/alpha/fails?week=2", Ct)).Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>The token that says who signed in names the same audience, and isn't for the API.</summary>
+    [Fact]
+    public async Task The_api_refuses_a_token_without_foyers_scope()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Auth:Scopes:0=api://foyer/access_as_user");
+        using var api = await foyer.ApiAsync("parent");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.GetAsync("/v1/people", Ct)).StatusCode);
     }
 
     [Fact]

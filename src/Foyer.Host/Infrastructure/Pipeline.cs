@@ -102,6 +102,8 @@ internal static class Pipeline
 
     /// <summary>The address that failed, for the error page.</summary>
     public const string FailedPath = "foyer.failed.path";
+    /// <summary>Where trying again goes.</summary>
+    public const string TryAgain = "foyer.failed.again";
 
     /// <summary>Failures and missing pages are pages in the shell, with nothing of the failure in them. The API and health checks keep bare ones.</summary>
     public static void UseOurErrorPages(this WebApplication app)
@@ -122,6 +124,9 @@ internal static class Pipeline
             {
                 if (ComeBack.IsFragment(failed) || ComeBack.WantsNoPage(context.Request)) return Task.CompletedTask;
                 context.Items[FailedPath] = new PathString(failed);
+                // The same address again, or the page a form was on.
+                var asked = failed + (context.Features.Get<IStatusCodeReExecuteFeature>()?.OriginalQueryString ?? context.Request.QueryString.Value);
+                context.Items[TryAgain] = HttpMethods.IsGet(context.Request.Method) && ComeBack.IsOurs(asked) ? asked : ComeBack.To(context);
                 context.Request.Method = HttpMethods.Get;
             }
             else if ((AuthSetup.IsApiRequest(context.Request) || AuthSetup.IsHubRequest(context.Request) || context.Request.Path.StartsWithSegments("/health") || ComeBack.WantsNoPage(context.Request))

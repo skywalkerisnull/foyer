@@ -124,7 +124,7 @@ internal static class AuthSetup
                         return Task.CompletedTask;
                     }
 
-                    var back = ComeBack.To(context.HttpContext);
+                    var back = ComeBack.AfterSignIn(context.HttpContext);
                     context.Properties.RedirectUri = back;
                     if (context.Request.Headers.ContainsKey("HX-Request"))
                     {
@@ -169,9 +169,16 @@ internal static class AuthSetup
                 jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
                 jwt.TokenValidationParameters.NameClaimType = "name";
                 jwt.TokenValidationParameters.RoleClaimType = Roles.ClaimType;
+                // With Entra ID a sign-in's own token (the id token) names the same audience. Only one with Foyer's scope is for the API.
+                var scopes = o.Scopes.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
                 // An assistant learns where to sign in from its 401 (RFC 9728).
                 jwt.Events = new JwtBearerEvents
                 {
+                    OnTokenValidated = context =>
+                    {
+                        if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
+                        return Task.CompletedTask;
+                    },
                     OnChallenge = async context =>
                     {
                         if (!IsMcpRequest(context.Request)) return;

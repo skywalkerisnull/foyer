@@ -76,6 +76,10 @@
         }
         @* Shown by js/offline.js and js/foyer.js: no connection, changes waiting to be sent, and a new build waiting for something half typed. *@
         <div class="bars">
+            @if (Failed is null && Context.Request.Query.ContainsKey(Auth.ComeBack.Unsaved))
+            {
+                <p class="notice" role="alert">You'd been signed out, so your last change wasn't saved. Please make it again.</p>
+            }
             <p id="offline-bar" class="notice" role="status" hidden></p>
             <div id="sync-bar" class="notice" hidden></div>
             <p id="update-bar" class="notice" role="status" hidden>Foyer has been updated. <button type="button" class="words" id="update-now">Update now</button></p>
