@@ -1164,7 +1164,7 @@ internal static class WebEndpoints
         if (Uri.TryCreate(http.Request.Headers["HX-Current-URL"].FirstOrDefault(), UriKind.Absolute, out var page))
         {
             var path = page.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            var onToday = path is ["plan"] || (path is ["plan", var on, ..] && Weeks.TryParse(on, out var shown) && Weeks.StartOf(shown) == Weeks.StartOf(today));
+            var onToday = path is ["mise"] or ["mise", "plan"] || (path is ["mise", "plan", var on, ..] && Weeks.TryParse(on, out var shown) && Weeks.StartOf(shown) == Weeks.StartOf(today));
             if (onToday && Weeks.TryParse(weekText, out var date) && PlanRanges.WeeksOf(range, today).Contains(Weeks.StartOf(date))) weekText = Weeks.ToText(today);
             earlier = onToday && page.Query.Contains("earlier=1", StringComparison.Ordinal);
         }

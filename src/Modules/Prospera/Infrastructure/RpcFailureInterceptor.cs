@@ -1,27 +1,8 @@
-using System.Text;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Microsoft.EntityFrameworkCore;
 
 namespace Prospera.Server.Infrastructure;
-
-/// <summary>
-/// An unexpected exception's message can quote the data that caused it. Logs get its type and where it happened, never the
-/// message.
-/// </summary>
-internal static class SafeFailures
-{
-    public static string Describe(Exception exception)
-    {
-        var text = new StringBuilder();
-        for (var e = exception; e is not null; e = e.InnerException)
-        {
-            text.Append(e.GetType().FullName).AppendLine().AppendLine(e.StackTrace);
-        }
-
-        return text.ToString();
-    }
-}
 
 /// <summary>
 /// The API's last word on failures: a save that lost a race is <see cref="RpcErrors.Stale"/>, whether the record itself
@@ -43,7 +24,7 @@ internal sealed class RpcFailureInterceptor(ILogger<RpcFailureInterceptor> logge
         }
         catch (Exception ex) when (ex is not RpcException && !context.CancellationToken.IsCancellationRequested)
         {
-            logger.LogError("{Method} failed: {Failure}", context.Method, SafeFailures.Describe(ex));
+            logger.LogError(ex, "{Method} failed.", context.Method); // Foyer's loggers leave out what it says
             throw new RpcException(new Status(StatusCode.Internal, "Something went wrong."));
         }
     }

@@ -211,6 +211,6 @@ public class DishesJourneyTests(E2eFixture fixture)
         var panel = PlanUi.Panel(page);
         await Expect(panel.Locator("label.row").First).ToBeVisibleAsync();
         Assert.Equal("0 hidden hidden true", await panel.EvaluateAsync<string>(
-            "d => { const p = d.querySelector('.panel'); d.scrollTop = 9999; return [d.scrollHeight - d.clientHeight, getComputedStyle(d).overflowY, getComputedStyle(document.documentElement).overflowY, p.scrollHeight > p.clientHeight].join(' '); }"));
+            "d => { const p = d.querySelector('.panel'); d.scrollTop = 9999; return [d.scrollHeight - d.clientHeight, getComputedStyle(d).overflowY, getComputedStyle(document.querySelector('main')).overflowY, p.scrollHeight > p.clientHeight].join(' '); }"));
     }
 }

@@ -1,15 +1,14 @@
 using System.Buffers.Text;
 using System.Net;
-using Mise.Server.Recipes;
 
-namespace Mise.Server.Notifications;
+namespace Foyer.Host.Notifications;
 
 /// <summary>
-/// Checks a push subscription a browser hands over. Mise sends to the endpoint, and anyone signed in can submit one, so it
+/// Checks a push subscription a browser hands over. Foyer sends to the endpoint, and anyone signed in can submit one, so it
 /// must be https on a public host: never an address on the home network (sends also go through <see cref="SafeHttp"/>,
 /// which checks the address again when it connects).
 /// </summary>
-public static class PushEndpoints
+internal static class PushEndpoints
 {
     public const int MaxLabel = 60;
 

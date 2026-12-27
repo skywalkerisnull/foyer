@@ -17,7 +17,7 @@
 
   self.part({
     files: ['/mise/_assets/offline-cook.html', '/mise/_assets/css/mise.css',
-      ...['waits', 'cook-calc', 'offline-cook', 'cook-sound', 'kitchen-timers', 'roast-timer', 'panel', 'search-select', 'board', 'notifications', 'find-product'].map(js)],
+      ...['waits', 'cook-calc', 'offline-cook', 'cook-sound', 'kitchen-timers', 'roast-timer', 'panel', 'search-select', 'board', 'find-product'].map(js)],
     data: '/mise/offline/data',
     asData: (url) => /^\/mise\/offline\/recipes\//.test(url.pathname),
     standIn: (url) => (COOKING.test(url.pathname) ? '/mise/_assets/offline-cook.html' : null),

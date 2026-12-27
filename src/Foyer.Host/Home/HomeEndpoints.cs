@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Foyer.Host.Auth;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
@@ -15,6 +16,8 @@ internal static class HomeEndpoints
 
     public static void MapHomeEndpoints(this WebApplication app)
     {
+        // Someone with no part in the household yet still has a theme, and a way out.
+        var anyone = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
         app.MapPost("/people/remove", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
         {
             await api.RemoveAsync(id, ct);
@@ -39,13 +42,13 @@ internal static class HomeEndpoints
             }
 
             return Results.LocalRedirect(ComeBack.To(http));
-        });
+        }).RequireAuthorization(anyone);
 
         app.MapPost("/signout", async (HttpContext http) =>
         {
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
-        });
+        }).RequireAuthorization(anyone);
 
         // The number on the bell. The page doesn't wait for it.
         app.MapGet("/attention/count", async (PartsGateway gateway, HttpContext http, CancellationToken ct) =>
@@ -55,7 +58,7 @@ internal static class HomeEndpoints
         app.MapGet("/sw.js", (Assets assets, ModuleSet modules, BuildId build, HttpContext http) =>
         {
             http.Response.Headers.CacheControl = "no-cache";
-            string[] files = [.. ((string[])["offline.html", "css/foyer.css", "js/htmx.min.js", "js/offline.js", "js/foyer.js", "fonts/atkinson-hyperlegible-next.woff2", "icons/icon-192.png", "icons/favicon-32.png"]).Select(f => $"{Assets.ShellPath}/{f}"), "/manifest.webmanifest"];
+            string[] files = [.. ((string[])["offline.html", "css/foyer.css", "js/htmx.min.js", "js/offline.js", "js/foyer.js", "js/notifications.js", "fonts/atkinson-hyperlegible-next.woff2", "icons/icon-192.png", "icons/favicon-32.png"]).Select(f => $"{Assets.ShellPath}/{f}"), "/manifest.webmanifest"];
             return Results.Text(assets.Read("js/sw.js").Replace("__BUILD__", build.Value, StringComparison.Ordinal)
                 .Replace("__PARTS__", System.Text.Json.JsonSerializer.Serialize(modules.Known.Where(m => m.Worker is not null).Select(m => assets.Url(m.Worker!))), StringComparison.Ordinal)
                 .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");

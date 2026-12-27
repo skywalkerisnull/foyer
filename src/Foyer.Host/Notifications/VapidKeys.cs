@@ -1,28 +1,28 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-using Mise.Server.Data;
+using Foyer.Host.Data;
 
-namespace Mise.Server.Notifications;
+namespace Foyer.Host.Notifications;
 
 /// <summary>A VAPID key pair (RFC 8292): an uncompressed P-256 public key and its private scalar, both base64url.</summary>
-public sealed record VapidKeyPair(string PublicKey, string PrivateKey, string Subject);
+internal sealed record VapidKeyPair(string PublicKey, string PrivateKey, string Subject);
 
 /// <summary>
-/// The key Mise signs pushes with. Configured (<c>Push:VapidPublicKey</c>, <c>Push:VapidPrivateKey</c>), or else made on
+/// The key Foyer signs pushes with. Configured (<c>Push:VapidPublicKey</c>, <c>Push:VapidPrivateKey</c>), or else made on
 /// first use and kept in the database, so there's no secret to deploy and every instance signs with the same one. Changing
 /// it means every device has to subscribe again, so it's never replaced once made.
 /// </summary>
-public sealed class VapidKeys(IServiceScopeFactory scopes, IConfiguration configuration, TimeProvider clock)
+internal sealed class VapidKeys(IServiceScopeFactory scopes, IConfiguration configuration, TimeProvider clock)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private VapidKeyPair? keys;
 
     /// <summary>
     /// Who's sending, for push services to get in touch about: <c>Push:Subject</c> (a mailto: or the site's https address),
-    /// else Mise's own placeholder. Never someone's own email unless it's configured.
+    /// else a placeholder. Never someone's own email unless it's configured.
     /// </summary>
-    public string Subject => configuration["Push:Subject"] is { Length: > 0 } s ? s : "https://mise.invalid";
+    public string Subject => configuration["Push:Subject"] is { Length: > 0 } s ? s : "https://foyer.invalid";
 
     public async Task<VapidKeyPair> GetAsync(CancellationToken ct)
     {
@@ -46,11 +46,11 @@ public sealed class VapidKeys(IServiceScopeFactory scopes, IConfiguration config
         }
 
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         var made = Create();
         // Two instances starting together both try: the first one in wins, and both read it back.
         await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO vapid_keys (id, public_key, private_key, created_at) VALUES (1, {made.PublicKey}, {made.PrivateKey}, {clock.GetUtcNow()}) ON CONFLICT (id) DO NOTHING", ct);
+            $"INSERT INTO home.vapid_keys (id, public_key, private_key, created_at) VALUES (1, {made.PublicKey}, {made.PrivateKey}, {clock.GetUtcNow()}) ON CONFLICT (id) DO NOTHING", ct);
         var stored = await db.VapidKeys.AsNoTracking().SingleAsync(k => k.Id == 1, ct);
         return new VapidKeyPair(stored.PublicKey, stored.PrivateKey, Subject);
     }

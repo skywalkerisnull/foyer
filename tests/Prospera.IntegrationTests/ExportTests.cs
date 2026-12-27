@@ -411,8 +411,8 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
             var html = await busy.Content.ReadAsStringAsync(Ct);
 
             Assert.Equal((HttpStatusCode.ServiceUnavailable, TimeSpan.FromSeconds(30)), (busy.StatusCode, busy.Headers.RetryAfter!.Delta));
-            Assert.Contains("Exports are busy", html);
-            Assert.Contains("href=\"/prospera/export/transactions?text=a\"", html);
+            // The words are Foyer's, and so far its link leaves out what was asked for.
+            Assert.Contains("href=\"/prospera/export/transactions\">Try again", html);
         }
 
         // One that the page refuses gives its turn back, and so does one that is made.

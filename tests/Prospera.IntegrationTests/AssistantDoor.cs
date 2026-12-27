@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Server;
 using Prospera.Server;
 using Prospera.Server.Auth;
 using Prospera.Server.Mcp;
@@ -28,7 +31,10 @@ internal static class AssistantDoor
             ["Auth:Authority"] = issuer, ["Auth:RequireHttpsMetadata"] = "false", ["Auth:MockSignIn"] = "true", ["Auth:InventedData"] = "true",
             ["Auth:AssistantAudience"] = "prospera-assistant-api", ["Auth:AssistantScope"] = "assistant_read", ["Auth:AssistantClientId"] = "prospera-assistant",
         }).Build();
+        // The same library serves Foyer's own server for assistants, with one set of options for both: in these hosts it is Prospera's.
+        services.RemoveAll<McpServerTool>();
         Assert.True(services.AddAssistants(settings));
+        services.PostConfigure<HttpServerTransportOptions>(o => o.ConfigureSessionOptions = null);
         // Tests ask more in a minute than an assistant may. One of them puts the limit back.
         services.AddSingleton(new AssistantLimit(100_000));
         services.AddSingleton<IStartupFilter, Door>();
@@ -61,11 +67,19 @@ internal static class AssistantDoor
             app.MapWhen(IsAssistants, door =>
             {
                 door.UseRouting();
+                // Foyer's server says where to sign in for any address, so Prospera's is asked first.
+                door.Use(async (context, rest) =>
+                {
+                    var provider = context.RequestServices.GetRequiredService<IAuthenticationHandlerProvider>();
+                    if (await provider.GetHandlerAsync(context, AssistantAuth.SignInScheme) is IAuthenticationRequestHandler ours && await ours.HandleRequestAsync()) return;
+                    await rest(context);
+                });
                 door.UseAuthentication();
                 // Foyer's own choice between cookie and bearer knows no assistants.
                 door.Use(async (context, rest) =>
                 {
-                    if (!context.Request.Path.StartsWithSegments(AssistantAuth.Path) && await context.AuthenticateAsync(AssistantAuth.Scheme) is { Succeeded: true } asked) context.User = asked.Principal;
+                    // With the tools' secret only an assistant's token counts, and never a person's own.
+                    if (!context.Request.Path.StartsWithSegments(AssistantAuth.Path)) context.User = (await context.AuthenticateAsync(AssistantAuth.Scheme)).Principal ?? new();
                     await rest(context);
                 });
                 door.UseAuthorization();

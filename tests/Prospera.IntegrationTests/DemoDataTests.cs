@@ -122,7 +122,7 @@ public sealed class DemoDataTests(ProsperaFixture fixture) : IAsyncLifetime
         await SignInOnceAsync();
 
         // The mock provider answers for any issuer name, and this server trusts only its own.
-        var refusal = await Assert.ThrowsAsync<RefusedException>(() => LoadAsync(authority: fixture.Issuer.Replace("/prospera", "/another", StringComparison.Ordinal)));
+        var refusal = await Assert.ThrowsAsync<RefusedException>(() => LoadAsync(authority: fixture.Issuer.Replace("/foyer", "/another", StringComparison.Ordinal)));
 
         Assert.Contains("may hold real data", refusal.Message);
         Assert.Empty((await GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts);

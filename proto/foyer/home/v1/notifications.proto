@@ -1,23 +1,23 @@
 syntax = "proto3";
 
-package mise.notifications.v1;
+package foyer.home.v1;
 
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 
-option csharp_namespace = "Mise.Contracts.Notifications.V1";
+option csharp_namespace = "Foyer.Contracts.Home.V1";
 
-// Web Push notifications: the phone tells you when to start cooking, when a timer is done or the oven needs
-// turning, when someone suggests, votes for or picks a meal, and when to move a freezer meal to the fridge.
+// Notifications on people's phones and computers (Web Push), for every part of Foyer. A part says what kinds it sends and
+// when one is due; the devices, the choices and the sending are here, so a person turns them on once.
 //
-// Everything here is the caller's own: their devices (push subscriptions) and their preferences. Anyone in the
-// household, parent or child, manages their own and nobody else's; another person's device is NOT_FOUND.
+// Everything here is the caller's own: anyone in the household manages their devices and choices and nobody else's, and
+// another person's device is NOT_FOUND.
 //
-// A device is a browser's push subscription (the Push API's PushSubscription): the endpoint the push service gave
-// it and its two keys. Mise sends to every device of a person that is turned on, signed with the key from
-// GetVapidPublicKey; a device the push service says is gone (404 or 410) is removed.
+// A device is a browser's push subscription (the Push API's PushSubscription): the endpoint its push service gave it and its
+// two keys. Foyer sends to every device of a person that is turned on, signed with the key from GetVapidPublicKey; a device
+// the push service says is gone (404 or 410) is removed.
 service NotificationService {
-  // The public half of the key Mise signs its pushes with (VAPID, RFC 8292), for PushManager.subscribe's
+  // The public half of the key Foyer signs its pushes with (VAPID, RFC 8292), for PushManager.subscribe's
   // applicationServerKey.
   rpc GetVapidPublicKey(GetVapidPublicKeyRequest) returns (GetVapidPublicKeyResponse) {
     option (google.api.http) = {get: "/v1/push-config"};
@@ -25,7 +25,7 @@ service NotificationService {
 
   // Adds this browser as one of the caller's devices. Subscribing again with the same endpoint updates it (its
   // keys and label, turned on again), and moves it to the caller if another sign-in had it. The endpoint must be
-  // https on a public host (INVALID_ARGUMENT otherwise): it is where Mise sends to. At most 20 devices each.
+  // https on a public host (INVALID_ARGUMENT otherwise): it is where Foyer sends to. At most 20 devices each.
   rpc CreatePushDevice(CreatePushDeviceRequest) returns (CreatePushDeviceResponse) {
     option (google.api.http) = {
       post: "/v1/push-devices"
@@ -53,8 +53,8 @@ service NotificationService {
     option (google.api.http) = {delete: "/v1/push-devices/{id}"};
   }
 
-  // The caller's preferences: every kind of notification there is, each on or off (a kind never set follows its
-  // default), and how long before a freezer meal to say to thaw it.
+  // The caller's preferences: every kind of notification from the parts that are on and that they may open, each on or off (a
+  // kind never set follows its default). Kinds that come ahead of time also have how long before.
   rpc GetNotificationPreferences(GetNotificationPreferencesRequest) returns (GetNotificationPreferencesResponse) {
     option (google.api.http) = {
       get: "/v1/notification-preferences"
@@ -62,8 +62,8 @@ service NotificationService {
     };
   }
 
-  // Changes the caller's preferences: the kinds given (an unknown kind is INVALID_ARGUMENT) and, when given, the
-  // thaw lead. Returns them all.
+  // Changes the kinds given (one that isn't in the caller's list is INVALID_ARGUMENT), and how long before for those given it.
+  // Returns them all.
   rpc UpdateNotificationPreferences(UpdateNotificationPreferencesRequest) returns (UpdateNotificationPreferencesResponse) {
     option (google.api.http) = {
       post: "/v1/notification-preferences"
@@ -104,10 +104,10 @@ message PushDevice {
   string push_service = 9;
 }
 
-// One kind of notification and whether the caller gets it. The kinds are the server's: a new kind appears here with
-// its default, and clients show whatever is listed.
+// One kind of notification and whether the caller gets it. The parts say which there are: a new kind appears here with its
+// default, and clients show whatever is listed.
 message NotificationKindSetting {
-  // The kind's id, e.g. "start_by", "cook_timers", "plan_activity", "thaw".
+  // The kind's id, starting with its part's: "mise.start_by".
   string kind = 1;
   // Its name, e.g. "Time to start cooking". Output only.
   string title = 2;
@@ -117,11 +117,15 @@ message NotificationKindSetting {
   bool enabled = 4;
   // Whether it's on for someone who never said. Output only.
   bool default_enabled = 5;
+  // The id of the part it comes from: "mise". Output only.
+  string part = 6;
+  // How long before it comes, for a kind that comes ahead of time; unset for the others, which refuse one.
+  NotificationLead lead = 7;
 }
 
-// When to say to move a planned freezer meal to the fridge: days before its day, at a time of day.
-message ThawLead {
-  // Days before the meal's day, 0 to 7 (0: the morning of; 1: the day before).
+// How long before something's day to say so.
+message NotificationLead {
+  // Days before, 0 to 7 (0: on the day; 1: the day before).
   int32 days_before = 1;
   // The time of day, as HH:mm in the household's time zone.
   string time = 2;
@@ -129,10 +133,8 @@ message ThawLead {
 
 // A person's notification preferences.
 message NotificationPreferences {
-  // Every kind there is, in the order to show them.
+  // Every kind there is for them, by part, in the order to show them.
   repeated NotificationKindSetting kinds = 1;
-  // When thaw reminders come. Defaults to 1 day before at 17:00.
-  ThawLead thaw_lead = 2;
 }
 
 message GetVapidPublicKeyRequest {}
@@ -188,10 +190,8 @@ message GetNotificationPreferencesResponse {
 }
 
 message UpdateNotificationPreferencesRequest {
-  // The kinds to change: kind and enabled are read, the rest ignored. Kinds not listed stay as they are.
+  // The kinds to change: kind, enabled and lead are read, the rest ignored. An absent lead, and kinds not listed, stay as they are.
   repeated NotificationKindSetting kinds = 1;
-  // The new thaw lead; absent leaves it.
-  ThawLead thaw_lead = 2;
 }
 
 message UpdateNotificationPreferencesResponse {

@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Foyer.Host.Parts;
 
@@ -11,6 +13,14 @@ internal sealed class PartGate(RequestDelegate next, ModuleSet modules, PartsSto
 {
     public async Task InvokeAsync(HttpContext context)
     {
+        // The first time only: an error page is drawn by coming through here again, and the failure was the part's.
+        if (context.Items.TryAdd(Telemetry.PartTag, true))
+        {
+            var part = PartOf(context.Request.Path, modules) ?? "home";
+            Activity.Current?.SetTag(Telemetry.PartTag, part);
+            context.Features.Get<IHttpMetricsTagsFeature>()?.Tags.Add(new(Telemetry.PartTag, part));
+        }
+
         if (PartOf(context.Request.Path, modules) is { } id && !IsAsset(context.Request.Path)
             && (context.User.IsMember() || context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
             && await parts.StateAsync(id, context.User, ct: context.RequestAborted) == PartState.Hidden)

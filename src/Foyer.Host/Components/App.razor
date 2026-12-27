@@ -25,10 +25,11 @@
         <link rel="stylesheet" href="@Files.Url(sheet)" />
     }
     @* htmx keeps no pages in the browser's storage and needs nothing the Content-Security-Policy refuses. Error pages are pages too. *@
-    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}' />
+    <meta name="htmx-config" content='{"historyCacheSize":0,"defaultSettleDelay":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}' />
     <script src="@Files.Url("/_foyer/js/htmx.min.js")" defer></script>
     <script src="@Files.Url("/_foyer/js/offline.js")" defer></script>
     <script src="@Files.Url("/_foyer/js/foyer.js")" defer></script>
+    <script src="@Files.Url("/_foyer/js/notifications.js")" defer></script>
     @foreach (var script in areas.SelectMany(a => a.Info.Scripts ?? []))
     {
         <script src="@Files.Url(script)" defer></script>

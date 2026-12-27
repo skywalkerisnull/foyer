@@ -60,7 +60,7 @@ public class E2eFixture : IAsyncLifetime
             // Never a real push service from a test: pushes are only counted.
             b.ConfigureTestServices(s =>
             {
-                s.AddSingleton<Mise.Server.Notifications.IPushTransport>(Pushes);
+                s.AddSingleton<Foyer.Host.Notifications.IPushTransport>(Pushes);
                 s.AddSingleton<Mise.Server.Coles.IProductSearch, CannedProductSearch>();
                 ConfigureTestServices(s);
             });
@@ -185,6 +185,7 @@ internal sealed class AwayFromHome : IStartupFilter
                 if (context.Request.Path == "/sw.js")
                 {
                     // That build's worker has its id written in.
+                    context.Request.Headers.AcceptEncoding = "";
                     var body = context.Response.Body;
                     using var buffer = new MemoryStream();
                     context.Response.Body = buffer;
@@ -210,15 +211,15 @@ public sealed class E2eCollection : ICollectionFixture<E2eFixture>
 }
 
 /// <summary>Stands in for the push services: keeps what would have been sent, and says it was taken.</summary>
-public sealed class RecordingPushTransport : Mise.Server.Notifications.IPushTransport
+public sealed class RecordingPushTransport : Foyer.Host.Notifications.IPushTransport
 {
-    public System.Collections.Concurrent.ConcurrentQueue<(string Endpoint, Mise.Server.Notifications.PushPayload Payload)> Sent { get; } = new();
+    public System.Collections.Concurrent.ConcurrentQueue<(string Endpoint, Foyer.Notice Payload)> Sent { get; } = new();
 
-    public Task<Mise.Server.Notifications.PushOutcome> SendAsync(Mise.Server.Data.PushSubscriptionEntity device, Mise.Server.Notifications.PushPayload payload,
+    public Task<Foyer.Host.Notifications.PushOutcome> SendAsync(Foyer.Host.Data.PushDeviceEntity device, Foyer.Notice payload,
         TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, payload));
-        return Task.FromResult(Mise.Server.Notifications.PushOutcome.Delivered);
+        return Task.FromResult(Foyer.Host.Notifications.PushOutcome.Delivered);
     }
 }
 

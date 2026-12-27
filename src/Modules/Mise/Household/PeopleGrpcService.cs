@@ -18,7 +18,9 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
 {
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
+        // Whoever asks is one of them: a first sign-in is linked here, before any page shows who eats.
         var me = Me(context);
+        if (me is not null) await directory.EnsureCallerAsync(context.GetHttpContext().User, context.CancellationToken);
         var people = await db.People.AsNoTracking()
             .OrderBy(p => p.Role).ThenBy(p => p.CreatedAt).ThenBy(p => p.Id)
             .ToListAsync(context.CancellationToken);

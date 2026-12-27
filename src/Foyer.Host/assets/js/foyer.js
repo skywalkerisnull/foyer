@@ -17,6 +17,7 @@
     clearTimeout(say.t);
     say.t = setTimeout(quiet, 8000);
   };
+  document.addEventListener('click', event => { if (event.target.id === 'said') quiet(); });
   const quiet = () => { const p = document.getElementById('said'); if (p?.matches(':popover-open')) p.hidePopover(); };
 
   // Each area remembers its last page on this device, so switching away and back loses nothing.
@@ -51,7 +52,7 @@
   // a tap within FRESH shows one at once; any other link is fetched from the moment a finger lands. Any change made here throws
   // them away, so a page from before it is never shown. Forms are htmx's (hx-boost on the body).
 
-  const NOT_PAGES = /^\/(signout|signin|v1|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|mcp|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
+  const NOT_PAGES = /^\/(signout|signin|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
   const FRESH = 30000, AHEAD_AFTER = 2000, whole = [];
   let ahead = {}, aheadTimer = null, taps = 0;
   foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell
@@ -211,7 +212,7 @@
   // A part's switch in Settings saves as it's changed.
   document.addEventListener('change', e => { if (e.target.closest?.('form.part')) e.target.form.requestSubmit(); });
 
-  // After the parts' scripts, which have things to add.
+  // After the parts' scripts, which have things to add. A deferred script runs with the page already 'interactive'.
   const start = () => { arrived(); foyer.start(); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  if (document.readyState === 'complete') start(); else document.addEventListener('DOMContentLoaded', start);
 })();

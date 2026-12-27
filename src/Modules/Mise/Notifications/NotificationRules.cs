@@ -5,21 +5,9 @@ using Mise.Server.Plans;
 
 namespace Mise.Server.Notifications;
 
-/// <summary>When thaw reminders come: <paramref name="DaysBefore"/> the meal's day, at <paramref name="Time"/> local.</summary>
-public sealed record ThawLeadSetting(int DaysBefore, TimeOnly Time)
-{
-    public const int MaxDays = 7;
-
-    public static ThawLeadSetting Default { get; } = new(1, new TimeOnly(17, 0));
-}
-
 /// <summary>Something a cook session has to say at a moment: a heat change, a roast going in or coming out.</summary>
 /// <param name="Key">Names it within the session, so the same moment is sent once.</param>
 public sealed record CookAlert(string Key, DateTimeOffset At, string Title, string Body);
-
-/// <summary>What a push says: kept small, as the service worker shows it (sw.js).</summary>
-/// <param name="Tag">Replaces an earlier notification with the same tag (the same timer, the same meal).</param>
-public sealed record PushPayload(string Title, string Body, string Url, string Tag);
 
 /// <summary>The pure rules of notifications: when each is due, who gets it, and what a person has turned on.</summary>
 public static class NotificationRules
@@ -33,11 +21,7 @@ public static class NotificationRules
     /// How late a notification is still worth sending (after a restart, or with the server busy): a timer or the oven
     /// minutes, a start-by a little longer, a thaw reminder hours.
     /// </summary>
-    public static TimeSpan Grace(NotificationKind kind) =>
-        kind == NotificationKinds.CookTimers ? TimeSpan.FromMinutes(5)
-        : kind == NotificationKinds.StartBy ? TimeSpan.FromMinutes(10)
-        : kind == NotificationKinds.Thaw ? TimeSpan.FromHours(12)
-        : TimeSpan.FromHours(1);
+    public static TimeSpan Grace(NotificationKind kind) => kind.GoodFor ?? TimeSpan.FromHours(1);
 
     /// <summary>Due at or before <paramref name="now"/>, and not so long ago it's no use.</summary>
     public static bool IsDue(DateTimeOffset due, DateTimeOffset now, TimeSpan grace) => due <= now && now - due <= grace;
@@ -46,11 +30,8 @@ public static class NotificationRules
     public static IReadOnlyList<(DateTimeOffset Due, bool HeadsUp)> StartByTimes(DateTimeOffset start) => [(start - HeadsUp, true), (start, false)];
 
     /// <summary>When to say to thaw a freezer meal on <paramref name="mealDate"/>, by a person's lead: days before, at a time of day.</summary>
-    public static DateTimeOffset ThawAt(DateOnly mealDate, ThawLeadSetting lead, TimeZoneInfo zone) =>
+    public static DateTimeOffset ThawAt(DateOnly mealDate, NotificationLead lead, TimeZoneInfo zone) =>
         ServeTimes.At(mealDate.AddDays(-lead.DaysBefore), lead.Time, zone);
-
-    /// <summary>Whether a kind is on: what the person set, else the kind's default.</summary>
-    public static bool IsOn(NotificationKind kind, IReadOnlyDictionary<string, bool> set) => set.TryGetValue(kind.Id, out var on) ? on : kind.DefaultOn;
 
     /// <summary>
     /// Who gets a notification: the people named for it (a meal's cooks) who have it on, or, when nobody's named,

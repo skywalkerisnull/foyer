@@ -3,8 +3,11 @@ using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text.Json;
 using Foyer.Host;
+using Foyer.Host.Data;
+using Foyer.Host.Notifications;
 using Foyer.StandIns;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Foyer.Tests;
 
@@ -32,6 +35,12 @@ public sealed class Arrangement : IAsyncDisposable
 
     public WebApplication Front => running["foyer"];
 
+    /// <summary>The server a part runs in: the front when whole.</summary>
+    public WebApplication Of(string part) => running[split ? part : "foyer"];
+
+    /// <summary>What would have gone to the push services.</summary>
+    public Recorded Pushes { get; } = new();
+
     private Arrangement(Services services, bool split, string database, string[] parts, string[] extra) => (this.services, this.split, this.database, this.parts, this.extra) = (services, split, database, parts, extra);
 
     public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) => StartAsync(services, split, parts, null, extra);
@@ -56,7 +65,7 @@ public sealed class Arrangement : IAsyncDisposable
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
             $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
-        ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)]);
+        ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)], s => s.AddSingleton<IPushTransport>(Pushes));
         await app.StartFoyerAsync();
         lock (running) running[name] = app;
     }
@@ -135,5 +144,17 @@ public sealed class Arrangement : IAsyncDisposable
 
             return response;
         }
+    }
+}
+
+/// <summary>Stands in for the push services: keeps what would have been sent.</summary>
+public sealed class Recorded : IPushTransport
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(string Endpoint, Notice Notice)> Sent { get; } = new();
+
+    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+    {
+        Sent.Enqueue((device.Endpoint, notice));
+        return Task.FromResult(PushOutcome.Delivered);
     }
 }

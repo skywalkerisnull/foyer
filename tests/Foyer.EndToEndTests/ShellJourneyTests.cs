@@ -162,6 +162,48 @@ public class ShellJourneyTests(Services services, Browser browser)
     }
 
     [Fact]
+    public async Task Search_finds_things_without_putting_the_words_in_an_address()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex");
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.Request += (_, r) => asked.Enqueue(r.Url);
+        await page.Locator("a.ib[aria-label=Search]").ClickAsync();
+        await page.Locator("input[name=q]").FillAsync("chicken");
+        await page.Locator("form.find button").ClickAsync();
+        await Expect(page.Locator("main a.li strong")).ToHaveTextAsync("Roast chicken");
+        await Expect(page.Locator("input[name=q]")).ToHaveValueAsync("chicken");
+        Assert.DoesNotContain(asked, a => a.Contains("chicken", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_theme_chosen_is_kept_and_auto_follows_the_device(bool javaScript)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = javaScript, ColorScheme = ColorScheme.Light });
+        Task<string> Ground() => page.Locator("body").EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor");
+        async Task ChooseAsync(string name)
+        {
+            await page.Locator("#me > summary").ClickAsync();
+            await page.Locator(".themes button", new() { HasText = name }).ClickAsync();
+        }
+
+        await ChooseAsync("Dark");
+        await Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
+        await page.GotoAsync(foyer.Address + "alpha/plan");
+        await Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
+        Assert.Equal("rgb(15, 18, 17)", await Ground());
+
+        await ChooseAsync("Auto");
+        await Expect(page.Locator("html")).Not.ToHaveAttributeAsync("data-theme", "dark");
+        Assert.Equal("rgb(243, 245, 244)", await Ground());
+        await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
+        Assert.Equal("rgb(15, 18, 17)", await Ground());
+    }
+
+    [Fact]
     public async Task Nothing_scrolls_sideways_and_every_control_can_be_pressed()
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
@@ -171,7 +213,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search?q=chicken", "people", "people/new", "settings", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "settings", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");

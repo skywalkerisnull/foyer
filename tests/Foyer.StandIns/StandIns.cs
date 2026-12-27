@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using ModelContextProtocol.Server;
 using Npgsql;
 
 namespace Foyer.StandIns;
@@ -15,13 +17,23 @@ namespace Foyer.StandIns;
 public sealed class Alpha : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("alpha", "Alpha", "Meals", "mise", "#ffd34e",
-        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"]);
+        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Notifications: [Dinner]);
+
+    public static NotificationKind Dinner { get; } = new("dinner", "Dinner is ready", "When it's on the table.", Lead: new(1, new TimeOnly(17, 0)));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(Alpha).Assembly, "assets");
+    public IReadOnlyList<Type> Tools => [typeof(AlphaTools)];
+    public string ToolsGuide => "Alpha is about meals.";
     public Type Card => typeof(AlphaCard);
     public bool Wide => true;
 
-    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<ISearch, Finds>().AddSingleton<Costs>().AddHttpClient<AlphaClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
+    public void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<ISearch, Finds>().AddSingleton<Costs>();
+        AddClient(services, configuration);
+    }
+
+    public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddHttpClient<AlphaClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
 
     public void Map(IEndpointRouteBuilder routes)
     {
@@ -66,6 +78,24 @@ public sealed class AlphaClient(HttpClient http)
     public async Task AddAsync(string text) => (await http.PostAsJsonAsync("alpha/v1/notes", text)).EnsureSuccessStatusCode();
 }
 
+[McpServerToolType]
+public sealed class AlphaTools(AlphaClient api)
+{
+    [McpServerTool(Name = "add_note", Destructive = false), Description("Adds a note.")]
+    public async Task<string> Add(string text)
+    {
+        await api.AddAsync(text);
+        return string.Join(", ", await api.NotesAsync());
+    }
+}
+
+[McpServerToolType]
+public sealed class BetaTools
+{
+    [McpServerTool(Name = "count_costs", ReadOnly = true), Description("Counts the costs.")]
+    public string Count() => "1";
+}
+
 /// <summary>What Alpha's link to Beta reads: Beta's published view, on a connection of its own.</summary>
 public sealed class Costs(NpgsqlDataSource data, IConfiguration configuration)
 {
@@ -82,8 +112,12 @@ public sealed class Costs(NpgsqlDataSource data, IConfiguration configuration)
 public sealed class Beta(params string[] features) : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("beta", "Beta", "Money", "prospera", "light-dark(#9fdcb9,#63c492)",
-        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true);
+        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true, Notifications: [Bill]);
 
+    public static NotificationKind Bill { get; } = new("bill", "A bill is due", "The day before.");
+
+    public IReadOnlyList<Type> Tools => [typeof(BetaTools)];
+    public string ToolsGuide => "Beta is about money.";
     public Type Card => typeof(BetaCard);
 
     public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention, Bills>();

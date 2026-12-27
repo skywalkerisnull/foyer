@@ -5,7 +5,6 @@ using System.Text.Json;
 using Google.Protobuf;
 using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Household.V1;
-using Mise.Contracts.Notifications.V1;
 using Mise.Contracts.Pantry.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Products.V1;
@@ -520,42 +519,6 @@ public sealed class MiseApiClient(HttpClient http)
 
         return warnings;
     }
-
-    // Notifications: the caller's own devices and preferences.
-
-    public async Task<string> GetVapidPublicKeyAsync(CancellationToken ct = default) =>
-        (await SendAsync<GetVapidPublicKeyResponse>(HttpMethod.Get, "mise/v1/push-config", null, ct)).PublicKey;
-
-    public Task<PushDevice> CreatePushDeviceAsync(PushDevice device, CancellationToken ct = default) =>
-        SendAsync<PushDevice>(HttpMethod.Post, "mise/v1/push-devices", device, ct);
-
-    public async Task<IReadOnlyList<PushDevice>> ListPushDevicesAsync(CancellationToken ct = default) =>
-        (await SendAsync<ListPushDevicesResponse>(HttpMethod.Get, "mise/v1/push-devices", null, ct)).Devices;
-
-    public Task<PushDevice> UpdatePushDeviceAsync(string id, bool? enabled, string? label, CancellationToken ct = default)
-    {
-        var request = new UpdatePushDeviceRequest();
-        if (enabled is { } on) request.Enabled = on;
-        if (label is not null) request.Label = label;
-        return SendAsync<PushDevice>(HttpMethod.Patch, $"mise/v1/push-devices/{Uri.EscapeDataString(id)}", request, ct);
-    }
-
-    public Task DeletePushDeviceAsync(string id, CancellationToken ct = default) =>
-        SendAsync<DeletePushDeviceResponse>(HttpMethod.Delete, $"mise/v1/push-devices/{Uri.EscapeDataString(id)}", null, ct);
-
-    public Task<NotificationPreferences> GetNotificationPreferencesAsync(CancellationToken ct = default) =>
-        SendAsync<NotificationPreferences>(HttpMethod.Get, "mise/v1/notification-preferences", null, ct);
-
-    /// <summary>Turns the kinds given on or off and, when given, sets the thaw lead; the rest stay.</summary>
-    public Task<NotificationPreferences> UpdateNotificationPreferencesAsync(IEnumerable<(string Kind, bool Enabled)> kinds, ThawLead? thawLead, CancellationToken ct = default)
-    {
-        var request = new UpdateNotificationPreferencesRequest { ThawLead = thawLead };
-        request.Kinds.AddRange(kinds.Select(k => new NotificationKindSetting { Kind = k.Kind, Enabled = k.Enabled }));
-        return SendAsync<NotificationPreferences>(HttpMethod.Post, "mise/v1/notification-preferences", request, ct);
-    }
-
-    public Task<SendTestNotificationResponse> SendTestNotificationAsync(CancellationToken ct = default) =>
-        SendAsync<SendTestNotificationResponse>(HttpMethod.Post, "mise/v1/push-devices:test", new SendTestNotificationRequest(), ct);
 
     private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
     {

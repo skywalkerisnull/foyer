@@ -6,7 +6,9 @@
     <div class="wrap narrow">
         <div class="head"><h1>Search</h1></div>
         <section>
-            <form method="get" action="/search" role="search" class="find">
+            @* A post: what someone looks for stays out of addresses, which are written to logs. *@
+            <form method="post" action="/search" @formname="search" role="search" class="find">
+                <AntiforgeryToken />
                 <input class="box" type="search" name="q" value="@Words" aria-label="Search everything" autocomplete="off" autofocus="@(Words.Length == 0)" />
                 <button class="btn p">Search</button>
             </form>
@@ -30,7 +32,7 @@
 }
 
 @code {
-    [SupplyParameterFromQuery(Name = "q")] private string? Q { get; set; }
+    [SupplyParameterFromForm(Name = "q", FormName = "search")] private string? Q { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private string Words => Q?.Trim() is { } q ? q[..Math.Min(q.Length, 100)] : "";
     private IReadOnlyList<FromPart<List<SearchHit>>> found = [];

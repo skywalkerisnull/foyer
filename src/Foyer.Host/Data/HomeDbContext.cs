@@ -10,6 +10,11 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<PersonEntity> People => Set<PersonEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
 
+    public DbSet<PushDeviceEntity> PushDevices => Set<PushDeviceEntity>();
+    public DbSet<NotificationChoiceEntity> NotificationChoices => Set<NotificationChoiceEntity>();
+    public DbSet<NotificationSentEntity> NotificationsSent => Set<NotificationSentEntity>();
+    public DbSet<VapidKeyEntity> VapidKeys => Set<VapidKeyEntity>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
@@ -49,6 +54,58 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(c => c.ReceivedAt).HasColumnName("received_at");
             e.HasIndex(c => c.ReceivedAt);
+        });
+        model.Entity<PushDeviceEntity>(e =>
+        {
+            e.ToTable("push_devices");
+            e.HasKey(d => d.Id);
+            e.Property(d => d.Id).HasColumnName("id");
+            e.Property(d => d.PersonId).HasColumnName("person_id");
+            e.Property(d => d.IsAdult).HasColumnName("is_adult");
+            e.Property(d => d.Endpoint).HasColumnName("endpoint").HasMaxLength(2000);
+            e.Property(d => d.P256dh).HasColumnName("p256dh").HasMaxLength(200);
+            e.Property(d => d.Auth).HasColumnName("auth").HasMaxLength(100);
+            e.Property(d => d.Label).HasColumnName("label").HasMaxLength(60);
+            e.Property(d => d.Enabled).HasColumnName("enabled");
+            e.Property(d => d.CreatedAt).HasColumnName("created_at");
+            e.Property(d => d.LastSentAt).HasColumnName("last_sent_at");
+            e.Property(d => d.Failures).HasColumnName("failures");
+            e.HasIndex(d => d.Endpoint).IsUnique();
+            e.HasIndex(d => d.PersonId);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(d => d.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<NotificationChoiceEntity>(e =>
+        {
+            e.ToTable("notification_choices", t => t.HasCheckConstraint("ck_notification_choices_lead", "lead_days BETWEEN 0 AND 7"));
+            e.HasKey(c => new { c.PersonId, c.Kind });
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(c => c.Enabled).HasColumnName("enabled");
+            e.Property(c => c.LeadDays).HasColumnName("lead_days");
+            e.Property(c => c.LeadTime).HasColumnName("lead_time").HasColumnType("time");
+            e.Property(c => c.UpdatedAt).HasColumnName("updated_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<NotificationSentEntity>(e =>
+        {
+            e.ToTable("notifications_sent");
+            e.HasKey(n => new { n.PersonId, n.Kind, n.About, n.DueAt });
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.Property(n => n.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(n => n.About).HasColumnName("about").HasMaxLength(120);
+            e.Property(n => n.DueAt).HasColumnName("due_at");
+            e.Property(n => n.SentAt).HasColumnName("sent_at");
+            e.HasIndex(n => n.SentAt);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<VapidKeyEntity>(e =>
+        {
+            e.ToTable("vapid_keys", t => t.HasCheckConstraint("ck_vapid_keys_one", "id = 1"));
+            e.HasKey(k => k.Id);
+            e.Property(k => k.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(k => k.PublicKey).HasColumnName("public_key").HasMaxLength(200);
+            e.Property(k => k.PrivateKey).HasColumnName("private_key").HasMaxLength(200);
+            e.Property(k => k.CreatedAt).HasColumnName("created_at");
         });
     }
 }

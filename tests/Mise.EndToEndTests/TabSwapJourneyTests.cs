@@ -68,6 +68,7 @@ public class TabSwapJourneyTests(E2eFixture fixture)
 
         var tabs = page.Locator("nav.tabs");
         await tabs.GetByRole(AriaRole.Link, new() { Name = "Recipes" }).ClickAsync();
+        await page.WaitForURLAsync("**/recipes");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Recipes");
         Assert.EndsWith("/mise/recipes", page.Url, StringComparison.Ordinal);
         await Expect(page).ToHaveTitleAsync(new System.Text.RegularExpressions.Regex("^Recipes"));
@@ -80,6 +81,7 @@ public class TabSwapJourneyTests(E2eFixture fixture)
         await page.WaitForTimeoutAsync(300);
         asked.Clear();
         await tabs.GetByRole(AriaRole.Link, new() { Name = "Shopping" }).ClickAsync();
+        await page.WaitForURLAsync("**/shopping");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Shopping");
         Assert.Contains("/mise/shopping", asked);
         await page.Context.CloseAsync();

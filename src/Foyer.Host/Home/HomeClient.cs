@@ -18,4 +18,25 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         if (adultsOnly is { } said) change.AdultsOnly = said;
         return SendAsync<Part>(HttpMethod.Put, "v1/parts/" + Uri.EscapeDataString(id), change, ct);
     }
+
+    public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words }, ct);
+    public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention", null, ct);
+
+    public async Task<string> PushKeyAsync(CancellationToken ct = default) => (await SendAsync<GetVapidPublicKeyResponse>(HttpMethod.Get, "v1/push-config", null, ct)).PublicKey;
+    public async Task<IReadOnlyList<PushDevice>> DevicesAsync(CancellationToken ct = default) => (await SendAsync<ListPushDevicesResponse>(HttpMethod.Get, "v1/push-devices", null, ct)).Devices;
+    public Task AddDeviceAsync(PushDevice device, CancellationToken ct = default) => SendAsync<PushDevice>(HttpMethod.Post, "v1/push-devices", device, ct);
+    public Task<PushDevice> ChangeDeviceAsync(string id, bool? on, string? label = null, CancellationToken ct = default)
+    {
+        var change = new UpdatePushDeviceRequest();
+        if (on is { } said) change.Enabled = said;
+        if (label is not null) change.Label = label;
+        return SendAsync<PushDevice>(HttpMethod.Patch, "v1/push-devices/" + Uri.EscapeDataString(id), change, ct);
+    }
+
+    public Task RemoveDeviceAsync(string id, CancellationToken ct = default) => SendAsync<DeletePushDeviceResponse>(HttpMethod.Delete, "v1/push-devices/" + Uri.EscapeDataString(id), null, ct);
+    public Task<SendTestNotificationResponse> TestAsync(CancellationToken ct = default) => SendAsync<SendTestNotificationResponse>(HttpMethod.Post, "v1/push-devices:test", new SendTestNotificationRequest(), ct);
+    public async Task<IReadOnlyList<NotificationKindSetting>> KindsAsync(CancellationToken ct = default) =>
+        (await SendAsync<NotificationPreferences>(HttpMethod.Get, "v1/notification-preferences", null, ct)).Kinds;
+    public Task ChooseAsync(IEnumerable<NotificationKindSetting> kinds, CancellationToken ct = default) =>
+        SendAsync<NotificationPreferences>(HttpMethod.Post, "v1/notification-preferences", new UpdateNotificationPreferencesRequest { Kinds = { kinds } }, ct);
 }

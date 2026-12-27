@@ -18,7 +18,7 @@ internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvid
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogError("Cleaning the assistants' call record failed: {Failure}", SafeFailures.Describe(ex));
+                logger.LogError(ex, "Cleaning the assistants' call record failed.");
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

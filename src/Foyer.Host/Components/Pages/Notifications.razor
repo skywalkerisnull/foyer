@@ -1,0 +1,111 @@
+@page "/notifications"
+@using Foyer.Host.Notifications
+@inject HomeClient Api
+@inject ModuleSet Modules
+@inject IConfiguration Settings
+<PageTitle>Notifications</PageTitle>
+@if (kinds is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Notifications</h1></div>
+        @if (Problem is { Length: > 0 })
+        {
+            <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p>
+        }
+        else if (NotificationText.Done(Done, Sent, Failed) is { } done)
+        {
+            <p class="note" role="status">@done</p>
+        }
+        @* js/notifications.js asks the phone, signs it up through the service worker and posts it in the form below. *@
+        <section id="push-here" data-key="@key">
+            <h2>This phone</h2>
+            <p data-push-status aria-live="polite">Foyer can tell this phone when something needs you, even when it's locked.</p>
+            <noscript><p class="n">Turning notifications on needs JavaScript. Your choices below still work without it.</p></noscript>
+            <p data-push-unsupported hidden><strong>iPhone or iPad:</strong> notifications need Foyer on your Home Screen first (iOS 16.4 or later). In Safari tap Share, then Add to Home Screen, open Foyer from there and come back here.</p>
+            <p data-push-denied hidden>Notifications are blocked for Foyer on this phone. Allow them in the phone's settings for this app or site, then try again.</p>
+            <form method="post" action="/notifications/devices" data-push-form hx-boost="false">
+                <AntiforgeryToken />
+                <input type="hidden" name="endpoint" /><input type="hidden" name="p256dh" /><input type="hidden" name="auth" />
+                <div class="btns"><button type="button" class="btn p" data-push-subscribe hidden>Turn on notifications on this phone</button></div>
+            </form>
+            @if (devices.Any(d => d.Enabled))
+            {
+                <form method="post" action="/notifications/test"><AntiforgeryToken /><div class="btns"><button class="btn">Send a test</button></div></form>
+            }
+        </section>
+        <section>
+            <h2>Your devices</h2>
+            @if (devices.Count == 0)
+            {
+                <p class="n">None yet. Turn notifications on from each phone or computer you want them on.</p>
+            }
+            @foreach (var d in devices)
+            {
+                var name = d.Label.Length > 0 ? d.Label : "A device";
+                <div class="li push-device" data-endpoint="@d.Endpoint">
+                    <span class="grow"><strong>@name</strong><span data-this-device hidden> (this phone)</span><small>@NotificationText.DeviceLine(d, zone)</small></span>
+                    <form method="post" action="/notifications/devices/@d.Id/on">
+                        <AntiforgeryToken /><input type="hidden" name="on" value="@(d.Enabled ? "false" : "true")" />
+                        <button class="btn" aria-label="@($"Turn {(d.Enabled ? "off" : "on")} {name}")">@(d.Enabled ? "Turn off" : "Turn on")</button>
+                    </form>
+                    <form method="post" action="/notifications/devices/@d.Id/remove" data-push-remove>
+                        <AntiforgeryToken /><button class="btn danger" aria-label="@($"Remove {name}")">Remove</button>
+                    </form>
+                </div>
+            }
+        </section>
+        @if (kinds.Count > 0)
+        {
+            @* Saved as each is changed; the button is for a browser without JavaScript. *@
+            <form id="notification-choices" class="choices" method="post" action="/notifications/choices" hx-post="/notifications/choices" hx-trigger="change, submit" hx-target="#choices-said" hx-swap="textContent" hx-sync="this:queue last">
+                <AntiforgeryToken />
+                @foreach (var part in kinds.GroupBy(k => k.Part))
+                {
+                    <section>
+                        <h2>@Modules.Known.First(m => m.Id == part.Key).Name</h2>
+                        @foreach (var k in part)
+                        {
+                            <input type="hidden" name="kind" value="@k.Kind" />
+                            <label class="li"><span class="grow"><strong>@k.Title</strong><small>@k.Description</small></span><input class="sw2" type="checkbox" role="switch" name="on" value="@k.Kind" checked="@k.Enabled" /></label>
+                            @if (k.Lead is { } lead)
+                            {
+                                <div class="li lead">
+                                    <select name="days:@k.Kind" aria-label="@k.Title: how long before">
+                                        @foreach (var (days, text) in NotificationText.LeadChoices)
+                                        {
+                                            <option value="@days" selected="@(days == lead.DaysBefore)">@text</option>
+                                        }
+                                    </select>
+                                    <span>at</span>
+                                    <input class="box" type="time" name="time:@k.Kind" value="@lead.Time" required aria-label="@k.Title: at what time" />
+                                </div>
+                            }
+                        }
+                    </section>
+                }
+                <p class="n" id="choices-said" role="status"></p>
+                <div class="btns save"><button class="btn">Save</button></div>
+            </form>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Done { get; set; }
+    [SupplyParameterFromQuery] public int? Sent { get; set; }
+    [SupplyParameterFromQuery] public int? Failed { get; set; }
+    [SupplyParameterFromQuery] public string? Problem { get; set; }
+    private IReadOnlyList<NotificationKindSetting>? kinds;
+    private IReadOnlyList<PushDevice> devices = [];
+    private string key = "";
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (asked, mine, choices) = (Api.PushKeyAsync(Context.RequestAborted), Api.DevicesAsync(Context.RequestAborted), Api.KindsAsync(Context.RequestAborted));
+        (key, devices) = (await asked, await mine);
+        zone = TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane");
+        kinds = await choices;
+    }
+}

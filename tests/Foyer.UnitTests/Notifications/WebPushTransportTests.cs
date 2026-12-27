@@ -6,14 +6,14 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Mise.Server.Data;
-using Mise.Server.Notifications;
+using Foyer.Host.Data;
+using Foyer.Host.Notifications;
 
-namespace Mise.UnitTests.Notifications;
+namespace Foyer.UnitTests.Notifications;
 
 /// <summary>
 /// The real sender against a stand-in push service (no network): what reaches the push service is encrypted to the browser's
-/// keys (RFC 8291, aes128gcm) and signed with Mise's VAPID key (RFC 8292), decrypted and checked here as a browser would.
+/// keys (RFC 8291, aes128gcm) and signed with Foyer's VAPID key (RFC 8292), decrypted and checked here as a browser would.
 /// </summary>
 public class WebPushTransportTests
 {
@@ -47,7 +47,7 @@ public class WebPushTransportTests
             }
         }
 
-        public PushSubscriptionEntity Subscription(string endpoint) => new()
+        public PushDeviceEntity Subscription(string endpoint) => new()
         {
             Endpoint = endpoint, P256dh = Base64Url.EncodeToString(PublicPoint), Auth = Base64Url.EncodeToString(Auth),
         };
@@ -100,7 +100,7 @@ public class WebPushTransportTests
         var service = new PushService(HttpStatusCode.Created);
         var (transport, keys) = Transport(service);
         using var browser = new Browser();
-        var payload = new PushPayload("Time to start Lasagne", "Out of the fridge. Eat at 6:30 pm.", "/mise/cook", "start-1");
+        var payload = new Notice("Time to start Lasagne", "Out of the fridge. Eat at 6:30 pm.", "/mise/cook", "start-1");
 
         var outcome = await transport.SendAsync(browser.Subscription("https://fcm.googleapis.com/fcm/send/abc"), payload, TimeSpan.FromMinutes(10), urgent: true, Ct);
 
@@ -144,7 +144,7 @@ public class WebPushTransportTests
         var (transport, _) = Transport(new PushService(status));
         using var browser = new Browser();
 
-        Assert.Equal(outcome, await transport.SendAsync(browser.Subscription("https://web.push.apple.com/abc"), new PushPayload("t", "b", "/", "x"), TimeSpan.FromMinutes(1), false, Ct));
+        Assert.Equal(outcome, await transport.SendAsync(browser.Subscription("https://web.push.apple.com/abc"), new Notice("t", "b", "/", "x"), TimeSpan.FromMinutes(1), false, Ct));
     }
 
     [Fact]

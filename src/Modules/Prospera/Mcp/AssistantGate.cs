@@ -103,7 +103,7 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
         }
     }
 
-    private void Log(Exception ex) => logger.LogError("An assistant's call failed: {Failure}", SafeFailures.Describe(ex));
+    private void Log(Exception ex) => logger.LogError(ex, "An assistant's call failed.");
 
     private static CallToolResult Refuse(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 

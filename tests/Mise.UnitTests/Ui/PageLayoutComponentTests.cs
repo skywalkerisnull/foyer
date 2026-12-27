@@ -22,8 +22,8 @@ public class PageLayoutComponentTests
         var lists = root.QuerySelectorAll("section.list").ToList();
         var household = Assert.Single(lists);
         var rows = household.QuerySelectorAll("a.row").ToList();
-        var notifications = rows.Single(r => r.GetAttribute("href") == "/mise/notifications");
-        Assert.Equal("/mise/notifications", rows[^1].GetAttribute("href"));
+        var notifications = rows.Single(r => r.GetAttribute("href") == "/notifications");
+        Assert.Equal("/notifications", rows[^1].GetAttribute("href"));
         var bell = await IconMarkupAsync(IconName.Bell);
         Assert.Equal(bell, notifications.QuerySelector(".mag svg")!.InnerHtml);
         Assert.NotEqual(await IconMarkupAsync(IconName.Timer), bell);

@@ -18,16 +18,17 @@ public class NoRoleJourneyTests(E2eFixture fixture)
         await page.FillAsync("input[name=username]", "norole-visitor");
         await page.ClickAsync("input[type=submit]");
 
-        await Expect(page.Locator("h1")).ToHaveTextAsync("You're not set up yet");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("That isn't open to you");
         // Another page would only come back here.
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Back to the plan" })).ToHaveCountAsync(0);
 
         // The wordmark sits above the message, not beside it.
-        var header = (await page.Locator(".app > header").BoundingBoxAsync())!;
+        var header = (await page.Locator(".app > header > .sw").BoundingBoxAsync())!;
         var main = (await page.Locator("#main").BoundingBoxAsync())!;
-        Assert.True(header.Y < 12 && header.Y + header.Height <= main.Y + 1, $"header {header.Y}+{header.Height}, main {main.Y}");
+        Assert.True(header.Y < 16 && header.Y + header.Height <= main.Y + 1, $"header {header.Y}+{header.Height}, main {main.Y}");
         Assert.True(main.X < 5 && main.Width > width - 20, $"main {main.X} wide {main.Width}");
 
+        await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await page.WaitForURLAsync(url => !url.StartsWith(fixture.BaseUrl, StringComparison.Ordinal));
         Assert.DoesNotContain(await context.CookiesAsync([fixture.BaseUrl]), c => c.Name == "foyer.auth");

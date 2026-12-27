@@ -129,6 +129,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await AddAsync(name, "Parent", "1");
 
         var zed = await fixture.SignInAsync($"{name} Smith", javaScript: false);
+        await zed.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await zed.Context.CloseAsync();
 
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);

@@ -49,7 +49,10 @@ public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
         if (!user.IsMember() || PeopleRules.Read(user) is not { } signIn) return;
         try
         {
-            await services.GetRequiredService<PersonDirectory>().EnsureAsync(signIn, context.HttpContext.RequestAborted);
+            var person = await services.GetRequiredService<PersonDirectory>().EnsureAsync(signIn, context.HttpContext.RequestAborted);
+            // What their phones may be told goes by the latest sign-in.
+            await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != signIn.IsAdult)
+                .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, signIn.IsAdult), context.HttpContext.RequestAborted);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

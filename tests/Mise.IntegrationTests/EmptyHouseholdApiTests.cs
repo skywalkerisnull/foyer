@@ -1,5 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Mise.Server.Data;
 
 namespace Mise.IntegrationTests;
 
@@ -46,8 +49,9 @@ public class EmptyHouseholdApiTests(MiseFixture fixture)
     private async Task<HttpClient> EmptyHouseholdParentAsync()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var people = await ReadAsync(await parent.GetAsync("/mise/v1/people", Ct));
-        Assert.Empty(people["people"]?.AsArray() ?? []);
+        // Not through the API: whoever asks for the people becomes one of them.
+        using var scope = fixture.Factory.Services.CreateScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<MiseDbContext>().People.AnyAsync(Ct));
         return parent;
     }
 

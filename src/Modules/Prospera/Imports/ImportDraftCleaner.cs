@@ -27,7 +27,7 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Such as the database being away. The next round tries again; the server stays up.
-                logger.LogError("Cleaning old import drafts failed: {Failure}", SafeFailures.Describe(ex));
+                logger.LogError(ex, "Cleaning old import drafts failed.");
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

@@ -112,7 +112,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
 
         await Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
         var background = await page.EvaluateAsync<string>("getComputedStyle(document.body).backgroundColor");
-        Assert.Equal("rgb(15, 18, 32)", background);
+        Assert.Equal("rgb(15, 18, 17)", background);
     }
 
     private async Task OpenAsync(IPage page, string path) =>

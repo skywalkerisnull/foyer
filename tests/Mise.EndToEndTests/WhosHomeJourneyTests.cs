@@ -174,10 +174,10 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         await Expect(Switch(page, kid)).ToBeCheckedAsync();
         await Expect(Switch(page, name)).ToBeDisabledAsync();
 
-        // A crafted post for someone else is refused by the API: the denied page, and nothing stored.
+        // A crafted post for someone else is refused by the API: a page says so, and nothing stored.
         await Switch(page, name).EvaluateAsync("e => { e.disabled = false; e.checked = true; }");
         await Panel(page).Locator("button[type=submit].btn--primary").ClickAsync();
-        await page.WaitForURLAsync($"{fixture.BaseUrl}/denied");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("That's for adults");
         await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await Expect(PlanUi.Tile(page, Text(friday)).Locator(".tile__sub")).ToContainTextAsync(kid);
         await Expect(page.Locator(".week-tiles .tile", new() { HasTextString = name })).ToHaveCountAsync(0);

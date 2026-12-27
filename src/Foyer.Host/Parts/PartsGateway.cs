@@ -30,16 +30,19 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         AskAsync(user, "_parts/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct);
 
     public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "_parts/search?q=" + Uri.EscapeDataString(words), (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct);
+        AskAsync(user, "_parts/search", (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct, new Words(words));
 
-    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
+    /// <summary>Posted, so what someone looks for is in no address and no log.</summary>
+    internal sealed record Words(string? Q);
+
+    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, Words? words = null) where T : class
     {
         var asked = new List<Task<FromPart<T>>>();
         foreach (var part in modules.Known.Where(p => modules.IsInstalled(p.Id)))
         {
             switch (await parts.StateAsync(part.Id, user, ct: ct))
             {
-                case PartState.Ready: asked.Add(AskOneAsync(part, what, read, ct)); break;
+                case PartState.Ready: asked.Add(AskOneAsync(part, what, read, words, ct)); break;
                 case PartState.NotAnswering: asked.Add(Task.FromResult(new FromPart<T>(part, null))); break;
             }
         }
@@ -47,14 +50,15 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         return await Task.WhenAll(asked);
     }
 
-    private async Task<FromPart<T>> AskOneAsync<T>(ModuleInfo part, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct) where T : class
+    private async Task<FromPart<T>> AskOneAsync<T>(ModuleInfo part, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, Words? words, CancellationToken ct) where T : class
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(Limit);
         try
         {
             // Only ever to the addresses in our own settings: the session goes with it.
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(modules.Remote.GetValueOrDefault(part.Id) ?? configuration.SelfAddress(), $"/{part.Id}/{what}"));
+            using var request = new HttpRequestMessage(words is null ? HttpMethod.Get : HttpMethod.Post, new Uri(modules.Remote.GetValueOrDefault(part.Id) ?? configuration.SelfAddress(), $"/{part.Id}/{what}"));
+            if (words is not null) request.Content = JsonContent.Create(words);
             // A card is asked for as the browser would, with the session, so its forms work. The rest with the person's token, whether that
             // came from the session or from an app.
             if (what == "_parts/card")
@@ -72,7 +76,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            log.LogWarning(ex, "{Part} didn't answer for {What}.", part.Id, what.Split('?')[0]);
+            log.LogWarning(ex, "{Part} didn't answer for {What}.", part.Id, what);
             return new FromPart<T>(part, null);
         }
     }

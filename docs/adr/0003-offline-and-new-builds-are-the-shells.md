@@ -1,0 +1,21 @@
+# ADR-0003: Working offline, new builds and saved pages are the shell's
+
+**Status:** Accepted, 27 December 2026
+**Follows:** the pattern `blazor-static-ssr-htmx-pwa`; replaces `docs/mise/adr/0006` where they differ
+
+## Context
+
+Mise worked without a connection and installed like an app. Foyer is one installed app, and a browser gives an address one service worker, so the parts can't each bring their own.
+
+## Decision
+
+- **One worker**, `/sw.js`, written by the front with this build's id. It is network first, always: a saved copy is shown only when Foyer doesn't answer. Files with their content's hash in the address are kept for good.
+- **A part says what's its own** in one small script, `ModuleInfo.Worker`: which files to keep, where its data list is, which pages have a saved copy and what stands in for one that can't. The worker's comments say how. A part with nothing to say has no script, and its pages show "You're offline". Money figures are never kept on a phone.
+- **Changes made offline wait in the shell** (`js/offline.js`). A part names the forms that can wait and how each looks meanwhile (`foyer.canWait`), or deals with one itself (`foyer.takes`, `foyer.sends`). They're sent in order when Foyer answers, each with an `X-Foyer-Change` id that the server does once (`home.sent_changes`).
+- **Only for the person who made them.** Pages carry a hash of who's signed in. Saved pages and waiting changes belong to that sign-in, and signing out removes both.
+- **`X-Foyer` is on every answer**, with the build's id. An answer without it (the proxy's 403 away from home, a Wi-Fi sign-in page) isn't Foyer and counts as offline.
+- **A new build is taken at once.** An open page reloads itself, except over something half typed, an open sheet or a page marked `data-live`; a bar then offers it. The front's id is the one that counts, so a part's container replaced by itself reloads nobody.
+
+## What would make us revisit it
+
+Changes that have to be merged rather than replayed, or a part whose pages must be kept from other people using the same phone.

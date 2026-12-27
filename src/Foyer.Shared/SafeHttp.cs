@@ -1,12 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
 
-namespace Mise.Server.Recipes;
+namespace Foyer;
 
 /// <summary>
-/// The outbound HTTP handler for fetching user-supplied URLs. Mise is internet-facing, so a URL
-/// typed into the import box must never reach the home network: every connection — including
-/// each redirect hop — is made to an address checked here, never to whatever DNS said later.
+/// For fetching an address somebody gave. Foyer is on the internet, so one typed in or sent by a browser must never reach the
+/// home network: every connection, each redirect's too, is made to an address checked here, whatever DNS says later.
 /// </summary>
 public static class SafeHttp
 {

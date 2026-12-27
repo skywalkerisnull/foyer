@@ -1,8 +1,8 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
-using Mise.Server.Notifications;
+using Foyer.Host.Notifications;
 
-namespace Mise.UnitTests.Notifications;
+namespace Foyer.UnitTests.Notifications;
 
 public class PushEndpointsTests
 {

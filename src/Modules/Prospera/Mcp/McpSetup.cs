@@ -83,11 +83,11 @@ internal static class McpSetup
             .WithTools<WorthTools>(Json)
             .WithTools<ForecastTools>(Json);
 
-        services.AddAuthentication().AddAssistantBearer(o).AddMcp();
+        services.AddAuthentication().AddAssistantBearer(o).AddMcp(AssistantAuth.SignInScheme, "Prospera for assistants", _ => { });
         // Names its scheme, so that no cookie and no other token ever counts.
         services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Assistant, p => p.AddAuthenticationSchemes(AssistantAuth.Scheme)
             .RequireAuthenticatedUser().RequireClaim(AssistantAuth.ClaimType, ProsperaRoles.Assistant));
-        services.AddOptions<McpAuthenticationOptions>(McpAuthenticationDefaults.AuthenticationScheme).Configure<IOptions<ProsperaAuthOptions>>((mcp, auth) =>
+        services.AddOptions<McpAuthenticationOptions>(AssistantAuth.SignInScheme).Configure<IOptions<ProsperaAuthOptions>>((mcp, auth) =>
             mcp.ResourceMetadata = new ProtectedResourceMetadata
             {
                 // Where to sign in: the same provider as the pages. The resource itself is worked out from the request.

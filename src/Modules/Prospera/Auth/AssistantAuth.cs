@@ -50,6 +50,9 @@ internal sealed class MemberHandler(AssistantLoopback loopback) : AuthorizationH
 internal static class AssistantAuth
 {
     public const string Scheme = "assistant";
+
+    /// <summary>Says where to sign in. Of its own name, beside the one of Foyer's server for assistants.</summary>
+    public const string SignInScheme = "assistant-sign-in";
     public const string Path = "/prospera/mcp";
     /// <summary>The claim that says so. Only the assistants' own sign-in gives it, and it isn't one of Foyer's roles.</summary>
     public const string ClaimType = "prospera_role";
@@ -87,7 +90,7 @@ internal static class AssistantAuth
         {
             Bearer(jwt, o, o.AssistantAudience);
             // Says where to sign in (RFC 9728).
-            jwt.ForwardChallenge = McpAuthenticationDefaults.AuthenticationScheme;
+            jwt.ForwardChallenge = SignInScheme;
             jwt.Events = new JwtBearerEvents
             {
                 OnTokenValidated = context =>

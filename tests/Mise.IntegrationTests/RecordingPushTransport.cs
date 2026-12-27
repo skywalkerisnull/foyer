@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
-using Mise.Server.Data;
-using Mise.Server.Notifications;
+using Foyer;
+using Foyer.Host.Data;
+using Foyer.Host.Notifications;
 
 namespace Mise.IntegrationTests;
 
@@ -10,9 +11,9 @@ namespace Mise.IntegrationTests;
 /// </summary>
 public sealed class RecordingPushTransport : IPushTransport
 {
-    public ConcurrentQueue<(string Endpoint, PushPayload Payload, bool Urgent)> Sent { get; } = new();
+    public ConcurrentQueue<(string Endpoint, Notice Payload, bool Urgent)> Sent { get; } = new();
 
-    public Task<PushOutcome> SendAsync(PushSubscriptionEntity device, PushPayload payload, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice payload, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, payload, urgent));
         return Task.FromResult(device.Endpoint.EndsWith("/gone", StringComparison.Ordinal) ? PushOutcome.Gone
@@ -21,5 +22,5 @@ public sealed class RecordingPushTransport : IPushTransport
     }
 
     /// <summary>What was sent to one endpoint, oldest first.</summary>
-    public IReadOnlyList<PushPayload> To(string endpoint) => [.. Sent.Where(s => s.Endpoint == endpoint).Select(s => s.Payload)];
+    public IReadOnlyList<Notice> To(string endpoint) => [.. Sent.Where(s => s.Endpoint == endpoint).Select(s => s.Payload)];
 }

@@ -161,14 +161,15 @@ public partial class BoundaryTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split);
         async Task<JsonElement> Get(HttpClient who, string path) => JsonDocument.Parse(await who.GetStringAsync(path, Ct)).RootElement;
         var (adult, child) = (await foyer.ApiAsync("parent"), await foyer.ApiAsync("child"));
+        async Task<JsonElement> Search(string q) => await (await child.PostAsJsonAsync("/v1/search", new { q }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
 
         Assert.True((await Get(adult, "/v1/me")).GetProperty("isAdult").GetBoolean());
         Assert.False((await Get(child, "/v1/me")).GetProperty("isAdult").GetBoolean());
         var bill = Assert.Single((await Get(adult, "/v1/attention")).GetProperty("items").EnumerateArray().ToList());
         Assert.Equal(("beta", "Home insurance is due"), (bill.GetProperty("part").GetString(), bill.GetProperty("title").GetString()));
         Assert.Empty((await Get(child, "/v1/attention")).GetProperty("items").EnumerateArray());
-        Assert.Equal("Roast chicken", Assert.Single((await Get(child, "/v1/search?q=chicken")).GetProperty("hits").EnumerateArray().ToList()).GetProperty("title").GetString());
-        Assert.Equal(HttpStatusCode.BadRequest, (await child.GetAsync("/v1/search?q=", Ct)).StatusCode);
+        Assert.Equal("Roast chicken", Assert.Single((await Search("chicken")).GetProperty("hits").EnumerateArray().ToList()).GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/v1/search", new { q = "" }, Ct)).StatusCode);
         Assert.Equal(["alpha", "beta"], (await Get(adult, "/v1/parts")).GetProperty("parts").EnumerateArray().Select(p => p.GetProperty("id").GetString()));
 
         if (!split) return;
@@ -377,4 +378,59 @@ public partial class BoundaryTests(Services services)
         Assert.NotEmpty(routes);
         Assert.All(routes, r => Assert.NotNull(r.Metadata.GetMetadata<Grpc.AspNetCore.Server.GrpcMethodMetadata>()));
     }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Answers_are_compressed_only_for_foyer_itself(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        async Task<string> Encoding(string path, string? from)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            request.Headers.TryAddWithoutValidation("Accept-Encoding", "br");
+            if (from is not null) request.Headers.TryAddWithoutValidation("Sec-Fetch-Site", from);
+            using var answer = await alex.SendAsync(request, Ct);
+            Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+            return string.Join(',', answer.Content.Headers.ContentEncoding);
+        }
+
+        foreach (var page in new[] { "/", "/alpha/plan", "/beta/week" })
+        {
+            Assert.Equal("br", await Encoding(page, "same-origin"));
+            Assert.Equal("", await Encoding(page, "cross-site"));
+            Assert.Equal("", await Encoding(page, null));
+        }
+
+        Assert.Equal("br", await Encoding("/_foyer/css/foyer.css", null));
+    }
+
+    [Fact]
+    public async Task It_installs_and_works_offline_with_files_that_exist()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        using var anyone = new HttpClient { BaseAddress = foyer.Address };
+        var manifest = await anyone.GetFromJsonAsync<JsonElement>("/manifest.webmanifest", Ct);
+        Assert.Equal("Foyer", manifest.GetProperty("name").GetString());
+        foreach (var icon in manifest.GetProperty("icons").EnumerateArray())
+            Assert.Equal("image/png", (await anyone.GetAsync(icon.GetProperty("src").GetString(), Ct)).Content.Headers.ContentType?.MediaType);
+
+        using var worker = await anyone.GetAsync("/sw.js", Ct);
+        Assert.Equal("no-cache", worker.Headers.CacheControl?.ToString());
+        var script = await worker.Content.ReadAsStringAsync(Ct);
+        Assert.Contains(worker.Headers.GetValues("X-Foyer").Single(), script, StringComparison.Ordinal);
+        Assert.DoesNotMatch("__[A-Z]+__", script);
+        var files = KeptFile().Matches(script).Select(m => m.Groups[1].Value).Distinct().ToList();
+        Assert.Contains("/_foyer/offline.html", files);
+        foreach (var file in files) Assert.Equal(HttpStatusCode.OK, (await anyone.GetAsync(file, Ct)).StatusCode);
+
+        // Every script and style a page asks for is among them.
+        var page = await (await foyer.SignInAsync("alex")).GetStringAsync("/", Ct);
+        foreach (Match asked in PageFile().Matches(page)) Assert.Contains(asked.Groups[1].Value, files);
+    }
+
+    [GeneratedRegex("\"(/(?:_foyer/|manifest)[^\"?]+\\.[a-z0-9]+)\"")]
+    private static partial Regex KeptFile();
+
+    [GeneratedRegex("(?:src|href)=\"(/_foyer/[^\"?]+\\.(?:js|css))")]
+    private static partial Regex PageFile();
 }

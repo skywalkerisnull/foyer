@@ -29,11 +29,11 @@ public sealed class NotificationQueue
 }
 
 /// <summary>Sends one piece of plan activity to everyone who has plan activity on, except whoever did it.</summary>
-public sealed class PlanActivityNotices(MiseDbContext db, NotificationSender sender, IConfiguration configuration)
+public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, IConfiguration configuration)
 {
     public async Task<int> SendAsync(PlanActivity activity, CancellationToken ct)
     {
-        var haveOn = await sender.HaveOnAsync(NotificationKinds.PlanActivity, ct);
+        var haveOn = await listeners.OfAsync(NotificationKinds.PlanActivity, ct);
         if (haveOn.Count == 0) return 0;
         var entry = await db.MealEntries.AsNoTracking().Include(m => m.Recipe).Include(m => m.Votes)
             .FirstOrDefaultAsync(m => m.Id == activity.EntryId, ct);
@@ -48,15 +48,15 @@ public sealed class PlanActivityNotices(MiseDbContext db, NotificationSender sen
         var tag = $"plan-{Weeks.ToText(entry.Date)}-{entry.Slot}";
         var payload = activity.What switch
         {
-            PlanActivityKind.Suggested => new PushPayload($"{name} suggested {title}", $"For {when}. Vote on the plan.", Url(entry), tag),
-            PlanActivityKind.Voted => new PushPayload($"{name} voted for {title}", $"For {when}: {votes} {(votes == 1 ? "vote" : "votes")} so far.", Url(entry), tag),
-            _ => new PushPayload($"{name} picked {title}", $"It's on the plan for {when}.", Url(entry), tag),
+            PlanActivityKind.Suggested => new Notice($"{name} suggested {title}", $"For {when}. Vote on the plan.", Url(entry), tag),
+            PlanActivityKind.Voted => new Notice($"{name} voted for {title}", $"For {when}: {votes} {(votes == 1 ? "vote" : "votes")} so far.", Url(entry), tag),
+            _ => new Notice($"{name} picked {title}", $"It's on the plan for {when}.", Url(entry), tag),
         };
         var sent = 0;
-        foreach (var person in NotificationRules.Recipients([], haveOn, actor?.Id))
+        foreach (var person in NotificationRules.Recipients([], haveOn.Keys, actor?.Id))
         {
             var subject = $"{activity.What}:{entry.Id}:{actor?.Id.ToString() ?? activity.ActorSubject}";
-            if (await sender.SendOnceAsync(person, NotificationKinds.PlanActivity, subject, activity.At, payload, ct)) sent++;
+            if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.PlanActivity, subject, activity.At, payload, ct)) sent++;
         }
 
         return sent;
@@ -76,29 +76,21 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, Notification
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long the dedupe log keeps what was sent.</summary>
-    public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
-
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         configuration.GetValue("Push:Enabled", true) ? Task.WhenAll(TickAsync(stoppingToken), EventsAsync(stoppingToken)) : Task.CompletedTask;
 
     private async Task TickAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(Interval, clock);
-        var lastCleared = DateTimeOffset.MinValue;
         while (await Next(timer, ct))
         {
             try
             {
-                await using var scope = scopes.CreateAsyncScope();
-                var now = clock.GetUtcNow();
-                await scope.ServiceProvider.GetRequiredService<NotificationScheduler>().RunOnceAsync(now, ct);
-                if (now - lastCleared > TimeSpan.FromHours(1))
+                await Telemetry.RoundAsync(MiseModule.Id, "due notifications", async () =>
                 {
-                    var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
-                    await db.NotificationsSent.Where(n => n.SentAt < now - Kept).ExecuteDeleteAsync(ct);
-                    lastCleared = now;
-                }
+                    await using var scope = scopes.CreateAsyncScope();
+                    await scope.ServiceProvider.GetRequiredService<NotificationScheduler>().RunOnceAsync(clock.GetUtcNow(), ct);
+                });
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
@@ -115,8 +107,11 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, Notification
             {
                 try
                 {
-                    await using var scope = scopes.CreateAsyncScope();
-                    await scope.ServiceProvider.GetRequiredService<PlanActivityNotices>().SendAsync(activity, ct);
+                    await Telemetry.RoundAsync(MiseModule.Id, "plan activity", async () =>
+                    {
+                        await using var scope = scopes.CreateAsyncScope();
+                        await scope.ServiceProvider.GetRequiredService<PlanActivityNotices>().SendAsync(activity, ct);
+                    });
                 }
                 catch (Exception e) when (!ct.IsCancellationRequested)
                 {

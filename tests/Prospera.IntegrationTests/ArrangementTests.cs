@@ -1,6 +1,11 @@
 using System.Net;
-using System.Text;
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using Npgsql;
 using Prospera.Contracts.V1;
 using Prospera.Server;
@@ -25,7 +30,7 @@ public class ArrangementTests(Services services)
     [
         "/prospera", "/prospera/overview", "/prospera/week", "/prospera/accounts", "/prospera/people", "/prospera/people/add", "/prospera/choose", "/prospera/search", "/prospera/attention",
         "/prospera/attention/count", "/prospera/export/everything", "/prospera/export/transactions", "/prospera/whole?page=/prospera/week",
-        "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/search?q=" + Part,
+        "/prospera/_parts/card", "/prospera/_parts/attention",
     ];
 
     private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()]);
@@ -60,7 +65,7 @@ public class ArrangementTests(Services services)
         var home = await adult.GetStringAsync("/", Ct);
         Assert.Contains("<h2>Money</h2>", home, StringComparison.Ordinal);
         Assert.Contains(Waiting, home, StringComparison.Ordinal);
-        Assert.Contains(Name, await adult.GetStringAsync("/search?q=" + Part, Ct), StringComparison.Ordinal);
+        Assert.Contains(Name, await FoundAsync(adult), StringComparison.Ordinal);
         foreach (var file in (string[])[.. new ProsperaModule().Info.Stylesheets!, .. new ProsperaModule().Info.Scripts!])
         {
             using var answer = await adult.GetAsync(file, Ct);
@@ -90,7 +95,7 @@ public class ArrangementTests(Services services)
 
         await Arrangement.SettleAsync();
         await RefusedAsync(child, api, "opened", null);
-        Assert.DoesNotContain(Name, await child.GetStringAsync("/search?q=" + Part, Ct), StringComparison.Ordinal);
+        Assert.DoesNotContain(Name, await FoundAsync(child), StringComparison.Ordinal);
         var home = await child.GetStringAsync("/", Ct);
         Assert.DoesNotContain("<h2>Money</h2>", home, StringComparison.Ordinal);
         Assert.DoesNotContain(Waiting, home, StringComparison.Ordinal);
@@ -120,31 +125,72 @@ public class ArrangementTests(Services services)
             if (answer.StatusCode != (status ?? HttpStatusCode.Forbidden)) got.Add($"{when}: {address} {(int)answer.StatusCode}");
         }
 
+        using var searched = await api.PostAsJsonAsync("/prospera/_parts/search", new { q = Part }, Ct);
+        if (status is { } closed ? searched.StatusCode != closed : await searched.Content.ReadAsStringAsync(Ct) != "[]") got.Add($"{when}: search {(int)searched.StatusCode}");
+
         Assert.Empty(got);
+    }
+
+    /// <summary>What Foyer's own search page says.</summary>
+    private static async Task<string> FoundAsync(HttpClient browser)
+    {
+        var token = Regex.Match(await browser.GetStringAsync("/search", Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        using var found = await browser.PostAsync("/search", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("_handler", "search"), new("q", Part)]), Ct);
+        Assert.Equal(HttpStatusCode.OK, found.StatusCode);
+        return await found.Content.ReadAsStringAsync(Ct);
     }
 
     private static async Task NotMentionedAsync(HttpClient child)
     {
-        foreach (var page in (string[])["/", "/search?q=" + Part]) Assert.DoesNotContain("/prospera/", (await child.GetStringAsync(page, Ct)).Replace("/prospera/_assets/", "", StringComparison.Ordinal), StringComparison.Ordinal);
+        foreach (var page in (string[])[await child.GetStringAsync("/", Ct), await FoundAsync(child)]) Assert.DoesNotContain("/prospera/", page.Replace("/prospera/_assets/", "", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
-    /// <summary>Foyer has no way in for AI assistants yet, whatever its settings say.</summary>
+    /// <summary>Prospera's own server for AI assistants has no address here, whatever the settings say.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task There_is_no_mcp_server(bool split)
+    public async Task Its_own_mcp_server_is_not_there(bool split)
     {
         await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()],
             "--Auth:AssistantAudience=prospera-assistant-api", "--Auth:AssistantScope=assistant_read", "--Auth:AssistantClientId=prospera-assistant", "--Auth:MockSignIn=true", "--Auth:InventedData=true");
         using var api = await foyer.ApiAsync("parent");
-        using var asked = await api.SendAsync(new(HttpMethod.Post, "/prospera/mcp")
-        {
-            Content = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json"),
-            Headers = { Accept = { new("application/json"), new("text/event-stream") } },
-        }, Ct);
+        using var adult = await foyer.SignInAsync("alex");
+        using var asked = await adult.GetAsync("/prospera/mcp", Ct);
 
         Assert.Equal(HttpStatusCode.NotFound, asked.StatusCode);
+        var routes = foyer.Of("prospera").Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Select(e => e.RoutePattern.RawText ?? "").ToList();
+        Assert.Contains(routes, r => r.Contains("prospera/v1/", StringComparison.Ordinal));
+        Assert.DoesNotContain(routes, r => r.Contains("prospera/mcp", StringComparison.OrdinalIgnoreCase));
         Assert.False((await api.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant")).Available);
+    }
+
+    /// <summary>Foyer's own server for assistants has nothing of Prospera's: no tool, no guide, and nothing by way of the tools that span the parts.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Foyers_assistants_are_told_nothing(bool split)
+    {
+        Assert.Empty(((Foyer.IModule)new ProsperaModule()).Tools);
+        Assert.Null(((Foyer.IModule)new ProsperaModule()).ToolsGuide);
+
+        await using var foyer = await StartAsync(split);
+        using var adult = await SetUpAsync(foyer);
+        await using var assistant = await McpClient.CreateAsync(new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.ApiAsync("assistant"), ownsHttpClient: true), cancellationToken: Ct);
+
+        Assert.DoesNotContain("Prospera", assistant.ServerInstructions, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(await assistant.ListToolsAsync(cancellationToken: Ct), t => (t.Name + t.Description).Contains("prospera", StringComparison.OrdinalIgnoreCase));
+        foreach (var (tool, with) in new (string, Dictionary<string, object?>?)[] { ("search_foyer", new() { ["words"] = Part }), ("needs_a_look", null) })
+        {
+            var said = await assistant.CallToolAsync(tool, with, cancellationToken: Ct);
+            var text = string.Concat(said.Content.OfType<TextContentBlock>().Select(c => c.Text));
+            Assert.False(said.IsError == true, text);
+            Assert.DoesNotContain("/prospera/", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Name, text, StringComparison.Ordinal);
+        }
+
+        // The same person's own pages have both.
+        Assert.Contains(Name, await FoundAsync(adult), StringComparison.Ordinal);
     }
 
     [Theory]

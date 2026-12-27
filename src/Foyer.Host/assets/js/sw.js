@@ -79,7 +79,7 @@ self.addEventListener('notificationclick', (event) => {
   })());
 });
 
-self.addEventListener('message', (event) => { if (event.data === 'save') event.waitUntil(saveAll()); });
+self.addEventListener('message', (event) => { if (event.data === 'save') event.waitUntil(saveAll().then((all) => { if (!all) event.source?.postMessage({ unsaved: true }); })); });
 
 self.addEventListener('fetch', (event) => {
   const request = event.request, url = new URL(request.url);
@@ -204,12 +204,15 @@ function saveAll() {
     again = true;
     return saving;
   }
+  // Says whether it got everything. Offline, or signed out, it keeps what's saved.
   saving = (async () => {
+    let all;
     do {
       again = false;
-      await saveOnce();
+      all = await saveOnce().then(() => true, () => false);
     } while (again);
-  })().catch(() => { /* offline, or signed out: keep what's saved */ }).finally(() => { saving = null; });
+    return all;
+  })().finally(() => { saving = null; });
   return saving;
 }
 
@@ -239,9 +242,12 @@ async function saveOnce() {
     }
   }
 
-  // A few at a time, in order; one that fails is tried again next time.
+  // A few at a time, in order. One lost on the way (a phone moving between Wi-Fi and mobile data) is asked for once more.
   await Promise.all([1, 2, 3].map(async () => {
-    while (queue.length > 0 && generation === signedOut) await get(...queue.shift());
+    while (queue.length > 0 && generation === signedOut) {
+      const next = queue.shift();
+      try { await get(...next); } catch { await new Promise((resolve) => setTimeout(resolve, 1000)); await get(...next); }
+    }
   }));
   for (const request of await cache.keys()) if (!keep.has(new URL(request.url).pathname)) await cache.delete(request);
 }

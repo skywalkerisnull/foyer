@@ -21,6 +21,23 @@ public class StaticAssetsTests(MiseFixture fixture)
         Assert.DoesNotContain("gstatic", css, StringComparison.Ordinal);
     }
 
+    /// <summary>A phone saves them all or none: one missing and nothing opens away from home.</summary>
+    [Fact]
+    public async Task Every_file_kept_for_offline_is_there()
+    {
+        var client = await fixture.ApiClientAsync(null);
+        var worker = await client.GetStringAsync("/mise/_assets/worker.js", Ct);
+        var list = System.Text.RegularExpressions.Regex.Match(worker, @"files: \[(.*?)\.map\(js\)\]", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var names = System.Text.RegularExpressions.Regex.Matches(list, "'([^']+)'").Select(m => m.Groups[1].Value).ToList();
+        Assert.True(names.Count > 10, list);
+
+        foreach (var name in names)
+        {
+            var path = name.StartsWith('/') ? name : $"/mise/_assets/js/{name}.js";
+            Assert.True((await client.GetAsync(path, Ct)).StatusCode == HttpStatusCode.OK, path);
+        }
+    }
+
     [Theory]
     [InlineData("/mise/_assets/js/signalr.min.js")]
     [InlineData("/mise/_assets/js/cook-sound.js")]
