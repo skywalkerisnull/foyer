@@ -60,13 +60,13 @@ public static class UpkeepDates
     /// A job's records and dates once one record is gone, as if it had never been. The one after it takes over what it began from, and so on.
     /// A date somebody chose in between, or since, stays. One that a new schedule made is worked out again.
     /// </summary>
-    public static (IReadOnlyList<Finished> Records, JobDates Dates) Without(Rhythm rhythm, IReadOnlyList<Finished> inOrder, Guid gone, JobDates now, DateOnly today)
+    public static (IReadOnlyList<Finished> Records, JobDates Dates) Without(Rhythm rhythm, IReadOnlyList<Finished> inOrder, Guid gone, JobDates now)
     {
         var at = inOrder.TakeWhile(f => f.Id != gone).Count();
         var (rest, dates, moved) = (inOrder.Take(at).ToList(), inOrder[at].Before, inOrder[at].DueAfter);
         foreach (var next in inOrder.Skip(at + 1))
         {
-            var before = Carry(next.Before, next.DoneOn);
+            var before = Carry(next.Before);
             moved = next.DueAfter;
             // Unchanged, it keeps what it did then: the schedule may have been another.
             dates = before != next.Before ? Finish(rhythm, before, next.DoneOn)
@@ -75,13 +75,27 @@ public static class UpkeepDates
             rest.Add(next with { Before = before, DueAfter = dates.Due });
         }
 
-        return (rest, Carry(now, today));
+        return (rest, Carry(now));
 
-        // What a date becomes that came after the one that's gone.
-        JobDates Carry(JobDates was, DateOnly on) =>
+        // What a date becomes that came after the one that's gone. It never depends on the day it's taken back, or what's overdue would be put off.
+        JobDates Carry(JobDates was) =>
             was.Chosen ? was with { Done = dates.Done }
-            : was.Due == moved || dates.Chosen ? dates
-            : new(First(rhythm, dates.Done, on), dates.Done);
+            : was.Due == moved ? dates
+            : was.Done == dates.Done ? was
+            : dates.Chosen ? dates
+            : new(Rescheduled(rhythm, was, dates.Done), dates.Done);
+    }
+
+    /// <summary>
+    /// The date a new schedule made, once the last time the job was done turns out to be another, or never. Never done, a job counted in weeks or
+    /// months keeps the one it has: there's nothing else to count from.
+    /// </summary>
+    private static DateOnly Rescheduled(Rhythm rhythm, JobDates was, DateOnly? done)
+    {
+        if (rhythm is not Rhythm.Yearly y) return done is { } day ? Next(rhythm, day, was.Due) : was.Due;
+        // The year before's was passed over only because the job had just been done.
+        var before = On(y, was.Due.Year - 1);
+        return was.Done is { } gone && before > gone && before <= gone.AddDays(EarlyDays) && !(done?.AddDays(EarlyDays) >= before) ? before : was.Due;
     }
 
     /// <summary>The first one after a day.</summary>

@@ -195,7 +195,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (job is not null)
         {
             var all = await db.Work.Where(w => w.JobId == job.Id).OrderBy(w => w.RecordedAt).ThenBy(w => w.Id).ToListAsync(ct);
-            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore, w.DueChosenBefore), w.DueAfter!.Value))], id, new(job.NextDue, job.LastDone, job.DueChosen), clock.Today);
+            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore, w.DueChosenBefore), w.DueAfter!.Value))], id, new(job.NextDue, job.LastDone, job.DueChosen));
             foreach (var stays in rest)
             {
                 var record = all.Single(w => w.Id == stays.Id);
