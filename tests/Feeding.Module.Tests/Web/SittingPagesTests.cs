@@ -85,7 +85,7 @@ public class SittingPagesTests(Containers containers)
         Assert.Equal(["Kiwi", "Pear"], await EatenAsync(api, id));
 
         using var clash = await browser.SubmitAsync(mine, "sitting", ("food_ids", $"{pear.Id},{ham.Id},{egg.Id}"), ("notes", "Mine"));
-        var shown = Plain(await clash.Content.ReadAsStringAsync(Ct));
+        var shown = await clash.Content.ReadAsStringAsync(Ct);
         Assert.Contains("This changed while you had it open", shown);
         // They took the ham off, and that wasn't touched here.
         Assert.Matches("(?s)<td>Kiwi, Pear</td>\\s*<td>Egg, Kiwi, Pear</td>", shown);
