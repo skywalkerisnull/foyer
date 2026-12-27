@@ -35,7 +35,7 @@ public class TodayTests(Containers containers)
     }
 
     [Fact]
-    public async Task Htmx_gets_a_panel_then_today_afresh()
+    public async Task Htmx_gets_a_panel_and_is_told_its_saved()
     {
         var (app, browser, _) = await OpenAsync();
         await using var __ = app;
@@ -44,12 +44,10 @@ public class TodayTests(Containers containers)
         Assert.DoesNotContain("<html", panel);
         var (_, fields) = Browsing.Form(panel, "log-feed", ("breast", null), ("ebm", "true"), ("ebm_ml", "70"));
         using var saved = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/feed/panel", "/feeding/today", fields);
-        var today = await saved.Content.ReadAsStringAsync(Ct);
-        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-        Assert.DoesNotContain("<html", today);
-        Assert.Contains("id=\"today\"", today);
-        Assert.Contains("70 mL", Browsing.Words(today));
-        Assert.Contains("Feed recorded", Browsing.Words(today));
+        // Whatever page it was opened over stays, and brings itself up to date.
+        Assert.Equal((HttpStatusCode.OK, "none", ""), (saved.StatusCode, saved.Headers.GetValues("HX-Reswap").Single(), await saved.Content.ReadAsStringAsync(Ct)));
+        Assert.StartsWith("""{"feeding:logged":{"said":"Feed recorded""", saved.Headers.GetValues("HX-Trigger").Single());
+        Assert.Contains("70 mL", Browsing.Words(await browser.PageAsync("/feeding/today")));
     }
 
     [Theory, InlineData(false), InlineData(true)]
@@ -164,7 +162,7 @@ public class TodayTests(Containers containers)
         await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small });
         var html = await browser.PageAsync("/feeding/today");
         var words = Browsing.Words(html);
-        Assert.Contains("Last feed " + TimeZoneInfo.ConvertTimeFromUtc(feed.Time.ToDateTime(), Sydney).ToString("HH:mm"), words);
+        Assert.Matches("Last feed.{0,20}" + TimeZoneInfo.ConvertTimeFromUtc(feed.Time.ToDateTime(), Sydney).ToString("HH:mm") + ", ", words);
         Assert.Contains("110 mL", words);
         Assert.Contains("Wet S", words);
         // Elapsed times tick from the server's clock, not the phone's.
@@ -188,5 +186,40 @@ public class TodayTests(Containers containers)
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         Assert.DoesNotContain("<html", html);
         Assert.Contains("deleted while you had it open", Browsing.Words(html));
+    }
+
+    /// <summary>Everything today's app has on its main screen, in its order.</summary>
+    [Fact]
+    public async Task The_main_screen_has_all_there_is_to_know_and_to_do()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        var empty = await browser.PageAsync("/feeding/today");
+        foreach (var kind in (string[])["feed", "nappy", "sleep", "solids", "dose", "measurement", "event", "reaction"]) Assert.Contains($"href=\"/feeding/log/{kind}\"", empty);
+
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 110, Time = Rest.Ago(3.5) });
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small, Time = Rest.Ago(7) });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id });
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        var pear = await api.FoodAsync("Pear");
+        await api.FoodAsync("Sesame", allergen: true);
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { egg.Id, pear.Id }, MealOfDay = MealOfDay.Lunch, TimeZone = "Australia/Brisbane" });
+        await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{DateTime.UtcNow.AddHours(10).AddDays(1):yyyy-MM-dd}", MealOfDay = MealOfDay.Dinner, Items = { new PlannedItem { FoodId = pear.Id } } });
+
+        var html = await browser.PageAsync("/feeding/today");
+        var words = Browsing.Words(html);
+        string[] order = ["Last feed", "Last nappy", "Log", "So far today", "Allergens", "Medicines", "Solids", "Latest"];
+        Assert.Equal(order, order.OrderBy(o => System.Text.RegularExpressions.Regex.Match(html, $">{o}</(h2|span)>") is { Success: true } at ? at.Index : throw new InvalidOperationException(o + " isn't there")));
+        // How long it's been, in words as well as a colour.
+        Assert.Matches("Last feed.{0,60}Over 3h", words);
+        Assert.Matches("Last nappy.{0,60}Over 6h", words);
+        Assert.Contains("1 of 2 given", words);
+        Assert.Matches("Egg.{0,30}×1", words);
+        Assert.Matches("1 of 4 in 24h", words);
+        Assert.Matches("Meals 1", words);
+        Assert.Matches("tomorrow, dinner.{0,10}Pear", words);
+        Assert.Matches("Lunch: (Egg, Pear|Pear, Egg)", words);
     }
 }

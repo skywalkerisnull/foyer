@@ -74,7 +74,7 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GetByLabel("Something new").FillAsync("Kiwi");
         await visit.LooksRightAsync(Named("solids-log", script, width));
         await Button(page, "Save").ClickAsync();
-        if (script) await Expect(page.Locator("#today .head")).ToContainTextAsync("and Kiwi recorded");
+        if (script) await Expect(page.Locator("#said")).ToContainTextAsync("and Kiwi recorded");
         await Expect(page.Locator("#live-day")).ToContainTextAsync("Kiwi");
         await Expect(page.Locator("#live-now")).Not.ToContainTextAsync("Planned for");
 

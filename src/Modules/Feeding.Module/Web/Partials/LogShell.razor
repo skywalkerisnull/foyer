@@ -19,7 +19,7 @@
         <button class="btn p">@Save</button>
         @if (Cancel)
         {
-            <a class="btn" href="@Of.Back">Cancel</a>
+            <a class="btn" href="@Of.Back" data-close="@Of.Panel">Cancel</a>
         }
     </div>
 </form>
@@ -34,6 +34,6 @@
 
     protected override void OnParametersSet() => piece = !Of.Panel ? null : new()
     {
-        ["hx-post"] = $"/feeding/log/{Of.Kind}/panel", ["hx-target"] = "#today", ["hx-select"] = "unset", ["hx-swap"] = "outerHTML show:#today:top",
+        ["hx-post"] = $"/feeding/log/{Of.Kind}/panel", ["hx-target"] = "#log", ["hx-select"] = "unset", ["hx-swap"] = "innerHTML",
     };
 }

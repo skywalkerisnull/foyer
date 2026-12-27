@@ -1,6 +1,29 @@
 @inject FeedingClient Api
+@inject IConfiguration Configuration
+@inject Rights Rights
 @* The baby's room, or nothing when no sensor is said to be there. Asked for again as often as the sensor is read. *@
-@if (room is { State: not RoomState.NoSensor })
+@if (room is { State: not RoomState.NoSensor } && Tile)
+{
+    var (icon, band) = Band(room.TemperatureC);
+    <div id="room" hx-get="/feeding/room?tile=true" hx-trigger="every 300s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
+        <a class="nt" style="--k:var(--k-room)" href="@(Rights.Camera && Configuration.Gateway() is not null ? "/feeding/camera" : "/feeding/charts/nursery")">
+            <small><Icon Name="flame" />@(room.Sensor.Length > 0 ? room.Sensor : "Nursery") </small>
+            @if (room.State == RoomState.NoReading)
+            {
+                <b>–</b><small>Nothing from the sensor yet</small>
+            }
+            else if (room.State == RoomState.Old)
+            {
+                <b>–</b><small>No reading for <Since At="room.Time" />. It was @Figure then.</small>
+            }
+            else
+            {
+                <b>@Figure</b><small class="band" data-band="room"><Icon Name="@icon" /><span>@band</span>@(room.HasHumidityPercent ? $"{room.HumidityPercent}% humidity" : "")</small>
+            }
+        </a>
+    </div>
+}
+else if (room is { State: not RoomState.NoSensor })
 {
     <section id="room" hx-get="/feeding/room" hx-trigger="every 300s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
         <div class="sh"><h2>@(room.Sensor.Length > 0 ? room.Sensor : "Nursery")</h2><a href="/feeding/charts/nursery">Chart</a></div>
@@ -21,6 +44,8 @@
 }
 
 @code {
+    /// <summary>One of the four at the top of Today, rather than a section.</summary>
+    [Parameter] public bool Tile { get; set; }
     private GetRoomResponse? room;
     private string Figure => $"{room!.TemperatureC.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} °C";
 

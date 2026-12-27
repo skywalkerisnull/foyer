@@ -99,7 +99,7 @@
     clearTimeout(aheadTimer);
     aheadTimer = setTimeout(() => {
       if (!canSwap() || document.hidden) return;
-      for (const a of document.querySelectorAll('nav.tabs a, [data-ahead] a[href]')) if (a.offsetParent && a.href !== location.href && !fresh(a.href)) get(a.href);
+      for (const a of document.querySelectorAll('nav.tabs a:not([data-panel]), [data-ahead] a[href]')) if (a.offsetParent && a.href !== location.href && !fresh(a.href)) get(a.href);
     }, AHEAD_AFTER);
   }
 

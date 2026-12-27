@@ -1,6 +1,22 @@
 /* What Feeding adds to Foyer's look, all under .fd. */
+/* Each kind's colour, as the family knows it from the app before this. Beside an icon or a word, never alone. */
+.fd{--k-feed:light-dark(#8e2e2e,#ff8a7b);--k-nappy:light-dark(#2d5066,#7ab8ff);--k-sleep:light-dark(#5e3a6e,#b69aff);--k-solids:light-dark(#2d5c3d,#6bd7ab);--k-dose:light-dark(#8f5410,#ffb770);--k-room:light-dark(#1f6f68,#5bd1c9);--k-measurement:light-dark(#1f6f68,#5bd1c9);--k-event:light-dark(#7d5c0c,#ffcf5e);--k-reaction:light-dark(#a3326b,#ff93c7);
+--amber:light-dark(#8f5410,#ffb770);--red:light-dark(#8e2e2e,#ff8080)}
+.fd .tile[style*="--k-"]{background:color-mix(in srgb,var(--k) 15%,var(--surface));color:var(--k)}
+.fd .kinds{grid-template-columns:repeat(4,1fr);gap:8px}.fd .kinds a{flex-direction:column;justify-content:center;gap:6px;padding:10px 2px;font-size:14px;text-align:center}
+.fd .nows{display:grid;grid-template-columns:1fr 1fr;gap:10px}.fd .nows:not(:has(#room))>:first-child{grid-column:1/-1}.fd .nt{display:flex;flex-direction:column;gap:3px;height:100%;padding:14px;border-radius:20px;background:var(--surface);border-left:4px solid var(--k);text-decoration:none;font-weight:400}.fd a.nt:hover{background:var(--sunken)}
+.fd .nt small{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}.fd .nt small svg{width:18px;height:18px;color:var(--k)}.fd .nt b{font-size:24px;line-height:1.15;font-weight:740;color:var(--k);font-variant-numeric:tabular-nums}
+.fd .band svg{display:none}.fd .nt .band{font-weight:680}.fd .band[data-band=amber],.fd .band[data-band=amber] svg{color:var(--amber)}.fd .band[data-band=red],.fd .band[data-band=red] svg{color:var(--red)}.fd .band[data-band=amber] svg:first-of-type,.fd .band[data-band=red] svg:last-of-type,.fd .band[data-band=room] svg{display:block}.fd .nt .band:not([data-band]){display:none}
+.fd .als{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));grid-auto-flow:dense;gap:8px}.fd .al{border-radius:14px;border:1.5px solid var(--line);background:var(--ground)}.fd .al summary{display:grid;gap:2px;justify-items:center;align-content:center;min-height:64px;padding:8px 4px;text-align:center;font-size:15px;overflow-wrap:anywhere}.fd .al summary>span{display:flex;align-items:center;gap:4px;font-size:14px;font-variant-numeric:tabular-nums}.fd .al summary svg{width:16px;height:16px}
+.fd .al[data-state=fine]{border-color:color-mix(in srgb,var(--k-solids) 55%,transparent)}.fd .al[data-state=duesoon],.fd .al[data-state=due]{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 14%,var(--surface))}.fd .al[data-state=overdue],.fd .al[data-state=reacted]{border-color:var(--red);background:color-mix(in srgb,var(--red) 16%,var(--surface))}.fd .al[data-state=notyet]{border-style:dashed}
+.fd .al[open]{grid-column:1/-1;padding:0 14px 14px}.fd .al ul{margin:8px 0 12px}.fd .al li{padding:3px 0}.fd .key svg{width:16px;height:16px}.fd .late-foods{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--red);font-weight:640}.fd .late-foods .state{color:inherit}
+.fd .sums div{border-left:3px solid var(--k);padding-left:10px}.fd .sums div b{color:var(--k)}.fd .sh .btn{min-height:44px}.fd .li>.tile.s{flex:none}
+/* From the bottom on a phone, in the middle on anything wider. */
+.sheet{width:100%;max-width:640px;max-height:92dvh;margin:auto auto 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));border:0;border-radius:28px 28px 0 0;background:var(--surface);color:var(--ink);overflow:auto;overscroll-behavior:contain;box-shadow:var(--shadow)}
+.sheet::backdrop{background:rgb(0 0 0/.5)}.sheet>.ib{position:absolute;top:10px;right:10px;z-index:1}.sheet #log h2{margin:4px 48px 16px 0;outline:0}
+@media(min-width:800px){.sheet{margin:auto;border-radius:28px;padding:24px}}
+@media(prefers-reduced-motion:no-preference){.sheet[open]{animation:sheet .18s ease-out}@keyframes sheet{from{translate:0 40px;opacity:0}}}
 .fd .quick a{display:flex;align-items:center;gap:10px;background:var(--ground);border-radius:16px;padding:10px;min-height:60px;font-weight:640;text-decoration:none}.fd .quick a:hover{background:var(--sunken)}
-.fd #log:not(:empty){margin-top:18px;padding-top:18px;border-top:1px solid var(--line);scroll-margin-top:12px}.fd #log h2{margin-bottom:14px;outline:0}
 .fd .seg{display:flex;flex-wrap:wrap;gap:8px}.fd .seg label{position:relative;font-weight:560}.fd .seg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .fd .seg span{display:flex;align-items:center;gap:6px;min-height:46px;padding:0 14px;border-radius:12px;border:1.5px solid var(--strong)}.fd .seg svg{display:none;width:18px;height:18px}
 .fd .seg input:checked+span{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}.fd .seg input:checked+span svg{display:block}.fd .seg input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
@@ -25,11 +41,11 @@
 .fd .mk{position:absolute;display:block;top:50%;width:24px;height:36px;margin:-18px 0 0 -12px;--c:var(--ink)}.fd .mk::before{content:"";position:absolute;inset:0;margin:auto;width:14px;height:14px;background:var(--c)}
 .fd .now{position:absolute;top:0;bottom:0;width:0;border-left:2px dashed var(--ink);pointer-events:none}
 /* Each kind its own shape, and on the ribbon its own height, as well as its colour. */
-.fd .mk.k-sleep{margin-left:0;min-width:3px;--c:var(--p1)}.fd .mk.k-sleep::before{width:100%;height:24px;border-radius:6px;opacity:.75}
-.fd .mk.k-feed{--c:var(--p2)}.fd .mk.k-feed::before{width:6px;height:28px;border-radius:3px}.fd .mk.k-nappy{--c:var(--p3)}.fd .mk.k-nappy::before{border-radius:50%}
-.fd .mk.k-dose{--c:var(--p5)}.fd .mk.k-dose::before{clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
-.fd .mk.k-solids,.fd .mk.k-meal{--c:var(--p4)}.fd .mk.k-solids::before,.fd .mk.k-meal::before{clip-path:polygon(50% 0,100% 100%,0 100%)}.fd .mk.k-measurement::before{width:12px;height:12px}
-.fd .mk.k-reaction{--c:var(--warn)}.fd .mk.k-reaction::before{clip-path:polygon(0 0,100% 0,50% 100%)}.fd .mk.k-event::before{clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.fd .mk.k-sleep{margin-left:0;min-width:3px;--c:var(--k-sleep)}.fd .mk.k-sleep::before{width:100%;height:24px;border-radius:6px;opacity:.75}
+.fd .mk.k-feed{--c:var(--k-feed)}.fd .mk.k-feed::before{width:6px;height:28px;border-radius:3px}.fd .mk.k-nappy{--c:var(--k-nappy)}.fd .mk.k-nappy::before{border-radius:50%}
+.fd .mk.k-dose{--c:var(--k-dose)}.fd .mk.k-dose::before{clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
+.fd .mk.k-solids,.fd .mk.k-meal{--c:var(--k-solids)}.fd .mk.k-solids::before,.fd .mk.k-meal::before{clip-path:polygon(50% 0,100% 100%,0 100%)}.fd .mk.k-measurement::before{width:12px;height:12px}
+.fd .mk.k-measurement{--c:var(--k-measurement)}.fd .mk.k-event{--c:var(--k-event)}.fd .mk.k-reaction{--c:var(--k-reaction)}.fd .mk.k-reaction::before{clip-path:polygon(0 0,100% 0,50% 100%)}.fd .mk.k-event::before{clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
 .fd .mk.was{opacity:.45}.fd .mk.was::before{outline:2px dashed var(--ink);outline-offset:1px}
 .fd .ribbon .mk.k-feed,.fd .ribbon .mk.k-nappy{top:22%}.fd .ribbon .mk.k-nappy{top:80%}.fd .ribbon .mk.k-dose,.fd .ribbon .mk.k-solids,.fd .ribbon .mk.k-meal,.fd .ribbon .mk.k-measurement,.fd .ribbon .mk.k-reaction,.fd .ribbon .mk.k-event{top:80%}
 .fd .key{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:14px;color:var(--soft)}.fd .key span{display:flex;align-items:center;gap:6px}.fd .key .mk{position:relative;top:auto;margin:0;width:20px;height:28px}.fd .key .mk.k-sleep::before{height:14px}
@@ -40,7 +56,7 @@
 .fd .waits{margin-top:12px}.fd .waits p{font-weight:700}.fd .waits ul{margin:4px 0 0;padding-left:20px}
 .fd .lines{display:block;white-space:pre-line}.fd .days{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.fd .days li{display:grid;justify-items:center;gap:2px;padding:6px 0;border-radius:12px;border:1.5px solid var(--line);min-height:52px;font-size:14px}
 .fd .days li.yes{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}.fd .days svg{width:18px;height:18px}.fd .days i{font-style:normal}
-.fd .slept i{display:block;height:8px;min-width:3px;margin-top:4px;border-radius:4px;background:var(--p1)}
+.fd .slept i{display:block;height:8px;min-width:3px;margin-top:4px;border-radius:4px;background:var(--k-sleep)}
 /* A plot: placed in per cents, its words at their own size. */
 .fd .plot{margin:22px 0 0}.fd .plot .key{display:inline-flex;margin:0 0 0 12px}.fd .plot .key i{width:12px;height:12px;border-radius:3px}.fd .plot .c1{background:var(--c1)}.fd .plot .c2{background:var(--c2)}
 .fd .readout{min-height:24px;margin:4px 0 10px;font-weight:560;font-variant-numeric:tabular-nums}

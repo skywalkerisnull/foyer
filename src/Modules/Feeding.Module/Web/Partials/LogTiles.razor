@@ -1,0 +1,11 @@
+@* One for each kind there is to log. *@
+<div class="quick kinds">
+    @foreach (var (kind, name, icon) in Marks.ToLog)
+    {
+        <LogLink Kind="@kind"><span class="tile" style="@Marks.Colour(kind)"><Icon Name="@icon" /></span>@(kind == "sleep" && Asleep ? "Awake" : name)</LogLink>
+    }
+</div>
+
+@code {
+    [Parameter] public bool Asleep { get; set; }
+}

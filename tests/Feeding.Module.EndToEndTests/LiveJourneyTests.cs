@@ -32,7 +32,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(three.Page.Locator("section[data-day]").First).ToContainTextAsync("1 feed", Soon);
         // Their own page still says it was saved.
         await Task.Delay(500, TestContext.Current.CancellationToken);
-        await Expect(one.Page.Locator(".done")).ToContainTextAsync("Feed recorded");
+        await Expect(one.Page.Locator("#said")).ToContainTextAsync("Feed recorded");
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(page.GetByLabel("Notes")).ToBeFocusedAsync();
         await page.Keyboard.TypeAsync("ough");
         await Button(page, "Save").ClickAsync();
-        await Expect(page.Locator(".done")).ToContainTextAsync("Feed recorded");
+        await Expect(page.Locator("#said")).ToContainTextAsync("Feed recorded");
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await page.Mouse.UpAsync();
         await Expect(page.Locator("#log form")).ToBeVisibleAsync();
         // And the change is shown once it's let go.
-        await Expect(page.Locator("#live-now")).ToContainTextAsync("Wet S");
+        await Expect(page.Locator("#live-last")).ToContainTextAsync("Wet S");
     }
 
     [Fact]
