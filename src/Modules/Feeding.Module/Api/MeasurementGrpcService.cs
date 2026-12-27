@@ -163,7 +163,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
                 break;
             case HeightMeasurement h: m.LengthCm = (double)h.HeightCentimetres; break;
             case HeadCircumferenceMeasurement h: m.HeadCm = (double)h.HeadCircumferenceCm; break;
-            case TemperatureMeasurement t: (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, Sites.First(s => s.Method == t.Method).Site); break;
+            case TemperatureMeasurement t: (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, Sites.FirstOrDefault(s => s.Method == t.Method).Site); break;
             case GrowthMeasurement g:
                 (m.WeightKg, m.LengthCm) = ((double)g.NetWeightKilograms, (double)g.HeightCentimetres);
                 if (g.HeadCircumferenceCm is { } head) m.HeadCm = (double)head;

@@ -47,6 +47,29 @@ public class QuickFormTests(Containers containers)
     }
 
     [Fact]
+    public async Task A_way_of_taking_it_unknown_here_doesnt_hide_the_reading()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var made = await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 36.6 });
+        await using (var tables = new Npgsql.NpgsqlConnection(app.Tables))
+        {
+            await tables.OpenAsync(TestContext.Current.CancellationToken);
+            await using var change = new Npgsql.NpgsqlCommand($"UPDATE \"Measurements\" SET \"TemperatureMeasurement_Method\" = '99' WHERE \"Id\" = {made.Id}", tables);
+            Assert.Equal(1, await change.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+        }
+
+        var read = Assert.Single((await api.GetAsync<ListMeasurementsResponse>("measurements")).Measurements);
+        Assert.Equal((36.6, TemperatureSite.Unspecified), (read.TemperatureC, read.TemperatureSite));
+        // The form opens too, and saving leaves the way it was taken alone.
+        var browser = await app.SignInAsync("sam");
+        using var saved = await browser.SubmitAsync(await browser.PageAsync($"/feeding/timeline/measurement/{made.Id}"), "log-measurement", ("temperature_c", "36.8"));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        var now = await api.GetAsync<Measurement>($"measurements/{made.Id}");
+        Assert.Equal((36.8, TemperatureSite.Unspecified), (now.TemperatureC, now.TemperatureSite));
+    }
+
+    [Fact]
     public async Task A_breastfeed_under_way_is_ended_with_one_press()
     {
         await using var app = await FeedingApp.StartAsync(containers);
