@@ -2,7 +2,7 @@
 <div class="switches">
     @if (Budgets.Count > 1)
     {
-        <nav class="segmented" aria-label="Budget">
+        <nav class="segmented" aria-label="Whose budget">
             @foreach (var (index, budget) in Budgets.Index())
             {
                 <a href="@To(At with { Budget = budget })" aria-current="@(budget.Id == At.Budget.Id ? "true" : null)"><OwnerLabel Name="@budget.Name" Order="index" Joint="@(budget.PersonId.Length == 0)" /></a>

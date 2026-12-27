@@ -35,6 +35,7 @@
     quiet();
     if (!over.open) titleUnder = document.title;
     over.replaceChildren(document.getElementById('over-waiting').content.cloneNode(true));
+    panel().setAttribute('aria-busy', 'true');
     shape(kind);
     refused = false;
     clean = typed();

@@ -55,7 +55,7 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Contains("Nothing recurring yet", page);
         foreach (var kind in new[] { "bill", "income", "transfer" }) Assert.Contains($"href=\"/recurring?add={kind}\"", page);
-        Assert.Contains("<span>Bills and income</span>", page);
+        Assert.Contains("<h1>Bills and income</h1>", page);
     }
 
     [Fact]

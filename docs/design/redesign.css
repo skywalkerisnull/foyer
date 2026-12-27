@@ -40,14 +40,14 @@
 }
 .nav-ico { display: grid; place-items: center; width: 3.25rem; height: 1.875rem; border-radius: var(--r-control); }
 .nav-link[aria-current] { color: var(--c-ink); font-weight: var(--fw-bold); }
-.nav-link[aria-current] .nav-ico { background: var(--c-ink); color: var(--c-on-ink); }
+.nav-link[aria-current] .nav-ico { background: var(--c-accent); color: var(--c-on-accent); }
 .nav-link:hover .nav-ico { background: var(--c-sunken); }
 .nav-link[aria-current]:hover .nav-ico { background: var(--c-ink-hover); }
 
 .brand { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: var(--fw-figure); font-size: var(--fs-l); letter-spacing: var(--track-figure); text-decoration: none; }
 .brand-mark { width: 1.75rem; height: 1.75rem; flex: none; }
-.brand-mark .half-1 { fill: var(--c-p1); }
-.brand-mark .half-2 { fill: var(--c-p2); }
+.brand-mark .leaf-1 { fill: var(--c-mark-1); }
+.brand-mark .leaf-2 { fill: var(--c-mark-2); }
 
 /* Over every page: on a phone the brand and three buttons, then the area's tabs. Wide: the tabs, then search. */
 .topbar {
@@ -64,7 +64,7 @@
 .round-btn:hover { background: var(--c-sunken); }
 .count {
   position: absolute; top: 2px; right: 0; min-width: 1.25rem; height: 1.25rem; padding: 0 .3rem; border-radius: var(--r-round);
-  background: var(--c-ink); color: var(--c-on-ink); font-size: var(--fs-s); font-weight: var(--fw-bold); line-height: 1.25rem; text-align: center;
+  background: var(--c-accent); color: var(--c-on-accent); font-size: var(--fs-s); font-weight: var(--fw-bold); line-height: 1.25rem; text-align: center;
 }
 .avatar {
   display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--r-round);
@@ -78,7 +78,7 @@
   color: var(--c-ink-soft); font-weight: var(--fw-medium); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px;
 }
 .tabs a:hover { color: var(--c-ink); border-bottom-color: var(--c-line-strong); }
-.tabs a[aria-current] { color: var(--c-ink); font-weight: var(--fw-bold); border-bottom-color: var(--c-ink); }
+.tabs a[aria-current] { color: var(--c-ink); font-weight: var(--fw-bold); border-bottom-color: var(--c-accent); }
 
 .main { padding: var(--s-4) var(--s-2) var(--s-6); display: grid; gap: var(--s-4); align-content: start; min-width: 0; }
 
@@ -140,12 +140,12 @@
 .week li::before { content: ""; width: 100%; height: .5rem; margin-bottom: var(--s-1); border-radius: var(--r-mark); background: var(--c-line); }
 .week .is-gone::before { background: var(--c-ink-soft); }
 .week .is-today { color: var(--c-ink); font-weight: var(--fw-bold); }
-.week .is-today::before { background: var(--c-ink); height: .875rem; margin-top: -.1875rem; margin-bottom: 1px; }
+.week .is-today::before { background: var(--c-accent); height: .875rem; margin-top: -.1875rem; margin-bottom: 1px; }
 .week b { font-size: var(--fs-row); color: var(--c-ink); }
 .week-mark { display: inline-flex; align-items: center; gap: 2px; min-height: 1.25rem; font-weight: var(--fw-medium); color: var(--c-ink); }
 .week-mark--in { color: var(--c-in); }
 
-/* Whose: one colour and one shape each, always beside the name. Joint is half of each, like the brand. */
+/* Whose: one colour and one shape each, always beside the name. Joint is half of each. */
 .who { display: inline-flex; align-items: center; gap: .4em; white-space: nowrap; }
 .who::before { content: ""; width: .7em; height: .7em; flex: none; background: var(--c-ink-soft); border-radius: var(--r-round); }
 .who--p1::before { background: var(--c-p1); }
@@ -214,7 +214,7 @@ a.row-name::after { content: ""; position: absolute; inset: 0; }   /* the row is
   .env .row-meta { grid-column: 2 / -1; }
 }
 .bar { position: relative; height: .625rem; border-radius: var(--r-mark); background: var(--c-sunken); }
-.bar-fill { display: block; height: 100%; max-width: 100%; border-radius: var(--r-mark); background: var(--c-ink); }
+.bar-fill { display: block; height: 100%; max-width: 100%; border-radius: var(--r-mark); background: var(--c-accent); }
 .bar-today { position: absolute; top: -.25rem; bottom: -.25rem; width: 2px; background: var(--c-ink); box-shadow: 0 0 0 2px var(--c-surface); }
 .bar--over { outline: 1.5px solid var(--c-debt); outline-offset: -1.5px; }
 .bar--over .bar-fill { background: repeating-linear-gradient(135deg, var(--c-debt) 0 3px, transparent 3px 7px); }
@@ -246,8 +246,8 @@ a.row-name::after { content: ""; position: absolute; inset: 0; }   /* the row is
   font: inherit; font-weight: var(--fw-medium); text-decoration: none; white-space: nowrap; cursor: pointer;
 }
 .btn:hover { background: var(--c-sunken); }
-.btn--primary { background: var(--c-ink); color: var(--c-on-ink); font-weight: var(--fw-bold); }
-.btn--primary:hover { background: var(--c-ink-hover); border-color: var(--c-ink-hover); }
+.btn--primary { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); font-weight: var(--fw-bold); }
+.btn--primary:hover { background: var(--c-accent-hover); border-color: var(--c-accent-hover); }
 .btn--quiet { border-color: transparent; padding: 0 var(--s-2); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: .2em; }
 .btn--danger { border-color: var(--c-debt); color: var(--c-debt); }
 .btn--danger.btn--primary { background: var(--c-debt); color: var(--c-on-ink); }
