@@ -24,18 +24,19 @@
                 {
                     <div class="li"><span class="grow"><strong>@c.Account</strong><small>@How(c)</small></span></div>
                 }
-                @if (c.Id == "home-assistant" && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
+                @if (c.Id == "home-assistant" && c.State != ConnectionState.Working)
                 {
+                    @if (c.State == ConnectionState.NotAnswering) { <p>If it has moved, give its new address.</p> }
                     <form method="post" action="/connections/home-assistant">
                         <AntiforgeryToken />
-                        <div class="field"><label for="ha-address">Its address at home</label><input class="box" id="ha-address" name="address" value="@c.Address" placeholder="http://192.168.1.20:8123" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="200" required /></div>
-                        <div class="field"><label for="ha-token">Access token</label><input class="box" id="ha-token" name="token" type="password" autocomplete="off" maxlength="1000" required aria-describedby="ha-how" /><p class="n" id="ha-how">In Home Assistant, open your profile, then Security, and create a long-lived access token. Foyer keeps it encrypted and never shows it again.</p></div>
-                        <div class="btns"><button class="btn p">Connect</button></div>
+                        <div class="field"><label for="ha-address">Its address at home</label><input class="box" id="ha-address" name="address" value="@(Address ?? c.Address)" placeholder="http://192.168.1.20:8123" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="200" required /></div>
+                        <div class="field"><label for="ha-token">Access token</label><input class="box" id="ha-token" name="token" type="password" autocomplete="off" maxlength="1000" required aria-describedby="ha-how" /><p class="n" id="ha-how">In Home Assistant, open your profile, then Security, and create a long-lived access token. An administrator there has to make it, or Foyer can't tell the house what's happening. Foyer keeps it encrypted and never shows it again.</p></div>
+                        <div class="btns"><button class="btn p" aria-label="Connect Home Assistant">Connect</button></div>
                     </form>
                 }
                 @if (c.Id == "microsoft-365" && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
                 {
-                    <form method="post" action="/connections/microsoft-365" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p">@(connected ? "Connect again" : "Connect")</button></div></form>
+                    <form method="post" action="/connections/microsoft-365" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p" aria-label="@(connected ? "Connect Microsoft 365 again" : "Connect Microsoft 365")">@(connected ? "Connect again" : "Connect")</button></div></form>
                 }
                 @if (connected)
                 {
@@ -57,6 +58,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Done { get; set; }
     [SupplyParameterFromQuery] public string? Which { get; set; }
+    [SupplyParameterFromQuery] public string? Address { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<Connection>? all;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
@@ -71,7 +73,8 @@
     {
         "connected" when c.State == ConnectionState.Working => $"{c.Name} is connected.",
         "tested" => c.State == ConnectionState.Working ? $"{c.Name} is working." : $"{c.Name} didn't work just now.",
-        "gone" => $"{c.Name} is disconnected, and its token is forgotten.",
+        "gone" when c.Id == "microsoft-365" => "Microsoft 365 is disconnected, and Foyer has forgotten its token. To withdraw what you agreed to at Microsoft too, remove Foyer at myapps.microsoft.com.",
+        "gone" => $"{c.Name} is disconnected, and Foyer has forgotten its token. You can delete the token in {c.Name} too.",
         _ => null,
     };
 

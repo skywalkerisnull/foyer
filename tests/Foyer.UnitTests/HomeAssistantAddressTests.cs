@@ -24,6 +24,13 @@ public sealed class HomeAssistantAddressTests
     [InlineData("93.184.216.34", false, true)]
     public void Only_the_house_or_somewhere_private_to_it(string address, bool plain, bool may) => Assert.Equal(may, HomeAssistantLink.MayReach(IPAddress.Parse(address), plain));
 
+    [Fact]
+    public void Never_foyer_itself()
+    {
+        var ours = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address);
+        Assert.All(ours, a => Assert.False(HomeAssistantLink.MayReach(a, plain: false)));
+    }
+
     [Theory]
     [InlineData("192.168.1.20:8123", "http://192.168.1.20:8123/")]
     [InlineData(" https://house.example.com/lovelace/0?x=1 ", "https://house.example.com/")]

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Connections;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, Microsoft365Link microsoft, HomeDbContext db) : ConnectionsService.ConnectionsServiceBase
+internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, Microsoft365Link microsoft, AccessTokens tokens, HomeDbContext db) : ConnectionsService.ConnectionsServiceBase
 {
     public override async Task<ListConnectionsResponse> ListConnections(ListConnectionsRequest request, ServerCallContext context)
     {
@@ -36,7 +36,9 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
 
     public override async Task<DisconnectResponse> Disconnect(DisconnectRequest request, ServerCallContext context)
     {
-        await store.RemoveAsync(request.Id, await WhoseAsync(request.Id, context), context.CancellationToken);
+        var (person, ct) = (await WhoseAsync(request.Id, context), context.CancellationToken);
+        if (await store.FindAsync(request.Id, person, ct) is { } connection) tokens.Forget(connection.Id);
+        await store.RemoveAsync(request.Id, person, ct);
         return new();
     }
 
@@ -73,7 +75,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         if (request.Code.Length == 0) throw RpcErrors.Invalid("code", "Microsoft didn't say yes.");
         await SayAsync(async () =>
         {
-            await microsoft.FinishAsync(person!.Value, request.Handshake, request.State, request.Code, ct);
+            await microsoft.FinishAsync(person!.Value, PeopleRules.Read(context.GetHttpContext().User)!.Subject, request.Handshake, request.State, request.Code, ct);
             return true;
         });
         return new() { Connection = await NowAsync(ConnectionStore.Microsoft365, person, ct) };

@@ -17,11 +17,14 @@ services:
       - /tmp:size=256m,mode=1777
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # No swap, which is a disk. .NET keeps to 60% of it (3C), so /tmp has room.
     mem_limit: 1536m
+    memswap_limit: 1536m
     ports:
       # IPv4 only: a [::] publish goes round the firewall on the server.
       - "0.0.0.0:5620:8080"
     environment:
+      DOTNET_GCHeapHardLimitPercent: "3C"
       Modules: foyer,mise
       ConnectionStrings__foyer: "Host=postgres;Port=5432;Database=foyer;Username=foyer;Password=${FOYER_DB_PASSWORD:?set FOYER_DB_PASSWORD}"
       Auth__Authority: ${FOYER_AUTH_AUTHORITY:?set FOYER_AUTH_AUTHORITY}

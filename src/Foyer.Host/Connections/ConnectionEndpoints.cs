@@ -13,7 +13,7 @@ internal static class ConnectionEndpoints
     public static void MapConnectionEndpoints(this WebApplication app)
     {
         app.MapPost(Page + "/home-assistant", ([FromForm] string? address, [FromForm] string? token, HomeClient api, CancellationToken ct) =>
-            SayAsync(ConnectionStore.HomeAssistant, () => api.ConnectHomeAssistantAsync(address ?? "", token ?? "", ct))).RequireAuthorization(Policies.Adult);
+            SayAsync(ConnectionStore.HomeAssistant, () => api.ConnectHomeAssistantAsync(address ?? "", token ?? "", ct), typed: address)).RequireAuthorization(Policies.Adult);
 
         app.MapPost(Page + "/microsoft-365", async Task<IResult> (HttpContext http, [FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
         {
@@ -28,10 +28,11 @@ internal static class ConnectionEndpoints
         app.MapGet(Back, async (HttpContext http, string? code, string? state, string? error, HomeClient api, CancellationToken ct) =>
         {
             var handshake = http.Request.Cookies[Cookie] ?? "";
-            http.Response.Cookies.Delete(Cookie, Options());
-            http.Response.Headers["Referrer-Policy"] = "no-referrer";
-            return error is not null ? Results.LocalRedirect(Page + (error == "access_denied" ? "" : "?error=" + Uri.EscapeDataString("Microsoft didn't connect it. Try again.")))
+            var answer = error is not null ? Results.LocalRedirect(Page + (error == "access_denied" ? "" : "?error=" + Uri.EscapeDataString("Microsoft didn't connect it. Try again.")))
                 : await SayAsync(ConnectionStore.Microsoft365, () => api.FinishMicrosoft365Async(handshake, state ?? "", code ?? "", ct));
+            // Only now: had the session run out, they come back here after signing in, and still need it.
+            http.Response.Cookies.Delete(Cookie, Options());
+            return answer;
         });
 
         app.MapPost(Page + "/test", ([FromForm] string id, HomeClient api, CancellationToken ct) => SayAsync(id, () => api.TestConnectionAsync(id, ct), "tested"));
@@ -42,7 +43,7 @@ internal static class ConnectionEndpoints
 
     private static CookieOptions Options() => new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = Page, MaxAge = TimeSpan.FromMinutes(15) };
 
-    private static async Task<IResult> SayAsync(string id, Func<Task> ask, string done = "connected")
+    private static async Task<IResult> SayAsync(string id, Func<Task> ask, string done = "connected", string? typed = null)
     {
         try
         {
@@ -51,7 +52,7 @@ internal static class ConnectionEndpoints
         }
         catch (ApiValidationException ex)
         {
-            return Results.LocalRedirect($"{Page}?error={Uri.EscapeDataString(ex.Message)}");
+            return Results.LocalRedirect($"{Page}?error={Uri.EscapeDataString(ex.Message)}{(typed is { Length: > 0 and <= 200 } ? "&address=" + Uri.EscapeDataString(typed) : "")}");
         }
     }
 }

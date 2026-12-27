@@ -13,6 +13,12 @@ public sealed class Outside : HttpMessageHandler
 
     public bool Answering { get; set; } = true;
     public bool HouseTokenGood { get; set; } = true;
+    /// <summary>Its token was made by someone who isn't an administrator there.</summary>
+    public bool HouseUserMayTell { get; set; } = true;
+    /// <summary>What it says of any state asked for, in place of the garden's.</summary>
+    public string? OddState { get; set; }
+    /// <summary>Graph refuses this many calls that have a token, as it does one taken back early.</summary>
+    public int GraphRefuses { get; set; }
     /// <summary>What Microsoft says to a refresh token: null for yes.</summary>
     public string? RefreshRefused { get; set; }
     public System.Collections.Concurrent.ConcurrentQueue<(string Path, string Body)> Heard { get; } = new();
@@ -26,7 +32,9 @@ public sealed class Outside : HttpMessageHandler
         if (host == "192.168.1.20")
         {
             if (!HouseTokenGood || request.Headers.Authorization is not { Scheme: "Bearer", Parameter: HouseToken }) return Say(HttpStatusCode.Unauthorized, "401: Unauthorized");
+            if (!HouseUserMayTell && path.StartsWith("/api/events/", StringComparison.Ordinal)) return Say(HttpStatusCode.Unauthorized, "401: Unauthorized");
             Heard.Enqueue((path, body));
+            if (OddState is { } odd && path.StartsWith("/api/states/", StringComparison.Ordinal)) return Say(HttpStatusCode.OK, odd);
             return path switch
             {
                 "/api/config" => Say(HttpStatusCode.OK, """{"location_name":"Our place","version":"2026.12.1"}"""),
@@ -37,8 +45,15 @@ public sealed class Outside : HttpMessageHandler
         }
 
         if (host == "192.168.1.30") return Say(HttpStatusCode.OK, "<html>A printer</html>");
+        if (host == "192.168.1.31") return Say(HttpStatusCode.OK, "[]");
         if (host == "graph.microsoft.com")
         {
+            if (GraphRefuses > 0)
+            {
+                GraphRefuses--;
+                return Say(HttpStatusCode.Unauthorized, "{}");
+            }
+
             return request.Headers.Authorization is not { Scheme: "Bearer", Parameter.Length: > 20 } ? Say(HttpStatusCode.Unauthorized, "{}")
                 : path == "/v1.0/me" ? Say(HttpStatusCode.OK, """{"displayName":"Sam","userPrincipalName":"sam@example.com"}""") : Say(HttpStatusCode.OK, """{"value":[]}""");
         }

@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -11,6 +13,7 @@ namespace Foyer.Host.Connections;
 internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, ConnectionStore store, ILogger<HomeAssistantLink> log) : IHomeAssistant
 {
     public const string Client = "home-assistant";
+    private const string Config = "api/config";
 
     public async Task<bool> IsConnectedAsync(CancellationToken ct = default) => await store.FindAsync(ConnectionStore.HomeAssistant, null, ct) is { State: not ConnectionEntity.NeedsAgain };
 
@@ -21,10 +24,9 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
         {
             using var answer = await SendAsync(connection.Address!, store.SecretOf(connection), HttpMethod.Get, "api/states/" + entity, null, ct);
             if (answer is null) return null;
-            var state = answer.RootElement;
-            return new HouseState(entity, state.GetProperty("state").GetString() ?? "",
-                state.TryGetProperty("attributes", out var about) && about.TryGetProperty("unit_of_measurement", out var unit) ? unit.GetString() : null,
-                state.GetProperty("last_changed").GetDateTimeOffset());
+            // Integrations of every kind fill these in: one that's odd is one that can't be said.
+            return Text(answer.RootElement, "state") is { } state && DateTimeOffset.TryParse(Text(answer.RootElement, "last_changed"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var changed)
+                ? new HouseState(entity, state, answer.RootElement.TryGetProperty("attributes", out var about) ? Text(about, "unit_of_measurement") : null, changed) : null;
         }, null, ct);
     }
 
@@ -41,11 +43,14 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
     /// <summary>Whether it answers there with that token, and what the house is called.</summary>
     public async Task<string> TryAsync(string address, string token, CancellationToken ct)
     {
-        using var answer = await SendAsync(address, token, HttpMethod.Get, "api/config", null, ct) ?? throw NotOne();
-        return answer.RootElement.TryGetProperty("version", out _) && answer.RootElement.TryGetProperty("location_name", out var name) && name.ValueKind == JsonValueKind.String
-            ? name.GetString() is { Length: > 0 } called ? called : "Home" : throw NotOne();
-        static ConnectionException NotOne() => new("Something answered there, but it isn't Home Assistant.");
+        using var answer = await SendAsync(address, token, HttpMethod.Get, Config, null, ct) ?? throw NotThere();
+        return Text(answer.RootElement, "version") is not null && Text(answer.RootElement, "location_name") is { } name ? name.Length > 0 ? name : "Home" : throw NotThere();
     }
+
+    /// <summary>One answer for everything that isn't it, so this can't be used to learn what else is on the network.</summary>
+    private static ConnectionException NotThere() => new("Foyer couldn't find Home Assistant at that address.");
+
+    private static string? Text(JsonElement from, string name) => from.ValueKind == JsonValueKind.Object && from.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     public Task CheckAsync(ConnectionEntity connection, CancellationToken ct) => store.UseAsync(connection, () => TryAsync(connection.Address!, store.SecretOf(connection), ct));
 
@@ -72,7 +77,7 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
         }
     }
 
-    /// <summary>Null when it has no such thing.</summary>
+    /// <summary>Null when it has no such thing, or whoever made the token may not do that there.</summary>
     private async Task<JsonDocument?> SendAsync(string address, string token, HttpMethod method, string path, HttpContent? body, CancellationToken ct)
     {
         using var http = clients.CreateClient(Client);
@@ -81,30 +86,39 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
         try
         {
             using var response = await http.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.Unauthorized && path != Config)
+            {
+                // Home Assistant says this of a good token too, for what its user may not see or do. Whether the token is good, its settings say.
+                (await SendAsync(address, token, HttpMethod.Get, Config, null, ct))?.Dispose();
+                log.LogInformation("Home Assistant's token is good, but not for this: it wants an administrator's.");
+                return null;
+            }
+
             return response.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => throw new ConnectionException("Home Assistant didn't accept the token.", again: true),
                 HttpStatusCode.NotFound => null,
                 HttpStatusCode.OK or HttpStatusCode.Created => JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)),
-                _ => throw new ConnectionException("Home Assistant answered, but not as expected."),
+                _ => throw NotThere(),
             };
         }
-        catch (JsonException)
+        catch (HttpRequestException ex) when (ex.InnerException is System.Security.Authentication.AuthenticationException)
         {
-            throw new ConnectionException("Something answered there, but it isn't Home Assistant.");
+            throw new ConnectionException("The certificate at that address isn't one Foyer can trust.");
         }
         catch (HttpRequestException ex) when (ex.InnerException is NotThereException not)
         {
             throw new ConnectionException(not.Message);
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException && !ct.IsCancellationRequested)
         {
-            throw new ConnectionException("Home Assistant isn't answering at that address.");
+            // InvalidOperationException: letters in an encoding nobody knows.
+            throw NotThere();
         }
     }
 
     /// <summary>
-    /// The only door from Foyer to the home network. Never this machine or container itself, nor where a cloud keeps its keys; and over plain
+    /// The only door from Foyer to the home network. Never this container itself, nor where a cloud keeps its keys; and over plain
     /// http only within the house, since the token goes with it.
     /// </summary>
     public static SocketsHttpHandler CreateHandler() => new()
@@ -137,11 +151,25 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
     internal static bool MayReach(IPAddress address, bool plain)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (Ours().Contains(address)) return false;
         if (SafeHttp.IsPublic(address)) return !plain;
         var b = address.GetAddressBytes();
         return address.AddressFamily == AddressFamily.InterNetwork
             ? b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168)
             : (b[0] & 0xFE) == 0xFC;
+    }
+
+    /// <summary>This container, and the machine it's on as seen from here.</summary>
+    private static HashSet<IPAddress> Ours()
+    {
+        try
+        {
+            return [.. NetworkInterface.GetAllNetworkInterfaces().Select(n => n.GetIPProperties()).SelectMany(p => p.UnicastAddresses.Select(a => a.Address).Concat(p.GatewayAddresses.Select(g => g.Address)))];
+        }
+        catch (NetworkInformationException)
+        {
+            return [];
+        }
     }
 
     private sealed class NotThereException(string message) : IOException(message);

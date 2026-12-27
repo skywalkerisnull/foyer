@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Foyer.Host.Connections;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Foyer.Tests;
@@ -77,7 +78,7 @@ public sealed partial class ConnectionTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         using var parent = await foyer.ApiAsync("parent");
-        foreach (var (address, token) in new[] { (House, "wrong"), ("http://192.168.1.30", Outside.HouseToken), ("nonsense://x", Outside.HouseToken), (House, ""), (House, "two\r\nlines") })
+        foreach (var (address, token) in new[] { (House, "wrong"), ("http://192.168.1.30", Outside.HouseToken), ("http://192.168.1.31", Outside.HouseToken), ("nonsense://x", Outside.HouseToken), (House, ""), (House, "two\r\nlines") })
         {
             var refused = await ConnectHouseAsync(parent, token, address);
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
@@ -104,15 +105,40 @@ public sealed partial class ConnectionTests(Services services)
         Assert.Equal(HttpStatusCode.NotFound, (await child.PostAsJsonAsync("/v1/connections/home-assistant/test", new { }, Ct)).StatusCode);
     }
 
+    /// <summary>Its odd answers, and its refusals of one thing, are nothing said; a page's pieces may all ask at once.</summary>
+    [Fact]
+    public async Task The_house_never_fails_a_page_that_asks()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        // Pressed twice, or by two people: connected once, and nobody's told it failed.
+        foreach (var answer in await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => ConnectHouseAsync(parent)))) Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        var house = scope.ServiceProvider.GetRequiredService<IHomeAssistant>();
+        Assert.All(await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => house.StateAsync("sensor.garden", Ct))), Assert.NotNull);
+        foreach (var odd in new[] { "[]", "{}", """{"state":3,"last_changed":"2026-12-27T08:00:00+00:00"}""", """{"state":"on","last_changed":"yesterday"}""", "not json" })
+        {
+            foyer.Outside.OddState = odd;
+            Assert.Null(await house.StateAsync("sensor.garden", Ct));
+        }
+
+        foyer.Outside.OddState = """{"state":"on","attributes":{"unit_of_measurement":5},"last_changed":"2026-12-27T08:00:00+00:00"}""";
+        Assert.Null((await house.StateAsync("sensor.garden", Ct))!.Unit);
+        foyer.Outside.HouseUserMayTell = false;
+        Assert.False(await house.TellAsync("timer_done", new Dictionary<string, string>(), Ct));
+        Assert.NotNull(await house.StateAsync("sensor.garden", Ct));
+        Assert.Equal("WORKING", await StateAsync(parent, "home-assistant"));
+    }
+
     /// <summary>To Microsoft and back, as a browser goes. The mock provider stands in for it.</summary>
-    private static async Task<Uri> AgreeAsync(HttpClient browser)
+    private static async Task<Uri> AgreeAsync(HttpClient browser, string account = "alex")
     {
         var sent = await PostAsync(browser, "/connections/microsoft-365");
         Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
         Assert.Contains("Calendars.Read", sent.Headers.Location!.Query);
         Assert.Contains("code_challenge_method=S256", sent.Headers.Location.Query);
         using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-        var agreed = await provider.PostAsync(sent.Headers.Location, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = "sam" }), Ct);
+        var agreed = await provider.PostAsync(sent.Headers.Location, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = account }), Ct);
         return agreed.Headers.Location!;
     }
 
@@ -121,6 +147,9 @@ public sealed partial class ConnectionTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var (alex, robin) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("child-robin"));
+        // A parent's account, still signed in at Microsoft on the family's tablet, isn't a child's to connect.
+        Assert.Contains("another%20account", (await robin.GetAsync(await AgreeAsync(robin), Ct)).Headers.Location!.OriginalString);
+        Assert.Contains("NOT_CONNECTED", await (await foyer.ApiAsync("child")).GetStringAsync("/v1/connections", Ct));
         var back = await AgreeAsync(alex);
         // Brought back by someone else, or in another browser, it connects nothing.
         Assert.Contains("error=", (await robin.GetAsync(back, Ct)).Headers.Location!.OriginalString);
@@ -133,6 +162,23 @@ public sealed partial class ConnectionTests(Services services)
         // Used later with what was kept, and a new one kept in its place.
         Assert.Contains("done=tested", (await PostAsync(alex, "/connections/test", ("id", "microsoft-365"))).Headers.Location!.OriginalString);
         Assert.Contains(foyer.Outside.TokenRequests, r => r.Contains("grant_type=refresh_token", StringComparison.Ordinal));
+        Assert.Contains("Working.", await alex.GetStringAsync("/connections", Ct));
+        // An access token refused before its time is replaced, not taken for the end of it.
+        foyer.Outside.GraphRefuses = 0;
+        var asked = foyer.Outside.TokenRequests.Count;
+        await using (var scope = foyer.Front.Services.CreateAsyncScope())
+        {
+            var (store, microsoft) = (scope.ServiceProvider.GetRequiredService<ConnectionStore>(), scope.ServiceProvider.GetRequiredService<Microsoft365Link>());
+            await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+            await using var whose = data.CreateCommand("SELECT person_id FROM home.connections");
+            var connection = (await store.FindAsync(ConnectionStore.Microsoft365, (Guid)(await whose.ExecuteScalarAsync(Ct))!, Ct))!;
+            (await microsoft.GetAsync(connection, "me/calendars", Ct)).Dispose();
+            Assert.Equal(asked, foyer.Outside.TokenRequests.Count);
+            foyer.Outside.GraphRefuses = 1;
+            (await microsoft.GetAsync(connection, "me/calendars", Ct)).Dispose();
+            Assert.Equal(asked + 1, foyer.Outside.TokenRequests.Count);
+        }
+
         Assert.Contains("Working.", await alex.GetStringAsync("/connections", Ct));
         foyer.Outside.RefreshRefused = "temporarily_unavailable";
         await PostAsync(alex, "/connections/test", ("id", "microsoft-365"));
