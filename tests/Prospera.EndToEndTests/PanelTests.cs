@@ -233,6 +233,87 @@ public class PanelTests(E2eFixture fixture)
         Assert.Single((await scene.Api.CallAsync<ListPeopleResponse>(HttpMethod.Get, "/prospera/v1/people")).People, p => p.DisplayName == "Robin");
     }
 
+    /// <summary>Saved, with the next page slow to come: the panel waits for it, asks for it once, and its button can't be pressed again meanwhile.</summary>
+    [Fact]
+    public async Task Saved_it_waits_for_a_slow_page_and_offers_nothing_to_press()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/accounts");
+        await page.ClickAsync("a[href='/prospera/accounts/add'] >> visible=true");
+        var form = page.Locator("#over form[action='/prospera/accounts/add']");
+        await form.Locator("[name=name]").FillAsync("Holidays");
+        await form.Locator("[name=opening_date]").FillAsync("2026-01-01");
+        await form.Locator("[name=opening_balance_cents]").FillAsync("10.00");
+        await form.Locator("label.check").First.ClickAsync();
+
+        var (posts, asked, held) = (0, 0, new TaskCompletionSource());
+        await page.RouteAsync(new System.Text.RegularExpressions.Regex("/prospera/accounts/(add|[0-9a-f-]{36})$"), async r =>
+        {
+            if (r.Request.Method == "POST") Interlocked.Increment(ref posts);
+            else
+            {
+                Interlocked.Increment(ref asked);
+                await held.Task;
+            }
+
+            await r.ContinueAsync();
+        });
+        var next = page.WaitForRequestAsync(new System.Text.RegularExpressions.Regex("/prospera/accounts/[0-9a-f-]{36}$"));
+        await form.Locator("button[type=submit]").ClickAsync();
+        await next;
+        await page.WaitForTimeoutAsync(500); // for whatever the answer still does
+        await Expect(form.Locator("button[type=submit]")).ToBeDisabledAsync();
+        await form.Locator("[name=name]").PressAsync("Enter");
+
+        held.SetResult();
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("Holidays");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        Assert.Equal((1, 1), (posts, asked));
+    }
+
+    /// <summary>The page after it fails or never comes: it is said to be saved all the same, and nobody is left in the panel.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Saved_and_the_page_after_it_does_not_come_it_says_so(bool answers)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/accounts");
+        await page.ClickAsync("a[href='/prospera/accounts/add'] >> visible=true");
+        var form = page.Locator("#over form[action='/prospera/accounts/add']");
+        await form.Locator("[name=name]").FillAsync("Holidays");
+        await form.Locator("[name=opening_date]").FillAsync("2026-01-01");
+        await form.Locator("[name=opening_balance_cents]").FillAsync("10.00");
+        await form.Locator("label.check").First.ClickAsync();
+        var over = new TaskCompletionSource();
+        // Only as this page asks for it: the browser going there itself is answered.
+        await page.RouteAsync(new System.Text.RegularExpressions.Regex("/prospera/accounts/[0-9a-f-]{36}$"), async r =>
+        {
+            if (!r.Request.Headers.ContainsKey("x-prospera-page")) await r.ContinueAsync();
+            else if (answers) await r.FulfillAsync(new() { Status = 401 });
+            else
+            {
+                await over.Task;
+                await r.AbortAsync();
+            }
+        });
+        await form.Locator("button[type=submit]").ClickAsync();
+
+        if (answers) await Expect(page.Locator("main h1")).ToHaveTextAsync("Holidays"); // signed out, this would be the sign-in
+        else
+        {
+            await Expect(page.Locator("#over #prospera-said")).ToContainTextAsync("Added");
+            await Expect(page.Locator("#over")).ToBeHiddenAsync(new() { Timeout = 15_000 });
+            await Expect(page.Locator("#prospera-said")).ToContainTextAsync("Added");
+        }
+
+        await Expect(page.Locator("#request-failed")).ToHaveCountAsync(0);
+        over.SetResult();
+        Assert.Contains((await scene.Api.CallAsync<ListAccountsResponse>(HttpMethod.Get, "/prospera/v1/accounts")).Accounts, a => a.Name == "Holidays");
+    }
+
     /// <summary>The page under a panel is the one it was opened from, however late another comes: its answer goes by that.</summary>
     [Fact]
     public async Task A_tab_that_answers_late_doesnt_replace_the_page_under_a_panel()
