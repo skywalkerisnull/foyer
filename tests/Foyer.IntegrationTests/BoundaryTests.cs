@@ -530,6 +530,20 @@ public partial class BoundaryTests(Services services)
         Assert.Equal(HttpStatusCode.Redirect, (await alex.GetAsync("/", Ct)).StatusCode);
     }
 
+    /// <summary>Its cookie was cleared, or the page had been open too long: a page says so, with a way back. It was an empty one.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_form_without_its_token_is_refused_on_a_page(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        foreach (var path in new[] { "/search", "/people/new", "/alpha/notes" })
+        {
+            var r = await alex.PostAsync(path, new FormUrlEncodedContent([new("q", "roast"), new("_handler", path == "/search" ? "search" : "person")]), Ct);
+            var text = WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(Ct));
+            Assert.True(r.StatusCode == HttpStatusCode.BadRequest && text.Contains("That didn't save") && text.Contains("id=\"app\""), $"{path}: {(int)r.StatusCode} {text.Length}");
+        }
+    }
+
     [Fact]
     public async Task Signing_out_takes_the_forms_own_token()
     {
