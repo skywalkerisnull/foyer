@@ -20,6 +20,7 @@
     internal static string With(string href, QueryString query)
     {
         if (!query.HasValue) return href;
+        if (href.IndexOf('#', StringComparison.Ordinal) is >= 0 and var hash) return With(href[..hash], query) + href[hash..];
         var at = href.IndexOf('?', StringComparison.Ordinal);
         if (at < 0) return href + query;
         var own = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(href[at..]);

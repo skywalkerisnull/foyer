@@ -14,10 +14,12 @@ internal static class AllPages
     /// <param name="holding">The address of a holding's page.</param>
     /// <param name="payment">The address of the page of a payment to a card.</param>
     /// <param name="person">The address that a person's panels are under.</param>
+    /// <param name="goal">The address of a goal on an envelope.</param>
+    /// <param name="change">The address that a what-if's change is under.</param>
     /// <param name="transaction">The address of a transaction's panel, which its others are under.</param>
     /// <param name="imported">The address of a file that has gone in.</param>
     /// <param name="due">The address of one date a recurring item is due, which has the item's own before it; null when there is none.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string transaction, string imported, string? due = null)
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string? due = null)
     {
         var item = due?[..due.LastIndexOf('/')] ?? "/recurring";
         // One with a parameter needs an address here.
@@ -35,6 +37,16 @@ internal static class AllPages
             ["/people/{Id}/rename"] = person + "/rename",
             ["/people/{Id}/unlink"] = person + "/unlink",
             ["/people/{Id}/delete"] = person + "/delete",
+            ["/goals/{id:guid}"] = goal,
+            ["/goals/{id:guid}/amount"] = goal + "/amount",
+            ["/goals/{id:guid}/edit"] = goal + "/edit",
+            ["/goals/{id:guid}/delete"] = goal + "/delete",
+            ["/forecast/assumptions/people/{personId}/deductions"] = $"/forecast/assumptions{person}/deductions",
+            ["/whatif/{id:guid}/rename"] = scenario + "/rename",
+            ["/whatif/{id:guid}/delete"] = scenario + "/delete",
+            ["/whatif/{id:guid}/changes/add"] = scenario + "/changes/add",
+            ["/whatif/{id:guid}/changes/{change:guid}/save"] = change + "/save",
+            ["/whatif/{id:guid}/changes/{change:guid}/remove"] = change + "/remove",
             ["/error/{Status:int}"] = "/error/404",
             ["/week/envelopes/{id:guid}/move"] = envelope + "/move",
             ["/week/envelopes/{id:guid}/amount"] = envelope + "/amount",

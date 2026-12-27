@@ -19,28 +19,28 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
         await scene.EnterLoanAsync(new() { RepaymentType = RepaymentType.PrincipalAndInterest });
         var page = await scene.SignInAsync(javaScript, phone);
         var main = page.GetByRole(AriaRole.Main);
+        // Each form is in a panel, which without scripts is a page.
+        var form = page.Locator("#panel");
 
         // Each question fills in its own form: half a point more is what it suggests.
         await StartAsync("Interest rates change", "Rates rise 0.5");
-        await Assertions.Expect(main.GetByLabel("How far, in percentage points")).ToHaveValueAsync("0.5");
-        await main.GetByRole(AriaRole.Button, new() { Name = "See where it leads" }).ClickAsync();
+        await Assertions.Expect(form.GetByLabel("How far, in percentage points")).ToHaveValueAsync("0.5");
+        await form.GetByRole(AriaRole.Button, new() { Name = "See where it leads" }).ClickAsync();
         var rates = await ArrivedAsync("Rates rise 0.5");
 
         await StartAsync("Pay the mortgage faster", "Pay $500 more a month");
-        var now = Money().Match(await main.GetByText("is repaid").InnerTextAsync()).Value;
+        var now = Money().Match(await form.GetByText("is repaid").InnerTextAsync()).Value;
         var more = decimal.Parse(now, CultureInfo.InvariantCulture) + 500;
-        await main.GetByLabel("Repay each time").FillAsync(more.ToString(CultureInfo.InvariantCulture));
-        await main.GetByRole(AriaRole.Button, new() { Name = "See where it leads" }).ClickAsync();
+        await form.GetByLabel("Repay each time").FillAsync(more.ToString(CultureInfo.InvariantCulture));
+        await form.GetByRole(AriaRole.Button, new() { Name = "See where it leads" }).ClickAsync();
         var faster = await ArrivedAsync("Pay $500 more a month");
 
         // Apart, then together too, in the order they are listed.
         await page.GetByRole(AriaRole.Link, new() { Name = "Compare with other what-ifs" }).ClickAsync();
-        await ChoicesAsync();
         await main.GetByRole(AriaRole.Checkbox, new() { Name = "Rates rise 0.5" }).CheckAsync();
         await Assertions.Expect(main.GetByRole(AriaRole.Checkbox, new() { Name = "Pay $500 more a month" })).ToBeCheckedAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await AgreesAsync([faster], [rates]);
-        await ChoicesAsync();
         await main.GetByRole(AriaRole.Checkbox, new() { Name = "Together" }).CheckAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await AgreesAsync([faster], [rates], [faster, rates]);
@@ -48,49 +48,43 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
         // A copy has the same changes, so the same answer.
         await page.GotoAsync($"{scene.Host.BaseUrl}/whatif/{faster}");
         // The words folded away, which say nothing of the name.
-        var answer = await page.Locator("details.fold > div").TextContentAsync();
+        var answer = await page.Locator(More + " > div").TextContentAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Make a copy" }).ClickAsync();
         await ArrivedAsync("Copy of Pay $500 more a month", from: faster);
-        Assert.Equal(answer, await page.Locator("details.fold > div").TextContentAsync());
+        Assert.Equal(answer, await page.Locator(More + " > div").TextContentAsync());
         await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
-        await Assertions.Expect(page.Locator(".pick a")).ToHaveCountAsync(3);
-        await ChoicesAsync();
+        await Assertions.Expect(page.Locator(".compare a")).ToHaveCountAsync(3);
 
         // Unticking everything compares nothing, unlike opening the page.
-        foreach (var box in await page.Locator(".pick input").AllAsync()) await box.UncheckAsync();
+        foreach (var box in await page.Locator(".compare input").AllAsync()) await box.UncheckAsync();
         await main.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
         await Assertions.Expect(main.GetByText("Tick a what-if and press Compare")).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator("details.fold")).ToHaveCountAsync(0);
-
-        // On a phone they are folded away until they are wanted.
-        async Task ChoicesAsync()
-        {
-            if (phone && !await page.Locator(".pick").First.IsVisibleAsync()) await page.Locator(".picker-fold > summary").ClickAsync();
-        }
+        await Assertions.Expect(page.Locator(More)).ToHaveCountAsync(0);
 
         async Task StartAsync(string question, string name)
         {
             await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
-            await main.GetByRole(AriaRole.Link, new() { Name = question }).ClickAsync();
-            await main.GetByLabel("What to call this what-if").FillAsync(name);
+            if (await page.Locator(".compare").CountAsync() > 0) await page.OpenPanelAsync("New what-if", javaScript);
+            await page.Locator("main a, #over a").Filter(new() { HasText = question }).Locator("visible=true").First.ClickAsync();
+            await form.GetByLabel("What to call this what-if").FillAsync(name);
         }
 
         async Task<string> ArrivedAsync(string name, string from = "new")
         {
             await page.WaitForURLAsync(url => new Uri(url).AbsolutePath.StartsWith("/whatif/", StringComparison.Ordinal) && !new Uri(url).AbsolutePath.EndsWith(from, StringComparison.Ordinal));
             await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync(name);
-            await Assertions.Expect(page.Locator("section[aria-labelledby=answer]")).ToBeVisibleAsync();
+            await Assertions.Expect(page.Locator("section[aria-label='What it comes to']")).ToBeVisibleAsync();
             return new Uri(page.Url).Segments[^1];
         }
 
         // What is said in words, the comparison above it and the API are of one mind, for each thing compared.
         async Task AgreesAsync(params string[][] compared)
         {
-            var said = page.Locator("details.fold");
+            var said = page.Locator(More);
             await Assertions.Expect(said).ToHaveCountAsync(compared.Length);
             var api = await scene.Api.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/v1/scenarios:compare",
                 new CompareScenariosRequest { Combinations = { compared.Select(ids => new Combination { ScenarioIds = { ids } }) } });
-            var rows = page.Locator("section[aria-labelledby=against] > table > tbody > tr");
+            var rows = page.Locator("details:has(> #against) > table > tbody > tr");
             await Assertions.Expect(rows.Nth(0)).ToContainTextAsync(Dollars(api.Baseline.Summary.EndNetWorthCents));
             foreach (var (at, result) in api.Combinations.Index())
             {
@@ -112,6 +106,9 @@ public sealed partial class WhatIfJourneyTests(E2eFixture fixture)
             }
         }
     }
+
+    /// <summary>All that is said of one what-if, inside the figures' fold.</summary>
+    private const string More = "details.fold details.fold";
 
     private static string Dollars(long cents) => (cents < 0 ? "\u2212" : "") + Math.Round(Math.Abs(cents) / 100m, MidpointRounding.AwayFromZero).ToString("$#,0", CultureInfo.InvariantCulture);
 

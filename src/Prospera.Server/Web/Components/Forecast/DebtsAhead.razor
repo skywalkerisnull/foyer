@@ -1,10 +1,10 @@
 @using System.Globalization
 @using Prospera.Server.Web.Components.Charts
-@if (debts.Count == 0) { return; }
-<section class="panel" aria-labelledby="debts-ahead">
-    <div class="panel-head"><h2 id="debts-ahead">Debts</h2><a href="@Ask.Events()">See the events behind these</a></div>
+@if (debts.Count == 0) { <section class="part"><p class="soft">Nothing is owed, now or later.</p></section> return; }
+<section class="part" aria-labelledby="debts-ahead">
+    <h2 class="visually-hidden" id="debts-ahead">Debts</h2>
     <p>Owed goes from <span class="money money--debt">@MoneyText.Dollars(-Run.Points[0].DebtsCents)</span> to <span class="money money--debt">@MoneyText.Dollars(-Run.Points[^1].DebtsCents)</span>@if (Interest > 0) { <text>, with <a href="@Ask.Events(figure: ForecastFigure.InterestCharged)">@MoneyText.Dollars(Interest) of interest</a> charged on the way</text> }.@Cleared@(Overdrawn > 0 ? $" {MoneyText.Dollars(Overdrawn)} of what is owed at the end is in other accounts that have gone below zero." : "")</p>
-    <p class="small">What changes each: @foreach (var (i, debt) in debts.Index()) { @(i == 0 ? "" : ", ")<a class="tap tap--after" href="@Ask.Events(account: debt.Account.Id)">@debt.Account.Name</a> }</p>
+    <p class="small soft">What changes each: @foreach (var (i, debt) in debts.Index()) { @(i == 0 ? "" : ", ")<a class="tap tap--after" href="@Ask.Events(account: debt.Account.Id)">@debt.Account.Name</a> }</p>
     @if (Without(ForecastGapKind.NoTerms) is { Count: > 0 } unrated) { <p>No interest is shown for @AccountText.List(unrated), because @(unrated.Count == 1 ? "its rate isn't" : "their rates aren't") entered.</p> }
     @if (Without(ForecastGapKind.NoPayingAccount) is { Count: > 0 } unpaid) { <p>No interest is shown for @AccountText.List(unpaid), because the account @(unpaid.Count == 1 ? "it is" : "they are") paid from is closed.</p> }
     <LineChart Id="debts" Title="@(People.Count > 0 ? "Everything owed at each month's end, divided by who owes it" : "Amount owed on each debt at each month's end")" Series="Lines" Stacked="People.Count > 0" Total="@(People.Count > 0 ? "Owed in all" : null)" Marks="Marks" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">

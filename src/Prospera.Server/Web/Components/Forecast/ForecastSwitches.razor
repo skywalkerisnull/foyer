@@ -1,30 +1,18 @@
 @* How far ahead, and whose. *@
 <div class="switches">
-    <nav class="segmented" aria-label="Period">
+    <nav class="switch" aria-label="Period">
         @foreach (var years in ForecastAsk.Periods) { <a href="@Address(Ask with { Years = years })" aria-current="@(years == Years ? "true" : null)">@(years == 1 ? "1 year" : $"{years} years")</a> }
     </nav>
     @if (Names.People.Count > 1)
     {
-        <div class="switches">
-        @if (Ask.CanShowEach(Names))
-        {
-            var isOn = Ask.ShowsEach(Names);
-            @* A post, because it is remembered: opening a page changes nothing. *@
-            <form method="post" action="@("/forecast/people" + Context.Request.QueryString)">
-                <AntiforgeryToken />
-                <button class="@(isOn ? "btn btn--primary" : "btn")" type="submit" name="people" value="@(isOn ? "0" : "1")" aria-pressed="@(isOn ? "true" : "false")">@if (isOn) { <Icon Name="check" /> }Show each person</button>
-            </form>
-        }
-        <nav class="segmented" aria-label="Whose">
+        <nav class="switch" aria-label="Whose">
             <a href="@Address(Ask with { PersonId = "" })" aria-current="@(Ask.PersonId.Length == 0 ? "true" : null)">Household</a>
             @foreach (var person in Names.People) { <a href="@Address(Ask with { PersonId = person.Id })" aria-current="@(person.Id == Ask.PersonId ? "true" : null)"><OwnerLabel Name="@person.DisplayName" Order="Names.OrderOf(person.Id)" /></a> }
         </nav>
-        </div>
     }
 </div>
 
 @code {
-    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
     /// <summary>The years shown, which may be the assumptions' own.</summary>
     [Parameter, EditorRequired] public int Years { get; set; }

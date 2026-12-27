@@ -1,124 +1,135 @@
 @page "/whatif"
-@using System.Globalization
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (scenarios is null) { return; } @* still loading *@
-<PageHead Title="What if">
-    @if (open)
-    {
-        <RevealForm Action="/whatif/add" Label="New what-if" Submit="Create what-if" Icon="plus" Primary="scenarios.Count == 0">
-            <div class="form-grid">
-                <Field Name="name" Label="Name" Hint="Say what changes, such as: Rates rise half a point." maxlength="60" />
-                <Field Name="note" Label="Note (optional)" maxlength="500" />
-            </div>
-            <p>Or <a href="#starts">start from a question</a>, with the figures filled in for you.</p>
-        </RevealForm>
-    }
-</PageHead>
-@if (!open)
+@if (!open || scenarios.Count == 0)
 {
-    <EmptyState Title="Nothing to look ahead from yet">
-        <p>A what-if starts from your accounts, so add those first. Then import transactions, so it knows what comes in and goes out.</p>
-        <a class="btn btn--primary" href="/accounts">Go to Accounts</a>
-    </EmptyState>
+    <PageHead Title="What if" />
+    @if (!open)
+    {
+        <EmptyState Title="Nothing to look ahead from yet">
+            <p>A what-if starts from your accounts, so add those first. Then import transactions, so it knows what comes in and goes out.</p>
+            <a class="btn btn--primary" href="/accounts">Go to Accounts</a>
+        </EmptyState>
+    }
+    else
+    {
+        <section class="sheet" aria-labelledby="starts"><div class="part">
+            <div class="part-head"><h2 id="starts">What would you like to see?</h2></div>
+            <ScenarioStarts />
+            <p><PanelLink Href="/whatif/add" Class="btn" Query="false">Start with nothing in it</PanelLink></p>
+        </div></section>
+    }
     return;
 }
-@if (scenarios.Count > 0)
+<PageTitle>What if · Prospera</PageTitle>
+<header class="lead">
+    <div class="lead-top"><h1 class="page-title">What if</h1><PanelLink Href="@ScenarioForms.StartPage" Class="btn btn--primary" Query="false"><Icon Name="plus" />New what-if</PanelLink></div>
+    <PeriodSwitch Years="shownYears" Address="y => Url(y)" />
+</header>
+@* Graphs first: cash, which the budget lives on, then net worth. Then what is compared, and what each comes to. *@
+<div class="cols cols--graph">
+@if (lines.Count > 0 && !tooMany)
 {
-    <section class="panel picker" aria-labelledby="pick">
-        <h2 id="pick">Compare with today's plan</h2>
+    <div class="sheet">
+        <nav class="switch ahead-views" aria-label="Graph">
+            <a href="@(Url(Period, worth: false))" aria-current="@(ShowsWorth ? null : "true")">Cash</a><a href="@(Url(Period, worth: true))" aria-current="@(ShowsWorth ? "true" : null)">Net worth</a>
+        </nav>
+        <LaterPart Id="compared" Waits="waits">
+            <Shape><ShapePanel Title="@Heading" Chart="lines" Keys="Keys" /></Shape>
+            <ChildContent>
+                @if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+                @if (compared is not null)
+                {
+                    <section class="part" aria-labelledby="against-plan">
+                        <h2 class="ahead-what" id="against-plan">@Heading <Explain Label="How to read this">@(ShowsWorth ? AboutWorth : AboutCash)</Explain></h2>
+                        @if (ShowsWorth) { <LineChart Id="compare" Title="How far net worth is from today's plan at each month's end" Series="@Drawn((_, point) => point.NetWorthCents)" LastLabel="@plan.RowName(plan.Dates.Count - 1)" /> }
+                        else { <LineChart Id="cash-compare" Title="How far your cash is from today's plan at each month's end" Series="@Drawn(ForecastShown.Cash)" LastLabel="@plan.RowName(plan.Dates.Count - 1)" /> }
+                        <EstimateNote />
+                    </section>
+                }
+            </ChildContent>
+        </LaterPart>
+    </div>
+}
+    <section class="sheet" aria-labelledby="pick"><div class="part">
+        <div class="part-head"><h2 id="pick">Compare with today's plan</h2></div>
         @if (tooMany) { <Notice Tone="Notice.NoticeTone.Error"><p>You ticked @lines.Count. Choose up to three, or tick “together” to see them all combined.</p></Notice> }
-        @* On a phone it is one line until it is wanted, so that the graphs lead. On a wide screen app.css keeps it open. *@
-        <details class="picker-fold" open="@(lines.Count == 0 || tooMany)">
-        <summary><span>@Comparing</span><span class="btn">Change</span></summary>
+        else if (lines.Count == 0) { <p>Tick a what-if and press Compare to see where it leads.</p> }
+        else if (onlyTogether) { <p>This is all @picked.Count combined. Tick two to see them apart as well.</p> }
         <form method="get" action="@ScenarioForms.Page">
             @* Tells "none ticked" apart from an address that chooses nothing. *@
             <input type="hidden" name="chosen" value="true" />
             @if (Period > 0) { <input type="hidden" name="years" value="@Period" /> }
-            <ul class="picks">
+            @if (ShowsWorth) { <input type="hidden" name="show" value="worth" /> }
+            <ul class="compare">
                 @foreach (var scenario in scenarios)
                 {
-                    <li class="pick">
-                        <label class="check"><input type="checkbox" name="with" value="@scenario.Id" checked="@picked.Contains(scenario.Id)" aria-label="@scenario.Name" />@if (!tooMany && lines.FindIndex(l => l.Ids.SequenceEqual([scenario.Id])) is >= 0 and var at) { <LineKey Class="@($"s-{at + 1}")" /> }</label>
-                        <a href="@ScenarioForms.Url(scenario.Id, Period)">@scenario.Name</a>
+                    var at = tooMany ? -1 : lines.FindIndex(l => l.Ids.SequenceEqual([scenario.Id]));
+                    <li>
+                        <label class="check"><input type="checkbox" name="with" value="@scenario.Id" checked="@picked.Contains(scenario.Id)" aria-label="@($"Compare {scenario.Name}")" /></label>
+                        <a href="@ScenarioForms.Url(scenario.Id, Period)">@if (at >= 0) { <span class="key"><LineKey Class="@($"s-{at + 1}")" /></span> }<span>@scenario.Name</span></a>
+                        @if (at >= 0) { @Comes(at) }
                     </li>
                 }
                 @if (scenarios.Count > 1)
                 {
-                    <li class="pick">
-                        <label class="check"><input type="checkbox" name="together" value="true" checked="@(Together is not null)" />@if (!tooMany && lines.FindIndex(l => l.Ids.Count > 1) is >= 0 and var at) { <LineKey Class="@($"s-{at + 1}")" /> }<span>Together</span></label>
+                    var at = tooMany ? -1 : lines.FindIndex(l => l.Ids.Count > 1);
+                    <li>
+                        <label class="check"><input type="checkbox" name="together" value="true" checked="@(Together is not null)" id="together" /></label>
+                        <label class="compare-all" for="together">@if (at >= 0) { <span class="key"><LineKey Class="@($"s-{at + 1}")" /></span> }<span>Together</span></label>
+                        @if (at >= 0) { @Comes(at) }
                     </li>
                 }
             </ul>
-            <div class="actions">
-                <button class="btn btn--primary" type="submit">Compare</button>
-                <PeriodSwitch Years="shownYears" Address="y => Url(y)" />
-            </div>
+            <div class="actions"><button class="btn" type="submit">Compare</button></div>
         </form>
-        </details>
-        @if (lines.Count == 0) { <p>Tick a what-if and press Compare to see where it leads.</p> }
-    </section>
+    </div></section>
+</div>
+@if (lines.Count > 0 && !tooMany)
+{
+    <LaterPart Id="figures" Waits="waits">
+        <Shape><section class="sheet"><span class="shape shape--row" aria-hidden="true"></span></section></Shape>
+        <ChildContent>
+            @if (compared is not null)
+            {
+                <section class="sheet" aria-label="Figures">
+                    <details class="fold">
+                        <summary>Show the figures</summary>
+                        <h2 id="against">Against today's plan, by @ScenarioOutcome.Month(compared.Plan.Forecast.End.ToDay())</h2>
+                        <ScenarioTable Rows="Rows" Address="Url" />
+                        <p class="small soft">Loan-free dates look 30 years ahead, whatever the period.</p>
+                        @foreach (var (at, result) in compared.Results.Index())
+                        {
+                            var budget = new BudgetAnswer(result);
+                            <details class="fold">
+                                <summary>More about @lines[at].Name</summary>
+                                <div class="stack stack--tight">
+                                    <p><strong class="networth-label">@budget.HeadlineInFull</strong><br />@budget.When</p>
+                                    <LeftOutChanges Run="result.Result.Forecast" />
+                                    <ul class="stack stack--tight">
+                                        <AnswerLines Lines="budget.Money().Concat(budget.BelowZero())" />
+                                        <li>@result.CashInWords()</li>
+                                        <ConcernList Outcome="result" />
+                                        <AnswerLines Lines="budget.GoalsInBrief()" />
+                                        <li>Net worth: @result.NetWorthInWords() @string.Join(" ", result.Spared()) @result.LoansInWords()</li>
+                                        <li>Net worth would be <span class="money">@MoneyText.Dollars(result.Result.Summary.EndNetWorthCents)</span>, and interest charged <span class="money">@MoneyText.Dollars(result.Result.Summary.InterestChargedCents)</span>. On today's plan they are <span class="money">@MoneyText.Dollars(compared.Plan.Summary.EndNetWorthCents)</span> and <span class="money">@MoneyText.Dollars(compared.Plan.Summary.InterestChargedCents)</span>.</li>
+                                    </ul>
+                                    <p class="small soft">Left over is money in less money out, loan repayments and spending included. To spend or save is that, less what an envelope gives up to a higher repayment.</p>
+                                </div>
+                            </details>
+                        }
+                        <EstimateNote />
+                    </details>
+                </section>
+            }
+        </ChildContent>
+    </LaterPart>
 }
 @if (waits) { <LaterWords /> }
-<LaterPart Id="compared" Waits="waits">
-<Shape>
-    <ShapePanel Title="Cash against today's plan" Chart="lines" Keys="Keys" Notes="@AboutCash" />
-    <ShapePanel Title="Net worth against today's plan" Chart="lines" Keys="Keys" Notes="@AboutWorth" />
-    <ShapePanel Title="Against today's plan" Rows="@(lines.Count + 1)" />
-</Shape>
-<ChildContent>
-@if (refused is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
-@if (compared is not null)
-{
-    @* Graphs first: cash, which the budget lives on, then net worth. *@
-    <section class="panel" aria-labelledby="cash">
-        <h2 id="cash">Cash against today's plan</h2>
-        <LineChart Id="cash-compare" Title="How far your cash is from today's plan at each month's end" Series="@Drawn(ForecastShown.Cash)" LastLabel="@plan.RowName(plan.Dates.Count - 1)">
-            <Notes>@AboutCash</Notes>
-        </LineChart>
-        <EstimateNote />
-    </section>
-    <section class="panel" aria-labelledby="worth">
-        <h2 id="worth">Net worth against today's plan</h2>
-        <LineChart Id="compare" Title="How far net worth is from today's plan at each month's end" Series="@Drawn((_, point) => point.NetWorthCents)" LastLabel="@plan.RowName(plan.Dates.Count - 1)">
-            <Notes>@AboutWorth</Notes>
-        </LineChart>
-        <EstimateNote />
-    </section>
-    <section class="panel" aria-labelledby="against">
-        <h2 id="against">Against today's plan, by @ScenarioOutcome.Month(compared.Plan.Forecast.End.ToDay())</h2>
-        @if (onlyTogether) { <p>This is all @picked.Count combined. Tick two to see them apart as well.</p> }
-        <ScenarioTable Rows="Rows" Address="Url" />
-        <p class="small soft">Loan-free dates look 30 years ahead, whatever the period.</p>
-        @foreach (var (at, result) in compared.Results.Index())
-        {
-            var budget = new BudgetAnswer(result);
-            <details class="fold">
-                <summary>More about @lines[at].Name</summary>
-                <div class="stack stack--tight">
-                    <p><strong class="networth-label">@budget.HeadlineInFull</strong><br />@budget.When</p>
-                    <LeftOutChanges Run="result.Result.Forecast" />
-                    <ul class="stack stack--tight">
-                        <AnswerLines Lines="budget.Money().Concat(budget.BelowZero())" />
-                        <li>@result.CashInWords()</li>
-                        <ConcernList Outcome="result" />
-                        <AnswerLines Lines="budget.GoalsInBrief()" />
-                        <li>Net worth: @result.NetWorthInWords() @string.Join(" ", result.Spared()) @result.LoansInWords()</li>
-                        <li>Net worth would be <span class="money">@MoneyText.Dollars(result.Result.Summary.EndNetWorthCents)</span>, and interest charged <span class="money">@MoneyText.Dollars(result.Result.Summary.InterestChargedCents)</span>. On today's plan they are <span class="money">@MoneyText.Dollars(compared.Plan.Summary.EndNetWorthCents)</span> and <span class="money">@MoneyText.Dollars(compared.Plan.Summary.InterestChargedCents)</span>.</li>
-                    </ul>
-                    <p class="small soft">Left over is money in less money out, loan repayments and spending included. To spend or save is that, less what an envelope gives up to a higher repayment.</p>
-                </div>
-            </details>
-        }
-        <EstimateNote />
-    </section>
-}
-</ChildContent>
-</LaterPart>
-<ScenarioStarts Any="scenarios.Count > 0" />
 
 @code {
     private const string AboutCash = "Each line is that what-if less today's plan, so today's plan sits on zero. Cash is what is in your everyday, offset and savings accounts together.";
@@ -130,6 +141,8 @@
     /// <summary>Set by the form, so that nothing ticked stays nothing.</summary>
     [SupplyParameterFromQuery(Name = "chosen")] private string? Chosen { get; set; }
     [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
+    /// <summary>"worth" for net worth's graph; otherwise cash's.</summary>
+    [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     /// <summary>One thing compared: a scenario, or several made one after the other.</summary>
@@ -147,21 +160,29 @@
     /// <summary>Whether the comparison comes after the page.</summary>
     private bool waits;
 
-    /// <summary>What is compared, in a line: <c>Comparing 3 of 4 what-ifs, 5 years</c>.</summary>
-    private string Comparing => picked.Count == 0 || tooMany ? "Choose what to compare"
-        : $"Comparing {picked.Count} of {scenarios!.Count} {(scenarios.Count == 1 ? "what-if" : "what-ifs")}{(onlyTogether ? " combined" : Together is null ? "" : " and together")}, {(shownYears == 1 ? "1 year" : $"{shownYears} years")}";
+    private bool ShowsWorth => Show == "worth";
+    private string Heading => ShowsWorth ? "Net worth against today's plan" : "Cash against today's plan";
 
-    /// <summary>The years in an address; 0 for as many as the assumptions say.</summary>
-    internal static int PeriodOf(string? years) => int.TryParse(years, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && ForecastAsk.Periods.Contains(number) ? number : 0;
+    /// <summary>What a line comes to, and what needs watching: that is never only in the figures folded away.</summary>
+    private RenderFragment Comes(int at) => @<LaterPart Id="@($"comes-{at + 1}")" Waits="waits">
+        <Shape><span class="shape shape--meta" aria-hidden="true"></span></Shape>
+        <ChildContent>
+            @if (compared is not null && new BudgetAnswer(compared.Results[at]) is var budget)
+            {
+                <p class="row-meta">@budget.Headline</p>
+                @if (budget.Badges() is { Count: > 0 } badges) { <ul class="badges">@foreach (var badge in badges) { <li class="state state--maybe state--long"><Icon Name="alert" />@badge</li> }</ul> }
+            }
+        </ChildContent>
+    </LaterPart>;
 
-    private int Period => PeriodOf(Years);
+    private int Period => ScenarioForms.PeriodOf(Years);
     private Compared? Together => lines.Find(l => l.Ids.Count > 1);
     private IReadOnlyList<ScenarioTable.Row> Rows => [.. compared!.Results.Select((r, at) => new ScenarioTable.Row(lines[at].Name, $"s-{at + 1}", r))];
 
-    /// <summary>How far a figure of each run is from today's plan's.</summary>
     /// <summary>What each line of a chart is.</summary>
     private IReadOnlyList<(string Line, string Name)> Keys => [("s-base", "Today's plan"), .. lines.Select((l, at) => ($"s-{at + 1}", l.Name))];
 
+    /// <summary>How far a figure of each run is from today's plan's.</summary>
     private List<ChartSeries> Drawn(Func<RunForecastResponse, ForecastPoint, long> figure)
     {
         return [new(Keys[0].Name, Keys[0].Line, plan.Line(_ => 0)), .. compared!.Results.Select((r, at) => new ChartSeries(Keys[at + 1].Name, Keys[at + 1].Line, Less(r.Result.Forecast)))];
@@ -173,7 +194,9 @@
         }
     }
 
-    private string Url(int years) => ScenarioForms.Page + ScenarioForms.Query([("years", $"{years}"), .. picked.Select(id => ("with", id)), ("together", TogetherAsked == "true" ? "true" : ""), ("chosen", picked.Count == 0 && Chosen == "true" ? "true" : "")]);
+    private string Url(int years) => Url(years, ShowsWorth);
+
+    private string Url(int years, bool worth) => ScenarioForms.Page + ScenarioForms.Query([("years", years == 0 ? "" : $"{years}"), ("show", worth ? "worth" : ""), .. picked.Select(id => ("with", id)), ("together", TogetherAsked == "true" ? "true" : ""), ("chosen", picked.Count == 0 && Chosen == "true" ? "true" : "")]);
 
     protected override async Task OnInitializedAsync()
     {

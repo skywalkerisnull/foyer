@@ -311,7 +311,7 @@
     function fresh() { return pages().refresh(); }
     function pathOnly(href) { return href.split('?')[0]; }
     var at = trail.map(function (one) { return one.path; }).lastIndexOf(then);
-    if (then === now.under || (then === pages().pathOf(back) && pathOnly(then) !== pathOnly(now.under))) {
+    if (then === now.under || (at < 0 && then === pages().pathOf(back) && pathOnly(then) !== pathOnly(now.under))) {
       // Opened from a page it doesn't belong to, it still goes back there.
       close(function () { say(said); if (isSaved) fresh(); });
     } else if (at >= 0 || then === here()) {

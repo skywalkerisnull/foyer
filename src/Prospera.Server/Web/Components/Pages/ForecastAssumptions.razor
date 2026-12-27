@@ -1,78 +1,51 @@
 @page "/forecast/assumptions"
-@using System.Globalization
+@attribute [Panel]
 @inject ProsperaApiClient Api
 @if (names is null || assumed is null) { return; } @* still loading *@
-@if (AppPages.Exists("/forecast")) { <a class="back" href="/forecast">Back to the forecast</a> }
-<PageHead Title="Assumptions" Subtitle="What the forecast takes for granted. These are starting points, not predictions: change them to suit you." />
-<section class="panel" aria-labelledby="assumed">
-    <h2 id="assumed">What is assumed</h2>
+<PanelPage Title="Assumptions" Subtitle="Starting points, not predictions." Back="/forecast">
+    <ChildContent>
     <dl class="sums">
-        @foreach (var line in Rates) { <dt>@line.Label</dt><dd>@RateText.Format(line.Now) a year@(line.Now == line.Default ? "" : $", not the usual {RateText.Format(line.Default)}")</dd> }
+        @foreach (var line in Assumed.Rates(assumed, usual)) { <dt>@line.Label</dt><dd>@RateText.Format(line.Now) a year@(line.Now == line.Default ? "" : $", not the usual {RateText.Format(line.Default)}")</dd> }
         <dt>Interest rates</dt><dd>Stay as they are</dd>
-        <dt>Tax settled each year on</dt><dd>@assumed.SettlementDay @Month(assumed.SettlementMonth)</dd>
+        <dt>Tax settled each year on</dt><dd>@assumed.SettlementDay @Assumed.Month(assumed.SettlementMonth)</dd>
         <dt>Years ahead to begin with</dt><dd>@assumed.Years</dd>
     </dl>
-    <div class="actions">
-        <RevealForm Action="/forecast/assumptions/change" Label="Change assumptions" Submit="Save assumptions" Primary="true">
-            <input type="hidden" name="version" value="@assumed.Version" />
-            <div class="form-grid">
-                @foreach (var line in Rates) { <Field Name="@line.Name" Label="@($"{line.Label}, % a year")" Value="@RateText.ForInput(line.Now)" Hint="@line.Hint" autocomplete="off" /> }
-                <Field Name="years" Label="Years ahead to begin with" Value="@($"{assumed.Years}")" Context="f">
-                    <select class="select" @attributes="f.Attributes">@foreach (var years in new[] { "1", "5", "10", "30" }) { <option value="@years" selected="@(years == f.Value)">@years</option> }</select>
-                </Field>
-                <Field Name="settlement_day" Label="Day tax is settled" Value="@($"{assumed.SettlementDay}")" Hint="When a refund usually arrives, or a bill is paid." inputmode="numeric" autocomplete="off" />
-                <Field Name="settlement_month" Label="Month tax is settled" Value="@($"{assumed.SettlementMonth}")" Context="f">
-                    <select class="select" @attributes="f.Attributes">@for (var month = 1; month <= 12; month++) { <option value="@month" selected="@($"{month}" == f.Value)">@Month(month)</option> }</select>
-                </Field>
-            </div>
-        </RevealForm>
-        @if (assumed.Version != 0)
-        {
-            <RevealForm Action="/forecast/assumptions/reset" Label="Put them all back" Submit="Put them all back">
-                <input type="hidden" name="version" value="@assumed.Version" />
-                <p>Every assumption goes back to where it started. What you entered for an account stays.</p>
-            </RevealForm>
-        }
-    </div>
     <p class="small soft">An account with a rate of its own uses that instead. Bills, rent and spending rise with inflation on 1 July each year, and pay with wages.</p>
-</section>
-<section class="panel" id="deductions" aria-labelledby="deductions-head">
-    <h2 id="deductions-head">Tax deductions</h2>
-    @if (names.People.Count == 0) { <p>Nobody is in the household yet.</p> }
-    @if (standard > 0)
-    {
-        <p>We already allow @MoneyText.Dollars(standard) for work expenses. Enter work deductions only if yours come to more. If you also claim something else, such as gifts, insurance for your income or union fees, enter it plus your work deductions, or plus @MoneyText.Dollars(standard) if those are less.</p>
-        <p class="small soft">So @MoneyText.Dollars(30000) of union fees and no other claim is entered as @MoneyText.Dollars(standard + 30000). What you enter is used instead of the @MoneyText.Dollars(standard), not added to it.</p>
-    }
-    <ul class="list">
-        @foreach (var (person, tax) in taxes)
+    <section class="part" id="deductions" aria-labelledby="deductions-head">
+        <div class="part-head"><h2 id="deductions-head">Tax deductions</h2></div>
+        @if (names.People.Count == 0) { <p>Nobody is in the household yet.</p> }
+        <ul class="rows">
+            @foreach (var (person, tax) in taxes)
+            {
+                <li>
+                    <span class="row-main"><PanelLink Href="@Assumed.Deductions(person.Id)" Class="row-name" aria-label="@($"{(tax.OtherDeductionsYearlyCents == 0 ? "Enter" : "Change")} {person.DisplayName}'s deductions")"><OwnerLabel Name="@person.DisplayName" Order="names.OrderOf(person.Id)" /></PanelLink><span class="row-meta">@Claim(tax)</span></span>
+                    <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
+                </li>
+            }
+        </ul>
+    </section>
+    <section class="part" id="tax" aria-labelledby="tax-head">
+        <div class="part-head"><h2 id="tax-head">Tax and super rates</h2></div>
+        <p class="small soft">For someone living in Australia for tax. Figures marked "Not confirmed" were read second-hand, not on the tax office's own page or in an Act, so check them before relying on them.</p>
+        @foreach (var table in tables)
         {
-            <li>
-                <span class="list-main"><OwnerLabel Name="@person.DisplayName" Order="names.OrderOf(person.Id)" /><small>@Claim(tax)</small></span>
-                <RevealForm Action="@($"/forecast/assumptions/people/{person.Id}/deductions")" Label="@(tax.OtherDeductionsYearlyCents == 0 ? "Enter deductions" : "Change")" Submit="Save deductions">
-                    <input type="hidden" name="version" value="@tax.Version" />
-                    <Field Name="other_deductions_yearly_cents" Label="@($"{person.DisplayName}'s deductions in a year")" Money="true" Value="@(tax.OtherDeductionsYearlyCents == 0 ? "" : MoneyText.ForInput(tax.OtherDeductionsYearlyCents))" Hint="Leave out a rental property's costs. Empty for none." autocomplete="off" />
-                </RevealForm>
-            </li>
+            <details class="data-table">
+                <summary>@TaxFigures.YearName(table.EndsIn)@(table.Assumed ? ", partly assumed" : "")</summary>
+                @if (table.Assumed) { <p class="small soft">Not everything is published for this year, so some of the figures are the year before's.</p> }
+                <TaxFigures Table="table" />
+            </details>
         }
-    </ul>
-</section>
-<section class="panel" id="tax" aria-labelledby="tax-head">
-    <h2 id="tax-head">Tax and super rates</h2>
-    <p>For someone living in Australia for tax. Figures marked "Not confirmed" were read second-hand, not on the tax office's own page or in an Act, so check them before relying on them.</p>
-    @foreach (var (index, table) in tables.Index())
-    {
-        <details class="data-table" open="@(index == 0)">
-            <summary>@TaxFigures.YearName(table.EndsIn)@(table.Assumed ? ", partly assumed" : "")</summary>
-            @if (table.Assumed) { <p class="small soft">Not everything is published for this year, so some of the figures are the year before's.</p> }
-            <TaxFigures Table="table" />
-        </details>
-    }
-    @if (tables.Count > 0)
-    {
-        <p>Later years use the @TaxFigures.YearName(tables[^1].EndsIn) figures. Tax brackets and super limits are held still while pay rises, so tax in later years is probably overstated.</p>
-    }
-</section>
+        @if (tables.Count > 0)
+        {
+            <p class="small soft">Later years use the @TaxFigures.YearName(tables[^1].EndsIn) figures. Tax brackets and super limits are held still while pay rises, so tax in later years is probably overstated.</p>
+        }
+    </section>
+    </ChildContent>
+    <Foot>
+        <PanelLink Href="/forecast/assumptions/change" Class="btn btn--primary">Change</PanelLink>
+        @if (assumed.Version != 0) { <PanelLink Href="/forecast/assumptions/reset" Class="btn">Put them all back</PanelLink> }
+    </Foot>
+</PanelPage>
 
 @code {
     private HouseholdNames? names;
@@ -95,19 +68,7 @@
         names = known;
     }
 
-    private IEnumerable<(string Name, string Label, int Now, int Default, string? Hint)> Rates =>
-    [
-        ("inflation_bp", "Inflation", assumed!.InflationBp, usual.InflationBp, "Bills, rent and spending rise by this."),
-        ("wage_growth_bp", "Wage growth", assumed.WageGrowthBp, usual.WageGrowthBp, "Pay rises by this."),
-        ("property_growth_bp", "Property", assumed.PropertyGrowthBp, usual.PropertyGrowthBp, null),
-        ("shares_growth_bp", "Shares", assumed.SharesGrowthBp, usual.SharesGrowthBp, "Without dividends."),
-        ("super_growth_bp", "Super", assumed.SuperGrowthBp, usual.SuperGrowthBp, "After fees and the fund's tax."),
-        ("vehicle_growth_bp", "Vehicles", assumed.VehicleGrowthBp, usual.VehicleGrowthBp, "A minus, because they lose value."),
-    ];
-
     private string Claim(PersonTax tax) => tax.OtherDeductionsYearlyCents > standard ? $"{MoneyText.Format(tax.OtherDeductionsYearlyCents)} a year, instead of the {MoneyText.Dollars(standard)}"
         : tax.OtherDeductionsYearlyCents == 0 ? $"The {MoneyText.Dollars(standard)} for work expenses"
         : $"{MoneyText.Format(tax.OtherDeductionsYearlyCents)} entered, so the {MoneyText.Dollars(standard)} is used";
-
-    private static string Month(int month) => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month);
 }

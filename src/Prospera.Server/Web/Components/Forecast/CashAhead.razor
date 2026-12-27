@@ -1,13 +1,14 @@
 @using Prospera.Server.Forecasts
 @using Prospera.Server.Web.Components.Charts
-<section class="panel" aria-labelledby="cash-ahead">
-    <div class="panel-head"><h2 id="cash-ahead">Cash flow, next 12 months</h2><span class="soft small">@About</span></div>
+<section class="part" aria-labelledby="cash-ahead">
     @if (Run.LowestCashOn is not null)
     {
-        <p><strong>Lowest cash, total across @(cash == 1 ? "one account" : $"{cash} accounts"):</strong> <span class="money">@MoneyText.Dollars(Run.LowestCashCents)</span> @(Run.LowestCashOn.Equals(Run.Start) ? "today" : $"on {DayText.Short(Run.LowestCashOn)}"), of every day to @ForecastShown.MonthName(Shown.Dates[^1]). One account can be lower than the total suggests.</p>
+        <p class="ahead-says">Your cash is lowest @(Run.LowestCashOn.Equals(Run.Start) ? "today" : $"on {DayText.Short(Run.LowestCashOn)}"), at <strong class="num">@MoneyText.Dollars(Run.LowestCashCents)</strong>.
+            <Explain Label="Which cash this is">The total across @(cash == 1 ? "one account" : $"{cash} accounts"), of every day to @ForecastShown.MonthName(Shown.Dates[^1]). One account can be lower than the total suggests.</Explain></p>
     }
+    <h2 class="ahead-what" id="cash-ahead">Cash flow, next 12 months <Explain Label="What cash flow counts">@About Money out includes loan repayments.@(months.Any(m => m.OneOffCents != 0) ? " One-off transfers are only in the table." : "")</Explain></h2>
     <ColumnChart Id="cash-flow" Title="@($"Money in and money out each month{(People.Count > 0 ? $", divided between {AccountText.List([.. People.Select(p => p.Name)])}" : "")}")" DateFormat="MMM" Series="Columns" Stacked="People.Count > 0" Legend="@(People.Count > 0 ? Legend : null)">
-        <Notes>@if (People.Count > 0) { <text>Money in or out of a joint account is divided by what each person owns of it, whoever earned or spent it. </text> }Money out includes loan repayments.@(months.Any(m => m.OneOffCents != 0) ? " One-off transfers are only in the table." : "")</Notes>
+        <Notes>@if (People.Count > 0) { <text>Money in or out of a joint account is divided by what each person owns of it, whoever earned or spent it.</text> }</Notes>
         <Table>
             <DataTable Columns="@([new("Month"), new("Money in", true), .. People.Select(p => new StackedTable.Column($"{p.Name}, in", true)), new("Money out", true), .. People.Select(p => new StackedTable.Column($"{p.Name}, out", true)), new("Of that, loan repayments", true), .. OneOff, new("Left over", true)])">
                 @foreach (var (at, month) in months.Index())

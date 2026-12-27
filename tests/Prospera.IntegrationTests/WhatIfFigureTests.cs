@@ -126,7 +126,7 @@ public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncL
     private async Task<IReadOnlyList<string>> SaidAsync(Scenario scenario) =>
         [.. Steps().Matches(await browser.ReadPageAsync($"/whatif/{scenario.Id}?years=1")).Select(m => Words(m.Groups[1].Value).Trim())];
 
-    [GeneratedRegex("""<span class="step-what">(.*?)</span>""", RegexOptions.Singleline)] private static partial Regex Steps();
+    [GeneratedRegex("""<li id="change-[^>]*>(.*?)</li>""", RegexOptions.Singleline)] private static partial Regex Steps();
     [GeneratedRegex("<[^>]*>")] private static partial Regex Tags();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"\$(\d{1,3}(?:,\d{3})*(?:\.\d\d)?)")] private static partial Regex Amounts();

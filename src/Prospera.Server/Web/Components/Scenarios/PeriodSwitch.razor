@@ -1,5 +1,5 @@
 @* How far ahead to look. *@
-<nav class="segmented" aria-label="Period">
+<nav class="switch" aria-label="Period">
     @foreach (var years in ForecastAsk.Periods) { <a href="@Address(years)" aria-current="@(years == Years ? "true" : null)">@(years == 1 ? "1 year" : $"{years} years")</a> }
 </nav>
 

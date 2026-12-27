@@ -16,11 +16,11 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + await scene.GoalAsync("Emergency fund"));
         await page.FiguresAsync();
         var chart = Drawing(page);
         // What the server wrote for each date, before the script takes it away.
-        var written = await chart.Locator(".hit title").AllTextContentsAsync();
+        var written = await WrittenAsync(chart);
         Assert.StartsWith("Today: ", written[Past(written)], StringComparison.Ordinal);
         Assert.DoesNotContain("Recent pace", written[0], StringComparison.Ordinal);
 
@@ -48,7 +48,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/forecast");
         await page.FiguresAsync();
         var columns = page.Locator("svg:visible:has(.col-in)");
-        var months = await columns.Locator(".hit title").AllTextContentsAsync();
+        var months = await WrittenAsync(columns);
         await MoveToAsync(page, columns, 2, .1);
         Assert.Equal(months[2], await ReadAsync(page));
         await Expect(columns.Locator(".is-at > .hit")).ToHaveCountAsync(1);
@@ -64,7 +64,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1");
         await page.FiguresAsync();
         var cash = page.Locator("svg:visible:has(.col-in)");
-        var written = (await cash.Locator(".hit title").AllTextContentsAsync())[3];
+        var written = (await WrittenAsync(cash))[3];
         await MoveToAsync(page, cash, 3, .5);
 
         Assert.Matches(@"^\w+ \d{4}: Money in \$[\d,]+ \(Alex \$[\d,]+, Sam \$[\d,]+\); Money out \$[\d,]+ \(Alex \$[\d,]+, Sam \$[\d,]+\)$", written);
@@ -72,14 +72,18 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await Expect(Tip(page).Locator(".chart-tip-part")).ToHaveTextAsync(["Alex", "Sam", "Alex", "Sam"]);
 
         // Bands: the total, and a dot on the top of each part.
+        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1&show=debts");
+        await page.FiguresAsync();
         var owed = page.Locator("figure:has(#debts-wide) svg:visible, figure:has([aria-label*='owed at each']) svg:visible").First;
-        written = (await owed.Locator(".hit title").AllTextContentsAsync())[9];
+        written = (await WrittenAsync(owed))[9];
         await MoveToAsync(page, owed, 9, .5);
         Assert.Contains("Owed in all $", written, StringComparison.Ordinal);
         Assert.Equal(written, await ReadAsync(page));
         await Expect(owed.Locator(".chart-at .dot")).ToHaveCountAsync(2);
 
         // A small chart has the same.
+        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?people=1&show=balances");
+        await page.FiguresAsync();
         await page.Locator(".multiples svg[role=img]:has(.band)").First.HoverAsync();
         await Expect(Tip(page).Locator(".chart-tip-value")).ToHaveCountAsync(3);
         await Expect(Tip(page).Locator(".key").Nth(1).Locator("svg")).ToHaveCountAsync(1);
@@ -90,7 +94,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(javaScript: false);
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + await scene.GoalAsync("Emergency fund"));
         await page.FiguresAsync();
 
         Assert.Matches(@"^\w+ \d{4}: Saved \$[\d,]+; Goal \$[\d,]+$", await Drawing(page).Locator(".hit title").First.TextContentAsync() ?? "");
@@ -103,9 +107,15 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(phone: true, touch: true);
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        // By a finger, which leaves no mouse behind.
+        await page.Locator(".gauge--goal a", new() { HasText = "Emergency fund" }).TapAsync();
+        await Expect(page.Locator("#over[open] #panel")).ToBeVisibleAsync();
         await page.FiguresAsync();
-        var chart = Drawing(page);
-        await chart.EvaluateAsync("e => scrollTo({ top: e.getBoundingClientRect().top + scrollY - 300, behavior: 'instant' })");
+        await page.EvaluateAsync("Promise.all(document.getElementById('over').getAnimations({ subtree: true }).map(a => a.finished))");
+        // In its panel, which is what scrolls.
+        var chart = page.Locator("#over .chart svg[role=img]:visible").First;
+        var panel = page.Locator("#over .over-body");
+        await chart.EvaluateAsync("e => { const b = e.closest('.over-body'); b.scrollTo({ top: e.getBoundingClientRect().top + b.scrollTop - 300, behavior: 'instant' }); }");
         var box = (await chart.BoundingBoxAsync())!;
         var (middle, down) = (box.X + box.Width / 2, box.Y + box.Height / 2);
 
@@ -114,6 +124,13 @@ public sealed class ChartTipTests(E2eFixture fixture)
         var first = await ReadAsync(page);
         // Above the chart, where the finger doesn't hide it.
         Assert.True((await Tip(page).BoundingBoxAsync())!.Y < box.Y);
+
+        // It goes along with the chart as the panel scrolls.
+        var apart = (await Tip(page).BoundingBoxAsync())!.Y - box.Y;
+        await panel.EvaluateAsync("e => e.scrollBy({ top: -40, behavior: 'instant' })");
+        await page.WaitForTimeoutAsync(100);
+        Assert.Equal(apart, (await Tip(page).BoundingBoxAsync())!.Y - (await chart.BoundingBoxAsync())!.Y, 1.0);
+        await panel.EvaluateAsync("e => e.scrollBy({ top: 40, behavior: 'instant' })");
 
         await page.Touchscreen.TapAsync(middle, 80);
         await Expect(Tip(page)).ToBeHiddenAsync();
@@ -127,12 +144,12 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await Expect(Tip(page)).ToBeVisibleAsync();
         await page.Touchscreen.TapAsync(middle, 80);
 
-        var before = await page.EvaluateAsync<double>("scrollY");
+        var before = await panel.EvaluateAsync<double>("e => e.scrollTop");
         await TouchAsync("touchStart", middle);
         for (var y = 10; y <= 120; y += 10) await TouchAsync("touchMove", middle, -y);
         await finger.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
-        var after = await page.EvaluateAsync<double>("scrollY");
-        Assert.True(after > before + 60, $"It went from {before} to {after}, of {await page.EvaluateAsync<double>("document.documentElement.scrollHeight - innerHeight")}.");
+        var after = await panel.EvaluateAsync<double>("e => e.scrollTop");
+        Assert.True(after > before + 60, $"It went from {before} to {after}, of {await panel.EvaluateAsync<double>("e => e.scrollHeight - e.clientHeight")}.");
         await Expect(Tip(page)).ToBeHiddenAsync();
 
         Task TouchAsync(string type, float x, float up = 0) => finger.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = new object[] { new Dictionary<string, object> { ["x"] = x, ["y"] = down + up } } });
@@ -144,11 +161,12 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.OpenPanelAsync("Emergency fund");
         await page.FiguresAsync();
-        var chart = Drawing(page);
-        var written = await chart.Locator(".hit title").AllTextContentsAsync();
+        var chart = page.Locator("#over .chart svg[role=img]:visible").First;
+        var written = await WrittenAsync(chart);
         // From the link before the chart, with Tab, as someone would.
-        await page.Locator("section:has(.chart)").First.Locator("a").First.FocusAsync();
+        await page.Locator("#over .goal-now a").FocusAsync();
         await page.Keyboard.PressAsync("Tab");
         await Expect(chart.Locator("..")).ToBeFocusedAsync();
         Assert.Equal(written[0], await ReadAsync(page));
@@ -178,7 +196,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(phone: true);
-        foreach (var url in new[] { "/goals", "/forecast", $"/accounts/{shed}" })
+        foreach (var url in new[] { await scene.GoalAsync("Emergency fund"), "/forecast", "/forecast?show=balances", "/forecast?show=worth", "/forecast?show=debts", $"/accounts/{shed}" })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
             await page.FiguresAsync();
@@ -213,7 +231,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.GotoAsync(scene.Host.BaseUrl + await scene.GoalAsync("Emergency fund"));
         await page.FiguresAsync();
         await page.EvaluateAsync("window.kept = 1");
         await MoveToAsync(page, Drawing(page), 3, .5);
@@ -225,7 +243,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await page.FiguresAsync();
 
         var chart = Drawing(page);
-        var written = await chart.Locator(".hit title").AllTextContentsAsync();
+        var written = await WrittenAsync(chart);
         await MoveToAsync(page, chart, 5, .5);
         Assert.Equal(written[5], await ReadAsync(page));
         Assert.Equal(1, await page.EvaluateAsync<int>("window.kept"));
@@ -271,6 +289,10 @@ public sealed class ChartTipTests(E2eFixture fixture)
             });
         }
     }
+
+    /// <summary>What the server wrote for each date. The script takes it from a drawing it has read, and leaves the other's.</summary>
+    private static async Task<IReadOnlyList<string>> WrittenAsync(ILocator chart) =>
+        await chart.EvaluateAsync<string[]>("e => { const all = s => [...s.querySelectorAll('.hit title')].map(t => t.textContent), own = all(e); return own.length ? own : all([...e.closest('figure').querySelectorAll('svg[role=img]')].find(s => s !== e && all(s).length)); }");
 
     private static ILocator Drawing(IPage page) => page.Locator(".chart svg[role=img]:visible").First;
 
