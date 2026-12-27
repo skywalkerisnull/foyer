@@ -225,7 +225,7 @@ public class ArrangementTests(Services services)
         await home.PostAsync<Occurrence>($"/prospera/v1/recurring/{due[2].Id}:skip", new SkipOccurrenceRequest { Id = due[2].Id, Due = today.ToProto() });
 
         // Let in, but nobody of the household yet.
-        Assert.DoesNotContain("ZQ", await alex.GetStringAsync("/calendar", Ct), StringComparison.Ordinal);
+        await NothingAsync("not linked", (alex, addresses[0]));
         using (var linked = await alex.SendAsync(Pages.FormRequest(await alex.ReadPageAsync("/prospera/choose"), "/prospera/choose/link", ("person_id", "new"), ("new_display_name", "Alex")), Ct)) Assert.Equal(HttpStatusCode.Redirect, linked.StatusCode);
 
         foreach (var read in new[] { await alex.GetStringAsync("/calendar", Ct), await api.GetStringAsync(addresses[1], Ct) })
@@ -257,7 +257,8 @@ public class ArrangementTests(Services services)
             foreach (var (client, address) in asked)
             {
                 var read = await client.GetStringAsync(address, Ct);
-                Assert.True(!read.Contains("ZQ", StringComparison.Ordinal) && !System.Text.RegularExpressions.Regex.IsMatch(read, Amount), $"{who}: {address}");
+                // Whole words, since a form's token can have any few letters in it.
+                Assert.Equal((who, address, ""), (who, address, System.Text.RegularExpressions.Regex.Match(read, $"ZQGROCERIES|ZQPAID|ZQSKIPPED|/prospera/recurring|{Amount}").Value));
             }
         }
 
