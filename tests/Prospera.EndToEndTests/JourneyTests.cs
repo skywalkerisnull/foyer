@@ -158,7 +158,7 @@ public class JourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + "/whatif/add");
         await page.Locator("form[action^='/whatif/add'] input[name=name]").FillAsync(new string('w', 40) + tag);
         await page.ClickAsync("button:text-is('Create what-if')");
-        await page.WaitForURLAsync(url => url.Contains("/whatif/", StringComparison.Ordinal));
+        await page.WaitForURLAsync("**/whatif/*-*"); // not /whatif/add, where it is already
         var whatIf = page.Url;
         await page.GotoAsync(whatIf + "/changes/add?add=rates");
         await page.ClickAsync("button:text-is('Add change')");
