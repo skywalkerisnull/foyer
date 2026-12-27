@@ -1,0 +1,13 @@
+@* A few words about a figure, behind an "i" beside it: <Explain Label="How safe to spend is worked out">…</Explain>. Words only: it may
+   stand in a sentence, so it holds no p, list or field. Longer than that is a panel. *@
+<button class="explain" type="button" popovertarget="@Id" aria-label="@Label"><Icon Name="info" /></button><span class="pop" id="@Id" popover>@ChildContent</span>
+
+@code {
+    [CascadingParameter] private PanelPage? Panel { get; set; }
+
+    /// <summary>What it explains. Another on the same page has another.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    private string Id => PopId.Of(Label, Panel is not null);
+}

@@ -1,0 +1,65 @@
+@* A whole budget in one go: an envelope for each thing it has been spending on, ticked and filled in. EnvelopeSetup reads it. *@
+<div>
+    <p>These come from what this budget spent from @DayText.Short(From) to @DayText.Short(To). Untick what you don't want and change any amount. All of them come to <Money Cents="Offers.Sum(o => o.WeeklyCents)" /> a week.</p>
+    <p class="soft small">A bill that wasn't paid in those weeks isn't here, so add yearly ones, such as registration or insurance, with "Add envelope".</p>
+</div>
+<PostForm Action="/prospera/week/setup" Submit="Add the ticked envelopes" Said="Envelopes added">
+    <input type="hidden" name="budget_id" value="@Budget.Id" />
+    @if (Wrong(EnvelopeSetup.Take) is { } none) { <p class="field-error"><Icon Name="alert" />@none</p> }
+    @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
+    {
+        var offers = Offers.Where(o => o.Kind == kind).ToList();
+        if (offers.Count == 0) continue;
+        <div>
+            <div class="group-head"><h3>@BudgetText.Name(kind)</h3><span class="soft small">@(kind == EnvelopeKind.SetAside ? "Bills and big costs, saved for each week" : "Week to week")</span></div>
+            <ul>@foreach (var offer in offers) { <li class="offer">@Row(offer)</li> }</ul>
+        </div>
+    }
+</PostForm>
+
+@code {
+    [Inject] private PageState State { get; set; } = null!;
+
+    [Parameter, EditorRequired] public Budget Budget { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<OfferedEnvelope> Offers { get; set; } = [];
+    /// <summary>The first and last day looked at.</summary>
+    [Parameter, EditorRequired] public DateOnly From { get; set; }
+    [Parameter, EditorRequired] public DateOnly To { get; set; }
+
+    private RefusedForm? Refused => State.Refused is { Action: "/prospera/week/setup" } refused ? refused : null;
+
+    private string? Wrong(string field) => Refused?.Errors.GetValueOrDefault(field);
+
+    private bool IsTicked(OfferedEnvelope offer) => Refused?.Values[EnvelopeSetup.Take].Contains(offer.Id) ?? true;
+
+    private bool IsOpen(OfferedEnvelope offer) => Wrong(EnvelopeSetup.Name(offer.Id)) is not null || Wrong(EnvelopeSetup.Kind(offer.Id)) is not null;
+
+    /// <summary>The same spending in the list of transactions; in every account when the budget has several.</summary>
+    private string Transactions(OfferedEnvelope offer) => new TransactionFilter
+    {
+        CategoryId = offer.IsAccount ? "" : offer.Id, AccountId = offer.IsAccount ? offer.Id : Budget.AccountIds.Count == 1 ? Budget.AccountIds[0] : "",
+        From = DayText.ForInput(From), To = DayText.ForInput(To),
+    }.Url();
+
+    private RenderFragment Row(OfferedEnvelope offer) =>
+        @<text>
+            <label class="check"><input type="checkbox" name="@EnvelopeSetup.Take" value="@offer.Id" checked="@IsTicked(offer)" /><span>@(offer.IsAccount ? $"Transfers to {offer.Name}" : offer.Name)<small>Spent <Money Cents="offer.SpentCents" /> in @(offer.Count == 1 ? "1 transaction" : $"{offer.Count} transactions")</small></span></label>
+            @if (offer.IsAccount) { <input type="hidden" name="@EnvelopeSetup.Accounts" value="@offer.Id" /> }
+            <Field Name="@EnvelopeSetup.Weekly(offer.Id)" Label="A week" Money="true" Value="@MoneyText.ForInput(offer.WeeklyCents)" autocomplete="off">
+                <LabelContent>A week<span class="visually-hidden">&#32;for @offer.Name</span></LabelContent>
+            </Field>
+            <details class="data-table" open="@IsOpen(offer)">
+                <summary>Change its name or kind<span class="visually-hidden">: @offer.Name</span></summary>
+                <div class="form-grid">
+                    <Field Name="@EnvelopeSetup.Name(offer.Id)" Label="Envelope" Value="@offer.Name" maxlength="60" Hint="Give two the same name to make them one envelope." autocomplete="off" />
+                    <Field Name="@EnvelopeSetup.Kind(offer.Id)" Label="What it is for" Value="@offer.Kind.ToString()" Context="f">
+                        <select class="select" @attributes="f.Attributes">
+                            <option value="@EnvelopeKind.Spending" selected="@(f.Value == nameof(EnvelopeKind.Spending))">Spending: week to week</option>
+                            <option value="@EnvelopeKind.SetAside" selected="@(f.Value == nameof(EnvelopeKind.SetAside))">Set aside: bills and big costs</option>
+                        </select>
+                    </Field>
+                </div>
+                <p><a class="env-name" href="@Transactions(offer)">See the transactions</a></p>
+            </details>
+        </text>;
+}

@@ -1,0 +1,11 @@
+@* What a page shows before there is anything to list, with the action that starts it. *@
+<section class="empty">
+    <BrandMark />
+    <h2>@Title</h2>
+    @ChildContent
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -1,0 +1,9 @@
+@* Downloads what a page shows as an Excel file: its address after /export. The server names the file, so there is no download
+   attribute: with one, a sign-in page that comes back instead would be saved as the file. htmx leaves the link alone. *@
+<a class="btn btn--quiet" href="@("/prospera/export" + ProsperaAddress.Within(Page))" hx-boost="false"><Icon Name="export" />@Label</a>
+
+@code {
+    /// <summary>The page's address, with its query.</summary>
+    [Parameter, EditorRequired] public string Page { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "Export to Excel";
+}

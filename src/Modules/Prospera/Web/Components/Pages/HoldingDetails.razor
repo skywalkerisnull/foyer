@@ -1,0 +1,202 @@
+@page "/prospera/shares/{account:guid}/{security:guid}"
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Holdings
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@inject NavigationManager Navigation
+@inject PageState State
+@if (names is null || holding is null) { return; } @* still loading, or sent on *@
+<a class="back" href="/prospera/shares"><Icon Name="left" />Shares</a>
+<PageHead Title="@holding.Security.Code" Subtitle="@holding.Security.Name">
+    <div class="actions">
+        @if (IsOpen)
+        {
+            <PanelLink Href="@ShareText.Add(HoldingEntryKind.Buy, holding.AccountId, holding.Security.Id)" Query="false" Class="btn btn--primary"><Icon Name="plus" />Add a buy</PanelLink>
+            @if (State.MayChange)
+            {
+            <PageMenu Label="@($"More for {holding.Security.Code}")">
+                @if (holding.UnitsE8 > 0) { <PanelLink Href="@ShareText.Add(HoldingEntryKind.Sell, holding.AccountId, holding.Security.Id)" Query="false"><Icon Name="move" />Add a sale</PanelLink> }
+                <PanelLink Href="@ShareText.Add(HoldingEntryKind.Dividend, holding.AccountId, holding.Security.Id)" Query="false"><Icon Name="import" />Record a dividend</PanelLink>
+                <PanelLink Href="@($"{Address}/price")" Query="false"><Icon Name="tag" />Enter a price</PanelLink>
+                <PanelLink Href="@($"{Address}/split")" Query="false"><Icon Name="branch" />Enter a split</PanelLink>
+                <PanelLink Href="@($"{Address}/security")" Query="false"><Icon Name="edit" />Change its details</PanelLink>
+            </PageMenu>
+            }
+        }
+    </div>
+</PageHead>
+<section class="lead" aria-label="Worth now">
+    <div class="lead-what">
+        <p class="big"><Money Cents="holding.Figures.WorthCents" /></p>
+        <p><GainText Cents="@(holding.Figures.HasGainCents ? holding.Figures.GainCents : null)" Bp="@(holding.Figures.HasReturnBp ? holding.Figures.ReturnBp : null)" /> <span class="soft">@ShareText.Since(all.From)</span></p>
+        @if (holding.UnitsE8 > 0 && holding.Price is { } price)
+        {
+            <p>@UnitText.Units(holding.UnitsE8) @(holding.UnitsE8 == 100_000_000 ? "unit" : "units") at @UnitText.Price(price.PriceMicros) <PriceDate Date="price.Date.ToDay()" Today="today" IsOld="holding.PriceIsOld" />@ShareText.From(price.Source)</p>
+        }
+        else if (holding.Security.NoLongerTradesFrom is null) { <p>None are held now.</p> }
+        @if (holding.Security.NoLongerTradesFrom is { } gone) { <p>It hasn't traded since @DayText.Short(gone).</p> }
+        @if (!holding.Figures.HasGainCents && entries.FirstOrDefault(e => e.CostBasis == CostBasis.NotKnown) is { } unknown && IsOpen) { <p class="small">The gain can't be told without what the units cost. <PanelLink Href="@Edit(unknown)" Query="false" Class="tap tap--after">Enter the cost</PanelLink></p> }
+    </div>
+    <div class="lead-when"><PeriodLinks Page="@Address" Period="period" /></div>
+</section>
+<div class="cols">
+    <div class="sheet">
+        <section class="part acc-chart" aria-labelledby="against">
+            <div class="part-head"><h2 id="against">Worth against what was put in</h2><PutIn /></div>
+            <WorthChart Id="worth" History="history" />
+            @if (history.Points.Count >= 2)
+            {
+                <details class="acc-group"><summary>Price over time<Icon Name="down" /></summary><PriceChart History="history" Entries="entries" /></details>
+            }
+        </section>
+        <section class="part" aria-labelledby="entries">
+            <div class="part-head"><h2 id="entries">What happened</h2></div>
+            <ul class="rows">@foreach (var entry in entries.Take(Recent)) { @Row(entry) }</ul>
+            @if (entries.Count > Recent)
+            {
+                <details class="acc-rest"><summary><span class="more">Show @(entries.Count - Recent) more</span></summary><ul class="rows">@foreach (var entry in entries.Skip(Recent)) { @Row(entry) }</ul></details>
+            }
+        </section>
+    </div>
+    <div class="sheet">
+        <section class="part" aria-labelledby="doing">
+            <div class="part-head"><h2 id="doing">How it is doing</h2></div>
+            <dl class="sums acc-sums">
+                @if (holding.Figures.DayChange is { } day) { <dt>Last move, @ShareText.DayOf(day)</dt><dd><GainText Cents="day.ChangeCents" Bp="day.ChangeBp" /></dd> }
+                @if (holding.Figures.HasReturnBp) { <dt>Return on your money</dt><dd>@ShareText.Percent(holding.Figures.ReturnBp)@(holding.Figures.HasYearlyBp ? $", or {ShareText.Percent(holding.Figures.YearlyBp)} a year" : "")</dd> }
+                <dt>Dividends, last 12 months</dt><dd><Money Cents="holding.Figures.DividendsYearCents" /></dd>
+                @if (holding.UnitsE8 > 0) { <dt>Average cost@(holding.CostBasis == CostBasis.Estimate ? " (an estimate)" : "")</dt><dd>@if (holding.HasCostCents) { <Money Cents="holding.CostCents" /> } else { @("Not known") }</dd> }
+                @if (holding.Parts.Count > 1 && holding.UnitsE8 > 0)
+                {
+                    @foreach (var part in holding.Parts) { <dt><OwnerLabel Name="@names.PersonName(part.PersonId)" Order="names.OrderOf(part.PersonId)" /></dt><dd><Money Cents="part.WorthCents" /></dd> }
+                }
+            </dl>
+        </section>
+        <section class="part" aria-label="More about it">
+            <details class="acc-group">
+                <summary>Where the gain came from<Icon Name="down" /></summary>
+                <dl class="sums acc-sums">
+                    <dt>On what is still held</dt><dd><GainText Cents="@(all.HasHeldGainCents ? all.HeldGainCents : null)" /></dd>
+                    <dt>On what was sold</dt><dd><GainText Cents="@(all.HasSoldGainCents ? all.SoldGainCents : null)" /></dd>
+                    <dt>Dividends</dt><dd><Money Cents="all.DividendsCents" /></dd>
+                    @if (all is { HasHeldGainCents: true, HasSoldGainCents: true }) { <dt class="sums-total">In all, since you began</dt><dd class="sums-total"><GainText Cents="all.HeldGainCents + all.SoldGainCents + all.DividendsCents" /></dd> }
+                </dl>
+            </details>
+            @if (all.Years.Count > 0)
+            {
+                <details class="acc-group">
+                    <summary>Dividends by financial year<Icon Name="down" /></summary>
+                    <ul class="rows">
+                        @foreach (var year in all.Years)
+                        {
+                            <li>
+                                <span class="row-main"><strong class="row-name">To June @year.Ending</strong><span class="row-meta">@(year.ReinvestedCents == 0 ? "" : $"Reinvested {MoneyText.Format(year.ReinvestedCents)}. ")Franking credits @MoneyText.Format(year.FrankingCreditCents)</span></span>
+                                <span class="row-end"><span class="amount"><Money Cents="year.CashCents" /></span><span class="row-meta">paid to you</span></span>
+                            </li>
+                        }
+                    </ul>
+                    <p class="small soft">Franking credits are only what was entered. They aren't in any gain here.</p>
+                </details>
+            }
+            @if (all.Splits.Count > 0)
+            {
+                <details class="acc-group">
+                    <summary>Splits <span>@all.Splits.Count</span><Icon Name="down" /></summary>
+                    <ul class="rows">
+                        @foreach (var split in all.Splits)
+                        {
+                            <li>
+                                <span class="row-main"><strong class="row-name">@split.NewUnits for @split.OldUnits</strong><span class="row-meta">@DayText.Short(split.Date)</span></span>
+                                @if (IsOpen) { <PanelLink Href="@($"{Address}/splits/{DayText.ForInput(split.Date.ToDay())}/delete")" Query="false" Class="round-btn" aria-label="@($"Delete the split of {DayText.Short(split.Date)}")"><Icon Name="bin" /></PanelLink> }
+                            </li>
+                        }
+                    </ul>
+                </details>
+            }
+            <PanelLink Href="@($"{Address}/prices")" Query="false" Class="acc-group acc-group--link">Prices entered<Icon Name="right" /></PanelLink>
+        </section>
+        <section class="part" aria-label="Where it is">
+            <p class="acc-meta"><AccountOwners Account="inAccount" People="names.People" /><a class="tap" href="/prospera/accounts/@holding.AccountId">@inAccount.Name</a><span>@ShareText.Name(holding.Security.Exchange)</span>@if (holding.Security.PastCodes.Count > 0) { <span>Was @string.Join(", ", holding.Security.PastCodes)</span> }</p>
+            <NotAdvice />
+        </section>
+    </div>
+</div>
+
+@code {
+    private const int Recent = 5;
+
+    [Parameter] public Guid Account { get; set; }
+    [Parameter] public Guid Security { get; set; }
+    /// <summary>An older address of an entry's form.</summary>
+    [SupplyParameterFromQuery(Name = "edit")] private string? EditId { get; set; }
+
+    /// <summary>As ShareText.Periods has it.</summary>
+    [SupplyParameterFromQuery(Name = "period")] private string? PeriodName { get; set; }
+
+    private HouseholdNames? names;
+    private GetHoldingResponse all = new();
+    private GetHoldingHistoryResponse history = new();
+    private HoldingPeriod period;
+    private Holding? holding;
+    private Account inAccount = null!;
+    private IReadOnlyList<HoldingEntry> entries = [];
+    private DateOnly today;
+
+    private string Address => ShareText.Link($"{Account}", $"{Security}");
+    private bool IsOpen => inAccount.ClosedOn is null;
+
+    private string Edit(HoldingEntry entry) => $"{Address}/entries/{entry.Id}/edit";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Guid.TryParse(EditId, out var asked))
+        {
+            Navigation.NavigateTo($"{Address}/entries/{asked}/edit");
+            return;
+        }
+
+        period = ShareText.PeriodOf(PeriodName);
+        var (namesRead, holdingRead, historyRead) = (HouseholdNames.LoadAsync(Api), Api.GetHoldingAsync($"{Account}", $"{Security}", period), Api.GetHoldingHistoryAsync(period, $"{Account}", $"{Security}"));
+        var entriesRead = Api.ListEntriesAsync($"{Account}", $"{Security}");
+        await Task.WhenAll(namesRead, holdingRead, historyRead, entriesRead);
+        var read = await namesRead;
+        today = Clock.Today();
+        (all, history) = (await holdingRead, await historyRead);
+        holding = all.Holding;
+        inAccount = read.Accounts.First(a => a.Id == holding.AccountId);
+        entries = await entriesRead;
+        names = read;
+    }
+
+    private string Words(HoldingEntry entry) => (entry.Kind, entry.OtherAccountId) switch
+    {
+        (HoldingEntryKind.Dividend, _) => "paid to you",
+        (HoldingEntryKind.Correction, _) => entry.CorrectedByE8 == 0 ? $"{UnitText.Units(entry.UnitsE8)}, as it was" : $"{UnitText.Units(Math.Abs(entry.CorrectedByE8))} {(entry.CorrectedByE8 > 0 ? "more" : "fewer")}, to {UnitText.Units(entry.UnitsE8)}",
+        (HoldingEntryKind.TransferOut, { Length: > 0 } other) => $"{Units(entry)} {(other == $"{Account}" ? $"from {names!.AccountName(entry.AccountId)}" : $"to {names!.AccountName(other)}")}",
+        _ => Units(entry),
+    };
+
+    private static string Units(HoldingEntry entry) => $"{UnitText.Units(entry.UnitsE8)} {(entry.UnitsE8 == 100_000_000 ? "unit" : "units")}";
+
+    private static string Note(HoldingEntry entry) => string.Join(". ", new[]
+    {
+        entry.CostBasis == CostBasis.Estimate ? "The cost is an estimate" : entry.CostBasis == CostBasis.NotKnown ? "The cost isn't known" : "",
+        entry.BrokerageCents > 0 ? $"Brokerage {MoneyText.Format(entry.BrokerageCents)}" : "",
+        entry.HasFrankingCreditCents ? $"Franking credit {MoneyText.Format(entry.FrankingCreditCents)}" : "",
+        entry.HasWithheldCents ? $"Tax withheld {MoneyText.Format(entry.WithheldCents)}" : "",
+        entry.Reference.Length > 0 ? $"Reference {entry.Reference}" : "",
+    }.Where(n => n.Length > 0));
+
+    private RenderFragment Row(HoldingEntry entry)
+    {
+        var name = entry.OtherAccountId == $"{Account}" ? ShareText.Name(HoldingEntryKind.TransferIn) : ShareText.Name(entry.Kind);
+        return @<li id="entry-@entry.Id">
+            <span class="row-main">
+                @if (IsOpen && entry.AccountId == $"{Account}") { <PanelLink Href="@Edit(entry)" Query="false" Class="row-name">@name</PanelLink> } else { <strong class="row-name">@name</strong> }
+                <span class="row-meta">@AccountText.Day(entry.Date, today), @Words(entry)@(Note(entry) is { Length: > 0 } note ? $". {note}" : "")</span>
+            </span>
+            @if (entry.AmountCents > 0) { <span class="amount"><Money Cents="entry.AmountCents" /></span> }
+        </li>;
+    }
+}

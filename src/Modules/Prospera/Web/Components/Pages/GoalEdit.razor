@@ -1,0 +1,30 @@
+@page "/prospera/goals/{id:guid}/edit"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Goals
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (goal is null) { return; } @* still loading *@
+<PanelPage Title="Change goal" Subtitle="@goal.Name" Back="@($"/prospera/goals/{Id}")">
+    <PostForm Action="@($"/prospera/goals/{Id}/edit")" Submit="Save goal" Cancel="true" Said="Saved">
+        <input type="hidden" name="version" value="@goal.Version" />
+        <GoalFields Goal="goal" Names="names" Envelopes="envelopes" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Goal? goal;
+    private HouseholdNames names = null!;
+    private GoalEnvelopes envelopes = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (known, goals) = (HouseholdNames.LoadAsync(Api), Api.ListGoalsAsync());
+        envelopes = await GoalEnvelopes.LoadAsync(Api, Clock.Today());
+        names = await known;
+        goal = (await goals).FirstOrDefault(g => g.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+    }
+}

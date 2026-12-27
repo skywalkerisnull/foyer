@@ -60,6 +60,7 @@
   let ahead = {}, aheadTimer = null, taps = 0;
   foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell
   foyer.forgetAhead = () => { ahead = {}; };
+  foyer.stay = () => { taps++; unlight(); }; // a part has opened something over this page, or gone to another: a tapped one that's still coming isn't shown
 
   const swappable = event => {
     const a = event.target.closest?.('a[href]');
@@ -97,12 +98,13 @@
     old?.removeAttribute('aria-current');
     tab.setAttribute('aria-current', 'page');
   };
-  window.addEventListener('pageshow', event => {
-    if (!event.persisted || !lit) return;
+  const unlight = () => {
+    if (!lit) return;
     lit.tab.removeAttribute('aria-current');
     lit.old?.setAttribute('aria-current', 'page');
     lit = null;
-  });
+  };
+  window.addEventListener('pageshow', event => { if (event.persisted) unlight(); });
 
   document.addEventListener('pointerdown', event => {
     const a = swappable(event);

@@ -1,0 +1,10 @@
+@* Lines of text still to come. *@
+<div class="shape-lines" aria-hidden="true">
+    @for (var i = 0; i < Count + OnPhone; i++) { <span class="@(i < Count ? "shape shape--line" : "shape shape--line shape--phone")"></span> }
+</div>
+
+@code {
+    [Parameter] public int Count { get; set; } = 1;
+    /// <summary>How many more there are on a phone.</summary>
+    [Parameter] public int OnPhone { get; set; }
+}

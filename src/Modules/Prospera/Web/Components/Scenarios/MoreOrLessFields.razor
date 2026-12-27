@@ -1,0 +1,12 @@
+@* How something changes: by a percentage, more or less, or to a new amount. ScenarioInput reads it. *@
+<PickField Name="direction" Label="More or less" Value="@(PercentBp > 10_000 ? "more" : "less")" Options="@([("less", "Less"), ("more", "More")])" />
+<Field Name="percent_bp" Label="By how much, %" Value="@(PercentBp is { } of ? AccountText.Percent(Math.Abs(of - 10_000)) : "")" Hint="Such as 10. Leave empty to give a new amount." inputmode="decimal" autocomplete="off" />
+<Field Name="@AmountName" Label="@AmountLabel" Money="true" Value="@(Cents is { } cents ? MoneyText.ForInput(cents) : "")" Hint="Instead of a percentage." autocomplete="off" />
+
+@code {
+    /// <summary>What is left of the old amount.</summary>
+    [Parameter, EditorRequired] public int? PercentBp { get; set; }
+    [Parameter, EditorRequired] public long? Cents { get; set; }
+    [Parameter, EditorRequired] public string AmountName { get; set; } = "";
+    [Parameter, EditorRequired] public string AmountLabel { get; set; } = "";
+}

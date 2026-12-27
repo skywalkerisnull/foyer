@@ -1,0 +1,34 @@
+@inject PageState State
+@* A button that opens a form in place, without a script. It is open when its form was refused. *@
+@if (State.MayChange)
+{
+    <details class="reveal" open="@(Open || IsRefused)">
+        <summary class="@($"btn {(Primary ? "btn--primary" : "")}".TrimEnd())">@if (Icon is not null) { <Icon Name="@Icon" /> }@Label</summary>
+        <div class="reveal-body">
+            <PostForm Action="@Action" Submit="@(Submit ?? Label)" Title="@Title" Danger="Danger" Cancel="!Danger" Swap="@Swap" @attributes="Attributes">@ChildContent</PostForm>
+        </div>
+    </details>
+}
+
+@code {
+    /// <summary>The MapForm address, without a query: <c>/prospera/people/add</c>.</summary>
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    /// <summary>The button that opens it, which names the act.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>The button that sends it, when it says something else.</summary>
+    [Parameter] public string? Submit { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? Icon { get; set; }
+    /// <summary>Opened to begin with, as when a link led to this form.</summary>
+    [Parameter] public bool Open { get; set; }
+    /// <summary>The page's main action.</summary>
+    [Parameter] public bool Primary { get; set; }
+    /// <inheritdoc cref="PostForm.Danger" />
+    [Parameter] public bool Danger { get; set; }
+    /// <inheritdoc cref="PostForm.Swap" />
+    [Parameter] public string? Swap { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private bool IsRefused => State.Refused?.Action == Action;
+}

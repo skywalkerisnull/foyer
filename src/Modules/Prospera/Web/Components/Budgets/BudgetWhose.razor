@@ -1,0 +1,16 @@
+@* Whose budget: the joint one, then each person's. Nothing when there is only one. *@
+@if (Budgets.Count > 1)
+{
+    <nav class="switch" aria-label="Whose budget">
+        @foreach (var (index, budget) in Budgets.Index())
+        {
+            <a href="@((At with { Budget = budget }).Url)" aria-current="@(budget.Id == At.Budget.Id ? "true" : null)"><WhoLabel Name="@budget.Name" Order="index" Joint="@(budget.PersonId.Length == 0)" /></a>
+        }
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>The joint budget, then each person's.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Budget> Budgets { get; set; } = [];
+}

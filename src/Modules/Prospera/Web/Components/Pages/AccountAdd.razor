@@ -1,0 +1,20 @@
+@page "/prospera/accounts/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (people is null) { return; } @* still loading *@
+<PanelPage Title="Add account" Back="/prospera/accounts">
+    <PostForm Action="/prospera/accounts/add" Submit="Add account" Said="Added">
+        <p class="small">For a loan, <PanelLink Href="/prospera/loans/new" Query="false" Class="tap tap--after">add it with its rate and repayment</PanelLink>. For shares you want to follow, <PanelLink Href="/prospera/shares/account/add" Query="false" Class="tap tap--after">add a shares account</PanelLink>.</p>
+        <AccountFields People="people" Today="Clock.Today()" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    private IReadOnlyList<Person>? people;
+
+    protected override async Task OnInitializedAsync() => people = await Api.ListPeopleAsync();
+}

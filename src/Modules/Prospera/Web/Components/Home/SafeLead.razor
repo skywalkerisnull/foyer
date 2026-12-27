@@ -1,0 +1,78 @@
+@using System.Globalization
+@* What leads Home: how much one budget can spend and until when, said as a sentence, with each budget's figure as the switch and the week. *@
+<header class="lead lead--two">
+    <div class="lead-what">
+        <p class="soft">@SafeText.LongDay(At.Today)</p>
+        @if (view == SafeView.NotSetUp)
+        {
+            <h1 class="lead-figure"><span class="visually-hidden">Home. </span><Money Cents="Safe.CashCents" /></h1>
+            <p class="lead-says">in @Whose accounts. <a class="tap" href="@At.Url">Add a pay, bills and envelopes</a> to see what is safe to spend.</p>
+        }
+        else
+        {
+            <h1 class="@($"lead-figure {(IsShort ? "lead-figure--short" : "")}".TrimEnd())"><span class="visually-hidden">Home. </span><PanelLink Href="@Working" Query="false">@if (IsShort) { <Icon Name="alert" /> }<Money Cents="Math.Abs(Safe.SafeCents)" /></PanelLink></h1>
+            <p class="lead-says">@Says&#32;<Explain Label="How safe to spend is worked out">The least these accounts would hold in the next five weeks, with everything due paid and your weekly envelopes spent, less what is set aside. An estimate, not financial advice.</Explain></p>
+        }
+        @if (SafeText.Doubts(Safe) is { Length: > 0 } doubts) { <p class="lead-doubts"><Icon Name="alert" /><span>@doubts <PanelLink Href="@Working" Query="false">See why</PanelLink></span></p> }
+    </div>
+    <div class="lead-when">
+        @if (All.Count > 1)
+        {
+            <nav class="switch switch--figures" aria-label="Budget">
+                @foreach (var (index, (budget, week)) in All.Index())
+                {
+                    <a href="@(index == 0 ? ProsperaAddress.Home : $"{ProsperaAddress.Home}?budget={(budget.PersonId.Length == 0 ? "joint" : budget.PersonId)}")" aria-current="@(budget.Id == At.Budget.Id ? "true" : null)">
+                        <span class="who @Look(budget)">@budget.Name</span>
+                        <b class="num">@(SafeText.View(week.SafeToSpend) == SafeView.NotSetUp ? "Not set up" : Brief(week.SafeToSpend.SafeCents))</b>
+                    </a>
+                }
+            </nav>
+        }
+        <ol class="week" aria-label="@BudgetText.Days(At)">
+            @for (var day = At.From; day <= At.To; day = day.AddDays(1))
+            {
+                <li class="@(day < At.Today ? "is-gone" : day == At.Today ? "is-today" : null)">
+                    <span>@day.ToString("ddd", CultureInfo.InvariantCulture)</span><b>@day.Day</b>
+                    @foreach (var (word, isIn) in Marks(day)) { <span class="@(isIn ? "week-mark week-mark--in" : "week-mark")">@word</span> }
+                </li>
+            }
+        </ol>
+    </div>
+</header>
+
+@code {
+    /// <summary>The budget shown, and this week.</summary>
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>Each budget that has accounts, with this week's figures. The first is what Home shows.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(Budget Budget, BudgetPeriod Week)> All { get; set; } = [];
+    /// <summary>Everyone's id, in the order their colours go by.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> People { get; set; } = [];
+
+    private SafeView view;
+
+    private SafeToSpend Safe => All.First(b => b.Budget.Id == At.Budget.Id).Week.SafeToSpend;
+    private bool IsShort => Safe.SafeCents < 0;
+    private string Whose => At.Budget.PersonId.Length == 0 ? "the joint" : $"{At.Budget.Name}'s";
+
+    /// <summary>The working behind the figure: its panel, once Budget has one.</summary>
+    private string Working => AppPages.PanelAt("/prospera/week/safe") is null ? At.Url : "/prospera/week/safe" + At.Query();
+
+    private string Says => $"{SafeText.Is(Safe)} in {BudgetText.Budget(At.Budget.Name)} {SafeText.When(Safe)}";
+
+    protected override void OnParametersSet() => view = SafeText.View(Safe);
+
+    /// <summary>What is still to come on a day: money in, then money out.</summary>
+    private IEnumerable<(string Word, bool IsIn)> Marks(DateOnly day)
+    {
+        if (day < At.Today) yield break;
+        var due = Safe.Scheduled.Where(d => d.Due.ToDay() == day).ToList();
+        if (due.Any(d => d.AmountCents > 0)) yield return (due.Any(d => d.AmountCents > 0 && d.Kind == RecurringKind.Income) ? "+ Pay" : "+ In", true);
+        if (due.Count(d => d.AmountCents < 0 && d.Kind == RecurringKind.Bill) is > 0 and var bills) yield return (bills == 1 ? "− Bill" : "− Bills", false);
+        else if (due.Any(d => d.AmountCents < 0)) yield return ("− Out", false);
+    }
+
+    private string Look(Budget budget) => budget.PersonId.Length == 0 ? "who--joint" : People.TakeWhile(p => p != budget.PersonId).Count() is < 3 and var at ? $"who--p{at + 1}" : "";
+
+    /// <summary>From ten thousand dollars on without the cents, for three side by side on a phone. The leading figure has them.</summary>
+    private static string Brief(long cents) => Math.Abs(cents) < 10_000_00 ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
+}

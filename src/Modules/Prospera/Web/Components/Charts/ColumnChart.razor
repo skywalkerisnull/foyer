@@ -1,0 +1,178 @@
+@using System.Globalization
+@* Columns for what each month held: stacked, such as people adding up to the household; side by side, such as money in and
+   money out; or both, with each person's part of the money in and of the money out. Drawn twice; app.css picks one by the chart's own width. Its table goes under it. *@
+@if (Legend is not null || Series.Count > 1 || Added.Count > 0)
+{
+    <div class="legend">
+        @if (Legend is not null) { @Legend }
+        else if (Series.Count > 1)
+        {
+            @foreach (var series in Series) { <span class="key"><span class="key-box @(Hatched(series) ? "hatch" : "")"></span>@series.Name</span> }
+        }
+        @if (Added.Count > 0) { <span class="legend-marker">An account was added</span> }
+    </div>
+}
+<figure class="chart" data-series="@ChartTip.Names(Series, Total)">
+    <div class="chart--narrow">@Draw(Id + "-narrow", 340, 220)</div>
+    <div class="chart--wide">@Draw(Id + "-wide", 900, 260)</div>
+    @if (Stacked && Groups.Count == 1) { <ChartWindow Id="@Id" Series="Series" Drawn="@Enumerable.Range(0, Dates.Count).Select(i => DateText(i, "MMM yyyy")).ToList()" Amount="Amount" Total="@Total" Added="Added" How="@(LastLabel is null ? "columns" : "columns end")" /> }
+    @if (Notes is not null) { <figcaption class="chart-notes">@Notes</figcaption> }
+</figure>
+@if (Table is not null) { @Table } else { <ChartTable Series="Series" DateFormat="MMM yyyy" Exact="Exact" /> }
+
+@code {
+    private const double Left = 54, Top = 36;
+
+    /// <summary>Unique on the page.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    /// <summary>What it shows, for people who can't see it.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>Each with the same dates.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    /// <summary>Drawn on top of each other from the first up, a stack for each group. Amounts below zero hang from zero.</summary>
+    [Parameter] public bool Stacked { get; set; }
+    /// <summary>What a stacked column adds up to, such as "Household". It is given for each date.</summary>
+    [Parameter] public string? Total { get; set; }
+    /// <summary>Dates that get a diamond, because an account was added.</summary>
+    [Parameter] public IReadOnlyCollection<DateOnly> Added { get; set; } = [];
+    /// <summary>To the cent, for what has happened. An estimate is to the dollar.</summary>
+    [Parameter] public bool Exact { get; set; }
+    /// <summary>What to call the last date, such as "Today". Dates are then labelled back from it, and its total is shown.</summary>
+    [Parameter] public string? LastLabel { get; set; }
+    /// <summary>How the dates under it are written.</summary>
+    [Parameter] public string DateFormat { get; set; } = "MMM yy";
+    /// <summary>A legend of the page's own, instead of the usual one.</summary>
+    [Parameter] public RenderFragment? Legend { get; set; }
+    [Parameter] public RenderFragment? Notes { get; set; }
+    /// <summary>A table with more than the columns have, instead of the usual one.</summary>
+    [Parameter] public RenderFragment? Table { get; set; }
+
+    private IReadOnlyList<(DateOnly Date, long Cents)> Dates => Series[0].Points;
+
+    /// <summary>Money out is hatched as well as named.</summary>
+    private static bool Hatched(ChartSeries series) => series.Class.Split(' ')[0] == "col-out";
+
+    /// <summary>The hatching for a series: each person's money out has its own.</summary>
+    private static string Hatching(ChartSeries series) => string.Join('-', series.Class.Split(' ').Skip(1).Prepend("hatch"));
+
+    /// <summary>The stacks beside each other at each date.</summary>
+    private IReadOnlyList<IGrouping<string, ChartSeries>> Groups => [.. Series.GroupBy(s => s.Group)];
+
+    private long Sum(int index) => Series.Sum(s => s.Points[index].Cents);
+
+    /// <summary>How far a stack reaches up and down from zero.</summary>
+    private static (long Up, long Down) Reach(IEnumerable<ChartSeries> stack, int index) =>
+        (stack.Sum(s => Math.Max(0, s.Points[index].Cents)), stack.Sum(s => Math.Min(0, s.Points[index].Cents)));
+
+    private string DateText(int index, string format) =>
+        index == Dates.Count - 1 && LastLabel is not null ? LastLabel : Dates[index].Date.ToString(format, CultureInfo.InvariantCulture);
+
+    private string Amount(long cents) => Exact ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
+
+    private string Describe(int index)
+    {
+        if (Groups.Count == 1)
+        {
+            var parts = Series.Select(s => (s.Name, Amount(s.Points[index].Cents)));
+            return ChartTip.Text(DateText(index, "MMM yyyy"), Total is null ? parts : parts.Prepend((Total, Amount(Sum(index)))));
+        }
+
+        return ChartTip.Text(DateText(index, "MMM yyyy"), Groups.Select(g =>
+            (g.Key, $"{Amount(g.Sum(s => s.Points[index].Cents))} ({string.Join(", ", g.Select(s => $"{s.Name} {Amount(s.Points[index].Cents)}"))})")));
+    }
+
+    private RenderFragment Draw(string id, int width, int height)
+    {
+        if (Dates.Count == 0) return _ => { };
+        var (right, bottom) = (width - 6d, height - 24d);
+        var amounts = Stacked ? Enumerable.Range(0, Dates.Count).SelectMany(i => Groups.Select(g => Reach(g, i))).SelectMany(r => new[] { r.Up, r.Down }).ToList() : Series.SelectMany(s => s.Points).Select(p => p.Cents).ToList();
+        var scale = ChartScale.Nice(Math.Min(0, amounts.Min()), Math.Max(0, amounts.Max()));
+        var slot = (right - Left) / Dates.Count;
+        var beside = Stacked ? Groups.Count : Series.Count;
+        var column = Math.Min(24, slot * (beside == 1 && Stacked ? .68 : .74 / beside));
+        var every = ChartScale.LabelEvery(slot, DateFormat.Length);
+        double X(int index) => Left + slot * (index + .5);
+        double Y(long cents) => scale.Y(cents, Top, bottom);
+        double Highest(int index) => Y(Stacked ? Groups.Max(g => Reach(g, index).Up) : Math.Max(0, Series.Max(s => s.Points[index].Cents)));
+        string At(double position) => ChartScale.At(position);
+
+        // The label sits over the last date, above every column and marker it could touch.
+        var labelX = Math.Min(X(Dates.Count - 1), right - 22);
+        var labelY = Enumerable.Range(0, Dates.Count).Where(i => i == Dates.Count - 1 || Math.Abs(X(i) - labelX) < 24 + column / 2)
+            .Min(i => Highest(i) - (Added.Contains(Dates[i].Date) ? 14 : 0)) - 6;
+
+        return @<svg viewBox="0 0 @width @height" role="img" aria-labelledby="@id">
+            <title id="@id">@Title</title>
+            @if (Series.Any(Hatched))
+            {
+                <defs>
+                    @foreach (var series in Series.Where(Hatched)) { <pattern id="@(id)-@Hatching(series)" class="@string.Join(' ', series.Class.Split(' ').Skip(1))" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="col-out-hatch" x1="0" y1="0" x2="0" y2="5" /></pattern> }
+                </defs>
+            }
+            <ChartGrid Scale="scale" Left="Left" Right="right" Top="Top" Bottom="bottom" />
+            @for (var i = 0; i < Dates.Count; i++)
+            {
+                var index = i;
+                <g>
+                    <rect class="hit" x="@At(Left + slot * index)" y="@At(Top)" width="@At(slot)" height="@At(bottom - Top)"><title>@Describe(index)</title></rect>
+                    @if (Stacked)
+                    {
+                        @foreach (var (place, stack) in Groups.Index())
+                        {
+                            @foreach (var (series, path) in Stack(stack, index, X(index) + (place - beside / 2d) * (column + 2) + 1, column, Y))
+                            {
+                                <path class="@series.Class" d="@path"><title>@Describe(index)</title></path>
+                                @if (Hatched(series)) { <path fill="url(#@(id)-@Hatching(series))" d="@path"><title>@Describe(index)</title></path> }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        @foreach (var (place, series) in Series.Index())
+                        {
+                            var cents = series.Points[index].Cents;
+                            var x = X(index) + (place - Series.Count / 2d) * (column + 2) + 1;
+                            var (top, size) = (Math.Min(Y(cents), Y(0)), Math.Abs(Y(cents) - Y(0)));
+                            <rect class="@series.Class" x="@At(x)" y="@At(top)" width="@At(column)" height="@At(size)" rx="2"><title>@Describe(index)</title></rect>
+                            @if (Hatched(series)) { <rect fill="url(#@(id)-@Hatching(series))" x="@At(x)" y="@At(top)" width="@At(column)" height="@At(size)" rx="2"><title>@Describe(index)</title></rect> }
+                        }
+                    }
+                    @if (Added.Contains(Dates[index].Date)) { <path class="marker" d="@($"M{At(X(index))} {At(Highest(index) - 14)}l5 5-5 5-5-5z")" /> }
+                    @if ((LastLabel is null ? index : Dates.Count - 1 - index) % every == 0 && X(index) >= Left + 8) { <g><text x="@At(X(index))" y="@At(height - 6)" text-anchor="middle">@DateText(index, DateFormat)</text></g> }
+                </g>
+            }
+            @if (Stacked && LastLabel is not null) { <g><text class="value-label" x="@At(labelX)" y="@At(labelY)" text-anchor="middle">@ChartScale.Label(Sum(Dates.Count - 1))</text></g> }
+        </svg>;
+    }
+
+    /// <summary>
+    /// A column's parts from the bottom up, with a gap between them and the top one's corners rounded. Those below zero, such as
+    /// more back on a card than was spent, hang from the axis instead.
+    /// </summary>
+    private static IEnumerable<(ChartSeries Series, string Path)> Stack(IEnumerable<ChartSeries> stack, int index, double x, double width, Func<long, double> y)
+    {
+        var parts = stack.Where(s => s.Points[index].Cents != 0).ToList();
+        var last = parts.FindLast(s => s.Points[index].Cents > 0);
+        var (above, under) = (0L, 0L);
+        string At(double position) => ChartScale.At(position);
+        foreach (var part in parts)
+        {
+            var cents = part.Points[index].Cents;
+            // An outline takes half its width from the gap on each side.
+            var gap = Hatched(part) ? 3 : 2;
+            if (cents < 0)
+            {
+                var from = y(under) + (under < 0 ? gap : 0);
+                under += cents;
+                yield return (part, $"M{At(x)} {At(from)}V{At(Math.Max(from, y(under)))}h{At(width)}V{At(from)}z");
+                continue;
+            }
+
+            var low = y(above) - (above > 0 ? gap : 0);
+            above += cents;
+            var high = Math.Min(y(above), low);
+            var round = part == last ? Math.Min(4, Math.Min(low - high, width / 2)) : 0;
+            yield return (part, $"M{At(x)} {At(low)}V{At(high + round)}q0-{At(round)} {At(round)}-{At(round)}h{At(width - 2 * round)}q{At(round)} 0 {At(round)} {At(round)}V{At(low)}z");
+        }
+    }
+}

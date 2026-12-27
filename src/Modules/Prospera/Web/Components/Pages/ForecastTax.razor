@@ -1,0 +1,51 @@
+@page "/prospera/forecast/tax"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Tax" Back="/prospera/forecast">
+    <LaterPart Id="tax" Waits="waits">
+        <Shape><ShapeLines Count="6" /></Shape>
+        <ChildContent>
+            @if (run is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
+            else { <TaxAhead Ask="ask" Run="run" People="names.People" Tables="tables" /> }
+        </ChildContent>
+    </LaterPart>
+    @if (waits) { <LaterWords /> }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private ForecastAsk ask = null!;
+    private RunForecastResponse? run;
+    private IReadOnlyList<TaxTable> tables = [];
+    private string refused = "";
+    /// <summary>Whether the figures come after the page.</summary>
+    private bool waits;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        ask = ForecastAsk.Of(Context.Request, known);
+        tables = await Api.ListTaxTablesAsync(ct);
+        Api.OnlyRemembered = Later.MayBe(Context.Request);
+        try
+        {
+            // The same question as the page under it asks, so the answer is there already.
+            run = await Api.RunForecastAsync(ask.ToRequest(known), ct);
+        }
+        catch (ApiNotReadyException)
+        {
+            waits = true;
+        }
+        catch (ApiPreconditionException e)
+        {
+            refused = e.Message;
+        }
+
+        names = known;
+    }
+}

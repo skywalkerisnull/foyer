@@ -1,0 +1,8 @@
+@* A cell of a StackedTable. On a phone its label, the column's name, shows beside it. *@
+<td class="@(Right ? "r" : null)" data-label="@Label"><div>@ChildContent</div></td>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Right { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

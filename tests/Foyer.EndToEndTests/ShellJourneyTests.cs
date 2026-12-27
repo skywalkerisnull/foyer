@@ -400,6 +400,82 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
     }
 
+    /// <summary>A page that opened just as the first worker took over isn't that worker's. A reload past the worker gives the same page every time. It keeps the pages all the same.</summary>
+    [Fact]
+    public async Task A_page_the_worker_missed_still_has_the_pages_kept()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false);
+        var page = await SignInAsync(foyer, "alex");
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+        await page.EvaluateAsync("async () => { await caches.delete('foyer-pages-v1'); }");
+        var browser = await page.Context.NewCDPSessionAsync(page);
+        await page.EvaluateAsync("() => { window.before = true; }");
+        await browser.SendAsync("Page.reload", new() { ["ignoreCache"] = true });
+        await page.WaitForFunctionAsync("() => !window.before && document.readyState === 'complete'");
+        Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller === null"));
+
+        var kept = false;
+        for (var i = 0; i < 100 && !kept; i++)
+        {
+            await page.WaitForTimeoutAsync(200);
+            kept = await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
+        }
+
+        Assert.True(kept, "Nothing was kept.");
+    }
+
+    /// <summary>A part can say that it keeps nothing on a device. Home shows it as ever, and the Home that is kept leaves it out, one kept before that too.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task The_home_a_phone_keeps_leaves_out_a_part_that_keeps_nothing(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var page = await SignInAsync(foyer, "alex");
+        const string Kept = "async () => (await (await (await caches.open('foyer-pages-v1')).match('/'))?.text()) ?? ''";
+        async Task<string> KeptAsync()
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                if (await page.EvaluateAsync<string>(Kept) is { Length: > 0 } kept) return kept;
+                await page.WaitForTimeoutAsync(100);
+            }
+
+            throw new TimeoutException("No Home was kept.");
+        }
+
+        const string Drop = "async () => { await (await caches.open('foyer-pages-v1')).delete('/'); }";
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+
+        // As it's looked at, and as the worker saves by itself.
+        foreach (var save in (Func<Task>[])[() => page.ReloadAsync(), () => page.EvaluateAsync("async () => { (await navigator.serviceWorker.ready).active.postMessage('save'); }")])
+        {
+            await page.EvaluateAsync(Drop);
+            await save();
+            var kept = await KeptAsync();
+            Assert.Contains("Roast chicken", kept, StringComparison.Ordinal);
+            Assert.DoesNotContain("safe to spend", kept, StringComparison.Ordinal);
+            await Expect(page.Locator("#main")).ToContainTextAsync("safe to spend");
+        }
+
+        // One from a worker of before goes as the next takes over.
+        await page.EvaluateAsync("""
+            async () => {
+              await (await caches.open('foyer-pages-v1')).put('/', new Response('<html >safe to spend', { headers: { 'Content-Type': 'text/html', 'X-Saved': new Date().toISOString(), 'X-Stamp': '' } }));
+              await (await navigator.serviceWorker.ready).unregister();
+            }
+            """);
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+        Assert.DoesNotContain("safe to spend", await page.EvaluateAsync<string>(Kept), StringComparison.Ordinal);
+
+        await page.ReloadAsync();
+        await KeptAsync();
+        await page.Context.SetOfflineAsync(true);
+        await page.ReloadAsync();
+        await Expect(page.Locator("#main")).ToContainTextAsync("Roast chicken");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("safe to spend");
+    }
+
     /// <summary>Saved a moment ago, then something waiting is sent: the kept pages are fetched again, now rather than in five minutes.</summary>
     [Fact]
     public async Task What_was_sent_later_is_on_the_kept_pages()

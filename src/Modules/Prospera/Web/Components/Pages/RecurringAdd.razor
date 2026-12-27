@@ -1,0 +1,60 @@
+@page "/prospera/recurring/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@inject PageState State
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="@Add" Back="/prospera/recurring">
+    @if (!names.TransactionAccounts.Any()) { <p>Bills and income are paid from and into your accounts, so <a class="tap tap--after" href="/prospera/accounts">add an account</a> first.</p> }
+    else
+    {
+        <nav class="switch" aria-label="Kind">
+            @foreach (var other in Kinds) { <PanelLink Href="@($"/prospera/recurring/add?kind={KindName(other)}&from=")" aria-current="@(other == adding ? "true" : null)">@other</PanelLink> }
+        </nav>
+        <PostForm Action="/prospera/recurring/add" Submit="@Add" Cancel="true">
+            <input type="hidden" name="kind" value="@KindName(adding)" />
+            <RecurringFields Kind="adding" Names="names" Item="start" Adding="true" By="by" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    private string Add => adding == RecurringKind.Income ? "Add income" : $"Add a {KindName(adding)}";
+    private static readonly RecurringKind[] Kinds = [RecurringKind.Bill, RecurringKind.Income, RecurringKind.Transfer];
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary><c>bill</c>, <c>income</c> or <c>transfer</c>.</summary>
+    [SupplyParameterFromQuery(Name = "kind")] private string? Kind { get; set; }
+    /// <summary>The suggestion to fill the form from.</summary>
+    [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
+
+    private HouseholdNames? names;
+    private RecurringKind adding;
+    private RecurringItem? start;
+    private Recognition? by;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        var asked = RecurringInput.KindOf(State.Refused is { } posted && posted.Values.TryGetValue("kind", out var typed) ? typed.ToString() : Kind);
+        adding = asked == RecurringKind.Unspecified ? RecurringKind.Bill : asked;
+        IReadOnlyCollection<string> own = [];
+        if (!string.IsNullOrEmpty(From) && (await Api.ListRecurringSuggestionsAsync(ct)).FirstOrDefault(s => s.Kind == adding && SuggestionItem.IdOf(s) == From) is { } from)
+        {
+            own = [.. from.Evidence.Select(e => e.TransactionId)];
+            start = new()
+            {
+                Name = SuggestionItem.NameOf(from, known, typed: true), Kind = from.Kind, AccountId = from.AccountId, OtherAccountId = from.OtherAccountId, CategoryId = from.CategoryId,
+                PersonId = from.Kind == RecurringKind.Income && known.Account(from.AccountId)?.Owners is [var only] ? only.PersonId : "",
+                AmountCents = from.AmountCents, Varies = from.Varies, Frequency = from.Frequency, FirstDue = from.NextDue, MatchText = from.MatchText,
+            };
+        }
+
+        if (State.Refused is { } refused && refused.Values.ContainsKey("match_text")) by = await RecurringRead.RecogniseAsync(Api, refused, start, moneyOut: adding != RecurringKind.Income, own, ct);
+        else if (start is not null) by = await Recognition.LoadAsync(Api, start.AccountId, start.MatchText, start.Varies, start.AmountCents < 0, own, ct);
+        names = known;
+    }
+
+    private static string KindName(RecurringKind kind) => kind.ToString().ToLowerInvariant();
+}

@@ -1,0 +1,32 @@
+@* Moving money between envelopes, in a PostForm. An envelope that is over starts as where the money goes, with what it needs. *@
+<input type="hidden" name="budget_id" value="@BudgetId" />
+@Side("from_envelope_id", "From", Over ? null : Envelope?.EnvelopeId)
+@Side("to_envelope_id", "To", Over ? Envelope!.EnvelopeId : null)
+<Field Name="amount_cents" Label="Amount" Money="true" Value="@(Over ? MoneyText.ForInput(Envelope!.OverCents) : null)" autocomplete="off" />
+<Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Date)" />
+<Field Name="note" Label="Note (optional)" maxlength="200" autocomplete="off" />
+
+@code {
+    [Parameter, EditorRequired] public string BudgetId { get; set; } = "";
+    /// <summary>The one it starts from; null for a move that starts from none.</summary>
+    [Parameter] public EnvelopeLine? Envelope { get; set; }
+    /// <summary>The budget's envelopes that are still going.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Envelope> Open { get; set; } = [];
+    /// <summary>What each has in the period shown.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<EnvelopeLine> Lines { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+
+    private bool Over => Envelope is { OverCents: > 0 };
+
+    private string Has(Envelope envelope) => Lines.FirstOrDefault(l => l.EnvelopeId == envelope.Id) is not { } line ? ""
+        : line.OverCents > 0 ? $", over by {MoneyText.Format(line.OverCents)}" : $", {MoneyText.Format(line.LeftCents)} left";
+
+    private RenderFragment Side(string name, string label, string? value) =>
+        @<Field Name="@name" Label="@label" Value="@value" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                <option value="">Choose</option>
+                @foreach (var envelope in Open) { <option value="@envelope.Id" selected="@(envelope.Id == f.Value)">@envelope.Name@Has(envelope)</option> }
+                <option value="@BudgetForms.NoJob" selected="@(f.Value == BudgetForms.NoJob)">@BudgetText.NoJob</option>
+            </select>
+        </Field>;
+}

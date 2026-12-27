@@ -1,0 +1,14 @@
+@* An amount, to the cent: <Money Cents="123450" />. *@
+<span class="@Class">@MoneyText.Format(Cents, plus: Flow)</span>
+
+@code {
+    [Parameter, EditorRequired] public long Cents { get; set; }
+
+    /// <summary>In a list of transactions: money in has a plus and its colour.</summary>
+    [Parameter] public bool Flow { get; set; }
+
+    /// <summary>A debt, beside the word "owed" or "Debts".</summary>
+    [Parameter] public bool Debt { get; set; }
+
+    private string Class => "money" + (Flow && Cents > 0 ? " money--in" : "") + (Debt ? " money--debt" : "");
+}

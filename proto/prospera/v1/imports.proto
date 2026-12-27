@@ -1,0 +1,662 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Bringing bank files into an account whose balance comes from transactions.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. A file may be
+// uploaded without saying which account it is from: what it says about itself is matched to the accounts, and
+// when that doesn't settle it, the draft waits for SetImportAccount. Full account numbers are never stored,
+// shown or returned: a keyed fingerprint and the last four digits are all that is kept. Any confirmed import
+// can be removed again, whatever happened since. A file is held
+// as a draft until it is confirmed, discarded or a day old; then its contents are gone. Account numbers are
+// taken out of descriptions before anything is shown or saved. Nothing on a closed account can be confirmed:
+// that is FAILED_PRECONDITION.
+service ImportService {
+  // Reads a CSV, OFX or QIF file of at most 5 MB and 20,000 rows and holds it as a draft, or as one draft
+  // for each account the file holds. INVALID_ARGUMENT on "content" when the file as a whole can't be read.
+  rpc StartImport(StartImportRequest) returns (StartImportResponse) {
+    option (google.api.http) = {
+      post: "/v1/imports"
+      body: "*"
+      response_body: "import"
+    };
+  }
+
+  // Says what confirming a draft would do, as things stand now. FAILED_PRECONDITION when it isn't a draft.
+  rpc GetImportPreview(GetImportPreviewRequest) returns (GetImportPreviewResponse) {
+    option (google.api.http) = {
+      get: "/v1/imports/{id}/preview"
+      response_body: "preview"
+    };
+  }
+
+  // Changes which columns of a CSV draft hold what, and reads the file again. ABORTED when the draft changed
+  // since the version given.
+  rpc SetCsvMapping(SetCsvMappingRequest) returns (SetCsvMappingResponse) {
+    option (google.api.http) = {
+      put: "/v1/imports/{id}/mapping"
+      body: "*"
+      response_body: "preview"
+    };
+  }
+
+  // Saves a draft's new rows, except those left out, and the possible duplicates chosen, all or nothing, and
+  // runs the rules over them. Rows with problems are never saved. Confirming again answers the same and saves nothing more.
+  // A transaction a row is recognised as takes the bank's id when it has none. ABORTED when the draft changed
+  // since the version given, or the rows are no longer as the plan token says. FAILED_PRECONDITION when the draft
+  // has no account, or the file disagrees with its account and that wasn't accepted.
+  rpc ConfirmImport(ConfirmImportRequest) returns (ConfirmImportResponse) {
+    option (google.api.http) = {
+      post: "/v1/imports/{id}:confirm"
+      body: "*"
+      response_body: "import"
+    };
+  }
+
+  // Says which account a draft is from, or changes it, and plans it against that one. ABORTED when the draft
+  // changed since the version given. FAILED_PRECONDITION when the file disagrees with what is known of the
+  // account and accept_mismatch isn't set: cards get new numbers, so it may be set.
+  rpc SetImportAccount(SetImportAccountRequest) returns (SetImportAccountResponse) {
+    option (google.api.http) = {
+      put: "/v1/imports/{id}/account"
+      body: "*"
+      response_body: "preview"
+    };
+  }
+
+  // Drops a draft. FAILED_PRECONDITION when it was confirmed.
+  rpc DiscardImport(DiscardImportRequest) returns (DiscardImportResponse) {
+    option (google.api.http) = {
+      post: "/v1/imports/{id}:discard"
+      body: "*"
+    };
+  }
+
+  // Removes an import, however old: the transactions it saved go, with what was done to them since. A transfer
+  // linked to one is unlinked and its other half stays. A transaction that another import also found in its file
+  // is kept, as that import's, unless remove_shared is set. The opening date and balance the import moved are
+  // restored when they are still as it left them and nothing is dated before them; otherwise they stay, to be
+  // corrected on the account. FAILED_PRECONDITION only when the account is closed and would be left with a
+  // balance, unless reopen_account is set. All or nothing. Removing again answers the same and does nothing.
+  rpc UndoImport(UndoImportRequest) returns (UndoImportResponse) {
+    option (google.api.http) = {
+      post: "/v1/imports/{id}:undo"
+      body: "*"
+      response_body: "import"
+    };
+  }
+
+  // Reads an import with the transactions it holds now and, for a confirmed one, what removing it would do.
+  rpc GetImport(GetImportRequest) returns (GetImportResponse) {
+    option (google.api.http) = {get: "/v1/imports/{id}"};
+  }
+
+  // Lists drafts, confirmed imports and undone ones, newest first. Discarded drafts are left out.
+  rpc ListImports(ListImportsRequest) returns (ListImportsResponse) {
+    option (google.api.http) = {get: "/v1/imports"};
+  }
+}
+
+// What kind of file it is.
+enum ImportFileFormat {
+  // Not known.
+  IMPORT_FILE_FORMAT_UNSPECIFIED = 0;
+  // Comma-separated values, read by a mapping.
+  IMPORT_FILE_FORMAT_CSV = 1;
+  // Open Financial Exchange, in either form.
+  IMPORT_FILE_FORMAT_OFX = 2;
+  // Quicken Interchange Format.
+  IMPORT_FILE_FORMAT_QIF = 3;
+}
+
+// How a draft's account was settled.
+enum ImportAccountMatch {
+  // Not settled: the draft has no account yet.
+  IMPORT_ACCOUNT_MATCH_UNSPECIFIED = 0;
+  // The file gives the same full number as a file imported into the account before.
+  IMPORT_ACCOUNT_MATCH_CERTAIN = 1;
+  // Exactly one open account fits by last four digits and kind.
+  IMPORT_ACCOUNT_MATCH_LOOKS_LIKE = 2;
+  // A person said so.
+  IMPORT_ACCOUNT_MATCH_CHOSEN = 3;
+}
+
+// How far an import has come.
+enum ImportState {
+  // Not known.
+  IMPORT_STATE_UNSPECIFIED = 0;
+  // Held for a day, with nothing saved to the account.
+  IMPORT_STATE_DRAFT = 1;
+  // Its rows are in the account.
+  IMPORT_STATE_CONFIRMED = 2;
+  // Removed: its rows were taken out again.
+  IMPORT_STATE_UNDONE = 3;
+  // Dropped before it was confirmed.
+  IMPORT_STATE_DISCARDED = 4;
+}
+
+// What confirming would do with a row.
+enum ImportRowState {
+  // Not known.
+  IMPORT_ROW_STATE_UNSPECIFIED = 0;
+  // It is saved, unless it is left out.
+  IMPORT_ROW_STATE_NEW = 1;
+  // It is in the account already, or repeats another row of this file, and is passed over.
+  IMPORT_ROW_STATE_ALREADY_IMPORTED = 2;
+  // It looks like a transaction already in the account, and is only saved when chosen.
+  IMPORT_ROW_STATE_POSSIBLE_DUPLICATE = 3;
+  // It can't be read and is never saved.
+  IMPORT_ROW_STATE_PROBLEM = 4;
+}
+
+// A bank file brought in, or about to be.
+message Import {
+  // The import's id, a UUID.
+  string id = 1;
+  // The id of the account it is for; empty while a draft waits to be told.
+  string account_id = 2;
+  // The file's name, without account numbers.
+  string file_name = 3;
+  // What kind of file it is.
+  ImportFileFormat format = 4;
+  // How far it has come.
+  ImportState state = 5;
+  // The id of the person who uploaded it.
+  string created_by = 6;
+  // When it was uploaded.
+  google.protobuf.Timestamp created_at = 7;
+  // How many rows confirming saved, passed over and could not read. Not set on a draft: see its preview.
+  ImportResult result = 8;
+  // How many of its transactions have a category now, which undoing it would lose.
+  int32 categorised_count = 9;
+  // Whether confirming it moved the account's opening date and balance, which undoing it would restore.
+  bool moved_opening = 10;
+  // Changes each time the draft is saved. Send it back when changing or confirming it.
+  uint32 version = 11;
+  // How many of its transactions are on a reconciled bank statement that would no longer agree without them. Those dated
+  // before an opening this import moved back aren't counted: undoing it puts the old opening back.
+  int32 reconciled_count = 12;
+  // How its account was settled.
+  ImportAccountMatch account_match = 27;
+  // Shared by the drafts made from one file that holds several accounts; empty otherwise.
+  string group_id = 13;
+  // What the file says about its account.
+  ImportFileAccount file_account = 14;
+  // How many transactions it holds now.
+  int32 transaction_count = 15;
+  // The date of the earliest of them; not set when there is none.
+  google.type.Date first_date = 16;
+  // The date of the latest.
+  google.type.Date last_date = 17;
+  // How many of them have their amount on another of the account's transactions within three days, from
+  // somewhere else: each other one counted once.
+  int32 repeat_count = 18;
+  // An earlier import most of its rows may repeat; empty when there is none.
+  string may_repeat_import_id = 19;
+  // When it was removed; not set unless it was.
+  google.protobuf.Timestamp removed_at = 20;
+  // The id of the person who removed it.
+  string removed_by = 21;
+  // How many transactions removing it took out.
+  int32 removed_count = 22;
+  // How many removing it left, as another import's.
+  int32 kept_count = 23;
+  // How many of its transactions are split between categories.
+  int32 split_count = 24;
+  // How many have a note.
+  int32 noted_count = 25;
+  // How many are one side of a transfer.
+  int32 transfer_count = 26;
+  // How many of its transactions Prospera linked to the other side of a transfer. Not given in a list of imports.
+  int32 linked_count = 40;
+  // How many are waiting for the other side of a transfer, from the other account's file. Not given in a list of imports.
+  int32 waiting_count = 41;
+}
+
+// What a file says about the account it is from.
+message ImportFileAccount {
+  // The last four digits of its number; empty when the file gives none.
+  string last_four = 1;
+  // What kind of account it is; unspecified when the file doesn't say.
+  AccountKind kind = 2;
+  // The bank's name; may be empty.
+  string bank = 3;
+  // What the file calls the account, without account numbers; may be empty.
+  string name = 4;
+  // Whether the last four digits come from the file's name rather than from inside it.
+  bool from_file_name = 5;
+}
+
+// An account a draft could be from.
+message ImportAccountSuggestion {
+  // The account's id.
+  string account_id = 1;
+  // Why it may be the one, in words; empty when nothing points to it.
+  repeated string reasons = 2;
+  // How the file disagrees with what is known of the account; empty when it doesn't. Choosing it then needs
+  // accept_mismatch.
+  string mismatch = 3;
+}
+
+// What a draft's file holds, whichever account it turns out to be from.
+message ImportFileSummary {
+  // How many rows it has, problems included.
+  int32 row_count = 1;
+  // The first date; not set when no row could be read.
+  google.type.Date from = 2;
+  // The last date.
+  google.type.Date to = 3;
+  // The balance the file gives after its last row; not set when it gives none that can be relied on.
+  optional int64 closing_balance_cents = 4;
+  // The balance before its first row, worked out from that; not set without it.
+  optional int64 opening_balance_cents = 5;
+  // The first few rows.
+  repeated ImportRow first_rows = 6;
+}
+
+// What confirming an import did.
+message ImportResult {
+  // How many rows were saved.
+  int32 saved = 1;
+  // How many were in the account already.
+  int32 already_imported = 2;
+  // How many possible duplicates were not chosen.
+  int32 duplicates_left_out = 3;
+  // How many could not be read.
+  int32 problems = 4;
+  // How many new rows were left out by choice.
+  int32 left_out = 5;
+}
+
+// Which columns of a CSV file hold what. Columns count from 0. Either the amount column, or both the debit
+// and credit columns, must be set.
+message CsvFileMapping {
+  // Whether the first line holds names, not a transaction.
+  bool has_header = 1;
+  // The column with the date.
+  int32 date_column = 2;
+  // The column with the description.
+  int32 description_column = 3;
+  // The column with the amount, when one holds both money in and money out.
+  optional int32 amount_column = 4;
+  // The column with money out.
+  optional int32 debit_column = 5;
+  // The column with money in.
+  optional int32 credit_column = 6;
+  // The column with the running balance, used only as a check.
+  optional int32 balance_column = 7;
+  // How dates are written: d, M and y with separators, such as "dd/MM/yyyy" or "yyyy-MM-dd".
+  string date_format = 8;
+  // Whether the file shows money out as positive.
+  bool flip_signs = 9;
+}
+
+// One column of a CSV file, to choose from.
+message CsvColumn {
+  // Its number, from 0.
+  int32 index = 1;
+  // Its name in the header; empty when the mapping says there is none.
+  string name = 2;
+  // What the first few rows have in it, without account numbers.
+  repeated string samples = 3;
+}
+
+// One row of the file.
+message ImportRow {
+  // The row's number, which no other row of the file has, problems included. It names the row when confirming.
+  // For CSV and QIF it is the line the row starts on, from 1. For OFX, where many transactions can share a
+  // line, it is the transaction's place in the file, from 1.
+  int32 line = 1;
+  // What confirming would do with it.
+  ImportRowState state = 2;
+  // Its date; not set on a problem.
+  google.type.Date date = 3;
+  // Its amount: money in is positive. Zero on a problem.
+  int64 amount_cents = 4;
+  // Its description, without account numbers. Empty on a problem.
+  string description = 5;
+  // Why it can't be read; only on a problem. It never quotes the row.
+  string problem = 6;
+  // The transaction it may repeat; only on a possible duplicate.
+  SimilarTransaction similar = 7;
+  // Whether it is dated before the account's opening date.
+  bool before_opening = 8;
+  // Why it is passed over; only on a row that is already imported. It is in the account, or it repeats another
+  // row of this file.
+  string skipped_reason = 9;
+  // Whether a row that is already imported may be imported all the same: it was left out before as a repeat.
+  bool can_include = 10;
+}
+
+// A transaction in the account that a row may repeat.
+message SimilarTransaction {
+  // The transaction's id.
+  string id = 1;
+  // Its date.
+  google.type.Date date = 2;
+  // Its description.
+  string description = 3;
+  // How much it is.
+  int64 amount_cents = 4;
+  // Whether it is asked about because the bank gave the row the same id, though the two differ in amount or date.
+  bool same_bank_id = 5;
+}
+
+// How many rows are in each state.
+message ImportCounts {
+  // How many are new.
+  int32 new_rows = 1;
+  // How many are in the account already.
+  int32 already_imported = 2;
+  // How many may repeat a transaction in the account.
+  int32 possible_duplicates = 3;
+  // How many can't be read.
+  int32 problems = 4;
+}
+
+// The account's balance before and after, beside the file's. It is only a check and is never saved.
+message ImportBalanceCheck {
+  // The date all of these are for: the file's last transaction.
+  google.type.Date as_of = 1;
+  // The account's balance on that date without the import.
+  int64 balance_now_cents = 2;
+  // What the new rows add up to. Possible duplicates aren't in it.
+  int64 new_rows_cents = 3;
+  // The balance with the new rows.
+  int64 balance_after_cents = 4;
+  // The balance the file gives; not set when it gives none that can be relied on.
+  optional int64 file_balance_cents = 5;
+  // The file's balance less the balance after; not set without a file balance.
+  optional int64 difference_cents = 6;
+}
+
+// A balance at the start of a day.
+message OpeningBalance {
+  // The day.
+  google.type.Date date = 1;
+  // The balance.
+  int64 balance_cents = 2;
+}
+
+// What confirming a draft would do.
+message ImportPreview {
+  // The draft.
+  Import import = 1;
+  // Every row, in the file's order.
+  repeated ImportRow rows = 2;
+  // How many rows are in each state.
+  ImportCounts counts = 3;
+  // The balance check. Not set while a new opening balance is required, because it depends on that.
+  ImportBalanceCheck balance_check = 4;
+  // Whether the account has no transactions yet, so its opening balance may be set with this import.
+  bool first_import = 5;
+  // Whether a new row is before the account's opening date, so confirming needs an earlier opening balance.
+  bool opening_required = 6;
+  // How many new rows are before the opening date.
+  int32 rows_before_opening = 7;
+  // The date of the earliest row that isn't already in the account: the latest a new opening date may be. Not
+  // set when there is none.
+  google.type.Date earliest_date = 8;
+  // The opening balance the file implies, on a first import or when one is required. Banks can get it wrong,
+  // so it is only a suggestion to edit. Not set when there is none, or the account has it already.
+  OpeningBalance suggested_opening = 9;
+  // The mapping in use; only for a CSV file. Not set when none could be guessed: there are no rows until one
+  // is chosen, and the draft can't be confirmed.
+  CsvFileMapping mapping = 10;
+  // The file's columns, to choose a mapping from; only for a CSV file.
+  repeated CsvColumn columns = 11;
+  // What the file holds. While the draft has no account there are no rows, counts or balance check: only this.
+  ImportFileSummary summary = 12;
+  // The open accounts the file could be from, the likeliest first.
+  repeated ImportAccountSuggestion suggestions = 13;
+  // How the file disagrees with the account chosen; empty when it doesn't, or that was accepted. Confirming
+  // is refused while it is set.
+  string mismatch = 14;
+  // Why the account couldn't be settled, when there is more to say than that nothing fits.
+  string account_note = 15;
+  // Another account that already has most of the file's rows, which is how a wrong account shows; empty when
+  // there is none.
+  string mostly_in_account_id = 16;
+  // How many of the rows it has.
+  int32 mostly_in_count = 17;
+  // Stands for what each row would do. Send it back when confirming: the confirm is then refused if that has
+  // changed, and possible duplicates left out are remembered as the transactions they resemble.
+  string plan_token = 18;
+}
+
+// Uploads a bank file.
+message StartImportRequest {
+  // The id of the account it is for, or empty to have it worked out from the file.
+  string account_id = 1;
+  // The file's name.
+  string file_name = 2;
+  // The file itself.
+  bytes content = 3;
+}
+
+// The draft.
+message StartImportResponse {
+  // The new draft, or the first of them.
+  Import import = 1;
+  // Every draft made from the file, one for each account it holds.
+  repeated Import imports = 2;
+}
+
+// Says which account a draft is from.
+message SetImportAccountRequest {
+  // The import's id.
+  string id = 1;
+  // The version of the draft this change was made from.
+  uint32 version = 2;
+  // The account.
+  string account_id = 3;
+  // Choose it although the file disagrees with what is known of it.
+  bool accept_mismatch = 4;
+}
+
+// What confirming would do with that account.
+message SetImportAccountResponse {
+  // The preview.
+  ImportPreview preview = 1;
+}
+
+// Asks what confirming a draft would do.
+message GetImportPreviewRequest {
+  // The import's id.
+  string id = 1;
+}
+
+// What confirming a draft would do.
+message GetImportPreviewResponse {
+  // The preview.
+  ImportPreview preview = 1;
+}
+
+// Changes a CSV draft's mapping.
+message SetCsvMappingRequest {
+  // The import's id.
+  string id = 1;
+  // The version of the draft this change was made from.
+  uint32 version = 2;
+  // The mapping to use.
+  CsvFileMapping mapping = 3;
+}
+
+// What confirming would do with the new mapping.
+message SetCsvMappingResponse {
+  // The preview.
+  ImportPreview preview = 1;
+}
+
+// Saves a draft's rows.
+message ConfirmImportRequest {
+  // The import's id.
+  string id = 1;
+  // The version of the draft that was previewed.
+  uint32 version = 2;
+  // The lines of the possible duplicates to save as well.
+  repeated int32 include_lines = 3;
+  // A new opening date and balance for the account. Only when the preview says it is a first import or that
+  // one is required; the date can't be after any transaction or value the account will have.
+  OpeningBalance new_opening = 4;
+  // The lines of the new rows to leave out. Every other new row is saved. INVALID_ARGUMENT when a line isn't a new
+  // row of this draft or is in include_lines too, and when leaving them out leaves nothing to save.
+  repeated int32 exclude_lines = 5;
+  // The preview's plan_token, or empty.
+  string plan_token = 6;
+}
+
+// The import after confirming.
+message ConfirmImportResponse {
+  // The confirmed import.
+  Import import = 1;
+}
+
+// Drops a draft.
+message DiscardImportRequest {
+  // The import's id.
+  string id = 1;
+}
+
+// The draft was dropped.
+message DiscardImportResponse {}
+
+// Takes an import's rows out again.
+message UndoImportRequest {
+  // The import's id.
+  string id = 1;
+  // Remove the transactions other imports also found, too.
+  bool remove_shared = 2;
+  // Reopen the account when it is closed and would be left with a balance.
+  bool reopen_account = 3;
+  // Required: the token of the removal that was seen, plan_token or, with remove_shared, removing_all_plan_token. When
+  // it no longer holds, the call is refused with ABORTED.
+  string plan_token = 4;
+}
+
+// Asks for one import.
+message GetImportRequest {
+  // The import's id.
+  string id = 1;
+}
+
+// One import and what it holds.
+message GetImportResponse {
+  // The import.
+  Import import = 1;
+  // Its transactions now, those that may be repeats first, then by date, newest first. At most 500.
+  repeated ImportedTransaction transactions = 2;
+  // What removing it would do, keeping what other imports also found; only for a confirmed one.
+  ImportRemoval keeping = 3;
+  // The same, removing those too; only when some are shared.
+  ImportRemoval removing_all = 4;
+  // What keeping was worked out from, to send back when removing without remove_shared.
+  string plan_token = 5;
+  // Rows of its file that were left out as repeats of transactions in the account; id is empty, and similar is
+  // the transaction each was taken for.
+  repeated ImportedTransaction left_out = 6;
+  // What removing_all was worked out from, to send back with remove_shared.
+  string removing_all_plan_token = 7;
+}
+
+// A transaction an import holds.
+message ImportedTransaction {
+  // The transaction's id.
+  string id = 1;
+  // Its date.
+  google.type.Date date = 2;
+  // Its description.
+  string description = 3;
+  // Its amount: money in is positive.
+  int64 amount_cents = 4;
+  // One it may repeat: the same amount within three days, from somewhere else. Not set when there is none.
+  SimilarTransaction similar = 5;
+  // The id of the import that one came from; empty when it was added by hand.
+  string similar_import_id = 6;
+}
+
+// What removing an import would do, as things stand now.
+message ImportRemoval {
+  // How many transactions would go.
+  int32 removed = 1;
+  // How many would stay, as another import's.
+  int32 kept = 2;
+  // Which imports also found some of them.
+  repeated SharedImport shared_with = 3;
+  // How many of those going have been sorted into categories.
+  int32 categorised = 4;
+  // How many of those going are split.
+  int32 split = 5;
+  // How many of those going have a note.
+  int32 noted = 6;
+  // How many transfers would be unlinked.
+  int32 linked = 7;
+  // Whether the account's opening date and balance would go back to what they were.
+  bool opening_restored = 8;
+  // Whether the import moved them and they would stay as they are, to be corrected by hand.
+  bool opening_stays = 9;
+  // The account's opening as it is now.
+  OpeningBalance opening_now = 10;
+  // The account's balance now.
+  int64 balance_before_cents = 11;
+  // Its balance afterwards.
+  int64 balance_after_cents = 12;
+  // Whether the account is closed and would be left with a balance, so it has to be reopened.
+  bool needs_reopen = 13;
+  // Whether the account is closed.
+  bool account_closed = 14;
+  // Whether some other import into the account was made before Prospera recorded which rows files share.
+  bool unrecorded = 15;
+  // The file of the import the earlier opening passes to, to be restored when that one is removed; empty
+  // when none.
+  string opening_passed_to = 16;
+  // How many of the transactions that would go are on a reconciled bank statement.
+  int32 reconciled = 17;
+  // The statement dates of the reconciled statements that agree now and would not afterwards.
+  repeated google.type.Date disagreeing_statements = 18;
+  // How many ticks would pass to the same transaction that stays from another import.
+  int32 ticks_moved = 19;
+  // How many of those kept would take the other file's amount.
+  int32 amounts_changed = 20;
+  // How many of those kept have another amount in that file and keep their own, being split, a transfer or on a statement.
+  int32 amounts_held = 21;
+}
+
+// An import that also found some of another's rows.
+message SharedImport {
+  // Its id.
+  string import_id = 1;
+  // Its file's name.
+  string file_name = 2;
+  // How many it found.
+  int32 count = 3;
+  // How many of those it had with another date or wording, and left out as repeats. Those that are kept take
+  // its date and wording.
+  int32 similar_count = 4;
+}
+
+// The import after undoing it.
+message UndoImportResponse {
+  // The undone import.
+  Import import = 1;
+}
+
+// Asks for imports.
+message ListImportsRequest {
+  // Only those for this account, or empty for all.
+  string account_id = 1;
+}
+
+// The imports.
+message ListImportsResponse {
+  // The imports, newest first.
+  repeated Import imports = 1;
+}

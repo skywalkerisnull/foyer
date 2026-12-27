@@ -1,0 +1,20 @@
+@using System.Globalization
+@* How net worth has changed since the last month's end. The step an account makes when it is added isn't a gain, so it is named beside the change. *@
+<span class="worth-since">@if (Cents == 0) { <span>No change</span> }
+else { <span class="delta @(Cents > 0 ? "delta--up" : "delta--down")">@(Cents > 0 ? "Up" : "Down") <span class="money">@(Whole ? MoneyText.Dollars(Math.Abs(Cents)) : MoneyText.Format(Math.Abs(Cents)))</span></span> }
+<span class="soft"> since @From.ToString("d MMM", CultureInfo.InvariantCulture)@(Added.Count > 0 ? $", counting {AccountText.List(Added)}, added since" : "")</span></span>
+
+@code {
+    [Parameter, EditorRequired] public long Cents { get; set; }
+    /// <summary>The month's end it is since.</summary>
+    [Parameter, EditorRequired] public DateOnly From { get; set; }
+    /// <summary>The names of the accounts added since then.</summary>
+    [Parameter] public IReadOnlyList<string> Added { get; set; } = [];
+    /// <summary>To the dollar.</summary>
+    [Parameter] public bool Whole { get; set; }
+
+    /// <summary>The names of the accounts first counted at a point, of one person's when an id is given.</summary>
+    public static IReadOnlyList<string> AddedAt(NetWorthHistoryPoint point, IReadOnlyList<Account> accounts, string? personId = null) =>
+        [.. point.AddedAccountIds.Select(id => accounts.FirstOrDefault(a => a.Id == id)).OfType<Account>()
+            .Where(a => personId is null || a.Owners.Any(o => o.PersonId == personId)).Select(a => a.Name)];
+}

@@ -1,0 +1,15 @@
+@page "/prospera/shares/{account:guid}/{security:guid}/split"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits HoldingPanelBase
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="Enter a split" Subtitle="@What" Back="@Page">
+    <PostForm Action="@(Page + "/split")" Submit="Save split" Said="Split saved">
+        <p>For a 2 for 1 split, enter 2 new units for 1 old. For a 1 for 10 consolidation, 1 for 10. It counts in every account that holds this.</p>
+        <Field Name="date" Label="First day of the new units" Type="date" Value="@DayText.ForInput(Today)" />
+        <div class="form-grid">
+            <Field Name="new_units" Label="New units" inputmode="numeric" autocomplete="off" />
+            <Field Name="old_units" Label="For each this many old" inputmode="numeric" autocomplete="off" />
+        </div>
+    </PostForm>
+</PanelPage>

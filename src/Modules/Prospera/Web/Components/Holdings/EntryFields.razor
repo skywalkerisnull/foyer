@@ -1,0 +1,70 @@
+@* What an entry of one kind asks for, to add one or edit it. EntryInput reads it. *@
+<div class="form-grid">
+    <Field Name="date" Label="@DateLabel" Type="date" Value="@DayText.ForInput(Entry?.Date.ToDay() ?? Today)" Hint="@DateHint" />
+    @if (Kind != HoldingEntryKind.Dividend) { <Field Name="units_e8" Label="@UnitsLabel" Value="@Units" Hint="@(Kind == HoldingEntryKind.Correction ? "How many the statement says there are at the end of that day." : "Parts of a unit are fine, such as 120.5.")" inputmode="decimal" autocomplete="off" /> }
+    @if (Came)
+    {
+        <Field Name="amount_cents" Label="What they cost in all (optional)" Value="@(Entry is null || Entry.CostBasis == CostBasis.NotKnown ? null : MoneyText.ForInput(Entry.AmountCents))" Money="true" Hint="About right will do. Without it, the gain since you bought can't be told." autocomplete="off" />
+        @if (Entry is null) { <Field Name="price_micros" Label="Price of one unit on that date (optional)" Hint="@($"{(PriceHint is null ? "Such as 98.765." : PriceHint)} Without it, the last price here is used, or what they cost until there is one.")" inputmode="decimal" autocomplete="off" /> }
+    }
+    else if (IsDividend)
+    {
+        <Field Name="amount_cents" Label="@(Kind == HoldingEntryKind.Dividend ? "Paid to you" : "Dividend that was reinvested")" Value="@(Entry is null ? null : MoneyText.ForInput(Entry.AmountCents))" Money="true" Hint="In all, not for each unit." autocomplete="off" />
+        <Field Name="franking_credit_cents" Label="Franking credit (optional)" Value="@Optional(Entry is { HasFrankingCreditCents: true } ? Entry.FrankingCreditCents : null)" Money="true" Hint="This and the next are only kept for tax time." autocomplete="off" />
+        <Field Name="franked_cents" Label="Franked amount (optional)" Value="@Optional(Entry is { HasFrankedCents: true } ? Entry.FrankedCents : null)" Money="true" autocomplete="off" />
+        <Field Name="unfranked_cents" Label="Unfranked amount (optional)" Value="@Optional(Entry is { HasUnfrankedCents: true } ? Entry.UnfrankedCents : null)" Money="true" autocomplete="off" />
+        <Field Name="withheld_cents" Label="Tax withheld (optional)" Value="@Optional(Entry is { HasWithheldCents: true } ? Entry.WithheldCents : null)" Money="true" autocomplete="off" />
+        @if (Kind == HoldingEntryKind.Reinvested) { <Field Name="carried_forward_cents" Label="Carried forward by the plan (optional)" Value="@Optional(Entry is { HasCarriedForwardCents: true } ? Entry.CarriedForwardCents : null)" Money="true" Hint="Cents too few for another unit. Not counted here." autocomplete="off" /> }
+    }
+    else if (Kind is HoldingEntryKind.Buy or HoldingEntryKind.Sell)
+    {
+        <Field Name="amount_cents" Label="@(Kind == HoldingEntryKind.Sell ? "Received in all" : "Paid in all")" Value="@(Entry is null ? null : MoneyText.ForInput(Entry.AmountCents))" Money="true" Hint="@(Kind == HoldingEntryKind.Sell ? "After brokerage was taken off." : "With brokerage in it.")" autocomplete="off" />
+        <Field Name="brokerage_cents" Label="Brokerage (optional)" Value="@(Entry is null or { BrokerageCents: 0 } ? null : MoneyText.ForInput(Entry.BrokerageCents))" Money="true" Hint="@(Kind == HoldingEntryKind.Sell ? "What was taken off." : "The part of it that was brokerage.")" autocomplete="off" />
+        <Field Name="settles_on" Label="Settlement date (optional)" Type="date" Value="@(Entry?.SettlesOn is { } settles ? DayText.ForInput(settles.ToDay()) : null)" />
+        <Field Name="reference" Label="Broker's reference (optional)" Value="@Entry?.Reference" autocomplete="off" />
+    }
+</div>
+@if (Came)
+{
+    @if (Entry is null) { <FarPriceCheck /> }
+    <label class="check"><input type="checkbox" name="cost_exact" value="true" checked="@Exact" />The cost is exact, not an estimate</label>
+}
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public HoldingEntryKind Kind { get; set; }
+    /// <summary>The entry to edit; null to add one.</summary>
+    [Parameter] public HoldingEntry? Entry { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>What the last price is, once it is known what the entry is for.</summary>
+    [Parameter] public string? PriceHint { get; set; }
+
+    private bool Came => Kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.TransferIn;
+
+    private bool Exact => Form.Refused is { } refused ? refused.Values.ContainsKey("cost_exact") : Entry?.CostBasis == CostBasis.Exact;
+
+    private bool IsDividend => Kind is HoldingEntryKind.Dividend or HoldingEntryKind.Reinvested;
+
+    private string DateLabel => Kind switch
+    {
+        HoldingEntryKind.AlreadyOwn => "Count from",
+        HoldingEntryKind.Dividend or HoldingEntryKind.Reinvested => "Date it was paid",
+        HoldingEntryKind.TransferIn or HoldingEntryKind.TransferOut => "Date of the transfer",
+        HoldingEntryKind.Correction => "Date of the statement",
+        _ => "Date of the trade",
+    };
+
+    private string? DateHint => Kind switch
+    {
+        HoldingEntryKind.AlreadyOwn => "The account's balance comes from what it holds from this day on.",
+        HoldingEntryKind.Buy or HoldingEntryKind.Sell => "Not the day the money moved.",
+        _ => null,
+    };
+
+    private string UnitsLabel => Kind switch { HoldingEntryKind.Reinvested => "Units received", HoldingEntryKind.Correction => "Units there should be", _ => "Units" };
+
+    private string? Units => Entry is null ? null : UnitText.UnitsForInput(Entry.UnitsE8);
+
+    private static string? Optional(long? cents) => cents is { } some ? MoneyText.ForInput(some) : null;
+}

@@ -1,0 +1,14 @@
+@page "/prospera/accounts/{id:guid}/reconcile/discard"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits ReconcilePanelBase
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Discard this reconciliation?" Subtitle="@($"{Account.Name}, statement of {DayText.Short(Open.StatementDate)}")" Back="@Back">
+    <PostForm Action="@($"{Back}/discard")" Submit="Discard" Danger="true" Keep="Keep it" Said="Discarded">
+        <input type="hidden" name="reconciliation" value="@Open.Id" />
+        <input type="hidden" name="version" value="@Open.Version" />
+        <p>The ticks are forgotten. Your transactions stay as they are.</p>
+    </PostForm>
+</PanelPage>

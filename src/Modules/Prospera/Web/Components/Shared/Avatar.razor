@@ -1,0 +1,11 @@
+@* A person's initial in their colour and shape. Always beside their name. *@
+<span class="@($"avatar {(Order is >= 1 and <= 3 ? $"avatar--p{Order}" : "")}".TrimEnd())" aria-hidden="true">@Initial</span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>The person's place, from 1, in the order ListPeopleAsync gives.</summary>
+    [Parameter] public int Order { get; set; }
+
+    private string Initial => Name.Length == 0 ? "" : System.Globalization.StringInfo.GetNextTextElement(Name).ToUpperInvariant();
+}

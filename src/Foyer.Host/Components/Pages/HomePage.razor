@@ -12,7 +12,11 @@
         <div class="col">
             <AssistantsWaiting Asks="asks" />
             @Cards(true)
-            <AttentionList Parts="attention" OnHome="true" Asked="asks.Count > 0" />
+            @* What's left out may be all there was, so the kept page doesn't say that nothing needs a look. *@
+            @if (!kept || attention.Any(p => p.Answer is { Count: > 0 }))
+            {
+                <AttentionList Parts="attention" OnHome="true" Asked="asks.Count > 0" />
+            }
         </div>
         <div class="col">
             @Cards(false)
@@ -30,19 +34,25 @@
     private IReadOnlyList<FromPart<List<AttentionItem>>> attention = [];
     private IReadOnlyList<AssistantAsk> asks = [];
     private string today = "";
+    private bool kept;
+
+    /// <summary>Asked by the service worker (js/sw.js) for the Home it saves: without the parts that keep nothing on a device.</summary>
+    private const string Kept = "X-Foyer-Kept";
 
     protected override async Task OnInitializedAsync()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane");
         today = TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
         var asked = Gateway.CardsAsync(Context.User, Context.RequestAborted);
+        kept = Context.Request.Headers.ContainsKey(Kept);
         attention = await Gateway.AttentionAsync(Context.User, Context.RequestAborted);
+        if (kept) attention = [.. attention.Where(p => !p.Part.KeepsNothing)];
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         cards = await asked;
     }
 
     private RenderFragment Cards(bool wide) => @<text>
-        @foreach (var card in cards!.Where(c => c.Answer != "" && WideOf(c.Part) == wide))
+        @foreach (var card in cards!.Where(c => c.Answer != "" && WideOf(c.Part) == wide && !(kept && c.Part.KeepsNothing)))
         {
             if (card.Answer is null)
             {

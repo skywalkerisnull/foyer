@@ -1,0 +1,58 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Prospera.Server.Data;
+
+public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : DbContext(options)
+{
+    public DbSet<PersonEntity> People => Set<PersonEntity>();
+    public DbSet<AccountEntity> Accounts => Set<AccountEntity>();
+    public DbSet<RecordedValueEntity> RecordedValues => Set<RecordedValueEntity>();
+    public DbSet<TransactionEntity> Transactions => Set<TransactionEntity>();
+    public DbSet<TransactionSplitEntity> TransactionSplits => Set<TransactionSplitEntity>();
+    public DbSet<CategoryEntity> Categories => Set<CategoryEntity>();
+    public DbSet<CategoryRuleEntity> CategoryRules => Set<CategoryRuleEntity>();
+    public DbSet<ImportEntity> Imports => Set<ImportEntity>();
+    public DbSet<AccountNumberEntity> AccountNumbers => Set<AccountNumberEntity>();
+    public DbSet<AccountNumberKeyEntity> AccountNumberKeys => Set<AccountNumberKeyEntity>();
+    public DbSet<ImportAnswerEntity> ImportAnswers => Set<ImportAnswerEntity>();
+    public DbSet<ImportGivenIdEntity> ImportGivenIds => Set<ImportGivenIdEntity>();
+    public DbSet<ImportFileEntity> ImportFiles => Set<ImportFileEntity>();
+    public DbSet<ImportRecognisedEntity> ImportRecognised => Set<ImportRecognisedEntity>();
+    public DbSet<AccountCsvMappingEntity> AccountCsvMappings => Set<AccountCsvMappingEntity>();
+    public DbSet<AccountTermsEntity> AccountTerms => Set<AccountTermsEntity>();
+    public DbSet<AccountOffsetEntity> AccountOffsets => Set<AccountOffsetEntity>();
+    public DbSet<PayDetailEntity> PayDetails => Set<PayDetailEntity>();
+    public DbSet<RentalDetailEntity> RentalDetails => Set<RentalDetailEntity>();
+    public DbSet<PersonTaxEntity> PersonTax => Set<PersonTaxEntity>();
+    public DbSet<AssumptionsEntity> Assumptions => Set<AssumptionsEntity>();
+    public DbSet<RecurringItemEntity> RecurringItems => Set<RecurringItemEntity>();
+    public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
+    public DbSet<RecurringDismissalEntity> RecurringDismissals => Set<RecurringDismissalEntity>();
+    public DbSet<BudgetEntity> Budgets => Set<BudgetEntity>();
+    public DbSet<OwedOpeningEntity> OwedOpenings => Set<OwedOpeningEntity>();
+    public DbSet<BudgetAccountEntity> BudgetAccounts => Set<BudgetAccountEntity>();
+    public DbSet<EnvelopeEntity> Envelopes => Set<EnvelopeEntity>();
+    public DbSet<EnvelopeCategoryEntity> EnvelopeCategories => Set<EnvelopeCategoryEntity>();
+    public DbSet<EnvelopeAccountEntity> EnvelopeAccounts => Set<EnvelopeAccountEntity>();
+    public DbSet<EnvelopeMoveEntity> EnvelopeMoves => Set<EnvelopeMoveEntity>();
+    public DbSet<GoalEntity> Goals => Set<GoalEntity>();
+    public DbSet<SecurityEntity> Securities => Set<SecurityEntity>();
+    public DbSet<SecurityPastCodeEntity> SecurityPastCodes => Set<SecurityPastCodeEntity>();
+    public DbSet<SecuritySplitEntity> SecuritySplits => Set<SecuritySplitEntity>();
+    public DbSet<SecurityPriceEntity> SecurityPrices => Set<SecurityPriceEntity>();
+    public DbSet<HoldingEntryEntity> HoldingEntries => Set<HoldingEntryEntity>();
+    public DbSet<ScenarioEntity> Scenarios => Set<ScenarioEntity>();
+    public DbSet<ScenarioChangeEntity> ScenarioChanges => Set<ScenarioChangeEntity>();
+    public DbSet<ReconciliationEntity> Reconciliations => Set<ReconciliationEntity>();
+    public DbSet<ReconciliationTickEntity> ReconciliationTicks => Set<ReconciliationTickEntity>();
+    public DbSet<AssistantAgreementEntity> AssistantAgreements => Set<AssistantAgreementEntity>();
+    public DbSet<AssistantCallEntity> AssistantCalls => Set<AssistantCallEntity>();
+    public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
+
+    /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.ApplyConfigurationsFromAssembly(typeof(ProsperaDbContext).Assembly);
+        model.HasDbFunction(() => Prospera.Server.Budgets.BudgetLines.WidthBucket(default, default!)).HasName("width_bucket").IsBuiltIn();
+    }
+}

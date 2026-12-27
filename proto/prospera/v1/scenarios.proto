@@ -1,0 +1,802 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+import "prospera/v1/forecast.proto";
+import "prospera/v1/frequency.proto";
+import "prospera/v1/recurring.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// What-if scenarios: named lists of changes to the forecast, and how they compare.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole
+// cents, rates are in basis points (hundredths of a percent), and percentages of an amount are in hundredths of a
+// percent of what it was before: 10000 leaves it as it is. A scenario names the household's own accounts and
+// items, so it follows them as they change. One of its changes that can't be made is left out of a run, with the
+// reason.
+service ScenarioService {
+  // Lists the scenarios by name, with their changes.
+  rpc ListScenarios(ListScenariosRequest) returns (ListScenariosResponse) {
+    option (google.api.http) = {get: "/v1/scenarios"};
+  }
+
+  // Reads one scenario.
+  rpc GetScenario(GetScenarioRequest) returns (GetScenarioResponse) {
+    option (google.api.http) = {
+      get: "/v1/scenarios/{id}"
+      response_body: "scenario"
+    };
+  }
+
+  // Adds a scenario without changes.
+  rpc CreateScenario(CreateScenarioRequest) returns (CreateScenarioResponse) {
+    option (google.api.http) = {
+      post: "/v1/scenarios"
+      body: "*"
+      response_body: "scenario"
+    };
+  }
+
+  // Changes a scenario's name and note. ABORTED when they changed since the version given.
+  rpc UpdateScenario(UpdateScenarioRequest) returns (UpdateScenarioResponse) {
+    option (google.api.http) = {
+      put: "/v1/scenarios/{id}"
+      body: "*"
+      response_body: "scenario"
+    };
+  }
+
+  // Removes a scenario and its changes. Nothing else is affected.
+  rpc DeleteScenario(DeleteScenarioRequest) returns (DeleteScenarioResponse) {
+    option (google.api.http) = {delete: "/v1/scenarios/{id}"};
+  }
+
+  // Adds a scenario with the same changes as another.
+  rpc CopyScenario(CopyScenarioRequest) returns (CopyScenarioResponse) {
+    option (google.api.http) = {
+      post: "/v1/scenarios/{id}:copy"
+      body: "*"
+      response_body: "scenario"
+    };
+  }
+
+  // Adds a change after a scenario's others. What it names must be there once they are made. FAILED_PRECONDITION
+  // when the scenario has 100 already.
+  rpc AddChange(AddChangeRequest) returns (AddChangeResponse) {
+    option (google.api.http) = {
+      post: "/v1/scenarios/{scenario_id}/changes"
+      body: "*"
+      response_body: "scenario"
+    };
+  }
+
+  // Replaces a change with another of the same kind. ABORTED when it changed since the version given.
+  rpc UpdateChange(UpdateChangeRequest) returns (UpdateChangeResponse) {
+    option (google.api.http) = {
+      put: "/v1/scenarios/{scenario_id}/changes/{id}"
+      body: "*"
+      response_body: "scenario"
+    };
+  }
+
+  // Removes a change. Later ones that name what it added are then left out of a run.
+  rpc RemoveChange(RemoveChangeRequest) returns (RemoveChangeResponse) {
+    option (google.api.http) = {
+      delete: "/v1/scenarios/{scenario_id}/changes/{id}"
+      response_body: "scenario"
+    };
+  }
+
+  // Moves a change to another place in its scenario. Changes are made in order.
+  rpc MoveChange(MoveChangeRequest) returns (MoveChangeResponse) {
+    option (google.api.http) = {
+      post: "/v1/scenarios/{scenario_id}/changes/{id}:move"
+      body: "*"
+      response_body: "scenario"
+    };
+  }
+
+  // Runs the baseline and up to three combinations of scenarios over the same days. Nothing is stored.
+  // FAILED_PRECONDITION when the amounts are too large to forecast.
+  rpc CompareScenarios(CompareScenariosRequest) returns (CompareScenariosResponse) {
+    option (google.api.http) = {
+      post: "/v1/scenarios:compare"
+      body: "*"
+    };
+  }
+
+  // Runs the baseline and the same with some changes made, without a scenario. Nothing is stored. FAILED_PRECONDITION
+  // when the amounts are too large to forecast.
+  rpc TryChanges(TryChangesRequest) returns (TryChangesResponse) {
+    option (google.api.http) = {
+      post: "/v1/scenarios:try"
+      body: "*"
+    };
+  }
+}
+
+// A named list of changes to the forecast.
+message Scenario {
+  // The scenario's id.
+  string id = 1;
+  // What it is called.
+  string name = 2;
+  // Anything worth remembering about it.
+  string note = 3;
+  // Who added it. Empty when they have been deleted.
+  string created_by_person_id = 4;
+  // Its changes, in the order they are made.
+  repeated ScenarioChange changes = 5;
+  // Changes each time the name or note is saved. Send it back when changing them.
+  uint32 version = 6;
+}
+
+// One change to the forecast.
+message ScenarioChange {
+  // The change's id. A flow or pay that it adds has the same one.
+  string id = 1;
+  // What it does, in a few words. Not read when saving.
+  string summary = 2;
+  // Changes each time it is saved or moved. Send it back when changing it.
+  uint32 version = 3;
+  // What it does.
+  oneof change {
+    // A loan or savings account gets a rate of its own from a day on, whatever it was to be.
+    SetRateChange set_rate = 4;
+    // Rates go up or down from a day on. A loan with a fixed rate is passed by until that ends.
+    ShiftRatesChange shift_rates = 5;
+    // A loan is repaid by a chosen amount, or more or less often, from a day on.
+    SetRepaymentChange set_repayment = 6;
+    // A loan switches to or from interest only on a day.
+    SetRepaymentTypeChange set_repayment_type = 7;
+    // A loan gets a new rate and term on a day, and is no longer fixed.
+    RefinanceChange refinance = 8;
+    // Money moves once.
+    OneOffChange one_off = 9;
+    // A new income, bill or transfer. Later changes name it by this change's id.
+    AddFlowChange add_flow = 10;
+    // An income without pay details, a bill or a transfer changes from a day on. Give an amount or a percentage.
+    ChangeFlowChange change_flow = 11;
+    // An income without pay details, a bill or a transfer stops.
+    EndFlowChange end_flow = 12;
+    // Week-to-week spending changes between two days. Give an amount or a percentage.
+    ChangeSpendingChange change_spending = 13;
+    // A pay changes between two days: another salary, or a part of it, such as 0 for unpaid leave.
+    ChangePayChange change_pay = 14;
+    // A new pay. Later changes name it by this change's id.
+    AddPayChange add_pay = 15;
+    // A car is bought, with a loan for what the deposit doesn't cover. The loan's rate is fixed.
+    BuyCarChange buy_car = 16;
+    // A home or an investment property is bought, with a loan for what the deposit doesn't cover.
+    BuyPropertyChange buy_property = 17;
+    // An assumption is another figure for the whole run. A growth rate replaces that of every account of its kind, those
+    // that other changes buy included.
+    SetAssumptionChange set_assumption = 18;
+  }
+}
+
+// Whose rates move.
+enum RateScope {
+  // Not given.
+  RATE_SCOPE_UNSPECIFIED = 0;
+  // Loans that aren't fixed.
+  RATE_SCOPE_VARIABLE_LOANS = 1;
+  // Savings accounts.
+  RATE_SCOPE_SAVINGS = 2;
+  // Both.
+  RATE_SCOPE_BOTH = 3;
+}
+
+// How an amount rises.
+enum Indexation {
+  // Not given.
+  INDEXATION_UNSPECIFIED = 0;
+  // It doesn't.
+  INDEXATION_NONE = 1;
+  // With inflation.
+  INDEXATION_INFLATION = 2;
+  // With wages.
+  INDEXATION_WAGES = 3;
+  // By a rate of its own.
+  INDEXATION_OWN = 4;
+}
+
+// A loan or savings account gets a rate of its own from a day on, whatever it was to be.
+message SetRateChange {
+  // The loan or savings account.
+  string account_id = 1;
+  // The first day of it.
+  google.type.Date from = 2;
+  // The yearly rate.
+  int32 rate_bp = 3;
+}
+
+// Rates go up or down from a day on. A loan with a fixed rate is passed by until that ends.
+message ShiftRatesChange {
+  // Whose rates.
+  RateScope scope = 1;
+  // The first day of it.
+  google.type.Date from = 2;
+  // How far, negative for down.
+  int32 delta_bp = 3;
+}
+
+// A loan is repaid by a chosen amount, or more or less often, from a day on.
+message SetRepaymentChange {
+  // The loan.
+  string loan_id = 1;
+  // The first day of it.
+  google.type.Date from = 2;
+  // What to repay each time. The minimum is repaid when this is less, or zero.
+  int64 repayment_cents = 3;
+  // How often, or not given to keep it. Not once.
+  Frequency frequency = 4;
+}
+
+// A loan switches to or from interest only on a day.
+message SetRepaymentTypeChange {
+  // The loan.
+  string loan_id = 1;
+  // The first day of it.
+  google.type.Date from = 2;
+  // What each repayment covers.
+  RepaymentType repayment_type = 3;
+  // The last day of interest only. Left out, it lasts for the rest of the term.
+  google.type.Date interest_only_until = 4;
+}
+
+// A loan gets a new rate and term on a day, and is no longer fixed.
+message RefinanceChange {
+  // The loan.
+  string loan_id = 1;
+  // The day.
+  google.type.Date on = 2;
+  // The new yearly rate.
+  int32 rate_bp = 3;
+  // The day the loan must be cleared by.
+  google.type.Date term_ends = 4;
+  // What the change costs.
+  int64 costs_cents = 5;
+  // The account that pays that. May be empty when it costs nothing.
+  string costs_from_account_id = 6;
+}
+
+// Money moves once.
+message OneOffChange {
+  // The day.
+  google.type.Date on = 1;
+  // The account it leaves, or empty for money from outside.
+  string from_account_id = 2;
+  // The account it goes to, or empty when it is spent.
+  string to_account_id = 3;
+  // How much.
+  int64 amount_cents = 4;
+  // What it is.
+  string name = 5;
+}
+
+// A new income, bill or transfer. Later changes name it by this change's id.
+message AddFlowChange {
+  // What it is.
+  string name = 1;
+  // Whether it is income, a bill or a transfer.
+  RecurringKind kind = 2;
+  // The account it goes into, or out of for a bill or transfer.
+  string account_id = 3;
+  // The account a transfer goes to. Empty otherwise.
+  string to_account_id = 4;
+  // How much each time.
+  int64 amount_cents = 5;
+  // How often.
+  Frequency frequency = 6;
+  // Its first day.
+  google.type.Date first = 7;
+  // The last day it can come, or not set.
+  google.type.Date last = 8;
+  // How the amount rises, each 1 July. Fixed when not given.
+  Indexation indexation = 9;
+  // The yearly rise, when it has its own.
+  int32 own_rate_bp = 10;
+  // Whether income is taxed with the rest of the account's owners' income.
+  bool taxable = 11;
+}
+
+// An income without pay details, a bill or a transfer changes from a day on. Give an amount or a percentage.
+message ChangeFlowChange {
+  // The recurring item, or the change that added it.
+  string flow_id = 1;
+  // The first day of it.
+  google.type.Date from = 2;
+  // The new amount.
+  optional int64 amount_cents = 3;
+  // The new amount as a percentage of the old.
+  optional int32 percent_bp = 4;
+}
+
+// An income without pay details, a bill or a transfer stops.
+message EndFlowChange {
+  // The recurring item, or the change that added it.
+  string flow_id = 1;
+  // The first day without it.
+  google.type.Date on = 2;
+}
+
+// Week-to-week spending changes between two days. Give an amount or a percentage.
+message ChangeSpendingChange {
+  // The envelope, the budget when it has none, or empty for all spending, which only a percentage can change.
+  string spending_id = 1;
+  // The first day of it.
+  google.type.Date from = 2;
+  // The last day of it, or not set when it lasts.
+  google.type.Date to = 3;
+  // The new weekly amount.
+  optional int64 weekly_cents = 4;
+  // The new amount as a percentage of the old.
+  optional int32 percent_bp = 5;
+}
+
+// A pay changes between two days: another salary, or a part of it, such as 0 for unpaid leave.
+message ChangePayChange {
+  // The recurring item with the pay details, or the change that added it.
+  string pay_id = 1;
+  // The first day of it.
+  google.type.Date from = 2;
+  // The last day of it, or not set when it lasts.
+  google.type.Date to = 3;
+  // The new pay before tax a year. What arrives after tax is then estimated.
+  optional int64 gross_yearly_cents = 4;
+  // The part of the pay that is worked.
+  optional int32 percent_bp = 5;
+}
+
+// A new pay. Later changes name it by this change's id.
+message AddPayChange {
+  // What it is.
+  string name = 1;
+  // Who earns it.
+  string person_id = 2;
+  // The account it is paid into.
+  string account_id = 3;
+  // The pay before tax a year, or all of one that comes once.
+  int64 gross_yearly_cents = 4;
+  // How often. Once is for something like a bonus: when what arrives isn't given, the tax it adds to a year of the
+  // person's other pay is taken off.
+  Frequency frequency = 5;
+  // Its first day.
+  google.type.Date first = 6;
+  // The last day it can come, or not set.
+  google.type.Date last = 7;
+  // What arrives each time. Estimated when not given.
+  optional int64 net_per_pay_cents = 8;
+  // What goes to super before tax each time.
+  int64 sacrifice_per_pay_cents = 9;
+  // The super account, or empty.
+  string super_account_id = 10;
+}
+
+// A car is bought, with a loan for what the deposit doesn't cover. The loan's rate is fixed.
+message BuyCarChange {
+  // The day.
+  google.type.Date on = 1;
+  // What to call it.
+  string name = 2;
+  // The price.
+  int64 price_cents = 3;
+  // What is paid on the day.
+  int64 deposit_cents = 4;
+  // The account that comes from. May be empty without a deposit.
+  string deposit_from_account_id = 5;
+  // The loan's yearly rate.
+  int32 rate_bp = 6;
+  // The loan's term.
+  int32 months = 7;
+  // How often it is repaid. Not once.
+  Frequency frequency = 8;
+  // The account it is repaid from. May be empty without a loan.
+  string paid_from_account_id = 9;
+  // What the car loses in value a year.
+  int32 depreciation_bp = 10;
+  // Who owns the car and owes the loan.
+  repeated AccountOwner owners = 11;
+}
+
+// A home or an investment property is bought, with a loan for what the deposit doesn't cover.
+message BuyPropertyChange {
+  // The day.
+  google.type.Date on = 1;
+  // What to call it.
+  string name = 2;
+  // The price.
+  int64 price_cents = 3;
+  // What is paid on the day.
+  int64 deposit_cents = 4;
+  // The account that and the costs come from. May be empty without either.
+  string deposit_from_account_id = 5;
+  // What buying costs, stamp duty included.
+  int64 costs_cents = 6;
+  // The loan's yearly rate.
+  int32 rate_bp = 7;
+  // The loan's term.
+  int32 years = 8;
+  // What each repayment covers.
+  RepaymentType repayment_type = 9;
+  // For an interest-only loan, how long that lasts. Zero for its whole term.
+  int32 interest_only_years = 10;
+  // The account that repays the loan, pays the running costs and gets the rent. May be empty without any.
+  string paid_from_account_id = 11;
+  // Who owns the property and owes the loan.
+  repeated AccountOwner owners = 12;
+  // What it gains in value a year.
+  int32 growth_bp = 13;
+  // What it costs a year to own, such as rates and insurance.
+  int64 yearly_costs_cents = 14;
+  // Whether it is let. The next three are only for one that is.
+  bool investment = 15;
+  // The rent a week.
+  int64 weekly_rent_cents = 16;
+  // The capital works deduction a year.
+  int64 capital_works_yearly_cents = 17;
+  // Whether it is newly built, so that a loss can reduce other income.
+  bool new_build = 18;
+}
+
+// An assumption is another figure for the whole run. A growth rate replaces that of every account of its kind, those
+// that other changes buy included.
+message SetAssumptionChange {
+  // Which.
+  AssumptionKey assumption = 1;
+  // The yearly rate.
+  int32 value_bp = 2;
+}
+
+// Asks for the scenarios.
+message ListScenariosRequest {}
+
+// The scenarios.
+message ListScenariosResponse {
+  // By name.
+  repeated Scenario scenarios = 1;
+}
+
+// Asks for a scenario.
+message GetScenarioRequest {
+  // The scenario's id.
+  string id = 1;
+}
+
+// The scenario.
+message GetScenarioResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// The scenario to add.
+message CreateScenarioRequest {
+  // What to call it, at most 60 characters.
+  string name = 1;
+  // A note, at most 500 characters.
+  string note = 2;
+}
+
+// What was added.
+message CreateScenarioResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// The new name and note.
+message UpdateScenarioRequest {
+  // The scenario's id.
+  string id = 1;
+  // The version this change was made from.
+  uint32 version = 2;
+  // What to call it, at most 60 characters.
+  string name = 3;
+  // A note, at most 500 characters.
+  string note = 4;
+}
+
+// The result.
+message UpdateScenarioResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// The scenario to remove.
+message DeleteScenarioRequest {
+  // The scenario's id.
+  string id = 1;
+}
+
+// Nothing.
+message DeleteScenarioResponse {}
+
+// The scenario to copy.
+message CopyScenarioRequest {
+  // The scenario's id.
+  string id = 1;
+  // What to call the copy. "Copy of" and the name when empty.
+  string name = 2;
+}
+
+// The copy.
+message CopyScenarioResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// The change to add.
+message AddChangeRequest {
+  // The scenario's id.
+  string scenario_id = 1;
+  // The change. Its id and version are not read.
+  ScenarioChange change = 2;
+}
+
+// The result.
+message AddChangeResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// The change to replace.
+message UpdateChangeRequest {
+  // The scenario's id.
+  string scenario_id = 1;
+  // The change's id.
+  string id = 2;
+  // What it should be, with the version it was made from. Its id is not read.
+  ScenarioChange change = 3;
+}
+
+// The result.
+message UpdateChangeResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// The change to remove.
+message RemoveChangeRequest {
+  // The scenario's id.
+  string scenario_id = 1;
+  // The change's id.
+  string id = 2;
+}
+
+// The result.
+message RemoveChangeResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// The change to move.
+message MoveChangeRequest {
+  // The scenario's id.
+  string scenario_id = 1;
+  // The change's id.
+  string id = 2;
+  // Its new place, from 1. One past the end is the end.
+  int32 position = 3;
+}
+
+// The result.
+message MoveChangeResponse {
+  // The scenario as it is now.
+  Scenario scenario = 1;
+}
+
+// Scenarios run together.
+message Combination {
+  // The scenarios, in the order their changes are made. None is the baseline.
+  repeated string scenario_ids = 1;
+}
+
+// What to compare with the baseline.
+message CompareScenariosRequest {
+  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  int32 years = 1;
+  // At most three.
+  repeated Combination combinations = 2;
+}
+
+// The baseline and each combination, over the same days. All of it is an estimate.
+message CompareScenariosResponse {
+  // The forecast without changes.
+  ScenarioResult baseline = 1;
+  // One for each combination asked for, in the same order.
+  repeated ScenarioResult combinations = 2;
+}
+
+// What to try.
+message TryChangesRequest {
+  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  int32 years = 1;
+  // The changes, 1 to 20, in the order they are made. Their ids and versions are not read, so none can name what another
+  // adds.
+  repeated ScenarioChange changes = 2;
+}
+
+// The baseline and the same with the changes, over the same days. All of it is an estimate.
+message TryChangesResponse {
+  // The forecast without changes.
+  ScenarioResult baseline = 1;
+  // The forecast with them. It has no scenario ids.
+  ScenarioResult changed = 2;
+}
+
+// One of the forecasts compared.
+message ScenarioResult {
+  // The scenarios in it, in order.
+  repeated string scenario_ids = 1;
+  // It in a few figures.
+  ScenarioSummary summary = 2;
+  // The whole of it, for the household, as RunForecast gives it. What was left out is in it.
+  RunForecastResponse forecast = 3;
+}
+
+// A forecast in a few figures. Differences are this one less the baseline.
+message ScenarioSummary {
+  // Net worth on the last day.
+  int64 end_net_worth_cents = 1;
+  // How far that is from the baseline's.
+  int64 net_worth_difference_cents = 2;
+  // Interest charged on every loan and card.
+  int64 interest_charged_cents = 3;
+  // Each debt that owed anything. A card paid in full is not one.
+  repeated DebtCleared debts = 4;
+  // The least there is in the everyday, offset and savings accounts together at the end of a day.
+  int64 lowest_cash_cents = 5;
+  // The first day of that.
+  google.type.Date lowest_cash_on = 6;
+  // Tax bills less refunds.
+  int64 tax_settled_cents = 7;
+  // The envelopes that spend more or less because the scenarios change what a loan paid from them is repaid.
+  repeated EnvelopeSpared spared = 8;
+  // Week-to-week money, and how far it is from the baseline's.
+  WeekToWeek week_to_week = 9;
+  // The everyday, offset and savings accounts that close a day below zero.
+  repeated AccountBelowZero below_zero = 10;
+  // The household's goals in their order, and when the forecast has each.
+  repeated GoalAhead goals = 11;
+}
+
+// What is left over: money in less money out, as the forecast's points have them, so loan repayments are out and transfers
+// between the household's own everyday, offset and savings accounts are neither. Money that moves only once and tax settled are
+// apart from it. The differences of the stretches, once and tax_difference_cents add up to the difference in the points' money
+// in, less money out, and one-off.
+message WeekToWeek {
+  // The whole forecast in order, without gaps. A new one begins where the difference from the baseline becomes another.
+  repeated MoneyStretch stretches = 1;
+  // What moves only once, less the same in the baseline, in order of date.
+  repeated MoneyOnce once = 2;
+  // How much more tax is refunded, or less is billed, over the forecast.
+  int64 tax_difference_cents = 3;
+}
+
+// Some days through which the difference is about the same.
+message MoneyStretch {
+  // The first day.
+  google.type.Date from = 1;
+  // The last day.
+  google.type.Date to = 2;
+  // How much more is left over than in the baseline, over all of these days. Negative for less.
+  int64 difference_cents = 3;
+  // The same as an average week.
+  int64 weekly_difference_cents = 4;
+  // What is left over in an average week. Negative when more goes out than comes in.
+  int64 weekly_left_cents = 5;
+  // Whether the days are too few to average, under eight weeks. Then only difference_cents means anything.
+  bool short = 6;
+  // How much less envelopes spend in an average week because a changed repayment takes more of them. It is in the difference.
+  // Negative when they spend more.
+  int64 weekly_spared_cents = 7;
+  // Each person's part of the difference, by their share of the accounts it is on. The parts add up to it.
+  repeated PersonMoney people = 8;
+  // The average week's difference over the first 365 days. Not set for a stretch under two years.
+  optional int64 first_year_weekly_cents = 9;
+  // The same over the last 365 days.
+  optional int64 last_year_weekly_cents = 10;
+  // How much less envelopes spend over all of these days because a changed repayment takes more of them.
+  int64 spared_cents = 11;
+  // How much more there is to spend or save than in the baseline, over all of these days: the difference less spared_cents, because
+  // money that an envelope gives up to a repayment is not spare.
+  int64 to_use_cents = 12;
+  // The same as an average week.
+  int64 weekly_to_use_cents = 13;
+  // How much less is spent week to week than in the baseline for any other reason, as an average week. It is in the difference.
+  // Negative when more is.
+  int64 weekly_cut_cents = 14;
+  // The average week's to_use_cents over the first 365 days. Not set for a stretch under two years.
+  optional int64 first_year_to_use_cents = 15;
+  // The same over the last 365 days.
+  optional int64 last_year_to_use_cents = 16;
+}
+
+// One person's part of a difference.
+message PersonMoney {
+  // The person's id.
+  string person_id = 1;
+  // Their part over all of the days.
+  int64 difference_cents = 2;
+  // The same as an average week.
+  int64 weekly_difference_cents = 3;
+  // Their part of the stretch's to_use_cents. The parts add up to it.
+  int64 to_use_cents = 4;
+  // The same as an average week.
+  int64 weekly_to_use_cents = 5;
+}
+
+// Money that moves on one day only.
+message MoneyOnce {
+  // What it is.
+  string name = 1;
+  // The day.
+  google.type.Date on = 2;
+  // How much more the everyday, offset and savings accounts get. Negative when it leaves them.
+  int64 cents = 3;
+}
+
+// An account that closes some days below zero.
+message AccountBelowZero {
+  // The account's id.
+  string account_id = 1;
+  // Its name.
+  string name = 2;
+  // The first of those days.
+  google.type.Date from = 3;
+  // The lowest it closes at.
+  int64 lowest_cents = 4;
+  // The first day of that.
+  google.type.Date lowest_on = 5;
+  // How many days it closes below zero, in one run or several.
+  int32 days = 6;
+}
+
+// When the forecast has a goal, by month ends as ListGoalProgress has it, and no more than ten years ahead.
+message GoalAhead {
+  // The goal's id.
+  string goal_id = 1;
+  // Its name.
+  string name = 2;
+  // The day it is wanted by, or not set.
+  google.type.Date wanted_by = 3;
+  // Whether the forecast tells anything about it: not for a goal that isn't on one of the forecast's accounts.
+  bool in_forecast = 4;
+  // The first month end that has it, or the forecast's first day when it is there already. Not set when none has.
+  google.type.Date reached_on = 5;
+  // The first month end after that at which there isn't enough any more, or not set.
+  google.type.Date short_again_on = 6;
+  // The first month end after that which has it again, or not set.
+  google.type.Date back_on = 7;
+  // Whether there is enough at the end of wanted_by itself. False when that isn't set.
+  bool in_time = 8;
+  // Whether the last month end looked at has it: false when it is lost for good, even after coming back once.
+  bool kept = 9;
+  // Whether it is on an envelope, which no forecast follows.
+  bool on_envelope = 10;
+}
+
+// What a changed repayment does to the rest of the envelope it is paid from. It is part of the difference in net worth.
+message EnvelopeSpared {
+  // The envelope's id.
+  string envelope_id = 1;
+  // Its name.
+  string name = 2;
+  // How much less is spent from it over the forecast, because a higher repayment takes more of it. Negative when more is
+  // spent, because a lower one leaves more in it.
+  int64 cents = 3;
+}
+
+// When a debt is cleared.
+message DebtCleared {
+  // The account's id.
+  string account_id = 1;
+  // Its name.
+  string name = 2;
+  // The day, or not set while it still owes on the last day.
+  google.type.Date cleared_on = 3;
+}

@@ -1,0 +1,177 @@
+/* Prospera design tokens, the redesign of December 2026. The only file with colour values (ARCH-071).
+   Copy to wwwroot/css/tokens.css and the font to wwwroot/fonts/ .
+   Theme follows the device; <html data-theme="light|dark"> overrides it, and so does data-theme on any element.
+
+   The idea: white, ink and gum green. Surfaces are white on a pale ground, or near black. Text, links, other buttons and what a
+   chart starts from are ink. Gum green, the accent, is the one main action, where you are, today, and how full a bar is.
+   Any other hue is a person (wren blue, banksia orange, gum green) or a state (in, debt, warning), and always has a
+   shape, sign, icon or word with it. Money in is green too, so it keeps its plus sign.
+
+   Contrast (WCAG 2.2), worked out by contrast.mjs beside this file; run `node contrast.mjs` after any change.
+   It fails if text is under 4.5:1, or a mark, control border or focus ring is under 3:1.
+   @contrast-begin
+   ink on ground              light 15.21  dark 16.68  needs 4.5
+   ink-soft on ground         light  6.81  dark  8.94  needs 4.5
+   line-strong on ground      light  3.66  dark  5.68  needs 3
+   focus on ground            light 15.21  dark 18.84  needs 3
+   ink on surface             light 16.65  dark 15.08  needs 4.5
+   ink-soft on surface        light  7.46  dark  8.09  needs 4.5
+   line-strong on surface     light  4.01  dark  5.14  needs 3
+   focus on surface           light 16.65  dark 17.03  needs 3
+   ink on raised              light 16.65  dark 13.43  needs 4.5
+   ink-soft on raised         light  7.46  dark  7.20  needs 4.5
+   line-strong on raised      light  4.01  dark  4.58  needs 3
+   focus on raised            light 16.65  dark 15.16  needs 3
+   ink on sunken              light 13.68  dark 11.42  needs 4.5
+   ink-soft on sunken         light  6.13  dark  6.12  needs 4.5
+   line-strong on sunken      light  3.30  dark  3.89  needs 3
+   focus on sunken            light 13.68  dark 12.90  needs 3
+   in on ground               light  6.37  dark 10.56  needs 4.5
+   debt on ground             light  6.74  dark  9.61  needs 4.5
+   warn on ground             light  6.65  dark 12.02  needs 4.5
+   p1 on ground               light  5.23  dark  6.90  needs 3
+   p2 on ground               light  4.28  dark  6.75  needs 3
+   p3 on ground               light  4.77  dark  7.10  needs 3
+   in on surface              light  6.98  dark  9.55  needs 4.5
+   debt on surface            light  7.38  dark  8.69  needs 4.5
+   warn on surface            light  7.28  dark 10.87  needs 4.5
+   p1 on surface              light  5.72  dark  6.24  needs 3
+   p2 on surface              light  4.69  dark  6.10  needs 3
+   p3 on surface              light  5.23  dark  6.42  needs 3
+   in on raised               light  6.98  dark  8.50  needs 4.5
+   debt on raised             light  7.38  dark  7.73  needs 4.5
+   warn on raised             light  7.28  dark  9.68  needs 4.5
+   p1 on raised               light  5.72  dark  5.55  needs 3
+   p2 on raised               light  4.69  dark  5.43  needs 3
+   p3 on raised               light  5.23  dark  5.72  needs 3
+   s1 on surface              light  7.74  dark  4.01  needs 3
+   s2 on surface              light  4.55  dark  5.52  needs 3
+   s3 on surface              light  3.60  dark  6.44  needs 3
+   s1 on raised               light  7.74  dark  3.57  needs 3
+   s2 on raised               light  4.55  dark  4.92  needs 3
+   s3 on raised               light  3.60  dark  5.74  needs 3
+   on-ink on ink              light 16.65  dark 16.68  needs 4.5
+   on-ink on ink-hover        light 11.57  dark 18.84  needs 4.5
+   on-person on p1            light  5.72  dark  6.90  needs 4.5
+   on-person on p2            light  4.69  dark  6.75  needs 4.5
+   on-person on p3            light  5.23  dark  7.10  needs 4.5
+   accent on ground           light  4.85  dark  8.83  needs 3
+   accent on surface          light  5.31  dark  7.98  needs 3
+   accent on raised           light  5.31  dark  7.11  needs 3
+   accent on sunken           light  4.36  dark  6.05  needs 3
+   on-accent on accent        light  5.31  dark  8.83  needs 4.5
+   on-accent on accent-hover  light  7.66  dark 10.56  needs 4.5
+   in on in-wash              light  5.94  dark  7.96  needs 4.5
+   ink on in-wash             light 14.16  dark 12.57  needs 4.5
+   debt on debt-wash          light  6.21  dark  7.81  needs 4.5
+   ink on debt-wash           light 14.02  dark 13.55  needs 4.5
+   warn on warn-wash          light  6.33  dark  8.42  needs 4.5
+   ink on warn-wash           light 14.47  dark 11.68  needs 4.5
+   focus on ink               light  1.00  dark  1.13  needs 3  (same colour: the 2px gap between them is the surface)
+   @contrast-end */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  /* first path: wwwroot/css; second: beside this file in docs/design */
+  src: url("../fonts/atkinson-hyperlegible-next.woff2") format("woff2"),
+       url("fonts/atkinson-hyperlegible-next.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* surfaces, back to front: the ground, a sheet on it, and what opens over a page (panel, modal, popover) */
+  --c-ground:      light-dark(#f3f5f4, #0f1211);
+  --c-surface:     light-dark(#ffffff, #191d1b);
+  --c-raised:      light-dark(#ffffff, #222725);
+  --c-sunken:      light-dark(#e5eae7, #2d3330);   /* bar tracks, the chosen tab, grey shapes */
+  --c-line:        light-dark(#dfe5e1, #323a36);   /* rules between rows: decoration, never the only boundary */
+  --c-line-strong: light-dark(#75827b, #84908a);   /* control borders, 3:1 */
+
+  /* ink: text, icons, links and every button but the main one */
+  --c-ink:         light-dark(#13211b, #eef2f0);
+  --c-ink-soft:    light-dark(#4b5852, #abb5b0);
+  --c-on-ink:      light-dark(#ffffff, #0f1211);   /* on ink */
+  --c-ink-hover:   light-dark(#2a3d34, #ffffff);
+  --c-focus:       light-dark(#13211b, #ffffff);   /* a 3px ring, 2px away from what it surrounds */
+
+  /* gum green: the chosen area, the bell's count, a primary button, a bar's fill, today. Never text or a link. */
+  --c-accent:      light-dark(#1f7a50, #63c492);
+  --c-accent-hover:light-dark(#175f3e, #7fd3a6);
+  --c-on-accent:   light-dark(#ffffff, #0f1211);
+
+  /* the mark's two leaves. */
+  --c-mark-1:      light-dark(#13211b, #f2f8f4);
+  --c-mark-2:      light-dark(#3f9a6c, #63c492);
+  --c-mark-ground: light-dark(#13211b, #13211b);
+
+  /* people, in order of creation. Always beside a name, and each with its shape: circle, square, diamond. */
+  --c-p1:          light-dark(#2f5fd0, #6f9cf0);   /* wren */
+  --c-p2:          light-dark(#bd5518, #dc863d);   /* banksia */
+  --c-p3:          light-dark(#0c7b60, #2bb1a3);   /* gum */
+  --c-on-person:   light-dark(#ffffff, #0f1211);
+
+  /* states. Always with a sign, word, icon or hatching. */
+  --c-in:          light-dark(#17663f, #7fd3a6);   /* money in, up, done */
+  --c-in-wash:     light-dark(#dff1e6, #17301f);
+  --c-debt:        light-dark(#a3242c, #ff9f9f);   /* debts, over, short, late */
+  --c-debt-wash:   light-dark(#fbe7e6, #3b1c1f);
+  --c-warn:        light-dark(#6f5200, #f0cb5c);   /* wattle: worth a look */
+  --c-warn-wash:   light-dark(#fbefc4, #37300f);
+
+  /* chart series that are not people: scenarios and comparisons. Order is fixed; each also has its own dash pattern
+     and an end label. The baseline is ink. Checked with the dataviz validator, every pair, on --c-surface and
+     --c-raised, light and dark; so are the three people. */
+  --c-s1:          light-dark(#7a2f9c, #a65cc4);
+  --c-s2:          light-dark(#6f7d0a, #8f9a1f);
+  --c-s3:          light-dark(#1492b8, #27afbc);
+
+  --c-scrim:       light-dark(rgb(17 32 26 / .34), rgb(0 0 0 / .5));
+  --shadow-over:   0 18px 48px light-dark(rgb(17 32 26 / .22), rgb(0 0 0 / .6));
+
+  /* type: one family. Weight and size do the work, and nothing is smaller than 14px. */
+  --font: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fs-s: .875rem;      /* 14: the least. Notes, labels under a tab */
+  --fs-m: 1rem;         /* 16: text */
+  --fs-row: 1.0625rem;  /* 17: names, dates and sums in a list, so they read on a phone */
+  --fs-l: 1.25rem;      /* 20: a section's heading */
+  --fs-xl: 1.625rem;    /* 26: a page's or panel's title */
+  --fs-2xl: 2.125rem;   /* 34: a figure that leads a panel */
+  --fs-hero: clamp(2.875rem, 1.9rem + 4.6vw, 4.5rem);   /* the one figure that leads a page */
+  --lh-tight: 1.1;
+  --lh: 1.45;
+  --fw: 400;
+  --fw-medium: 560;
+  --fw-bold: 720;
+  --fw-figure: 780;     /* figures that lead */
+  --track-figure: -.022em;
+
+  /* spacing, in fours */
+  --s-1: .25rem;
+  --s-2: .5rem;
+  --s-3: .75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+  --s-8: 4rem;
+
+  /* shape: sheets are soft, controls a little less, marks in a bar barely */
+  --r-mark: 4px;
+  --r-control: 10px;
+  --r-sheet: 22px;
+  --r-round: 999px;     /* only a person's circle and a switch's ends */
+
+  --tap: 2.75rem;       /* 44px: the least for anything pressed on a phone */
+  --control: 2.5rem;    /* a control's height with a mouse */
+  --rail-w: 5.5rem;
+  --over-w: 28rem;      /* the side panel */
+  --modal-w: 24rem;
+  --page-max: 76rem;
+  --quick: 180ms;       /* a panel opening, and nothing slower */
+}
+
+:root[data-theme="light"], [data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"],  [data-theme="dark"]  { color-scheme: dark; }

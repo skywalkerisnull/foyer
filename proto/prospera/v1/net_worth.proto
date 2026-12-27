@@ -1,0 +1,175 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+import "prospera/v1/categories.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// What the household and each person are worth, and what comes in and goes out.
+//
+// Every method needs the "member" role. Everything is worked out from accounts when asked for. A person's
+// figures are their shares of each account, rounded so that people always add up to the household exactly.
+// Amounts are in whole cents; what is owed and money out are negative.
+service NetWorthService {
+  // Says what the household, each person and each account are worth today.
+  rpc GetNetWorth(GetNetWorthRequest) returns (GetNetWorthResponse) {
+    option (google.api.http) = {get: "/v1/net-worth"};
+  }
+
+  // Gives net worth at each month's end and today. It starts no earlier than the first account does.
+  rpc GetNetWorthHistory(GetNetWorthHistoryRequest) returns (GetNetWorthHistoryResponse) {
+    option (google.api.http) = {get: "/v1/net-worth/history"};
+  }
+
+  // Gives a month's money in and out by category. Transfers of both kinds are left out.
+  rpc GetMoneyInOut(GetMoneyInOutRequest) returns (GetMoneyInOutResponse) {
+    option (google.api.http) = {get: "/v1/money-in-out"};
+  }
+}
+
+// How far back a history goes.
+enum HistoryRange {
+  // Not given: one year.
+  HISTORY_RANGE_UNSPECIFIED = 0;
+  // The last twelve month ends, and today.
+  HISTORY_RANGE_ONE_YEAR = 1;
+  // The last sixty month ends, and today.
+  HISTORY_RANGE_FIVE_YEARS = 2;
+  // Since the first account.
+  HISTORY_RANGE_ALL = 3;
+}
+
+// What is owned and owed.
+message WorthTotals {
+  // What the accounts with a positive balance add up to.
+  int64 assets_cents = 1;
+  // What the accounts with a negative balance add up to: zero or negative.
+  int64 debts_cents = 2;
+  // Assets and debts together.
+  int64 net_cents = 3;
+}
+
+// One person's part of an amount.
+message PersonAmount {
+  // The person's id.
+  string person_id = 1;
+  // Their part.
+  int64 amount_cents = 2;
+}
+
+// What one person is worth.
+message PersonWorth {
+  // The person's id.
+  string person_id = 1;
+  // What they are called.
+  string display_name = 2;
+  // Their shares of the accounts they own.
+  WorthTotals totals = 3;
+}
+
+// What one account is worth, and to whom.
+message AccountWorth {
+  // The account's id.
+  string account_id = 1;
+  // What it is called.
+  string name = 2;
+  // What it is.
+  AccountKind kind = 3;
+  // Its balance today.
+  int64 balance_cents = 4;
+  // Each owner's part of the balance, in the order the people were added.
+  repeated PersonAmount owners = 5;
+  // The date of the recorded value the balance is from, or the oldest price's among what it holds; not set when it comes
+  // from transactions.
+  google.type.Date value_date = 6;
+  // Whether that value is more than 90 days old, so its date should be shown with it.
+  bool value_is_old = 7;
+}
+
+// Asks what everything is worth today.
+message GetNetWorthRequest {}
+
+// What everything is worth today.
+message GetNetWorthResponse {
+  // Today, where the household lives.
+  google.type.Date date = 1;
+  // The household's totals.
+  WorthTotals household = 2;
+  // Everyone's totals, in the order the people were added.
+  repeated PersonWorth people = 3;
+  // The accounts that count today, by name. One with no value yet is left out.
+  repeated AccountWorth accounts = 4;
+}
+
+// Asks for net worth over time.
+message GetNetWorthHistoryRequest {
+  // How far back to go.
+  HistoryRange range = 1;
+}
+
+// Net worth on one date.
+message NetWorthHistoryPoint {
+  // A month's last day, or today.
+  google.type.Date date = 1;
+  // The household's net worth.
+  int64 household_cents = 2;
+  // Each person's part, in the order the people were added.
+  repeated PersonAmount people = 3;
+  // The ids of accounts that began to count since the point before, or for the first point, in its month. The
+  // step they make isn't a change in wealth.
+  repeated string added_account_ids = 4;
+}
+
+// Net worth over time.
+message GetNetWorthHistoryResponse {
+  // The points, oldest first. The last one is today.
+  repeated NetWorthHistoryPoint points = 1;
+}
+
+// Asks for a month's money in and out, or that of some days.
+message GetMoneyInOutRequest {
+  // The year, such as 2026.
+  int32 year = 1;
+  // The month, 1 to 12.
+  int32 month = 2;
+  // Only this person's shares, or empty for the whole household.
+  string person_id = 3;
+  // The first day, for other days than a month's. Leave year and month out, and give both this and to.
+  google.type.Date from = 4;
+  // The last day.
+  google.type.Date to = 5;
+}
+
+// What a category's transactions in the month add up to.
+message CategoryAmount {
+  // The category's id.
+  string category_id = 1;
+  // What it is called.
+  string name = 2;
+  // The group it is shown in.
+  string group = 3;
+  // Whether it is for money earned or spent.
+  CategoryKind kind = 4;
+  // The total. Spending is normally negative; refunds count against it.
+  int64 amount_cents = 5;
+}
+
+// A month's money in and out.
+message GetMoneyInOutResponse {
+  // The income categories, largest first.
+  repeated CategoryAmount income = 1;
+  // The spending categories, most spent first.
+  repeated CategoryAmount spending = 2;
+  // What the income categories add up to.
+  int64 income_cents = 3;
+  // What the spending categories add up to, normally negative.
+  int64 spending_cents = 4;
+  // Money in that has no category, in neither total above.
+  int64 uncategorised_in_cents = 5;
+  // Money out that has no category, zero or negative, in neither total above.
+  int64 uncategorised_out_cents = 6;
+}
