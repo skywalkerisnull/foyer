@@ -57,8 +57,14 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         // A tap beside it doesn't throw away what was typed. Close does, and Cancel.
         await page.Mouse.ClickAsync(195, 20);
         await Expect(sheet).ToBeVisibleAsync();
+        // Nor does Escape, however often.
+        for (var n = 0; n < 3; n++) await page.Keyboard.PressAsync("Escape");
+        await Expect(sheet.GetByLabel("Notes")).ToHaveValueAsync("In the sheet");
         await sheet.GetByRole(AriaRole.Link, new() { Name = "Cancel" }).ClickAsync();
         await Expect(sheet).ToBeHiddenAsync();
+        // Cancel goes nowhere: long enough for a page to have come.
+        await Task.Delay(1_000, TestContext.Current.CancellationToken);
+        await Expect(page).ToHaveURLAsync($"{app.Address}feeding/timeline/feed/{feed.Id}");
         await Expect(page.GetByLabel("Notes")).ToHaveValueAsync("Before");
         await plus.ClickAsync();
         await Expect(sheet.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Log something");

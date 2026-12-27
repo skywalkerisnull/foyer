@@ -51,6 +51,9 @@
       box.addEventListener('input', () => { typed = true; });
       // Beside it: only when nothing would be lost.
       box.addEventListener('click', event => { if (event.target === box && !typed) close(); });
+      // Nor by Escape or a phone's back. The key is stopped as well, as a browser lets only one cancel in a row be refused.
+      box.addEventListener('cancel', event => { if (typed) event.preventDefault(); });
+      box.addEventListener('keydown', event => { if (typed && event.key === 'Escape') event.preventDefault(); });
       main.prepend(box);
     }
     const plus = document.querySelector('nav.tabs a.plus[href="/feeding/log"]:not([hx-get])');
