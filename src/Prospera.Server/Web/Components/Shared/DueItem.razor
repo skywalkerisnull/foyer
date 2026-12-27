@@ -1,36 +1,42 @@
-@* One date something recurring is due, and whether it happened. Its name leads to what can be done about it. *@
-<li class="due">
-    <span class="due-date">@Day.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)</span>
-    <span class="list-main"><a href="@Address">@Due.Name</a><small>@About</small></span>
-    <Money Cents="@(Due.HasActualCents ? Due.ActualCents : Due.PlannedCents)" Flow="true" />
-    <span class="due-state">
-        <span class="state @Look.Css"><Icon Name="@Look.Icon" />@Look.Words</span>
-        @if (Due.State is OccurrenceState.Late or OccurrenceState.Missed) { <a class="btn" href="@Address" aria-label="@($"Fix {Due.Name}, {DayText.Short(Day)}")">Fix</a> }
+@using Prospera.Server.Web.Components.Budgets
+@* One date something recurring is due, and whether it happened. It opens what paid it; what can be done at once is in its menu. *@
+<li>
+    <DateMark Day="Day" />
+    <span class="row-main"><PanelLink Class="row-name" Href="@Address">@Due.Name</PanelLink><span class="row-meta">@About</span></span>
+    <span class="row-end">
+        <span class="@($"amount {(Cents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(Cents, plus: true)</span>
+        @if (Look is { } look) { <span class="@($"badge {look.Css}".TrimEnd())"><Icon Name="@look.Icon" />@look.Words</span> }
+    </span>
+    <span class="row-end--acts">
+        <RowMenu Label="@($"More for {Due.Name}, {DayText.Short(Day)}")">
+            <PanelLink Href="@Address"><Icon Name="check" />@(Due.State == OccurrenceState.Paid ? "See what paid it" : "Say what paid it")</PanelLink>
+            @if (Due.State is not (OccurrenceState.Paid or OccurrenceState.Skipped)) { <PostButton Action="@($"{Address}/skip")" Label="Skip this one" Says="@($"Skip {Due.Name}, {DayText.Short(Day)}")" /> }
+            <PanelLink Href="@RecurringForms.Item(Due.ItemId)"><Icon Name="repeat" />Open @Due.Name</PanelLink>
+        </RowMenu>
     </span>
 </li>
 
 @code {
     [Parameter, EditorRequired] public Occurrence Due { get; set; } = null!;
-    [Parameter, EditorRequired] public RecurringItem Item { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
-    [Parameter] public string? Who { get; set; }
 
     private DateOnly Day => Due.Due.ToDay();
-    private string Address => RecurringForms.Url(Who, ("item", Due.ItemId), ("due", DayText.ForInput(Day)));
+    private string Address => RecurringForms.OccurrencePage(Due.ItemId, Day);
+    private long Cents => Due.HasActualCents ? Due.ActualCents : Due.PlannedCents;
 
     private string About => Due.Kind == RecurringKind.Transfer
-        ? $"Transfer, {Often}. {Names.AccountName(Due.PlannedCents < 0 ? Due.AccountId : Due.OtherAccountId)} to {Names.AccountName(Due.PlannedCents < 0 ? Due.OtherAccountId : Due.AccountId)}"
-        : $"{(Due.Kind == RecurringKind.Income ? "Income" : "Bill")}, {Often}. {Names.AccountName(Due.AccountId)}";
+        ? $"{Names.AccountName(Due.PlannedCents < 0 ? Due.AccountId : Due.OtherAccountId)} to {Names.AccountName(Due.PlannedCents < 0 ? Due.OtherAccountId : Due.AccountId)}"
+        : $"{(Due.Kind == RecurringKind.Income ? "Into" : "From")} {Names.AccountName(Due.AccountId)}";
 
-    private string Often => Item.Frequency.Words().ToLowerInvariant() + (Item.Varies ? ", varies" : "");
-
-    private (string Css, string Icon, string Words) Look => Due.State switch
+    /// <summary>Its state, unless it is only still to come: its date says that.</summary>
+    private (string Css, string Icon, string Words)? Look => Due.State switch
     {
-        OccurrenceState.Paid => ("state--new", "check", $"Paid {Due.PaidOn.ToDay().ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}"),
-        OccurrenceState.Late => ("state--maybe", "alert", Today.DayNumber - Day.DayNumber is var days && days == 1 ? "Late, 1 day" : $"Late, {days} days"),
-        OccurrenceState.Missed => ("state--problem", "alert", "Missed"),
-        OccurrenceState.Skipped => ("state--seen", "equal", "Skipped"),
-        _ => ("state--seen", "history", Day == Today ? "Due today" : "Due"),
+        OccurrenceState.Paid => ("badge--in", "check", $"Paid {BudgetText.Day(Due.PaidOn.ToDay())}"),
+        OccurrenceState.Late => ("badge--warn", "alert", Today.DayNumber - Day.DayNumber is var days && days == 1 ? "Late, 1 day" : $"Late, {days} days"),
+        OccurrenceState.Missed => ("badge--warn", "alert", "Missed"),
+        OccurrenceState.Skipped => ("", "equal", "Skipped"),
+        _ when Day == Today => ("", "clock", "Due today"),
+        _ => null,
     };
 }

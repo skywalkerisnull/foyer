@@ -50,7 +50,9 @@ public sealed class CoverTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((Day(2027, 1, 14), Day(2027, 1, 14)), (shortfall.ShortFrom, shortfall.LowestOn));
         Assert.Equal(("Bills money", 1_900_00, Day(2027, 1, 15)), (shortfall.NextTopUp.Name, shortfall.NextTopUp.AmountCents, shortfall.NextTopUp.Due));
         const string Words = "Bills holding is $364.41 short for Home insurance on 14 Jan.</strong> Its next top-up is $1,900.00 on 15 Jan.";
-        foreach (var url in new[] { "/week", "/week?view=month", "/flow", $"/accounts/{holding.Id}/cover" })
+        // This week says it in a line, and its panel works it out.
+        Assert.Contains("Bills holding is $364.41 short for Home insurance on 14 Jan.", await browser.ReadPageAsync("/week"));
+        foreach (var url in new[] { "/week/safe", "/week/safe?view=month", "/flow", $"/accounts/{holding.Id}/cover" })
         {
             var page = await browser.ReadPageAsync(url);
             Assert.Contains(Words, page);
@@ -62,11 +64,12 @@ public sealed class CoverTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.DoesNotContain("/cover\"", await browser.ReadPageAsync($"/accounts/{scene.Everyday.Id}"));
 
         // It is about now, and about these accounts.
-        foreach (var url in new[] { "/week?date=2026-12-01", "/flow?date=2026-11-01", $"/accounts/{scene.Everyday.Id}" }) Assert.DoesNotContain("Not enough for what is due", await browser.ReadPageAsync(url));
+        foreach (var url in new[] { "/week?date=2026-12-01", "/week/safe?date=2026-12-01", "/flow?date=2026-11-01", $"/accounts/{scene.Everyday.Id}" }) Assert.DoesNotContain("Not enough for what is due", await browser.ReadPageAsync(url));
 
         await scene.Home.SpendAsync(holding, Day(2026, 12, 24), 364_41);
         Assert.Empty(await scene.Api.ListAccountShortfallsAsync(Ct));
-        Assert.DoesNotContain("Not enough for what is due", await browser.ReadPageAsync("/week"));
+        Assert.DoesNotContain("$364.41 short", await browser.ReadPageAsync("/week"));
+        Assert.DoesNotContain("Not enough for what is due", await browser.ReadPageAsync("/week/safe"));
     }
 
     [Fact]

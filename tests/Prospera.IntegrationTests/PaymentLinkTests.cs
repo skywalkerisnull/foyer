@@ -525,7 +525,7 @@ public class PaymentLinkTests(ProsperaFixture fixture)
         var listed = (await home.GetAsync<ListMissingSidesResponse>("/v1/transfers:missing")).Missing.Single(m => m.TransactionId == old.Id);
         Assert.Equal((old.AmountCents, everyday.Name, card.Name), (listed.AmountCents, listed.AccountName, listed.OtherAccountName));
         using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        Assert.Contains($"and {card.Name} doesn't show it", System.Net.WebUtility.HtmlDecode(await browser.ReadPageAsync($"/week?budget={mine.Id}")));
+        Assert.Contains($"and {card.Name} doesn't show it", System.Net.WebUtility.HtmlDecode(await browser.ReadPageAsync($"/week/safe?budget={mine.Id}")));
         Assert.Contains($"/transfers/{old.Id}/undo-missing", await browser.ReadPageAsync("/transfers"));
 
         foreach (var row in new[] { old, recent }) await UnlinkAsync(home, row);

@@ -56,14 +56,15 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", $"/transactions/{linked.Id}", imported)
-            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned", "/flow?view=categories", $"/transactions/{bought.Id}", $"/transactions/{bought.Id}/split", "/transactions?tick=all", "/transfers?show=linked", "/transfers?show=confirmed", "/transfers?show=unsure", "/import?show=all",
+        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", $"/transactions/{linked.Id}", imported,
+                $"/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}")
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring/add?kind=bill", "/recurring?show=weeks", "/recurring?show=all", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned", "/flow?view=categories", $"/transactions/{bought.Id}", $"/transactions/{bought.Id}/split", "/transactions?tick=all", "/transfers?show=linked", "/transfers?show=confirmed", "/transfers?show=unsure", "/import?show=all",
                 imported, imported + "?remove=true", asking]).Concat(scene.AccountPanels).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
         var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
         var from = new DateOnly(sharing.Earliest.Year, sharing.Earliest.Month, sharing.Earliest.Day).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle?from={from}&category={scene.Category("Groceries")}"]);
+        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle/start?from={from}&category={scene.Category("Groceries")}"]);
         var joint = Prospera.Server.Data.BudgetEntity.JointId.ToString();
         await scene.Api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest
         {
@@ -90,13 +91,43 @@ public sealed class PageCheckTests(E2eFixture fixture)
         async Task<List<string>> CheckAsync(IPage page, string on, IEnumerable<string> urls)
         {
             var wrong = new List<string>();
-            var url = "";
+            var (url, opening, isCut) = ("", "", false);
+            // The browser is on this machine's network, and drops what it is asking for when that changes, as it does whenever any
+            // container here starts or stops. A page is then without a part of it, and a panel opens as a page.
+            page.RequestFailed += (_, request) => isCut |= request.Failure == "net::ERR_NETWORK_CHANGED";
             // A page that is itself an error page, as some of these are, is reported too. Anything a page can't load is wrong.
             page.Console += (_, message) => { if (message.Type is "error" or "warning" && !(message.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) && message.Location.StartsWith(scene.Host.BaseUrl + url, StringComparison.Ordinal))) wrong.Add($"{on} {url}: console: {message.Text}"); };
             page.PageError += (_, error) => wrong.Add($"{on} {url}: script: {error}");
             foreach (var each in urls)
             {
                 url = each;
+                for (var left = 5; ; left--)
+                {
+                    var (before, tried) = (wrong.Count, new List<string>());
+                    (opening, isCut) = ("", false);
+                    try
+                    {
+                        await AddressAsync(tried);
+                        if (!isCut || left == 0) break;
+                    }
+                    catch (Exception e) when (!isCut || left == 0)
+                    {
+                        throw new InvalidOperationException($"{on} {url}{opening}, at {page.Url}: {e.Message}", e);
+                    }
+                    catch (Exception) when (isCut)
+                    {
+                        // Looked at again from the start, as below.
+                    }
+
+                    wrong.RemoveRange(before, wrong.Count - before);
+                    foreach (var key in tried) opened.TryRemove(key, out _);
+                }
+            }
+
+            return wrong;
+
+            async Task AddressAsync(List<string> tried)
+            {
                 await page.GotoAsync(scene.Host.BaseUrl + url);
                 await page.FiguresAsync(); // LaterFiguresTests looks at the shapes
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}: {p}"));
@@ -115,14 +146,16 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app:not(:has(#panel)) a[data-panel]')].map(a => a.getAttribute('href'))"))
                     .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
                 {
+                    tried.Add($"{on} {ShapeOf(href)}");
+                    var over = opening = $", panel {ShapeOf(href)}";
                     var link = page.Locator($"#app a[data-panel][href='{href}']").First;
+                    await link.EvaluateAsync("a => { for (let fold = a.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true; }");
                     if (await link.EvaluateAsync<string?>("a => a.closest('[popover]')?.id") is { } menu) await page.ClickAsync($"[popovertarget='{menu}']");
                     await link.ClickAsync();
                     await Assertions.Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
                     await Assertions.Expect(page.Locator("#look-ahead [data-quiet]")).ToHaveCountAsync(0);
                     // A tooltip is placed on the screen, so not while the panel is still sliding in.
                     await page.EvaluateAsync("Promise.all(document.getElementById('over').getAnimations().map(a => a.finished))");
-                    var over = $", panel {ShapeOf(href)}";
                     await page.EvaluateAsync(Checks.OpenEverything);
                     wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}{over}: {p}"));
                     wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.NoTooltip)).Select(p => $"{on} {url}{over}: {p}"));
@@ -136,8 +169,6 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 }
             }
 
-            return wrong;
-
             async Task LookAsync(string over)
             {
                 await page.EvaluateAsync(Checks.Shorten);
@@ -150,6 +181,6 @@ public sealed class PageCheckTests(E2eFixture fixture)
         }
     }
 
-    /// <summary>An address without its query, and with any id left open: /people/…/rename.</summary>
-    private static string ShapeOf(string href) => System.Text.RegularExpressions.Regex.Replace(href.Split('?', '#')[0], "[0-9a-f]{8}-[0-9a-f-]{27}", "…");
+    /// <summary>An address without its query, and with any id or date left open: /people/…/rename.</summary>
+    private static string ShapeOf(string href) => System.Text.RegularExpressions.Regex.Replace(href.Split('?', '#')[0], "[0-9a-f]{8}-[0-9a-f-]{27}|[0-9]{4}-[0-9]{2}-[0-9]{2}", "…");
 }

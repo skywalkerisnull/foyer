@@ -1,28 +1,26 @@
 @* A whole budget in one go: an envelope for each thing it has been spending on, ticked and filled in. EnvelopeSetup reads it. *@
-<section class="panel" aria-labelledby="offers">
-    <h2 id="offers">@Title</h2>
+<div>
     <p>These come from what this budget spent from @DayText.Short(From) to @DayText.Short(To). Untick what you don't want and change any amount. All of them come to <Money Cents="Offers.Sum(o => o.WeeklyCents)" /> a week.</p>
     <p class="soft small">A bill that wasn't paid in those weeks isn't here, so add yearly ones, such as registration or insurance, with "Add envelope".</p>
-    <PostForm Action="/week/setup" Submit="Add the ticked envelopes">
-        <input type="hidden" name="budget_id" value="@Budget.Id" />
-        @if (Wrong(EnvelopeSetup.Take) is { } none) { <p class="field-error"><Icon Name="alert" />@none</p> }
-        @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
-        {
-            var offers = Offers.Where(o => o.Kind == kind).ToList();
-            if (offers.Count == 0) continue;
-            <div>
-                <div class="group-head"><h3>@BudgetText.Name(kind)</h3><span class="soft small">@(kind == EnvelopeKind.SetAside ? "Bills and big costs, saved for each week" : "Week to week")</span></div>
-                <ul>@foreach (var offer in offers) { <li class="offer">@Row(offer)</li> }</ul>
-            </div>
-        }
-    </PostForm>
-</section>
+</div>
+<PostForm Action="/week/setup" Submit="Add the ticked envelopes" Said="Envelopes added">
+    <input type="hidden" name="budget_id" value="@Budget.Id" />
+    @if (Wrong(EnvelopeSetup.Take) is { } none) { <p class="field-error"><Icon Name="alert" />@none</p> }
+    @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
+    {
+        var offers = Offers.Where(o => o.Kind == kind).ToList();
+        if (offers.Count == 0) continue;
+        <div>
+            <div class="group-head"><h3>@BudgetText.Name(kind)</h3><span class="soft small">@(kind == EnvelopeKind.SetAside ? "Bills and big costs, saved for each week" : "Week to week")</span></div>
+            <ul>@foreach (var offer in offers) { <li class="offer">@Row(offer)</li> }</ul>
+        </div>
+    }
+</PostForm>
 
 @code {
     [Inject] private PageState State { get; set; } = null!;
 
     [Parameter, EditorRequired] public Budget Budget { get; set; } = null!;
-    [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public IReadOnlyList<OfferedEnvelope> Offers { get; set; } = [];
     /// <summary>The first and last day looked at.</summary>
     [Parameter, EditorRequired] public DateOnly From { get; set; }

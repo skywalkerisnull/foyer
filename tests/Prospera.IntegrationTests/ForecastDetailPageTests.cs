@@ -164,7 +164,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
             Name = "Pay", Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = home.Alex.Id, AmountCents = 300000, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
             Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = "PAY",
         });
-        var (page, action) = ($"/recurring?edit={pay.Id}", $"/recurring/{pay.Id}/pay");
+        var (page, action) = ($"/recurring/{pay.Id}", $"/recurring/{pay.Id}/pay");
         var old = await browser.ReadPageAsync(page);
         Assert.Contains("value=\"3,000.00\"", old);
         Assert.Contains($"value=\"{super.Id}\" selected", old);
@@ -224,7 +224,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         });
         var entered = await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000 });
         var rental = await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 1 });
-        var (payPage, unitPage) = (await browser.ReadPageAsync($"/recurring?edit={pay.Id}"), await browser.ReadPageAsync($"/accounts/{unit.Id}/rental/remove"));
+        var (payPage, unitPage) = (await browser.ReadPageAsync($"/recurring/{pay.Id}"), await browser.ReadPageAsync($"/accounts/{unit.Id}/rental/remove"));
         await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { Version = entered.Version, GrossYearlyCents = 11_000_000 });
         await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { Version = rental.Version, CapitalWorksYearlyCents = 2 });
 
