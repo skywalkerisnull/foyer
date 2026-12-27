@@ -8,7 +8,7 @@ using Mise.Server.Auth;
 namespace Mise.IntegrationTests;
 
 /// <summary>Mise's permissions (ADR-0007), each given to a child by itself: it lets them do its own things and no others.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class PermissionTests(MiseFixture mise)
 {
     private static readonly (string Permission, string Address, object Body)[] Asked =

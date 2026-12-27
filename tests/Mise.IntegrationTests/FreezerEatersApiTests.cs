@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>A planned freezer meal gives portions back, or takes more, as who's eating changes.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class FreezerEatersApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
