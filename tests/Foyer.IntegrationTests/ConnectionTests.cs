@@ -198,6 +198,21 @@ public sealed partial class ConnectionTests(Services services)
         Assert.DoesNotContain("sam@example.com", await alex.GetStringAsync("/connections", Ct));
     }
 
+    /// <summary>Whoever set it up needs Microsoft's code to put it right, and never the sentence with it, which can name someone.</summary>
+    [Theory]
+    [InlineData("""{"error":"invalid_request","error_description":"AADSTS9002327: for alex@example.com","error_codes":[9002327]}""", "under \"Web\". Its code is AADSTS9002327.")]
+    [InlineData("""{"error":"invalid_client","error_description":"AADSTS700027: for alex@example.com","error_codes":[700027]}""", "Its code is AADSTS700027.")]
+    [InlineData("""{"error":"invalid_client","error_codes":["x"]}""", "Microsoft didn't accept the connection.")]
+    public async Task Why_microsoft_refused_is_said(string answer, string said)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        foyer.Outside.CodeRefused = answer;
+        var back = Uri.UnescapeDataString((await alex.GetAsync(await AgreeAsync(alex), Ct)).Headers.Location!.OriginalString);
+        Assert.EndsWith(said, back);
+        Assert.DoesNotContain("example.com", back);
+    }
+
     [Fact]
     public async Task Saying_no_at_microsoft_or_making_up_an_answer_connects_nothing()
     {

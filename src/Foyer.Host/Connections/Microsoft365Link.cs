@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Foyer.Host.Auth;
@@ -19,7 +20,7 @@ namespace Foyer.Host.Connections;
 /// kept is the refresh token that agreement gave. Foyer proves itself with the same certificate as for sign-in.
 /// </summary>
 internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionStore store, AccessTokens tokens, IOptionsMonitor<OpenIdConnectOptions> signIn, IOptions<FoyerAuthOptions> auth,
-    IConfiguration configuration, IDataProtectionProvider keys, TimeProvider clock)
+    IConfiguration configuration, IDataProtectionProvider keys, TimeProvider clock, ILogger<Microsoft365Link> log)
 {
     public const string Client = "microsoft-365";
 
@@ -27,6 +28,9 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
     public const string Scopes = "openid offline_access User.Read Calendars.Read";
 
     private const string Try = "me/calendars?$select=id&$top=1";
+    /// <summary>AADSTS9002327: a token for a single-page application is given only to a browser.</summary>
+    private const int ForPagesOnly = 9002327;
+    private static readonly HashSet<string?> Known = ["invalid_request", "invalid_client", "invalid_grant", "invalid_scope", "unauthorized_client", "unsupported_grant_type", "interaction_required", "consent_required", "login_required", "temporarily_unavailable", "server_error"];
     private static readonly TimeSpan Agreeing = TimeSpan.FromMinutes(15);
     private readonly ITimeLimitedDataProtector handshakes = keys.CreateProtector("foyer.microsoft-365.handshake.v1").ToTimeLimitedDataProtector();
 
@@ -123,9 +127,8 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
     {
         var endpoint = (await ProviderAsync(ct)).TokenEndpoint;
         asks["client_id"] = auth.Value.ClientId;
-        if (auth.Value.ClientCertificatePath.Length > 0)
+        if (tokens.Certificate is { } certificate)
         {
-            using var certificate = ClientAssertion.Load(auth.Value.ClientCertificatePath, auth.Value.ClientCertificatePassword);
             asks["client_assertion_type"] = ClientAssertion.Type;
             asks["client_assertion"] = ClientAssertion.Create(certificate, auth.Value.ClientId, endpoint, clock.GetUtcNow());
         }
@@ -148,8 +151,13 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
 
             // Taken back, run out, or something they have to do there first (RFC 6749 5.2, OpenID Connect 3.1.2.6).
             var why = answer.RootElement.TryGetProperty("error", out var error) ? error.GetString() : null;
-            throw why is "invalid_grant" or "interaction_required" or "consent_required" or "login_required"
-                ? new ConnectionException("Microsoft wants them to agree again.", again: true) : new ConnectionException("Microsoft didn't accept the connection.");
+            // Only the number, never the sentence that comes with it, which can name an account.
+            var number = answer.RootElement.TryGetProperty("error_codes", out var codes) && codes.ValueKind == JsonValueKind.Array && codes.GetArrayLength() > 0 && codes[0].ValueKind == JsonValueKind.Number && codes[0].TryGetInt32(out var first) ? first : 0;
+            log.LogWarning("Microsoft refused a {Grant}: {Error}, AADSTS{Number}.", asks["grant_type"], Known.Contains(why) ? why : "another error", number);
+            var code = number > 0 ? $" Its code is AADSTS{number}." : "";
+            throw why is "invalid_grant" or "interaction_required" or "consent_required" or "login_required" ? new ConnectionException("Microsoft wants you to agree again." + code, again: true)
+                : number == ForPagesOnly ? new ConnectionException("In Entra, Foyer's address for this is listed under \"Single-page application\". Remove it there and add it under \"Web\"." + code)
+                : new ConnectionException("Microsoft didn't accept the connection." + code);
         }, ct);
     }
 
@@ -192,9 +200,14 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
     }
 }
 
-/// <summary>Access tokens, an hour long at most, in memory only.</summary>
-internal sealed class AccessTokens
+/// <summary>Access tokens, an hour long at most, in memory only; and what Foyer asks for them with.</summary>
+internal sealed class AccessTokens(IOptions<FoyerAuthOptions> auth)
 {
+    private readonly Lazy<X509Certificate2?> certificate = new(() => auth.Value.ClientCertificatePath is { Length: > 0 } path ? ClientAssertion.Load(path, auth.Value.ClientCertificatePassword) : null);
+
+    /// <summary>Read once and never let go: what signs with it is remembered by its thumbprint, and shared with signing in.</summary>
+    public X509Certificate2? Certificate => certificate.Value;
+
     private readonly ConcurrentDictionary<Guid, (string Token, DateTimeOffset Until)> kept = new();
 
     public string? Get(Guid connection, DateTimeOffset now) => kept.TryGetValue(connection, out var k) && now < k.Until ? k.Token : null;
