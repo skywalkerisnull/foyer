@@ -50,12 +50,34 @@ Two lessons: a module's pages must write their full address (`/mise/plan`), beca
 
 ## Feeling like one application
 
-- **One shell.** The menu, header, panels, notices and page swapping belong to the host's shared library, not to a module. Moving between parts swaps the page in place, as Mise's tabs do now, because every page has the same frame. The menu shows the parts at the top level and that part's own tabs beneath.
+- **One shell.** The menu, header, panels, notices and page swapping belong to the host's shared library, not to a module. Moving between parts swaps the page in place, as Mise's tabs do now, because every page has the same frame. See "Getting around".
 - **One design.** Mise and Prospera look different today: different typefaces (Rubik, Atkinson Hyperlegible) and separate colours and components. They get one set, designed before any page moves. Each part keeps an accent colour and icon so you know where you are.
 - **One of everything a person would only expect one of:** home page, people, settings, search, notifications, light and dark, "needs attention", and one place for timers.
 - **One installed app.** One icon, one service worker, one notification permission. This also removes the research's biggest worry, several workers and addresses inside one iPhone app.
 - **One sign-in.** One Entra ID registration, one session. Which parts a person may open, and as what, is set in Foyer.
 - **Things link up in place.** Dinner shows what it cost; the dishwasher shows its manual, its warranty and what was paid; ripe tomatoes show up in "what can we make". A link to a part that isn't running isn't shown.
+
+## Getting around
+
+A **switcher** at the left of the top bar names the area you're in and changes it, the way some applications switch between tenants. The tabs are that area's own.
+
+```text
+ Desktop
+ ┌───────────────────────────────────────────────────────────────┐
+ │ [Mise ▾]   Plan  Recipes  Shopping  Cook      Search   ●  (A) │
+ └───────────────────────────────────────────────────────────────┘
+     │ Home       everything today │
+     │ Mise     ✓ food             │
+     │ Prospera   money            │
+     │ Feeding    baby             │
+
+ Phone: [Mise ▾] with search and notifications at the top, the area's tabs at the bottom
+```
+
+- **The switcher is for settling into one area.** What spans areas doesn't sit behind it: Home, search, notifications and your profile are in the same place everywhere and always cover everything.
+- **Links go straight there.** Pressing what dinner cost opens it in Prospera, and the switcher and tabs change to match. Back returns to dinner. Nobody has to switch first to follow a link.
+- **Each area remembers its last page** on that device, so switching away and back loses nothing.
+- **It lists only what this person can open.** A part that's off isn't there; one that isn't answering is there, greyed. With a single area, as when Mise runs alone, it's only a name and doesn't open.
 
 ## When a part is off or missing
 
