@@ -63,7 +63,19 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
 
     private Task<RunForecastResponse> RunAsync(int years) => home.PostAsync<RunForecastResponse>("/v1/forecast:run", new RunForecastRequest { Years = years });
 
-    private static string[] PanelsOf(string html) => [.. Regex.Matches(html, "<section class=\"panel\".*?</section>", RegexOptions.Singleline).Select(m => m.Value)];
+    private static string[] PanelsOf(string html) => [.. Regex.Matches(html, "<section class=\"(?:part|sheet)\".*?</section>", RegexOptions.Singleline).Select(m => m.Value)];
+
+    /// <summary>Every graph, which the page shows one at a time, then the panels behind them.</summary>
+    private async Task<string> AllOfItAsync(string query = "")
+    {
+        var html = "";
+        foreach (var show in new[] { "", "balances", "worth", "debts" }) html += await browser.ReadPageAsync($"/forecast{query}{(query.Length == 0 ? "?" : "&")}show={show}");
+        return html + await TaxAsync(query);
+    }
+
+    private Task<string> TaxAsync(string query = "") => browser.ReadPageAsync("/forecast/tax" + query);
+
+    private Task<string> NextAsync() => browser.ReadPageAsync("/forecast/details");
 
     [Fact]
     public async Task Forecast_figures_match_the_api()
@@ -72,10 +84,10 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         await EnterDetailsAsync();
         var run = await RunAsync(1);
 
-        var html = await browser.ReadPageAsync("/forecast?years=1");
+        var html = await AllOfItAsync("?years=1");
 
         Assert.Contains("Household net worth in December 2027", html);
-        Assert.Contains($"<span class=\"safe-figure\">{MoneyText.Dollars(run.Points[^1].NetWorthCents)}</span>", html);
+        Assert.Contains($"{MoneyText.Dollars(run.Points[^1].NetWorthCents)}</span>", html);
         var debts = PanelsOf(html).Single(p => p.Contains("id=\"debts-ahead\""));
         Assert.Contains($"{MoneyText.Dollars(run.Points.Sum(p => p.InterestChargedCents))} of interest", debts);
         var cash = PanelsOf(html).Single(p => p.Contains("id=\"cash-ahead\""));
@@ -85,10 +97,11 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
             Assert.Contains($">{MoneyText.Dollars(month.MoneyOutCents)}</a>", cash);
         }
 
-        Assert.Contains("Lowest cash, total across one account:", cash);
+        Assert.Contains($"at <strong class=\"num\">{MoneyText.Dollars(run.LowestCashCents)}</strong>", cash);
+        Assert.Contains("The total across one account, of every day to", cash);
         Assert.Contains("Money out includes loan repayments.", cash);
         var tax = Assert.Single(run.TaxYears);
-        Assert.Contains(MoneyText.Dollars(tax.PayableCents), PanelsOf(html).Single(p => p.Contains("id=\"tax-ahead\"")));
+        Assert.Contains(MoneyText.Dollars(tax.PayableCents), await TaxAsync("?years=1"));
     }
 
     [Theory]
@@ -99,7 +112,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         await ArrangeAsync();
         await EnterDetailsAsync();
 
-        var charts = PanelsOf(await browser.ReadPageAsync("/forecast" + query)).Where(p => p.Contains("<svg viewBox")).ToList();
+        var charts = PanelsOf(await AllOfItAsync(query)).Where(p => p.Contains("<svg viewBox")).ToList();
 
         Assert.Equal(4, charts.Count);
         Assert.All(charts, c => Assert.Contains("Show these figures as a table", c));
@@ -111,11 +124,12 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         await ArrangeAsync();
         await EnterDetailsAsync();
 
-        var panels = PanelsOf(await browser.ReadPageAsync("/forecast")).ToList();
+        var panels = PanelsOf(await AllOfItAsync()).ToList();
         var events = PanelsOf(await browser.ReadPageAsync("/forecast/events"));
 
-        foreach (var id in new[] { "ahead", "debts-ahead", "balances-ahead", "cash-ahead", "look-head", "tax-ahead" })
-            Assert.Contains("Not financial or tax advice.", panels.Single(p => p.Contains($"<h2 id=\"{id}\"") || p.Contains($"id=\"{id}\">Household")));
+        foreach (var id in new[] { "ahead", "debts-ahead", "balances-ahead", "cash-ahead", "look-head" })
+            Assert.All(panels.Where(p => p.Contains($"aria-labelledby=\"{id}\"")).DefaultIfEmpty(""), p => Assert.Contains("Not financial or tax advice.", p));
+        Assert.Contains("Not financial or tax advice.", await TaxAsync());
         Assert.Contains("Not financial or tax advice.", events[^1]);
     }
 
@@ -127,20 +141,21 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
 
         var html = await browser.ReadPageAsync("/forecast");
 
-        var next = PanelsOf(html).Single(p => p.Contains("id=\"next-head\""));
+        Assert.Matches("(?s)id=\"next\".*?href=\"/forecast/details\".*?Make this more accurate.*?first: Home loan", html);
+        var next = await NextAsync();
         Assert.All(run.Gaps, g => Assert.Contains(g.Message, next));
         // The loan is first, though the pay is asked for too.
-        Assert.Matches("(?s)This one matters most.*?<h3>Home loan</h3>.*?btn--primary.*?Add its rate and term.*?Day job.*?Add pay details", next);
+        Assert.Matches("(?s)This one matters most.*?<h2>Home loan</h2>.*?btn--primary.*?Add its rate and term.*?Day job.*?Add pay details", next);
         var link = $"/accounts/{loan.Id}?from=forecast";
         Assert.Contains($"href=\"{link}#forecast\"", next);
-        Assert.Contains("No tax is worked out yet.", html);
+        Assert.Contains("No tax is worked out yet.", await TaxAsync());
 
         // Its form is open there, and saving goes back for the next.
         Assert.Matches("(?s)id=\"forecast\".*?<details class=\"reveal\" open", await browser.ReadPageAsync(link));
         using var saved = await browser.SendFormAsync(link, $"/accounts/{loan.Id}/terms", ("rates", "6"), ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2050-06-30"),
             ("repayment_frequency", "Monthly"), ("first_repayment", "2027-01-01"), ("paid_from_account_id", everyday.Id));
         Assert.Equal("/forecast#next", saved.Headers.Location!.OriginalString);
-        Assert.Matches("(?s)This one matters most.*?<h3>Day job</h3>", await browser.ReadPageAsync("/forecast"));
+        Assert.Matches("(?s)This one matters most.*?<h2>Day job</h2>", await NextAsync());
     }
 
     [Fact]
@@ -154,10 +169,10 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
             Name = "Groceries", Kind = EnvelopeKind.Spending, WeeklyCents = 25_000, CategoryIds = { (await home.AddCategoryAsync()).Id },
         });
 
-        var next = PanelsOf(await browser.ReadPageAsync("/forecast")).Single(p => p.Contains("id=\"next-head\""));
+        var next = await NextAsync();
 
         // 3,952 over 13 weeks.
-        Assert.Matches("(?s)This one matters most.*?<h3>Not sorted yet, Joint</h3>.*?\\$304 a week.*?it isn't in the forecast.*?btn--primary.*?Sort them", System.Net.WebUtility.HtmlDecode(next));
+        Assert.Matches("(?s)This one matters most.*?<h2>Not sorted yet, Joint</h2>.*?\\$304 a week.*?it isn't in the forecast.*?btn--primary.*?Sort them", System.Net.WebUtility.HtmlDecode(next));
     }
 
     [Fact]
@@ -170,7 +185,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         var html = await browser.ReadPageAsync("/forecast?years=5");
 
         Assert.Contains(warning.Label, PanelsOf(html).Single(p => p.Contains("id=\"look-head\"")));
-        var tax = PanelsOf(html).Single(p => p.Contains("id=\"tax-ahead\""));
+        var tax = await TaxAsync("?years=5");
         Assert.Contains("Tax year 2028\u201329, assumed rates", tax);
         Assert.Contains("later years probably overstate tax", tax);
         Assert.Matches("(?s)Not confirmed.*?\\$32,500.*?\\$270,830", tax);
@@ -186,12 +201,19 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         var html = await browser.ReadPageAsync("/forecast/events?years=1&figure=MoneyOut&from=2027-01-01&to=2027-01-31");
 
         Assert.Contains(MoneyText.Format(-january.MoneyOutCents, plus: true), html);
-        Assert.Contains("Transfer out", html);
-        Assert.DoesNotContain("Pay, after tax</td>", html);
+        Assert.Contains("transfer out", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pay, after tax", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("href=\"/forecast?years=1\"", html);
         Assert.Contains("This is before the first date.", await browser.ReadPageAsync("/forecast/events?from=2027-02-01&to=2027-01-01"));
         Assert.Contains("Enter the dates as day, month and year.", await browser.ReadPageAsync("/forecast/events?from=soon"));
-        Assert.Contains("Later events", await browser.ReadPageAsync("/forecast/events?years=30"));
+        Assert.Contains("Later events", await browser.ReadPageAsync("/forecast/events?years=30&from=2027-01-01&shown=100000"));
+
+        // Without dates it is a row for each month, and one that is open has the same events.
+        html = await browser.ReadPageAsync("/forecast/events?years=30");
+        Assert.Equal(12, Regex.Count(html, "<li id=\"in-"));
+        Assert.Contains("Show 12 more months", html);
+        html = await browser.ReadPageAsync("/forecast/events?years=1&figure=MoneyOut&month=2027-01");
+        Assert.Matches($"(?s)id=\"in-2027-01\".*?{Regex.Escape(MoneyText.Format(-january.MoneyOutCents, plus: true))}.*?class=\"rows month-events\"", html);
     }
 
     [Fact]
@@ -201,7 +223,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         await ArrangeAsync();
         await home.AddAsync(home.NewJointAccount(opening: 1_000_000));
 
-        var html = await browser.ReadPageAsync($"/forecast?years=10&who={home.Sam.Id}");
+        var html = await browser.ReadPageAsync($"/forecast?years=10&who={home.Sam.Id}&show=worth");
 
         Assert.Contains($"{home.Sam.DisplayName}'s net worth in December 2036", html);
         Assert.DoesNotContain("Home loan", html);
@@ -265,9 +287,9 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
     {
         await ArrangeTwoAsync();
         var person = who.Length == 0 ? "" : who == "each" ? "&people=1" : $"&who={(who == "Alex" ? home.Alex : home.Sam).Id}";
-        var html = await browser.ReadPageAsync($"/forecast?years=1{person}");
+        var html = await AllOfItAsync($"?years=1{person}");
         // Settled in the second year of a longer run too.
-        html += string.Concat(PanelsOf(await browser.ReadPageAsync($"/forecast?years=5{person}")).Where(p => p.Contains("id=\"tax-ahead\"")));
+        html += await TaxAsync($"?years=5{person}");
 
         var links = Figures().Matches(html).Select(m => (Href: m.Groups["href"].Value, Text: WebUtility.HtmlDecode(m.Groups["text"].Value))).Distinct().ToList();
 
@@ -300,7 +322,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         Assert.Matches("aria-pressed=\"true\">.*Show each person", html);
         Assert.Contains("href=\"/forecast?years=5&people=1\"", html);
         Assert.Contains("href=\"/export/forecast?years=1&people=1\"", html);
-        foreach (var panel in PanelsOf(html).Where(p => p.Contains("<svg viewBox=\"0 0 900") || p.Contains("class=\"multiples\"")))
+        foreach (var panel in PanelsOf(WebUtility.HtmlDecode(await AllOfItAsync("?years=1&people=1"))).Where(p => p.Contains("<svg viewBox=\"0 0 900") || p.Contains("class=\"multiples\"")))
             Assert.All(new[] { home.Alex, home.Sam }, p => Assert.Matches($"<th scope=\"col\" class=\"r\">{Regex.Escape(p.DisplayName)}", panel));
 
         // This browser remembers it, and an address that says otherwise wins.
@@ -328,7 +350,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         var look = PanelsOf(await browser.ReadPageAsync("/forecast?years=5")).Single(p => p.Contains("id=\"look-head\""));
 
         // The first year began before the forecast, so its events aren't all of what went in.
-        var links = Regex.Matches(look, "<a href=\"(/forecast/events[^\"]*)\">See what goes in</a>").Select(m => m.Groups[1].Value).ToList();
+        var links = Regex.Matches(look, "<a[^>]*href=\"(/forecast/events[^\"]*)\"[^>]*>(?:[^<]*<span class=\"visually-hidden\">: )?See what goes in(?:</span>)?</a>").Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(warnings.Count - 1, links.Count);
         foreach (var (warning, href) in warnings.Skip(1).Zip(links)) Assert.Equal(MoneyText.Dollars(warning.Cents), await AddedUpAsync(href));
     }
@@ -351,6 +373,6 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
 
         // $10,000.01 less $3,000 on 5 January. Every later month begins $100 better off.
         var cash = Regex.Replace(PanelsOf(html).Single(p => p.Contains("id=\"cash-ahead\"")), "<[^>]*>|\\s+", " ");
-        Assert.Matches($@"Lowest cash, total across one account: +\${(alex ? "3,500" : "7,000")} +on 5 Jan 2027", cash);
+        Assert.Matches($@"Your cash is lowest on 5 Jan 2027, at +\${(alex ? "3,500" : "7,000")} +\.", cash);
     }
 }

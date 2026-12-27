@@ -14,7 +14,9 @@ internal static class AllPages
     /// <param name="holding">The address of a holding's page.</param>
     /// <param name="payment">The address of the page of a payment to a card.</param>
     /// <param name="person">The address that a person's panels are under.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person)
+    /// <param name="goal">The address of a goal on an envelope.</param>
+    /// <param name="change">The address that a what-if's change is under.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change)
     {
         // One with a parameter needs an address here.
         var addresses = new Dictionary<string, string>
@@ -31,6 +33,16 @@ internal static class AllPages
             ["/people/{Id}/rename"] = person + "/rename",
             ["/people/{Id}/unlink"] = person + "/unlink",
             ["/people/{Id}/delete"] = person + "/delete",
+            ["/goals/{id:guid}"] = goal,
+            ["/goals/{id:guid}/amount"] = goal + "/amount",
+            ["/goals/{id:guid}/edit"] = goal + "/edit",
+            ["/goals/{id:guid}/delete"] = goal + "/delete",
+            ["/forecast/assumptions/people/{personId}/deductions"] = $"/forecast/assumptions{person}/deductions",
+            ["/whatif/{id:guid}/rename"] = scenario + "/rename",
+            ["/whatif/{id:guid}/delete"] = scenario + "/delete",
+            ["/whatif/{id:guid}/changes/add"] = scenario + "/changes/add",
+            ["/whatif/{id:guid}/changes/{change:guid}/save"] = change + "/save",
+            ["/whatif/{id:guid}/changes/{change:guid}/remove"] = change + "/remove",
             ["/error/{Status:int}"] = "/error/404",
         };
         var all = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)

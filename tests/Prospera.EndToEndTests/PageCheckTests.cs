@@ -56,8 +56,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}")
-            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
+        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", await scene.GoalAsync("Winter power bills"), await scene.ChangeAsync(scenario))
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/forecast?show=balances", "/forecast?show=worth&people=1", "/forecast?show=debts", "/forecast/events?month=2027-01", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Trip"), "/whatif?show=worth", scenario + "?show=worth", scenario + "/changes/add?add=item", "/whatif/new?start=property", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
                 imported, imported + "?remove=true", asking]).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
@@ -108,10 +108,11 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 else await page.EvaluateAsync(Checks.CloseEverything);
                 await LookAsync("");
 
-                // Each panel that opens from here, once for each shape of address: over the page this time.
+                // Each panel that opens from here, once for each shape of address: over the page this time. From a panel's own page they open as pages.
                 await page.GotoAsync(scene.Host.BaseUrl + url);
                 await page.FiguresAsync();
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.PopoverOff)).Select(p => $"{on} {url}: popover {p}"));
+                if (await page.Locator("main #panel").CountAsync() > 0) continue;
                 foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app a[data-panel]')].map(a => a.getAttribute('href'))"))
                     .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
                 {

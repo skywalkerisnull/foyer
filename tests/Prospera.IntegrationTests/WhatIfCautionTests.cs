@@ -88,8 +88,8 @@ public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsync
     {
         var (one, all) = (await browser.ReadPageAsync($"/whatif/{scenario.Id}?years={years}"), await browser.ReadPageAsync($"/whatif?with={scenario.Id}&years={years}"));
         // The scenario's row in the comparison.
-        var table = Regex.Match(all, "aria-labelledby=\"against\".*?</table>", RegexOptions.Singleline).Value;
-        return (Words(Regex.Match(one, "aria-labelledby=\"answer\".*?</section>", RegexOptions.Singleline).Value), Words(all), Words(table[table.LastIndexOf("<th scope=\"row\"", StringComparison.Ordinal)..]));
+        var table = Regex.Match(all, "id=\"against\".*?</table>", RegexOptions.Singleline).Value;
+        return (Words(Regex.Match(one, "<section [^>]*aria-label=\"What it comes to\".*?</section>", RegexOptions.Singleline).Value), Words(all), Words(table[table.LastIndexOf("<th scope=\"row\"", StringComparison.Ordinal)..]));
     }
 
     private static string Words(string html) => Spaces().Replace(WebUtility.HtmlDecode(Tags().Replace(html, " ")), " ");
