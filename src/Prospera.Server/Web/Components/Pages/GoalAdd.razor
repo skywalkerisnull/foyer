@@ -1,0 +1,31 @@
+@page "/goals/add"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Goals
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Add goal" Back="/goals">
+    @if (names.Accounts.All(a => a.ClosedOn is not null)) { <p>A goal is measured on an account, so add one first.</p><p><a class="btn btn--primary" href="/accounts">Go to Accounts</a></p> }
+    else
+    {
+        <PostForm Action="/goals/add" Submit="Add goal" Cancel="true">
+            <GoalFields Names="names" Envelopes="envelopes" Envelope="@(envelopes.Open.Any(e => e.Id == Envelope) ? Envelope : null)" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    private HouseholdNames? names;
+    private GoalEnvelopes envelopes = null!;
+
+    /// <summary>The envelope that a link from its page is about.</summary>
+    [SupplyParameterFromQuery] private string? Envelope { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var known = HouseholdNames.LoadAsync(Api);
+        envelopes = await GoalEnvelopes.LoadAsync(Api, Clock.Today());
+        names = await known;
+    }
+}

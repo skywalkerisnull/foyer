@@ -17,6 +17,29 @@ internal static class GoalText
         _ => "No forecast",
     };
 
+    /// <summary>All of them in a sentence or two: how many are on track, and what the first that isn't needs.</summary>
+    public static string Together(IReadOnlyList<GoalProgress> goals)
+    {
+        var dated = goals.Where(g => g.Status is GoalStatus.Reached or GoalStatus.OnTrack or GoalStatus.Behind).ToList();
+        var well = dated.Count(g => g.Status != GoalStatus.Behind);
+        var needs = goals.FirstOrDefault(g => g.Status == GoalStatus.Behind && g.ExtraWeeklyCents > 0);
+        return Join(
+            dated.Count == 0 ? "Give a goal a date to see whether it is on track."
+            : well == goals.Count ? goals.Count == 1 ? "It is on track." : $"All {goals.Count} are on track."
+            : $"{(well == 0 ? "None" : $"{well}")} of {goals.Count} {(well == 1 ? "is" : "are")} on track.",
+            needs is null ? "" : $"{needs.Goal.Name} needs {MoneyText.Dollars(Up(needs.ExtraWeeklyCents))} more a week.");
+    }
+
+    /// <summary>In a row: when it gets there and when it is wanted, or what would make it.</summary>
+    public static string Next(GoalProgress goal, DateOnly today)
+    {
+        var by = goal.Goal.TargetDate is { } date ? DayText.Short(date) : "";
+        if (goal.Status == GoalStatus.Reached) return "";
+        if (goal.ExtraWeeklyCents > 0) return $"{MoneyText.Dollars(Up(goal.ExtraWeeklyCents))} more a week makes it{(by.Length > 0 ? $" by {by}" : "")}";
+        var there = Expected(goal, today) is { } on ? $"{(IsEnvelope(goal) ? "Your plan" : "Forecast")}: {Month(on)}" : "";
+        return there.Length > 0 && by.Length > 0 ? $"{there}, wanted by {by}" : there.Length > 0 ? there : by.Length > 0 ? $"Wanted by {by}" : "";
+    }
+
     /// <summary>Whether it is on an envelope, and so held against the envelope's plan instead of the forecast.</summary>
     public static bool IsEnvelope(GoalProgress goal) => goal.Goal.EnvelopeId.Length > 0;
 

@@ -1,0 +1,16 @@
+@page "/goals/{id:guid}/delete"
+@attribute [Panel(Modal = true)]
+@inject ProsperaApiClient Api
+@if (goal is null) { return; } @* still loading *@
+<PanelPage Title="@($"Delete {goal.Name}?")" Back="/goals">
+    <p>The @(goal.EnvelopeId.Length == 0 ? "account" : "envelope") and its money stay as they are.</p>
+    <PostForm Action="@($"/goals/{Id}/delete")" Submit="Delete goal" Danger="true" Keep="Keep it" Said="Deleted" />
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Goal? goal;
+
+    protected override async Task OnInitializedAsync() => goal = (await Api.ListGoalsAsync()).FirstOrDefault(g => g.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+}

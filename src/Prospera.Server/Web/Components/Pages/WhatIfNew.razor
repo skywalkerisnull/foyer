@@ -1,36 +1,45 @@
 @page "/whatif/new"
+@attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@if (start is null)
+{
+    <PanelPage Title="New what-if" Subtitle="Nothing here changes your accounts or budget." Back="@ScenarioForms.Page">
+        <ScenarioStarts />
+        <p><PanelLink Href="/whatif/add" Class="btn" Query="false">Start with nothing in it</PanelLink></p>
+    </PanelPage>
+    return;
+}
 @if (home is null && refused is null) { return; } @* still loading *@
-<a class="back" href="@ScenarioForms.Page">Back to What if</a>
-<PageHead Title="@start.Question" Subtitle="@start.About" />
-<section class="panel" aria-label="@start.Question">
+<PanelPage Title="@start.Question" Subtitle="@start.About" Back="@ScenarioForms.Page">
     @if (home is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
     else if (home.Missing(kind) is { } needed) { <NeededFirst Needed="needed" /> }
     else
     {
-        <p>These are places to start, filled in from your own accounts. Nothing here changes your accounts or budget.</p>
+        <p class="soft">Filled in from your own accounts. Change what you like.</p>
         <PostForm Action="/whatif/new/add" Submit="See where it leads">
             <Field Name="@ScenarioForms.NameField" Label="What to call this what-if" Value="@start.Question" maxlength="60" />
             <ScenarioFields Kind="kind" Change="ScenarioDefaults.For(kind, home)" Home="home" New="true" />
         </PostForm>
     }
-</section>
+</PanelPage>
 
 @code {
     [SupplyParameterFromQuery(Name = "start")] private string? Start { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
-    private ScenarioStart start = null!;
+    /// <summary>The question chosen; null while there is one to choose.</summary>
+    private ScenarioStart? start;
     private ScenarioKind kind = null!;
     private ScenarioHousehold? home;
     private string? refused;
 
     protected override async Task OnInitializedAsync()
     {
-        start = ScenarioKinds.Starts.FirstOrDefault(s => s.Slug == Start) ?? ScenarioKinds.Starts[0];
+        start = ScenarioKinds.Starts.FirstOrDefault(s => s.Slug == Start);
+        if (start is null) return;
         kind = ScenarioKinds.Of(start.Kind)!;
         var ct = Context.RequestAborted;
         var names = HouseholdNames.LoadAsync(Api, ct);
