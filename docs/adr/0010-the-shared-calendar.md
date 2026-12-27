@@ -9,7 +9,7 @@ Meals, bills and jobs belong beside appointments, school and work, in one place.
 ## Decision
 
 - **It gathers and never changes anything.** A part adds its dates with `IDates`, asked for as the person looking, so its own rules decide what they see. People's calendars are
-  read from Microsoft Graph, read only.
+  read from Microsoft Graph, read only. What comes round every few days, like watering, stays on its part's own list.
 - **The owner's choice is applied when it's read.** Each calendar is shared in full, as "busy" or not at all, and starts as "busy". For "busy", Graph is asked for times only; what
   isn't shared is never asked for, so it's in no table, log or backup. That holds for the owner's own view as well: they see what the family sees.
 - **Marked private, personal or confidential in Outlook, it stays "busy"** even in a calendar shared in full.
@@ -22,6 +22,7 @@ Meals, bills and jobs belong beside appointments, school and work, in one place.
 
 ## What follows
 
+- The page isn't kept on a device. If it ever is, or goes out as a feed, parts that keep nothing on a device (`KeepsNothing`) are left out.
 - Foyer copies what's shared into its database, so the page is quick and works when Microsoft doesn't.
 - Assistants can't see the calendar yet: no tool names its API. It needs a yes of its own first.
 - Next: calendars by subscription address (Google, Apple, school), the way out to phones, and what the parts offer from what's on.

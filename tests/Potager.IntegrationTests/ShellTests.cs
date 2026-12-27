@@ -54,6 +54,26 @@ public partial class ShellTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
+    public async Task What_will_be_ready_is_on_the_calendar(bool split)
+    {
+        await using var foyer = await Garden.StartAsync(services, split);
+        using var api = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        var bed = await api.BedAsync("Trellis");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        string In(int days) => today.AddDays(days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var peas = await api.PlantingAsync("Snow peas", bed, 80, 10);
+        await api.PlantingAsync("Basil", bed, 100, 90);
+        var ready = (string)(await api.ReadAsync("/potager/v1/plantings"))["plantings"]!.AsArray().Single(p => (string)p!["id"]! == peas)!["readyOn"]!;
+
+        foreach (var who in (HttpClient[])[api, child])
+        {
+            var one = Assert.Single((await who.ReadAsync($"/v1/calendar?first_day={In(0)}&last_day={In(30)}")).All("entries"), e => (string)e!["part"]! == "potager")!;
+            Assert.Equal(("Snow peas ready", "Trellis", ready, "/potager/plantings/" + peas), ((string)one["title"]!, (string)one["detail"]!, (string)one["firstDay"]!, (string)one["path"]!));
+        }
+    }
+
+    [Theory, MemberData(nameof(Both))]
     public async Task Ready_is_said_once_on_its_day_and_not_early_or_long_after(bool split)
     {
         await using var foyer = await Garden.StartAsync(services, split);

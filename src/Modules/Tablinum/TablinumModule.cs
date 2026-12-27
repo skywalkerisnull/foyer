@@ -39,6 +39,7 @@ public sealed class TablinumModule : IModule, IHasCard
         // A file and what's said of it, for an app that speaks gRPC; over HTTP the service's own limit says no more kindly.
         services.AddGrpc().AddServiceOptions<PaperGrpcService>(o => o.MaxReceiveMessageSize = PaperFiles.MaxBytes + 4096);
         services.AddScoped<IAttention, HouseAttention>();
+        services.AddScoped<IDates, HouseDates>();
         services.AddScoped<ISearch, HouseSearch>();
         services.AddScoped<ReminderRound>();
         services.AddHostedService<ReminderWorker>();
