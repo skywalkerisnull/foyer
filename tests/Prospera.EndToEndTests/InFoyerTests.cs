@@ -64,6 +64,23 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
     }
 
     [Fact]
+    public async Task What_is_due_on_the_calendar_opens_its_page()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddPayAsync();
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/calendar?from=2027-01-01");
+
+        var pay = page.Locator("main .li", new() { HasText = "Money in" }).First;
+        var name = await pay.Locator("strong").InnerTextAsync();
+        await Expect(pay).Not.ToContainTextAsync("$");
+        await pay.Locator("a").ClickAsync();
+
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/prospera/recurring/[0-9a-f-]+/\\d{4}-\\d\\d-\\d\\d$"));
+        await Expect(page.Locator("h1", new() { HasText = name })).ToBeVisibleAsync();
+    }
+
+    [Fact]
     public async Task On_home_what_is_safe_to_spend_comes_first_then_net_worth()
     {
         await using var scene = await Scene.StartAsync(fixture);
