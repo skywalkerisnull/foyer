@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Playwright;
@@ -6,29 +5,22 @@ using Microsoft.Playwright;
 namespace Prospera.EndToEndTests;
 
 /// <summary>
-/// The browsers of the Playwright image (their system libraries included) on the host network, so "localhost" means the same thing to
-/// them as to the server and the OIDC container's mapped port. The server picks its own port: one chosen here could be taken by another
-/// test run before the container is up.
+/// The browsers of the Playwright image (their system libraries included), on a network of their own: on this machine's, Chromium drops
+/// what it is loading (ERR_NETWORK_CHANGED) whenever any container here starts or stops. What they ask "localhost" for goes through
+/// the test's own connection, so it means the same thing to them as to the server and the OIDC container's mapped port.
 /// </summary>
-public sealed partial class BrowserServer : IAsyncDisposable
+public sealed class BrowserServer : IAsyncDisposable
 {
     private readonly IContainer container = new ContainerBuilder("mcr.microsoft.com/playwright:v1.66.0-noble")
-        .WithCreateParameterModifier(p => p.HostConfig!.NetworkMode = "host")
-        .WithCommand("/bin/sh", "-c", "npx -y playwright@1.66.0 run-server --port 0 --host 127.0.0.1")
+        .WithCommand("/bin/sh", "-c", "npx -y playwright@1.66.0 run-server --port 3000 --host 0.0.0.0")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Listening on"))
         .Build();
 
     public Task StartAsync() => container.StartAsync();
 
-    public async Task<IBrowser> ConnectAsync(IBrowserType browser)
-    {
-        var (stdout, stderr) = await container.GetLogsAsync();
-        var address = Address().Match(stdout + stderr);
-        return address.Success ? await browser.ConnectAsync(address.Value) : throw new InvalidOperationException("The browser server didn't say where it's listening: " + stdout + stderr);
-    }
+    /// <summary>By the container's own address: a published port would let the rest of the network use the browsers.</summary>
+    public Task<IBrowser> ConnectAsync(IBrowserType browser) =>
+        browser.ConnectAsync($"ws://{container.IpAddress}:3000/", new() { ExposeNetwork = "<loopback>" });
 
     public ValueTask DisposeAsync() => container.DisposeAsync();
-
-    [GeneratedRegex(@"ws://127\.0\.0\.1:\d+/\S*")]
-    private static partial Regex Address();
 }
