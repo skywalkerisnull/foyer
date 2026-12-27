@@ -1,11 +1,11 @@
 # Foyer
 
-One front door for the family's home apps.
+One application for running the family's home.
 
-In French, *foyer* is the hearth, the home and the household. In English it's the room every other room opens off. Foyer is both: the
-place you come in, and how you get from one app to another.
+In French, *foyer* is the hearth, the home and the household. In English it's the room every other room opens off. Foyer is both: one
+application, made of parts, that runs as a single container or as a container for each part.
 
-| App | What it looks after | Repository | Today |
+| Part | What it looks after | Repository | Today |
 |---|---|---|---|
 | Mise | Recipes, the week's meals, shopping, cooking | `skywalkerisnull/Mise` | its own address |
 | Prospera | Household money | `skywalkerisnull/prospera` | its own address |
@@ -16,5 +16,5 @@ place you come in, and how you get from one app to another.
 **Status: a proposal.** There is no code yet.
 
 - [The proposed design](docs/design.md): what to build, in what order, and what's still to decide
-- [ADR-0001](docs/adr/0001-separate-apps-behind-one-front-door.md): why the "plugins" are separate apps
+- [ADR-0001](docs/adr/0001-modules-run-whole-or-split.md): how one build runs whole or split
 - [Research](docs/research/README.md): what was found, with sources
