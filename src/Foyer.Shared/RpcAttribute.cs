@@ -16,9 +16,20 @@ public sealed class AsksFirstAttribute : Attribute
 {
     /// <summary>
     /// A method of the same class that says what it would do to what, so the person isn't shown an id: it takes the call's arguments
-    /// (<c>IReadOnlyDictionary&lt;string, JsonElement&gt;</c>) and a token, and answers with a few words. Its own <see cref="RpcAttribute"/> says what it reads.
+    /// (<c>IReadOnlyDictionary&lt;string, JsonElement&gt;</c>) and a token, and answers with a few words, or null when this one
+    /// needn't ask. Its own <see cref="RpcAttribute"/> says what it reads. When what it's about isn't there it throws, and nothing is asked. It's asked
+    /// again as the call runs, and a different answer needs a new yes. Names in it go through <see cref="Named"/>.
     /// </summary>
     public string? Says { get; init; }
+
+    /// <summary>A name somebody or some assistant may have written, so it can't pass for Foyer's own words: quoted, on one line, and cut short.</summary>
+    public static string Named(string name)
+    {
+        var plain = new string([.. name.Where(c => char.GetUnicodeCategory(c) is not (System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator) || c is '\n' or '\t')])
+            .Replace('“', '\'').Replace('”', '\'').Replace('"', '\'');
+        var line = string.Join(' ', plain.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return $"“{(line.Length > 60 ? line[..60].TrimEnd() + "…" : line)}”";
+    }
 }
 
 /// <summary>

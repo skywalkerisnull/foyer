@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227084650_Assistants";
+    public override string LastMigrationId => "20261227090251_Assistants";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -47,6 +47,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<bool>("Looked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("looked");
+
                 b.Property<short>("Outcome")
                     .HasColumnType("smallint")
                     .HasColumnName("outcome");
@@ -71,7 +75,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("At");
 
-                b.HasIndex("PersonId", "At");
+                b.HasIndex("PersonId", "Id");
 
                 b.ToTable("assistant_acts", "home", t =>
                     {
@@ -136,7 +140,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("assistant_asks", "home", t =>
                     {
-                        t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 4");
+                        t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 5");
                     });
             });
 

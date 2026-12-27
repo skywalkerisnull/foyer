@@ -33,6 +33,7 @@ internal sealed class RecipeSearch(MiseApiClient api) : ISearch
 {
     public string Module => MiseModule.Id;
 
+    [Rpc("ListRecipes")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
         [.. (await api.ListRecipesAsync(words, ct)).Recipes.Take(8).Select(r => new SearchHit(r.Title, "Recipe", $"/mise/recipes/{Uri.EscapeDataString(r.Id)}"))];
 }

@@ -62,7 +62,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
         });
         model.Entity<AssistantAskEntity>(e =>
         {
-            e.ToTable("assistant_asks", t => t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 4"));
+            e.ToTable("assistant_asks", t => t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 5"));
             e.HasKey(a => a.Id);
             e.Property(a => a.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(a => a.PersonId).HasColumnName("person_id");
@@ -87,9 +87,10 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(a => a.Assistant).HasColumnName("assistant").HasMaxLength(100);
             e.Property(a => a.Part).HasColumnName("part").HasMaxLength(40);
             e.Property(a => a.Tool).HasColumnName("tool").HasMaxLength(100);
+            e.Property(a => a.Looked).HasColumnName("looked");
             e.Property(a => a.Outcome).HasColumnName("outcome");
             e.Property(a => a.At).HasColumnName("at");
-            e.HasIndex(a => new { a.PersonId, a.At });
+            e.HasIndex(a => new { a.PersonId, a.Id });
             e.HasIndex(a => a.At);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
         });

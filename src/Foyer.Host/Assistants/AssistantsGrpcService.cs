@@ -18,7 +18,7 @@ internal sealed class AssistantsGrpcService(AssistantStore store, ToolSet tools,
         {
             Assistants =
             {
-                store.Names.OrderBy(n => n.Value, StringComparer.CurrentCultureIgnoreCase).Select(n => new Assistant
+                store.Names.Concat(grants.Where(g => !store.Names.ContainsKey(g.Key)).Select(g => KeyValuePair.Create(g.Key, store.NameOf(g.Key)))).OrderBy(n => n.Value, StringComparer.CurrentCultureIgnoreCase).Select(n => new Assistant
                 {
                     Id = n.Key, Name = n.Value,
                     Grants = { grants[n.Key].OrderBy(g => g.Part, StringComparer.Ordinal).Select(g => new AssistantGrant { Part = g.Part, PartName = store.PartName(g.Part), MayChange = g.MayChange, Until = g.Until?.ToTimestamp() }) },
@@ -48,20 +48,28 @@ internal sealed class AssistantsGrpcService(AssistantStore store, ToolSet tools,
     public override async Task<AnswerAssistantAskResponse> AnswerAssistantAsk(AnswerAssistantAskRequest request, ServerCallContext context)
     {
         if (!Guid.TryParse(request.Id, out var id)) throw RpcErrors.NotFound("Question");
-        await store.AnswerAsync(id, await MeAsync(context), request.Yes, request.LookOnly, request.Hours, context.CancellationToken);
+        await store.AnswerAsync(id, await MeAsync(context), request.Yes, request.LookOnly, request.HasHours ? request.Hours : null, context.CancellationToken);
         return new();
     }
 
-    public override async Task<ListAssistantActivityResponse> ListAssistantActivity(ListAssistantActivityRequest request, ServerCallContext context) => new()
+    public override async Task<ListAssistantActivityResponse> ListAssistantActivity(ListAssistantActivityRequest request, ServerCallContext context)
     {
-        Acts =
+        if (request.PageSize is < 0 or > 100) throw RpcErrors.Invalid("page_size", "Ask for 1 to 100.");
+        long? before = request.PageToken.Length == 0 ? null : long.TryParse(request.PageToken, System.Globalization.CultureInfo.InvariantCulture, out var from) ? from : throw RpcErrors.Invalid("page_token", "That isn't from a page before.");
+        var most = request.PageSize == 0 ? 50 : request.PageSize;
+        var acts = await store.ActsAsync(await MeAsync(context), request.Looks, before, most + 1, context.CancellationToken);
+        return new()
         {
-            (await store.ActsAsync(await MeAsync(context), context.CancellationToken)).Select(a => new AssistantAct
+            Acts =
             {
-                AssistantName = store.NameOf(a.Assistant), PartName = store.PartName(a.Part), Tool = tools.Find(a.Tool)?.Title ?? a.Tool, Outcome = (AssistantOutcome)a.Outcome, At = a.At.ToTimestamp(),
-            }),
-        },
-    };
+                acts.Take(most).Select(a => new AssistantAct
+                {
+                    AssistantName = store.NameOf(a.Assistant), PartName = store.PartName(a.Part), Tool = tools.Find(a.Tool)?.Title ?? a.Tool, Outcome = (AssistantOutcome)a.Outcome, At = a.At.ToTimestamp(),
+                }),
+            },
+            NextPageToken = acts.Count > most ? acts[most - 1].Id.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
+        };
+    }
 
     private async Task<Guid> MeAsync(ServerCallContext context)
     {

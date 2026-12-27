@@ -36,7 +36,7 @@ internal sealed class AssistantTools(AssistantStore store, ToolSet tools, Module
         if (part != AssistantProof.Home && (modules.Known.All(m => m.Id != part) || await parts.StateAsync(part, Http.User, ct: ct) == PartState.Hidden)) throw new McpException("There's no such part: check my_access.");
         if ((await store.GrantsAsync(Http.User, ct)).TryGetValue(part, out var may) && (may || !change)) return "You may already.";
         if (await store.PersonAsync(Http.User, ct) is not { } person) throw new McpException(AssistantCalls.NobodyHere);
-        var ask = await store.AskAsync(person, Http.User.FindFirst(Roles.AssistantClaim)!.Value, part, change, null, null, null, ct) ?? throw new McpException(AssistantCalls.TooMany);
+        var ask = await store.AskAsync(person, Http.User.FindFirst(Roles.AssistantClaim)!.Value, part, change, null, null, null, ct);
         return $"Asked. They answer at {AssistantCalls.Link(Http)} within the hour. Once they have, my_access says so. (Question {ask.Id})";
     }
 

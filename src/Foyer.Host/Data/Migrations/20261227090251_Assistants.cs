@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227084650_Assistants : Migration
+public partial class _20261227090251_Assistants : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -23,6 +23,7 @@ public partial class _20261227084650_Assistants : Migration
                 assistant = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
                 part = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
                 tool = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                looked = table.Column<bool>(type: "boolean", nullable: false),
                 outcome = table.Column<short>(type: "smallint", nullable: false),
                 at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
             },
@@ -59,7 +60,7 @@ public partial class _20261227084650_Assistants : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_assistant_asks", x => x.id);
-                table.CheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 4");
+                table.CheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 5");
                 table.ForeignKey(
                     name: "FK_assistant_asks_people_person_id",
                     column: x => x.person_id,
@@ -100,10 +101,10 @@ public partial class _20261227084650_Assistants : Migration
             column: "at");
 
         migrationBuilder.CreateIndex(
-            name: "IX_assistant_acts_person_id_at",
+            name: "IX_assistant_acts_person_id_id",
             schema: "home",
             table: "assistant_acts",
-            columns: new[] { "person_id", "at" });
+            columns: new[] { "person_id", "id" });
 
         migrationBuilder.CreateIndex(
             name: "IX_assistant_asks_person_id_state",

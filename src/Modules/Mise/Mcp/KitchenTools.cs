@@ -211,9 +211,9 @@ internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfi
 
     [Rpc("ListFreezerBatches")]
     private async Task<string> SaysRemoveBatch(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
-        (await api.ListFreezerBatchesAsync(includeEmpty: true, ct)).FirstOrDefault(x => x.Id == McpJson.Text(call, "batchId")) is { } it ? $"Take {it.Name} off the freezer list." : "Take off a freezer meal that isn't there any more.";
+        $"Take {AsksFirstAttribute.Named(McpJson.Held(call, "batchId", await api.ListFreezerBatchesAsync(includeEmpty: true, ct), x => x.Id).Name)} off the freezer list.";
 
     [Rpc("ListRoastProfiles")]
     private async Task<string> SaysRemoveRoast(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
-        (await api.ListRoastProfilesAsync(ct)).FirstOrDefault(x => x.Id == McpJson.Text(call, "guideId")) is { } it ? $"Remove the roasting guide for {it.Name}. Recipes that use it lose their times." : "Remove a roasting guide that isn't there any more.";
+        $"Remove the roasting guide for {AsksFirstAttribute.Named(McpJson.Held(call, "guideId", await api.ListRoastProfilesAsync(ct), x => x.Id).Name)}. Recipes that use it lose their times.";
 }

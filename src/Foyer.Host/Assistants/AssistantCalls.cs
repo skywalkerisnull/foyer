@@ -14,7 +14,6 @@ namespace Foyer.Host.Assistants;
 internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, AssistantProof proof, IHttpContextAccessor accessor)
 {
     public const string NobodyHere = "Foyer doesn't know whose assistant you are. They need to open Foyer in a browser and sign in there first.";
-    public const string TooMany = "Too much is waiting for their answer already. Ask them to look in Foyer first.";
     private const string OpenItem = "foyer.assistant-tools";
     private HttpContext Http => accessor.HttpContext!;
 
@@ -38,33 +37,40 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
             if (name is AssistantTools.Use or AssistantTools.Check) throw new McpException("Call that one directly.");
         }
 
-        return await RunAsync(context, name, arguments, saidYes: false, ct);
+        return await RunAsync(context, name, arguments, ct);
     }
 
-    private async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string name, IDictionary<string, JsonElement> arguments, bool saidYes, CancellationToken ct)
+    private async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string name, IDictionary<string, JsonElement> arguments, CancellationToken ct)
+    {
+        var (tool, runs, person, assistant) = await AllowedAsync(name, ct);
+        if (tool.AsksFirst is not null && await SaysAsync(tool, arguments, ct) is { } says) return await HoldAsync(person, assistant, tool, arguments, says, ct);
+        return await DoAsync(context, tool, runs, person, assistant, arguments, ct);
+    }
+
+    private async Task<(ToolFacts Tool, McpServerTool Runs, Guid Person, string Assistant)> AllowedAsync(string name, CancellationToken ct)
     {
         // One of a part they can't open is no tool at all.
         if (tools.Find(name) is not { } tool || Open(Http).FirstOrDefault(t => t.ProtocolTool.Name == name) is not { } runs) throw new McpException($"Unknown tool: '{name}'");
         if (await store.PersonAsync(Http.User, ct) is not { } person) throw new McpException(NobodyHere);
         var assistant = Http.User.FindFirst(Roles.AssistantClaim)!.Value;
-        if (!Allows(await store.GrantsAsync(Http.User, ct), tool))
-        {
-            await store.RecordAsync(person, assistant, tool, AssistantActEntity.Refused, ct);
-            throw new McpException($"They haven't let you do that in {store.PartName(tool.Part)}. Call ask_for_access with part \"{tool.Part}\"{(tool.Changes ? " and change true" : "")}, and give them the link.");
-        }
+        if (Allows(await store.GrantsAsync(Http.User, ct), tool)) return (tool, runs, person, assistant);
+        await store.RecordAsync(person, assistant, tool, AssistantActEntity.Refused, ct);
+        throw new McpException($"They haven't let you do that in {store.PartName(tool.Part)}. Call ask_for_access with part \"{tool.Part}\"{(tool.Changes ? " and change true" : "")}, and give them the link.");
+    }
 
-        if (tool.AsksFirst is not null && !saidYes)
-        {
-            var says = await SaysAsync(tool, arguments, ct);
-            var ask = await store.AskAsync(person, assistant, tool.Part, true, tool, JsonSerializer.Serialize(arguments), says, ct) ?? throw new McpException(TooMany);
-            await store.RecordAsync(person, assistant, tool, AssistantActEntity.Held, ct);
-            return Say($"Held: this needs their yes each time, at {Link(Http)} within the hour. Tell them, then call {AssistantTools.Check} with callId \"{ask.Id}\". Don't make this call again.");
-        }
+    private async Task<CallToolResult> HoldAsync(Guid person, string assistant, ToolFacts tool, IDictionary<string, JsonElement> arguments, string says, CancellationToken ct)
+    {
+        var ask = await store.AskAsync(person, assistant, tool.Part, true, tool, JsonSerializer.Serialize(arguments), says, ct);
+        await store.RecordAsync(person, assistant, tool, AssistantActEntity.Held, ct);
+        return Say($"Held: this needs their yes each time, at {Link(Http)} within the hour. Tell them, then call {AssistantTools.Check} with callId \"{ask.Id}\". Don't make this call again.");
+    }
 
+    private async Task<CallToolResult> DoAsync(RequestContext<CallToolRequestParams> context, ToolFacts tool, McpServerTool runs, Guid person, string assistant, IDictionary<string, JsonElement> arguments, CancellationToken ct)
+    {
         var outcome = AssistantActEntity.Failed;
         try
         {
-            context.Params = new CallToolRequestParams { Name = name, Arguments = arguments };
+            context.Params = new CallToolRequestParams { Name = tool.Name, Arguments = arguments };
             var result = await AsAllowedAsync(tool.Part, tool.Methods, async () => await runs.InvokeAsync(context, ct));
             if (result.IsError != true) outcome = AssistantActEntity.Done;
             return result;
@@ -78,28 +84,52 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
 
     private async Task<CallToolResult> CheckAsync(RequestContext<CallToolRequestParams> context, string id, CancellationToken ct)
     {
-        if (await store.PersonAsync(Http.User, ct) is not { } person) throw new McpException(NobodyHere);
-        if (!Guid.TryParse(id, out var key) || await store.AskedAsync(key, person, Http.User.FindFirst(Roles.AssistantClaim)!.Value, ct) is not { Tool: { } name } ask) throw new McpException("There's no such call.");
-        if (ask.State == AssistantAskEntity.No) return Say("They said no. It wasn't done.");
-        if (ask.State == AssistantAskEntity.Done) return Say("That call has run already. Look at how things are now rather than doing it again.");
-        if (store.RanOut(ask)) return Say("It ran out before it was done. Ask them, and make the call again if they still want it.");
-        if (ask.State == AssistantAskEntity.Waiting) return Say($"Still waiting for their answer at {Link(Http)}.");
-        if (await store.TakeAsync(ask, ct) is not { } arguments) return Say("That call has run already. Look at how things are now rather than doing it again.");
-        return await RunAsync(context, name, JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(arguments) ?? [], saidYes: true, ct);
-    }
-
-    /// <summary>What the person is asked, in the part's own words when it has some. Never the assistant's.</summary>
-    private async Task<string> SaysAsync(ToolFacts tool, IDictionary<string, JsonElement> arguments, CancellationToken ct)
-    {
-        if (tool.AsksFirst!.Says is { } method)
+        const string Ran = "That call has run already. Look at how things are now rather than doing it again.";
+        if (await store.PersonAsync(Http.User, ct) is not { } whose) throw new McpException(NobodyHere);
+        if (!Guid.TryParse(id, out var key) || await store.AskedAsync(key, whose, Http.User.FindFirst(Roles.AssistantClaim)!.Value, ct) is not { Tool: { } name } ask) throw new McpException("There's no such call.");
+        switch (ask.State)
         {
-            var says = tool.Class.GetMethod(method, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) ?? throw new InvalidOperationException($"{tool.Class.Name} has no {method}.");
-            var words = await AsAllowedAsync(tool.Part, says.GetCustomAttribute<RpcAttribute>()?.Names ?? [],
-                () => (Task<string>)says.Invoke(ActivatorUtilities.CreateInstance(Http.RequestServices, tool.Class), [arguments.AsReadOnly(), ct])!);
-            return words;
+            case AssistantAskEntity.No: return Say("They said no. It wasn't done.");
+            case AssistantAskEntity.Done: return Say(Ran);
+            case AssistantAskEntity.Failed: return Say("They said yes, and it didn't work. Look at how things are now, and make the call again if it's still wanted.");
         }
 
-        return string.Join("\n", arguments.Select(a => $"{a.Key}: {a.Value}"));
+        if (store.RanOut(ask)) return Say("It ran out before it was done. Ask them, and make the call again if they still want it.");
+        if (ask.State == AssistantAskEntity.Waiting) return Say($"Still waiting for their answer at {Link(Http)}.");
+
+        // Everything that could stop it comes before their yes is used up.
+        var (tool, runs, person, assistant) = await AllowedAsync(name, ct);
+        var arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(store.ArgumentsOf(ask) ?? throw new McpException("Foyer can't read that call any more. Make it again.")) ?? [];
+        var says = tool.AsksFirst is null ? null : await SaysAsync(tool, arguments, ct);
+        if (says is not null && says != store.SaysOf(ask))
+        {
+            // They said yes to something else: a thing renamed since, a list that has grown.
+            await store.LetGoAsync(ask, ct);
+            var again = await HoldAsync(person, assistant, tool, arguments, says, ct);
+            return Say("What it would do has changed since they said yes, so it wasn't done. " + again.Content.OfType<TextContentBlock>().First().Text);
+        }
+
+        if (!await store.TakeAsync(ask, ct)) return Say(Ran);
+        var worked = false;
+        try
+        {
+            var result = await DoAsync(context, tool, runs, person, assistant, arguments, ct);
+            worked = result.IsError != true;
+            return result;
+        }
+        finally
+        {
+            if (!worked) await store.DidntWorkAsync(ask);
+        }
+    }
+
+    /// <summary>What the person is asked, in the part's own words when it has some; null when it needn't ask. Never the assistant's.</summary>
+    private async Task<string?> SaysAsync(ToolFacts tool, IDictionary<string, JsonElement> arguments, CancellationToken ct)
+    {
+        if (tool.AsksFirst!.Says is not { } method) return string.Join("\n", arguments.Select(a => $"{AsksFirstAttribute.Named(a.Key)}: {AsksFirstAttribute.Named(a.Value.ToString())}"));
+        var says = tool.Class.GetMethod(method, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) ?? throw new InvalidOperationException($"{tool.Class.Name} has no {method}.");
+        return await AsAllowedAsync(tool.Part, says.GetCustomAttribute<RpcAttribute>()?.Names ?? [],
+            () => (Task<string?>)says.Invoke(ActivatorUtilities.CreateInstance(Http.RequestServices, tool.Class), [arguments.AsReadOnly(), ct])!);
     }
 
     private async Task<T> AsAllowedAsync<T>(string part, IReadOnlyList<string> methods, Func<Task<T>> act)

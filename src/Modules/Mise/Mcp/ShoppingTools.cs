@@ -139,8 +139,15 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
         return "Removed.";
     }
 
-    private static Task<string> SaysSend(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => Task.FromResult(
-        call.TryGetValue("again", out var again) && again.ValueKind == JsonValueKind.True
-            ? "Make a link that adds the whole shopping list to the Coles trolley again, even what was sent before."
-            : "Make a link that adds what's still to buy to the Coles trolley, and count it as sent.");
+    [Rpc("GetShoppingList")]
+    private async Task<string> SaysSend(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var start = Start(call.TryGetValue("date", out var date) ? date.ToString() : null);
+        var trolley = (await api.GetShoppingListAsync(start, ct)).ColesTrolley;
+        var again = call.TryGetValue("again", out var a) && a.ValueKind == JsonValueKind.True;
+        var (products, packs) = (trolley?.Lines ?? []).Concat(again ? trolley?.Sent ?? [] : []) is var lines ? (lines.Select(l => l.Stockcode).Distinct().Count(), lines.Sum(l => l.Quantity)) : default;
+        var week = Weeks.TryParse(start, out var day) ? day.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")) : start;
+        return $"Make a link that adds {(products == 1 ? "1 product" : $"{products} products")} ({(packs == 1 ? "1 pack" : $"{packs} packs")}) from the shopping list for the week of {week} to the Coles trolley, and count them as sent."
+            + (again ? " This includes what was sent before, so anything already there doubles." : "");
+    }
 }

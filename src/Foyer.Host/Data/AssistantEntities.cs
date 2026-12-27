@@ -17,7 +17,7 @@ public sealed class AssistantGrantEntity
 /// <summary>Something an assistant is waiting for its person to answer: access to a part, or one call that asks first.</summary>
 public sealed class AssistantAskEntity
 {
-    public const short Waiting = 1, Yes = 2, No = 3, Done = 4;
+    public const short Waiting = 1, Yes = 2, No = 3, Done = 4, Failed = 5;
 
     public Guid Id { get; set; }
     public Guid PersonId { get; set; }
@@ -45,6 +45,8 @@ public sealed class AssistantActEntity
     public required string Assistant { get; set; }
     public required string Part { get; set; }
     public required string Tool { get; set; }
+    /// <summary>It only looked, and was let: what a page can leave out.</summary>
+    public bool Looked { get; set; }
     public short Outcome { get; set; }
     public DateTimeOffset At { get; set; }
 }

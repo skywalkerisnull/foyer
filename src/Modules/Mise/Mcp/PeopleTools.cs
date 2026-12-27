@@ -32,6 +32,7 @@ internal sealed class PeopleTools(MiseApiClient api)
     }
 
     [Rpc("UpdatePerson", "GetPerson")]
+    [AsksFirst(Says = nameof(SaysUpdate))]
     [McpServerTool(Name = "update_person", Title = "Change a person", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes someone who eats here. Only what's given changes; a given list replaces the whole list, so keep the allergies that still apply.")]
     public async Task<string> Update(
@@ -122,5 +123,17 @@ internal sealed class PeopleTools(MiseApiClient api)
     private async Task<string> SaysUnlink(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Take the sign-in off {await NameAsync(call, "personId", ct)}.";
 
     private async Task<string> NameAsync(IReadOnlyDictionary<string, JsonElement> call, string argument, CancellationToken ct) =>
-        (await api.ListPeopleAsync(ct)).FirstOrDefault(p => p.Id == McpJson.Text(call, argument))?.Name ?? "someone who isn't there any more";
+        AsksFirstAttribute.Named(McpJson.Held(call, argument, await api.ListPeopleAsync(ct), p => p.Id).Name);
+
+    /// <summary>Allergies are what keeps someone safe. The rest needn't ask.</summary>
+    [Rpc("ListPeople")]
+    private async Task<string?> SaysUpdate(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        if (!call.TryGetValue("allergies", out var given) || given.ValueKind != JsonValueKind.Array) return null;
+        var it = McpJson.Held(call, "personId", await api.ListPeopleAsync(ct), p => p.Id);
+        var now = given.EnumerateArray().Select(a => a.ToString()).ToList();
+        if (now.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(it.Allergies)) return null;
+        static string List(IEnumerable<string> all) => string.Join(", ", all.Select(AsksFirstAttribute.Named)) is { Length: > 0 } some ? some : "none";
+        return $"Change {AsksFirstAttribute.Named(it.Name)}'s allergies from {List(it.Allergies)} to {List(now)}.";
+    }
 }

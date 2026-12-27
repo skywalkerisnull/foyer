@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Yarp.ReverseProxy.Forwarder;
 
@@ -20,9 +21,26 @@ internal static class PartRoutes
             // Between Foyer and its parts only: an app asks HomeService, which gathers them.
             routes.MapGet("/_parts/card", IResult () => module is IHasCard card ? new RazorComponentResult(card.Card) : Results.Content("", "text/html"));
             routes.MapGet("/_parts/attention", async (HttpContext http, IEnumerable<IAttention> all, CancellationToken ct) =>
-                all.FirstOrDefault(a => a.Module == id) is { } attention ? await attention.GetAsync(http.User, ct) : []);
+            {
+                if (all.FirstOrDefault(a => a.Module == id) is not { } attention) return [];
+                LetRead(http, id, attention, nameof(IAttention.GetAsync));
+                return await attention.GetAsync(http.User, ct);
+            });
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
-                all.FirstOrDefault(s => s.Module == id) is { } search && !string.IsNullOrWhiteSpace(asked.Q) ? await search.FindAsync(asked.Q.Trim(), http.User, ct) : []);
+            {
+                if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];
+                LetRead(http, id, search, nameof(ISearch.FindAsync));
+                return await search.FindAsync(asked.Q.Trim(), http.User, ct);
+            });
+        }
+    }
+
+    /// <summary>Asked for an assistant, which was let look here: what answers may call the methods its own <see cref="RpcAttribute"/> names, and no others.</summary>
+    private static void LetRead(HttpContext http, string part, object by, string method)
+    {
+        if (http.User.IsAssistant() && http.Request.Headers.Authorization is [{ Length: > 7 } sent])
+        {
+            http.Items[AssistantCall.Item] = http.RequestServices.GetRequiredService<Assistants.AssistantProof>().Make(sent[7..].Trim(), part, by.GetType().GetMethod(method)?.GetCustomAttribute<RpcAttribute>()?.Names ?? []);
         }
     }
 

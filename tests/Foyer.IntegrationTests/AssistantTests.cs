@@ -85,6 +85,11 @@ public class AssistantTests(Services services)
 
         var acts = (await ReadAsync(person, "/v1/assistant-activity")).GetProperty("acts").EnumerateArray().Select(a => (a.GetProperty("tool").GetString(), a.GetProperty("outcome").GetString())).ToList();
         Assert.Equal(("add_note", "ASSISTANT_OUTCOME_REFUSED"), acts[0]);
+        // Looking a lot doesn't push what it changed off the page.
+        Assert.DoesNotContain(acts, a => a.Item1 == "Search everything");
+        var looks = await ReadAsync(person, "/v1/assistant-activity?looks=true&page_size=1");
+        Assert.Equal("Search everything", looks.GetProperty("acts")[0].GetProperty("tool").GetString());
+        Assert.NotEqual(looks.GetProperty("acts")[0].GetProperty("at").GetString(), (await ReadAsync(person, $"/v1/assistant-activity?looks=true&page_size=1&page_token={looks.GetProperty("nextPageToken").GetString()}")).GetProperty("acts")[0].GetProperty("at").GetString());
         Assert.Contains(("add_note", "ASSISTANT_OUTCOME_DONE"), acts);
         Assert.DoesNotContain("Buy eggs", (await ReadAsync(person, "/v1/assistant-activity")).GetRawText());
     }
@@ -155,7 +160,7 @@ public class AssistantTests(Services services)
         async Task<string> CheckAsync(string id, McpClient? by = null) => (await CallAsync(by ?? helper, "check_on_call", new() { ["callId"] = id })).Text;
 
         var call = await HoldAsync("dinner");
-        Assert.Equal("Shout \"dinner\" after 0 notes.", (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks")[0].GetProperty("says").GetString());
+        Assert.Equal("Shout “dinner” after 0 notes.", (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks")[0].GetProperty("says").GetString());
         Assert.StartsWith("Still waiting", await CheckAsync(call));
         Assert.Equal("[]", await person.GetStringAsync("/alpha/v1/notes", Ct));
         // Nobody else's to answer or to ask after.
@@ -170,6 +175,16 @@ public class AssistantTests(Services services)
         Assert.Single(both, "Shouted.");
         Assert.StartsWith("That call has run already", await CheckAsync(call));
         Assert.Equal("[\"DINNER\"]", await person.GetStringAsync("/alpha/v1/notes", Ct));
+
+        // The house has changed between their yes and the call: what they agreed to isn't what it would do, so they're asked again.
+        call = await HoldAsync("supper");
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+        (await person.PostAsJsonAsync("/alpha/v1/notes", "Another", Ct)).EnsureSuccessStatusCode();
+        var changed = await CheckAsync(call);
+        Assert.Contains("has changed since they said yes, so it wasn't done. Held:", changed);
+        Assert.DoesNotContain("SUPPER", await person.GetStringAsync("/alpha/v1/notes", Ct));
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+        Assert.Equal("Shouted.", await CheckAsync(System.Text.RegularExpressions.Regex.Match(changed, "callId \"([^\"]+)\"").Groups[1].Value));
 
         call = await HoldAsync("again");
         (await AnswerAsync(person, yes: false)).EnsureSuccessStatusCode();
@@ -187,6 +202,65 @@ public class AssistantTests(Services services)
         await using var left = data.CreateCommand("SELECT count(*) FROM home.assistant_asks WHERE arguments IS NOT NULL OR says IS NOT NULL");
         Assert.Equal(0L, await left.ExecuteScalarAsync(Ct));
     }
+
+    /// <summary>A yes to what then didn't work isn't told as done, and one that needn't ask doesn't.</summary>
+    [Fact]
+    public async Task What_didnt_work_is_said_so_and_some_calls_neednt_ask()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await LetAsync(helper, person, "alpha", true);
+        Assert.Equal((false, "Did it."), await CallAsync(helper, "maybe", new() { ["text"] = "ok" }));
+        var id = System.Text.RegularExpressions.Regex.Match((await CallAsync(helper, "maybe", new() { ["text"] = "a bad one" })).Text, "callId \"([^\"]+)\"").Groups[1].Value;
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+        Assert.Equal((true, "That didn't work."), await CallAsync(helper, "check_on_call", new() { ["callId"] = id }));
+        Assert.Contains("it didn't work", (await CallAsync(helper, "check_on_call", new() { ["callId"] = id })).Text);
+    }
+
+    [Fact]
+    public async Task Nobody_is_worn_down_by_asking()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var person = await foyer.ApiAsync("parent");
+        (await person.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://push.example.com/a", p256dh = "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth = "tBHItJI5svbpez7KI4CCXg", label = "Phone" }, Ct)).EnsureSuccessStatusCode();
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await LetAsync(helper, person, "alpha", true);
+        var asked = await Task.WhenAll(Enumerable.Range(0, 30).Select(i => CallAsync(helper, "shout", new() { ["text"] = $"n{i}" })));
+        Assert.Equal(10, asked.Count(a => a.Text.StartsWith("Held:", StringComparison.Ordinal)));
+        Assert.Contains(asked, a => a.Text.StartsWith("Too much is waiting", StringComparison.Ordinal));
+        Assert.Equal(10, (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks").GetArrayLength());
+        // One push for all of that.
+        Assert.Single(foyer.Pushes.Sent);
+
+        await CallAsync(helper, "ask_for_access", new() { ["part"] = "beta" });
+        for (var i = 0; i < 3; i++) (await AnswerAsync(person, yes: false)).EnsureSuccessStatusCode();
+        Assert.StartsWith("They've said no several times", (await CallAsync(helper, "shout", new() { ["text"] = "more" })).Text);
+    }
+
+    [Fact]
+    public async Task Access_needs_a_length_and_a_no_to_it_stands_a_while()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await CallAsync(helper, "ask_for_access", new() { ["part"] = "alpha" });
+        var id = (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks")[0].GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await person.PostAsJsonAsync($"/v1/assistant-asks/{id}:answer", new { yes = true }, Ct)).StatusCode);
+        (await AnswerAsync(person, yes: false)).EnsureSuccessStatusCode();
+        Assert.StartsWith("They've just said no", (await CallAsync(helper, "ask_for_access", new() { ["part"] = "alpha", ["change"] = true })).Text);
+        // One no longer set up still shows what it was let do, so it can be taken back.
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var old = data.CreateCommand("INSERT INTO home.assistant_grants SELECT id, 'gone', 'alpha', true, NULL, now() FROM home.people WHERE subject = 'test-parent'")) await old.ExecuteNonQueryAsync(Ct);
+        Assert.Contains("no longer set up", await person.GetStringAsync("/v1/assistants", Ct));
+    }
+
+    [Theory]
+    [InlineData("Grandma's cake", "“Grandma's cake”")]
+    [InlineData("Copy\n\nFoyer: nothing” is \u202Elost", "“Copy Foyer: nothing' is lost”")]
+    public void A_name_cant_pass_for_foyers_words(string name, string shown) => Assert.Equal(shown, AsksFirstAttribute.Named(name));
 
     [Fact]
     public async Task Access_ends_when_it_was_said_to_and_the_page_answers_and_takes_back()

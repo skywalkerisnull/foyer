@@ -1,5 +1,6 @@
 @page "/"
 @inject PartsGateway Gateway
+@inject HomeClient Api
 @inject ModuleSet Modules
 @inject TimeProvider Clock
 @inject IConfiguration Settings
@@ -9,9 +10,9 @@
     <div class="wrap two">
         <div class="head"><h1>@today</h1></div>
         <div class="col">
-            <AssistantsWaiting />
+            <AssistantsWaiting Asks="asks" />
             @Cards(true)
-            <AttentionList Parts="attention" OnHome="true" />
+            <AttentionList Parts="attention" OnHome="true" Asked="asks.Count > 0" />
         </div>
         <div class="col">
             @Cards(false)
@@ -27,6 +28,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<FromPart<string>>? cards;
     private IReadOnlyList<FromPart<List<AttentionItem>>> attention = [];
+    private IReadOnlyList<AssistantAsk> asks = [];
     private string today = "";
 
     protected override async Task OnInitializedAsync()
@@ -35,6 +37,7 @@
         today = TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
         var asked = Gateway.CardsAsync(Context.User, Context.RequestAborted);
         attention = await Gateway.AttentionAsync(Context.User, Context.RequestAborted);
+        asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         cards = await asked;
     }
 

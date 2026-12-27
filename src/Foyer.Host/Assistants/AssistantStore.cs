@@ -8,6 +8,7 @@ using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol;
 
 namespace Foyer.Host.Assistants;
 
@@ -15,9 +16,13 @@ namespace Foyer.Host.Assistants;
 public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider keys, IConfiguration configuration, ModuleSet modules, TimeProvider clock, IServiceProvider services)
 {
     public static readonly TimeSpan ActsKept = TimeSpan.FromDays(90);
-    private static readonly TimeSpan AccessAskLasts = TimeSpan.FromHours(1), CallAskLasts = TimeSpan.FromHours(1), YesLasts = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan AskLasts = TimeSpan.FromHours(1), YesLasts = TimeSpan.FromMinutes(15);
     private const int MostWaiting = 10;
-    private static readonly NotificationKind Asking = new("assistant_asks", "An assistant is asking", "", Urgent: true);
+    private const int NoesUntilPause = 3;
+    private static readonly TimeSpan NoLasts = TimeSpan.FromHours(1), BetweenPushes = TimeSpan.FromMinutes(5);
+    private const long AskLock = 0x466f7965_41736b73; // "FoyeAsks"
+    /// <summary>The one kind that's Foyer's own.</summary>
+    public static NotificationKind Asking { get; } = new("assistant_asks", "An assistant is asking", "When one wants to use a part, or waits for your yes. Once in five minutes at most.", Urgent: true);
     private readonly IDataProtector protector = keys.CreateProtector("foyer.assistant-asks.v1");
     private readonly Dictionary<string, string> names = new(configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()?.Assistants ?? [], StringComparer.OrdinalIgnoreCase);
 
@@ -25,7 +30,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     public IReadOnlyDictionary<string, string> Names => names;
 
     public string NameOf(string assistant) => names.GetValueOrDefault(assistant, "An assistant no longer set up");
-    public string PartName(string part) => part == AssistantProof.Home ? "Foyer itself" : modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part;
+    public string PartName(string part) => part == AssistantProof.Home ? "Notifications" : modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part;
 
     /// <summary>Whose assistant it is. One whose sign-in isn't a person's here has nobody to ask, and gets nothing.</summary>
     public async Task<Guid?> PersonAsync(ClaimsPrincipal user, CancellationToken ct) => PeopleRules.Read(user) is { } signIn
@@ -51,23 +56,46 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         return db.AssistantAsks.AsNoTracking().Where(a => a.PersonId == person && a.State == AssistantAskEntity.Waiting && a.RunsOutAt > now).OrderBy(a => a.AskedAt).ToListAsync(ct);
     }
 
-    /// <summary>Asks the person, and tells their phone. Null when too much is waiting already. The same access asked for twice is one question.</summary>
-    internal async Task<AssistantAskEntity?> AskAsync(Guid person, string assistant, string part, bool change, ToolFacts? tool, string? arguments, string? says, CancellationToken ct)
+    /// <summary>
+    /// Asks the person, and tells their phone. The same access asked for twice is one question. Refused, with why, when too much is waiting
+    /// already or they've lately said no: an assistant can't ask until they give in.
+    /// </summary>
+    internal async Task<AssistantAskEntity> AskAsync(Guid person, string assistant, string part, bool change, ToolFacts? tool, string? arguments, string? says, CancellationToken ct)
     {
-        var waiting = (await WaitingAsync(person, ct)).Where(a => a.Assistant == assistant).ToList();
-        if (tool is null && waiting.FirstOrDefault(a => a.Tool is null && a.Part == part && a.Change == change) is { } already) return already;
-        if (waiting.Count >= MostWaiting) return null;
         var now = clock.GetUtcNow();
-        var ask = new AssistantAskEntity
+        AssistantAskEntity ask;
+        bool tell;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            Id = Guid.NewGuid(), PersonId = person, Assistant = assistant, Part = part, Change = change, Tool = tool?.Name, AskedAt = now, RunsOutAt = now + (tool is null ? AccessAskLasts : CallAskLasts),
-            Arguments = arguments is null ? null : protector.Protect(arguments), Says = says is null ? null : protector.Protect(says),
-        };
-        db.AssistantAsks.Add(ask);
-        await db.SaveChangesAsync(ct);
+            // One at a time, so that many at once are still counted.
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AskLock})", ct);
+            var (lately, since) = (now - NoLasts, now - BetweenPushes);
+            var recent = await db.AssistantAsks.AsNoTracking().Where(a => a.PersonId == person && a.Assistant == assistant && (a.AskedAt > lately || a.State == AssistantAskEntity.Waiting)).ToListAsync(ct);
+            var waiting = recent.Where(a => a.State == AssistantAskEntity.Waiting && a.RunsOutAt > now).ToList();
+            if (tool is null && waiting.FirstOrDefault(a => a.Tool is null && a.Part == part && a.Change == change) is { } already) return already;
+            if (waiting.Count >= MostWaiting) throw new McpException("Too much is waiting for their answer already. Ask them to look in Foyer first.");
+            var noes = recent.Where(a => a.State == AssistantAskEntity.No && a.AskedAt > lately).ToList();
+            if (tool is null && noes.Any(a => a.Tool is null && a.Part == part && (a.Change == change || change))) throw new McpException("They've just said no to that. Don't ask again now.");
+            if (noes.Count >= NoesUntilPause) throw new McpException("They've said no several times. Stop asking for a while, and talk to them instead.");
+            tell = recent.All(a => a.AskedAt <= since);
+            ask = new AssistantAskEntity
+            {
+                Id = Guid.NewGuid(), PersonId = person, Assistant = assistant, Part = part, Change = change, Tool = tool?.Name, AskedAt = now, RunsOutAt = now + AskLasts,
+                Arguments = arguments is null ? null : protector.Protect(arguments), Says = says is null ? null : protector.Protect(says),
+            };
+            db.AssistantAsks.Add(ask);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
         // The words on a locked screen say no more than who's asking.
-        await services.GetRequiredService<Notifier>().SendAsync(person, AssistantProof.Home, Asking,
-            new Notice($"{NameOf(assistant)} is asking", tool is null ? $"It wants to use {PartName(part)}." : $"It's waiting for your yes in {PartName(part)}.", "/assistants", "assistant-asks"), false, ct);
+        var kind = Notifier.Key(AssistantProof.Home, Asking);
+        if (tell && !await db.NotificationChoices.AnyAsync(c => c.PersonId == person && c.Kind == kind && !c.Enabled, ct))
+        {
+            await services.GetRequiredService<Notifier>().SendAsync(person, AssistantProof.Home, Asking,
+                new Notice($"{NameOf(assistant)} is asking", tool is null ? $"It wants to use {PartName(part)}." : $"It's waiting for your yes in {PartName(part)}.", "/assistants", "assistant-asks"), false, ct);
+        }
+
         return ask;
     }
 
@@ -77,7 +105,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     public bool RanOut(AssistantAskEntity ask) => ask.RunsOutAt <= clock.GetUtcNow();
     public string? SaysOf(AssistantAskEntity ask) => Open(ask.Says);
 
-    public async Task AnswerAsync(Guid id, Guid person, bool yes, bool lookOnly, int hours, CancellationToken ct)
+    public async Task AnswerAsync(Guid id, Guid person, bool yes, bool lookOnly, int? hours, CancellationToken ct)
     {
         if (hours is < 0 or > 24 * 366) throw RpcErrors.Invalid("hours", "Choose up to a year, or until you take it back.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -89,7 +117,8 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         else if (ask.Tool is not null) ask.RunsOutAt = now + YesLasts;
         else
         {
-            DateTimeOffset? until = hours == 0 ? null : now.AddHours(hours);
+            if (hours is not { } lasts) throw RpcErrors.Invalid("hours", "Say how long it lasts.");
+            DateTimeOffset? until = lasts == 0 ? null : now.AddHours(lasts);
             var change = ask.Change && !lookOnly;
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO home.assistant_grants (person_id, assistant, part, may_change, until, given_at) VALUES ({person}, {ask.Assistant}, {ask.Part}, {change}, {until}, {now})
@@ -101,14 +130,23 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>Takes a call that was said yes to, so it runs once. Null when it can't be: another took it, or the yes has run out.</summary>
-    public async Task<string?> TakeAsync(AssistantAskEntity ask, CancellationToken ct)
+    /// <summary>Takes a call that was said yes to, so it runs once. False when it can't be: another took it, or the yes has run out.</summary>
+    public async Task<bool> TakeAsync(AssistantAskEntity ask, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var taken = await db.AssistantAsks.Where(a => a.Id == ask.Id && a.State == AssistantAskEntity.Yes && a.RunsOutAt > now)
             .ExecuteUpdateAsync(a => a.SetProperty(x => x.State, AssistantAskEntity.Done).SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Says, (string?)null), ct);
-        return taken == 1 ? Open(ask.Arguments) ?? "{}" : null;
+        return taken == 1;
     }
+
+    /// <summary>It was said yes to and taken, and it didn't work.</summary>
+    public Task DidntWorkAsync(AssistantAskEntity ask) => db.AssistantAsks.Where(a => a.Id == ask.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.State, AssistantAskEntity.Failed), CancellationToken.None);
+
+    /// <summary>What was agreed to isn't what it would do now.</summary>
+    public Task LetGoAsync(AssistantAskEntity ask, CancellationToken ct) => db.AssistantAsks.Where(a => a.Id == ask.Id && a.State == AssistantAskEntity.Yes)
+        .ExecuteUpdateAsync(a => a.SetProperty(x => x.State, AssistantAskEntity.Failed).SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Says, (string?)null), ct);
+
+    public string? ArgumentsOf(AssistantAskEntity ask) => Open(ask.Arguments);
 
     public async Task RemoveAsync(Guid person, string assistant, string? part, CancellationToken ct)
     {
@@ -120,9 +158,11 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     }
 
     internal Task RecordAsync(Guid person, string assistant, ToolFacts tool, short outcome, CancellationToken ct) => db.Database.ExecuteSqlAsync(
-        $"INSERT INTO home.assistant_acts (person_id, assistant, part, tool, outcome, at) VALUES ({person}, {assistant}, {tool.Part}, {tool.Name}, {outcome}, {clock.GetUtcNow()})", ct);
+        $"INSERT INTO home.assistant_acts (person_id, assistant, part, tool, looked, outcome, at) VALUES ({person}, {assistant}, {tool.Part}, {tool.Name}, {!tool.Changes && outcome != AssistantActEntity.Refused}, {outcome}, {clock.GetUtcNow()})", ct);
 
-    public Task<List<AssistantActEntity>> ActsAsync(Guid person, CancellationToken ct) => db.AssistantActs.AsNoTracking().Where(a => a.PersonId == person).OrderByDescending(a => a.At).ThenByDescending(a => a.Id).Take(100).ToListAsync(ct);
+    /// <summary>Newest first, from before <paramref name="before"/>. Looks are asked for apart, so they can't push a change off the page.</summary>
+    public Task<List<AssistantActEntity>> ActsAsync(Guid person, bool looks, long? before, int most, CancellationToken ct) => db.AssistantActs.AsNoTracking()
+        .Where(a => a.PersonId == person && a.Looked == looks && (before == null || a.Id < before)).OrderByDescending(a => a.Id).Take(most).ToListAsync(ct);
 
     /// <summary>Forgets what's old. Called now and then by the front.</summary>
     public async Task TidyAsync(CancellationToken ct)

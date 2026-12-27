@@ -213,7 +213,7 @@ public class ShellJourneyTests(Services services, Browser browser)
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, NULL, NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, 'shout', NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
             INSERT INTO home.assistant_grants SELECT id, 'helper', 'beta', false, now() + interval '3 days', now() FROM home.people WHERE subject = 'alex';
-            INSERT INTO home.assistant_acts (person_id, assistant, part, tool, outcome, at) SELECT id, 'helper', 'beta', 'count_costs', 1, now() FROM home.people WHERE subject = 'alex'
+            INSERT INTO home.assistant_acts (person_id, assistant, part, tool, looked, outcome, at) SELECT id, 'helper', 'beta', 'add_note', false, 1, now() FROM home.people WHERE subject = 'alex'
             """)) await asks.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         var wrong = new List<string>();
         var shots = Environment.GetEnvironmentVariable("FOYER_SHOTS");

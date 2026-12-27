@@ -85,7 +85,7 @@ public interface IHasCard
 /// <param name="Action">What the link says: "Look", "How".</param>
 public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look");
 
-/// <summary>What a part adds to "Needs a look". Register one; it's asked only for people who can open the part.</summary>
+/// <summary>What a part adds to "Needs a look". Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface IAttention
 {
     string Module { get; }
@@ -94,7 +94,7 @@ public interface IAttention
 
 public sealed record SearchHit(string Title, string Detail, string Path);
 
-/// <summary>What a part adds to search. Register one; it's asked only for people who can open the part.</summary>
+/// <summary>What a part adds to search. Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface ISearch
 {
     string Module { get; }

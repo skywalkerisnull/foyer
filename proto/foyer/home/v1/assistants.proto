@@ -10,7 +10,7 @@ option csharp_namespace = "Foyer.Contracts.Home.V1";
 // The caller's AI assistants: what each may do for them, what it's asking, and what it has done. Always the caller's own, and never
 // for an assistant to call: only a person says yes.
 service AssistantsService {
-  // Lists the assistants that may connect to this Foyer, each with what the caller has let it do.
+  // Lists the assistants that may connect to this Foyer, and any other that still has access, each with what the caller has let it do.
   rpc ListAssistants(ListAssistantsRequest) returns (ListAssistantsResponse) {
     option (google.api.http) = {get: "/v1/assistants"};
   }
@@ -37,7 +37,7 @@ service AssistantsService {
     };
   }
 
-  // Lists what assistants did for the caller in the last 90 days and what they were refused, newest first, 100 at most.
+  // Lists what assistants changed for the caller in the last 90 days, asked and were refused, newest first; or what they only looked at.
   rpc ListAssistantActivity(ListAssistantActivityRequest) returns (ListAssistantActivityResponse) {
     option (google.api.http) = {get: "/v1/assistant-activity"};
   }
@@ -115,14 +115,23 @@ message AnswerAssistantAskRequest {
   bool yes = 2;
   // For access that includes changing things: yes to looking only.
   bool look_only = 3;
-  // For access: how many hours it lasts, up to a year. 0 is until it's taken back.
-  int32 hours = 4;
+  // For a yes to access, needed: how many hours it lasts, up to a year. 0 is until it's taken back.
+  optional int32 hours = 4;
 }
 
 message AnswerAssistantAskResponse {}
 
-message ListAssistantActivityRequest {}
+message ListAssistantActivityRequest {
+  // What they looked at, instead of the rest.
+  bool looks = 1;
+  // 1 to 100; 50 when left out.
+  int32 page_size = 2;
+  // From the page before.
+  string page_token = 3;
+}
 
 message ListAssistantActivityResponse {
   repeated AssistantAct acts = 1;
+  // Empty when there's no more.
+  string next_page_token = 2;
 }

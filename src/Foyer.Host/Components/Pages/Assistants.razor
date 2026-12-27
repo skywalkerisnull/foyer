@@ -58,16 +58,18 @@
                 <p class="n">@(assistants.Count == 0 ? "No assistant is set up for this Foyer." : $"Nothing yet. When {string.Join(" or ", assistants.Select(a => a.Name))} asks for something, it shows here.")</p>
             }
         </section>
-        @if (acts.Count > 0)
-        {
-            <section>
-                <h2>What they've done for you</h2>
-                @foreach (var act in acts)
-                {
-                    <div class="li"><span class="grow"><strong>@act.Tool</strong><small>@act.AssistantName, @act.PartName, @When(act.At)</small></span><span class="n">@Said(act.Outcome)</span></div>
-                }
-            </section>
-        }
+        <section id="done">
+            <h2>@(Looks ? "What they looked at" : "What they've done for you")</h2>
+            @foreach (var act in acts.Acts)
+            {
+                <div class="li"><span class="grow"><strong>@act.Tool</strong><small>@act.AssistantName, @act.PartName, @When(act.At)</small></span><span class="n">@Said(act.Outcome)</span></div>
+            }
+            @if (acts.Acts.Count == 0) { <p class="n">Nothing @(From is null ? "yet" : "more"). It's kept for 90 days.</p> }
+            <div class="btns">
+                @if (acts.NextPageToken.Length > 0) { <a class="btn" href="@($"/assistants?from={acts.NextPageToken}{(Looks ? "&looks=true" : "")}#done")">Earlier</a> }
+                <a class="btn" href="@($"/assistants{(Looks ? "" : "?looks=true")}#done")">@(Looks ? "What they've done" : "What they looked at")</a>
+            </div>
+        </section>
     </div>
 }
 
@@ -76,14 +78,16 @@
     [SupplyParameterFromQuery(Name = "gone")] private string? Gone { get; set; }
     private IReadOnlyList<AssistantAsk> asks = [];
     private IReadOnlyList<Assistant> assistants = [];
-    private IReadOnlyList<AssistantAct>? acts;
+    [SupplyParameterFromQuery(Name = "looks")] private bool Looks { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
+    private ListAssistantActivityResponse? acts;
 
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
         asks = await Api.AssistantAsksAsync(ct);
         assistants = await Api.AssistantsAsync(ct);
-        acts = await Api.AssistantActsAsync(ct);
+        acts = await Api.AssistantActsAsync(Looks, long.TryParse(From, out _) ? From : null, ct);
     }
 
     private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane"))

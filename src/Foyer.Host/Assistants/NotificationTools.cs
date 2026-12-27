@@ -66,7 +66,8 @@ internal sealed class NotificationTools(HomeClient api)
 
     [Rpc("ListPushDevices")]
     private async Task<string> SaysRemove(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) =>
-        $"Stop notifications on {(await api.DevicesAsync(ct)).FirstOrDefault(d => call.TryGetValue("deviceId", out var id) && id.ToString() == d.Id)?.Label ?? "a device that isn't there any more"} and remove it.";
+        (await api.DevicesAsync(ct)).FirstOrDefault(d => call.TryGetValue("deviceId", out var id) && Guid.TryParse(id.ToString(), out var asked) && Guid.TryParse(d.Id, out var its) && asked == its) is { } device
+            ? $"Stop notifications on {(device.Label.Length > 0 ? AsksFirstAttribute.Named(device.Label) : "a device with no name")} and remove it." : throw new ModelContextProtocol.McpException("Not found: check list_my_devices.");
 
     private static string Of(IEnumerable<NotificationKindSetting> kinds) => Json.Of(new NotificationPreferences { Kinds = { kinds } });
 }

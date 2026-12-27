@@ -96,6 +96,8 @@ public sealed class MiseFixture : IAsyncLifetime
         return client;
     }
 
+    public string Database => postgres.GetConnectionString();
+
     /// <summary>An assistant of the same person as <see cref="ApiClientAsync(string)"/>'s, let look and change everywhere.</summary>
     public async Task<HttpClient> AssistantAsync(string role)
     {

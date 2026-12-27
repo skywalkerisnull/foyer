@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261227084650_Assistants")]
-partial class _20261227084650_Assistants
+[Migration("20261227090251_Assistants")]
+partial class _20261227090251_Assistants
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -45,6 +45,10 @@ partial class _20261227084650_Assistants
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<bool>("Looked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("looked");
+
                 b.Property<short>("Outcome")
                     .HasColumnType("smallint")
                     .HasColumnName("outcome");
@@ -69,7 +73,7 @@ partial class _20261227084650_Assistants
 
                 b.HasIndex("At");
 
-                b.HasIndex("PersonId", "At");
+                b.HasIndex("PersonId", "Id");
 
                 b.ToTable("assistant_acts", "home", t =>
                     {
@@ -134,7 +138,7 @@ partial class _20261227084650_Assistants
 
                 b.ToTable("assistant_asks", "home", t =>
                     {
-                        t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 4");
+                        t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 5");
                     });
             });
 

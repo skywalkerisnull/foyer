@@ -14,7 +14,7 @@ namespace Foyer.Host.Notifications;
 
 /// <summary>Each caller's own devices and choices.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, IParts parts, VapidKeys vapid, Notifier notifier, TimeProvider clock)
+internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, IParts parts, VapidKeys vapid, Notifier notifier, Assistants.AssistantStore assistants, TimeProvider clock)
     : NotificationService.NotificationServiceBase
 {
     public const int MaxDevices = 20;
@@ -154,6 +154,8 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
             kinds.AddRange(part.Notifications!.Select(k => (part.Id, Notifier.Key(part.Id, k), k)));
         }
 
+        // Foyer's own, where there are assistants to ask anything.
+        if (assistants.Names.Count > 0) kinds.Add((Assistants.AssistantProof.Home, Notifier.Key(Assistants.AssistantProof.Home, Assistants.AssistantStore.Asking), Assistants.AssistantStore.Asking));
         return kinds;
     }
 

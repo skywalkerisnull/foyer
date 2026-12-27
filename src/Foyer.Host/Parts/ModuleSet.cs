@@ -9,7 +9,7 @@ public sealed class ModuleSet
     /// <summary>The name in <c>Modules</c> for the front: sign-in, Home, people and settings, and passing requests on.</summary>
     public const string Front = "foyer";
 
-    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications"];
+    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants"];
 
     public bool IsFront { get; }
     public IReadOnlyList<IModule> Here { get; }

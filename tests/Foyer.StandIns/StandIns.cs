@@ -30,7 +30,7 @@ public sealed class Alpha : IModule, IHasCard
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<ISearch, Finds>().AddSingleton<Costs>();
+        services.AddScoped<ISearch, Finds>().AddSingleton<Costs>();
         AddClient(services, configuration);
     }
 
@@ -66,11 +66,12 @@ public sealed class Alpha : IModule, IHasCard
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) =>
         Sql.RunAsync(services, "CREATE SCHEMA IF NOT EXISTS alpha; CREATE TABLE IF NOT EXISTS alpha.notes (id bigserial PRIMARY KEY, text text NOT NULL)", ct);
 
-    private sealed class Finds : ISearch
+    private sealed class Finds(AlphaClient api) : ISearch
     {
         public string Module => "alpha";
-        public Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SearchHit>>("Roast chicken".Contains(words, StringComparison.OrdinalIgnoreCase) ? [new("Roast chicken", "Tonight", "/alpha/plan")] : []);
+        [Rpc("ListNotes")]
+        public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
+            [.. (await api.NotesAsync()).Prepend("Roast chicken").Where(n => n.Contains(words, StringComparison.OrdinalIgnoreCase)).Select(n => new SearchHit(n, "Tonight", "/alpha/plan"))];
     }
 }
 
@@ -93,6 +94,12 @@ public sealed class AlphaTools(AlphaClient api)
         return "Added.";
     }
 
+    [Rpc("AddNote"), AsksFirst(Says = nameof(SaysMaybe))]
+    [McpServerTool(Name = "maybe", Destructive = true), Description("Asks only about long ones, and never works for \"bad\".")]
+    public Task<string> Maybe(string text) => text == "a bad one" ? throw new ModelContextProtocol.McpException("That didn't work.") : Task.FromResult("Did it.");
+
+    private static Task<string?> SaysMaybe(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => Task.FromResult(call["text"].ToString().Length > 5 ? "Do a long one." : null);
+
     [Rpc("AddNote"), AsksFirst(Says = nameof(SaysShout))]
     [McpServerTool(Name = "shout", Destructive = true), Description("Adds a note in capitals, which can't be undone.")]
     public async Task<string> Shout(string text)
@@ -102,7 +109,7 @@ public sealed class AlphaTools(AlphaClient api)
     }
 
     [Rpc("ListNotes")]
-    private async Task<string> SaysShout(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => $"Shout \"{call["text"]}\" after {(await api.NotesAsync()).Count} notes.";
+    private async Task<string> SaysShout(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => $"Shout {AsksFirstAttribute.Named(call["text"].ToString())} after {(await api.NotesAsync()).Count} notes.";
 
     [Rpc("AddNote", "ListNotes")]
     [McpServerTool(Name = "add_note", Destructive = false), Description("Adds a note.")]

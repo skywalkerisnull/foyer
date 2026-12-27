@@ -27,7 +27,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
 
     public async Task<IReadOnlyList<Assistant>> AssistantsAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantsResponse>(HttpMethod.Get, "v1/assistants", null, ct)).Assistants;
     public async Task<IReadOnlyList<AssistantAsk>> AssistantAsksAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantAsksResponse>(HttpMethod.Get, "v1/assistant-asks", null, ct)).Asks;
-    public async Task<IReadOnlyList<AssistantAct>> AssistantActsAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantActivityResponse>(HttpMethod.Get, "v1/assistant-activity", null, ct)).Acts;
+    public Task<ListAssistantActivityResponse> AssistantActsAsync(bool looks, string? from, CancellationToken ct = default) =>
+        SendAsync<ListAssistantActivityResponse>(HttpMethod.Get, $"v1/assistant-activity?looks={(looks ? "true" : "false")}&page_token={Uri.EscapeDataString(from ?? "")}", null, ct);
     public Task AnswerAssistantAsync(string id, bool yes, bool lookOnly, int hours, CancellationToken ct = default) =>
         SendAsync<AnswerAssistantAskResponse>(HttpMethod.Post, $"v1/assistant-asks/{Uri.EscapeDataString(id)}:answer", new AnswerAssistantAskRequest { Yes = yes, LookOnly = lookOnly, Hours = hours }, ct);
     public Task RemoveAssistantAsync(string assistant, string part, CancellationToken ct = default) =>

@@ -254,5 +254,5 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
 
     [Rpc("ListTakeawayPlaces")]
     private async Task<string> SaysRemoveTakeaway(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
-        (await api.ListTakeawayPlacesAsync(ct)).FirstOrDefault(x => x.Id == McpJson.Text(call, "placeId")) is { } it ? $"Remove the takeaway place {it.Name}." : "Remove a takeaway place that isn't there any more.";
+        $"Remove the takeaway place {AsksFirstAttribute.Named(McpJson.Held(call, "placeId", await api.ListTakeawayPlacesAsync(ct), x => x.Id).Name)}.";
 }

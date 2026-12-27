@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.RegularExpressions;
 using System.Net;
 using System.Text;
@@ -210,5 +211,48 @@ public class McpTests(MiseFixture fixture)
         var timer = await ReadAsync(client, "start_kitchen_timer", new { label = "Pasta", minutes = 2.5 });
         Assert.Equal(150, (int)timer["durationSeconds"]!);
         await ReadAsync(client, "dismiss_kitchen_timer", new { timerId = (string)timer["id"]! });
+    }
+
+    /// <summary>The question is about what the call would really do, however the assistant writes the id or the names.</summary>
+    [Fact]
+    public async Task What_the_person_is_asked_is_what_happens()
+    {
+        await using var client = await ConnectAsync("parent");
+        using var person = await fixture.ApiClientAsync("parent");
+        async Task<string> AskedAsync(string tool, Dictionary<string, object?> with)
+        {
+            var text = string.Concat((await client.CallToolAsync(tool, with, cancellationToken: Ct)).Content.OfType<TextContentBlock>().Select(c => c.Text));
+            if (!text.StartsWith("Held:", StringComparison.Ordinal)) return text;
+            var ask = JsonNode.Parse(await person.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray().Last()!;
+            (await person.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+            return (string)ask["says"]!;
+        }
+
+        var name = "Vic" + Tag();
+        var id = (string)(await ReadAsync(client, "add_person", new { name }))["id"]!;
+        Assert.Equal($"Remove “{name}” from the household.", await AskedAsync("remove_person", new() { ["personId"] = id.ToUpperInvariant() }));
+        Assert.StartsWith("Not found", await AskedAsync("remove_person", new() { ["personId"] = Guid.NewGuid().ToString() }));
+        Assert.Equal($"Change “{name}”'s allergies from none to “nuts”.", await AskedAsync("update_person", new() { ["personId"] = id, ["allergies"] = new[] { "nuts" } }));
+        var title = "Cake" + Tag();
+        var recipe = (string)(await ReadAsync(client, "create_recipe", new { title, servings = 2, ingredients = new[] { "1 egg", "100 g sugar" }, steps = new[] { new { text = "Bake" } } }))["id"]!;
+        Assert.Equal($"Replace the ingredients (2 now, 1 after) in the recipe “{title}”. What's there now can't be got back.", await AskedAsync("update_recipe", new() { ["recipeId"] = recipe, ["ingredients"] = new[] { "1 egg" } }));
+        Assert.DoesNotContain("Held", await AskedAsync("update_recipe", new() { ["recipeId"] = recipe, ["servings"] = 4 }));
+        // Tidied by hand, so later tests' three noes an hour aren't used up.
+        await using var data = Npgsql.NpgsqlDataSource.Create(fixture.Database);
+        await using var tidy = data.CreateCommand("DELETE FROM home.assistant_asks");
+        await tidy.ExecuteNonQueryAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Search_across_the_parts_reaches_mise_for_an_assistant()
+    {
+        var title = "Zebra" + Tag();
+        await using var client = await ConnectAsync("parent");
+        await ReadAsync(client, "create_recipe", new { title, servings = 2, ingredients = new[] { "1 egg" }, steps = new[] { new { text = "Bake" } } });
+        using var assistant = await fixture.AssistantAsync("parent");
+        var proof = fixture.Factory.Services.GetRequiredService<Foyer.Host.Assistants.AssistantProof>();
+        assistant.DefaultRequestHeaders.Add(Foyer.AssistantCall.Header, proof.Make(assistant.DefaultRequestHeaders.Authorization!.Parameter!, "mise", ["_parts/search"]));
+        var found = await assistant.PostAsync("/mise/_parts/search", new StringContent($"{{\"q\":\"{title}\"}}", Encoding.UTF8, "application/json"), Ct);
+        Assert.Contains(title, await found.Content.ReadAsStringAsync(Ct));
     }
 }

@@ -35,5 +35,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Foyer.UnitTests" />
     <InternalsVisibleTo Include="Foyer.IntegrationTests" />
+    <InternalsVisibleTo Include="Mise.IntegrationTests" />
   </ItemGroup>
 </Project>
