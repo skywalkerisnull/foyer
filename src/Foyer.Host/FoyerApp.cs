@@ -96,8 +96,9 @@ public static class FoyerApp
         app.UseAuthentication();
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
-        app.UseMiddleware<SentChanges>();
+        // Outside the next: what the API refused wasn't done, though the answer is only a way to sign in again.
         app.UseApiFailures();
+        app.UseMiddleware<SentChanges>();
         app.UseAntiforgery();
 
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();

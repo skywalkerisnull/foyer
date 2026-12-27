@@ -44,7 +44,7 @@ internal static class HomeEndpoints
             return Results.LocalRedirect(ComeBack.To(http));
         }).RequireAuthorization(anyone);
 
-        app.MapPost("/signout", async (HttpContext http) =>
+        app.MapPost("/signout", async ([FromForm(Name = "__RequestVerificationToken")] string? _, HttpContext http) =>
         {
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
@@ -55,12 +55,17 @@ internal static class HomeEndpoints
             (await gateway.AttentionAsync(http.User, ct)).Sum(p => p.Answer?.Count ?? 0) is > 0 and var n ? Results.Content($"<b>{n}<span class=\"unseen\"> waiting</span></b>", "text/html") : Results.Content("", "text/html"));
 
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
-        app.MapGet("/sw.js", (Assets assets, ModuleSet modules, BuildId build, HttpContext http) =>
+        app.MapGet("/sw.js", async (Assets assets, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
         {
+            var all = await store.AllAsync(ct);
             http.Response.Headers.CacheControl = "no-cache";
             string[] files = [.. ((string[])["offline.html", "css/foyer.css", "js/htmx.min.js", "js/offline.js", "js/foyer.js", "js/notifications.js", "fonts/atkinson-hyperlegible-next.woff2", "icons/icon-192.png", "icons/favicon-32.png"]).Select(f => $"{Assets.ShellPath}/{f}"), "/manifest.webmanifest"];
             return Results.Text(assets.Read("js/sw.js").Replace("__BUILD__", build.Value, StringComparison.Ordinal)
-                .Replace("__PARTS__", System.Text.Json.JsonSerializer.Serialize(modules.Known.Where(m => m.Worker is not null).Select(m => assets.Url(m.Worker!))), StringComparison.Ordinal)
+                .Replace("__PARTS__", System.Text.Json.JsonSerializer.Serialize(modules.Known.Where(m => m.Worker is not null && all.TryGetValue(m.Id, out var p) && p.On).Select(m => new
+                {
+                    at = assets.Url(m.Worker!), root = $"/{m.Id}/", files = all[m.Id].Files,
+                    here = modules.Here.Any(h => h.Info.Id == m.Id) || clock.GetUtcNow() - all[m.Id].SeenAt <= PartRules.Silence,
+                })), StringComparison.Ordinal)
                 .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");
         }).AllowAnonymous();
 

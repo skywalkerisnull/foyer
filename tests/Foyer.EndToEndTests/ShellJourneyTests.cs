@@ -236,4 +236,44 @@ public class ShellJourneyTests(Services services, Browser browser)
         }));
         Assert.Empty(wrong.Distinct());
     }
+
+    /// <summary>What a phone kept of a part outlives the part's container being replaced, and a phone that never had its rules gets them later.</summary>
+    [Fact]
+    public async Task A_part_being_replaced_doesnt_empty_what_a_phone_kept_of_it()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        var page = await SignInAsync(foyer, "alex");
+        var other = await SignInAsync(foyer, "sam");
+        const string Kept = "async () => !!(await (await caches.open('foyer-pages-v1')).match('/alpha/plan'))";
+        const string Save = "async () => { (await navigator.serviceWorker.ready).active.postMessage('save'); }";
+        // Asked for afresh, as opening Foyer again would; true when there's a new worker.
+        const string Update = """
+            async () => {
+              const r = await navigator.serviceWorker.ready, before = r.active;
+              await r.update().catch(() => {});
+              for (const until = Date.now() + 5000; (r.installing || r.waiting) && Date.now() < until;) await new Promise(d => setTimeout(d, 50));
+              return r.active !== before;
+            }
+            """;
+        await page.EvaluateAsync(Save);
+        await page.WaitForFunctionAsync(Kept);
+
+        await foyer.StopOneAsync("alpha");
+        Assert.False(await page.EvaluateAsync<bool>(Update));
+        await page.EvaluateAsync(Save);
+        await page.WaitForTimeoutAsync(1000);
+        Assert.True(await page.EvaluateAsync<bool>(Kept));
+
+        // One that starts without Alpha has no rules of its, and fetches them once it's back.
+        await other.EvaluateAsync("async () => { await (await navigator.serviceWorker.ready).unregister(); for (const name of await caches.keys()) await caches.delete(name); }");
+        await other.ReloadAsync();
+        await other.EvaluateAsync(Save);
+        await other.WaitForTimeoutAsync(500);
+        Assert.False(await other.EvaluateAsync<bool>(Kept));
+        await foyer.StartOneAsync("alpha");
+        await Arrangement.SettleAsync();
+        Assert.True(await other.EvaluateAsync<bool>(Update));
+        await other.EvaluateAsync(Save);
+        await other.WaitForFunctionAsync(Kept);
+    }
 }

@@ -254,7 +254,7 @@
   });
 
   const foyer = window.foyer = {
-    saved, queue, live, signedIn, field, save, wentOffline,
+    user, saved, queue, live, signedIn, field, save, wentOffline,
     offline: () => offline,
     waiting: () => list(OUTBOX),
     canWait: more => { kinds.push(...more); },

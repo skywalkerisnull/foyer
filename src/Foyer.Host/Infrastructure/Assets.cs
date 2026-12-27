@@ -26,11 +26,14 @@ public sealed class Assets(ModuleSet modules) : IAssets
     public string ShellHash => HashOf($"{ShellPath}/css/foyer.css") + HashOf($"{ShellPath}/js/foyer.js") + HashOf($"{ShellPath}/js/offline.js") + HashOf($"{ShellPath}/js/htmx.min.js");
 
     /// <summary>The same for a part running here. It's recorded with the part, for whoever draws the page.</summary>
-    public string PartHash(ModuleInfo part)
+    public string PartHash(ModuleInfo part) => hashes.GetOrAdd(part.Id, _ =>
     {
-        string[] files = [.. part.Stylesheets ?? [], .. part.Scripts ?? []];
-        return files.Length == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join(' ', files.Select(Url)))))[..12];
-    }
+        if (modules.Here.FirstOrDefault(m => m.Info.Id == part.Id)?.Assets is not { } files) return "";
+        return Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join(' ', Under("").Order(StringComparer.Ordinal).Select(f => Url($"/{part.Id}/_assets{f}"))))))[..12];
+
+        // All of them: the phone keeps some that no page names.
+        IEnumerable<string> Under(string folder) => files.GetDirectoryContents(folder + "/").SelectMany(f => f.IsDirectory ? Under($"{folder}/{f.Name}") : [$"{folder}/{f.Name}"]);
+    })!;
 
     public string CacheControl(HttpRequest request) =>
         request.Path.StartsWithSegments(ShellPath + "/fonts") || (request.Query["v"] is [{ Length: > 0 } asked] && asked == HashOf(request.Path.Value!))

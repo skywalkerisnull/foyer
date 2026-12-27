@@ -12,11 +12,13 @@
   var QUEUE = 'mise-ticks';
   var CHECK = /^\/mise\/shopping\/(\d{4}-\d\d-\d\d)\/check$/;
 
-  // ---- The ticks waiting to be sent: { "week key": { week, key, checked, at } } ----
+  // ---- The ticks waiting to be sent: { "week key": { week, key, checked, at, user } } ----
 
   function read() { try { return JSON.parse(localStorage.getItem(QUEUE)) || {}; } catch (e) { return {}; } }
   function write(queue) { try { localStorage.setItem(QUEUE, JSON.stringify(queue)); return true; } catch (e) { return false; } }
-  function waiting() { var q = read(); return Object.keys(q).map(function (id) { return q[id]; }); }
+  function waiting() { var q = read(); return Object.keys(q).map(function (id) { return q[id]; }).filter(mine); }
+  // Someone else's, made on this phone, wait for them.
+  function mine(tick) { return !tick.user || tick.user === foyer.user; }
 
   function weekOf(form) {
     var match = form instanceof HTMLFormElement && CHECK.exec(form.getAttribute('action') || '');
@@ -29,7 +31,7 @@
     var queue = read();
     var checked = data.get('checked') === 'true';
     data.getAll('key').concat(data.getAll('keys')).forEach(function (key) {
-      queue[week + ' ' + key] = { week: week, key: key, checked: checked, at: Date.now() + Math.random() };
+      queue[week + ' ' + key] = { week: week, key: key, checked: checked, at: Date.now() + Math.random(), user: foyer.user };
     });
     if (!write(queue)) return false;
     showTicks();
@@ -184,7 +186,7 @@
   // Sends a week's ticks: a fresh page for its antiforgery token, then one post per answer. Signed out, they wait.
   async function sendWeek(week, ticks) {
     var session = await foyer.signedIn('/mise/shopping/' + week);
-    if (!session) throw new Error('not signed in');
+    if (!session || session.who !== foyer.user) throw new Error('not signed in');
     for (var checked of [true, false]) {
       var some = ticks.filter(function (tick) { return tick.checked === checked; });
       if (some.length === 0) continue;

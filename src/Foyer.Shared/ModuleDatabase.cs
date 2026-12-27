@@ -22,13 +22,22 @@ public static class ModuleDatabase
     {
         services.AddKeyedSingleton(schema, (_, _) =>
         {
-            var c = new NpgsqlConnectionStringBuilder(configuration.GetConnectionString("foyer")) { SearchPath = schema, ApplicationName = "foyer-" + schema };
-            // ARCH-025/026: an explicit pool and a client timeout, overridable.
-            if (!c.ContainsKey("Maximum Pool Size")) c.MaxPoolSize = 10;
-            if (!c.ContainsKey("Command Timeout")) c.CommandTimeout = 15;
+            var c = Limited(configuration.GetConnectionString("foyer") ?? "", 10);
+            (c.SearchPath, c.ApplicationName) = (schema, "foyer-" + schema);
             return new NpgsqlDataSourceBuilder(c.ConnectionString).Build();
         });
         return services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>(schema), n => n.MigrationsHistoryTable("__EFMigrationsHistory", schema)));
+    }
+
+    /// <summary>ARCH-025/026: an explicit pool and a client timeout, unless the settings give their own.</summary>
+    public static NpgsqlConnectionStringBuilder Limited(string said, int pool)
+    {
+        // Its ContainsKey is true for anything it knows, so ask for what was written.
+        var written = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = said };
+        var c = new NpgsqlConnectionStringBuilder(said);
+        if (!written.ContainsKey("Maximum Pool Size")) c.MaxPoolSize = pool;
+        if (!written.ContainsKey("Command Timeout")) c.CommandTimeout = 15;
+        return c;
     }
 
     /// <summary>For <see cref="AddModuleDatabaseOfItsOwn"/>: its schema must be there before its first table.</summary>

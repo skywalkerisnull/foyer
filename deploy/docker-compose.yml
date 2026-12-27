@@ -1,0 +1,39 @@
+# Foyer on the server at ~/foyer: every part in one container. PostgreSQL is the shared one on the external `shared` network.
+# Secrets come from .env beside this file, never from the repository.
+name: foyer
+
+services:
+  foyer:
+    image: foyer:${FOYER_TAG:?set FOYER_TAG}
+    container_name: foyer
+    restart: unless-stopped
+    ports:
+      # IPv4 only: a [::] publish goes round the firewall on the server.
+      - "0.0.0.0:5620:8080"
+    environment:
+      Modules: foyer,mise
+      ConnectionStrings__foyer: "Host=postgres;Port=5432;Database=foyer;Username=foyer;Password=${FOYER_DB_PASSWORD:?set FOYER_DB_PASSWORD}"
+      Auth__Authority: ${FOYER_AUTH_AUTHORITY:?set FOYER_AUTH_AUTHORITY}
+      Auth__ClientId: ${FOYER_AUTH_CLIENT_ID:?set FOYER_AUTH_CLIENT_ID}
+      Auth__Audience: ${FOYER_AUTH_AUDIENCE:?set FOYER_AUTH_AUDIENCE}
+      Auth__Scopes__0: ${FOYER_AUTH_SCOPE:?set FOYER_AUTH_SCOPE}
+      Auth__ClientCertificatePath: /etc/foyer/certs/entra.pfx
+      Coles__Enabled: "true"
+      Coles__SearchPartner: ""
+      # Who push services contact: the site, never a person.
+      Push__Subject: https://foyer.home.example
+      ForwardedHeaders__KnownProxies__0: 192.168.1.10
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${FOYER_OTLP_ENDPOINT:-}
+    volumes:
+      - foyer-keys:/var/lib/foyer/keys
+      # Readable by the container's user (uid 1654). Made on the server, never copied off it.
+      - ${FOYER_CERTIFICATE:?set FOYER_CERTIFICATE}:/etc/foyer/certs/entra.pfx:ro
+    networks:
+      - shared
+
+networks:
+  shared:
+    external: true
+
+volumes:
+  foyer-keys:

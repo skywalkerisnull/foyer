@@ -16,7 +16,8 @@
 const VERSION = '__BUILD__';
 const PARTS = __PARTS__;
 const FILES = __FILES__;
-const SHELL = 'foyer-shell-' + VERSION;
+const SHELL = 'foyer-shell-' + VERSION + PARTS.map((part) => '-' + part.files).join('');
+const WAITS = 'foyer-waits';
 const PAGES = 'foyer-pages-v1';
 const SLOW = 5000;
 const OFFLINE = '/_foyer/offline.html';
@@ -30,18 +31,30 @@ const OFFLINE = '/_foyer/offline.html';
 //   asData(url)    its data, answered from what's saved
 const parts = [];
 self.part = (rules) => parts.push(rules);
-// One that can't be had (its container is stopped) is left out until the next build.
-for (const at of PARTS) try { importScripts(at); } catch { /* its pages need a connection */ }
+// PARTS says { at, root, files, here } of each: "files" changes with what's in them and "here" says whether it's answering, so this
+// script is different, and fetched again, when either is.
+const missing = [];
+for (const part of PARTS) try { importScripts(part.at); } catch { missing.push(part.root); }
+
+// A part that can't be had just now (its container is being replaced) leaves the last worker in place, which has its rules: the browser
+// tries again as pages are opened. After a day without it, or with no worker before this one, Foyer goes on without the part's.
+async function waitFor(lost) {
+  if (!lost || !self.registration.active) return;
+  const cache = await caches.open(WAITS), since = await cache.match('/since');
+  if (!since) await cache.put('/since', new Response(String(Date.now())));
+  if (!since || Date.now() - Number(await since.text()) < 86400000) throw new Error('a part is not answering');
+}
 
 // Goes up at sign-out, so a page being saved just then isn't put back.
 let signedOut = 0;
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
+    await waitFor(missing.length > 0);
     const cache = await caches.open(SHELL);
     const add = (files) => cache.addAll(files.map((file) => new Request(file, { cache: 'reload' })));
     await add(FILES);
-    for (const part of parts) await add(part.files ?? []).catch(() => { part.lost = true; });
+    for (const part of parts) await add(part.files ?? []).catch(() => waitFor(true));
     await self.skipWaiting();
   })());
 });
@@ -249,5 +262,9 @@ async function saveOnce() {
       try { await get(...next); } catch { await new Promise((resolve) => setTimeout(resolve, 1000)); await get(...next); }
     }
   }));
-  for (const request of await cache.keys()) if (!keep.has(new URL(request.url).pathname)) await cache.delete(request);
+  // What belongs to a part whose rules aren't here is left alone.
+  for (const request of await cache.keys()) {
+    const path = new URL(request.url).pathname;
+    if (!keep.has(path) && !missing.some((root) => path.startsWith(root))) await cache.delete(request);
+  }
 }

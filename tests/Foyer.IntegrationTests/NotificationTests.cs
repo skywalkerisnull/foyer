@@ -119,4 +119,22 @@ public class NotificationTests(Services services)
         Assert.Equal(["home"], Parts("/"));
         Assert.DoesNotContain(seen.SelectMany(a => a.TagObjects), t => t.Value?.ToString()?.Contains(mark, StringComparison.Ordinal) == true);
     }
+
+    [Fact]
+    public async Task Someone_who_loses_their_role_hears_nothing_more()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await using (var scope = foyer.Of("alpha").Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Foyer.Host.Data.HomeDbContext>();
+            var person = new Foyer.Host.Data.PersonEntity { Id = Guid.NewGuid(), Name = "Robin", NameKey = "robin", Role = 1, Colour = 1, Subject = "norole-robin" };
+            db.People.Add(person);
+            db.PushDevices.Add(new() { Id = Guid.NewGuid(), PersonId = person.Id, IsAdult = true, Endpoint = "https://web.push.apple.com/robin", P256dh = "x", Auth = "x" });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, "before", DateTimeOffset.UtcNow));
+        await foyer.SignInAsync("norole-robin");
+        Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, "after", DateTimeOffset.UtcNow));
+    }
 }

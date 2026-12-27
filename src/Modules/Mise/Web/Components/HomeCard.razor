@@ -45,6 +45,8 @@
         var today = Weeks.Today(Clock, Configuration);
         var week = Api.GetWeekAsync(Weeks.ToText(Weeks.StartOf(today)));
         var sessions = await Api.ListCookSessionsAsync();
+        // Someone new has a place in the kitchen from here on, so its notifications can find them.
+        await Api.ListPeopleAsync();
         all = [.. (await week).Entries.Where(e => e.Status == MealEntryStatus.Planned && e.Date == Weeks.ToText(today) && e.Slot == MealSlot.Dinner)];
         dinners = [.. all.Where(e => e.WithEntryId.Length == 0)];
         cooking = sessions.FirstOrDefault(s => all.Any(e => e.Id == s.MealEntryId));

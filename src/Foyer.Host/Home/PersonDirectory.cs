@@ -46,9 +46,22 @@ public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
         var services = context.HttpContext.RequestServices;
         // Roles are added to the session's principal later, so ask for them now.
         var user = await services.GetRequiredService<Microsoft.AspNetCore.Authentication.IClaimsTransformation>().TransformAsync(context.Principal!);
-        if (!user.IsMember() || PeopleRules.Read(user) is not { } signIn) return;
         try
         {
+            if (!user.IsMember())
+            {
+                // No longer one of the household: their phones hear nothing more.
+                if (PeopleRules.Read(user)?.Subject is { } gone)
+                {
+                    var db = services.GetRequiredService<HomeDbContext>();
+                    await db.PushDevices.Where(d => d.Enabled && db.People.Any(p => p.Id == d.PersonId && p.Subject == gone))
+                        .ExecuteUpdateAsync(d => d.SetProperty(x => x.Enabled, false), context.HttpContext.RequestAborted);
+                }
+
+                return;
+            }
+
+            if (PeopleRules.Read(user) is not { } signIn) return;
             var person = await services.GetRequiredService<PersonDirectory>().EnsureAsync(signIn, context.HttpContext.RequestAborted);
             // What their phones may be told goes by the latest sign-in.
             await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != signIn.IsAdult)
