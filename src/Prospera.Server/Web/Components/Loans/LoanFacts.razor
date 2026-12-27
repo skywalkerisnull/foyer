@@ -1,29 +1,29 @@
 @using Prospera.Server.Infrastructure
 @* The key facts of an open loan: its rate, repayment, offsets, when it is paid off and what the interest check says.
-   Whatever it lacks is said, with where to add it. On /loans and at the top of the loan's account page. *@
-<dl class="form-grid fixed">
+   Whatever it lacks is said, with where to add it. On /loans and on the loan's account page. *@
+<dl class="acc-facts">
     <div>
         <dt>Interest rate</dt>
         @if (Now is { } now)
         {
             <dd>@RateText.Format(now.RateBp) a year, @(Fixed is { } until ? $"fixed until {DayText.Short(until)}" : "variable")</dd>
-            @foreach (var step in Loan.Terms!.Rates.Where(r => r.From.ToDay() > Today && r != now)) { <dd class="small">Changes to @RateText.Format(step.RateBp) on @DayText.Short(step.From)</dd> }
+            @foreach (var step in Loan.Terms!.Rates.Where(r => r.From.ToDay() > Today && r != now)) { <dd class="row-meta">Changes to @RateText.Format(step.RateBp) on @DayText.Short(step.From)</dd> }
         }
-        else { <dd>Not entered yet. <a class="tap tap--after" href="@($"{Account}#forecast")">Add the rate and term</a></dd> }
+        else { <dd>Not entered yet. <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Add the rate and term</PanelLink></dd> }
     </div>
     <div>
         <dt>Repayment</dt>
         @foreach (var item in Loan.Repayments)
         {
             <dd><Money Cents="Math.Abs(item.AmountCents)" /> @item.Frequency.Words().ToLowerInvariant(), from @Names.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId)</dd>
-            <dd class="small">Next due @DayText.Short(item.NextDue)</dd>
+            <dd class="row-meta">Next due @DayText.Short(item.NextDue)</dd>
         }
         @if (Loan.Repayments.Count == 0)
         {
-            <dd>Not in Bills and income yet. <a class="tap tap--after" href="/recurring?add=transfer">Add the repayment</a></dd>
+            <dd>Not in Bills and income yet. <PanelLink Href="/recurring/add?kind=transfer" Query="false" Class="tap tap--after">Add the repayment</PanelLink></dd>
             @if (Loan.Terms is { } terms)
             {
-                <dd class="small">The forecast repays @(terms.SetRepaymentCents == 0 ? "the minimum" : MoneyText.Format(terms.SetRepaymentCents)) @terms.RepaymentFrequency.Words().ToLowerInvariant(), from @Names.AccountName(terms.PaidFromAccountId).</dd>
+                <dd class="row-meta">The forecast repays @(terms.SetRepaymentCents == 0 ? "the minimum" : MoneyText.Format(terms.SetRepaymentCents)) @terms.RepaymentFrequency.Words().ToLowerInvariant(), from @Names.AccountName(terms.PaidFromAccountId).</dd>
             }
         }
     </div>
@@ -33,13 +33,13 @@
             <dt>Offset</dt>
             @foreach (var offset in Loan.Offsets)
             {
-                <dd><a class="tap" href="/accounts/@offset.Id">@offset.Name</a>: @if (offset.HasBalanceCents) { <Money Cents="offset.BalanceCents" /> } else { @("no balance yet") }@if (OffsetText.Current(Loan.Terms?.OffsetPeriods?.Periods ?? [], offset.Id, Today) is { } period && OffsetText.When(period, Today) is { Length: > 0 } when) { <text>, @when</text> }</dd>
+                <dd><a class="tap tap--after" href="/accounts/@offset.Id">@offset.Name</a>: @if (offset.HasBalanceCents) { <Money Cents="offset.BalanceCents" /> } else { @("no balance yet") }@if (OffsetText.Current(Loan.Terms?.OffsetPeriods?.Periods ?? [], offset.Id, Today) is { } period && OffsetText.When(period, Today) is { Length: > 0 } when) { <text>, @when</text> }</dd>
             }
             @if (Loan.Offsets.Count == 0)
             {
-                <dd>None linked. @if (Names.Accounts.Any(a => a.Kind == AccountKind.Offset && a.ClosedOn is null)) { <a class="tap tap--after" href="@($"{Account}#forecast")">Link one</a> } else { <a class="tap tap--after" href="/accounts">Add an offset account</a> }</dd>
+                <dd>None linked. @if (Names.Accounts.Any(a => a.Kind == AccountKind.Offset && a.ClosedOn is null)) { <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Link one</PanelLink> } else { <PanelLink Href="/accounts/add" Query="false" Class="tap tap--after">Add an offset account</PanelLink> }</dd>
             }
-            else if (Loan.ChargedOnCents is { } on) { <dd>Interest is charged on <Money Cents="on" /></dd> }
+            else if (Loan.ChargedOnCents is { } on) { <dd class="row-meta">Interest is charged on <Money Cents="on" /></dd> }
         </div>
     }
     <div>
@@ -51,7 +51,7 @@
                 case LoanPayoffKind.Beyond: <text>Not within 30 years (estimate)</text> break;
                 case LoanPayoffKind.NothingOwed: <text>Nothing is owed</text> break;
                 case LoanPayoffKind.NoTerms: <text>Not worked out without its rate and term</text> break;
-                case LoanPayoffKind.NoPayingAccount: <text>Not worked out: the account that pays it is closed. <a class="tap tap--after" href="@($"{Account}#forecast")">Choose another</a></text> break;
+                case LoanPayoffKind.NoPayingAccount: <text>Not worked out: the account that pays it is closed. <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Choose another</PanelLink></text> break;
                 default: <text>Couldn't be worked out</text> break;
             }
         </dd>
@@ -59,7 +59,7 @@
     <div>
         <dt>Interest check</dt>
         @{ var (words, attention) = InterestText.InShort(Loan.Check); }
-        <dd><a class="tap" href="@($"{Account}/interest")">@if (attention) { <Icon Name="alert" /> }@words</a></dd>
+        <dd><a class="tap" href="@($"/accounts/{Loan.Account.Id}/interest")">@if (attention) { <Icon Name="alert" /> }@words</a></dd>
     </div>
 </dl>
 
@@ -68,7 +68,7 @@
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
-    private string Account => $"/accounts/{Loan.Account.Id}";
+    private string Terms => $"/accounts/{Loan.Account.Id}/terms";
     private RateStep? Now => Loan.Terms is { } terms ? RateText.On(terms.Rates, Today) : null;
     private DateOnly? Fixed => Loan.Terms?.FixedUntil is { } day && day.ToDay() >= Today ? day.ToDay() : null;
 }

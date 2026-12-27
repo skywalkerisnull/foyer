@@ -7,7 +7,7 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of the shares pages.</summary>
 internal static class ShareForms
 {
-    public const string ListPage = "/shares", AddPage = "/shares/add", PricesPage = "/shares/prices";
+    public const string ListPage = "/shares", AddPage = "/shares/add", PricesPage = "/shares/prices", PastePage = "/shares/prices/paste";
     public const string HoldingPage = "/shares/{account:guid}/{security:guid}";
     /// <summary>Chosen in place of a security, to type a new one.</summary>
     public const string New = "new";
@@ -66,8 +66,12 @@ internal static class ShareForms
             }
         });
 
-        app.MapForm(HoldingPage + "/prices/{date}/delete", HoldingPage, (Guid account, Guid security, string date, ProsperaApiClient api, CancellationToken ct) =>
-            DayText.TryParse(date, out var day) ? api.DeletePriceAsync(new() { SecurityId = $"{security}", Date = day.ToProto() }, ct) : throw new ApiNotFoundException());
+        app.MapForm(HoldingPage + "/prices/{date}/delete", HoldingPage, async (Guid account, Guid security, string date, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            if (!DayText.TryParse(date, out var day)) throw new ApiNotFoundException();
+            await api.DeletePriceAsync(new() { SecurityId = $"{security}", Date = day.ToProto() }, ct);
+            return Results.LocalRedirect(ShareText.Link($"{account}", $"{security}") + "/prices");
+        });
 
         app.MapForm(HoldingPage + "/security", HoldingPage, async (Guid account, Guid security, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -101,9 +105,9 @@ internal static class ShareForms
             DayText.TryParse(date, out var day) ? api.DeleteSplitAsync(new() { SecurityId = $"{security}", Date = day.ToProto() }, ct) : throw new ApiNotFoundException());
 
         // Saves nothing: the page shows what was read, with a form that does.
-        app.MapForm("/shares/prices/preview", PricesPage, (HttpContext _) => FormEndpoints.ShowPage());
+        app.MapForm("/shares/prices/preview", PastePage, (HttpContext _) => FormEndpoints.ShowPage());
 
-        app.MapForm("/shares/prices/paste", PricesPage, async (IFormCollection form, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        app.MapForm(PastePage, PastePage, async (HttpContext context, IFormCollection form, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
         {
             // Read again, as the lines were, so what is saved is what the page said it would be.
             var lines = PriceLines.Read(form["lines"], await api.ListSecuritiesAsync(ct), clock.Today());
@@ -119,10 +123,11 @@ internal static class ShareForms
                 throw new ApiValidationException(ex.Message, new Dictionary<string, string> { [FarIsRight] = ShareText.FarPrices });
             }
 
-            return Results.LocalRedirect(PricesPage + "?saved=true");
+            context.Say(prices.Count == 1 ? "1 price saved" : $"{prices.Count} prices saved");
+            return Results.LocalRedirect(ListPage);
         });
 
-        app.MapForm("/shares/prices/record", PricesPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/shares/prices/record", PricesPage, async (HttpContext context, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var date = typed.Day("date", form["date"]);
@@ -141,7 +146,8 @@ internal static class ShareForms
                 throw new ApiValidationException(ex.Message, ex.Fields.GroupBy(f => Beside(f.Key)).ToDictionary(g => g.Key, g => g.First().Value));
             }
 
-            return Results.LocalRedirect(PricesPage + "?saved=true");
+            context.Say(request.Prices.Count == 1 ? "1 price saved" : $"{request.Prices.Count} prices saved");
+            return Results.LocalRedirect(ListPage);
 
             string Beside(string field)
             {

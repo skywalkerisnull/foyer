@@ -1,0 +1,25 @@
+@page "/accounts/{id:guid}/rate"
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Change the rate" Subtitle="@Account.Name" Back="@Page">
+    <PostForm Action="@($"{Page}/rate")" Submit="Save rate" Said="Rate saved">
+        <input type="hidden" name="version" value="@terms!.Version" />
+        <div class="form-grid">
+            <Field Name="rate" Label="New rate, % a year" Hint="Such as 6.09." inputmode="decimal" autocomplete="off" />
+            <Field Name="rate_from" Label="From" Type="date" Value="@DayText.ForInput(Today)" Hint="Any date. One already entered is replaced." />
+        </div>
+        <p class="small soft">Entered so far: @string.Join(", ", terms.Loan.Rates.Select(r => $"{RateText.Format(r.RateBp)} from {DayText.Short(r.From)}")).</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    private AccountTerms? terms;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        terms = await Api.GetAccountTermsAsync(account.Id, ct);
+        if (terms.TermsCase != AccountTerms.TermsOneofCase.Loan || account.ClosedOn is not null) throw new ApiNotFoundException();
+    }
+}

@@ -1,1 +1,119 @@
-/* Accounts: accounts, loans, shares, reconcile. Only what no other area uses; what two use is in app.css. Tokens only: no colour values here. */
+/* Accounts: accounts, loans, shares and reconciling. Only what no other area uses; what two use is in app.css. Tokens only: no colour values here. */
+
+/* A page's title with its menu, and one button, in one line, so what it is about starts higher. */
+@media (max-width: 47.99rem) {
+  .page-head:has(> .actions > .row-more, > .actions > .btn.with-popover:first-child) { flex-wrap: nowrap; align-items: start; }
+  .page-head:has(> .actions > .row-more, > .actions > .btn.with-popover:first-child) > .page-title { flex-basis: 0; }
+  .page-head > .actions:has(> .row-more) { flex-wrap: nowrap; }
+}
+
+/* What is owned and owed, under net worth. */
+.acc-sides { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); }
+.acc-sides a { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-1); min-height: var(--tap); }
+.acc-sides .money { font-weight: var(--fw-bold); }
+.acc-sides { margin-top: calc(-1 * var(--s-2)); }
+.lead .split { max-width: 34rem; height: .75rem; }
+@media (max-width: 29.99rem) { .acc-whose a { padding-inline: var(--s-2); } }
+
+/* How many, and how they are grouped. */
+.acc-by { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-inline: var(--s-2); }
+.acc-choices { min-width: 17rem; }
+.acc-choices button { justify-content: space-between; padding-block: var(--s-2); }
+.acc-choices strong, .acc-choices small { display: block; }
+.acc-choices small { font-weight: var(--fw); }
+
+/* Two sheets beside each other, about as long as each other. */
+.acc-cols { display: grid; gap: var(--s-4); align-items: start; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 62rem) { .acc-cols:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.part-head > a + strong { margin-left: auto; }
+.part-head:has(> a + strong) > a { margin-left: calc(-1 * var(--s-1)); font-size: var(--fs-s); }
+
+/* What is known about a row, as words with some room between them. */
+.acc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-3); }
+.acc-goal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin-top: var(--s-1); font-size: var(--fs-s); }
+.acc-owners { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+
+/* Said in a list only where there is room. */
+@media (max-width: 47.99rem) { .acc-wide { display: none; } }
+
+/* A loan: its name and what is owed, then its facts. */
+.acc-loan { position: relative; }
+.acc-loan-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-3); align-items: center; min-height: 3.5rem; margin-bottom: var(--s-2); }
+.acc-loan-head h2 .row-name { font-size: inherit; font-weight: inherit; }
+.acc-facts, .acc-about { display: grid; margin: 0; }
+.acc-facts > div, .acc-about > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0 var(--s-3); padding-block: var(--s-1); }
+.acc-facts dt, .acc-about dt { grid-row: 1 / span 9; color: var(--c-ink-soft); }
+:is(.acc-facts, .acc-about) dd { grid-column: 2; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.acc-facts--list dt { overflow-wrap: anywhere; }
+.acc-facts dd .icon { width: 1.1em; height: 1.1em; margin-right: .3em; color: var(--c-warn); vertical-align: -.2em; }
+@container sheet (min-width: 48rem) {
+  .acc-facts:not(.acc-facts--list) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3) var(--s-5); }
+  .acc-facts:not(.acc-facts--list) > div { grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0; }
+  .acc-facts:not(.acc-facts--list) dt { grid-row: auto; font-size: var(--fs-s); }
+  .acc-facts:not(.acc-facts--list) dd { grid-column: 1; }
+}
+
+/* A part that opens where it is: how many there are, and what they are. */
+.acc-group > summary, .acc-group--link { display: flex; align-items: center; gap: var(--s-2); min-height: 3rem; list-style: none; cursor: pointer; font-weight: var(--fw-medium); color: inherit; text-decoration: none; }
+.acc-group > summary::-webkit-details-marker, .acc-charge summary::-webkit-details-marker, .acc-rest > summary::-webkit-details-marker { display: none; }
+.acc-group > summary > span { color: var(--c-ink-soft); }
+:is(.acc-group > summary, .acc-group--link, .acc-charge summary) > .icon:last-of-type { flex: none; margin-left: auto; width: 1.25rem; height: 1.25rem; color: var(--c-ink-soft); }
+.acc-group[open] > summary > .icon:last-of-type, .acc-charge > details[open] > summary > .icon:last-of-type { rotate: 180deg; }
+.acc-group[open] { padding-bottom: var(--s-3); }
+.acc-group[open] > * + * { margin-top: var(--s-2); }
+.acc-group + .acc-group { border-top: 1px solid var(--c-line); }
+.part > .acc-group:only-child { margin-block: calc(-1 * var(--s-2)); }
+.acc-rest > summary { list-style: none; cursor: pointer; width: fit-content; }
+.acc-rest[open] > summary { display: none; }
+.acc-rest > .rows { border-top: 1px solid var(--c-line); }
+.acc-how p { max-width: 60ch; }
+
+/* The interest check */
+.acc-result { display: flex; gap: var(--s-2); font-size: var(--fs-xl); font-weight: var(--fw-bold); line-height: var(--lh-tight); }
+.acc-result .icon { flex: none; color: var(--c-warn); }
+.acc-result--right .icon { color: var(--c-in); }
+.acc-total { max-width: 34rem; }
+.acc-charge { border-top: 1px solid var(--c-line); }
+.acc-charges > .acc-charge:first-child { border-top: 0; }
+.acc-charge summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--s-2); min-height: 3.5rem; padding-block: var(--s-2); list-style: none; cursor: pointer; }
+.acc-charge > p { padding-bottom: var(--s-2); font-size: var(--fs-s); }
+.acc-working { padding-bottom: var(--s-3); font-size: var(--fs-s); }
+
+/* Shares */
+.acc-periods { justify-self: start; flex-wrap: nowrap; }
+.acc-periods a { padding-inline: var(--s-3); }
+@media (max-width: 47.99rem) { .acc-periods { width: 100%; max-width: 34rem; } .acc-periods a { flex: 1 1 auto; padding-inline: var(--s-1); justify-content: center; } }
+.acc-spread li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); padding-block: var(--s-2); overflow-wrap: anywhere; }
+.acc-spread .meter { grid-column: 1 / -1; }
+.kinds button { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s-3); border: 1px solid var(--c-line-strong); border-radius: var(--r-control); background: none; color: var(--c-ink); font: inherit; font-size: var(--fs-s); cursor: pointer; }
+.kinds button[aria-pressed="true"] { background: var(--c-sunken); border-color: var(--c-accent); box-shadow: inset 0 0 0 1px var(--c-accent); font-weight: var(--fw-bold); }
+@media (min-width: 48rem) { .kinds button { min-height: var(--control); } }
+
+/* A line to tick: its name opens it, over all but the tick. */
+#rec > :is(p, .actions), #rec-help > :is(p, .actions), #rec-end { margin-inline: var(--s-2); }
+.acc-lines { margin-top: var(--s-3); border-top: 1px solid var(--c-line); }
+.acc-lines .rec-line { position: relative; align-items: center; min-height: 3.5rem; }
+.acc-lines .rec-line:has(.rec-tick:focus-visible) { z-index: 1; }
+.acc-lines .rec-desc { align-self: end; padding-top: var(--s-1); color: inherit; text-decoration: none; }
+.acc-lines .rec-desc::after { content: ""; position: absolute; inset: 0 0 0 4.25rem; }
+.acc-lines .rec-desc:hover { text-decoration: underline; }
+.acc-lines .rec-amount { align-self: start; padding-top: var(--s-1); }
+.acc-lines .rec-meta { align-self: start; padding-bottom: var(--s-1); }
+.acc-lines .rec-meta .icon { width: 1rem; height: 1rem; margin-right: .25em; vertical-align: -.15em; }
+
+/* A chart in a part: its table is a line under it. */
+.acc-chart .chart { margin-top: 0; }
+.acc-chart--short .chart-window { display: none; } /* three months are read whole */
+.acc-sums { font-size: var(--fs-s); }
+
+/* A name may be long and unbroken, and a sum large. */
+:is(.acc-cols, .cols) .part-head > :is(h2, strong) :is(a, .money) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+:is(.acc-cols, .cols) .part-head > strong { min-width: 0; text-align: right; }
+:is(.acc-cols, .cols, .sheet, .lead, .acc-loan-head) :is(.who, .owner) { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+:is(.acc-cols, .acc-loan-head, .acc-held, .acc-owners, .acc-sides, .acc-meta) :is(.money, .amount, .badge, .delta) { white-space: normal; overflow-wrap: anywhere; }
+.lead .big, .acc-about dd, .acc-facts dd { min-width: 0; overflow-wrap: anywhere; }
+.lead .big .money { white-space: normal; }
+.acc-cols .part { padding-bottom: var(--s-2); }
+.part-head > h2 + a:not(:last-child) { margin-left: auto; }
+#rec-all { margin-top: var(--s-2); }
+.acc-held .row-name { min-width: 0; overflow-wrap: anywhere; }

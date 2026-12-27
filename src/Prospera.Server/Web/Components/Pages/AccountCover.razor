@@ -1,0 +1,15 @@
+@page "/accounts/{id:guid}/cover"
+@attribute [Panel]
+@inherits AccountPanelBase
+@using Prospera.Server.Web.Components.Budgets
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="What is due from it" Subtitle="@Account.Name" Back="@Page">
+    @if (shortfalls.Count == 0) { <p>It has enough for what is due from it before its next top-up.</p> }
+    <CoverPanel Shortfalls="shortfalls" Names="Names" />
+</PanelPage>
+
+@code {
+    private IReadOnlyList<AccountShortfall> shortfalls = [];
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct) => shortfalls = [.. (await Api.ListAccountShortfallsAsync(ct)).Where(s => s.AccountId == account.Id)];
+}

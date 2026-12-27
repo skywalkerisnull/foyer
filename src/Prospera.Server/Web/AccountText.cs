@@ -40,6 +40,9 @@ internal static class AccountText
         _ => "Other assets",
     };
 
+    /// <summary>A date in a row, where the year is only said when it isn't this one: "6 Dec".</summary>
+    public static string Day(Google.Type.Date date, DateOnly today) => date.Year == today.Year ? date.ToDay().ToString("d MMM", CultureInfo.InvariantCulture) : DayText.Short(date);
+
     /// <summary>"Harbour Bank, ending 4821", or as much of it as is known; empty when nothing is.</summary>
     public static string Where(Account account) => (account.Institution, account.LastFour) switch
     {

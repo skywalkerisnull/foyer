@@ -1,0 +1,67 @@
+@page "/accounts/{id:guid}/values"
+@attribute [Panel]
+@inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
+@if (Account is null) { return; } @* still loading *@
+@* Every value recorded for an account or, when its balance comes from its transactions, each statement checked against them. *@
+<PanelPage Title="@(HasTransactions ? "Statement checks" : FromValues ? "Recorded values" : "Values you recorded")" Subtitle="@Account.Name" Back="@Page">
+    @if (values.Count == 0) { <p>There are none.</p> }
+    else if (HasTransactions)
+    {
+        <ul class="rows">
+            @foreach (var value in values)
+            {
+                var difference = value.AmountCents - value.CalculatedCents;
+                <li>
+                    <span class="row-main">
+                        <strong class="row-name">@DayText.Short(value.Date)</strong>
+                        <span class="row-meta">Statement <Money Cents="value.AmountCents" />, calculated <Money Cents="value.CalculatedCents" /></span>
+                        <span>
+                            @if (value.Reconciled && difference == 0) { <span class="badge badge--in"><Icon Name="check" />Reconciled</span> }
+                            else if (value.Reconciled) { <span class="badge badge--warn"><Icon Name="alert" />No longer agrees: @MoneyText.Format(difference)</span> }
+                            else if (difference == 0) { <span class="badge badge--in"><Icon Name="check" />Matches</span> }
+                            else { <span class="badge badge--warn"><Icon Name="alert" />Differs by @MoneyText.Format(difference)</span> }
+                        </span>
+                    </span>
+                    @if (!value.Reconciled) { @Delete(value) }
+                    else if (IsOpen) { <a class="row-act" href="@Page/reconcile">Undo there</a> }
+                </li>
+            }
+        </ul>
+        @if (values.Any(v => v.AmountCents != v.CalculatedCents)) { <p class="small soft">A difference usually means a transaction is missing, or here twice, or that the opening balance is wrong.</p> }
+    }
+    else
+    {
+        @if (!FromValues) { <p class="small soft">These count for the days before its first entry.</p> }
+        <ul class="rows">
+            @foreach (var (index, value) in values.Index())
+            {
+                <li>
+                    <span class="row-main">
+                        <strong class="row-name"><Money Cents="value.AmountCents" Debt="@(value.AmountCents < 0)" /></strong>
+                        <span class="row-meta">@DayText.Short(value.Date) · @if (index == values.Count - 1) { @("First value") } else { @Change(value.AmountCents - values[index + 1].AmountCents) }</span>
+                    </span>
+                    @Delete(value)
+                </li>
+            }
+        </ul>
+    }
+</PanelPage>
+
+@code {
+    private IReadOnlyList<RecordedValue> values = [];
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct) => values = await Api.ListValuesAsync(account.Id, ct);
+
+    private RenderFragment Change(long cents) =>
+        cents == 0 ? @<text>No change</text>
+        // A debt that shrinks goes up towards zero, which "Up" would say backwards.
+        : Account!.IsDebt ? @<text><Money Cents="Math.Abs(cents)" /> @(cents > 0 ? "less" : "more") owed</text>
+        : @<span class="delta @(cents > 0 ? "delta--up" : "delta--down")">@(cents > 0 ? "Up" : "Down") <Money Cents="Math.Abs(cents)" /></span>;
+
+    private RenderFragment Delete(RecordedValue value) =>
+        @<text>@if (IsOpen)
+        {
+            <PanelLink Href="@($"{Page}/values/{DayText.ForInput(value.Date.ToDay())}/delete")" Class="round-btn" aria-label="@($"Delete {DayText.Short(value.Date)}")"><Icon Name="bin" /></PanelLink>
+        }</text>;
+}

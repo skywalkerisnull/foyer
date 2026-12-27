@@ -212,10 +212,10 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
             return sent.Headers.Location?.OriginalString;
         }
 
-        Assert.Equal($"{page}?became=offset#offset", await BecomeAsync(AccountKind.Offset));
-        var html = await browser.ReadPageAsync($"{page}?became=offset");
+        Assert.Equal($"{page}/offset/add?became=offset", await BecomeAsync(AccountKind.Offset));
+        var html = await browser.ReadPageAsync($"{page}/offset/add?became=offset");
         Assert.Contains("This is an offset account now.", html);
-        Assert.Contains("Was offset for", html);
+        Assert.Contains("Was offset for", await browser.ReadPageAsync(page));
         Assert.Equal(page, await BecomeAsync(AccountKind.Savings));
         Assert.Equal(450, (await home.GetAsync<AccountTerms>(Url(offset))).Savings.Rates.Single().RateBp);
         Assert.Single((await home.GetAsync<AccountTerms>(Url(loan))).Loan.OffsetPeriods.Periods);
@@ -270,13 +270,16 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         var html = await browser.ReadPageAsync($"/accounts/{loan.Id}/interest");
         Assert.Contains("3 charges fit if Rainy day became an offset on 14 March 2026.", html);
         var asked = $"/accounts/{offset.Id}?offset_loan={loan.Id}&offset_from=2026-03-14";
-        Assert.Contains($"{asked}#offset", html);
+        Assert.Contains($"/accounts/{offset.Id}/offset/{loan.Id}/change?offset_loan={loan.Id}&offset_from=2026-03-14", html);
 
         // Opening the form saves nothing.
         var version = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
-        Assert.Contains("value=\"2026-03-14\"", await browser.ReadPageAsync(asked));
+        using var older = await browser.GetAsync(asked, TestContext.Current.CancellationToken);
+        var form = $"/accounts/{offset.Id}/offset/{loan.Id}/change?offset_loan={loan.Id}&offset_from=2026-03-14";
+        Assert.Equal(form, new Uri(new Uri("http://localhost"), older.Headers.Location!).PathAndQuery);
+        Assert.Contains("value=\"2026-03-14\"", await browser.ReadPageAsync(form));
         Assert.Equal(version, (await home.GetAsync<AccountTerms>(Url(loan))).Version);
-        using var saved = await browser.SendFormAsync(asked, $"/accounts/{offset.Id}/offset/{loan.Id}/0/change", ("first_day", "2026-03-14"));
+        using var saved = await browser.SendFormAsync(form, $"/accounts/{offset.Id}/offset/{loan.Id}/0/change", ("first_day", "2026-03-14"));
         Assert.Equal($"/accounts/{loan.Id}/interest", saved.Headers.Location!.OriginalString);
 
         check = await home.GetAsync<CheckLoanInterestResponse>($"/v1/accounts/{loan.Id}/interestCheck");

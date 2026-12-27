@@ -1,9 +1,20 @@
-<nav class="kinds" aria-label="Period">
-    @foreach (var each in ShareText.Periods) { <a href="@(ShareText.WithPeriod(Page, each.Period, PersonId))" aria-current="@(each.Period == Period ? "true" : null)">@each.Name</a> }
+<nav class="switch acc-periods" aria-label="Period">
+    @foreach (var each in ShareText.Periods) { <a href="@(ShareText.WithPeriod(Page, each.Period, PersonId))" aria-current="@(each.Period == Period ? "true" : null)"><span class="visually-hidden">@each.Name</span><span aria-hidden="true">@Short(each.Period)</span></a> }
 </nav>
 
 @code {
     [Parameter, EditorRequired] public string Page { get; set; } = "";
     [Parameter, EditorRequired] public HoldingPeriod Period { get; set; }
     [Parameter] public string? PersonId { get; set; }
+
+    /// <summary>All six fit in one line of a phone.</summary>
+    private static string Short(HoldingPeriod period) => period switch
+    {
+        HoldingPeriod.OneMonth => "1m",
+        HoldingPeriod.ThreeMonths => "3m",
+        HoldingPeriod.SixMonths => "6m",
+        HoldingPeriod.OneYear => "1y",
+        HoldingPeriod.FinancialYear => "Tax yr",
+        _ => "All",
+    };
 }

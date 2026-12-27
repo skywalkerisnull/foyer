@@ -252,7 +252,7 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((true, 100_00), (people.Single(p => p.PersonId == home.Alex.Id).HasGainCents, people.Single(p => p.PersonId == home.Alex.Id).GainCents));
         Assert.False(people.Single(p => p.PersonId == home.Sam.Id).HasGainCents);
         var words = Pages.Words(await browser.GetStringAsync($"/shares?person={home.Sam.Id}", TestContext.Current.CancellationToken));
-        var gain = words[words.IndexOf("Gain ", StringComparison.Ordinal)..words.IndexOf("Dividends, last", StringComparison.Ordinal)];
+        var gain = words[words.IndexOf("part, worth now", StringComparison.Ordinal)..words.IndexOf("Dividends, last", StringComparison.Ordinal)];
         Assert.Contains("Cost not known", gain, StringComparison.Ordinal);
     }
 
@@ -266,6 +266,17 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         await home.PostRawAsync($"/v1/accounts/{account.Id}:close", await CloseAsync()).AssertRefusedAsync(StatusCode.FailedPrecondition);
         await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Correction, Day(2026, 12, 21), 0, 0));
         await home.CloseAsync(await home.AccountAsync(account.Id));
+
+        // The prices entered can still be read, but not changed.
+        var page = $"/shares/{account.Id}/{security}";
+        var holding = await browser.ReadPageAsync(page);
+        Assert.Contains($"href=\"{page}/prices\"", holding);
+        Assert.DoesNotContain("Enter a price", holding);
+        var prices = await browser.ReadPageAsync($"{page}/prices");
+        Assert.Contains("20 Dec 2026", prices);
+        Assert.DoesNotContain($"{page}/price", prices.Replace($"{page}/prices\"", "", StringComparison.Ordinal));
+        using var none = await browser.GetAsync($"{page}/price", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
     }
 
     [Fact]
@@ -381,10 +392,13 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(6, entries.Count);
         var correction = entries.Single(e => e.Kind == HoldingEntryKind.Correction);
         Assert.Equal((25_000_000, 10 * Unit + 25_000_000), (correction.CorrectedByE8, correction.UnitsE8));
-        Assert.Contains("value=\"10.25\"", await browser.GetStringAsync($"{page}?edit={correction.Id}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Contains("value=\"10.25\"", await browser.GetStringAsync($"{page}/entries/{correction.Id}/edit", TestContext.Current.CancellationToken), StringComparison.Ordinal);
         var dividend = entries.Single(e => e.Kind == HoldingEntryKind.Dividend);
-        Assert.Contains("value=\"4.50\"", await browser.GetStringAsync($"{page}?edit={dividend.Id}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
-        using var edited = await browser.SendFormAsync($"{page}?edit={dividend.Id}", $"{page}/entries/{dividend.Id}/edit", ("date", "2026-12-28"), ("amount_cents", "11"));
+        Assert.Contains("value=\"4.50\"", await browser.GetStringAsync($"{page}/entries/{dividend.Id}/edit", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        // An older address of the form leads to it.
+        using var older = await browser.GetAsync($"{page}?edit={dividend.Id}", TestContext.Current.CancellationToken);
+        Assert.Equal($"{page}/entries/{dividend.Id}/edit", new Uri(new Uri("http://localhost"), older.Headers.Location!).PathAndQuery);
+        using var edited = await browser.SendFormAsync($"{page}/entries/{dividend.Id}/edit", $"{page}/entries/{dividend.Id}/edit", ("date", "2026-12-28"), ("amount_cents", "11"));
         Assert.Equal(HttpStatusCode.Found, edited.StatusCode);
         Assert.Contains("a dividend of TSAU1 in Index funds", Pages.Words(await browser.GetStringAsync("/changes", TestContext.Current.CancellationToken)), StringComparison.Ordinal);
     }
@@ -416,7 +430,7 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
             Assert.Equal(0, await CountAsync());
         }
 
-        using var pasted = await browser.SendFormAsync("/shares/prices", "/shares/prices/preview", ("lines", "TSAU1,24/12/2026,10.10"));
+        using var pasted = await browser.SendFormAsync("/shares/prices/paste", "/shares/prices/preview", ("lines", "TSAU1,24/12/2026,10.10"));
         var shown = await pasted.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("Far from the last price Last: $100.00 on 1 Dec", Pages.Words(shown), StringComparison.Ordinal);
         using var unticked = await browser.SendAsync(Pages.FormRequest(shown, "/shares/prices/paste"), TestContext.Current.CancellationToken);
@@ -438,7 +452,7 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         var account = await AddAccountAsync();
         var security = (await AddAsync(Entry(account, "TSAU1", HoldingEntryKind.Buy, Day(2026, 12, 1), 10 * Unit, 1_000_00))).SecurityId;
         const string lines = "Code,Date,Price\nTSAU1,23/12/2026,101.5\ntsau1,102.25\nNOPE,1\n";
-        using var preview = await browser.SendFormAsync("/shares/prices", "/shares/prices/preview", ("lines", lines));
+        using var preview = await browser.SendFormAsync("/shares/prices/paste", "/shares/prices/preview", ("lines", lines));
         Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
         var html = await preview.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("2 prices will be saved. 2 lines will be left out.", Pages.Words(html), StringComparison.Ordinal);
@@ -446,10 +460,10 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
 
         // A browser reads the page's marks for new lines.
         var save = Pages.FormRequest(html.Replace("&#xA;", "\n", StringComparison.Ordinal), "/shares/prices/paste");
-        using var saved = await browser.SendFormAsync("/shares/prices", "/shares/prices/preview", ("lines", "TSAU1 1"));
+        using var saved = await browser.SendFormAsync("/shares/prices/paste", "/shares/prices/preview", ("lines", "TSAU1 1"));
         Assert.Contains("No line could be read as a price.", Pages.Words(await saved.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)), StringComparison.Ordinal);
         using var done = await browser.SendAsync(save, TestContext.Current.CancellationToken);
-        Assert.Equal("/shares/prices?saved=true", done.Headers.Location?.OriginalString);
+        Assert.Equal("/shares", done.Headers.Location?.OriginalString);
         Assert.Equal([102_250_000L, 101_500_000L], (await home.GetAsync<ListPricesResponse>($"/v1/securities/{security}/prices")).Prices.Select(p => p.PriceMicros));
     }
 
@@ -474,16 +488,19 @@ public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
         var html = await browser.GetStringAsync(page, TestContext.Current.CancellationToken);
         Assert.Contains("$10,070.55", html, StringComparison.Ordinal);
         Assert.Contains("an estimate", html, StringComparison.Ordinal);
-        Assert.Contains("TSAU1", await browser.GetStringAsync("/shares", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var shares = await browser.ReadPageAsync("/shares");
+        Assert.Contains("TSAU1", shares);
+        Assert.Contains("Dividends in 12 months", shares);
+        Assert.Contains("class=\"owner", shares);
 
         var entry = Assert.Single((await home.GetAsync<ListEntriesResponse>("/v1/holdings/entries")).Entries);
-        using var edited = await browser.SendFormAsync($"{page}?edit={entry.Id}", $"{page}/entries/{entry.Id}/edit", ("date", "2026-12-28"), ("units_e8", "80"), ("amount_cents", "8000"));
+        using var edited = await browser.SendFormAsync($"{page}/entries/{entry.Id}/edit", $"{page}/entries/{entry.Id}/edit", ("date", "2026-12-28"), ("units_e8", "80"), ("amount_cents", "8000"));
         Assert.Equal(HttpStatusCode.Found, edited.StatusCode);
         using var prices = await browser.SendFormAsync("/shares/prices", "/shares/prices/record", ("date", "2026-12-28"), (ShareForms.PriceName(entry.SecurityId), "130"));
         Assert.Equal(HttpStatusCode.Found, prices.StatusCode);
         Assert.Equal(10_400_00, (await home.AccountAsync(account.Id)).BalanceCents);
 
-        using var gone = await browser.SendFormAsync($"{page}?edit={entry.Id}", $"{page}/entries/{entry.Id}/delete");
+        using var gone = await browser.SendFormAsync(page, $"{page}/entries/{entry.Id}/delete");
         Assert.Equal("/shares", gone.Headers.Location?.OriginalString);
         Assert.Contains("Go back to recording its value", await browser.GetStringAsync($"/accounts/{account.Id}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }

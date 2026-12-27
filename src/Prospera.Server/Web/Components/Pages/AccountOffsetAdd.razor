@@ -1,0 +1,39 @@
+@page "/accounts/{id:guid}/offset/add"
+@attribute [Panel]
+@inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="@(all.Times.Count == 0 ? "Link it to a loan" : "Add another time")" Subtitle="@Account.Name" Back="@Page">
+    @if (Became == "offset" && Account.Kind == AccountKind.Offset)
+    {
+        <Notice Icon="check"><p><strong>This is an offset account now.</strong> Say which loan it is for, and since when. Interest from before that day is then checked without it.</p></Notice>
+    }
+    @if (all.Open.Count == 0) { <p>Add a loan's rate and term first, then link it here. <a class="tap tap--after" href="/loans">Go to loans</a></p> }
+    else
+    {
+        <PostForm Action="@($"{Page}/offset/add")" Submit="Save" Said="Linked">
+            <Field Name="loan" Label="Loan" Value="@(all.Open.Count == 1 ? Choice(all.Open[0]) : "")" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    @if (all.Open.Count > 1) { <option value="">Choose a loan</option> }
+                    @foreach (var one in all.Open) { <option value="@Choice(one)" selected="@(f.Value?.Split(':')[0] == one.Loan.Id)">@one.Loan.Name</option> }
+                </select>
+            </Field>
+            <div class="form-grid">
+                <Field Name="first_day" Label="First day as an offset (optional)" Type="date" Hint="Counts from the night of this day. Leave empty if it always was one." />
+                <Field Name="last_day" Label="Last day (optional)" Type="date" Hint="Counts the night of this day too. Leave empty if it still is one." />
+            </div>
+            <p class="small soft">On any night it is one loan's. To move it, first give the time with the other loan a last day.</p>
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    /// <summary>"offset" when its kind was just changed to one.</summary>
+    [SupplyParameterFromQuery] private string? Became { get; set; }
+
+    private OffsetTimes all = null!;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct) => all = await OffsetTimes.LoadAsync(Api, account.Id, Names.Accounts, ct);
+
+    private static string Choice((Account Loan, AccountTerms Terms) one) => $"{one.Loan.Id}:{one.Terms.Version}";
+}

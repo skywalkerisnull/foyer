@@ -1,0 +1,10 @@
+@page "/accounts/{id:guid}/holdings/undo"
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Go back to recording its value" Subtitle="@Account.Name" Back="@Page">
+    <PostForm Action="@($"{Page}/holdings/undo")" Submit="Go back" Keep="Keep tracking" Said="Saved">
+        <input type="hidden" name="version" value="@Account.Version" />
+        <p>Nothing is lost: the values you recorded are all here.</p>
+    </PostForm>
+</PanelPage>

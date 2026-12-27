@@ -48,6 +48,9 @@ public sealed class Scene : IAsyncDisposable
     /// <summary>A shares account with holdings, once everything is set up, and the address of one of them.</summary>
     public Account Shares { get; private set; } = null!;
     public string Holding { get; private set; } = "";
+    /// <summary>The panels that only some accounts and holdings have, once everything is set up.</summary>
+    public IReadOnlyList<string> AccountPanels { get; private set; } = [];
+
     /// <summary>The address of an offset account with days, once everything is set up.</summary>
     public string Offset { get; private set; } = "";
 
@@ -187,13 +190,18 @@ public sealed class Scene : IAsyncDisposable
         // Two on one envelope, which its bill empties faster than it fills.
         foreach (var (name, cents) in new[] { ("Winter power bills", 60_000L), ("A new heater", 120_000L) })
             await Api.CallAsync<Goal>(HttpMethod.Post, "/v1/goals", new CreateGoalRequest { Name = name, EnvelopeId = bills.Id, TargetCents = cents, TargetDate = Day(new(2027, 6, 30)) });
-        await AddSharesAsync();
+        var entry = await AddSharesAsync();
         // An assistant that was refused, then allowed.
         await Host.AskAsAssistantAsync(Username, "list_accounts");
         await Api.CallAsync<AssistantAccess>(HttpMethod.Post, "/v1/assistant:allow", new AllowAssistantRequest());
         await Host.AskAsAssistantAsync(Username, "get_spending", """{"from":"2026-10","to":"2026-11"}""");
         SetAside = $"/week/envelopes/{bills.Id}";
         await ReconcileLoanAsync();
+        var closed = await AddAccountAsync("Old savings", AccountKind.Savings, 0);
+        await Api.CallAsync<Account>(HttpMethod.Post, $"/v1/accounts/{closed.Id}:close", new CloseAccountRequest { Version = closed.Version, ClosedOn = Day(Today) });
+        AccountPanels = [$"/accounts/{closed.Id}", $"/accounts/{closed.Id}/reopen", $"/accounts/{unit.Id}", $"/accounts/{unit.Id}/rental", $"/accounts/{unit.Id}/rental/remove", $"/accounts/{unit.Id}/value", $"/accounts/{unit.Id}/values",
+            $"/accounts/{unit.Id}/values/2026-06-30/delete", $"{Offset}/offset/add?became=offset", $"{Offset}/offset/{Loan.Id}/0/change", $"{Offset}/offset/{Loan.Id}/0/remove", $"/accounts/{Everyday.Id}/reconcile", $"/accounts/{Everyday.Id}/cover",
+            $"/accounts/{Everyday.Id}/edit", $"{Holding}/entries/{entry}/edit", $"{Holding}/entries/{entry}/delete"];
         return ($"/week/envelopes/{groceries.Id}", $"/whatif/{scenario.Id}");
 
         Task<RecurringItem> AddItemAsync(string name, string category, long cents) =>
@@ -229,7 +237,8 @@ public sealed class Scene : IAsyncDisposable
     }
 
     /// <summary>Two holdings, one with an old price and a cost that isn't known, and one all sold.</summary>
-    private async Task AddSharesAsync()
+    /// <returns>The id of the first entry.</returns>
+    private async Task<string> AddSharesAsync()
     {
         Shares = await AddAccountAsync("Index funds", AccountKind.Shares, 0);
         var first = await EnterAsync("TSAU1", "Tallow Street Australian Index", HoldingEntryKind.AlreadyOwn, new(2026, 1, 15), 120_50000000, 11_000_00, 95_120_000);
@@ -239,6 +248,7 @@ public sealed class Scene : IAsyncDisposable
         await EnterAsync("TSWD1", "", HoldingEntryKind.Sell, new(2026, 8, 3), 40_00000000, 2_310_00);
         await Api.CallAsync<SecurityPrice>(HttpMethod.Put, $"/v1/securities/{first.SecurityId}/prices", new RecordPriceRequest { Date = Day(new(2026, 12, 24)), PriceMicros = 101_250_000 });
         Holding = $"/shares/{Shares.Id}/{first.SecurityId}";
+        return first.Id;
 
         Task<HoldingEntry> EnterAsync(string code, string name, HoldingEntryKind kind, DateOnly on, long units, long cents, long? price = null)
         {

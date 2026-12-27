@@ -29,7 +29,7 @@ public class JourneyTests(E2eFixture fixture)
         await Assertions.Expect(mine.Locator("dd").Nth(1)).ToContainTextAsync("$250.00");
         await Assertions.Expect(page.Locator("#over .networth-total")).ToContainTextAsync("$");
         await mine.Locator("dd a").Nth(1).ClickAsync();
-        await Assertions.Expect(page.Locator(".account-name")).ToHaveTextAsync(["Card " + tag]);
+        await Assertions.Expect(page.Locator(".acc-cols .row-name")).ToHaveTextAsync(["Card " + tag]);
     }
 
     [Theory]
@@ -59,7 +59,7 @@ public class JourneyTests(E2eFixture fixture)
         await page.ClickAsync("a:text-is('Categorise them')");
         await Assertions.Expect(page.Locator(".tx-desc")).ToHaveTextAsync(["Corner Store " + tag]);
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
-        await Assertions.Expect(page.Locator(".account", new() { HasText = "Everyday " + tag })).ToContainTextAsync("$80.00");
+        await Assertions.Expect(page.Locator(".acc-cols li", new() { HasText = "Everyday " + tag })).ToContainTextAsync("$80.00");
     }
 
     [Fact]
@@ -130,8 +130,8 @@ public class JourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + "/transactions?text=merchant");
         var transaction = (await page.GetAttributeAsync(".tx-desc", "href"))!.Split('?')[0];
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
-        await page.Locator(".account", new() { HasText = account }).ClickAsync();
-        await page.WaitForURLAsync("**/accounts/*");
+        await page.Locator("main .row-name", new() { HasText = account }).First.ClickAsync();
+        await page.WaitForURLAsync("**/accounts/*-*");
 
         var accountPage = page.Url;
         await page.GotoAsync(fixture.BaseUrl + "/week");
@@ -165,7 +165,7 @@ public class JourneyTests(E2eFixture fixture)
         var change = await page.Locator(".change-rows a").First.GetAttributeAsync("href");
 
         await page.GotoAsync(fixture.BaseUrl + "/shares");
-        await page.ClickAsync("summary:has-text('Add a shares account')");
+        await page.Locator("main a[href='/shares/account/add']").First.ClickAsync();
         await page.Locator("form[action^='/shares/account/add']").GetByLabel("Name", new() { Exact = true }).FillAsync("Shareswithalongunbrokenname " + tag);
         await page.Locator("form[action^='/shares/account/add'] label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
         await page.ClickAsync("button:text-is('Add account')");
@@ -222,8 +222,7 @@ public class JourneyTests(E2eFixture fixture)
     private async Task AddAccountAsync(IPage page, string name, string balance, string kind = "Transaction")
     {
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
-        // The first account's form is already open.
-        if (await page.Locator("summary:has-text('Add account')").CountAsync() > 0) await page.ClickAsync("summary:has-text('Add account')");
+        await page.Locator("a[href='/accounts/add']").First.ClickAsync();
         var form = page.Locator("form[action='/accounts/add']");
         await form.Locator("input[name=name]").FillAsync(name);
         await form.Locator("select[name=kind]").SelectOptionAsync(kind);
@@ -232,7 +231,7 @@ public class JourneyTests(E2eFixture fixture)
         // Each person comes before any shared choice that names them too.
         await form.Locator("label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
         await form.GetByRole(AriaRole.Button, new() { Name = "Add account" }).ClickAsync();
-        await Assertions.Expect(page.Locator("h1", new() { HasText = name }).Or(page.Locator(".account", new() { HasText = name })).First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("h1", new() { HasText = name })).ToBeVisibleAsync();
     }
 
     private async Task UploadAsync(IPage page, string account, string csv, bool javaScript = true)

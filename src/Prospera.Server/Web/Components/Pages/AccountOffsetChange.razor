@@ -1,0 +1,44 @@
+@page "/accounts/{id:guid}/offset/{loan:guid}/{index:int}/change"
+@page "/accounts/{id:guid}/offset/{loan:guid}/change"
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
+@if (Account is null) { return; } @* still loading *@
+@* Without an index, as the interest check links to it, it is the time that the day found there would begin. *@
+@if (time is null)
+{
+    <PanelPage Title="Change its days as an offset" Subtitle="@Account.Name" Back="@Page">
+        <p>It isn't linked to that loan.</p>
+        <div class="actions"><PanelLink Href="@($"{Page}/offset/add")" Class="btn btn--primary">Link it to a loan</PanelLink></div>
+    </PanelPage>
+    return;
+}
+<PanelPage Title="Change its days as an offset" Subtitle="@($"{Account.Name}, for {time.Loan.Name}")" Back="@Page">
+    <PostForm Action="@($"{time.Address}/change")" Submit="Save days" Said="Saved">
+        <input type="hidden" name="version" value="@time.Version" />
+        @if (Suggested is { } day) { <p>The interest check suggests @DayText.Long(day.ToProto()!). It can be a day out, because banks count the day they charge in two ways. Check it with the bank's letter if you can. It counts once you save.</p> }
+        <Field Name="first_day" Label="First day as an offset (optional)" Type="date" Value="@(Suggested is { } from ? DayText.ForInput(from) : DayOf(time.Period.From))" Hint="Counts from the night of this day. Leave empty if it always was one." />
+        <Field Name="last_day" Label="Last day (optional)" Type="date" Value="@DayOf(time.Period.To)" Hint="Counts the night of this day too. Leave empty if it still is one." />
+        <p><PanelLink Href="@($"{time.Address}/remove")" Class="tap">It never was its offset</PanelLink></p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Loan { get; set; }
+    [Parameter] public int? Index { get; set; }
+    /// <summary>The first day that the interest check worked out.</summary>
+    [SupplyParameterFromQuery(Name = "offset_from")] private string? From { get; set; }
+
+    private OffsetTime? time;
+
+    private DateOnly? Suggested => DayText.TryParse(From, out var day) ? day : null;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        var all = await OffsetTimes.LoadAsync(Api, account.Id, Names.Accounts, ct);
+        if (Index is null) time = all.Asked($"{Loan}", Suggested);
+        else time = all.Times.FirstOrDefault(t => t.Loan.Id == $"{Loan}" && t.Index == Index && t.Loan.ClosedOn is null) ?? throw new ApiNotFoundException();
+    }
+
+    private static string DayOf(Google.Type.Date? date) => date is null ? "" : DayText.ForInput(date.ToDay());
+}

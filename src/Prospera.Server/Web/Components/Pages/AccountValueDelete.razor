@@ -1,0 +1,25 @@
+@page "/accounts/{id:guid}/values/{date}/delete"
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="@($"Delete this {What}?")" Subtitle="@($"{Account.Name}, {MoneyText.Format(value!.AmountCents)} on {DayText.Short(value.Date)}")" Back="@($"{Page}/values")">
+    @if (value.Reconciled) { <p>It is a reconciled statement. Undo it under Reconcile.</p> }
+    else if (!IsOpen) { <p>The account is closed. Reopen it to change it.</p> }
+    else
+    {
+        <PostForm Action="@($"{Page}/values/{Date}/delete")" Submit="@($"Delete {What}")" Danger="true" Keep="Keep it" Said="Deleted">
+            @if (FromValues) { <p>The account is then worth what was recorded before it.</p> } else { <p>Its balance stays as it is.</p> }
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public string Date { get; set; } = "";
+
+    private RecordedValue? value;
+    private string What => HasTransactions ? "statement balance" : "value";
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct) =>
+        value = (await Api.ListValuesAsync(account.Id, ct)).FirstOrDefault(v => DayText.ForInput(v.Date.ToDay()) == Date) ?? throw new ApiNotFoundException();
+}

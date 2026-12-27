@@ -1,0 +1,19 @@
+@page "/shares/{account:guid}/{security:guid}/prices/{date}/delete"
+@attribute [Panel(Modal = true)]
+@inherits HoldingPanelBase
+@using Prospera.Server.Infrastructure
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="Delete this price?" Subtitle="@($"{UnitText.Price(price!.PriceMicros)} on {DayText.Short(price.Date)}, {Holding.Security.Code}")" Back="@(Page + "/prices")">
+    <PostForm Action="@($"{Page}/prices/{Date}/delete")" Submit="Delete price" Danger="true" Keep="Keep it" Said="Deleted">
+        <p>Its worth on that day then goes by the price before it.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public string Date { get; set; } = "";
+
+    private SecurityPrice? price;
+
+    protected override async Task LoadAsync(GetHoldingResponse all, CancellationToken ct) =>
+        price = (await Api.ListPricesAsync($"{Security}", ct)).FirstOrDefault(p => DayText.ForInput(p.Date.ToDay()) == Date) ?? throw new ApiNotFoundException();
+}

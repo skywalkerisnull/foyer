@@ -6,42 +6,46 @@
 @inject HouseholdClock Clock
 @if (names is null) { return; } @* still loading *@
 <PageHead Title="Loans">
-    @if (open.Count > 0) { <a class="btn btn--primary" href="/loans/new"><Icon Name="plus" />Add a loan</a> }
+    @if (open.Count > 0)
+    {
+        <div class="actions">
+            <PanelLink Href="/loans/new" Class="btn btn--primary"><Icon Name="plus" />Add a loan</PanelLink>
+            <PageMenu Label="More for loans"><ExportLink Page="/loans" /></PageMenu>
+        </div>
+    }
 </PageHead>
 @if (open.Count == 0)
 {
     <EmptyState Title="@(closed.Count > 0 ? "No open loans" : "No loans yet")">
         <p>Add a home loan, car loan or other loan, with its rate and repayment, in one go.</p>
-        <a class="btn btn--primary" href="/loans/new"><Icon Name="plus" />Add a loan</a>
+        <PanelLink Href="/loans/new" Class="btn btn--primary"><Icon Name="plus" />Add a loan</PanelLink>
     </EmptyState>
 }
 else
 {
-    <section class="panel" aria-labelledby="total-head">
-        <h2 id="total-head">Total owed</h2>
-        <p class="balance-now"><Money Cents="open.Sum(l => l.OwedCents ?? 0)" /></p>
-        @if (open.Any(l => l.OwedCents is null)) { <p class="small soft">A loan with no value yet isn't counted.</p> }
+    <section class="lead" aria-label="Total owed">
+        <div class="lead-what">
+            <p class="soft">Total owed</p>
+            <p class="big"><Money Cents="open.Sum(l => l.OwedCents ?? 0)" /></p>
+            @if (open.Any(l => l.OwedCents is null)) { <p class="small soft">A loan with no value yet isn't counted.</p> }
+        </div>
     </section>
-    @foreach (var loan in open)
-    {
-        <section class="panel" aria-labelledby="@($"loan-{loan.Account.Id}")">
-            <div class="panel-head">
-                <h2 id="@($"loan-{loan.Account.Id}")">@loan.Account.Name</h2>
-                <a href="/accounts/@loan.Account.Id">Open @loan.Account.Name</a>
-            </div>
-            <div class="row soft small">
-                <AccountOwners Account="loan.Account" People="names.People" />
-                <span>@AccountText.Name(loan.Account.Kind)</span>
-                @if (AccountText.Where(loan.Account) is { Length: > 0 } where) { <span>@where</span> }
-            </div>
-            <div>
-                <p class="soft small">Owed today</p>
-                <p class="balance-now">@if (loan.OwedCents is { } owed) { <Money Cents="owed" /> } else { @("No value yet") }</p>
-            </div>
-            <LoanFacts Loan="loan" Names="names" Today="today" />
-            <EstimateNote />
-        </section>
-    }
+    <div class="sheet">
+        @foreach (var loan in open)
+        {
+            <section class="part acc-loan" aria-labelledby="@($"loan-{loan.Account.Id}")">
+                <div class="acc-loan-head">
+                    <div class="row-main">
+                        <h2 id="@($"loan-{loan.Account.Id}")"><a class="row-name" href="/accounts/@loan.Account.Id">@loan.Account.Name</a></h2>
+                        <span class="row-meta acc-meta"><AccountOwners Account="loan.Account" People="names.People" Short="true" /><span>@AccountText.Name(loan.Account.Kind)</span>@if (AccountText.Where(loan.Account) is { Length: > 0 } where) { <span>@where</span> }</span>
+                    </div>
+                    <span class="row-end"><span class="amount">@if (loan.OwedCents is { } owed) { <Money Cents="owed" /> } else { @("No value yet") }</span><span class="row-meta">owed today</span></span>
+                </div>
+                <LoanFacts Loan="loan" Names="names" Today="today" />
+            </section>
+        }
+        <div class="part"><EstimateNote /></div>
+    </div>
 }
 @if (closed.Count > 0 && Closed != "true")
 {
@@ -49,23 +53,21 @@ else
 }
 else if (closed.Count > 0)
 {
-    <section class="panel" id="closed">
-        <div class="group-head"><h2>Closed</h2><a class="tap" href="/loans">Hide</a></div>
-        <ul class="account-list">
-            @foreach (var account in closed)
-            {
-                <li>
-                    <a class="account" href="/accounts/@account.Id">
-                        <span class="account-name">@account.Name</span>
-                        <span class="account-meta"><span>@AccountText.Name(account.Kind)</span></span>
-                        <span class="account-asat">Closed @DayText.Short(account.ClosedOn)</span>
-                    </a>
-                </li>
-            }
-        </ul>
+    <section class="sheet" id="closed">
+        <div class="part">
+            <div class="part-head"><h2>Closed</h2><a href="/loans">Hide</a></div>
+            <ul class="rows">
+                @foreach (var account in closed)
+                {
+                    <li>
+                        <span class="row-main"><a class="row-name" href="/accounts/@account.Id">@account.Name</a><span class="row-meta">@AccountText.Name(account.Kind)</span></span>
+                        <span class="row-end row-meta">Closed @DayText.Short(account.ClosedOn)</span>
+                    </li>
+                }
+            </ul>
+        </div>
     </section>
 }
-@if (open.Count > 0) { <div><ExportLink Page="/loans" /></div> }
 
 @code {
     [SupplyParameterFromQuery] private string? Closed { get; set; }

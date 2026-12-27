@@ -23,6 +23,7 @@ internal static class AllPages
     /// <param name="due">The address of one date a recurring item is due, which has the item's own before it; null when there is none.</param>
     public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string category, string rule, string? due = null)
     {
+        var accountId = account.Split("/accounts/")[1];
         var item = due?[..due.LastIndexOf('/')] ?? "/recurring";
         // One with a parameter needs an address here.
         var addresses = new Dictionary<string, string>
@@ -74,6 +75,37 @@ internal static class AllPages
             ["/import/{id:guid}/new-account"] = draft + "/new-account",
             ["/import/{id:guid}/mapping"] = draft + "/mapping",
             ["/import/{id:guid}/undo"] = imported + "/undo",
+            // What only some accounts have, such as days as an offset, says so here. PageCheckTests adds an address of each that has one.
+            ["/accounts/{id:guid}/close"] = account + "/close",
+            ["/accounts/{id:guid}/cover"] = account + "/cover",
+            ["/accounts/{id:guid}/delete"] = account + "/delete",
+            ["/accounts/{id:guid}/edit"] = account + "/edit",
+            ["/accounts/{id:guid}/terms"] = account + "/terms",
+            ["/accounts/{id:guid}/terms/remove"] = account + "/terms/remove",
+            ["/accounts/{id:guid}/holdings/undo"] = account + "/holdings/undo",
+            ["/accounts/{id:guid}/offset/add"] = account + "/offset/add",
+            ["/accounts/{id:guid}/rate"] = account + "/rate",
+            ["/accounts/{id:guid}/rental"] = account + "/rental",
+            ["/accounts/{id:guid}/rental/remove"] = account + "/rental/remove",
+            ["/accounts/{id:guid}/reopen"] = account + "/reopen",
+            ["/accounts/{id:guid}/value"] = account + "/value",
+            ["/accounts/{id:guid}/values"] = account + "/values",
+            ["/accounts/{id:guid}/reconcile/add"] = account + "/reconcile/add",
+            ["/accounts/{id:guid}/reconcile/change"] = account + "/reconcile/change",
+            ["/accounts/{id:guid}/reconcile/discard"] = account + "/reconcile/discard",
+            ["/accounts/{id:guid}/reconcile/undo"] = account + "/reconcile/undo",
+            ["/accounts/{id:guid}/values/{date}/delete"] = account + "/values/2026-06-30/delete",
+            ["/accounts/{id:guid}/offset/{loan:guid}/change"] = $"{account}/offset/{accountId}/change",
+            ["/accounts/{id:guid}/offset/{loan:guid}/{index:int}/change"] = $"{account}/offset/{accountId}/0/change",
+            ["/accounts/{id:guid}/offset/{loan:guid}/{index:int}/remove"] = $"{account}/offset/{accountId}/0/remove",
+            ["/shares/{account:guid}/{security:guid}/price"] = holding + "/price",
+            ["/shares/{account:guid}/{security:guid}/prices"] = holding + "/prices",
+            ["/shares/{account:guid}/{security:guid}/security"] = holding + "/security",
+            ["/shares/{account:guid}/{security:guid}/split"] = holding + "/split",
+            ["/shares/{account:guid}/{security:guid}/prices/{date}/delete"] = holding + "/prices/2026-12-24/delete",
+            ["/shares/{account:guid}/{security:guid}/splits/{date}/delete"] = holding + "/splits/2026-12-10/delete",
+            ["/shares/{account:guid}/{security:guid}/entries/{entry:guid}/edit"] = $"{holding}/entries/{accountId}/edit",
+            ["/shares/{account:guid}/{security:guid}/entries/{entry:guid}/delete"] = $"{holding}/entries/{accountId}/delete",
             ["/categories/{Id}/edit"] = category + "/edit",
             ["/categories/{Id}/archive"] = category + "/archive",
             ["/categories/{Id}/delete"] = category + "/delete",

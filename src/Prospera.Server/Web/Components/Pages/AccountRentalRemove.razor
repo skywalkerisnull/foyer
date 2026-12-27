@@ -1,0 +1,17 @@
+@page "/accounts/{id:guid}/rental/remove"
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="It isn't rented out" Subtitle="@Account.Name" Back="@Page">
+    <PostForm Action="@($"{Page}/rental/remove")" Submit="Delete rental details" Danger="true" Keep="Keep them" Said="Deleted">
+        <input type="hidden" name="version" value="@rental!.Version" />
+        <p>The rent and costs stay in Bills and income, but no longer count in anyone's tax.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    private RentalDetail? rental;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct) =>
+        rental = await ForecastForms.OrNoneAsync(Api.GetRentalDetailAsync(account.Id, ct)) ?? throw new ApiNotFoundException();
+}
