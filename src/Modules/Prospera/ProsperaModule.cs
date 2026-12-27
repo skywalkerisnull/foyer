@@ -42,6 +42,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         ],
         [],
         AdultsOnly: true,
+        StartsClosed: true,
         // Its own rules refuse a child, whatever is said here.
         NoChildren: true,
         Stylesheets: [.. ((string[])["tokens", "app", "home", "budget", "accounts", "plan", "activity", "setup"]).Select(n => $"{Files}css/{n}.css")],

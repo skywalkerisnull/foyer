@@ -39,7 +39,7 @@ public class ArrangementTests(Services services)
         "/prospera/_parts/card", "/prospera/_parts/attention",
     ];
 
-    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
 
     /// <summary>An adult with something to find and something that needs a look.</summary>
     private static async Task<HttpClient> SetUpAsync(Arrangement foyer)
@@ -76,6 +76,43 @@ public class ArrangementTests(Services services)
         {
             using var answer = await adult.GetAsync(file, Ct);
             Assert.True(answer.IsSuccessStatusCode, file);
+        }
+    }
+
+    /// <summary>As it starts: not there for any adult until they're let in, and not again once they're put out.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_adult_who_is_not_let_in_gets_nothing_from_any_of_it(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+        using var alex = await foyer.SignInAsync("alex");
+        using var gran = await foyer.SignInAsync("gran");
+        using var api = await foyer.ApiAsync("parent");
+        await RefusedAsync(alex, api, "to begin with", HttpStatusCode.NotFound);
+        await NotMentionedAsync(alex);
+
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        await SayAsync("INSERT INTO home.person_access (person_id, what, allowed, updated_at) SELECT id, 'prospera', true, now() FROM home.people WHERE name = 'alex'");
+        var choose = await alex.ReadPageAsync("/prospera/choose");
+        using var chosen = await alex.SendAsync(Pages.FormRequest(choose, "/prospera/choose/link", ("person_id", "new"), ("new_display_name", Name)), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, chosen.StatusCode);
+        Assert.Contains(Name, await alex.ReadPageAsync("/prospera/people"), StringComparison.Ordinal);
+        Assert.Contains(Name, await FoundAsync(alex), StringComparison.Ordinal);
+
+        // With something there to find, and just read by someone who may.
+        await RefusedAsync(gran, api, "once another is in", HttpStatusCode.NotFound);
+        await NotMentionedAsync(gran);
+
+        await SayAsync("UPDATE home.person_access SET allowed = false WHERE what = 'prospera'");
+        await RefusedAsync(alex, api, "once put out", HttpStatusCode.NotFound);
+        await NotMentionedAsync(alex);
+
+        async Task SayAsync(string sql)
+        {
+            await using var say = db.CreateCommand(sql);
+            Assert.Equal(1, await say.ExecuteNonQueryAsync(Ct));
+            await Arrangement.SettleAsync();
         }
     }
 
@@ -251,7 +288,7 @@ public class ArrangementTests(Services services)
     public async Task No_log_has_what_was_typed_or_what_a_failure_says(bool split)
     {
         var logs = new System.Collections.Concurrent.ConcurrentBag<LogCapture>();
-        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.AddSingleton<ILoggerProvider>(_ =>
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults().AddSingleton<ILoggerProvider>(_ =>
         {
             var one = new LogCapture();
             logs.Add(one);
