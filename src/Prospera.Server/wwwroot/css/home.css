@@ -17,12 +17,14 @@
 .gauge > .bar, .gauge > .row-meta, .gauge > .shape { grid-column: 1 / -1; }
 .gauge .bar-today { margin-left: -2px; }   /* on the last day it stays on the bar */
 .gauge-end { justify-self: end; white-space: nowrap; }
-.shape--gauge { height: 3.75rem; }
+.gauge--goal { min-height: 4.875rem; }   /* the same with shapes in it */
+.shape--name { height: 1.125rem; width: 45%; }
+.shape--bar { height: .375rem; }
+.shape--meta { height: .875rem; width: 65%; }
 @container sheet (min-width: 36rem) {
   .gauge:not(.gauge--goal) { grid-template-columns: minmax(9rem, 2fr) minmax(0, 4fr) minmax(8.5rem, auto); }
   .gauge:not(.gauge--goal) > .bar { grid-column: 2; grid-row: 1; }
-  .gauge:not(.gauge--goal) > .gauge .bar-today { margin-left: -2px; }   /* on the last day it stays on the bar */
-.gauge-end { grid-column: 3; grid-row: 1; }
+  .gauge:not(.gauge--goal) > .gauge-end { grid-column: 3; grid-row: 1; }
 }
 
 /* Net worth: one figure, that opens the rest, and each person's part of it. */
@@ -53,3 +55,10 @@ html:has(#over-time), .over-body:has(#over-time) { overflow-anchor: none; }
 @media (max-width: 47.99rem) {
   .cols > .sheet > .part { padding-block: var(--s-3) var(--s-2); }
 }
+
+/* A row's link is as high as a finger, and takes no more room for it. */
+:is(.gauge, .row-main) > a.row-name { display: block; justify-self: start; padding-block: .625rem; margin-block: -.625rem; }
+
+/* A name may be long, and unbroken. */
+.home-people, #over-time .legend, .part-head h2 { min-width: 0; }
+:is(.home-people, #over-time .legend, .part-head h2, .table.flow th) .who { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

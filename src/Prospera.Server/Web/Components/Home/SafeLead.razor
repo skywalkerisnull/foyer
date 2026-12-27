@@ -23,7 +23,7 @@
                 {
                     <a href="@(index == 0 ? "/" : $"/?budget={(budget.PersonId.Length == 0 ? "joint" : budget.PersonId)}")" aria-current="@(budget.Id == At.Budget.Id ? "true" : null)">
                         <span class="who @Look(budget)">@budget.Name</span>
-                        <b class="num">@(SafeText.View(week.SafeToSpend) == SafeView.NotSetUp ? "Not set up" : MoneyText.Format(week.SafeToSpend.SafeCents))</b>
+                        <b class="num">@(SafeText.View(week.SafeToSpend) == SafeView.NotSetUp ? "Not set up" : Brief(week.SafeToSpend.SafeCents))</b>
                     </a>
                 }
             </nav>
@@ -73,6 +73,9 @@
     }
 
     private string Look(Budget budget) => budget.PersonId.Length == 0 ? "who--joint" : People.TakeWhile(p => p != budget.PersonId).Count() is < 3 and var at ? $"who--p{at + 1}" : "";
+
+    /// <summary>From ten thousand dollars on without the cents, for three side by side on a phone. The leading figure has them.</summary>
+    private static string Brief(long cents) => Math.Abs(cents) < 10_000_00 ? MoneyText.Format(cents) : MoneyText.Dollars(cents);
 
     private static string Day(Google.Type.Date day) => day.ToDay().ToString("ddd d MMM", CultureInfo.InvariantCulture);
 }

@@ -16,7 +16,6 @@
     </EmptyState>
     return;
 }
-@if (coming > 0) { <LaterWords /> }
 @if (at is null) { <PageHead Title="Home" Subtitle="@SafeText.LongDay(today)" /> }
 else
 {
@@ -43,7 +42,7 @@ else
             </div>
             <LaterPart Id="goals" Waits="coming > 0">
                 <Shape>
-                    <ul class="gauges" aria-hidden="true">@for (var i = 0; i < Math.Min(coming, MostGoals); i++) { <li class="gauge gauge--goal"><span class="shape shape--gauge"></span></li> }</ul>
+                    <ul class="gauges" aria-hidden="true">@for (var i = 0; i < Math.Min(coming, MostGoals); i++) { <li class="gauge gauge--goal"><span class="shape shape--name"></span><span class="shape shape--bar"></span><span class="shape shape--meta"></span></li> }</ul>
                 </Shape>
                 <ChildContent>
                     @if (goals.Count == 0) { <p class="soft">Save up for something or pay off a debt, and see when you'll get there.</p> }
@@ -70,6 +69,7 @@ else
         </section>
     </div>
 </div>
+@if (coming > 0) { <LaterWords /> } @* last, so that nothing moves once it has gone *@
 
 @code {
     private const int MostLooks = 3, MostGoals = 3;
