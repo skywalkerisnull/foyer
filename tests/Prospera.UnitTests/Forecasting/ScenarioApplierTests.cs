@@ -235,7 +235,8 @@ public class ScenarioApplierTests
         var result = Run(Household, new AddFlow(One, flow), new ChangeFlow(Two, flow.Id, D(2027, 8, 1), 2000, null), new AddPay(One, pay), new ChangePay(Two, pay.Id, D(2027, 7, 20), null, null, 5000));
 
         Assert.Equal([(-1000L, One), (-1025L, One), (-2000L, Two)], result.Events.Where(e => e.SourceId == flow.Id).Take(3).Select(e => (e.AmountCents, e.ChangeId!.Value)));
-        Assert.Equal([(90000L, One), (90000L, One), (45000L, Two)], result.Events.Where(e => e.SourceId == pay.Id).Take(3).Select(e => (e.AmountCents, e.ChangeId!.Value)));
+        // Half is $500 a fortnight, too little for tax, less half of the $84.92 that the payslip takes beyond the estimate at full pay.
+        Assert.Equal([(90000L, One), (90000L, One), (45754L, Two)], result.Events.Where(e => e.SourceId == pay.Id).Take(3).Select(e => (e.AmountCents, e.ChangeId!.Value)));
         Assert.Contains("already", Refused(Household, new AddFlow(One, flow), new AddFlow(Two, flow)));
         Assert.Contains("already", Refused(Household, new AddPay(One, pay), new AddPay(Two, pay)));
     }
@@ -413,8 +414,8 @@ public class ScenarioApplierTests
         var after = Run(ScenarioApplier.Apply(Household, [a]).Plan, b);
 
         Assert.Equal(together.Events, after.Events);
-        // The new salary at half pay until the leave ends, then in full.
-        Assert.Equal([188746L, 377492L], together.Events.Where(e => e.Kind == EventKind.PayIn && e.ChangeId == Two).Select(e => e.AmountCents).Distinct().Take(2));
+        // The new salary at half pay until the leave ends, taxed as $65,000 a year, then in full.
+        Assert.Equal([207588L, 377492L], together.Events.Where(e => e.Kind == EventKind.PayIn && e.ChangeId == Two).Select(e => e.AmountCents).Distinct().Take(2));
     }
 
     [Fact]
