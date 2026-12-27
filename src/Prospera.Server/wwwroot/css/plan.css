@@ -55,3 +55,9 @@
 /* A graph beside its rows has more of the width, and words large enough to read at it. */
 @media (min-width: 62rem) { .cols--graph { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
 .cols--graph .chart--wide text { font-size: .875rem; }
+/* The shapes of a graph to come stand where the graph will. */
+.sheet .later .panel { padding-top: var(--s-4); }
+.later .sheet .part > .panel { padding: 0; }
+:is(.sheet .later, .later .sheet) .panel > h2 { min-height: 1.3rem; font-size: var(--fs-row); font-weight: var(--fw-medium); }
+:is(.sheet .later, .later .sheet) .panel > * + * { margin-top: var(--s-2); }
+@media (max-width: 47.99rem) { .sheet .later .panel { padding-top: var(--s-3); } }
