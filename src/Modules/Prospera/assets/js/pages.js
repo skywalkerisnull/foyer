@@ -87,6 +87,7 @@
     if (!group) return;
     unlight();
     var old = group.querySelector('a[aria-current]'), says = group.matches('nav') ? 'page' : 'true';
+    if (old === link) return; // it is, or the shell has lit it and puts it back
     lit = { link: link, old: old, says: says };
     if (old) old.removeAttribute('aria-current');
     link.setAttribute('aria-current', says);
@@ -126,6 +127,7 @@
   // how: 'push' for a link or a form, 'back' for the browser's own back and forward, which keep where the page was scrolled to. Going
   // back to a panel, js/panel.js asks for the page under it: the address is the panel's already.
   function go(href, how, to, then) {
+    window.foyer.stay();
     var mine = ++asked, keepsPlace = how === 'push' && going !== 'back', lost = false;
     wait();
     going = how;
@@ -165,6 +167,7 @@
     });
   }
   function stay() {
+    window.foyer.stay(); // a tab the shell is fetching
     asked++;
     going = '';
     busy(false);

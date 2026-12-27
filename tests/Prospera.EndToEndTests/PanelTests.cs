@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
 using static Microsoft.Playwright.Assertions;
 
 namespace Prospera.EndToEndTests;
@@ -203,6 +205,59 @@ public class PanelTests(E2eFixture fixture)
 
         await Expect(page.Locator("#over .notice--error")).ToContainTextAsync("no longer here");
         await Expect(page.Locator("#over [name=display_name]")).ToHaveValueAsync("Typed");
+    }
+
+    /// <summary>The page under a panel is the one it was opened from, however late another comes: its answer goes by that.</summary>
+    [Fact]
+    public async Task A_tab_that_answers_late_doesnt_replace_the_page_under_a_panel()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/people");
+        var late = SlowAccountsAsync(page);
+        await page.ClickAsync("nav.tabs a[href='/prospera/accounts']");
+        await page.OpenPanelAsync("Add person");
+        await page.FillAsync("#over [name=display_name]", "Robin");
+        await (await late);
+        await page.WaitForTimeoutAsync(500);
+
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("People");
+        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/people/add");
+        await Expect(page.Locator("nav.tabs [aria-current=page]")).ToHaveTextAsync("Home");
+        await page.ClickAsync("#over button[type=submit]");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page.Locator("main strong", new() { HasText = "Robin" })).ToHaveCountAsync(1);
+        Assert.Single((await scene.Api.CallAsync<ListPeopleResponse>(HttpMethod.Get, "/prospera/v1/people")).People, p => p.DisplayName == "Robin");
+    }
+
+    [Fact]
+    public async Task Going_back_before_a_tab_answers_stays_back()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/people");
+        await page.ClickAsync("nav.tabs a[href='/prospera/week']");
+        await page.WaitForURLAsync("**/prospera/week");
+        var late = SlowAccountsAsync(page);
+        await page.ClickAsync("nav.tabs a[href='/prospera/accounts']");
+        await page.EvaluateAsync("history.back()");
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("People");
+        await (await late);
+        await page.WaitForTimeoutAsync(500);
+
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("People");
+        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/people");
+        await Expect(page.Locator("nav.tabs [aria-current=page]")).ToHaveTextAsync("Home");
+    }
+
+    /// <summary>Holds Accounts back for a while. What it gives ends once the page has been answered.</summary>
+    private static async Task<Task> SlowAccountsAsync(IPage page)
+    {
+        var answered = new TaskCompletionSource();
+        page.RequestFinished += (_, r) => { if (r.Url.EndsWith("/prospera/accounts", StringComparison.Ordinal)) answered.TrySetResult(); };
+        page.RequestFailed += (_, r) => { if (r.Url.EndsWith("/prospera/accounts", StringComparison.Ordinal)) answered.TrySetResult(); };
+        await page.RouteAsync("**/prospera/accounts", async r => { await Task.Delay(3000); await r.ContinueAsync(); });
+        return answered.Task.WaitAsync(TimeSpan.FromSeconds(20));
     }
 
     [Fact]
