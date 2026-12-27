@@ -79,6 +79,12 @@ internal static class AuthSetup
                 oidc.UsePkce = true;
                 // Query, not form_post: the callback must not depend on JavaScript to auto-submit.
                 oidc.ResponseMode = OpenIdConnectResponseMode.Query;
+                // These two prove that the browser coming back is the one that left. It comes back by a plain link, so Lax reaches it;
+                // the default, None, is what iPhones are strictest about. An hour, because a phone leaves the sign-in page open.
+                oidc.CorrelationCookie.SameSite = SameSiteMode.Lax;
+                oidc.NonceCookie.SameSite = SameSiteMode.Lax;
+                oidc.RemoteAuthenticationTimeout = SignInTime;
+                oidc.ProtocolValidator.NonceLifetime = SignInTime;
                 oidc.SaveTokens = true;
                 oidc.UseTokenLifetime = true;
                 oidc.MapInboundClaims = false;
@@ -112,6 +118,15 @@ internal static class AuthSetup
                     var clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
                     SessionLifetime.Apply(context.Properties!, clock.GetUtcNow());
                     return Task.CompletedTask;
+                };
+                oidc.Events.OnRemoteFailure = async context =>
+                {
+                    // Coming back too late, twice, or in another browser is ordinary: never "your changes weren't saved".
+                    context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthSetup))
+                        .LogWarning("A sign-in didn't finish: {Failure}.", (context.Failure?.InnerException ?? context.Failure)?.GetType().Name);
+                    var already = await context.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    context.Response.Redirect(already.Succeeded ? "/" : "/signin-again");
+                    context.HandleResponse();
                 };
                 if (!string.IsNullOrWhiteSpace(o.ClientCertificatePath))
                 {
@@ -163,6 +178,9 @@ internal static class AuthSetup
 
         return services;
     }
+
+    /// <summary>How long the sign-in page may stay open before it has to be started again.</summary>
+    private static readonly TimeSpan SignInTime = TimeSpan.FromHours(1);
 
     /// <summary>What every bearer token is checked for, whoever it is for.</summary>
     internal static void Bearer(JwtBearerOptions jwt, ProsperaAuthOptions o, string audience)
