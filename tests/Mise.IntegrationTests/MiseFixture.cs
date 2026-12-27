@@ -163,6 +163,8 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
             // The web front end reaches the API over HTTP; in-process, that's the test server.
             services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
                 .ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
+            // What Foyer asks each part, the same way.
+            services.AddHttpClient<Foyer.Host.Parts.PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
             // Never a real push service from a test: pushes are recorded (NotificationApiTests reads them).
             services.AddSingleton<Foyer.Host.Notifications.IPushTransport>(Pushes);
         });

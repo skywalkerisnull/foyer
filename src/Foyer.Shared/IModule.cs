@@ -94,6 +94,23 @@ public interface IAttention
     Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct);
 }
 
+/// <summary>Something a part has on a day: a meal, a bill, a job.</summary>
+/// <param name="Time">By the household's clock; null when it has none.</param>
+/// <param name="Path">Its page, starting with the part's id.</param>
+public sealed record DatedItem(DateOnly Day, TimeOnly? Time, string Title, string Detail, string Path);
+
+/// <summary>What a part adds to the calendar. Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
+public interface IDates
+{
+    string Module { get; }
+
+    /// <summary>The most it's ever asked for at once.</summary>
+    const int MostDays = 62;
+
+    /// <summary>What's on from the first day to the last, both included: <see cref="MostDays"/> at most.</summary>
+    Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct);
+}
+
 public sealed record SearchHit(string Title, string Detail, string Path);
 
 /// <summary>What a part adds to search. Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>

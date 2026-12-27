@@ -6,8 +6,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Connections;
 
 /// <summary>Why a service couldn't be used, in words for the person.</summary>
-internal sealed class ConnectionException(string message, bool again = false) : Exception(message)
+internal sealed class ConnectionException(string message, bool again = false, bool onlyThis = false) : Exception(message)
 {
+    /// <summary>It's the one thing asked for that can't be had. The connection itself is as it was.</summary>
+    public bool OnlyThis { get; } = onlyThis;
+
     /// <summary>It won't come right by itself: it has to be connected again.</summary>
     public bool Again { get; } = again;
 }
@@ -57,7 +60,16 @@ internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtecti
         return AskAsync(db => db.Connections.Where(c => c.Id == id).ExecuteUpdateAsync(c => c.SetProperty(x => x.Secret, kept), ct));
     }
 
-    public Task RemoveAsync(string service, Guid? person, CancellationToken ct) => AskAsync(db => db.Connections.Where(c => c.Service == service && c.PersonId == person).ExecuteDeleteAsync(ct));
+    /// <summary>With everything read through it, all or nothing: begun, it isn't stopped by a phone that's gone away.</summary>
+    public Task RemoveAsync(string service, Guid? person) => AskAsync(async db =>
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+        // First, so anything being kept just then is finished and goes too.
+        await db.Connections.Where(c => c.Service == service && c.PersonId == person).ExecuteDeleteAsync(CancellationToken.None);
+        if (service == Microsoft365) await db.Calendars.Where(c => c.PersonId == person).ExecuteDeleteAsync(CancellationToken.None);
+        await transaction.CommitAsync(CancellationToken.None);
+        return true;
+    });
 
     /// <summary>On a connection of its own: a page's pieces may each ask something at once.</summary>
     private async Task<T> AskAsync<T>(Func<HomeDbContext, Task<T>> ask)
@@ -80,7 +92,7 @@ internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtecti
 
             return result;
         }
-        catch (ConnectionException ex)
+        catch (ConnectionException ex) when (!ex.OnlyThis)
         {
             var state = ex.Again ? ConnectionEntity.NeedsAgain : ConnectionEntity.Failing;
             if (connection.State != state) await AskAsync(db => db.Connections.Where(c => c.Id == connection.Id && c.State != ConnectionEntity.NeedsAgain).ExecuteUpdateAsync(c => c.SetProperty(x => x.State, state), CancellationToken.None));

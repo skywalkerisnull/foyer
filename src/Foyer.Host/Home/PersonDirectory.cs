@@ -56,12 +56,16 @@ public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
         {
             if (!user.IsMember())
             {
-                // No longer one of the household: their phones hear nothing more.
+                // No longer one of the household: their phones hear nothing more, and nothing of theirs is read or shown.
                 if (PeopleRules.Read(user)?.Subject is { } gone)
                 {
                     var db = services.GetRequiredService<HomeDbContext>();
                     await db.PushDevices.Where(d => d.Enabled && db.People.Any(p => p.Id == d.PersonId && p.Subject == gone))
-                        .ExecuteUpdateAsync(d => d.SetProperty(x => x.Enabled, false), context.HttpContext.RequestAborted);
+                        .ExecuteUpdateAsync(d => d.SetProperty(x => x.Enabled, false), CancellationToken.None);
+                    if (await db.People.Where(p => p.Subject == gone).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(CancellationToken.None) is { } them)
+                    {
+                        await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(Connections.ConnectionStore.Microsoft365, them);
+                    }
                 }
 
                 return;

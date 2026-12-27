@@ -44,6 +44,7 @@ public sealed class Alpha : IModule, IHasCard
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<Options>(configuration.GetSection("Alpha"));
+        services.AddScoped<IDates, Dinners>();
         services.AddScoped<ISearch, Finds>().AddSingleton<Costs>();
         AddClient(services, configuration);
     }
@@ -80,6 +81,19 @@ public sealed class Alpha : IModule, IHasCard
 
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) =>
         Sql.RunAsync(services, "CREATE SCHEMA IF NOT EXISTS alpha; CREATE TABLE IF NOT EXISTS alpha.notes (id bigserial PRIMARY KEY, text text NOT NULL)", ct);
+
+    /// <summary>A roast every Sunday at six, and leftovers the day after at no time.</summary>
+    private sealed class Dinners : IDates
+    {
+        public string Module => "alpha";
+        public Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<DatedItem>>([.. Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(first.AddDays).SelectMany(d => d.DayOfWeek switch
+            {
+                DayOfWeek.Sunday => [new DatedItem(d, new TimeOnly(18, 0), "Roast chicken", "Dinner", "/alpha/plan")],
+                DayOfWeek.Monday => [new DatedItem(d, null, "Leftovers", "Dinner", "/alpha/plan")],
+                _ => Array.Empty<DatedItem>(),
+            })]);
+    }
 
     private sealed class Finds(AlphaClient api) : ISearch
     {

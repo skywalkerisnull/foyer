@@ -33,6 +33,9 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
         AskAsync(user, "_parts/search", (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct, new Words(words));
 
+    public Task<IReadOnlyList<FromPart<List<DatedItem>>>> DatesAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
+        AskAsync(user, $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
+
     /// <summary>Posted, so what someone looks for is in no address and no log.</summary>
     internal sealed record Words(string? Q);
 
@@ -71,7 +74,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
             else if (accessor.HttpContext is { } context && await AccessTokenHandler.TokenAsync(context) is { } token)
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                if (context.User.IsAssistant()) request.Headers.TryAddWithoutValidation(AssistantCall.Header, services.GetRequiredService<AssistantProof>().Make(token, part.Id, [what]));
+                if (context.User.IsAssistant()) request.Headers.TryAddWithoutValidation(AssistantCall.Header, services.GetRequiredService<AssistantProof>().Make(token, part.Id, [what.Split('?')[0]]));
             }
 
             using var response = await http.SendAsync(request, limit.Token);
