@@ -23,6 +23,7 @@ It splits well, but a single container would be several programs side by side, a
 
 ## Consequences
 
+- Modules can be off, missing or stopped, so whatever joins two of them must be able to vanish by itself.
 - The same code serves both arrangements, so both have to be tested, always.
 - Modules follow rules a separate app wouldn't need: full page addresses, nothing that acts on every request, no use of another module's classes.
 - In one container there is no isolation between modules. Microsoft's advice for a security or reliability boundary is [the operating system](https://learn.microsoft.com/en-us/dotnet/core/tutorials/creating-app-with-plugin-support); running split gives some of that back for crashes, though the database is still shared.

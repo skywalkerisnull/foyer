@@ -10,12 +10,13 @@ One application for running the home. Mise, Prospera and Feeding become parts of
 2. **It runs as a single container with everything in it, or as a container for each part**, from the same build.
 3. **Any part can be updated or run by itself** in the second arrangement.
 4. **The data is mixed on purpose.** One database.
+5. **A missing part takes only its own links with it.** Turn Prospera off and Mise loses the cost of dinner, and nothing else.
 
 Rewriting parts of the existing apps to get there is fine.
 
 **Not goals:** a plugin marketplace, loading code while running, other households, starting any app again from nothing.
 
-**It has failed if** you can tell where one part ends and the next begins, if the two arrangements behave differently, or if looking after the platform takes more time than what it's for.
+**It has failed if** you can tell where one part ends and the next begins, if the two arrangements behave differently, if one part being off breaks a page in another, or if looking after the platform takes more time than what it's for.
 
 ## The shape
 
@@ -56,6 +57,37 @@ Two lessons: a module's pages must write their full address (`/mise/plan`), beca
 - **One sign-in.** One Entra ID registration, one session. Which parts a person may open, and as what, is set in Foyer.
 - **Things link up in place.** Dinner shows what it cost; the dishwasher shows its manual, its warranty and what was paid; ripe tomatoes show up in "what can we make". A link to a part that isn't running isn't shown.
 
+## When a part is off or missing
+
+**No module needs another.** Only the host is required. Anything that joins two modules is a **link**: a small, separate piece that says which module it needs, and which of that module's published features. The page it appears on is complete without it.
+
+| The other part is | What you see | What happens underneath |
+|---|---|---|
+| **Turned off**, or never installed | Nothing: no gap, no message, no dead button | The link isn't drawn and its query never runs |
+| **Not open to this person** | The same as turned off, so it gives nothing away | The same |
+| **Not answering** (stopped, updating) | The page as normal, with a quiet "Prospera isn't available just now" in that one place | A short time limit, then the link gives up alone. It comes back by itself |
+| **Too old** for this link | The same as turned off. Settings says which part needs updating | The feature isn't in the version it published |
+
+For example:
+
+| Turn off | What goes | What carries on |
+|---|---|---|
+| Prospera | What dinner cost, what the dishwasher cost, bills on the home page | Recipes, the plan, shopping, the dishwasher's manual and warranty |
+| Mise | "Add to the pantry" in the garden, tonight's dinner on the home page | The garden itself, and all the money |
+| Tablinum | The manual beside an appliance's repair bill | The bill |
+
+**Turning a part off** is a switch in Settings for an adult, with no restart. Its menu entry, pages, cards, search results, notifications and background work stop. **Its data stays**, and so do links to its records: turn it back on and
+everything is as it was. An old bookmark to it gets a plain page saying it's off, not an error.
+
+**Rules that make this hold**
+
+- A module's own query never joins another module's views. If those views aren't there, PostgreSQL refuses the whole query and the page would fail with it. A link runs its own query, separately.
+- Database references between sections go only to `home`, never from one module to another. A record in another module is held as a link in `home`.
+- When one action touches two parts, the person's own action is saved first. If the other part can't take its share, it says so and offers to try again: the harvest is recorded even if Mise didn't get the tomatoes.
+- A link is never the only way to do something.
+
+**Tested on every change:** everything on; each module off in turn; each module alone; and, when split, each one stopped while the others are used. Every page is opened each time and has to work.
+
 ## What belongs where
 
 | The host and its shared library | A module |
@@ -65,14 +97,14 @@ Two lessons: a module's pages must write their full address (`/mise/plan`), beca
 | Notifications, search page, home page | What it adds to them: cards, results, alerts, tabs |
 | Errors, logging, health, the module list | Its tables, migrations and background work |
 
-**A module never** adds its own sign-in, error handling or anything that runs on every request, and never uses another module's classes. It may use the other's published views and API. A test enforces it, because this is what keeps the split arrangement working.
+**A module never** adds its own sign-in, error handling or anything that runs on every request, and never uses another module's classes. It may use the other's published views and API, through a link. A test enforces it, because this is what keeps the split arrangement working.
 
 ## One database
 
 One PostgreSQL database with a section (a schema) for each module, and one, `home`, for what everybody uses.
 
 - **`home`** holds people, places, things and the links between records. Any module can point straight at these rows.
-- **Reading across modules** is an ordinary join, against views the other module publishes rather than its tables, so it can still rearrange its own.
+- **Reading across modules** is done by a link's own query, which may join the views the other module publishes but not its tables, so that module can still rearrange its own.
 - **Changing another module's data** goes through its API, so its rules still apply.
 - **Who may see what is decided for each person.** Children sign in, and Prospera keeps some things to one adult. A module showing another's data follows the owner's rules for it.
 - **Backups** cover everything at one moment, nightly, kept on a second machine. This comes before anything moves.
@@ -124,7 +156,7 @@ Medicine doses get tests against the present behaviour before anything moves.
 ## Order of work
 
 1. **One design** for the whole application: shell, menu, home page, and one screen from each part, in light and dark, on phone and desktop. Agreed before building.
-2. **The host:** shell, sign-in, people, home page, module list, and both arrangements running the same tests from the first day. Nightly backups. Try the installed app on a real iPhone.
+2. **The host:** shell, sign-in, people, home page, module list, and links. Both arrangements, and parts being off or stopped, are tested from the first day with two small stand-in modules. Nightly backups. Try the installed app on a real iPhone.
 3. **Mise moves in.** Its offline pages, notifications and page swapping become the shared ones. Its old address redirects. Phones need installing and notifications turning on once more.
 4. **Prospera moves in**, at a pause in its current work, which is busy today.
 5. **Feeding, reworked** as a module.
