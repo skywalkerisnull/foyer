@@ -1,0 +1,10 @@
+@page "/transactions/{id:guid}/unsplit"
+@attribute [Panel(Modal = true)]
+@inherits TransactionPanelBase
+@if (Row is null) { return; } @* still loading *@
+<PanelPage Title="Remove the split?" Subtitle="@What" Back="@Page">
+    <p>The transaction stays, without a category.</p>
+    <PostForm Action="@(Self + "/unsplit")" Submit="Remove split" Danger="true" Keep="Keep the split" Said="Split removed">
+        <input type="hidden" name="version" value="@Row.Version" />
+    </PostForm>
+</PanelPage>

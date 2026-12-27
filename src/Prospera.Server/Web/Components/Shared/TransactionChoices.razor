@@ -1,0 +1,34 @@
+@* What a row's category button opens: one press chooses. htmx fetches it into the popover the first time it opens. *@
+<form class="tx-choose" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML">
+    <AntiforgeryToken />
+    <input type="hidden" name="version" value="@Row.Version" />
+    @foreach (var group in Choices.GroupBy(c => c.Group))
+    {
+        <div class="tx-choices" role="group" aria-label="@group.Key">
+            <span class="small soft" aria-hidden="true">@group.Key</span>
+            @foreach (var choice in group)
+            {
+                <button type="submit" name="category_id" value="@choice.Id" aria-current="@(choice.Id == Row.CategoryId ? "true" : null)">@choice.Name</button>
+            }
+        </div>
+    }
+</form>
+<div class="tx-others">
+    <PanelLink Href="@(Panel + "/split")"><Icon Name="branch" />Split</PanelLink>
+    <PanelLink Href="@(Panel + "/transfer")"><Icon Name="transfer" />Transfer</PanelLink>
+    <PanelLink Href="@Panel"><Icon Name="edit" />@(Row.AmountCents > 0 ? "Spending or note" : "More")</PanelLink>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private string Panel => "/transactions/" + Row.Id;
+    private string Target => "#tx-" + Row.Id;
+    private string Address => $"{Panel}/categorise{Context.Request.QueryString}";
+
+    /// <summary>Money in is mostly income and money out is mostly spent. The others are in the transaction's panel.</summary>
+    private IEnumerable<Category> Choices =>
+        Names.Categories.Where(c => !c.Archived && c.Kind == (Row.AmountCents > 0 ? CategoryKind.Income : CategoryKind.Spending));
+}

@@ -1,0 +1,55 @@
+@page "/transactions/filter"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Filter" Back="/transactions">
+    <form class="form" method="get" action="/transactions" role="search">
+        @if (filter.Search.Length > 0) { <input type="hidden" name="search" value="@filter.Search" /> }
+        <div class="field"><label for="f-text">Description or note</label><input class="input" id="f-text" name="text" type="search" value="@filter.Text" /></div>
+        <div class="form-grid">
+            <div class="field">
+                <label for="f-person">Person</label>
+                <select class="select" id="f-person" name="person_id">
+                    <option value="">Everyone</option>
+                    @foreach (var person in names.People) { <option value="@person.Id" selected="@(person.Id == filter.PersonId)">@person.DisplayName</option> }
+                </select>
+            </div>
+            <div class="field">
+                <label for="f-account">Account</label>
+                <select class="select" id="f-account" name="account_id">
+                    <option value="">All accounts</option>
+                    @foreach (var account in names.Accounts.Where(a => a.Source == BalanceSource.Transactions || a.Id == filter.AccountId))
+                    {
+                        <option value="@account.Id" selected="@(account.Id == filter.AccountId)">@(account.Name + (account.ClosedOn is null ? "" : " (closed)"))</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="field">
+            <label for="f-category">Category</label>
+            <select class="select" id="f-category" name="category_id">
+                <option value="">All categories</option>
+                <option value="@TransactionFilter.NoCategory" selected="@filter.Uncategorised">No category</option>
+                <CategoryOptions Categories="names.Categories" Selected="@filter.CategoryId" />
+            </select>
+        </div>
+        <div class="form-grid tx-dates">
+            <div class="field"><label for="f-from">From</label><input class="input" id="f-from" name="from" type="date" value="@filter.From" /></div>
+            <div class="field"><label for="f-to">To</label><input class="input" id="f-to" name="to" type="date" value="@filter.To" /></div>
+        </div>
+        <div class="actions"><button class="btn btn--primary" type="submit">Show</button><a class="btn" href="/transactions">Clear</a></div>
+    </form>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private TransactionFilter filter = new();
+    private HouseholdNames? names;
+
+    protected override async Task OnInitializedAsync()
+    {
+        filter = TransactionFilter.Of(Context.Request.Query);
+        names = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
+    }
+}
