@@ -27,9 +27,9 @@
                     <label class="onoff"><input class="sw2" id="on-@p.Id" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
                     <button class="btn save">Save</button>
                 </form>
-                @if (p is { On: true, NobodyIn: true })
+                @if (p.On && (p.NobodyIn || p.YoursToEnter))
                 {
-                    <p class="n">Nobody has been let into @p.Name yet. @if (p.YoursToEnter) { <text><a href="/people/@me#access">Let yourself in</a>, then others from their own pages.</text> } else { <text>The server's settings say who may be first.</text> }</p>
+                    <p class="n">@(p.NobodyIn ? $"Nobody has been let into {p.Name} yet." : $"You aren't in {p.Name}.") @if (p.YoursToEnter) { <text><a href="/people/@me#access">Let yourself in</a>, then others from their own pages.</text> } else { <text>The server's settings say who may let themselves in.</text> }</p>
                 }
                 @if (p.Changes.Count > 0)
                 {

@@ -25,7 +25,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IPushTranspor
         var key = Key(module, kind);
         var people = await (from p in db.People.AsNoTracking()
                             let letIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault()
-                            where p.Subject != null && letIn != false && (letIn == true || !part.LetInOnly) && db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.AdultsOnly || letIn == true))
+                            where p.Subject != null && letIn != false && (letIn == true || !part.LetInOnly) && db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.NoChildren && (!part.AdultsOnly || letIn == true)))
                             join c in db.NotificationChoices.Where(c => c.Kind == key) on p.Id equals c.PersonId into said
                             from c in said.DefaultIfEmpty()
                             select new { p.Subject, Choice = c }).ToListAsync(ct);
@@ -45,7 +45,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IPushTranspor
         var claimed = await db.Database.ExecuteSqlAsync(
             $"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person}, {Key(module, kind)}, {key}, {at}, {clock.GetUtcNow()}) ON CONFLICT DO NOTHING", ct);
         if (claimed == 0) return false;
-        await SendAsync(person, module, kind, notice, part.AdultsOnly && letIn is null, ct);
+        await SendAsync(person, module, kind, notice, part.NoChildren || part.AdultsOnly && letIn is null, ct);
         return true;
     }
 

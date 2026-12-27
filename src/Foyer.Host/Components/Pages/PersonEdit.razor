@@ -101,8 +101,9 @@
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add someone";
 
-    private static string About(PartAccess p) =>
-        p.LetInOnly ? p.YoursToChange ? "Only those let in can open it." : "Only those let in can open it, and only an adult who's in can let them in."
+    private string About(PartAccess p) =>
+        p.LetInOnly && !access!.Seen ? "Only those let in can open it. They can be let in once they've signed in."
+        : p.LetInOnly ? p.YoursToChange ? "Only those let in can open it." : "Only those let in can open it, and only an adult who's in can let them in."
         : p.AdultsOnly ? "Adults can open it, and a child who's let in." : "Can open it";
 
     /// <summary>One that isn't theirs to change is only shown: it sends nothing.</summary>

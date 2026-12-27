@@ -29,10 +29,11 @@ public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, Person
     {
         var info = modules.Known.FirstOrDefault(m => m.Id == request.Id);
         if (info is { NoChildren: true } && request is { HasAdultsOnly: true, AdultsOnly: false }) throw RpcErrors.Invalid("who", $"{info.Name} isn't ready for children yet.");
+        // Whoever closes it is known by then, and so kept in.
+        var me = await people.EnsureAsync(PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), context.CancellationToken);
         if (info is not null && (await parts.AllAsync(context.CancellationToken)).GetValueOrDefault(info.Id) is { LetInOnly: true } now
             && (request.HasLetInOnly && !request.LetInOnly || request.HasAdultsOnly && request.AdultsOnly != now.AdultsOnly))
         {
-            var me = await people.EnsureAsync(PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), context.CancellationToken);
             if (!LettingIn.MayChange(now, await letting.AdultsInAsync(info.Id, context.CancellationToken), me.Id)) throw RpcErrors.Invalid("who", $"Only an adult who's in {info.Name} can open it to others.");
         }
 
@@ -46,7 +47,7 @@ public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, Person
         var nobody = p.LetInOnly && (await letting.AdultsInAsync(p.Id, ct)).Count == 0;
         return new Part
         {
-        Id = info.Id, Name = info.Name, About = info.About, On = p.On, AdultsOnly = p.AdultsOnly, LetInOnly = p.LetInOnly, NobodyIn = nobody, YoursToEnter = nobody && letting.MayBeFirst(user), NoChildren = info.NoChildren, Open = open, Answering = p.SeenAt is { } seen && clock.GetUtcNow() - seen <= PartRules.Silence,
+        Id = info.Id, Name = info.Name, About = info.About, On = p.On, AdultsOnly = p.AdultsOnly, LetInOnly = p.LetInOnly, NobodyIn = nobody, YoursToEnter = p.LetInOnly && !open && letting.MayEnter(user), NoChildren = info.NoChildren, Open = open, Answering = p.SeenAt is { } seen && clock.GetUtcNow() - seen <= PartRules.Silence,
             Changes = { p.LetInOnly && open && user.IsAdult() ? (await letting.ChangesAsync(p.Id, ct)).Select(c => new AccessChange { Who = c.Who, By = c.ByWhom, Allowed = c.Allowed, At = Timestamp.FromDateTimeOffset(c.At) }) : [] },
         };
     }

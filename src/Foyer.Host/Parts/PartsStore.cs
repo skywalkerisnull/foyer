@@ -95,7 +95,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         while (await rows.ReadAsync(ct))
         {
             parts[rows.GetString(0)] = new PartStatus(rows.GetString(0), rows.GetBoolean(1), rows.GetBoolean(2),
-                rows.IsDBNull(4) ? null : now - TimeSpan.FromSeconds(rows.GetDouble(4)), rows.GetFieldValue<string[]>(3).ToHashSet(), rows.GetString(5), rows.GetBoolean(6));
+                rows.IsDBNull(4) ? null : now - TimeSpan.FromSeconds(rows.GetDouble(4)), rows.GetFieldValue<string[]>(3).ToHashSet(), rows.GetString(5), rows.GetBoolean(6), modules.Known.Any(m => m.NoChildren && m.Id == rows.GetString(0)));
         }
 
         var said = new Dictionary<string, Dictionary<string, bool>>(StringComparer.Ordinal);
@@ -145,11 +145,14 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     /// <summary>An adult's choice; null leaves that as it is. False when there's no such part.</summary>
     public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, CancellationToken ct)
     {
-        // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others.
+        // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others, and what was said of someone who
+        // has never signed in doesn't count. Opened wider, adults' yeses go: they'd outlast their being adults.
         var changed = await RunAsync("""
             WITH was AS (SELECT id, let_in_only FROM home.parts WHERE id = $1 AND is_installed FOR UPDATE),
             kept AS (INSERT INTO home.person_access (person_id, what, allowed, updated_at)
-                SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult ON CONFLICT DO NOTHING)
+                SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult ON CONFLICT DO NOTHING),
+            dropped AS (DELETE FROM home.person_access a USING home.people p, was WHERE a.person_id = p.id AND a.what = $1 AND a.allowed
+                AND (($4::boolean AND NOT was.let_in_only AND p.signed_in_as_adult IS NULL) OR (NOT $4::boolean AND was.let_in_only AND p.signed_in_as_adult)))
             UPDATE home.parts p SET is_on = coalesce($2::boolean, is_on), adults_only = coalesce($3::boolean, adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id
             """, ct, id, on, adultsOnly, letInOnly, clock.GetUtcNow());
         kept = null;

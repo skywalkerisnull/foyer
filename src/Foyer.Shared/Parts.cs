@@ -14,7 +14,7 @@ public enum PartState
 }
 
 /// <summary>A part as last recorded. <paramref name="SeenAt"/> is null when no container has it running; <paramref name="Files"/> changes with its stylesheets and scripts.</summary>
-public sealed record PartStatus(string Id, bool On, bool AdultsOnly, DateTimeOffset? SeenAt, IReadOnlySet<string> Features, string Files = "", bool LetInOnly = false);
+public sealed record PartStatus(string Id, bool On, bool AdultsOnly, DateTimeOffset? SeenAt, IReadOnlySet<string> Features, string Files = "", bool LetInOnly = false, bool NoChildren = false);
 
 /// <summary>The one rule for whether a part, or a link to it, shows.</summary>
 public static class PartRules
@@ -32,9 +32,9 @@ public static class PartRules
         return feature is null || part.Features.Contains(feature) ? PartState.Ready : PartState.Hidden;
     }
 
-    /// <summary>What was said of this person holds, either way. Otherwise it's who the part is open to.</summary>
+    /// <summary>What was said of this person holds, either way, but for a child in a part that isn't ready for them. Otherwise it's who the part is open to.</summary>
     public static bool MayOpen(PartStatus part, bool member, bool adult, IReadOnlyDictionary<string, bool>? said) =>
-        member && (said is not null && said.TryGetValue(part.Id, out var letIn) ? letIn : !part.LetInOnly && (adult || !part.AdultsOnly));
+        member && (adult || !part.NoChildren) && (said is not null && said.TryGetValue(part.Id, out var letIn) ? letIn : !part.LetInOnly && (adult || !part.AdultsOnly));
 
     /// <summary>Whether they have it, in a part they may open.</summary>
     public static bool Has(Permission permission, bool adult, IReadOnlyDictionary<string, bool>? said) =>

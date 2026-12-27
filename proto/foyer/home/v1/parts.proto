@@ -40,7 +40,7 @@ message Part {
   bool let_in_only = 8;
   // No adult has been let in yet.
   bool nobody_in = 9;
-  // Nobody is in, and the caller may be the first: the server's settings name them.
+  // Only those let in may open it, the caller isn't, and they may let themselves in: the server's settings name them.
   bool yours_to_enter = 10;
   // It turns children away itself, so it can't be opened to them.
   bool no_children = 11;
