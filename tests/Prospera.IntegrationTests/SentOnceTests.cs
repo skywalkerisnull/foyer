@@ -19,7 +19,7 @@ public partial class SentOnceTests(Services services)
 
     public static TheoryData<bool> Both => [false, true];
 
-    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
 
     /// <summary>A sign-in with a person of its own.</summary>
     private static async Task<HttpClient> SignInAsync(Arrangement foyer, string username)
@@ -230,7 +230,7 @@ public partial class SentOnceTests(Services services)
     {
         var trouble = new Trouble();
         await using var foyer = await Arrangement.StartAsync(services, false, ["prospera"], () => [new ProsperaModule()],
-            s => s.AddHttpClient<Server.Web.ProsperaApiClient>().AddHttpMessageHandler(() => new Troubled(trouble)));
+            s => s.OpenProsperaToAdults().AddHttpClient<Server.Web.ProsperaApiClient>().AddHttpMessageHandler(() => new Troubled(trouble)));
         using var alex = await SignInAsync(foyer, "alex");
 
         // It failed and wrote nothing.

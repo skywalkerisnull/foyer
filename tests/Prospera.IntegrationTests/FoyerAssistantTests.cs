@@ -109,7 +109,7 @@ public class FoyerAssistantTests(Services services)
 
     /// <summary>With somewhere to agree, which nobody has yet.</summary>
     private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()],
-        s => s.Configure<AssistantOptions>(o => o.Offered = true));
+        s => s.OpenProsperaToAdults().Configure<AssistantOptions>(o => o.Offered = true));
 
     /// <summary>One person, with an account and a purchase that has no category.</summary>
     private static async Task<HttpClient> SetUpAsync(Arrangement foyer)

@@ -36,6 +36,7 @@ public sealed class E2eHost : IAsyncDisposable
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
             b.UseSetting("Self:BaseUrl", baseUrl + "/");
             b.UseUrls(baseUrl);
+            b.ConfigureTestServices(s => Foyer.Tests.ProsperaOpen.OpenProsperaToAdults(s));
             if (today is not { } day) return;
             b.UseSetting("Modules", "foyer,prospera"); // a new database is ready sooner
             foreach (var (key, value) in AssistantDoor.Settings) b.UseSetting(key, value);

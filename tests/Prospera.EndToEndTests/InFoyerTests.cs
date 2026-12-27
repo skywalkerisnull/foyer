@@ -229,7 +229,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
     /// <summary>The whole page, but for the shell's drawings: one of them, for each part there could be, goes by its name.</summary>
     private static async Task<string> WrittenAsync(IPage page) => System.Text.RegularExpressions.Regex.Replace(await page.ContentAsync(), "<symbol .*?</symbol>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
 
-    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
 
     /// <summary>Kim, with an account and a transaction that has no category.</summary>
     private static async Task SetUpAsync(Arrangement foyer)
