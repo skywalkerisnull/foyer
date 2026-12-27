@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Potager.Contracts.Garden.V1;
 
@@ -17,6 +18,25 @@ internal sealed class GardenSearch(PotagerClient api) : ISearch
             .Select(b => new SearchHit(b.Name, b.Growing.Count == 0 ? "In the garden" : $"In the garden: {string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/garden#bed-" + b.Id));
         return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id))).Take(8)];
     }
+}
+
+/// <summary>
+/// What's expected to be ready, on the calendar, on the first day of it. Watering and the like come round too often to be there, and stay
+/// on the garden's own list.
+/// </summary>
+internal sealed class GardenDates(PotagerClient api) : IDates
+{
+    public string Module => PotagerModule.Id;
+
+    [Rpc("ListPlantings")]
+    public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
+    [
+        // Two rows of the same thing in one bed are one thing to look at.
+        .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId)).Select(g => g.First())
+            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", p.BedName, "/potager/plantings/" + p.Id)),
+    ];
+
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
 /// <summary>What won't wait: something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
