@@ -1,0 +1,99 @@
+@page "/prospera/profile/start-again"
+@using Prospera.Server.StartAgain
+@using Prospera.Server.Infrastructure
+@attribute [WorksForAnyone]
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+<PageHead Title="Start again" Subtitle="Clear everything in Prospera, for everyone, or put back what was cleared." Tabs="IsSomeone" />
+@if (status is null) { return; } @* still loading *@
+@if (kept.Count > 0)
+{
+    <section class="sheet" aria-labelledby="kept">
+        <div class="part stack">
+            <h2 id="kept">What can be put back</h2>
+            <p>Putting something back swaps it with what is here now. That is then kept for 7 days in its turn. A bank file that is uploaded but not imported yet goes then, and can't come back. AI assistants stay off until everyone allows them again.</p>
+            <p>@OnRecord</p>
+            @if (!State.MayChange) { <p>You can look at Prospera but not change it, so someone who can has to do this.</p> }
+        </div>
+        @foreach (var each in kept)
+        {
+            <div class="part stack stack--tight">
+                <p><strong>@StartAgainText.Did(each)</strong> on @StartAgainText.Time(Clock, each.At). Just before, there were @StartAgainText.Held(each).</p>
+                <p>Kept until @StartAgainText.Time(Clock, each.KeptUntil), then deleted for good.</p>
+                <PostForm Action="@StartAgainForms.PutBack(each.Id)" Submit="@($"Put back what was here before {StartAgainText.Time(Clock, each.At)}")">
+                    <input type="hidden" name="request_id" value="@Guid.NewGuid()" />
+                    <input type="hidden" name="latest_id" value="@status.LatestId" />
+                </PostForm>
+            </div>
+        }
+    </section>
+}
+@if (IsSomeone)
+{
+    <section class="sheet" aria-labelledby="clear">
+        <div class="part stack">
+            <h2 id="clear">Clear everything</h2>
+            <p><strong>What goes:</strong> every account, transaction, import, statement, category and rule, every budget, bill, goal, what-if and share, the forecast's settings, the list of changes, and everyone's names here. Prospera is then as it was on its first day.</p>
+            <p><strong>What stays:</strong> who can open Prospera, and everything in the rest of Foyer. Each of you chooses your name here again. @OnRecord</p>
+            <p><strong>How long it can be undone:</strong> 7 days. Until then, anyone who can change Prospera can put it all back from this page. After that it is deleted for good. Only a bank file that is uploaded but not imported yet can't come back.</p>
+            <p><strong>Backups:</strong> Foyer's nightly backups aren't touched. Those made until it is deleted for good have what is here now, and some of them are kept for about a year.</p>
+        </div>
+        @if (!State.MayChange)
+        {
+            <div class="part"><p>You can look at Prospera but not change it, so someone who can has to do this.</p></div>
+        }
+        else if (kept.Count >= KeptCopies.Most)
+        {
+            <div class="part"><p>Prospera keeps @KeptCopies.Most copies at most, and has that many. You can clear it again after @StartAgainText.Time(Clock, kept.Min(k => k.KeptUntil)!).</p></div>
+        }
+        else
+        {
+            <div class="part stack stack--tight">
+                <h3>First, keep a file of your own</h3>
+                <p>An Excel file with all your figures. Prospera can't read it back in, and anyone who has it can read it.</p>
+                <div><a class="btn" href="/prospera/export/everything" hx-boost="false"><Icon Name="export" />Export everything</a></div>
+            </div>
+            <div class="part">
+                <PostForm Action="@StartAgainForms.Clear" Submit="Clear everything in Prospera" Danger="true">
+                    <input type="hidden" name="request_id" value="@Guid.NewGuid()" />
+                    <input type="hidden" name="latest_id" value="@status.LatestId" />
+                    <Field Name="phrase" Label="@($"Type \"{status.Phrase}\" to confirm")" autocomplete="off" autocapitalize="none" spellcheck="false" />
+                </PostForm>
+            </div>
+        }
+    </section>
+}
+else
+{
+    <p><a href="/prospera/choose">Choose who you are</a> to go on with Prospera as it is now.</p>
+}
+@if (past.Count > 0)
+{
+    <section class="sheet" aria-labelledby="past">
+        <div class="part"><h2 id="past">Earlier</h2></div>
+        <ul class="rows">
+            @foreach (var each in past)
+            {
+                <li><span class="row-main"><span class="row-name">@StartAgainText.Did(each)</span><span class="row-meta">@StartAgainText.Time(Clock, each.At). What was here before @(each.Copy == KeptCopyState.PutBack ? "was put back" : "is deleted").</span></span></li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    private const string OnRecord = "Whoever clears Prospera or puts something back stays on record here, with their name and sign-in, though everyone's names are cleared.";
+
+    private StartAgainStatus? status;
+    private List<StartAgainEvent> kept = [];
+    private List<StartAgainEvent> past = [];
+
+    private bool IsSomeone => State.Me?.Person is not null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await Api.GetStartAgainAsync();
+        var isKept = found.Events.ToLookup(e => e.Copy == KeptCopyState.Kept);
+        (kept, past, status) = ([.. isKept[true]], [.. isKept[false]], found);
+    }
+}

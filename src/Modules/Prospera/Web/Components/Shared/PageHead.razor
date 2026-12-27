@@ -1,6 +1,6 @@
 @* The top of a page: its title (the tab's too), a line under it, and an optional action such as a RevealForm. *@
 <PageTitle>@Title · Prospera</PageTitle>
-<PageTop />
+<PageTop Tabs="Tabs" />
 <div class="page-head">
     <div class="page-title">
         <h1>@Title</h1>
@@ -11,6 +11,8 @@
 
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <inheritdoc cref="PageTop.Tabs" />
+    [Parameter] public bool Tabs { get; set; } = true;
     [Parameter] public string? Subtitle { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }
