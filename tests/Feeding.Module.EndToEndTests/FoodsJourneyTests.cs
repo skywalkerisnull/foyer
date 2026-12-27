@@ -55,6 +55,7 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         await Expect(Link(page, "Pear")).ToHaveCountAsync(0);
         await Expect(Link(page, "Brunch")).ToBeVisibleAsync();
         await Link(page, "Clear").ClickAsync();
+        await Expect(Link(page, "Pear")).ToBeVisibleAsync();
 
         var views = page.GetByRole(AriaRole.Navigation, new() { Name = "View" });
         await views.GetByRole(AriaRole.Link, new() { Name = "Made from" }).ClickAsync();

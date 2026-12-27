@@ -7,9 +7,10 @@ else if (Of.Allergens.Count > 0)
 {
     <b class="alg">Has @Words.And(Of.Allergens)</b>
 }
-@(Of.Meal is null ? Words.List([.. Of.Kinds.Select(id => Kinds.GetValueOrDefault(id, "")).Take(3)]) : Of.Inside)
+@($" {Rest}")
 
 @code {
+    private string Rest => Of.Meal is null ? Words.List([.. Of.Kinds.Select(id => Kinds.GetValueOrDefault(id, "")).Take(3)]) : Of.Inside;
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
     [Parameter, EditorRequired] public IReadOnlyDictionary<int, string> Kinds { get; set; } = null!;
 }

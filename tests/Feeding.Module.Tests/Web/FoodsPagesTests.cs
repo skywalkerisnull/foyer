@@ -57,7 +57,7 @@ public class FoodsPagesTests(Containers containers)
         Assert.Matches("×3.*last .*every 10 days", Tile(page, "Pear"));
         Assert.Matches("Allergen.*Dairy.*×0.*in other foods", Tile(page, "Milk"));
         // The kind is the milk's.
-        Assert.Matches("Has Milk.*Dairy.*×1", Tile(page, "Greek yoghurt"));
+        Assert.Matches("Has Milk Dairy.*×1", Tile(page, "Greek yoghurt"));
         Assert.Contains("Not given yet", Tile(page, "Leek"));
         Assert.Matches("Has Milk.*Greek yoghurt, Pear.*×1", Tile(page, "Bircher"));
         // By kind, and in each the most given first.

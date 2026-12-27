@@ -7,7 +7,7 @@
             {
                 <th scope="col" aria-sort="@(At.Sort == column ? "ascending" : At.Sort == "-" + column ? "descending" : null)"><a href="@At.By(column).Url()">@name@if (At.Sort.TrimStart('-') == column)
                 {
-                    <Icon Name="@(At.Sort[0] == '-' ? "down" : "up")" />
+                    <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@(At.Sort[0] == '-' ? "M12 5v14M7 14l5 5 5-5" : "M12 19V5M7 10l5-5 5 5")" /></svg>
                 }</a></th>
             }
             <th scope="col"><span class="unseen">Log</span></th>
