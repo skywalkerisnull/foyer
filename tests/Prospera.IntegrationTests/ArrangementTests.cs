@@ -312,6 +312,30 @@ public class ArrangementTests(Services services)
         Assert.NotEqual(["0"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.categories"));
     }
 
+    /// <summary>Someone at psql, as when a lost sign-in is put right (docs/prospera/going-live.md), has the ordinary search path.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_write_over_an_ordinary_connection_counts_too(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        async Task<long> MovesAsync() => long.Parse((await ReadAsync(db, "SELECT sum(moves)::text FROM prospera.household_version"))[0], System.Globalization.CultureInfo.InvariantCulture);
+        var before = await MovesAsync();
+
+        await using (var write = db.CreateCommand("""
+            BEGIN;
+            INSERT INTO prospera.people (id, display_name, issuer, subject, created_at) VALUES (gen_random_uuid(), 'Robin', 'https://example.test', 'lost', now());
+            UPDATE prospera.people SET issuer = NULL, subject = NULL WHERE display_name = 'Robin';
+            DELETE FROM prospera.assistant_agreements;
+            COMMIT;
+            """)) await write.ExecuteNonQueryAsync(Ct);
+
+        Assert.Equal(["Robin"], await ReadAsync(db, "SELECT display_name FROM prospera.people WHERE subject IS NULL AND display_name = 'Robin'"));
+        // Once for the whole transaction, as over Prospera's own connections.
+        Assert.Equal(before + 1, await MovesAsync());
+    }
+
     private static async Task<List<string>> ReadAsync(NpgsqlDataSource db, string sql)
     {
         await using var command = db.CreateCommand(sql);
