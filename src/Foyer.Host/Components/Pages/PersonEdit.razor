@@ -42,7 +42,7 @@
             <section id="access" tabindex="-1" aria-labelledby="access-title">
                 <h2 id="access-title">What @person!.Name can do</h2>
                 @if (Saved is not null) { <p class="note">Saved.</p> }
-                @if (Changed is not null) { <p class="wrong">That didn't save: Foyer's parts have changed since. This is how things are now.</p> }
+                @if (Changed is not null) { <p class="wrong">That didn't save. @(Changed.Length > 300 ? Changed[..300] : Changed) This is how things are now.</p> }
                 @if (!access.Seen) { <p class="n">@person.Name hasn't signed in lately, so this is what @(person.Role == HouseholdRole.Adult ? "an adult" : "a child") starts with.</p> }
                 @* A whole page load, so it comes back to here. *@
                 <form class="access" method="post" action="/people/access" hx-boost="false">
@@ -52,14 +52,14 @@
                     {
                         <fieldset>
                             <legend class="unseen">@p.Name</legend>
-                            <label class="li"><AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" /><span class="grow"><strong>@p.Name</strong><small>@(p.AdultsOnly ? "Only adults can open it now. Off keeps it closed to them even if Settings opens it to everyone." : "Can open it")</small></span>
-                                @Switch(p.Id, !p.Closed)</label>
-                            @if (!p.AdultsOnly && p.Permissions.Count > 0)
+                            <label class="li"><AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" /><span class="grow"><strong>@p.Name</strong><small>@About(p)</small></span>
+                                @Switch(p.Id, p.Open, p.YoursToChange)</label>
+                            @if (p.Permissions.Count > 0 && (p.YoursToChange || p.Open))
                             {
                                 <div class="may">
                                     @foreach (var may in p.Permissions)
                                     {
-                                        <label class="li"><span class="grow"><strong>@may.Title</strong><small>@may.Description</small></span>@Switch(may.Id, may.Allowed)</label>
+                                        <label class="li"><span class="grow"><strong>@may.Title</strong><small>@may.Description</small></span>@Switch(may.Id, may.Allowed, p.YoursToChange)</label>
                                     }
                                 </div>
                             }
@@ -101,8 +101,19 @@
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add someone";
 
-    private static RenderFragment Switch(string id, bool on) => __builder =>
+    private static string About(PartAccess p) =>
+        p.LetInOnly ? p.YoursToChange ? "Only those let in can open it." : "Only those let in can open it, and only an adult who's in can let them in."
+        : p.AdultsOnly ? "Adults can open it, and a child who's let in." : "Can open it";
+
+    /// <summary>One that isn't theirs to change is only shown: it sends nothing.</summary>
+    private static RenderFragment Switch(string id, bool on, bool yours) => __builder =>
     {
+        if (!yours)
+        {
+            <input class="sw2" type="checkbox" role="switch" checked="@on" disabled />
+            return;
+        }
+
         <input type="hidden" name="shown" value="@id" />
         if (on) { <input type="hidden" name="was" value="@id" /> }
         <input class="sw2" type="checkbox" role="switch" name="on" value="@id" checked="@on" />

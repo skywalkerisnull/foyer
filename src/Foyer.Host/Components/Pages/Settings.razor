@@ -22,11 +22,23 @@
                     <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
                     <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small></span>
                     <label class="only"><span class="unseen">Who can open @p.Name</span>
-                        <select id="who-@p.Id" name="who"><option value="everyone" selected="@(!p.AdultsOnly)">Everyone</option><option value="adults" selected="@p.AdultsOnly">Adults</option></select>
+                        <select id="who-@p.Id" name="who">@if (!p.NoChildren) { <option value="everyone" selected="@(!p.LetInOnly && !p.AdultsOnly)">Everyone</option> }<option value="adults" selected="@(!p.LetInOnly && p.AdultsOnly)">Adults</option><option value="let-in" selected="@p.LetInOnly">Only those let in</option></select>
                     </label>
                     <label class="onoff"><input class="sw2" id="on-@p.Id" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
                     <button class="btn save">Save</button>
                 </form>
+                @if (p is { On: true, NobodyIn: true })
+                {
+                    <p class="n">Nobody has been let into @p.Name yet. @if (p.YoursToEnter) { <text><a href="/people/@me#access">Let yourself in</a>, then others from their own pages.</text> } else { <text>The server's settings say who may be first.</text> }</p>
+                }
+                @if (p.Changes.Count > 0)
+                {
+                    <details><summary>Who's been let into @p.Name</summary>
+                        <ul>
+                            @foreach (var c in p.Changes) { <li>@(c.Allowed ? $"{c.Who} was let in by {c.By}" : $"{c.Who} was put out by {c.By}"), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)</li> }
+                        </ul>
+                    </details>
+                }
             }
             @if (parts.Count == 0)
             {
@@ -48,6 +60,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<Part>? parts;
+    private string me = "";
     private IReadOnlyList<Contracts.Home.V1.Setting> settings = [];
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
@@ -55,6 +68,8 @@
     {
         zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
         settings = await Api.SettingsAsync(Context.RequestAborted);
-        parts = await Api.PartsAsync(Context.RequestAborted);
+        var all = await Api.PartsAsync(Context.RequestAborted);
+        if (all.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", Context.RequestAborted)).PersonId;
+        parts = all;
     }
 }

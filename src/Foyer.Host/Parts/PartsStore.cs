@@ -88,14 +88,14 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         var parts = new Dictionary<string, PartStatus>();
         // How long ago, by the database's clock: containers' own may differ.
         await using var command = data.CreateCommand("""
-            SELECT id, is_on, adults_only, features, extract(epoch FROM now() - seen_at)::float8, files FROM home.parts WHERE is_installed;
+            SELECT id, is_on, adults_only, features, extract(epoch FROM now() - seen_at)::float8, files, let_in_only FROM home.parts WHERE is_installed;
             SELECT p.subject, a.what, a.allowed FROM home.person_access a JOIN home.people p ON p.id = a.person_id WHERE p.subject IS NOT NULL
             """);
         await using var rows = await command.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
         {
             parts[rows.GetString(0)] = new PartStatus(rows.GetString(0), rows.GetBoolean(1), rows.GetBoolean(2),
-                rows.IsDBNull(4) ? null : now - TimeSpan.FromSeconds(rows.GetDouble(4)), rows.GetFieldValue<string[]>(3).ToHashSet(), rows.GetString(5));
+                rows.IsDBNull(4) ? null : now - TimeSpan.FromSeconds(rows.GetDouble(4)), rows.GetFieldValue<string[]>(3).ToHashSet(), rows.GetString(5), rows.GetBoolean(6));
         }
 
         var said = new Dictionary<string, Dictionary<string, bool>>(StringComparer.Ordinal);
@@ -114,7 +114,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     {
         foreach (var part in modules.Known.Where(m => modules.IsInstalled(m.Id)))
         {
-            await RunAsync("INSERT INTO home.parts (id, adults_only) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET is_installed = true", ct, part.Id, part.AdultsOnly);
+            await RunAsync("INSERT INTO home.parts (id, adults_only, let_in_only) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET is_installed = true", ct, part.Id, part.AdultsOnly, part.StartsClosed);
         }
 
         await RunAsync("UPDATE home.parts SET is_installed = false WHERE NOT id = ANY($1)", ct, (object)modules.Known.Select(m => m.Id).Where(modules.IsInstalled).ToArray());
@@ -132,10 +132,10 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         foreach (var part in modules.Here.Select(m => m.Info))
         {
             await RunAsync("""
-                INSERT INTO home.parts AS p (id, adults_only, features, instance, started_at, files, seen_at) VALUES ($1, $2, $3, $4, $5, $6, now())
+                INSERT INTO home.parts AS p (id, adults_only, features, instance, started_at, files, seen_at, let_in_only) VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
                 ON CONFLICT (id) DO UPDATE SET features = excluded.features, instance = excluded.instance, started_at = excluded.started_at, files = excluded.files, seen_at = excluded.seen_at
                 WHERE p.instance IS NULL OR p.instance = excluded.instance OR p.started_at <= excluded.started_at OR p.seen_at < now() - interval '15 seconds'
-                """, ct, part.Id, part.AdultsOnly, part.Features.ToArray(), instance, started, assets.PartHash(part));
+                """, ct, part.Id, part.AdultsOnly, part.Features.ToArray(), instance, started, assets.PartHash(part), part.StartsClosed);
         }
     }
 
@@ -143,9 +143,15 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     public Task StopAsync(CancellationToken ct) => RunAsync("UPDATE home.parts SET instance = NULL, seen_at = NULL WHERE instance = $1", ct, instance);
 
     /// <summary>An adult's choice; null leaves that as it is. False when there's no such part.</summary>
-    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, CancellationToken ct)
+    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, CancellationToken ct)
     {
-        var changed = await RunAsync("UPDATE home.parts SET is_on = coalesce($2::boolean, is_on), adults_only = coalesce($3::boolean, adults_only) WHERE id = $1 AND is_installed", ct, id, on, adultsOnly);
+        // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others.
+        var changed = await RunAsync("""
+            WITH was AS (SELECT id, let_in_only FROM home.parts WHERE id = $1 AND is_installed FOR UPDATE),
+            kept AS (INSERT INTO home.person_access (person_id, what, allowed, updated_at)
+                SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult ON CONFLICT DO NOTHING)
+            UPDATE home.parts p SET is_on = coalesce($2::boolean, is_on), adults_only = coalesce($3::boolean, adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id
+            """, ct, id, on, adultsOnly, letInOnly, clock.GetUtcNow());
         kept = null;
         return changed > 0;
     }

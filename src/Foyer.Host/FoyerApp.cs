@@ -44,6 +44,7 @@ public static class FoyerApp
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
         services.AddScoped<PersonDirectory>();
+        services.AddScoped<LettingIn>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
         services.AddScoped<ShellData>();

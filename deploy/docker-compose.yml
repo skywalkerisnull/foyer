@@ -33,6 +33,8 @@ services:
       Auth__Scopes__0: ${FOYER_AUTH_SCOPE:?set FOYER_AUTH_SCOPE}
       # Assistants (docs/adr/0006): none can connect until this is set and one is listed in assistants.env.
       Auth__AssistantScope: ${FOYER_ASSISTANT_SCOPE:-}
+      # Who may be first into a part that opens only to those let in, by the names they sign in with, commas between.
+      Home__FirstIn: ${FOYER_FIRST_IN:-}
       Auth__ClientCertificatePath: /etc/foyer/certs/entra.pfx
       Coles__Enabled: "true"
       Coles__SearchPartner: ""

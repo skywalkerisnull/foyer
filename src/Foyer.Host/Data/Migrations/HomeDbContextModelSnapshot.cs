@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227101537_Calendar";
+    public override string LastMigrationId => "20261227153456_LettingIn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,48 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.Host.Data.AccessChangeEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("Allowed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("allowed");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("ByWhom")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("by_whom");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<string>("Who")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("who");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Part", "Id");
+
+                b.ToTable("access_changes", "home");
+            });
 
         modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>
             {
@@ -433,6 +475,12 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasDefaultValue(true)
                     .HasColumnName("is_on");
+
+                b.Property<bool>("LetInOnly")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("let_in_only");
 
                 b.Property<DateTimeOffset?>("SeenAt")
                     .HasColumnType("timestamp with time zone")

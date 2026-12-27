@@ -79,6 +79,35 @@ public class NotificationTests(Services services)
         Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, "pie", due));
     }
 
+    /// <summary>A part only those let in may open says nothing to anyone else, an adult nobody has said a word about among them.</summary>
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task A_closed_part_tells_only_those_let_in(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var adult = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        var (adults, childs) = (await SignUpAsync(adult), await SignUpAsync(child));
+        var robin = (await child.GetFromJsonAsync<JsonNode>("/v1/people/me/access", Ct))!["personId"]!.GetValue<string>();
+        (await adult.PutAsJsonAsync("/v1/parts/beta", new { letInOnly = true }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        var due = new DateTimeOffset(2026, 12, 27, 7, 0, 0, TimeSpan.Zero);
+        Assert.Equal(1, await TellAsync(foyer, "beta", Beta.Bill, "power", due));
+
+        (await adult.PatchAsJsonAsync($"/v1/people/{robin}/access", new { changes = new Dictionary<string, bool> { ["beta"] = true } }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(2, await TellAsync(foyer, "beta", Beta.Bill, "water", due));
+        Assert.Contains("beta.bill", await KindsAsync(child));
+
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var forget = data.CreateCommand("DELETE FROM home.person_access WHERE what = 'beta'");
+        await forget.ExecuteNonQueryAsync(Ct);
+        await Arrangement.SettleAsync();
+        Assert.Equal(0, await TellAsync(foyer, "beta", Beta.Bill, "gas", due));
+        Assert.DoesNotContain("beta.bill", await KindsAsync(adult));
+        Assert.Equal([adults], foyer.Pushes.Sent.Where(s => s.Notice.Body == "power").Select(s => s.Endpoint));
+        Assert.Contains(foyer.Pushes.Sent, s => s.Endpoint == childs && s.Notice.Body == "water");
+    }
+
     [Fact]
     public async Task The_page_shows_each_part_and_its_switches()
     {

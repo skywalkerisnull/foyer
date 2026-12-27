@@ -11,6 +11,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<PartEntity> Parts => Set<PartEntity>();
 
     public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
+    public DbSet<AccessChangeEntity> AccessChanges => Set<AccessChangeEntity>();
     public DbSet<AssistantGrantEntity> AssistantGrants => Set<AssistantGrantEntity>();
     public DbSet<AssistantAskEntity> AssistantAsks => Set<AssistantAskEntity>();
     public DbSet<AssistantActEntity> AssistantActs => Set<AssistantActEntity>();
@@ -50,6 +51,18 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(a => a.Allowed).HasColumnName("allowed");
             e.Property(a => a.UpdatedAt).HasColumnName("updated_at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<AccessChangeEntity>(e =>
+        {
+            e.ToTable("access_changes");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id");
+            e.Property(c => c.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(c => c.Who).HasColumnName("who").HasMaxLength(40);
+            e.Property(c => c.ByWhom).HasColumnName("by_whom").HasMaxLength(40);
+            e.Property(c => c.Allowed).HasColumnName("allowed");
+            e.Property(c => c.At).HasColumnName("at");
+            e.HasIndex(c => new { c.Part, c.Id });
         });
         model.Entity<ConnectionEntity>(e =>
         {
@@ -162,6 +175,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.IsInstalled).HasColumnName("is_installed").HasDefaultValue(true);
             e.Property(p => p.IsOn).HasColumnName("is_on").HasDefaultValue(true);
             e.Property(p => p.AdultsOnly).HasColumnName("adults_only");
+            e.Property(p => p.LetInOnly).HasColumnName("let_in_only").HasDefaultValue(false);
             e.PrimitiveCollection(p => p.Features).HasColumnName("features").HasColumnType("text[]").HasDefaultValueSql("'{}'");
             e.Property(p => p.Instance).HasColumnName("instance");
             e.Property(p => p.SeenAt).HasColumnName("seen_at");
@@ -265,6 +279,17 @@ public sealed class PersonAccessEntity
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+/// <summary>Someone let into, or put out of, a part that opens only to those let in. By name, so it outlives them.</summary>
+public sealed class AccessChangeEntity
+{
+    public long Id { get; set; }
+    public required string Part { get; set; }
+    public required string Who { get; set; }
+    public required string ByWhom { get; set; }
+    public bool Allowed { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
 /// <summary>A part: an adult's choices about it, and the last word from the container running it.</summary>
 public sealed class PartEntity
 {
@@ -273,6 +298,8 @@ public sealed class PartEntity
     public bool IsInstalled { get; set; } = true;
     public bool IsOn { get; set; } = true;
     public bool AdultsOnly { get; set; }
+    /// <summary>Only those let in may open it, adults too.</summary>
+    public bool LetInOnly { get; set; }
     public string[] Features { get; set; } = [];
     /// <summary>The container that last said it's running, and when. Cleared when it stops.</summary>
     public Guid? Instance { get; set; }
