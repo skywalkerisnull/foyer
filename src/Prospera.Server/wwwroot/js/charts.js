@@ -679,8 +679,13 @@
   document.addEventListener('focusout', function (event) {
     if (current && current.by === 'keys' && current.plot === event.target) hide();
   });
+  // Escape takes a tooltip away. One that the keys brought goes first, and only the next Escape closes the panel the chart is in.
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') { if (current) hide(); return; }
+    if (event.key !== 'Escape' || !current) return;
+    if (current.by === 'keys') event.preventDefault();
+    hide();
+  }, true);
+  document.addEventListener('keydown', function (event) {
     if (!event.target.matches('[data-plot]') || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     var plot = event.target, svg = plot.querySelector('svg'), last = modelOf(svg).points.length - 1;
     var at = current && current.plot === plot ? current.at : null;
