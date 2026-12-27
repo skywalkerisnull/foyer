@@ -7,7 +7,7 @@
 An "ERP for the home": Mise, Prospera and Feeding now, then gardening, manuals and documents, and whatever comes next. Each part can be
 updated by itself, all are reached from the same domain with free movement between them, and any can be deployed alone.
 
-**Not goals:** a plugin marketplace, other households, one shared database, rewriting the apps that work today.
+**Not goals:** a plugin marketplace, other households, one shared database, starting any app again from nothing.
 
 **It has failed if** updating the garden app can take the shopping list down, if a bug in one app can expose the family's money,
 or if looking after the platform takes more time than the apps.
@@ -17,7 +17,7 @@ or if looking after the platform takes more time than the apps.
 - **Mise and Prospera share a skeleton, by copying.** Measured: `ClientAssertion.cs` and `RoleClaimsTransformation.cs` are identical apart from
   names, as are 39 of 40 lines of `AssetVersions.cs` and about four in five of Mise's `AuthSetup.cs` and `Hosting.cs`. Both carry the same 986-line test script.
 - **Each believes it owns the whole site.** Both have `/`, `/people`, `/v1` and `/mcp`. Measured with simple searches, so roughly: 270 root addresses in Mise and 310 in Prospera.
-- **Feeding is a different kind of app:** interactive Blazor (Server and WebAssembly), MudBlazor, controllers, and its own PostgreSQL 15.
+- **Feeding is a different kind of app:** interactive Blazor, MudBlazor and its own PostgreSQL 15. The owner is happy for its interface to be fully reworked to match the others.
 - **Mise is a public repository.** The others are private.
 
 ## The ways it could be built
@@ -27,7 +27,7 @@ or if looking after the platform takes more time than the apps.
 | Update one alone | Yes, but everything restarts | No, the whole program ships | Yes |
 | Deploy one alone | Needs a second host for each | Needs a second host for each | Yes, already true |
 | One app's bug reaching another's data | Nothing stops it | Nothing stops it | Separate process, database and login |
-| Feeding joins as it is | No | Hard | Yes |
+| Feeding can join before it's reworked | No | Hard | Yes |
 | Main cost | Edges ASP.NET Core doesn't support | Everything upgrades together | Shared packages, addresses, routing |
 
 **Recommended: C.** A "plugin" is an app that keeps a small contract. It's what Home Assistant does with its add-ons, and Nextcloud built
@@ -100,6 +100,28 @@ Browsers separate sites by address, not by path: the service worker specificatio
 
 Because each app can run either way, this can be changed later. The cost of changing is that phones lose the installed icon, notification sign-up and any unsent offline changes.
 
+## Reworking Feeding
+
+Same data and same screens, rebuilt the way Mise and Prospera are: static pages with htmx over a proto-first `/v1`, using the shared shell and design tokens.
+
+**Why it's worth doing beyond the look.** Feeding's own ADR-0010 traces its trouble reopening on phones largely to the live connection each page needs, and says true offline use would mean rebuilding
+how it reaches its data. The rework removes that connection, and Mise already has a queue for changes made offline. Logging a feed at 3 am with no signal is the case that matters.
+
+**Size, measured:** about 25,000 lines of Razor in 125 files, 11,000 of CSS and some 30 real pages. MudBlazor is a thin layer (mostly icons), so removing it is the easy part. The hard part is that
+33 pages keep their state on the server and call the services directly.
+
+**What stays:** the database and its history, and most of the 14,500 lines of services. Only 5 service files refer to Blazor or MudBlazor.
+
+**How, without a gap in the records:**
+
+1. Put a `/v1` API over the existing services. The current pages carry on unchanged.
+2. Build the new pages beside the old ones, on the same database, starting with what's used most: home, logging a feed, nappy or sleep, and the timeline.
+3. Switch each page over once it has been used for real. Then charts, solids, medicines and settings.
+4. Remove the old pages, the live connection, MudBlazor and the unfinished WebAssembly projects.
+
+**Needs its own answer:** Lumen's streamed replies, the camera, running sleep timers and live updates between two phones. Mise's notify-only hub and timers cover the last two; the others need a small design.
+Medicine doses get tests against the present behaviour before anything moves.
+
 ## Order of work
 
 1. **Try it on real phones.** Two throwaway apps under one address: installed movement, one service worker each, notifications from both, silent sign-in. The iPhone
@@ -108,11 +130,11 @@ Because each app can run either way, this can be changed later. The cost of chan
 3. **Shared packages and the template**, drawn out of Prospera and Mise with no change in behaviour.
 4. **Tablinum, the first new app**, made from the template: things, manuals, receipts, warranties and upkeep. It proves the contract on an app with nothing to lose. In the self-hosted
    projects looked at, linking things to their documents was the most wanted connection.
-5. **Mise under Foyer's address**, with the old address still redirecting.
-6. **Cards, coming up and search**, app by app.
-7. **Potager**, the garden: what's planted, when to sow and pick, and what's ready going to Mise's pantry.
+5. **Feeding, reworked** on the same packages, and moved under Foyer's address when it's done. Until then it's linked where it is.
+6. **Mise under Foyer's address**, with the old address still redirecting.
+7. **Cards, coming up and search**, app by app.
+8. **Potager**, the garden: what's planted, when to sow and pick, and what's ready going to Mise's pantry.
 
-Feeding is linked from step 2 and otherwise left alone.
 
 ## Departures from the platform standard
 
@@ -125,4 +147,5 @@ Feeding is linked from step 2 and otherwise left alone.
 1. **Prospera's address:** its own (recommended), or under Foyer's with the rest?
 2. **Must Mise stay public?** If so, the shared packages Mise uses have to be public too, because GitHub Packages asks for a token even to read public ones. Publishing to nuget.org is permanent in practice.
    This isn't needed until step 3.
-3. **The names** Tablinum and Potager.
+3. **Which comes first, Tablinum or Feeding?** Tablinum first proves the shared parts on an app with no records to lose. Feeding first helps sooner.
+4. **The names** Tablinum and Potager.

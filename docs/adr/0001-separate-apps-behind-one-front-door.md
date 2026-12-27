@@ -6,7 +6,7 @@
 ## Context
 
 The household has three .NET apps and will have more. They should feel like one product, be updated independently, and be deployable alone. The first
-idea was a .NET plugin architecture. One app holds the family's finances, and another is built on a different Blazor model.
+idea was a .NET plugin architecture. One app holds the family's finances, and another, Feeding, is built on a different Blazor model until it's reworked.
 
 ## Decision
 
@@ -22,7 +22,7 @@ Foyer never loads another app's code.
 
 ## Consequences
 
-- An update or a crash is contained to one app, and Feeding can join without a rewrite.
+- An update or a crash is contained to one app, and Feeding can join before its rework is done.
 - There are more containers to run. Their memory use wasn't measured.
 - Shared behaviour has to be kept in step through packages, and the look of the apps can drift apart if upgrades are put off.
 - An app that wants to sit under Foyer's address must stop assuming it owns the whole site.
