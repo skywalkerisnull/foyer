@@ -595,7 +595,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await using var client = await scene.ConnectAsync(fixture);
         Assert.True((await CallAsync(client, "list_accounts", [])).Refused);
         using var browser = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
-        var html = System.Net.WebUtility.HtmlDecode(await browser.GetStringAsync("/profile", Ct));
+        var html = System.Net.WebUtility.HtmlDecode(await browser.GetStringAsync("/profile/assistant", Ct));
         Assert.Contains($"It can't be turned on while {sam.DisplayName} has no sign-in", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Allow for 90 days", html, StringComparison.Ordinal);
     }
@@ -719,9 +719,9 @@ public class AssistantToolTests(ProsperaFixture fixture)
         Assert.Equal((111, "get_forecast"), (seen.Count, seen[^1].Tool));
         Assert.Equal([(2, "get_overview", 100, 0), (2, "list_goals", 10, 3), (1, "get_forecast", 1, 0)], page.Days.Select(d => (d.Day.Day, d.Tool, d.Calls, d.Refused)));
         using var browser = await ProsperaFixture.PageClientAsync(scene.Host, scene.AlexSubject);
-        var html = await browser.GetStringAsync("/profile", Ct);
+        var html = await browser.GetStringAsync("/profile/assistant", Ct);
         Assert.Contains("Names and budgets: 100", html, StringComparison.Ordinal);
-        Assert.Contains("/profile?calls=", html, StringComparison.Ordinal);
+        Assert.Contains("/profile/assistant?calls=", html, StringComparison.Ordinal);
     }
 
     [Fact]

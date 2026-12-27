@@ -91,7 +91,7 @@ public class JourneyTests(E2eFixture fixture)
         await Assertions.Expect(page.Locator("#said")).ToContainTextAsync("Rule added. Your rules gave 1 transaction a category.");
         await Assertions.Expect(page.Locator(".tx", new() { HasText = $"{tag} South" }).Locator(".tx-cat")).ToContainTextAsync("Groceries by a rule");
         await Assertions.Expect(page.Locator(".tx", new() { HasText = "Bus Fares" }).Locator(".tx-cat")).ToContainTextAsync("Choose");
-        await page.GotoAsync(fixture.BaseUrl + "/categories");
+        await page.GotoAsync(fixture.BaseUrl + "/categories?view=rules");
         await Assertions.Expect(page.Locator("#rules li", new() { HasText = $"Corner Store {tag}" })).ToContainTextAsync("Groceries");
     }
 
@@ -167,8 +167,25 @@ public class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync("**/shares/*-*/*-*");
         var holding = page.Url;
 
+        await page.GotoAsync(fixture.BaseUrl + "/categories");
+        await page.OpenPanelAsync("Add category");
+        await page.Locator("#panel").GetByLabel("Name", new() { Exact = true }).FillAsync(new string('c', 40) + tag);
+        await page.Locator("#panel").GetByLabel("Group").FillAsync("Agroupwithalongunbrokennamethatgoeson" + tag[..8]);
+        await page.ClickAsync("#panel button:text-is('Add category')");
+        var added = page.Locator(".cat-names a", new() { HasText = tag });
+        await Assertions.Expect(added).ToBeVisibleAsync();
+        var category = (await added.GetAttributeAsync("href"))![..^"/edit".Length];
+        await page.GotoAsync(fixture.BaseUrl + "/categories?view=rules");
+        await page.OpenPanelAsync("Add rule");
+        await page.Locator("#panel").GetByLabel("Description contains").FillAsync("Unbroken" + new string('r', 60) + tag);
+        await page.Locator("#panel").GetByLabel("Use this category").SelectOptionAsync(category["/categories/".Length..]);
+        await page.ClickAsync("#panel button:text-is('Add rule')");
+        var ruled = page.Locator("#rules a.row-name", new() { HasText = tag });
+        await Assertions.Expect(ruled.Last).ToBeVisibleAsync();
+        var rule = (await ruled.Last.GetAttributeAsync("href"))!.Split("/edit")[0];
+
         // Shared spending is off here, so no card payment has a page. PageCheckTests looks at that one.
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person, transaction, new Uri(imported).AbsolutePath).Append(imported).ToList();
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person, transaction, new Uri(imported).AbsolutePath, category, rule).Append(imported).Append("/categories?view=rules").ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));

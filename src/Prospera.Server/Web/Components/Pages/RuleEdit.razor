@@ -1,0 +1,33 @@
+@page "/rules/{Id}/edit"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="@rule.Text" Back="@CategoryForms.Rules">
+    @if (names.Category(rule.CategoryId) is { Archived: true }) { <Notice Tone="Notice.NoticeTone.Warn"><p>This rule does nothing: its category is archived.</p></Notice> }
+    <PostForm Action="@($"/rules/{rule.Id}/edit")" Submit="Save rule" Cancel="true" Said="Saved">
+        <input type="hidden" name="version" value="@rule.Version" />
+        <input type="hidden" name="was_place" value="@place" />
+        <RuleFields Rule="rule" Names="names" />
+        <Field Name="place" Label="Place in the order" Type="number" Value="@($"{place}")" Hint="@(count == 1 ? "It is the only rule." : $"1 is tried first, {count} last. The first that matches wins.")" min="1" max="@count" />
+        <p><PanelLink Href="@($"/rules/{rule.Id}/delete")" Class="more is-danger">Delete rule</PanelLink></p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    [Parameter] public string Id { get; set; } = "";
+
+    private HouseholdNames? names;
+    private CategoryRule rule = null!;
+    private int place, count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var rules = await Api.ListRulesAsync(Context.RequestAborted);
+        (place, rule) = rules.Index().Where(r => r.Item.Id == Id).Select(r => (r.Index + 1, r.Item)).FirstOrDefault();
+        if (rule is null) throw new ApiNotFoundException();
+        count = rules.Count;
+        names = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
+    }
+}

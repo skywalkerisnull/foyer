@@ -1,0 +1,17 @@
+@page "/categories/{Id}/archive"
+@attribute [Panel(Modal = true)]
+@inherits CategoryPanelBase
+@if (Category is null) { return; } @* still loading *@
+<PanelPage Title="@($"Archive {Category.Name}?")" Back="/categories">
+    @if (Category.Archived)
+    {
+        <p>It is archived already.</p>
+    }
+    else
+    {
+        <p>Transactions in @Category.Name keep it, but it can't be chosen any more@(Rules > 0 ? " and its rules stop working" : ""). You can restore it.</p>
+        <PostForm Action="@(Self + "/archive")" Submit="Archive category" Danger="true" Keep="@($"Keep {Category.Name}")" Said="Archived">
+            <input type="hidden" name="version" value="@Category.Version" />
+        </PostForm>
+    }
+</PanelPage>

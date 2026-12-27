@@ -2,10 +2,10 @@ using Prospera.Contracts.V1;
 
 namespace Prospera.Server.Web;
 
-/// <summary>The profile page's forms for AI assistants, and how it says what they looked at.</summary>
+/// <summary>The forms of the panel about AI assistants, which opens from the profile page, and how it says what they looked at.</summary>
 internal static class AssistantForms
 {
-    public const string Page = "/profile";
+    public const string Page = "/profile/assistant";
     public const string Allow = "/profile/assistant/allow";
     public const string Stop = "/profile/assistant/stop";
 

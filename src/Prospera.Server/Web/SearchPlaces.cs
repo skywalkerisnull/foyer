@@ -56,7 +56,7 @@ internal static class SearchPlaces
         new("Forecast events", "/forecast/events", "/forecast/events", "ahead", "when paid off payoff ends warnings timeline"),
         new("Forecast assumptions", "/forecast/assumptions", "/forecast/assumptions", "ahead", "inflation interest rate tax growth"),
         new("Budget settings", "/week/settings", "/week/settings", "week", "start week accounts in the budget"),
-        new("Category rules", "/categories#rules", "/categories", "rule", "automatic categorise"),
+        new("Category rules", CategoryForms.Rules, "/categories", "rule", "automatic categorise"),
         new("Export", "/export", "/export", "export", "excel download spreadsheet backup"),
         new("Theme", "/profile#theme", "/profile", "people", "dark light appearance colours mode"),
         new("Your profile and sign out", "/profile", "/profile", "people", "log out logout signout account settings name"),

@@ -5,7 +5,7 @@ namespace Prospera.IntegrationTests;
 
 /// <summary>The change record in plain words.</summary>
 [Collection(ProsperaCollection.Name)]
-public class ChangePageTests(ProsperaFixture fixture)
+public partial class ChangePageTests(ProsperaFixture fixture)
 {
     [Fact]
     public async Task An_accounts_changes_read_as_sentences()
@@ -35,7 +35,7 @@ public class ChangePageTests(ProsperaFixture fixture)
         Assert.Contains("recorded a balance of \u2212$1.00 for Visa <b> on 1 Feb 2026", html);
         Assert.Contains("changed the balance recorded for Visa <b> on 1 Feb 2026 from \u2212$1.00 to \u2212$2.00", html);
         // More than one field: listed beside the sentence.
-        Assert.Contains("changed Visa <b></th>", html);
+        Assert.Contains("changed Visa <b></span>", html);
         Assert.Contains("1 Jan 2026</del> <span>to 1 Dec 2025", html);
         Assert.Contains("<span>Credit card</span>", html);
         Assert.Contains($"{home.Alex.DisplayName} 50%, {home.Sam.DisplayName} 50%", html);
@@ -85,11 +85,76 @@ public class ChangePageTests(ProsperaFixture fixture)
         var account = await home.AddAsync(AccountKind.Property);
         for (var day = 1; day <= 51; day++) await home.RecordAsync(account, Household.Day(2026, 1 + day / 28, 1 + day % 28), day);
 
-        var first = await browser.ReadPageAsync($"/changes?record_id={account.Id}");
-        Assert.DoesNotContain("added the account", first);
-        var older = System.Text.RegularExpressions.Regex.Match(first, "href=\"(/changes\\?record_id=[^\"]*&page_token=[^\"]*)\"").Groups[1].Value;
-        Assert.Contains("added the account", await browser.ReadPageAsync(older));
+        // Newest first: 25, then 50, then all 52.
+        var address = $"/changes?record_id={account.Id}";
+        foreach (var shown in new[] { 25, 50 })
+        {
+            var html = await browser.ReadPageAsync(address);
+            Assert.Equal(shown, Rows(html));
+            Assert.DoesNotContain("added the account", html);
+            address = More().Match(html).Groups[1].Value;
+        }
+
+        var all = await browser.ReadPageAsync(address);
+        Assert.Equal(52, Rows(all));
+        Assert.Contains("added the account", all);
+        Assert.DoesNotMatch(More(), all);
 
         Assert.Contains("Changes", await browser.ReadPageAsync("/changes?record_id=nothing&page_token=x"));
     }
+
+    [Fact]
+    public async Task Changes_are_shown_by_who_and_by_what()
+    {
+        using var home = await Household.CreateAsync(fixture);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var account = await home.AddAsync();
+        var category = await home.AddCategoryAsync();
+        var rule = await home.PostAsync<CategoryRule>("/v1/rules", new CreateRuleRequest { Text = Guid.NewGuid().ToString("N"), CategoryId = category.Id });
+
+        var rules = await browser.ReadPageAsync($"/changes?what=rules&who={home.Alex.Id}");
+        Assert.Contains(rule.Text, rules);
+        Assert.Contains($"Showing only: Rules, by {home.Alex.DisplayName}", rules);
+        Assert.DoesNotContain("added the account", rules);
+        Assert.DoesNotContain(rule.Text, await browser.ReadPageAsync($"/changes?what=rules&who={home.Sam.Id}"));
+
+        // The filter stays with one record's changes, and so does the way to clear it.
+        var one = await browser.ReadPageAsync($"/changes?record_id={account.Id}&what=accounts");
+        Assert.Contains("added the account", one);
+        Assert.Contains($"href=\"/changes?record_id={account.Id}\"", one);
+        Assert.Contains("Nothing matches", await browser.ReadPageAsync($"/changes?record_id={account.Id}&what=goals"));
+    }
+
+    [Fact]
+    public async Task Every_change_is_reached_whatever_is_shown_of_them()
+    {
+        using var home = await Household.CreateAsync(fixture);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var account = await home.AddAsync(AccountKind.Property);
+        for (var day = 0; day < 130; day++) await home.RecordAsync(account, Household.Day(2026, 1 + day / 28, 1 + day % 28), day);
+
+        var (seen, address) = (new HashSet<string>(), $"/changes?record_id={account.Id}&what=accounts");
+        while (address.Length > 0)
+        {
+            var html = await browser.ReadPageAsync(address);
+            seen.UnionWith(Row().Matches(html).Select(m => m.Value));
+            address = More().Match(html).Groups[1].Value;
+        }
+
+        Assert.Equal(131, seen.Count);
+    }
+
+    /// <summary>A type that no kind has could never be filtered for.</summary>
+    [Fact]
+    public void Every_type_of_record_is_in_one_kind()
+    {
+        var types = typeof(Server.Data.RecordTypes).GetFields().Select(f => (string)f.GetRawConstantValue()!).Order(StringComparer.Ordinal);
+
+        Assert.Equal(types, Server.Web.ChangeFilter.Kinds.SelectMany(k => k.Types).Order(StringComparer.Ordinal));
+    }
+
+    private static int Rows(string html) => Row().Count(html);
+
+    [System.Text.RegularExpressions.GeneratedRegex("<li id=\"change-\\d+")] private static partial System.Text.RegularExpressions.Regex Row();
+    [System.Text.RegularExpressions.GeneratedRegex("href=\"(/changes[^\"#]*)[^\"]*\">(Show 25 more|Older|Look further back)")] private static partial System.Text.RegularExpressions.Regex More();
 }

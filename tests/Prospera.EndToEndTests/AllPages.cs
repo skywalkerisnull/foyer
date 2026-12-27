@@ -16,7 +16,9 @@ internal static class AllPages
     /// <param name="person">The address that a person's panels are under.</param>
     /// <param name="transaction">The address of a transaction's panel, which its others are under.</param>
     /// <param name="imported">The address of a file that has gone in.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string transaction, string imported)
+    /// <param name="category">The address that a category's panels are under.</param>
+    /// <param name="rule">The address that a rule's panels are under.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string transaction, string imported, string category, string rule)
     {
         // One with a parameter needs an address here.
         var addresses = new Dictionary<string, string>
@@ -48,6 +50,11 @@ internal static class AllPages
             ["/import/{id:guid}/new-account"] = draft + "/new-account",
             ["/import/{id:guid}/mapping"] = draft + "/mapping",
             ["/import/{id:guid}/undo"] = imported + "/undo",
+            ["/categories/{Id}/edit"] = category + "/edit",
+            ["/categories/{Id}/archive"] = category + "/archive",
+            ["/categories/{Id}/delete"] = category + "/delete",
+            ["/rules/{Id}/edit"] = rule + "/edit",
+            ["/rules/{Id}/delete"] = rule + "/delete",
         };
         var all = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)
             .Where(t => t != "/choose").Select(t => addresses.GetValueOrDefault(t, t)).Append("/no-such-page").ToList();
