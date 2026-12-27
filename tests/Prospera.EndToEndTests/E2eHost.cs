@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -17,7 +16,6 @@ namespace Prospera.EndToEndTests;
 public sealed class E2eHost : IAsyncDisposable
 {
     public const string Overview = "/prospera/overview";
-    private static readonly HashSet<int> Taken = [];
 
     private readonly E2eFixture fixture;
     private readonly WebApplicationFactory<Program> factory;
@@ -29,7 +27,7 @@ public sealed class E2eHost : IAsyncDisposable
     /// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
     internal static async Task<E2eHost> StartAsync(E2eFixture fixture, string database, DateOnly? today = null)
     {
-        var baseUrl = $"http://localhost:{FreePort()}";
+        var baseUrl = $"http://localhost:{Foyer.Tests.Ports.Free()}";
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
@@ -121,18 +119,6 @@ public sealed class E2eHost : IAsyncDisposable
         var client = new HttpClient { BaseAddress = new(BaseUrl) };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", json.RootElement.GetProperty("access_token").GetString());
         return client;
-    }
-
-    private static int FreePort()
-    {
-        while (true)
-        {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            // Another host may have been given it, and not be listening yet.
-            lock (Taken) if (Taken.Add(port)) return port;
-        }
     }
 
     /// <summary>Midday in Sydney's winter time, which is the same date there all year.</summary>

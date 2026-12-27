@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text.Json;
 using Foyer.Host;
 using Foyer.Host.Data;
@@ -54,7 +53,7 @@ public sealed class Arrangement : IAsyncDisposable
     public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, Action<IServiceCollection>? also, params string[] extra)
     {
         var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra) { catalogue = catalogue, also = also };
-        foreach (var name in (string[])["foyer", .. a.parts]) a.ports[name] = FreePort();
+        foreach (var name in (string[])["foyer", .. a.parts]) a.ports[name] = Ports.Free();
         // All at once, on an empty database, as containers would.
         await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
         return a;
@@ -133,13 +132,6 @@ public sealed class Arrangement : IAsyncDisposable
         }
 
         Directory.Delete(keys, true);
-    }
-
-    private static int FreePort()
-    {
-        using var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        return ((IPEndPoint)l.LocalEndpoint).Port;
     }
 
     /// <summary>Keeps every cookie and sends them all. .NET's own jar won't send a Secure one over http, as a browser does to localhost.</summary>

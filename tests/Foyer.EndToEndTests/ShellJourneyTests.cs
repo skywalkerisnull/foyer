@@ -496,7 +496,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GotoAsync(new Uri(foyer.Address, "/alpha/notes").ToString());
         await page.EvaluateAsync("""
             () => {
-              document.querySelector('main form').insertAdjacentHTML('afterbegin', '<label><input type="radio" name="kind" value="wet">Wet</label><label><input type="radio" name="kind" value="dirty">Dirty</label>');
+              document.querySelector('main form').insertAdjacentHTML('afterbegin', '<label><input type="radio" name="kind" value="wet">Wet</label><label><input type="radio" name="kind" value="dirty">Dirty</label><input type="time" name="at" value="10:00" aria-label="At">');
               document.querySelector('main').insertAdjacentHTML('beforeend', '<form id="tick" action="/alpha/notes/add"><label><input type="checkbox" name="on">Tick</label></form>');
               document.querySelector('#tick input').addEventListener('change', e => { e.target.form.addEventListener('submit', s => s.preventDefault()); e.target.form.requestSubmit(); });
             }
@@ -506,6 +506,13 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByText("Tick").ClickAsync();
         Assert.False(await BusyAsync());   // sent itself
         await page.GetByText("Wet").ClickAsync();
+        Assert.True(await BusyAsync());
+        await page.EvaluateAsync("() => document.querySelector('main form').reset()");
+        Assert.False(await BusyAsync());
+        // A page that sets the time itself isn't somebody setting it.
+        await page.EvaluateAsync("() => { document.querySelector('[name=at]').value = '11:00'; }");
+        Assert.False(await BusyAsync());
+        await page.GetByLabel("At").FillAsync("00:20");
         Assert.True(await BusyAsync());
         await page.EvaluateAsync("() => document.querySelector('main form').reset()");
         Assert.False(await BusyAsync());
