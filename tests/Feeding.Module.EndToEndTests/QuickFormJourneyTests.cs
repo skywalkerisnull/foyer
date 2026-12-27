@@ -1,0 +1,74 @@
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests;
+using Feeding.Module.Tests.Api;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Feeding.Module.EndToEndTests;
+
+public class QuickFormJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, InlineData(390, true), InlineData(1280, false)]
+    public async Task Amounts_go_up_and_down_by_a_press(int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 5.2, Time = Rest.Ago(30) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, width, dark);
+        var page = visit.Page;
+        ILocator Press(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+
+        await OpenAsync(page, "Feed");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
+        await Press("More: Formula, mL").ClickAsync();
+        await Press("More: Formula, mL").ClickAsync();
+        await Press("Less: Formula, mL").ClickAsync();
+        await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync("120");
+        var (less, box) = (await Press("Less: Formula, mL").BoundingBoxAsync(), await page.GetByLabel("Formula, mL", new() { Exact = true }).BoundingBoxAsync());
+        Assert.True(less!.X + less.Width <= box!.X && Math.Abs(less.Y - box.Y) < 8, "The presses aren't beside the box.");
+        await visit.LooksRightAsync($"quick-feed-{width}");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today")).ToContainTextAsync("120 mL");
+
+        await OpenAsync(page, "Measure");
+        var weight = page.GetByLabel("Weight, kg", new() { Exact = true });
+        // Starts from what it was, and only once it's touched: what wasn't measured isn't recorded.
+        await Expect(weight).ToHaveValueAsync("");
+        await Press("More: Weight, kg").ClickAsync();
+        await Expect(weight).ToHaveValueAsync("5.20");
+        await Press("More: Weight, kg").ClickAsync();
+        await Expect(weight).ToHaveValueAsync("5.25");
+        await Expect(page.Locator("#log form")).ToContainTextAsync("50 g more than last time");
+        await weight.FillAsync("");
+        await Expect(page.Locator("#log form")).Not.ToContainTextAsync("than last time");
+        var heat = page.GetByLabel("Temperature, °C", new() { Exact = true });
+        foreach (var (c, band) in new[] { ("35.9", "Below normal"), ("37.5", "Normal"), ("37.6", "Mild fever"), ("38.6", "High fever") })
+        {
+            await heat.FillAsync(c);
+            await Expect(page.Locator("#log form")).ToContainTextAsync(band);
+        }
+
+        await page.Locator("dialog.sheet").EvaluateAsync("d => d.scrollTop = 0");
+        await visit.LooksRightAsync($"quick-measure-{width}");
+    }
+
+    [Fact]
+    public async Task A_breastfeed_counts_until_its_ended()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(12.2 / 60) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, true);
+        var page = visit.Page;
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = new("Still feeding") }).ClickAsync();
+        await Expect(page.Locator(".going .count")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^1[23]:\\d\\d$"));
+        await visit.LooksRightAsync("quick-going-390");
+        var (card, count) = (await page.Locator(".going").BoundingBoxAsync(), await page.Locator(".going .count").BoundingBoxAsync());
+        Assert.InRange(count!.X + count.Width / 2 - card!.X - card.Width / 2, -2, 2);
+        // Typed minutes are what's saved by Enter: it isn't ended behind their back.
+        await page.GetByLabel("Minutes at the breast", new() { Exact = true }).FillAsync("9");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(page.Locator(".done")).ToBeVisibleAsync();
+        Assert.Equal(9, (await api.GetAsync<Feed>($"feeds/{feed.Id}")).BreastMinutes);
+    }
+}

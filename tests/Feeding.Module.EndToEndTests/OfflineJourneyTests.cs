@@ -55,7 +55,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
             await page.Locator("input[name=time]").FillAsync(time);
             await page.GetByRole(AriaRole.Checkbox, new() { Name = "Breast" }).UncheckAsync();
             await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
-            await page.GetByLabel("Formula, mL").FillAsync(amount);
+            await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync(amount);
             await Button(page, "Save").ClickAsync();
             await Expect(page.Locator("#today .waits")).ToContainTextAsync($"{amount} mL");
         }
@@ -244,7 +244,9 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await app.GoAsync();
         await visit.Page.Context.Clock.InstallAsync(new() { TimeDate = DateTime.UtcNow.AddHours(7) });
         await visit.Page.GotoAsync(app.Address + "feeding/today");
-        await Expect(visit.Page.Locator("#live-last time")).ToContainTextAsync("8h");
+        await Expect(visit.Page.Locator("#live-last .nt time").First).ToContainTextAsync("8h");
+        // By now it was only never timed.
+        await Expect(visit.Page.GetByText("Still feeding")).ToBeHiddenAsync();
     }
 
     [Fact]
@@ -279,7 +281,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await app.GoAsync();
         await page.GotoAsync(app.Address + "feeding/log/feed");
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
-        await page.GetByLabel("Formula, mL").FillAsync("8o");
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("8o");
         await page.Locator("input[name=time]").FillAsync("00:01");
         // Still typing, so the page isn't loaded again.
         await page.GetByLabel("Notes").FillAsync("typing");
@@ -314,7 +316,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await app.GoAsync();
         await page.GotoAsync(app.Address + "feeding/log/feed");
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
-        await page.GetByLabel("Formula, mL").FillAsync("8o");
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("8o");
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).UncheckAsync();
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Vitamin D given" }).CheckAsync();
         await Button(page, "Save").ClickAsync();
@@ -353,7 +355,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         visit.Away = true;
         await app.GoAsync();
         await page.GotoAsync(app.Address + "feeding/log/measurement");
-        var weight = page.GetByLabel("Weight, kg");
+        var weight = page.GetByLabel("Weight, kg", new() { Exact = true });
         await weight.FillAsync("7800");
         await Button(page, "Save").ClickAsync();
         // Said now, not when it's sent.

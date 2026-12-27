@@ -72,12 +72,12 @@ public class CorrectJourneyTests(Containers containers, Browsers browsers) : Jou
         var row = page.Locator($"[data-entry=feed-{feed.Id}]").First;
         await visit.LooksRightAsync(Named("list", script, width));
         await row.GetByRole(AriaRole.Link).ClickAsync();
-        await Expect(page.GetByLabel("Formula, mL")).ToHaveValueAsync("90");
+        await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync("90");
 
         // The other parent gets in first.
         feed.FormulaMl = 140;
         await api.PutAsync<Feed>($"feeds/{feed.Id}", feed);
-        await page.GetByLabel("Formula, mL").FillAsync("95");
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("95");
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator(".clash")).ToContainTextAsync("Formula 140 mL");
         await Expect(page.Locator(".clash")).ToContainTextAsync("Formula 95 mL");

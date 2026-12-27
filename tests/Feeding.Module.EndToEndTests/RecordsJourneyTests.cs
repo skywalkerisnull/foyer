@@ -27,7 +27,7 @@ public class RecordsJourneyTests(Containers containers, Browsers browsers) : Jou
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         await OpenAsync(page, "Measure");
-        await page.GetByLabel("Weight, kg").FillAsync("6.12");
+        await page.GetByLabel("Weight, kg", new() { Exact = true }).FillAsync("6.12");
         await visit.LooksRightAsync(Named("measure", script, width));
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today")).ToContainTextAsync("6.12 kg");
