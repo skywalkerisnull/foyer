@@ -88,16 +88,41 @@ public class PayAndTaxYearTests
     }
 
     [Fact]
-    public void Percentage_of_pay_scales_all_of_it()
+    public void Percentage_of_pay_scales_it_and_its_tax_is_worked_out_again()
     {
         var day = D(2027, 1, 7);
         var pay = Fortnightly(11800000, day, 345077);
 
         var half = Run(day, day, [pay with { PercentOfPayBp = 5000 }]);
-        Assert.Equal([172539], half.Amounts(EventKind.PayIn));
+        Assert.Equal([191211], half.Amounts(EventKind.PayIn));   // $59,000 a year: $9,285 of tax, not half of the tax on $118,000
         Assert.Equal([27231], half.Amounts(EventKind.SuperContribution));
 
         Assert.Empty(Run(day, day, [pay with { PercentOfPayBp = 0, SacrificePerPayCents = 50000 }]).Events);
+    }
+
+    [Fact]
+    public void Half_of_a_salary_is_taxed_as_a_salary_of_half()
+    {
+        var day = D(2027, 1, 7);
+        var half = Run(day, day, [Fortnightly(12000000, day) with { PercentOfPayBp = 5000 }]);
+
+        Assert.Equal([193769], half.Amounts(EventKind.PayIn));   // $60,000 a year, less $9,620
+        Assert.Equal(half.Amounts(EventKind.PayIn), Run(day, day, [Fortnightly(6000000, day)]).Amounts(EventKind.PayIn));
+    }
+
+    /// <summary>A payslip that takes more than the estimate, for a study loan say, takes its share more at less pay too.</summary>
+    [Theory]
+    [InlineData(335077, 10_000, 335077)]
+    [InlineData(335077, 5_000, 186211)]
+    [InlineData(355077, 5_000, 196211)]
+    [InlineData(100, 1_000, 10887)]
+    [InlineData(335077, 0, null)]
+    public void What_a_payslip_takes_beyond_the_estimate_is_scaled(long net, int percentBp, int? expected)
+    {
+        var day = D(2027, 1, 7);
+        var result = Run(day, day, [Fortnightly(11800000, day, net) with { PercentOfPayBp = percentBp }]);
+
+        Assert.Equal(expected is { } cents ? [cents] : [], result.Amounts(EventKind.PayIn));
     }
 
     [Fact]
