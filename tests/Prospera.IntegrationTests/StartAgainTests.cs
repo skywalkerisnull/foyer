@@ -1,5 +1,6 @@
 using System.Net;
 using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Prospera.Contracts.V1;
@@ -62,12 +63,18 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
     {
         await LinkAsync("Alex Example");
         await LoadAsync();
+        // What the invented household hasn't got, so that every table has something. Not that it was cleared before.
+        foreach (var row in HouseholdMemoryTests.Rows.Where(r => !r.Contains("start_agains", StringComparison.Ordinal)))
+        {
+            Assert.Equal(1, await fixture.WithDatabaseAsync(d => d.Database.ExecuteSqlRawAsync(row, Ct), host));
+        }
+
         // An uploaded file doesn't come back, which has a test of its own.
         await RunAsync("UPDATE prospera.imports SET state = 'Discarded', content = NULL WHERE state = 'Draft'; DELETE FROM prospera.import_files");
         var before = await AnswersAsync();
         var rows = await RowsAsync();
-        // Whatever the invented household hasn't got is filled by the other tests, or is of no account here.
-        Assert.True(Gone.Count(t => rows[t].Count > 0) > 35, string.Join(' ', Gone.Where(t => rows[t].Count == 0)));
+        // Nobody has sent a form or asked as an assistant, and the files were just taken away.
+        Assert.Equal(["assistant_calls", "import_files", "sent_forms"], Gone.Where(t => rows[t].Count == 0));
         var version = await VersionAsync();
 
         var status = await ClearAsync();

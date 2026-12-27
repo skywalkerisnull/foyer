@@ -24,8 +24,9 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
     /// A row in each table the demo household has nothing in, so that every table can be written to. A table added later that the
     /// household leaves empty needs a line here.
     /// </summary>
-    private static readonly string[] Rows =
+    internal static readonly string[] Rows =
     [
+        "INSERT INTO start_agains (id, act, at, by_name, by_issuer, by_subject, kept_until, gone_at, accounts, transactions) VALUES (gen_random_uuid(), 'Cleared', now(), 'Alex', 'https://example.test', 'alex', now(), now(), 0, 0)",
         "INSERT INTO owed_openings (from_date, debtor_budget_id, creditor_budget_id, cents) SELECT DATE '2026-11-02', j.id, p.id, 0 FROM budgets j, budgets p WHERE j.person_id IS NULL AND p.person_id IS NOT NULL LIMIT 1",
         "INSERT INTO account_number_keys (id, protected_key) VALUES (999, '\\x00')",
         "INSERT INTO account_numbers (account_id, number_print, key_id) SELECT id, 'example', 999 FROM accounts LIMIT 1",
