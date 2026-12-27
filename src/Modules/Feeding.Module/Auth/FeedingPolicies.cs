@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace Feeding.Module.Auth;
 
-/// <summary>What an adult can give someone or take away (Foyer's ADR-0007). Adults have them all to begin with, and children none. Looking needs only the part.</summary>
+/// <summary>What an adult can give someone or take away (Foyer's ADR-0007). Adults have them all to begin with, and children none. Looking needs only the part, but for the camera.</summary>
 public static class FeedingPolicies
 {
     public const string Log = "feeding.log";
@@ -12,6 +12,7 @@ public static class FeedingPolicies
     public const string Food = "feeding.food";
     public const string Baby = "feeding.baby";
     public const string Lumen = "feeding.lumen";
+    public const string Camera = "feeding.camera";
 
     public static IReadOnlyList<Permission> All { get; } =
     [
@@ -20,6 +21,7 @@ public static class FeedingPolicies
         new(Food, "Look after foods and the plan", "Foods, meals, and what's planned."),
         new(Baby, "Change the baby's details", "The name, date of birth and sex, which the formula guide and the growth curves go by, and notes on allergies and conditions."),
         new(Lumen, "Ask Lumen", "Asking sends some of the baby's records to the company that runs the language model. Saving what it drafts needs the permission for that too."),
+        new(Camera, "Watch the camera", "The baby's room, live, with its sound. Without this, Feeding shows no sign of a camera.", Assistants: false),
     ];
 }
 
@@ -34,12 +36,19 @@ public sealed class Rights(IHttpContextAccessor accessor)
 
     public bool Baby => User?.May(FeedingPolicies.Baby) == true;
     public bool Lumen => User?.May(FeedingPolicies.Lumen) == true;
+    public bool Camera => User?.May(FeedingPolicies.Camera) == true;
 
     public bool May(string permission) => User?.May(permission) == true;
 
     public void NeedLumen()
     {
         if (!Lumen) throw new ApiForbiddenException();
+    }
+
+    /// <summary>Not there, rather than not theirs: they aren't told there is one.</summary>
+    public void NeedCamera()
+    {
+        if (!Camera) throw new ApiNotFoundException();
     }
 
     /// <summary>By the kind of form.</summary>

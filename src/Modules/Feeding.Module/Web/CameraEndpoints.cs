@@ -1,9 +1,12 @@
 using System.Text.RegularExpressions;
+using Feeding.Module.Auth;
 using Foyer;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Feeding.Module.Web;
 
@@ -19,8 +22,18 @@ internal static partial class CameraEndpoints
     /// <summary>The gateway's whole address for this camera, such as http://mediamtx:8889/nursery/whep. Empty when there isn't one.</summary>
     public static string? Gateway(this IConfiguration configuration) => configuration["Camera:Gateway"] is { Length: > 0 } at ? at.TrimEnd('/') : null;
 
-    public static void MapCamera(this IEndpointRouteBuilder routes)
+    public static void MapCamera(this IEndpointRouteBuilder all)
     {
+        // On every address here, so one added later has it too. A picture they'd begun is ended.
+        var routes = all.MapGroup("").AddEndpointFilter(async (context, next) =>
+        {
+            var services = context.HttpContext.RequestServices;
+            if (services.GetRequiredService<Rights>().Camera) return await next(context);
+            services.GetRequiredService<CameraWatchers>().Shut(Person(context.HttpContext));
+            // The page for it takes no PATCH, and would answer that instead.
+            if (context.HttpContext.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
+            return Results.NotFound();
+        });
         routes.MapPost("/camera/whep", (HttpContext http, IConfiguration c, IHttpClientFactory clients, CameraWatchers watchers) => PassAsync(http, c.Gateway(), null, clients, watchers));
         routes.MapMethods("/camera/whep/{session}", ["PATCH", "DELETE"], (string session, HttpContext http, IConfiguration c, IHttpClientFactory clients, CameraWatchers watchers) =>
             Session().IsMatch(session) && c.Gateway() is { } at && watchers.Saw(session, Person(http), at) ? PassAsync(http, at, session, clients, watchers) : Task.FromResult(Results.NotFound()));

@@ -2,6 +2,7 @@ using Feeding.Contracts.V1;
 using Feeding.Data;
 using Feeding.Module.Tests.Api;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Npgsql;
 
 namespace Feeding.Module.Tests;
@@ -59,5 +60,31 @@ public class MoveTests(Containers containers)
         // Its ids go on from where they were.
         await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(5), Ebm = true, EbmMl = 90 });
         Assert.Equal(["1", "2"], await ReadAsync(database, "SELECT \"Id\" FROM feeding.\"FeedingEntries\" ORDER BY 1"));
+    }
+
+    /// <summary>Today's app hasn't the last few migrations, so they're applied to its records here, as Foyer starts.</summary>
+    [Fact]
+    public async Task What_an_older_version_kept_is_brought_up_to_date_as_it_starts()
+    {
+        var database = await containers.EmptyDatabaseAsync();
+        await using (var old = new FeedingContext(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(database).Options))
+        {
+            await old.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync("20260526120612_AddPersistenceTables", Ct);
+            await old.Database.ExecuteSqlRawAsync("""
+                INSERT INTO "SleepSessions" ("StartTime", "EndTime", "DurationMinutes", "CreatedAt", "IsDeleted") VALUES (now() - interval '3 hours', now() - interval '2 hours', 60, now(), false);
+                INSERT INTO "Medicines" ("Name", "IntervalHours", "IsActive", "SortOrder", "CreatedAt", "IsDeleted") VALUES ('Panadol', 4, true, 1, now(), false);
+                INSERT INTO "MedicationDoses" ("MedicineId", "AdministeredAt", "CreatedAt", "IsDeleted") SELECT "Id", now() - interval '1 hour', now(), false FROM "Medicines" WHERE "Name" = 'Panadol';
+                """, Ct);
+        }
+
+        await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
+        await using var app = await FeedingApp.StartAsync(containers, database);
+        Assert.Contains("20261227113526_AddLumenClientIds", await ReadAsync(database, "SELECT \"MigrationId\" FROM feeding.\"__EFMigrationsHistory\""));
+        using var api = await app.ApiAsync();
+        Assert.Equal(60, Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps).Minutes);
+        Assert.Equal(MedicineState.Waiting, (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Single(m => m.Name == "Panadol").Status.State);
+        // And what those migrations are for works.
+        var sent = new Feed { Breast = true, ClientId = Rest.NewId() };
+        Assert.Equal((await api.PostAsync<Feed>("feeds", sent)).Id, (await api.PostAsync<Feed>("feeds", sent)).Id);
     }
 }

@@ -17,7 +17,7 @@ namespace Feeding.Module.Tests.Web;
 public class AccessTests(Containers containers)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static readonly string[] All = ["feeding.log", "feeding.medicines", "feeding.food", "feeding.baby", "feeding.lumen"];
+    private static readonly string[] All = ["feeding.log", "feeding.medicines", "feeding.food", "feeding.baby", "feeding.lumen", "feeding.camera"];
 
     /// <summary>Sam has only what's named.</summary>
     internal static async Task LeaveAsync(FeedingApp app, HttpClient browser, params string[] permissions)

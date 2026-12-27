@@ -1,9 +1,10 @@
 @page "/feeding/more"
+@inject Rights Rights
 <PageTitle>More</PageTitle>
 <div class="wrap narrow fd">
     <div class="head"><h1>More</h1></div>
     <section>
-        @foreach (var (path, name, about, icon) in Pages)
+        @foreach (var (path, name, about, icon) in Pages.Where(p => p.Item1 != "camera" || Rights.Camera))
         {
             <div class="li"><Icon Name="@icon" /><span class="grow"><a class="over-row" href="@($"/feeding/{path}")">@name</a><small>@about</small></span><Icon Name="right" /></div>
         }
