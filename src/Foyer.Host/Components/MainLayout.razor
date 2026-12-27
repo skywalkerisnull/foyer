@@ -78,7 +78,7 @@
             <nav class="tabs" aria-label="@here.Info.Name" style="@TabColours">
                 @foreach (var tab in here.Info.Tabs.Where(t => t.Needs is null || Context.User.May(t.Needs)))
                 {
-                    <a class="tab@(tab.Plus ? " plus" : null)" href="@tab.Path" data-panel="@tab.Plus" aria-current="@(tab == current ? "page" : null)"><span><Icon Name="@tab.Icon" /></span>@tab.Name@if (tab.Badge is not null && here.Answering){<em hx-get="@tab.Badge" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></em>}</a>
+                    <a class="@(tab.Plus ? "tab plus" : tab.GivesWay ? "tab gives-way" : "tab")" href="@tab.Path" data-panel="@tab.Plus" aria-current="@(tab == current ? "page" : null)"><span><Icon Name="@tab.Icon" /></span>@tab.Name@if (tab.Badge is not null && here.Answering){<em hx-get="@tab.Badge" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></em>}</a>
                 }
             </nav>
         }

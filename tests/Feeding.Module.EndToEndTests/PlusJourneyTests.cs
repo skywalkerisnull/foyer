@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using System.Text.Json;
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests;
 using Feeding.Module.Tests.Api;
@@ -79,8 +81,15 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
     [Fact]
     public async Task The_main_screen_filled_in()
     {
-        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var app = await FeedingApp.StartAsync(Containers, null, "--Ecowitt:NurseryChannel=1");
         using var api = await app.ApiAsync();
+        await using (var db = new Npgsql.NpgsqlConnection(app.Tables))
+        {
+            await db.OpenAsync(TestContext.Current.CancellationToken);
+            await using var read = new Npgsql.NpgsqlCommand("""INSERT INTO "EnvironmentReadings" ("RecordedAt", "Channel", "SensorName", "TemperatureCelsius", "HumidityPercent", "Source") VALUES (now(), 1, 'Nursery', 20.4, 48, 'Ecowitt')""", db);
+            await read.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, BreastMinutes = 12, Formula = true, FormulaMl = 110, Time = Rest.Ago(3.5) });
         await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small, Time = Rest.Ago(6.5) });
         await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(3), EndTime = Rest.Ago(1.2) });
@@ -94,6 +103,9 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         {
             await using var visit = await Visit.StartAsync(Browsers, app, true, width, dark);
             await visit.LooksRightAsync($"main-{width}-{(dark ? "dark" : "light")}");
+            // How it stands, what to log and the day so far, all without scrolling, as in today's app.
+            var (sums, tabs) = (await visit.Page.Locator(".sums").BoundingBoxAsync(), await visit.Page.Locator("nav.tabs").BoundingBoxAsync());
+            Assert.True(sums!.Y + sums.Height <= (width == 390 ? tabs!.Y : 844), $"The day so far ends at {sums.Y + sums.Height}, and the tabs begin at {tabs!.Y}.");
             var cell = visit.Page.Locator("details.al", new() { HasText = "Egg" });
             await cell.Locator("summary").ClickAsync();
             await Expect(cell).ToContainTextAsync("Last had today");
@@ -103,5 +115,38 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
             await visit.Page.Locator("#live-last").GetByRole(AriaRole.Link, new() { Name = "Last feed" }).ClickAsync();
             await Expect(visit.Page.GetByRole(AriaRole.Heading, new() { Name = "Log a feed" })).ToBeVisibleAsync();
         }
+    }
+
+    /// <summary>With a tab too many for a phone, the charts are under More there.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task The_plus_is_in_the_middle_of_a_phone(bool camera)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        if (!camera)
+        {
+            using var api = await app.ApiAsync();
+            var ct = TestContext.Current.CancellationToken;
+            var sam = (await api.GetFromJsonAsync<JsonElement>("/v1/people", ct)).GetProperty("people").EnumerateArray().Single(p => string.Equals(p.GetProperty("name").GetString(), "sam", StringComparison.OrdinalIgnoreCase)).GetProperty("id").GetString();
+            using var changed = await api.PatchAsJsonAsync($"/v1/people/{sam}/access", new { changes = new Dictionary<string, bool> { ["feeding.camera"] = false } }, ct);
+            Assert.True(changed.IsSuccessStatusCode);
+            await Task.Delay(1500, ct); // What someone may do is a second old at most.
+            await page.GotoAsync(app.Address + "feeding/today");
+        }
+
+        var plus = await page.Locator("nav.tabs .plus span").First.BoundingBoxAsync();
+        Assert.InRange(plus!.X + plus.Width / 2, 194, 196);
+        var tabs = page.Locator("nav.tabs");
+        await Expect(tabs.GetByRole(AriaRole.Link, new() { Name = "Camera" })).ToBeVisibleAsync(new() { Visible = camera });
+        await Expect(tabs.GetByRole(AriaRole.Link, new() { Name = "Charts" })).ToBeVisibleAsync(new() { Visible = !camera });
+        await tabs.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Charts" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Charts", Level = 1 })).ToBeVisibleAsync();
+        // The lit tab is where it was found.
+        await Expect(tabs.GetByRole(AriaRole.Link, new() { Name = camera ? "More" : "Charts" })).ToHaveCSSAsync("font-weight", "720");
+        await visit.LooksRightAsync($"tabs-{(camera ? "camera" : "none")}");
+        await page.SetViewportSizeAsync(1280, 844);
+        await Expect(tabs.GetByRole(AriaRole.Link, new() { Name = "Charts" })).ToBeVisibleAsync();
     }
 }
