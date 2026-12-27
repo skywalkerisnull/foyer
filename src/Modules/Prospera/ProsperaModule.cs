@@ -84,9 +84,6 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddHostedService<ImportDraftCleaner>();
         services.AddHostedService<AssistantCallCleaner>();
 
-        // gRPC says at "information" what it couldn't read, and quotes it: an amount or a name that was typed.
-        services.AddLogging(l => l.AddFilter("Grpc", LogLevel.Warning));
-
         // Prospera's own services only: a failure's message can quote what it was about, so it goes neither to the caller nor to the log.
         var grpc = services.AddGrpc();
         Guard<PeopleGrpcService>(grpc);

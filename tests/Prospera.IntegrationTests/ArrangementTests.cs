@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Npgsql;
@@ -33,7 +35,7 @@ public class ArrangementTests(Services services)
         "/prospera/_parts/card", "/prospera/_parts/attention",
     ];
 
-    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()]);
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
 
     /// <summary>An adult with something to find and something that needs a look.</summary>
     private static async Task<HttpClient> SetUpAsync(Arrangement foyer)
@@ -151,7 +153,7 @@ public class ArrangementTests(Services services)
     [InlineData(true)]
     public async Task Its_own_mcp_server_is_not_there(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()],
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null,
             "--Auth:AssistantAudience=prospera-assistant-api", "--Auth:AssistantScope=assistant_read", "--Auth:AssistantClientId=prospera-assistant", "--Auth:MockSignIn=true", "--Auth:InventedData=true");
         using var api = await foyer.ApiAsync("parent");
         using var adult = await foyer.SignInAsync("alex");
@@ -162,6 +164,45 @@ public class ArrangementTests(Services services)
         Assert.Contains(routes, r => r.Contains("prospera/v1/", StringComparison.Ordinal));
         Assert.DoesNotContain(routes, r => r.Contains("prospera/mcp", StringComparison.OrdinalIgnoreCase));
         Assert.False((await api.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant")).Available);
+    }
+
+    /// <summary>What was typed, looked for or quoted by a failure is in nobody's log: the front's no more than the part's.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task No_log_has_what_was_typed_or_what_a_failure_says(bool split)
+    {
+        var logs = new System.Collections.Concurrent.ConcurrentBag<LogCapture>();
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.AddSingleton<ILoggerProvider>(_ =>
+        {
+            var one = new LogCapture();
+            logs.Add(one);
+            return one;
+        }), "--Logging:LogLevel:Default=Information");
+        using var adult = await SetUpAsync(foyer);
+        await FoundAsync(adult);
+        using var api = await foyer.ApiAsync("parent");
+        using var refused = await api.PostAsync("/prospera/v1/transactions", new StringContent($$"""{"amount_cents":"{{Name}}"}""", Encoding.UTF8, "application/json"), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+        // A failure nobody expected, whose message quotes a name.
+        await using (var db = NpgsqlDataSource.Create(foyer.Database))
+        {
+            await using var fail = db.CreateCommand("""
+                CREATE FUNCTION prospera.quote_it() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'quoted: %', NEW.display_name; END $$;
+                CREATE TRIGGER quote_it BEFORE INSERT ON prospera.people FOR EACH ROW EXECUTE FUNCTION prospera.quote_it();
+                """);
+            await fail.ExecuteNonQueryAsync(Ct);
+        }
+
+        using var failed = await api.PostAsJsonAsync("/prospera/v1/people", new { display_name = Name + "-2" }, Ct);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.DoesNotContain("quoted", await failed.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+
+        var lines = logs.SelectMany(l => l.Lines).ToList();
+        Assert.Equal(split ? 2 : 1, logs.Count);
+        Assert.Contains(lines, l => l.Contains("Npgsql.PostgresException", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.Contains(Part, StringComparison.Ordinal) || l.Contains("quoted:", StringComparison.Ordinal));
     }
 
     /// <summary>Foyer's own server for assistants has nothing of Prospera's: no tool, no guide, and nothing by way of the tools that span the parts.</summary>

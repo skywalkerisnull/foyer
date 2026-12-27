@@ -157,6 +157,27 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         Assert.Equal(3, memory.WorkedOut - before);
     }
 
+    /// <summary>A part of Foyer has few connections. A forecast holds none while it is worked out, so pages that wait for one don't use them up.</summary>
+    [Fact]
+    public async Task Many_pages_at_once_fit_the_connections_a_part_has()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        var alex = ProsperaFixture.NewSubject();
+        using var api = await LoadDemoAsync(host, alex);
+        using var page = await ProsperaFixture.PageClientAsync(host, alex);
+        var limits = new Npgsql.NpgsqlConnectionStringBuilder(host.Services.GetRequiredKeyedService<Npgsql.NpgsqlDataSource>(Server.ProsperaModule.Id).ConnectionString);
+        Assert.Equal((10, 15), (limits.MaxPoolSize, limits.CommandTimeout));
+
+        string[] addresses = ["/prospera/overview", "/prospera/week", "/prospera/forecast", "/prospera/whatif", "/prospera/goals", "/prospera/transactions", "/prospera/accounts", "/prospera/flow"];
+        var answers = await Task.WhenAll(Enumerable.Range(0, 40).Select(async i =>
+        {
+            using var answer = await page.GetAsync(addresses[i % addresses.Length] + $"?time={i}", Ct);
+            return $"{addresses[i % addresses.Length]} {(int)answer.StatusCode}";
+        }));
+
+        Assert.All(answers, a => Assert.EndsWith(" 200", a, StringComparison.Ordinal));
+    }
+
     /// <summary>A table that is written whenever a page is opened would leave nothing remembered. Goes through every address there is.</summary>
     [Fact]
     public async Task Looking_moves_nothing_on()

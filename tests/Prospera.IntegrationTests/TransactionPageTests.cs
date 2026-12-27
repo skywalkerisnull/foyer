@@ -395,8 +395,8 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var page = await browser.GetByteArrayAsync(PageOf(account), Ct);
 
         // Accounts and people that other tests added are in its selects, and aren't its own weight.
-        // The limit is for the 50 rows: choices in every row once made it 291,000. What surrounds them, with the menu and buttons, may grow a little.
-        var own = Regex.Replace(System.Text.Encoding.UTF8.GetString(page), "<option.*?</option>", "", RegexOptions.Singleline);
+        // The limit is for the 50 rows: choices in every row once made it 291,000. What surrounds them may grow a little; Foyer's own bar and menu aren't counted.
+        var own = Regex.Replace(System.Text.Encoding.UTF8.GetString(page).Split("<main")[1], "<option.*?</option>", "", RegexOptions.Singleline);
         Assert.True(own.Length < 75_000, $"{own.Length} characters");
     }
 
