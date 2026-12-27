@@ -307,7 +307,7 @@ public class ArrangementTests(Services services)
             SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'prospera' AND c.relkind = 'r' AND NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'household_moved') ORDER BY 1
             """);
-        Assert.Equal(["__EFMigrationsHistory", .. HouseholdVersion.LeftOut, "household_version"], unwatched.Order(StringComparer.Ordinal));
+        Assert.Equal(((string[])["__EFMigrationsHistory", .. HouseholdVersion.LeftOut, "household_version"]).Order(StringComparer.Ordinal), unwatched.Order(StringComparer.Ordinal));
         Assert.Equal(["1"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.budgets"));
         Assert.NotEqual(["0"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.categories"));
     }

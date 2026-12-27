@@ -138,7 +138,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         await using var host = fixture.OnNewDatabase(Today);
         using var api = await LoadDemoAsync(host);
         var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
-        Assert.Equal(["assistant_calls"], HouseholdVersion.LeftOut);
+        Assert.Equal(["assistant_calls", "sent_forms"], HouseholdVersion.LeftOut);
         foreach (var table in HouseholdVersion.LeftOut)
         {
             // It may be one that only a newer version has. It loses a trigger it was given before it was left out.
@@ -146,7 +146,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
             await SqlAsync(host, $"CREATE TRIGGER household_moved AFTER INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION household_moved()");
             await WatchAsync(host);
             Assert.Empty(await ListAsync(host, $"""SELECT tgname::text AS "Value" FROM pg_trigger WHERE tgrelid = '{table}'::regclass AND NOT tgisinternal"""));
-            await SqlAsync(host, $"ALTER TABLE {table} RENAME TO not_there");
+            await SqlAsync(host, $"ALTER TABLE {table} RENAME TO not_there_{table}");
         }
 
         var memory = MemoryOf(host);

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
 
@@ -56,6 +57,23 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("Nothing recurring yet", page);
         foreach (var kind in new[] { "bill", "income", "transfer" }) Assert.Contains($"href=\"/prospera/recurring/add?kind={kind}\"", page);
         Assert.Matches("<h1[^>]*>Bills and income</h1>", page);
+    }
+
+    [Fact]
+    public async Task Sent_twice_an_item_and_a_goal_are_added_once()
+    {
+        var item = await browser.ReadPageAsync("/prospera/recurring/add?kind=bill");
+        var goal = await browser.ReadPageAsync("/prospera/goals/add");
+        for (var i = 0; i < 2; i++)
+        {
+            using var added = await browser.SendAsync(Pages.FormRequest(item, "/prospera/recurring/add", Typed()), Ct);
+            using var set = await browser.SendAsync(Pages.FormRequest(goal, "/prospera/goals/add", ("name", "Trip"), ("account_id", account.Id), ("target_cents", "3,000")), Ct);
+            Assert.Equal((HttpStatusCode.Redirect, "/prospera/goals"), (set.StatusCode, set.Headers.Location?.OriginalString));
+            Assert.Equal(HttpStatusCode.Redirect, added.StatusCode);
+        }
+
+        Assert.Single(await ItemsAsync());
+        Assert.Single(Regex.Matches(await browser.ReadPageAsync("/prospera/goals"), "href=\"/prospera/goals/[0-9a-f-]{36}[^>]*>Trip<"));
     }
 
     [Fact]

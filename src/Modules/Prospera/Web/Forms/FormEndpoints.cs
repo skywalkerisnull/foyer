@@ -11,7 +11,8 @@ internal static class FormEndpoints
     /// <summary>
     /// Maps a form's post. The handler calls the API; when that works, the browser goes back to the page, or gets what the
     /// handler returns (an htmx fragment, or a redirect elsewhere). When the API refuses, the page is shown again with the
-    /// form open, what was typed, and what is wrong. Forged posts are refused, with form parameters or without.
+    /// form open, what was typed, and what is wrong. Forged posts are refused, with form parameters or without. A form that is sent twice is
+    /// done once (<see cref="SentForms"/>).
     /// </summary>
     /// <param name="app">Prospera's own routes, which begin with its first piece already.</param>
     /// <param name="pattern">The form's whole address. Its parameters include those of the page.</param>
@@ -30,7 +31,7 @@ internal static class FormEndpoints
         return form
             .WithMetadata(metadata, new RequireAntiforgeryTokenAttribute())
             .AddEndpointFilter(LinkedPerson.RequireAsync)
-            .AddEndpointFilter(RunAsync)
+            .AddEndpointFilter((invocation, next) => RunAsync(invocation, next, changes))
             .WithOrder(-1); // before the page at the same address, which would take a post too
     }
 
@@ -46,13 +47,20 @@ internal static class FormEndpoints
     /// <summary>For a handler to return: the form's page, shown from this post. The page reads what was sent from the request.</summary>
     public static IResult ShowPage() => new PageAgain(StatusCodes.Status200OK);
 
-    private static async ValueTask<object?> RunAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    private static async ValueTask<object?> RunAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next, bool changes)
     {
         var context = invocation.HttpContext;
         if (context.Features.Get<IAntiforgeryValidationFeature>() is not { IsValid: true }) return Results.BadRequest();
+        using var sent = changes ? await context.RequestServices.GetRequiredService<SentForms>().ClaimAsync(context) : null;
+        if (sent is { IsUnsure: true })
+        {
+            return await RefuseAsync(StatusCodes.Status409Conflict, "Something went wrong while this was being saved, so it may be saved already. Look for it first. If it isn't there, send this again.");
+        }
+
+        if (sent is { Answer: { } before }) return AnswerAgain(before);
         try
         {
-            var result = await next(invocation);
+            var result = sent is null ? await next(invocation) : await DoAsync(sent);
             var then = result is null or EmptyHttpResult ? FormPage.Of(context) : (result as RedirectHttpResult)?.Url;
             if (then is null) return result;
             if (!context.Request.IsFromPanel()) return result is RedirectHttpResult ? result : Results.Redirect(then);
@@ -75,6 +83,47 @@ internal static class FormEndpoints
         catch (ApiNotFoundException)
         {
             return await RefuseAsync(StatusCodes.Status409Conflict, "That is no longer here, so nothing was saved.", gone: true);
+        }
+
+        // Seen through once it is begun, though whoever sent it may have gone: only then is it known whether it was done.
+        async Task<object?> DoAsync(SentClaim sent)
+        {
+            context.RequestAborted = CancellationToken.None;
+            for (var i = 0; i < invocation.Arguments.Count; i++) if (invocation.Arguments[i] is CancellationToken) invocation.Arguments[i] = CancellationToken.None;
+            object? result;
+            try
+            {
+                result = await next(invocation);
+            }
+            catch (Exception ex)
+            {
+                // Without an answer from the API it may have been done all the same, and of two writes the first may have been.
+                var isPart = invocation.Arguments.OfType<ProsperaApiClient>().Any(a => a.HasWritten);
+                if (!isPart && ex is not (HttpRequestException { StatusCode: null } or OperationCanceledException)) await sent.ForgetAsync();
+                throw;
+            }
+
+            var headers = context.Response.Headers;
+            // The form's page shown again has only asked for more.
+            if (result is PageAgain) await sent.ForgetAsync();
+            else await sent.DoneAsync(new((result as RedirectHttpResult)?.Url, headers["X-Prospera-Said"], headers["HX-Redirect"]));
+            return result;
+        }
+
+        IResult AnswerAgain(SentAnswer before)
+        {
+            var headers = context.Response.Headers;
+            if (before.Go is not null)
+            {
+                headers["HX-Redirect"] = before.Go;
+                return Results.Ok();
+            }
+
+            var then = before.Then ?? FormPage.Of(context);
+            if (!context.Request.IsFromPanel()) return Results.Redirect(then);
+            if (before.Said is not null) headers["X-Prospera-Said"] = before.Said;
+            headers["X-Prospera-Then"] = then;
+            return Results.NoContent();
         }
 
         async Task<IResult> RefuseAsync(int status, string message, IReadOnlyDictionary<string, string>? errors = null, bool gone = false)
