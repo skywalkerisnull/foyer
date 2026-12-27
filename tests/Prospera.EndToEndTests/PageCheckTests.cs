@@ -56,14 +56,14 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}")
-            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
+        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", $"/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}")
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring/add?kind=bill", "/recurring?show=weeks", "/recurring?show=all", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
                 imported, imported + "?remove=true", asking]).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
         var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
         var from = new DateOnly(sharing.Earliest.Year, sharing.Earliest.Month, sharing.Earliest.Day).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle?from={from}&category={scene.Category("Groceries")}"]);
+        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle/start?from={from}&category={scene.Category("Groceries")}"]);
         var joint = Prospera.Server.Data.BudgetEntity.JointId.ToString();
         await scene.Api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest
         {
@@ -116,6 +116,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
                     .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
                 {
                     var link = page.Locator($"#app a[data-panel][href='{href}']").First;
+                    await link.EvaluateAsync("a => { for (let fold = a.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true; }");
                     if (await link.EvaluateAsync<string?>("a => a.closest('[popover]')?.id") is { } menu) await page.ClickAsync($"[popovertarget='{menu}']");
                     await link.ClickAsync();
                     await Assertions.Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();

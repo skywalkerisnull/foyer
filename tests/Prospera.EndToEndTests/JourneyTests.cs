@@ -132,13 +132,13 @@ public class JourneyTests(E2eFixture fixture)
         var accountPage = page.Url;
         await page.GotoAsync(fixture.BaseUrl + "/week");
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "alex-" + tag }).ClickAsync();
-        await page.ClickAsync("summary:has-text('Add envelope')");
+        await page.OpenPanelAsync("Add envelope");
         var adding = page.Locator("form[action^='/week/add']");
         await adding.GetByLabel("Name", new() { Exact = true }).FillAsync("Householdgoodsandgroceriesandeverythingelse " + tag);
         await adding.GetByLabel("Each week").FillAsync("1234567.89");
         await adding.GetByLabel("Groceries", new() { Exact = true }).CheckAsync();
         await adding.GetByRole(AriaRole.Button, new() { Name = "Add envelope" }).ClickAsync();
-        await page.Locator(".env .env-name").First.ClickAsync();
+        await page.Locator(".envs .row-name").First.ClickAsync();
         await page.WaitForURLAsync("**/week/envelopes/*");
         var envelopePage = page.Url;
 
