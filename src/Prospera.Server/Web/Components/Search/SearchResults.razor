@@ -23,7 +23,8 @@ else
                 @foreach (var row in section.Rows)
                 {
                     <li>
-                        <a class="search-hit" href="@row.Href">
+                        @* What has a panel opens over the results. What was typed is in no address, so no query goes with it. *@
+                        <PanelLink Class="search-hit" Href="@row.Href" Query="false">
                             <Icon Name="@row.Icon" />
                             <span class="search-main">
                                 <span class="search-name">@row.Title</span>
@@ -41,7 +42,7 @@ else
                             {
                                 <span class="search-amount"><Money Cents="cents" Flow="row.Flow" />@if (row.Per.Length > 0) { <small>@row.Per</small> }</span>
                             }
-                        </a>
+                        </PanelLink>
                     </li>
                 }
             </ul>
