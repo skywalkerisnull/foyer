@@ -18,7 +18,7 @@ public class ImportFileFirstMigrationTests(ProsperaFixture fixture)
     {
         var ct = TestContext.Current.CancellationToken;
         var connection = fixture.NewDatabase();
-        await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(connection).Options);
+        await using var db = await ProsperaFixture.TablesAsync(connection);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261226161338_AddReconciliations", ct);
         var (account, done, draft, row, statement, person) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());

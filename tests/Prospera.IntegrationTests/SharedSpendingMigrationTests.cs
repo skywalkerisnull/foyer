@@ -13,7 +13,7 @@ public class SharedSpendingMigrationTests(ProsperaFixture fixture)
     public async Task What_is_stored_can_be_read_and_says_nothing_new()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(fixture.NewDatabase()).Options);
+        await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261226173137_ImportAmounts", ct);
         var (account, row) = (Guid.NewGuid(), Guid.NewGuid());
@@ -38,7 +38,7 @@ public class SharedSpendingMigrationTests(ProsperaFixture fixture)
     public async Task What_was_owed_at_the_start_is_kept()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(fixture.NewDatabase()).Options);
+        await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261226184433_AddSharedSpending", ct);
         var sam = Guid.NewGuid();

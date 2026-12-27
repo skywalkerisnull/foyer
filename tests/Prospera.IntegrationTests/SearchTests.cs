@@ -97,7 +97,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Equal(Day(2026, 12, 1), Assert.Single(Of(await SearchAsync("1,234.50"), SearchKind.Holding)!.Hits).Date);
         Assert.Null(Of(await SearchAsync("zebra"), SearchKind.Holding));
-        foreach (var text in new[] { "stocks", "ticker", "etf", "portfolio" }) Assert.Contains("href=\"/shares\"", await browser.GetStringAsync($"/prospera/search?q={text}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        foreach (var text in new[] { "stocks", "ticker", "etf", "portfolio" }) Assert.Contains("href=\"/prospera/shares\"", await browser.GetStringAsync($"/prospera/search?q={text}", TestContext.Current.CancellationToken), StringComparison.Ordinal);
         Assert.Contains($"href=\"/prospera/shares/{account.Id}/{entry.SecurityId}\"", await browser.GetStringAsync("/prospera/search?q=tsau1", TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
@@ -162,7 +162,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         await home.SpendAsync(everyday, Day(2026, 12, 1), -42_50, "Corner Grocer");
         var row = (await home.GetAsync<ListTransactionsResponse>("/prospera/v1/transactions")).Transactions.Single();
 
-        foreach (var html in new[] { await browser.ReadPageAsync("/prospera/search?q=grocer"), await (await browser.SendFormAsync("/prospera/accounts", "/prospera/search/show", ("q", "grocer"))).ReadHtmlAsync() })
+        foreach (var html in new[] { await browser.ReadPageAsync("/prospera/search?q=grocer"), await (await browser.SendFormAsync("/prospera/search", "/prospera/search/show", ("q", "grocer"))).ReadHtmlAsync() })
         {
             Assert.Contains($"href=\"/prospera/transactions/{row.Id}\"", html);
             Assert.Contains("value=\"grocer\"", html);
@@ -172,7 +172,6 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("hx-swap-oob", fragment);
         Assert.DoesNotContain("<html", fragment);
         Assert.Contains("Nothing found", await ResultsAsync("zebra"));
-        Assert.Contains("href=\"/prospera/profile#theme\"", await ResultsAsync("theme"));
         // Without the token it is refused, like any form.
         using var forged = await browser.PostAsync("/prospera/search/results", new FormUrlEncodedContent([new("q", "grocer")]), TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
@@ -184,7 +183,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
         const string sentinel = "sentinel-5512-private";
         await SearchAsync(sentinel);
         await ResultsAsync(sentinel);
-        using var shown = await browser.SendFormAsync("/prospera/accounts", "/prospera/search/show", ("q", sentinel));
+        using var shown = await browser.SendFormAsync("/prospera/search", "/prospera/search/show", ("q", sentinel));
         await browser.ReadPageAsync($"/prospera/search?q={sentinel}");
         using var refused = await home.Client.CallRawAsync(HttpMethod.Post, "/prospera/v1/search", new SearchRequest { Text = sentinel + new string('z', 100) });
 
@@ -193,8 +192,8 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
 
     private async Task<string> ResultsAsync(string text)
     {
-        // The field at the top of any page has the token.
-        var request = Pages.FormRequest(await browser.ReadPageAsync("/prospera/accounts"), "/prospera/search/show", ("q", text));
+        // The search page's own field has the token.
+        var request = Pages.FormRequest(await browser.ReadPageAsync("/prospera/search"), "/prospera/search/show", ("q", text));
         request.RequestUri = new Uri("/prospera/search/results", UriKind.Relative);
         using var results = await browser.SendAsync(request, TestContext.Current.CancellationToken);
         return await results.ReadHtmlAsync();

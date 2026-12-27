@@ -177,7 +177,7 @@ public partial class SharedSpendingTests
         var page = await browser.ReadPageAsync(address);
 
         Assert.Contains("The newest purchases still unpaid on the cards then come to $1,240.00", Pages.Words(page));
-        var use = WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(page, "href=\"(/settle/start[?][^\"]*owed-[^\"]*)\"").Groups[1].Value);
+        var use = WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(page, "href=\"(/prospera/settle/start[?][^\"]*owed-[^\"]*)\"").Groups[1].Value);
         using var on = await browser.SendFormAsync(use, "/prospera/settle/on", ($"owed-{month.Alex}", "1240.00"));
         Assert.Equal("/prospera/settle", on.Headers.Location?.ToString());
         // And $180.00 since.

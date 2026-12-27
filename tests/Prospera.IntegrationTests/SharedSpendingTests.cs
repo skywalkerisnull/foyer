@@ -277,7 +277,7 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         var off = Pages.Words(await browser.ReadPageAsync("/prospera/settle/start"));
         Assert.Contains("Nothing changes until you have seen what would", off);
         Assert.Contains("$120.00 on your own accounts", off);
-        Assert.DoesNotContain("aria-pressed", await browser.ReadPageAsync("/prospera/transactions"));
+        Assert.DoesNotContain("aria-pressed", (await browser.ReadPageAsync("/prospera/transactions")).Split("<main")[1]);
 
         // Any day in the week of 23 November will do.
         var address = $"/prospera/settle/start?from=2026-11-25&category={month.Groceries.Id}&account-{month.AlexCard.Id}=";

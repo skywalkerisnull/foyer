@@ -65,6 +65,18 @@ public partial class ShellTests(ProsperaFixture fixture)
         Assert.Contains(new Server.ProsperaModule().Info.Tabs, t => t.Name == tab && (page == t.Path || t.Covers!.Contains(page)));
     }
 
+    /// <summary>PageTop has the token, the icons, the panel and why a form was refused: a page that writes its own heading needs it too.</summary>
+    [Fact]
+    public void Every_page_that_writes_its_own_title_has_what_goes_at_the_top()
+    {
+        var pages = Directory.GetFiles(Path.Combine(Root(), "src", "Modules", "Prospera", "Web", "Components"), "*.razor", SearchOption.AllDirectories);
+
+        Assert.Empty(pages.Where(p => OwnTitle().IsMatch(File.ReadAllText(p))).Select(Path.GetFileName));
+    }
+
+    [GeneratedRegex(@"</PageTitle>(?!\s*<PageTop\b)")]
+    private static partial Regex OwnTitle();
+
     private static string Part(string html, string from, string to)
     {
         var start = html.IndexOf(from, StringComparison.Ordinal);

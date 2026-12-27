@@ -16,14 +16,14 @@ public class PeoplePageTests(ProsperaFixture fixture)
 
         using var sent = await client.GetAsync("/prospera/people?a=1&b=2", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
-        Assert.Equal("/prospera/choose?return=%2Fpeople%3Fa%3D1%26b%3D2", sent.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/choose?return=%2Fprospera%2Fpeople%3Fa%3D1%26b%3D2", sent.Headers.Location!.OriginalString);
 
         using var chosen = await client.SendFormAsync(sent.Headers.Location.OriginalString, "/prospera/choose/link", ("person_id", "new"), ("new_display_name", subject));
         Assert.Equal("/prospera/people?a=1&b=2", chosen.Headers.Location!.OriginalString);
-        Assert.Contains($">{subject}, your menu<", await client.ReadPageAsync("/prospera/people?a=1&b=2"));
+        Assert.Contains($">{subject}<", await client.ReadPageAsync("/prospera/profile"));
 
         // It is settled: the question isn't asked again.
-        using var again = await client.GetAsync("/prospera/choose?return=%2Fpeople", TestContext.Current.CancellationToken);
+        using var again = await client.GetAsync("/prospera/choose?return=%2Fprospera%2Fpeople", TestContext.Current.CancellationToken);
         Assert.Equal("/prospera/people", again.Headers.Location!.OriginalString);
     }
 
@@ -53,15 +53,15 @@ public class PeoplePageTests(ProsperaFixture fixture)
         var sam = await AddAsync("sam");
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject(), link: false);
 
-        using var nobody = await client.SendFormAsync("/prospera/choose?return=%2Fpeople", "/prospera/choose/link", ("new_display_name", "typed"));
+        using var nobody = await client.SendFormAsync("/prospera/choose?return=%2Fprospera%2Fpeople", "/prospera/choose/link", ("new_display_name", "typed"));
         var html = await nobody.ReadHtmlAsync();
         Assert.Equal(HttpStatusCode.UnprocessableEntity, nobody.StatusCode);
         Assert.Contains("Choose who you are.", html);
         Assert.Contains("value=\"typed\"", html);
 
-        using var chosen = await client.SendFormAsync("/prospera/choose?return=%2Fpeople", "/prospera/choose/link", ("person_id", sam.Id), ("new_display_name", ""));
+        using var chosen = await client.SendFormAsync("/prospera/choose?return=%2Fprospera%2Fpeople", "/prospera/choose/link", ("person_id", sam.Id), ("new_display_name", ""));
         Assert.Equal("/prospera/people", chosen.Headers.Location!.OriginalString);
-        Assert.Contains($">{sam.DisplayName}, your menu<", await client.ReadPageAsync("/prospera/people"));
+        Assert.Contains($">{sam.DisplayName}<", await client.ReadPageAsync("/prospera/profile"));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class PeoplePageTests(ProsperaFixture fixture)
         using var next = await client.GetAsync(unlinked.Headers.Location, TestContext.Current.CancellationToken);
 
         Assert.Equal("/prospera/people", unlinked.Headers.Location!.OriginalString);
-        Assert.Equal("/prospera/choose?return=%2Fpeople", next.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/choose?return=%2Fprospera%2Fpeople", next.Headers.Location!.OriginalString);
         Assert.Contains(me.Id, await client.ReadPageAsync("/prospera/choose"));
     }
 

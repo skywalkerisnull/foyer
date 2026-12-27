@@ -29,10 +29,12 @@
   }
   // These sit beside #app, which is what a page swap replaces, or in the panel that is open over it with the chart: only what is in
   // that can be seen and read out.
-  var tip = make('div', 'chart-tip', document.body);
+  // Its styles stop at .prospera, so by the page it has one of its own.
+  var beside = make('div', 'prospera', document.body);
+  var tip = make('div', 'chart-tip', beside);
   tip.hidden = true;
   tip.setAttribute('aria-hidden', 'true');
-  var spoken = make('div', 'visually-hidden', document.body);
+  var spoken = make('div', 'visually-hidden', beside);
   spoken.setAttribute('aria-live', 'polite');
 
   // ---- What a drawing holds ----
@@ -146,7 +148,7 @@
   function show(plot, svg, at, by) {
     var model = modelOf(svg), point = model.points[at];
     if (current && current.svg === svg && current.at === at && !tip.hidden) { current.by = by; return; }
-    var home = svg.closest('#over') || document.body;
+    var home = svg.closest('#over') || beside;
     if (tip.parentNode !== home) home.append(tip, spoken);
     unmark();
     current = { plot: plot, svg: svg, at: at, by: by };
@@ -189,7 +191,7 @@
       down = above >= EDGE ? above : below + high <= low ? below : middle > window.innerHeight / 2 ? EDGE : low - high;
     }
     // Within the page, so that it moves with the chart as the page scrolls.
-    var over = tip.parentNode !== document.body; // in a panel it follows below
+    var over = tip.parentNode !== beside; // in a panel it follows below
     seen = box.top;
     tip.style.left = left + (over ? 0 : window.scrollX) + 'px';
     tip.style.top = down + (over ? 0 : window.scrollY) + 'px';
@@ -198,7 +200,7 @@
   // A panel scrolls inside the window, so there it is moved along with its chart.
   var seen = 0;
   document.addEventListener('scroll', function () {
-    if (!current || tip.parentNode === document.body) return;
+    if (!current || tip.parentNode === beside) return;
     var top = current.svg.getBoundingClientRect().top;
     tip.style.top = parseFloat(tip.style.top) + top - seen + 'px';
     seen = top;

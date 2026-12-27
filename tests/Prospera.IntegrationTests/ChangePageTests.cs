@@ -156,5 +156,5 @@ public partial class ChangePageTests(ProsperaFixture fixture)
     private static int Rows(string html) => Row().Count(html);
 
     [System.Text.RegularExpressions.GeneratedRegex("<li id=\"change-\\d+")] private static partial System.Text.RegularExpressions.Regex Row();
-    [System.Text.RegularExpressions.GeneratedRegex("href=\"(/changes[^\"#]*)[^\"]*\">(Show 25 more|Older|Look further back)")] private static partial System.Text.RegularExpressions.Regex More();
+    [System.Text.RegularExpressions.GeneratedRegex("href=\"(/prospera/changes[^\"#]*)[^\"]*\">(Show 25 more|Older|Look further back)")] private static partial System.Text.RegularExpressions.Regex More();
 }

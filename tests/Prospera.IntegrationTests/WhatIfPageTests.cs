@@ -363,7 +363,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.DoesNotContain("<path class=\"line", none);
         Assert.DoesNotContain(" checked", none);
         // Another period keeps it that way.
-        Assert.Matches("href=\"/whatif\\?years=10[^\"]*chosen=true\"", none);
+        Assert.Matches("href=\"/prospera/whatif\\?years=10[^\"]*chosen=true\"", none);
     }
 
     [Fact]

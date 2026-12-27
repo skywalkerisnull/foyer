@@ -15,7 +15,7 @@ public class RecurringAmountsMigrationTests(ProsperaFixture fixture)
     public async Task Every_item_keeps_its_amount()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(fixture.NewDatabase()).Options);
+        await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261225123117_LetEnvelopesTakeOver", ct);
         var (from, to, income, spending) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());

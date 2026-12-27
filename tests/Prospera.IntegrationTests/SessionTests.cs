@@ -24,10 +24,10 @@ public class SessionTests(ProsperaFixture fixture)
         await fixture.LinkAsync(username);
         using var client = await ProsperaFixture.PageClientAsync(factory, username);
 
-        // The mock provider's tokens last an hour, well inside the 12-hour cap.
-        clock.Ahead = TimeSpan.FromMinutes(59);
+        // The mock provider's tokens last 12 hours.
+        clock.Ahead = TimeSpan.FromMinutes(12 * 60 - 1);
         using var during = await client.GetAsync("/prospera/overview?month=2026-11", Ct);
-        clock.Ahead = TimeSpan.FromMinutes(61);
+        clock.Ahead = TimeSpan.FromMinutes(12 * 60 + 1);
         using var after = await client.GetAsync("/prospera/overview?month=2026-11", Ct);
 
         Assert.Equal(HttpStatusCode.OK, during.StatusCode);
@@ -54,8 +54,9 @@ public class SessionTests(ProsperaFixture fixture)
         var page = await client.ReadPageAsync("/prospera/people/add?from=here");
         var tooLate = ProsperaFixture.NewSubject("too-late");
 
-        clock.Ahead = TimeSpan.FromMinutes(61);
+        clock.Ahead = TimeSpan.FromMinutes(12 * 60 + 1);
         var post = Pages.FormRequest(page, "/prospera/people/add", ("display_name", tooLate));
+        post.Headers.Referrer = new Uri("http://localhost/prospera/people?from=here");
         if (htmx) post.Headers.Add("HX-Request", "true");
         var answer = await client.SendAsync(post, Ct);
         if (htmx)

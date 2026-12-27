@@ -52,10 +52,13 @@
     var page = kept[keyOf(href)];
     return page && Date.now() - page.at < FRESH ? page : null;
   }
+  // As htmx asks for a whole page: signed out, that is answered 401 and not with a sign-in on another site, which can't be followed here.
+  function asking(how) { return { 'X-Prospera-Page': how, 'HX-Request': 'true', 'HX-Boosted': 'true' }; }
+
   // Whole when nobody waits for it, and when it is to open at a place in it, which has to be there.
   function ask(href, whole) {
     var key = keyOf(href), page = { at: Date.now(), ahead: whole === 'ahead' };
-    page.html = fetch(key, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Prospera-Page': whole || href !== key ? 'whole' : '1' } }).then(function (r) {
+    page.html = fetch(key, { credentials: 'same-origin', cache: 'no-store', headers: asking(whole || href !== key ? 'whole' : '1') }).then(function (r) {
       if (!r.ok || r.redirected || !/^text\/html/.test(r.headers.get('Content-Type') || '')) throw new Error('not a page');
       return r.text();
     }).then(function (html) { page.done = true; return html; });
@@ -230,7 +233,7 @@
         if (at === 0 && template) part.prepend(template.content.cloneNode(true));
       });
     }
-    fetch(here, { credentials: 'same-origin', cache: 'no-store', signal: mine.signal, headers: { 'X-Prospera-Page': 'whole' } }).then(function (r) {
+    fetch(here, { credentials: 'same-origin', cache: 'no-store', signal: mine.signal, headers: asking('whole') }).then(function (r) {
       if (r.status === 401 || r.redirected) { if (filling === mine) location.replace(here); return null; } // signs in again
       if (!r.ok) throw new Error('no page');
       return r.text();

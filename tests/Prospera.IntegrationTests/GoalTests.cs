@@ -263,7 +263,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task Goals_from_before_envelopes_could_have_them_are_kept()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(fixture.NewDatabase()).Options);
+        await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261225214504_AddGoals", ct);
         var (account, goal) = (Guid.NewGuid(), Guid.NewGuid());

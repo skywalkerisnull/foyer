@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
@@ -29,7 +30,7 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <summary>A role for <see cref="ApiClientAsync"/>: one of the household's children.</summary>
     public const string Child = "child";
 
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off").Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
@@ -74,8 +75,29 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <param name="assistants">Whether AI assistants get in, which Foyer has no way for.</param>
     public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false) => new(NewDatabase(), Issuer, today, assistants);
 
-    /// <summary>How to connect to a database that isn't there yet. The first migration makes it.</summary>
-    public string NewDatabase() => new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" }.ConnectionString;
+    /// <summary>How to connect to a new, empty database.</summary>
+    public string NewDatabase()
+    {
+        var name = $"own_{Guid.NewGuid():N}";
+        using var maintenance = new Npgsql.NpgsqlConnection(postgres.GetConnectionString());
+        maintenance.Open();
+        using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {name}", maintenance);
+        create.ExecuteNonQuery();
+        return new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name }.ConnectionString;
+    }
+
+    /// <summary>Prospera's tables with none of the server's start-up, for a migration at a time: in a schema of their own, as the module has them.</summary>
+    internal static async Task<Server.Data.ProsperaDbContext> TablesAsync(string connection)
+    {
+        await using (var database = Npgsql.NpgsqlDataSource.Create(connection))
+        {
+            await using var prepare = database.CreateCommand("CREATE SCHEMA IF NOT EXISTS prospera; CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public");
+            await prepare.ExecuteNonQueryAsync();
+        }
+
+        var own = new Npgsql.NpgsqlConnectionStringBuilder(connection) { SearchPath = "prospera" }.ConnectionString;
+        return new(new DbContextOptionsBuilder<Server.Data.ProsperaDbContext>().UseNpgsql(own, n => n.MigrationsHistoryTable("__EFMigrationsHistory", "prospera")).Options);
+    }
 
     /// <summary>A client-credentials token whose claims the mock provider picks by <paramref name="scope"/>.</summary>
     public Task<string> AccessTokenAsync(string scope, string subject) => TokenAsync(scope, subject);
@@ -95,7 +117,8 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <summary>The same, for another host.</summary>
     public async Task<HttpClient> ApiClientAsync(WebApplicationFactory<Program> factory, string? role, string subject)
     {
-        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        // A whole address, as everything here has, starts from the root all the same. The pages' own client is given the rest of one.
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("http://localhost/prospera/") });
         if (role is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await TokenAsync(role, subject));

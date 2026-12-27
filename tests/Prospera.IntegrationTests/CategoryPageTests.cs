@@ -207,7 +207,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
 
         using var run = await browser.SendFormAsync(Rules, "/prospera/rules/run");
 
-        Assert.Matches("^/categories\\?view=rules&ran=[1-9]", run.Headers.Location!.OriginalString);
+        Assert.Matches("^/prospera/categories\\?view=rules&ran=[1-9]", run.Headers.Location!.OriginalString);
         Assert.Contains("given a category.", await browser.ReadPageAsync(run.Headers.Location!.OriginalString));
         Assert.Equal(category.Id, (await home.ReadAsync(row)).CategoryId);
     }

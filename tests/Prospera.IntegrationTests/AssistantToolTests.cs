@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Server;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Mcp;
 using static Prospera.IntegrationTests.AssistantScene;
 
@@ -217,7 +218,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await AllAnswer();
 
         // Someone who starts signing in later hasn't agreed.
-        var kim = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("kim"));
+        var kim = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, ProsperaFixture.NewSubject("kim"));
         var person = await kim.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
         await AllRefuse("a new person signs in");
         await scene.AllowAsync(kim);
@@ -228,7 +229,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         await AllRefuse("someone was unlinked");
         await scene.Sam.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest()).AssertRefusedAsync(Grpc.Core.StatusCode.FailedPrecondition);
         await AllRefuse("someone has no sign-in");
-        var next = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("next"));
+        var next = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, ProsperaFixture.NewSubject("next"));
         await next.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = person.Id });
         await AllRefuse("another sign-in took a person over");
         await scene.BothAllowAsync();
@@ -603,9 +604,9 @@ public class AssistantToolTests(ProsperaFixture fixture)
     [Fact]
     public async Task A_household_of_one_can_turn_it_on()
     {
-        await using var host = fixture.OnNewDatabase();
+        await using var host = fixture.OnNewDatabase(assistants: true);
         var subject = ProsperaFixture.NewSubject("only");
-        using var only = await fixture.ApiClientAsync(host, "member", subject);
+        using var only = await fixture.ApiClientAsync(host, ProsperaRoles.Member, subject);
         await only.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Only" });
 
         Assert.True((await only.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest())).On);
@@ -687,7 +688,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
             return await db.SaveChangesAsync(Ct);
         }, scene.Host);
 
-        using var next = await fixture.ApiClientAsync(scene.Host, "member", ProsperaFixture.NewSubject("kim"));
+        using var next = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, ProsperaFixture.NewSubject("kim"));
         await next.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = kim.Id });
 
         Assert.False((await next.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant")).People.Single(p => p.PersonId == kim.Id).Agreed);

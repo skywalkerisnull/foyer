@@ -141,7 +141,7 @@ public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.All(flow.Movements, m => Assert.Contains(FlowEndKind.NotSorted, new[] { m.From.Kind, m.To.Kind }));
         var page = await PageAsync("/prospera/flow?date=2026-11-09");
         Assert.Contains("3 movements look like transfers between your accounts and aren't linked ($800.00)", Pages.Words(page));
-        Assert.Contains("href=\"/transfers\"", page);
+        Assert.Contains("href=\"/prospera/transfers\"", page);
         // Neither side is claimed as money in from outside.
         Assert.Contains("$0.00 came in from outside and $0.00 went out. Not sorted yet: $400.00 in and $800.00 out.", Pages.Words(page));
 

@@ -177,7 +177,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
 
         Assert.Matches($"(?s)Interest, Home loan.*?href=\"/prospera/accounts/{loan.Id}/terms\\?from=forecast\"[^>]*>See its details", next);
         // Each account's link opens what it says, without being sent on.
-        var links = Regex.Matches(next, "href=\"(/accounts/[^\"]+)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).Distinct().ToList();
+        var links = Regex.Matches(next, "href=\"(/prospera/accounts/[^\"]+)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).Distinct().ToList();
         Assert.NotEmpty(links);
         foreach (var link in links)
         {
@@ -256,8 +256,8 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         Assert.Contains($"{home.Sam.DisplayName}'s net worth in December 2036", html);
         Assert.DoesNotContain("Home loan", html);
         Assert.Matches("This is a rough start: (one detail|[0-9]+ details) would make it more accurate.", html);
-        Assert.Matches("(?s)<nav class=\"tabs\".*?href=\"/forecast\" aria-current=\"page\"", html);
-        Assert.Matches("(?s)<nav class=\"tabs\".*?href=\"/whatif\"", html);
+        Assert.Matches("(?s)<nav class=\"subtabs\".*?href=\"/prospera/forecast\" aria-current=\"page\"", html);
+        Assert.Matches("(?s)<nav class=\"subtabs\".*?href=\"/prospera/whatif\"", html);
     }
 
     /// <summary>
@@ -379,7 +379,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         var look = PanelsOf(await browser.ReadPageAsync("/prospera/forecast?years=5")).Single(p => p.Contains("id=\"look-head\""));
 
         // The first year began before the forecast, so its events aren't all of what went in.
-        var links = Regex.Matches(look, "<a[^>]*href=\"(/forecast/events[^\"]*)\"[^>]*>(?:[^<]*<span class=\"visually-hidden\">: )?See what goes in(?:</span>)?</a>").Select(m => m.Groups[1].Value).ToList();
+        var links = Regex.Matches(look, "<a[^>]*href=\"(/prospera/forecast/events[^\"]*)\"[^>]*>(?:[^<]*<span class=\"visually-hidden\">: )?See what goes in(?:</span>)?</a>").Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(warnings.Count - 1, links.Count);
         foreach (var (warning, href) in warnings.Skip(1).Zip(links)) Assert.Equal(MoneyText.Dollars(warning.Cents), await AddedUpAsync(href));
     }

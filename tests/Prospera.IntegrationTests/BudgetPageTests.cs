@@ -89,7 +89,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         var page = await browser.ReadPageAsync("/prospera/week");
         Assert.Contains("28 Dec Health insurance Bill, in no envelope −$368.00", Words(page));
         Assert.Contains("No pay or contribution is due this week. The next is on Thursday 31 December.", Words(await browser.ReadPageAsync("/prospera/week/plan")));
-        Assert.Contains("href=\"/recurring\"", page);
+        Assert.Contains("href=\"/prospera/recurring\"", page);
         Assert.Contains("Contributions in $2,300.00 $0.00", Words(await browser.ReadPageAsync("/prospera/week/plan?view=month")));
         Assert.DoesNotContain("afe to spend", await browser.ReadPageAsync("/prospera/week?date=2026-12-16"));
         Assert.DoesNotContain("$642.46", await browser.ReadPageAsync("/prospera/week/safe?date=2026-12-16"));
@@ -355,7 +355,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         var page = await browser.ReadPageAsync($"/prospera/week?budget={scene.Home.Sam.Id}");
 
         Assert.Contains($"only {scene.Home.Sam.DisplayName} owns", page);
-        Assert.Contains("href=\"/accounts\"", page);
+        Assert.Contains("href=\"/prospera/accounts\"", page);
         Assert.DoesNotContain("/prospera/week/add", page);
     }
 
@@ -543,10 +543,10 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
 
     private static string FormOf(string html, string action) => Regex.Match(html, $"""<form [^>]*action="{Regex.Escape(action)}".*?</form>""", RegexOptions.Singleline).Value;
 
-    [GeneratedRegex("""href="(/week/envelopes/[^"]*)"[^>]*>([^<]+)</a>""")]
+    [GeneratedRegex("""href="(/prospera/week/envelopes/[^"]*)"[^>]*>([^<]+)</a>""")]
     private static partial Regex EnvelopeLinks();
 
-    [GeneratedRegex("""href="(/week/transactions\?kind=unsorted[^"]*)""")]
+    [GeneratedRegex("""href="(/prospera/week/transactions\?kind=unsorted[^"]*)""")]
     private static partial Regex UnsortedLink();
 
     [GeneratedRegex("<[^>]*>")]
@@ -578,7 +578,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains($"This may be wrong. The latest transaction in {scene.Everyday.Name} is 18 days old.", page);
         Assert.Contains("No payment was found for Rent (10 Dec). If it was paid, this is too high.", page);
         var html = await browser.ReadPageAsync("/prospera/week/safe");
-        Assert.Contains("href=\"/import\">Import", html);
+        Assert.Contains("href=\"/prospera/import\">Import", html);
         Assert.Contains("href=\"/prospera/recurring#due\"", html);
         Assert.Contains("May be wrong: old balances and a missed bill.", Words(await browser.ReadPageAsync("/prospera/overview")));
 
@@ -669,7 +669,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         var said = page.IndexOf($"$2,300.00 due from {scene.Home.Alex.DisplayName} on 24 December isn't here yet, so it isn't counted. Import the latest files to bring this up to date.", StringComparison.Ordinal);
         Assert.InRange(said, 0, page.IndexOf("Safe to spend until", StringComparison.Ordinal));
         var panel = html[html.IndexOf("How safe to spend is worked out", StringComparison.Ordinal)..html.IndexOf("Safe to spend until", StringComparison.Ordinal)];
-        Assert.Contains("href=\"/import\"", panel);
+        Assert.Contains("href=\"/prospera/import\"", panel);
         Assert.Contains($"/prospera/recurring/{item.Id}", panel);
         Assert.Contains("$2,300.00 coming in isn't here yet, so it isn't counted.", Words(await browser.ReadPageAsync("/prospera/overview")));
     }

@@ -271,7 +271,7 @@ public partial class SharedSpendingTests
 
         var page = await browser.ReadPageAsync("/prospera/settle/months");
 
-        var links = System.Text.RegularExpressions.Regex.Matches(page, "href=\"(/week/transactions[^\"]*kind=paid-back[^\"]*)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
+        var links = System.Text.RegularExpressions.Regex.Matches(page, "href=\"(/prospera/week/transactions[^\"]*kind=paid-back[^\"]*)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)).ToList();
         Assert.NotEmpty(links);
         foreach (var link in links) Assert.Contains("$80.00", Pages.Words(await browser.ReadPageAsync(link)));
     }

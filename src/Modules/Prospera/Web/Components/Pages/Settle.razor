@@ -2,7 +2,6 @@
 @inject ProsperaApiClient Api
 @inject NavigationManager Navigation
 @if (names is null) { return; } @* still loading *@
-<PageTitle>Settling up · Prospera</PageTitle>
 @if (!sharing.On)
 {
     <PageHead Title="Settling up" />
@@ -18,6 +17,8 @@
     </div></section>
     return;
 }
+<PageTitle>Settling up · Prospera</PageTitle>
+<PageTop />
 <header class="lead">
     <h1 class="visually-hidden">Settling up</h1>
     <div class="owings">

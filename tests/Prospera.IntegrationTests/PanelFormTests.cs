@@ -88,7 +88,7 @@ public class PanelFormTests(ProsperaFixture fixture)
 
         var html = await client.ReadPageAsync("/prospera/people/add?a=1");
 
-        Assert.Contains("<main class=\"main main--panel\"", html);
+        Assert.Contains("<section id=\"panel\"", html);
         Assert.Contains("href=\"/prospera/people?a=1\" data-panel-close", html);
         Assert.Contains("action=\"/prospera/people/add?a=1\"", html);
         Assert.Contains("href=\"/prospera/people/add?a=1\" class=\"btn btn--primary\" data-panel", await client.ReadPageAsync("/prospera/people?a=1"));

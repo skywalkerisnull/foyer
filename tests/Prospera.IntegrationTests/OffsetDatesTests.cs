@@ -157,7 +157,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         await using (var admin = new Npgsql.NpgsqlConnection(new Npgsql.NpgsqlConnectionStringBuilder(own.ConnectionString) { Database = "postgres", Pooling = false }.ConnectionString))
         {
             await admin.OpenAsync(ct);
-            foreach (var sql in new[] { $"CREATE ROLE {name} LOGIN PASSWORD 'invented'", $"CREATE DATABASE {name} OWNER {name}" })
+            foreach (var sql in new[] { $"CREATE ROLE {name} LOGIN PASSWORD 'invented'", $"ALTER DATABASE {name} OWNER TO {name}" })
             {
                 await using var command = admin.CreateCommand();
                 command.CommandText = sql;
@@ -166,7 +166,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
         }
 
         (own.Username, own.Password) = (name, "invented");
-        await using var db = new ProsperaDbContext(new DbContextOptionsBuilder<ProsperaDbContext>().UseNpgsql(own.ConnectionString).Options);
+        await using var db = await ProsperaFixture.TablesAsync(own.ConnectionString);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261225220052_AddEnvelopeGoals", ct);
         var (debt, one, two) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
@@ -342,7 +342,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
             ("offset_account_ids", offset.Id), ($"offset_from_{offset.Id}", "2026-03-14"));
 
         Assert.True(sent.Headers.Location is not null, await sent.ReadHtmlAsync());
-        var id = sent.Headers.Location.OriginalString.Split('/', '?')[2];
+        var id = sent.Headers.Location.OriginalString.Split('/', '?')[3];
         Assert.Equal([Time(offset, Day(2026, 3, 14))], (await home.GetAsync<AccountTerms>($"/prospera/v1/accounts/{id}/terms")).Loan.OffsetPeriods.Periods);
     }
 }
