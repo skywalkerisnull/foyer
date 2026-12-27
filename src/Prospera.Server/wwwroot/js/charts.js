@@ -189,10 +189,20 @@
       down = above >= EDGE ? above : below + high <= low ? below : middle > window.innerHeight / 2 ? EDGE : low - high;
     }
     // Within the page, so that it moves with the chart as the page scrolls.
-    var over = tip.parentNode !== document.body; // it stays where it is on the screen
+    var over = tip.parentNode !== document.body; // in a panel it follows below
+    seen = box.top;
     tip.style.left = left + (over ? 0 : window.scrollX) + 'px';
     tip.style.top = down + (over ? 0 : window.scrollY) + 'px';
   }
+
+  // A panel scrolls inside the window, so there it is moved along with its chart.
+  var seen = 0;
+  document.addEventListener('scroll', function () {
+    if (!current || tip.parentNode === document.body) return;
+    var top = current.svg.getBoundingClientRect().top;
+    tip.style.top = parseFloat(tip.style.top) + top - seen + 'px';
+    seen = top;
+  }, { capture: true, passive: true });
 
   function unmark() {
     if (!current) return;
@@ -669,8 +679,13 @@
   document.addEventListener('focusout', function (event) {
     if (current && current.by === 'keys' && current.plot === event.target) hide();
   });
+  // Escape takes a tooltip away. One that the keys brought goes first, and only the next Escape closes the panel the chart is in.
   document.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') { if (current) hide(); return; }
+    if (event.key !== 'Escape' || !current) return;
+    if (current.by === 'keys') event.preventDefault();
+    hide();
+  }, true);
+  document.addEventListener('keydown', function (event) {
     if (!event.target.matches('[data-plot]') || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     var plot = event.target, svg = plot.querySelector('svg'), last = modelOf(svg).points.length - 1;
     var at = current && current.plot === plot ? current.at : null;

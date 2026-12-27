@@ -146,12 +146,23 @@ public class JourneyTests(E2eFixture fixture)
         await page.WaitForURLAsync("**/week/envelopes/*");
         var envelopePage = page.Url;
 
-        await page.GotoAsync(fixture.BaseUrl + "/whatif");
-        await page.ClickAsync("summary:has-text('New what-if')");
+        await page.GotoAsync(fixture.BaseUrl + "/goals/add");
+        await page.GetByLabel("Account or envelope").SelectOptionAsync(new Uri(accountPage).Segments[^1]);
+        await page.GetByLabel("What is it for?").FillAsync("Agoalwithalongunbrokennamethatgoeson " + tag);
+        await page.GetByLabel("Amount").FillAsync("9999999.99");
+        await page.ClickAsync("button:text-is('Add goal')");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Agoalwithalongunbrokennamethatgoeson " + tag }).ClickAsync();
+        await page.WaitForURLAsync("**/goals/*-*");
+        var goal = page.Url;
+
+        await page.GotoAsync(fixture.BaseUrl + "/whatif/add");
         await page.Locator("form[action^='/whatif/add'] input[name=name]").FillAsync(new string('w', 40) + tag);
         await page.ClickAsync("button:text-is('Create what-if')");
         await page.WaitForURLAsync(url => url.Contains("/whatif/", StringComparison.Ordinal));
         var whatIf = page.Url;
+        await page.GotoAsync(whatIf + "/changes/add?add=rates");
+        await page.ClickAsync("button:text-is('Add change')");
+        var change = await page.Locator(".change-rows a").First.GetAttributeAsync("href");
 
         await page.GotoAsync(fixture.BaseUrl + "/shares");
         await page.ClickAsync("summary:has-text('Add a shares account')");
@@ -185,7 +196,7 @@ public class JourneyTests(E2eFixture fixture)
         var rule = (await ruled.Last.GetAttributeAsync("href"))!.Split("/edit")[0];
 
         // Shared spending is off here, so no card payment has a page. PageCheckTests looks at that one.
-        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person, transaction, new Uri(imported).AbsolutePath, category, rule).Append(imported).Append("/categories?view=rules").ToList();
+        var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/settle", person, goal, change![..change!.LastIndexOf('/')], transaction, new Uri(imported).AbsolutePath, category, rule).Append(imported).Append("/categories?view=rules").ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
         await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));

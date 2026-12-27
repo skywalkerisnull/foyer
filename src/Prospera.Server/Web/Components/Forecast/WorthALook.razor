@@ -1,55 +1,77 @@
 @using Prospera.Server.Infrastructure
 @* Everything the forecast warns of, in plain words. The same warning about the same account is told once, with its other dates under it. *@
-<section class="panel" id="look" aria-labelledby="look-head">
-    <h2 id="look-head">Worth a look</h2>
+<section class="part" id="look" aria-labelledby="look-head">
+    <div class="part-head"><h2 id="look-head">Worth a look @if (About is not null) { <Explain Label="What these are about">@About</Explain> }</h2></div>
     @Note
-    @if (Run.Warnings.Count + old.Count == 0) { <p>Nothing stands out.</p> }
-    <ul class="list list--steps">
-        @foreach (var group in Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)))
-        {
-            var (first, rest) = (group.First(), group.Skip(1).ToList());
-            var (label, urgent, title, more) = Say(first, Ask.PersonId.Length > 0, CapConfirmed);
-            <li>
-                <span class="state @(urgent ? "state--maybe" : "state--seen")"><Icon Name="@(urgent ? "alert" : "info")" />@label</span>
-                <span class="list-main">@title<small>@more</small>
-                    @if (rest.Count > 0)
-                    {
-                        <details class="data-table"><summary>@(rest.Count == 1 ? "Once more" : $"{rest.Count} more times")</summary>
-                            @foreach (var again in rest) { <small>@Say(again, Ask.PersonId.Length > 0, CapConfirmed).More</small> }
-                        </details>
-                    }
-                </span>
-                @if (Link(first) is var (href, text)) { <a href="@href">@text</a> }
-            </li>
-        }
-        @foreach (var account in old)
-        {
-            <li>
-                <span class="state state--seen"><Icon Name="info" />Old value</span>
-                <span class="list-main">@account.Name was last valued on @DayText.Short(account.ValuedOn)<small>@OldMore</small></span>
-                <a href="/accounts/@account.Id">Record a value</a>
-            </li>
-        }
-    </ul>
+    @if (warnings.Count + old.Count == 0) { <p class="soft">Nothing stands out.</p> }
+    else
+    {
+        @if (few > 0) { <ul class="rows">@foreach (var row in Rows.Take(few)) { @row }</ul> }
+        @if (warnings.Count + old.Count is var all && all > few) { <details class="data-table"><summary>Show @(few == 0 ? all == 1 ? "it" : $"all {all}" : $"{all - few} more")</summary><ul class="rows">@foreach (var row in Rows.Skip(few)) { @row }</ul></details> }
+    }
     <EstimateNote />
 </section>
 
 @code {
     internal const string OldMore = "The forecast starts from that figure.";
-    private const int DaysUntilOld = 90;
+    private const int DaysUntilOld = 90, Few = 3, LongName = 70;
 
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
     [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
     /// <summary>Whether the cap on before-tax super has been checked with the tax office or in an Act.</summary>
     [Parameter] public bool CapConfirmed { get; set; }
 
+    /// <summary>What they are about, when it isn't plain.</summary>
+    [Parameter] public string? About { get; set; }
+
+    /// <summary>Whether all of it is said already where today's plan is, so that none has to lead here.</summary>
+    [Parameter] public bool IsKnown { get; set; }
+
+    /// <summary>How many show at first: those to act on, up to three.</summary>
+    private int few => IsKnown ? 0 : Math.Clamp(warnings.Count(g => Said(g[0]).Urgent), 1, Few);
+
     /// <summary>Words under the heading.</summary>
     [Parameter] public RenderFragment? Note { get; set; }
 
     private List<ForecastAccount> old = [];
+    /// <summary>The same one again is under the first. Those to act on come before those only to know.</summary>
+    private List<List<ForecastWarning>> warnings = [];
 
-    protected override void OnParametersSet() =>
+    protected override void OnParametersSet()
+    {
         old = [.. Old(Run)];
+        warnings = [.. Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)).Select(g => g.ToList()).OrderBy(g => Said(g[0]).Urgent ? 0 : 1)];
+    }
+
+    private (string Label, bool Urgent, string Title, string More) Said(ForecastWarning warning) => Say(warning, Ask.PersonId.Length > 0, CapConfirmed);
+
+    private IEnumerable<RenderFragment> Rows => [.. warnings.Select(Row), .. old.Select(Row)];
+
+    private RenderFragment Row(List<ForecastWarning> group)
+    {
+        var (label, urgent, title, more) = Said(group[0]);
+        // What is said in whole sentences has its label for a name.
+        if (title.Length > LongName) (title, more) = (label, $"{title}. {more}");
+        var link = Link(group[0]);
+        return @<li>
+            <span class="@($"row-ico {(urgent ? "row-ico--debt" : "row-ico--quiet")}")"><Icon Name="@(urgent ? "alert" : "info")" /><span class="visually-hidden">@label</span></span>
+            <span class="row-main">@if (link is var (href, text)) { <a class="row-name" href="@href">@title<span class="visually-hidden">: @text</span></a> } else { <span class="row-name">@title</span> }<span class="row-meta">@more</span>
+                @if (group.Count > 1)
+                {
+                    <details class="data-table"><summary>@(group.Count == 2 ? "Once more" : $"{group.Count - 1} more times")</summary>
+                        @foreach (var again in group.Skip(1)) { <span class="row-meta">@Said(again).More@if (Link(again) is var (its, words) && its != link?.Href) { <text> </text><a class="tap" href="@its">@words</a> }</span> }
+                    </details>
+                }
+            </span>
+            @if (link is not null) { <span class="row-act" aria-hidden="true"><Icon Name="right" /></span> }
+        </li>;
+    }
+
+    private static RenderFragment Row(ForecastAccount account) => @<li>
+            <span class="row-ico row-ico--quiet"><Icon Name="info" /><span class="visually-hidden">Old value</span></span>
+            <span class="row-main"><a class="row-name" href="/accounts/@account.Id">@account.Name was last valued on @DayText.Short(account.ValuedOn)<span class="visually-hidden">: Record a value</span></a><span class="row-meta">@OldMore</span></span>
+            <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
+        </li>;
 
     /// <summary>The accounts whose value is too old to start from without a word.</summary>
     internal static IEnumerable<ForecastAccount> Old(RunForecastResponse run) =>

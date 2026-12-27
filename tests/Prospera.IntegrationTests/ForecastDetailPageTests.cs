@@ -37,6 +37,24 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         return home.AddAsync(request);
     }
 
+    /// <summary>What it asks to be added opens as a panel over the forecast, at the panel's own address and not at one that leads to it.</summary>
+    [Fact]
+    public async Task What_is_missing_is_added_in_a_panel()
+    {
+        var everyday = await home.AddAsync(opening: 1_000_000);
+        var loan = await LoanAsync();
+        await home.SpendAsync(everyday, Day(2026, 9, 28), 1_300_000, "Employer");
+        await home.SpendAsync(everyday, Day(2026, 12, 20), -1_300, "Corner store");
+        var paid = await home.SpendAsync(everyday, Day(2026, 10, 5), -260_000, "Loan");
+        var received = await home.SpendAsync(loan, Day(2026, 10, 5), 260_000, "Repayment");
+        await home.PostAsync<LinkTransferResponse>("/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+
+        var html = await browser.ReadPageAsync("/forecast/details");
+
+        foreach (var kind in new[] { "income", "transfer" }) Assert.Matches($"<a href=\"/recurring/add\\?kind={kind}\"[^>]* data-panel", html);
+        Assert.DoesNotContain("/recurring?", html);
+    }
+
     private Task<AccountTerms> TermsAsync(Account account) => home.GetAsync<AccountTerms>($"/v1/accounts/{account.Id}/terms");
 
     private static (string Page, string Action) FormOf(Account account) => ($"/accounts/{account.Id}", $"/accounts/{account.Id}/terms");
@@ -274,7 +292,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
             ("vehicle_growth_bp", "-15"), ("years", "10"), ("settlement_day", "31"), ("settlement_month", "10"),
         ];
         const string change = $"{Assumptions}/change";
-        var old = await browser.ReadPageAsync(Assumptions);
+        var old = await browser.ReadPageAsync(change);
 
         using var wrong = await browser.SendFormAsync(Assumptions, change, Typed("99"));
         Assert.Contains("Enter a rate from 0% to 50%.", await wrong.ReadHtmlAsync());
@@ -298,9 +316,10 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
     public async Task Deductions_say_how_the_standard_one_counts()
     {
         var action = $"{Assumptions}/people/{home.Alex.Id}/deductions";
-        var old = await browser.ReadPageAsync(Assumptions);
+        var old = await browser.ReadPageAsync(action);
         Assert.Contains("We already allow $1,000 for work expenses. Enter work deductions only if yours come to more.", old);
         Assert.Contains("or plus $1,000 if those are less", old);
+        Assert.Contains("The $1,000 for work expenses", await browser.ReadPageAsync(Assumptions));
 
         using var wrong = await browser.SendFormAsync(Assumptions, action, ("other_deductions_yearly_cents", "-5"));
         Assert.Contains("Enter an amount without a minus sign.", await wrong.ReadHtmlAsync());

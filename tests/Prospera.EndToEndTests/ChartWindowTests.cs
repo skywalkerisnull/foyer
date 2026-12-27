@@ -23,7 +23,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         var page = await scene.SignInAsync(phone: phone);
         var found = new List<string>();
         var charts = 0;
-        foreach (var url in new[] { "/net-worth", "/?range=5-years", "/?range=all", "/goals", "/forecast", "/forecast?people=1", "/forecast?years=30", $"/week?budget={scene.Alex.Id}", "/shares", scene.Holding, "/whatif", values, whatIf })
+        foreach (var url in new[] { "/net-worth", "/?range=5-years", "/?range=all", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Boat"), await scene.GoalAsync("Trip"), "/forecast?show=balances", "/forecast?show=worth", "/forecast?show=debts", "/forecast?show=balances&people=1", "/forecast?show=worth&people=1", "/forecast?show=debts&people=1", "/forecast?show=worth&years=30", $"/week?budget={scene.Alex.Id}", "/shares", scene.Holding, "/whatif", "/whatif?show=worth", values, whatIf, whatIf + "?show=worth" })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
             await Expect(page.Locator("#app [data-later]")).ToHaveCountAsync(0);
@@ -76,7 +76,8 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
-        var chart = page.Locator("section:has(h2:text-is('Boat')) .chart");
+        await page.OpenPanelAsync("Boat");
+        var chart = page.Locator("#over .chart");
         await chart.ScrollIntoViewIfNeededAsync();
         var (shown, map, plot) = (chart.Locator(".window-shown"), chart.Locator(".window-map"), chart.Locator("[data-plot] > svg:visible"));
         await Expect(chart.Locator("..").Locator(".legend .key").First).ToHaveTextAsync("Saved, then forecast");
@@ -140,38 +141,44 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         await Expect(plot.Locator(".chart-at, .is-at")).ToHaveCountAsync(1);
     }
 
+    private const string ToTheMap = "e => { const b = e.closest('.over-body'); b.scrollTo({ top: e.getBoundingClientRect().top + b.scrollTop - 660, behavior: 'instant' }); }";
+
     [Fact]
     public async Task A_thumb_moves_it_and_the_page_still_scrolls()
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(phone: true, touch: true);
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
-        var chart = page.Locator("section:has(h2:text-is('Emergency fund')) .chart");
+        await page.Locator(".gauge--goal a", new() { HasText = "Emergency fund" }).TapAsync();
+        await Expect(page.Locator("#over[open] #panel")).ToBeVisibleAsync();
+        await page.EvaluateAsync("Promise.all(document.getElementById('over').getAnimations({ subtree: true }).map(a => a.finished))");
+        // In its panel, which is what scrolls.
+        var (chart, panel) = (page.Locator("#over .chart"), page.Locator("#over .over-body"));
         var (shown, map) = (chart.Locator(".window-shown"), chart.Locator(".window-map"));
-        await map.EvaluateAsync("e => scrollTo({ top: e.getBoundingClientRect().top + scrollY - 400, behavior: 'instant' })");
+        await map.EvaluateAsync(ToTheMap);
         var box = (await map.BoundingBoxAsync())!;
         var (x, y) = (box.X + 30, box.Y + box.Height / 2);
         var opened = await shown.TextContentAsync();
         var finger = await page.Context.NewCDPSessionAsync(page);
 
         // Up the page, starting on the map: the page scrolls and the window stays.
-        var top = await page.EvaluateAsync<double>("scrollY");
+        var top = await panel.EvaluateAsync<double>("e => e.scrollTop");
         await SwipeAsync(0, -10);
-        Assert.True(await page.EvaluateAsync<double>("scrollY") > top + 60);
+        Assert.True(await panel.EvaluateAsync<double>("e => e.scrollTop") > top + 60);
         await Expect(shown).ToHaveTextAsync(opened!);
 
         // The page glides on after a flick, and a tap then only stops it.
-        for (var (last, now) = (-1d, 0d); last != now; await page.WaitForTimeoutAsync(200)) (last, now) = (now, await page.EvaluateAsync<double>("scrollY"));
+        for (var (last, now) = (-1d, 0d); last != now; await page.WaitForTimeoutAsync(200)) (last, now) = (now, await panel.EvaluateAsync<double>("e => e.scrollTop"));
 
         // Along the map: the window moves and the page stays.
-        await map.EvaluateAsync("e => scrollTo({ top: e.getBoundingClientRect().top + scrollY - 400, behavior: 'instant' })");
-        top = await page.EvaluateAsync<double>("scrollY");
+        await map.EvaluateAsync(ToTheMap);
+        top = await panel.EvaluateAsync<double>("e => e.scrollTop");
         await page.Touchscreen.TapAsync(x, y);
         await Expect(shown).Not.ToHaveTextAsync(opened!);
         var tapped = await shown.TextContentAsync();
         await SwipeAsync(8, 1);
         await Expect(shown).Not.ToHaveTextAsync(tapped!);
-        Assert.Equal(top, await page.EvaluateAsync<double>("scrollY"));
+        Assert.Equal(top, await panel.EvaluateAsync<double>("e => e.scrollTop"));
         Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooWide));
 
         async Task SwipeAsync(float across, float down)
@@ -190,7 +197,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
     {
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync();
-        await page.GotoAsync(scene.Host.BaseUrl + "/forecast");
+        await page.GotoAsync(scene.Host.BaseUrl + "/forecast?show=worth");
         await page.EvaluateAsync("window.kept = 1");
         var (shown, later) = (page.Locator("#net-worth-window .window-shown"), page.Locator("#net-worth-window"));
         await later.GetByRole(AriaRole.Slider, new() { Name = "Last date shown" }).PressAsync("PageDown");
@@ -210,6 +217,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         await Expect(page.Locator("h1")).ToHaveTextAsync("Goals");
         await page.EvaluateAsync("document.querySelector('.tabs a[href=\"/forecast\"]').click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Forecast");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Net worth", Exact = true }).Locator("visible=true").ClickAsync();
         await Expect(shown).Not.ToHaveTextAsync(place);
         Assert.Equal(1, await page.EvaluateAsync<int>("window.kept"));
     }
@@ -220,6 +228,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         await using var scene = await SetUpAsync();
         var page = await scene.SignInAsync(javaScript: false);
         await page.GotoAsync(scene.Host.BaseUrl + "/goals");
+        await page.OpenPanelAsync("Emergency fund", javaScript: false);
         await Expect(page.Locator(".chart svg[role=img]:visible").First).ToBeVisibleAsync();
         await Expect(page.Locator(".chart-window:visible")).ToHaveCountAsync(0);
     }

@@ -107,7 +107,9 @@ public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncL
             Assert.Contains(" From 1 Mar 2027 to 29 Aug 2027. About $245 a week is left over then. On today's plan it is $395. $900 goes out once, on 20 Feb 2027: Pram. From 30 Aug 2027 on: the same as on today's plan.", words);
             Assert.Contains("No everyday, offset or savings account goes below zero.", words);
             Assert.True(words.IndexOf("$150 less a week", StringComparison.Ordinal) < words.IndexOf("$4,800 worse off", StringComparison.Ordinal));
-            Assert.True(words.IndexOf("cash is from today's plan", StringComparison.Ordinal) < words.IndexOf("How far net worth is from today's plan", StringComparison.Ordinal));
+            // The graph of cash is the one that shows, and net worth's the next.
+            Assert.Contains(" Cash Net worth ", words);
+            Assert.DoesNotContain("How far net worth is from today's plan", words);
         }
 
         Assert.Contains($"By each person's share of the accounts: {home.Alex.DisplayName} $75 less, {home.Sam.DisplayName} $75 less.", page);

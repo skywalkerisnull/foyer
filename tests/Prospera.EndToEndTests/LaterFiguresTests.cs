@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Deque.AxeCore.Commons;
 using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
@@ -32,7 +31,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
     public async Task A_page_opens_with_shapes_that_its_figures_replace_without_moving_what_is_above(bool phone)
     {
         var page = await scene.SignInAsync(phone: phone);
-        foreach (var address in new[] { "/whatif", whatIf, "/forecast", "/goals", "/" })
+        foreach (var address in new[] { "/whatif", whatIf, "/forecast", "/forecast?show=balances", "/forecast?show=worth", "/forecast?show=debts", "/goals", "/" })
         {
             await ChangeAsync();
             var figures = await HoldAsync(page);
@@ -62,20 +61,20 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Late_charts_have_tooltips_and_what_was_opened_meanwhile_stays_open()
+    public async Task Late_charts_have_tooltips_and_what_was_ticked_meanwhile_stays()
     {
         var page = await scene.SignInAsync(phone: true);
         await ChangeAsync();
         var figures = await HoldAsync(page);
         await Follow(page, "/whatif");
-        await Expect(page.Locator(Later)).ToBeVisibleAsync();
-        await page.GetByText("Change", new() { Exact = true }).ClickAsync();
+        await Expect(page.Locator(Later).First).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Compare Rates rise 0.5" }).UncheckAsync();
         await page.EvaluateAsync("window.scrollTo(0, 60)");
 
         figures.SetResult();
 
-        await Expect(page.Locator("#cash")).ToBeVisibleAsync();
-        await Expect(page.Locator(".picker-fold")).ToHaveAttributeAsync("open", "");
+        await Expect(page.Locator("#against-plan")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Compare Rates rise 0.5" })).Not.ToBeCheckedAsync();
         Assert.Equal(60, await page.EvaluateAsync<int>("Math.round(scrollY)"));
         Assert.Empty(await page.EvaluateAsync<string[]>(Checks.NoTooltip));
         Assert.NotEqual(0, await page.Locator("[data-plot]").CountAsync());
@@ -103,7 +102,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
         await page.UnrouteAsync("**/*");
         await page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
 
-        await Expect(page.Locator("#worth")).ToBeVisibleAsync();
+        await Expect(page.Locator("#cash")).ToBeVisibleAsync();
         await Expect(page.Locator(Later)).ToHaveCountAsync(0);
         await Expect(page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
     }
@@ -176,9 +175,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
         // What is compared can be changed on a phone too.
         await page.SetViewportSizeAsync(390, 844);
         await page.GotoAsync(scene.Host.BaseUrl + "/whatif");
-        await Expect(page.Locator(".pick input").First).ToBeHiddenAsync();
-        await page.Locator(".picker-fold > summary").ClickAsync();
-        await Expect(page.Locator(".pick input").First).ToBeVisibleAsync();
+        await Expect(page.Locator(".compare input").First).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -197,25 +194,23 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task On_a_phone_what_if_leads_with_the_graph_and_the_choices_open()
+    public async Task On_a_phone_what_if_leads_with_the_graph_and_the_choices_follow()
     {
         var page = await scene.SignInAsync(phone: true);
         await page.GotoAsync(scene.Host.BaseUrl + "/whatif?years=5");
         await Expect(page.Locator(Later)).ToHaveCountAsync(0);
-        await Expect(page.Locator(".picker-fold > summary")).ToContainTextAsync(new Regex(@"Comparing 1 of 1 what-if, 5 years\s*Change"));
-        await Expect(page.Locator(".pick input").First).ToBeHiddenAsync();
+        await Expect(page.Locator(".compare input:checked")).ToHaveCountAsync(1);
         // More than half of the first graph is on the first screen, above the tabs.
         var graph = (await page.Locator("main figure.chart").First.BoundingBoxAsync())!;
         var tabs = (await page.Locator(".nav").BoundingBoxAsync())!;
         Assert.True(graph.Y + graph.Height / 2 < tabs.Y, $"the graph is at {graph.Y}, {graph.Height} high, and the tabs at {tabs.Y}");
 
-        await page.Locator(".picker-fold > summary").ClickAsync();
-        await page.Locator(".pick input").First.UncheckAsync();
+        await page.Locator(".compare input").First.UncheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Compare", Exact = true }).ClickAsync();
 
-        // With nothing chosen the choices are open.
+        // With nothing chosen the choices are still there.
         await Expect(page.GetByText("Tick a what-if and press Compare")).ToBeVisibleAsync();
-        await Expect(page.Locator(".pick input").First).ToBeVisibleAsync();
+        await Expect(page.Locator(".compare input").First).ToBeVisibleAsync();
     }
 
     /// <summary>Any change, so that no forecast is remembered.</summary>
@@ -248,7 +243,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
 
     /// <summary>Where the first panel with late figures starts, and the first graph.</summary>
     private static Task<double[]> TopsAsync(IPage page) => page.EvaluateAsync<double[]>("""
-        () => ['main :is(.later .panel, .panel > .later > *, .part > .later > *)', 'main .later figure.chart'].map(s => [...document.querySelectorAll(s)].find(e => e.checkVisibility()))
+        () => ['main :is(.later :is(.panel, .part), .panel > .later > *, .part > .later > *)', 'main .later figure.chart'].map(s => [...document.querySelectorAll(s)].find(e => e.checkVisibility()))
             .map(e => e ? e.getBoundingClientRect().top + scrollY : -1)
         """);
 }

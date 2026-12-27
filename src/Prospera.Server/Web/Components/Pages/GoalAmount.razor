@@ -1,0 +1,38 @@
+@page "/goals/{id:guid}/amount"
+@attribute [Panel(Modal = true)]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (goal is null) { return; } @* still loading *@
+<PanelPage Title="Raise the weekly amount" Subtitle="@goal.Goal.Name" Back="@($"/goals/{Id}")">
+    @if (raised is null) { <p>One amount from this week on wouldn't make this goal. <a href="/week/envelopes/@envelope.Id">See @envelope.Name's amounts</a>.</p> }
+    else
+    {
+        <PostForm Action="@($"/goals/{Id}/amount")" Submit="Save amount" Cancel="true" Said="Saved">
+            <input type="hidden" name="envelope_id" value="@envelope.Id" />
+            <Field Name="weekly_cents" Label="Each week, from this week on" Money="true" Value="@MoneyText.ForInput(raised.Value)" autocomplete="off"
+                   Hint="@($"{envelope.Name} gets {MoneyText.Format(envelope.WeeklyCents)} a week now. {MoneyText.Format(raised.Value)} would make this goal.")" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private GoalProgress? goal;
+    private Envelope envelope = null!;
+    /// <summary>What would make it. Null when a single amount wouldn't.</summary>
+    private long? raised;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = Clock.Today();
+        var goals = Api.ListGoalsAsync();
+        var envelopes = await GoalEnvelopes.LoadAsync(Api, today);
+        envelope = envelopes.Find((await goals).FirstOrDefault(g => g.Id == Id.ToString())?.EnvelopeId ?? "") ?? throw new ApiNotFoundException();
+        // Only an envelope's goals, which need no forecast.
+        var found = (await Api.ListGoalProgressAsync(envelope.Id)).Goals.FirstOrDefault(g => g.Goal.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        if (found.ExtraWeeklyCents > 0 && GoalForms.CanRaise(envelope, today)) raised = GoalText.Raised(found, envelope.WeeklyCents);
+        goal = found;
+    }
+}

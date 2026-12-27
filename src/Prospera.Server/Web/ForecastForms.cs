@@ -90,7 +90,7 @@ internal static class ForecastForms
         {
             PeopleInGraphs.Save(context, people == "1");
             var years = int.TryParse(context.Request.Query["years"], out var number) && ForecastAsk.Periods.Contains(number) ? number : 0;
-            return Results.Redirect(new ForecastAsk(years, "") { EachPerson = people == "1" }.Page);
+            return Results.Redirect(new ForecastAsk(years, "") { EachPerson = people == "1", Show = ForecastAsk.ShowOf(context.Request) }.Page);
         });
 
         app.MapForm("/forecast/assumptions/change", AssumptionsPage, async (HttpContext context, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
@@ -122,7 +122,6 @@ internal static class ForecastForms
             var cents = string.IsNullOrWhiteSpace(deductions) ? 0 : typed.PositiveCents("other_deductions_yearly_cents", deductions, orZero: true);
             typed.ThrowIfWrong();
             await api.SetPersonTaxAsync(new() { PersonId = personId, Version = version, OtherDeductionsYearlyCents = cents }, ct);
-            return Results.Redirect(AssumptionsPage + "#deductions");
         });
     }
 
@@ -144,7 +143,9 @@ internal static class ForecastForms
         }
     }
 
-    private static IResult Done(HttpContext context, string otherwise) => Results.Redirect(IsFromForecast(context.Request) ? "/forecast#next" : otherwise);
+    /// <summary>Back to the forecast when that asked for it, with the graph and years that its link brought along.</summary>
+    private static IResult Done(HttpContext context, string otherwise) =>
+        Results.Redirect(IsFromForecast(context.Request) ? $"/forecast{QueryString.Create(context.Request.Query.Where(q => q.Key != "from"))}#next" : otherwise);
 }
 
 /// <summary>Reads percentages and whole numbers.</summary>

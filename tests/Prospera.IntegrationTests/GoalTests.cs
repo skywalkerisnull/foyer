@@ -176,7 +176,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((GoalStatus.Behind, 0, Day(2027, 3, 1)), (second.Status, second.ExtraWeeklyCents, second.EnvelopeStops));
         kitchen = await home.PostAsync<Envelope>($"/v1/envelopes/{kitchen.Id}:archive", new ArchiveEnvelopeRequest { Version = kitchen.Version });
         Assert.Equal(GoalStatus.Unknown, (await ProgressAsync(cupboards)).Status);
-        Assert.Contains("Its envelope has stopped", await browser.ReadPageAsync("/goals"));
+        Assert.Contains("Its envelope has stopped", await browser.ReadPageAsync($"/goals/{cupboards.Id}"));
         await home.PostAsync<Envelope>($"/v1/envelopes/{kitchen.Id}:restore", new RestoreEnvelopeRequest { Version = kitchen.Version });
         Assert.Equal(GoalStatus.Behind, (await ProgressAsync(cupboards)).Status);
     }
@@ -227,19 +227,24 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
             Name = "Pay", Kind = RecurringKind.Income, AccountId = everyday.Id, CategoryId = income.Id, AmountCents = 300_00, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 31), MatchText = "PAY",
         });
         var own = $"/week/envelopes/{kitchen.Id}";
-        Assert.Contains($"/goals?envelope={kitchen.Id}", await browser.ReadPageAsync(own));
-        var asked = await browser.ReadPageAsync($"/goals?envelope={kitchen.Id}");
+        Assert.Contains($"/goals/add?envelope={kitchen.Id}", await browser.ReadPageAsync(own));
+        using var older = await browser.GetAsync($"/goals?envelope={kitchen.Id}", TestContext.Current.CancellationToken);
+        Assert.Equal($"/goals/add?envelope={kitchen.Id}", older.Headers.Location?.ToString());
+        var asked = await browser.ReadPageAsync($"/goals/add?envelope={kitchen.Id}");
         Assert.Contains("<optgroup label=\"From the budget\">", asked);
         Assert.Matches($"<option value=\"envelope:{kitchen.Id}\" selected[^>]*>Kitchen \\(the joint budget\\)</option>", asked);
 
-        using var wrong = await browser.SendFormAsync("/goals", "/goals/add", ("name", "Cupboards"), ("account_id", $"envelope:{Guid.NewGuid()}"), ("target_cents", "3,000"));
+        using var wrong = await browser.SendFormAsync("/goals/add", "/goals/add", ("name", "Cupboards"), ("account_id", $"envelope:{Guid.NewGuid()}"), ("target_cents", "3,000"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
         Assert.Contains("This envelope doesn't exist.", await wrong.ReadHtmlAsync());
-        using var added = await browser.SendFormAsync($"/goals?envelope={kitchen.Id}", "/goals/add", ("name", "Cupboards"), ("account_id", $"envelope:{kitchen.Id}"), ("target_cents", "3,000"), ("target_date", "2027-03-31"));
+        using var added = await browser.SendFormAsync($"/goals/add?envelope={kitchen.Id}", "/goals/add", ("name", "Cupboards"), ("account_id", $"envelope:{kitchen.Id}"), ("target_cents", "3,000"), ("target_date", "2027-03-31"));
         Assert.Equal((HttpStatusCode.Redirect, "/goals"), (added.StatusCode, added.Headers.Location?.ToString()));
 
-        var words = Pages.Words(await browser.ReadPageAsync("/goals"));
-        Assert.Contains("$1,325.00 of $3,000.00, 44% of the way. Kitchen in the joint budget", words);
+        var goal = Assert.Single((await home.GetAsync<ListGoalsResponse>("/v1/goals")).Goals);
+        Assert.Contains($"href=\"/goals/{goal.Id}\"", await browser.ReadPageAsync("/goals"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/goals/{goal.Id}"));
+        Assert.Contains("$1,325.00 of $3,000.00", words);
+        Assert.Contains("44% of the way, in Kitchen in the joint budget", words);
         Assert.Contains("Your plan is $525 short on 31 Mar 2027. About $38 more a week would make that up.", words);
         Assert.Contains("The joint budget has $200.00 a week that isn't given a job.", words);
         Assert.Contains("Goal: $3,000.00 by 31 Mar 2027", await browser.ReadPageAsync("/week"));
@@ -247,12 +252,11 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("$1,325 of $3,000. $38 more a week makes it", Pages.Words(await browser.ReadPageAsync("/")));
         Assert.Contains("the goal Cupboards", await browser.ReadPageAsync("/changes"));
 
-        var goal = Assert.Single((await home.GetAsync<ListGoalsResponse>("/v1/goals")).Goals);
-        Assert.Contains("value=\"138.00\"", await browser.ReadPageAsync("/goals"));
-        using var raised = await browser.SendFormAsync("/goals", $"/goals/{goal.Id}/amount", ("weekly_cents", "138"));
+        Assert.Contains("value=\"138.00\"", await browser.ReadPageAsync($"/goals/{goal.Id}/amount"));
+        using var raised = await browser.SendFormAsync($"/goals/{goal.Id}/amount", $"/goals/{goal.Id}/amount", ("weekly_cents", "138"));
         Assert.Equal(HttpStatusCode.Redirect, raised.StatusCode);
         Assert.Equal(138_00, (await home.GetAsync<GetEnvelopeResponse>($"/v1/envelopes/{kitchen.Id}")).Envelope.WeeklyCents);
-        Assert.Contains("Your plan gets there in March 2027, and it is wanted by 31 Mar 2027.", await browser.ReadPageAsync("/goals"));
+        Assert.Contains("Your plan gets there in March 2027, and it is wanted by 31 Mar 2027.", await browser.ReadPageAsync($"/goals/{goal.Id}"));
     }
 
     [Fact]
@@ -289,12 +293,12 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         var cupboards = await AddAsync("Cupboards", 1_300_00, kitchen, Day(2027, 6, 30));
         var progress = await ProgressAsync(cupboards);
         Assert.Equal((GoalStatus.Behind, 175_00, 1_300_00), (progress.Status, progress.ShortCents, progress.NowCents));
-        var words = Pages.Words(await browser.ReadPageAsync("/goals"));
+        var words = Pages.Words(await browser.ReadPageAsync($"/goals/{cupboards.Id}"));
         Assert.Contains("There now, but $175 short on 30 Jun 2027.", words);
         Assert.Contains("Falls short", words);
 
         await home.PostAsync<Envelope>($"/v1/envelopes/{kitchen.Id}:archive", new ArchiveEnvelopeRequest { Version = kitchen.Version, FromWeek = Day(2027, 5, 3) });
-        Assert.Contains("There now, but its envelope stops on 3 May 2027", await browser.ReadPageAsync("/goals"));
+        Assert.Contains("There now, but its envelope stops on 3 May 2027", await browser.ReadPageAsync($"/goals/{cupboards.Id}"));
 
         var request = home.NewJointAccount(AccountKind.Savings, 10_000_00);
         request.Name = "Second savings";
@@ -307,7 +311,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         await home.DeleteRawAsync($"/v1/goals/{progress.Goal.Id}");
         progress = await ProgressAsync(await AddAsync("Roof again", 9_000_00, account: second));
         Assert.Equal(GoalStatus.Reached, progress.Status);
-        Assert.Contains("There now, but what is due takes it below again in March 2027.", await browser.ReadPageAsync("/goals"));
+        Assert.Contains("There now, but what is due takes it below again in March 2027.", await browser.ReadPageAsync($"/goals/{progress.Goal.Id}"));
     }
 
     [Fact]
@@ -316,7 +320,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         // $1,900 now and $50 on 15 January.
         var progress = await ProgressAsync(await AddAsync("Bike", 1_950_00, Day(2027, 1, 30)));
         Assert.Equal((GoalStatus.OnTrack, 0), (progress.Status, progress.ShortCents));
-        Assert.Contains("The forecast gets there by the end of January 2027, and it is wanted by 30 Jan 2027.", await browser.ReadPageAsync("/goals"));
+        Assert.Contains("The forecast gets there by the end of January 2027, and it is wanted by 30 Jan 2027.", await browser.ReadPageAsync($"/goals/{progress.Goal.Id}"));
         progress = await ProgressAsync(await AddAsync("Bike lock", 50_00, Day(2027, 1, 30)));
         Assert.Equal((GoalStatus.Behind, 50_00), (progress.Status, progress.ShortCents));
     }
@@ -329,7 +333,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         // $2,000 on 15 February, and $1,700 on 30 June.
         var progress = await ProgressAsync(await AddAsync("Bike", 2_000_00, Day(2027, 6, 30)));
         Assert.Equal((GoalStatus.Behind, 300_00), (progress.Status, progress.ShortCents));
-        Assert.Contains("It gets there in February 2027, but what is due after that takes it below again.", await browser.ReadPageAsync("/goals"));
+        Assert.Contains("It gets there in February 2027, but what is due after that takes it below again.", await browser.ReadPageAsync($"/goals/{progress.Goal.Id}"));
         var overview = await browser.ReadPageAsync("/");
         Assert.Contains("more a week makes it", overview);
         Assert.DoesNotContain("Feb 2027", overview);
@@ -350,7 +354,8 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((false, 0), await PaceAsync(older));
         await home.RecordAsync(older, Day(2025, 9, 20), 100_000_00);
         Assert.Equal((true, 666_66), await PaceAsync(older));
-        var page = await browser.ReadPageAsync("/goals");
+        var last = (await home.GetAsync<ListGoalsResponse>("/v1/goals")).Goals.Last(g => g.AccountId == older.Id);
+        var page = await browser.ReadPageAsync($"/goals/{last.Id}");
         Assert.Contains("From its value on 20 Sep 2025 to the one on 20 Sep 2026, the account grew by about $667 a month.", page);
         Assert.DoesNotContain("Lately", page);
 
@@ -388,7 +393,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
 
         Assert.Equal((5_000_00, 1_000_00, 8_000), (first.StartCents, first.NowCents, first.ProgressBp));
         Assert.Equal((6_000_00, 3_500_00, 8_333), (second.StartCents, second.NowCents, second.ProgressBp));
-        Assert.Contains("80% of the way from the most owed, $5,000.00", await browser.ReadPageAsync("/goals"));
+        Assert.Contains("80% of the way from the most owed, $5,000.00", await browser.ReadPageAsync($"/goals/{first.Goal.Id}"));
     }
 
     [Fact]
@@ -424,15 +429,15 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task A_goal_on_an_account_says_what_envelopes_hold_of_it()
     {
         var kitchen = await KitchenAsync();
-        await AddAsync("House", 50_000_00, account: everyday);
+        var house = await AddAsync("House", 50_000_00, account: everyday);
         await AddAsync("Cupboards", 2_000_00, kitchen);
-        await AddAsync("Trip", 5_000_00);
+        var trip = await AddAsync("Trip", 5_000_00);
 
-        var page = await browser.ReadPageAsync("/goals");
+        var page = await browser.ReadPageAsync($"/goals/{house.Id}");
 
         Assert.Contains("The joint budget has $1,325.00 set aside in envelopes, held in this account. A goal on one of those envelopes counts that money too.", page);
         // Not for savings, which the budget doesn't spend from.
-        Assert.Equal(2, page.Split("set aside in envelopes").Length);
+        Assert.DoesNotContain("set aside in envelopes", await browser.ReadPageAsync($"/goals/{trip.Id}"));
     }
 
     [Fact]
@@ -465,18 +470,22 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("No goals yet", await browser.ReadPageAsync("/goals"));
         Assert.Contains("Set a goal", await browser.ReadPageAsync("/"));
 
-        using var wrong = await browser.SendFormAsync("/goals", "/goals/add", ("name", "Trip <b>"), ("account_id", savings.Id), ("target_cents", "lots"));
+        using var wrong = await browser.SendFormAsync("/goals/add", "/goals/add", ("name", "Trip <b>"), ("account_id", savings.Id), ("target_cents", "lots"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
-        using var added = await browser.SendFormAsync("/goals", "/goals/add", ("name", "Trip <b>"), ("account_id", savings.Id), ("target_cents", "2,500"), ("target_date", "2027-06-30"));
+        using var added = await browser.SendFormAsync("/goals/add", "/goals/add", ("name", "Trip <b>"), ("account_id", savings.Id), ("target_cents", "2,500"), ("target_date", "2027-06-30"));
         Assert.Equal(HttpStatusCode.Redirect, added.StatusCode);
 
-        var page = await browser.ReadPageAsync("/goals");
+        var list = Pages.Words(await browser.ReadPageAsync("/goals"));
+        Assert.Contains("$1,900.00 of $2,500.00", list);
+        Assert.Contains("$12 more a week", list);
+        var address = $"/goals/{Assert.Single((await home.GetAsync<ListGoalsResponse>("/v1/goals")).Goals).Id}";
+        var page = await browser.ReadPageAsync(address);
         Assert.Contains("$1,900.00", page);
         Assert.Contains("76% of the way", page);
         Assert.Contains("The forecast is $300 short on 30 Jun 2027. About $12 more a week would make that up.", page);
         Assert.Contains("Lately the account grows by about $301 a month. At that pace it gets there in February 2027.", page);
         Assert.Contains("Show these figures as a table", page);
-        Assert.DoesNotContain("<b></h2>", await browser.GetStringAsync("/goals", TestContext.Current.CancellationToken));
+        foreach (var shown in new[] { "/goals", address }) Assert.DoesNotContain("Trip <b>", await browser.GetStringAsync(shown, TestContext.Current.CancellationToken));
         Assert.Contains("$1,900 of $2,500. $12 more a week makes it", Pages.Words(await browser.ReadPageAsync("/")));
         Assert.Contains("the goal Trip <b>", await browser.ReadPageAsync("/changes"));
     }

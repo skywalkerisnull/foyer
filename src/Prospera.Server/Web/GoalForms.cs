@@ -3,20 +3,24 @@ using Prospera.Contracts.V1;
 
 namespace Prospera.Server.Web;
 
-/// <summary>The forms of the goals page.</summary>
+/// <summary>The forms of the goals page, each in a panel at its own address, and of each goal's panel.</summary>
 internal static class GoalForms
 {
     public const string Page = "/goals";
+    public const string GoalPage = "/goals/{id:guid}";
 
     /// <summary>What an envelope's id follows in the one list of places a goal can be.</summary>
     public const string EnvelopePrefix = "envelope:";
 
-    /// <summary>The page with the form open to add a goal for an envelope.</summary>
-    public static string AddFor(string envelopeId) => $"{Page}?envelope={envelopeId}";
+    /// <summary>The form to add a goal, with this envelope chosen.</summary>
+    public static string AddFor(string envelopeId) => $"{Page}/add?envelope={Uri.EscapeDataString(envelopeId)}";
+
+    /// <summary>Whether one amount from this week on is all it takes: the envelope has started, and has no change entered for later.</summary>
+    public static bool CanRaise(Envelope envelope, DateOnly today) => envelope.StartWeek.ToDay() <= today && envelope.Amounts.All(a => a.FromWeek.ToDay() <= today);
 
     public static void MapGoalForms(this WebApplication app)
     {
-        app.MapForm("/goals/add", Page, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/goals/add", Page, async (HttpContext context, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var place = form["account_id"].ToString();
@@ -35,11 +39,12 @@ internal static class GoalForms
                 throw new ApiValidationException(ex.Message, ex.Fields.ToDictionary(f => f.Key == "envelope_id" ? "account_id" : f.Key, f => f.Value));
             }
 
-            // Without the query, which would open the form again.
+            context.Say("Goal added");
+            // Without the query, which was the form's.
             return Results.LocalRedirect(Page);
         });
 
-        app.MapForm("/goals/{id:guid}/amount", Page, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/goals/{id:guid}/amount", GoalPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             // From this week on.
@@ -48,7 +53,7 @@ internal static class GoalForms
             await api.SetEnvelopeAmountAsync(request, ct);
         });
 
-        app.MapForm("/goals/{id:guid}/edit", Page, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/goals/{id:guid}/edit", GoalPage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             var request = new UpdateGoalRequest { Id = id.ToString(), Version = version, Name = form["name"].ToString(), TargetCents = Target(typed, form), TargetDate = Date(typed, form) };
@@ -56,7 +61,7 @@ internal static class GoalForms
             await api.UpdateGoalAsync(request, ct);
         });
 
-        app.MapForm("/goals/{id:guid}/move", Page, (Guid id, [FromForm] int position, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/goals/{id:guid}/move", GoalPage, (Guid id, [FromForm] int position, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.MoveGoalAsync(new() { Id = id.ToString(), Position = position }, ct));
 
         app.MapForm("/goals/{id:guid}/delete", Page, (Guid id, ProsperaApiClient api, CancellationToken ct) => api.DeleteGoalAsync(id.ToString(), ct));
