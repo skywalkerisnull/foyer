@@ -1,0 +1,36 @@
+@page "/tablinum/papers"
+@inject TablinumClient Api
+<PageTitle>Papers</PageTitle>
+@if (papers is not null)
+{
+    <div class="wrap tablinum">
+        <div class="head"><h1>Papers</h1></div>
+        @if (papers.Count == 0)
+        {
+            <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="book" /></span><h2>No papers yet</h2><p>Manuals, receipts and warranties are kept with the thing they belong to. Open one of your things to add them.</p>
+                <div class="btns"><a class="btn p" href="/tablinum/things">See things</a></div></section>
+        }
+        else
+        {
+            <div class="places">
+                @foreach (var of in papers.GroupBy(p => p.ThingId))
+                {
+                    <section>
+                        <div class="sh"><h2>@of.First().ThingName</h2><a href="/tablinum/things/@of.Key" aria-label="Open @of.First().ThingName">Open</a></div>
+                        @foreach (var p in of)
+                        {
+                            <a class="li" href="/tablinum/papers/@p.Id/file" target="_blank" rel="noopener"><span class="tile s" style="--k:var(--t-tablinum)"><Icon Name="book" /></span><span class="grow"><strong>@p.Name</strong><small>@(p.Name == Text.Of(p.Kind) ? "" : Text.Of(p.Kind) + ". ")@Text.TypeOf(p)</small></span></a>
+                        }
+                    </section>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Paper>? papers;
+
+    protected override async Task OnInitializedAsync() => papers = await Api.PapersAsync(Context.RequestAborted);
+}

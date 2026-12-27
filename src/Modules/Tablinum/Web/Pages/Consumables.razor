@@ -1,0 +1,61 @@
+@page "/tablinum/consumables"
+@inject TablinumClient Api
+@inject HomeClock Clock
+<PageTitle>Consumables</PageTitle>
+@if (all is not null)
+{
+    <div class="wrap two tablinum">
+        <div class="head act"><h1>Consumables</h1>@if (May && all.Count > 0) { <a class="btn" href="/tablinum/consumables/new"><Icon Name="plus" />Add</a> }</div>
+        @if (Error is not null) { <section class="said-done" role="alert"><p class="note">Enter a whole number from 0 to 9999, without commas.</p></section> }
+        @if (all.Count == 0)
+        {
+            <section class="empty head"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="cart" /></span><h2>Nothing here yet</h2><p>Filters, batteries, descaler: what your upkeep uses, its exact size, and how many are left.</p>
+                @if (May) { <div class="btns"><a class="btn p" href="/tablinum/consumables/new"><Icon Name="plus" />Add one</a></div> }</section>
+        }
+        else
+        {
+            <section>
+                <div class="sh"><h2>To buy</h2></div>
+                @if (all.All(c => c.ShortBy == 0)) { <p class="n">Enough of everything for each job's next time.</p> }
+                @foreach (var c in all.Where(c => c.ShortBy > 0).OrderBy(c => c.NeededBy, StringComparer.Ordinal))
+                {
+                    <div class="li wraps"><span class="grow"><strong>@c.ShortBy × @Text.Sized(c.Name, c.Size)</strong><small>@c.NeededFor, @Text.Day(c.NeededBy, today)@(c.Note.Length > 0 ? $". {c.Note}" : "")</small></span>
+                        @if (MayCount)
+                        {
+                            <form method="post" action="/tablinum/consumables/@c.Id/count"><AntiforgeryToken /><input type="hidden" name="bought" value="@c.ShortBy" /><input type="hidden" name="purchase" value="@Guid.CreateVersion7()" /><button class="btn" aria-label="Bought @c.ShortBy × @c.Name">Bought</button></form>
+                        }
+                    </div>
+                }
+            </section>
+            <section>
+                <div class="sh"><h2>What's left</h2></div>
+                @foreach (var c in all)
+                {
+                    <details class="more" id="c-@c.Id">
+                        <summary><span class="grow"><strong>@Text.Sized(c.Name, c.Size)</strong><small>@(c.UsedFor.Count == 0 ? "No job uses it" : string.Join(", ", c.UsedFor.Distinct()))</small></span><span class="fig @(c.ShortBy > 0 ? "short" : null)">@c.Left <small>left</small></span><Icon Name="down" /></summary>
+                        @if (c.Note.Length > 0) { <p class="n">@c.Note</p> }
+                        @if (MayCount)
+                        {
+                            <form class="count" method="post" action="/tablinum/consumables/@c.Id/count"><AntiforgeryToken /><span><label for="left-@c.Id">How many are left</label><br /><input class="box" id="left-@c.Id" type="number" name="left" value="@c.Left" min="0" max="9999" required /></span><button class="btn">Save</button>@if (May) { <a class="btn" href="/tablinum/consumables/@c.Id">Edit</a> }</form>
+                        }
+                    </details>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Consumable>? all;
+    private DateOnly today;
+    private bool May => Context.User.May(TablinumPermissions.Upkeep);
+    private bool MayCount => Context.User.May(TablinumPermissions.Done);
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today;
+        all = await Api.ConsumablesAsync(Context.RequestAborted);
+    }
+}

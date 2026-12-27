@@ -188,8 +188,16 @@
   // then a bar offers it.
   const build = document.querySelector('meta[name=foyer-build]')?.content;
   let wanted = null, looked = Date.now();
+  // Forms with something tapped and not sent. An iPhone gives a radio or a tick box no focus, so nothing else shows it. A tick that sends
+  // itself is sent at once. On the window: ahead of js/offline.js, which stops a form's submit when it keeps it.
+  const chosen = new Set(), sent = form => { if (form) chosen.delete(form); };
+  addEventListener('change', e => { if (e.target.form && e.target.matches('main :is(input[type=radio], input[type=checkbox], select)')) chosen.add(e.target.form); }, true);
+  addEventListener('submit', e => sent(e.target), true);
+  addEventListener('reset', e => sent(e.target), true);
+  document.addEventListener('htmx:beforeRequest', e => sent(e.detail.elt.form ?? e.detail.elt.closest?.('form')));
   foyer.busy = () => document.querySelector('dialog[open], [data-live]') !== null
     || document.activeElement?.matches('input:not([type=hidden]), textarea, select')
+    || [...chosen].some(form => form.isConnected)
     || [...document.querySelectorAll('main input[type=text], main input[type=number], main textarea')].some(el => el.value !== el.defaultValue);
   // Told which is running now. Reloads once for each, whatever happens: never a loop.
   foyer.newest = now => {

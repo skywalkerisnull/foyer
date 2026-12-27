@@ -1,0 +1,103 @@
+@page "/tablinum/upkeep"
+@inject TablinumClient Api
+@inject HomeClock Clock
+<PageTitle>Upkeep</PageTitle>
+@if (jobs is not null)
+{
+    <div class="wrap two tablinum">
+        <div class="head act"><h1>Upkeep</h1>@if (May && jobs.Count > 0) { <a class="btn" href="/tablinum/upkeep/new"><Icon Name="plus" />Add</a> }</div>
+        @if (Done is not null || Error is not null) { <JustDone Of="@Done" Error="@Error" /> }
+        <div class="col">
+            @if (jobs.Count == 0)
+            {
+                <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="tool" /></span><h2>No jobs yet</h2><p>Filters, smoke alarms, gutters: say how often, and Foyer says when.</p>
+                    @if (May) { <div class="btns"><a class="btn p" href="/tablinum/upkeep/new"><Icon Name="plus" />Add a job</a></div> }</section>
+            }
+            else if (due.Count == 0)
+            {
+                <section><h2>Nothing due</h2>@if (later.Count > 0) { <p class="n">Next: @Text.InSentence(later[0].Name), @Text.Day(later[0].NextDue, today)</p> }</section>
+            }
+            else
+            {
+                <section>
+                    <p class="n">@string.Join(", ", ((string[])[Text.Due(due[0].NextDue, today), Text.Minutes(due[0].Minutes)]).Where(s => s.Length > 0))</p>
+                    <h2 class="big"><a href="/tablinum/upkeep/@due[0].Id">@due[0].Name</a></h2>
+                    <p class="n">@Where(due[0])</p>
+                    <JobHow Job="due[0]" />
+                    <div class="btns">@if (MayDone) { <DoneButton Job="due[0]" Main="true" /> }<a class="btn" href="/tablinum/upkeep/@due[0].Id">More</a></div>
+                </section>
+            }
+            @if (due.Count > 1)
+            {
+                <section>
+                    <div class="sh"><h2>Also due</h2></div>
+                    @foreach (var job in due.Skip(1))
+                    {
+                        <div class="li"><span class="grow"><a href="/tablinum/upkeep/@job.Id">@job.Name</a><small>@Where(job). @Text.Due(job.NextDue, today)</small></span>@if (MayDone) { <DoneButton Job="job" /> }</div>
+                    }
+                </section>
+            }
+            @if (later.Count > 0)
+            {
+                <section>
+                    <div class="sh"><h2>Coming up</h2></div>
+                    @foreach (var job in later)
+                    {
+                        <a class="li" href="/tablinum/upkeep/@job.Id"><span class="grow"><strong>@job.Name</strong><small>@Where(job). @Text.Capital(Text.Day(job.NextDue, today))@Needs(job)</small></span><Icon Name="right" /></a>
+                    }
+                </section>
+            }
+        </div>
+        <div class="col">
+            @if (toBuy.Count > 0)
+            {
+                <section>
+                    <div class="sh"><h2>To buy</h2><a href="/tablinum/consumables">Consumables</a></div>
+                    @foreach (var c in toBuy)
+                    {
+                        <div class="li"><span class="grow"><strong>@c.ShortBy × @Text.Sized(c.Name, c.Size)</strong><small>@c.NeededFor, @Text.Day(c.NeededBy, today)</small></span></div>
+                    }
+                </section>
+            }
+            <section>
+                <div class="sh"><h2>Trades</h2><a href="/tablinum/trades">See all</a></div>
+                @if (trades.Count == 0) { <p class="n">Keep the number of whoever you call, and what they charged.</p> }
+                @foreach (var t in trades.OrderByDescending(t => t.LastOn, StringComparer.Ordinal).Take(3))
+                {
+                    <div class="li"><span class="grow"><strong>@t.Name</strong><small>@t.Does</small></span>@if (t.Phone.Length > 0) { <a class="ring" href="tel:@Ring(t.Phone)">@t.Phone</a> }</div>
+                }
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Job>? jobs;
+    private IReadOnlyList<Job> due = [], later = [];
+    private IReadOnlyList<Consumable> toBuy = [];
+    private IReadOnlyList<Trade> trades = [];
+    private DateOnly today;
+    private bool May => Context.User.May(TablinumPermissions.Upkeep);
+    private bool MayDone => Context.User.May(TablinumPermissions.Done);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        today = Clock.Today;
+        toBuy = [.. (await Api.ConsumablesAsync(ct)).Where(c => c.ShortBy > 0).OrderBy(c => c.NeededBy, StringComparer.Ordinal)];
+        trades = await Api.TradesAsync(ct);
+        var all = await Api.JobsAsync(ct);
+        // Somebody else's job isn't put first, however late it is.
+        due = [.. all.Where(j => Text.Date(j.NextDue) <= today).OrderBy(j => j.PersonId.Length > 0 && !j.IsMine)];
+        later = [.. all.Where(j => Text.Date(j.NextDue) > today)];
+        jobs = all;
+    }
+
+    internal static string Ring(string phone) => new([.. phone.Where(c => char.IsAsciiDigit(c) || c == '+')]);
+
+    private static string Where(Job job) => job.PersonId.Length == 0 ? job.ThingName : $"{job.ThingName}, {(job.IsMine ? "yours" : job.PersonName)}";
+    private static string Needs(Job job) => job.Uses.FirstOrDefault(u => u.Left < u.Amount) is { } u ? $". Needs {u.Amount} × {Text.InSentence(u.Name)}, {(u.Left == 0 ? "none" : u.Left)} left" : "";
+}
