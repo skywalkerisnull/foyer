@@ -66,7 +66,7 @@ internal static class Checks
     /// <summary>Each chart that shows no tooltip with a pointer over it, or one that leaves the screen or its words out.</summary>
     public const string NoTooltip = """
         () => {
-            const found = [], tip = document.querySelector('.chart-tip');
+            const found = [];
             const move = (to, x, y) => to.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: x, clientY: y }));
             for (const chart of document.querySelectorAll(':is(main, #over) svg[role=img]')) {
                 if (!chart.checkVisibility()) continue;
@@ -75,8 +75,8 @@ internal static class Checks
                 for (const part of [.02, .5, .98]) {
                     move(document.body, 0, 0);
                     move(chart, box.left + box.width * part, box.top + box.height / 2);
-                    const at = tip?.getBoundingClientRect();
-                    if (!tip || tip.hidden || !/\$/.test(tip.querySelector('.chart-tip-value')?.textContent)) found.push(`no tooltip: ${name}`);
+                    const tip = document.querySelector('.chart-tip'), at = tip?.getBoundingClientRect(); // a panel that opens takes the last one's away
+                    if (!tip || tip.hidden || !/\$/.test(tip.querySelector('.chart-tip-value')?.textContent)) found.push(`no tooltip at ${part}, only "${tip?.hidden ? '' : tip?.textContent}": ${name}`);
                     else if (at.left < 0 || at.right > innerWidth || at.top < 0 || at.bottom > innerHeight) found.push(`tooltip off the screen: ${name}`);
                 }
             }
