@@ -373,6 +373,8 @@
     isOurs: isOurs,
     // A page's own HTML, with every figure in it. Asked for when a finger lands on its link, and then given once.
     ask: function (href) { return (fresh(href) || ask(href, 'whole')).html; },
+    // The same once a change on its way is over: what was asked for before that is thrown away.
+    askAfter: function (href) { var it = this; return written().then(function () { return it.ask(href); }); },
     take: function (href) { var html = this.ask(href); return html.then(function (it) { delete kept[keyOf(href)]; return it; }); },
     go: go,
     stay: stay,
