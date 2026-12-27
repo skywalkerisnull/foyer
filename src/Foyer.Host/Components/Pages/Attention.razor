@@ -1,0 +1,14 @@
+@page "/attention"
+@inject PartsGateway Gateway
+<PageTitle>Needs a look</PageTitle>
+@if (parts is not null)
+{
+    <div class="wrap narrow"><div class="head"><h1>Needs a look</h1></div><AttentionList Parts="parts" /></div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<FromPart<List<AttentionItem>>>? parts;
+
+    protected override async Task OnInitializedAsync() => parts = await Gateway.AttentionAsync(Context.User, Context.RequestAborted);
+}

@@ -1,0 +1,35 @@
+@* What every part is waiting on this person for. *@
+@if (OnHome && Parts.All(p => p.Answer is null or []))
+{
+    <section><h2>Nothing needs a look</h2></section>
+}
+else
+{
+    <section>
+        @if (OnHome)
+        {
+            <div class="sh"><h2>Needs a look</h2></div>
+        }
+        @foreach (var part in Parts)
+        {
+            @foreach (var item in part.Answer ?? [])
+            {
+                <div class="li"><AreaTile Of="part.Part" Small="true" /><span class="grow"><strong>@item.Title</strong><small>@item.Detail</small></span><a href="@item.Path" aria-label="@item.Action: @item.Title">@item.Action</a></div>
+            }
+            @if (part.Answer is null && !OnHome)
+            {
+                <p class="gone"><AreaTile Of="part.Part" Small="true" />@part.Part.Name isn't available just now</p>
+            }
+        }
+        @if (!OnHome && Parts.All(p => p.Answer is []))
+        {
+            <p class="n">Nothing needs a look.</p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FromPart<List<AttentionItem>>> Parts { get; set; } = [];
+    /// <summary>On Home a part that isn't answering is already said by its card.</summary>
+    [Parameter] public bool OnHome { get; set; }
+}

@@ -1,0 +1,61 @@
+using System.Security.Claims;
+
+namespace Foyer;
+
+public enum PartState
+{
+    /// <summary>Off, not installed, not open to this person, or too old for what was asked. Nothing is said about which.</summary>
+    Hidden,
+
+    /// <summary>It's on and theirs to open, but its container isn't running just now.</summary>
+    NotAnswering,
+
+    Ready,
+}
+
+/// <summary>A part as last recorded. <paramref name="SeenAt"/> is null when no container has it running.</summary>
+public sealed record PartStatus(string Id, bool On, bool AdultsOnly, DateTimeOffset? SeenAt, IReadOnlySet<string> Features);
+
+/// <summary>The one rule for whether a part, or a link to it, shows.</summary>
+public static class PartRules
+{
+    public static readonly TimeSpan Beat = TimeSpan.FromSeconds(5);
+
+    /// <summary>Three missed beats.</summary>
+    public static readonly TimeSpan Silence = TimeSpan.FromSeconds(15);
+
+    public static PartState For(PartStatus? part, ClaimsPrincipal user, DateTimeOffset now, string? feature = null)
+    {
+        if (part is not { On: true } || !MayOpen(part, user)) return PartState.Hidden;
+        if (part.SeenAt is not { } seen || now - seen > Silence) return PartState.NotAnswering;
+        return feature is null || part.Features.Contains(feature) ? PartState.Ready : PartState.Hidden;
+    }
+
+    public static bool MayOpen(PartStatus part, ClaimsPrincipal user) => user.IsAdult() || (user.IsMember() && !part.AdultsOnly);
+}
+
+/// <summary>Which parts there are for someone. The answer is a second or two old at most.</summary>
+public interface IParts
+{
+    Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default);
+
+    /// <summary>Whether a part is turned on, for work that belongs to no person: a module checks before each round of its own.</summary>
+    Task<bool> IsOnAsync(string id, CancellationToken ct = default);
+}
+
+public static class Roles
+{
+    public const string Adult = "adult";
+    public const string Child = "child";
+    public const string ClaimType = "foyer_role";
+
+    public static bool IsAdult(this ClaimsPrincipal user) => user.HasClaim(ClaimType, Adult);
+    public static bool IsMember(this ClaimsPrincipal user) => user.IsAdult() || user.HasClaim(ClaimType, Child);
+}
+
+public static class Policies
+{
+    /// <summary>Anyone in the household. Also what applies when nothing is said.</summary>
+    public const string Member = "member";
+    public const string Adult = "adult";
+}

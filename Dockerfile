@@ -1,0 +1,26 @@
+# One image for every arrangement (ARCH-080): which parts a container runs is settings, not a build.
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
+WORKDIR /src
+COPY global.json Directory.Build.props Directory.Build.rsp Directory.Packages.props ./
+COPY src/Foyer.Contracts/Foyer.Contracts.csproj src/Foyer.Contracts/
+COPY src/Foyer.Shared/Foyer.Shared.csproj src/Foyer.Shared/
+COPY src/Foyer.Host/Foyer.Host.csproj src/Foyer.Host/
+RUN dotnet restore src/Foyer.Host/Foyer.Host.csproj
+COPY proto/ proto/
+COPY src/ src/
+# STANDINS=true builds in the two small parts the smoke test uses. Never set it for a real image.
+ARG STANDINS=false
+COPY tests/Foyer.StandIns/ tests/Foyer.StandIns/
+ARG FOYER_VERSION=0.0.0-local
+RUN dotnet publish src/Foyer.Host/Foyer.Host.csproj -c Release -o /app -p:StandIns=$STANDINS -p:InformationalVersion=$FOYER_VERSION
+
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
+WORKDIR /app
+RUN mkdir -p /var/lib/foyer/keys && chown -R app:app /var/lib/foyer
+COPY --from=build /app .
+USER app
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    ASPNETCORE_ENVIRONMENT=Production \
+    DataProtection__KeysPath=/var/lib/foyer/keys
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "Foyer.Host.dll"]

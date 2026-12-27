@@ -1,0 +1,125 @@
+using Foyer.Host.Auth;
+using Foyer.Host.Components;
+using Foyer.Host.Data;
+using Foyer.Host.Home;
+using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Npgsql;
+
+namespace Foyer.Host;
+
+/// <summary>The one program. Given the parts this build has, its settings say which run here and where the rest are (ADR-0001).</summary>
+public static class FoyerApp
+{
+    public static WebApplication Create(string[] args, IReadOnlyList<IModule> catalogue)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        var services = builder.Services;
+        var modules = new ModuleSet(catalogue, builder.Configuration);
+
+        builder.AddTelemetry(modules.IsFront ? "foyer" : string.Join('+', modules.Here.Select(m => m.Info.Id)));
+        services.AddSingleton(modules);
+        services.AddSingleton(_ => Pipeline.DataSource(builder.Configuration));
+        services.AddSingleton(TimeProvider.System);
+        services.AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema);
+        services.AddForwardedHeaders(builder.Configuration);
+        services.AddSessionKeys(builder.Configuration);
+        services.AddFoyerAuth(builder.Configuration);
+        services.AddAntiforgery(o => { o.Cookie.Name = "foyer.af"; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
+
+        services.AddSingleton<Assets>();
+        services.AddSingleton<PartsStore>();
+        services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
+        services.AddHostedService<Heartbeat>();
+        services.AddScoped<PersonDirectory>();
+        services.AddScoped<ShellData>();
+
+        services.AddHttpContextAccessor();
+        services.AddTransient<AccessTokenHandler>();
+        services.AddFoyerApiClient<HomeClient>(builder.Configuration);
+        services.AddHttpClient<PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = PartsGateway.Limit });
+
+        // The API: gRPC services, served as REST/JSON through google.api.http transcoding.
+        services.AddGrpc(o => o.EnableDetailedErrors = builder.Environment.IsDevelopment()).AddJsonTranscoding(o =>
+            o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor));
+        services.AddRazorComponents();
+        services.AddCascadingAuthenticationState();
+        services.AddHttpForwarder();
+        services.AddHealthChecks().AddCheck<DatabaseCheck>("database", tags: ["ready"]);
+        foreach (var module in modules.Here) module.AddServices(services, builder.Configuration);
+
+        var app = builder.Build();
+        app.UseForwardedHeaders();
+        app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!);
+        app.UseOurErrorPages();
+        var assets = app.Services.GetRequiredService<Assets>();
+        // Where phones and browsers look for an icon whatever the page says.
+        app.Use((context, next) =>
+        {
+            context.Request.Path = context.Request.Path.Value switch
+            {
+                "/apple-touch-icon.png" or "/apple-touch-icon-precomposed.png" => Assets.ShellPath + "/icons/apple-touch-icon.png",
+                "/favicon.ico" => Assets.ShellPath + "/icons/favicon-32.png",
+                _ => context.Request.Path,
+            };
+            return next(context);
+        });
+        foreach (var (at, files) in assets.All)
+        {
+            app.UseStaticFiles(new StaticFileOptions { RequestPath = at, FileProvider = files, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
+        }
+
+        app.UseRouting();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseMiddleware<PartGate>();
+        app.UseApiFailures();
+        app.UseAntiforgery();
+
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
+        app.MapPartsHere(modules);
+        app.MapRazorComponents<App>().AddAdditionalAssemblies([.. modules.Here.Select(m => m.Pages).Distinct()]);
+        if (modules.IsFront)
+        {
+            app.MapGrpcService<PeopleGrpcService>();
+            app.MapGrpcService<PartsGrpcService>();
+            app.MapHomeEndpoints();
+            app.MapPartsElsewhere(modules);
+        }
+
+        return app;
+    }
+
+    /// <summary>Brings the database up to date, then answers.</summary>
+    public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
+    {
+        await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
+        var modules = app.Services.GetRequiredService<ModuleSet>();
+        foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);
+        var parts = app.Services.GetRequiredService<PartsStore>();
+        if (modules.IsFront) await parts.InstallAsync(ct);
+        await parts.BeatAsync(ct);
+        await app.StartAsync(ct);
+    }
+
+    /// <summary>Ready means the database answers. It says nothing else: Foyer is on the internet.</summary>
+    private sealed class DatabaseCheck(NpgsqlDataSource data) : IHealthCheck
+    {
+        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
+        {
+            try
+            {
+                await using var command = data.CreateCommand("SELECT 1");
+                await command.ExecuteScalarAsync(ct);
+                return HealthCheckResult.Healthy();
+            }
+            catch (NpgsqlException)
+            {
+                return HealthCheckResult.Unhealthy();
+            }
+        }
+    }
+}

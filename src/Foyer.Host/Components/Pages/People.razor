@@ -1,0 +1,33 @@
+@page "/people"
+@inject HomeClient Api
+<PageTitle>People</PageTitle>
+@if (people is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>People</h1></div>
+        <section>
+            @foreach (var p in people)
+            {
+                <div class="li">
+                    <span class="av" style="--c:var(--p@(p.Colour))" aria-hidden="true">@p.Name[..1].ToUpperInvariant()</span>
+                    <span class="grow"><strong>@p.Name</strong><small>@(p.Role == HouseholdRole.Adult ? "Adult" : "Child")@(p.IsMe ? ", you" : p.HasSignIn ? ", signs in" : "")</small></span>
+                    @if (Context.User.IsAdult())
+                    {
+                        <a href="/people/@p.Id" aria-label="Edit @p.Name">Edit</a>
+                    }
+                </div>
+            }
+            @if (Context.User.IsAdult())
+            {
+                <div class="btns"><a class="btn" href="/people/new"><Icon Name="plus" />Add someone</a></div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Person>? people;
+
+    protected override async Task OnInitializedAsync() => people = await Api.PeopleAsync(Context.RequestAborted);
+}

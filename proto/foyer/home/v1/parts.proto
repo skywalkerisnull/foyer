@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// The parts of Foyer in this installation, and which are turned on. Only those the caller may open are listed; an adult sees
+// all of them, on or off.
+service PartsService {
+  // Lists the parts, in the order the switcher shows them.
+  rpc ListParts(ListPartsRequest) returns (ListPartsResponse) {
+    option (google.api.http) = {get: "/v1/parts"};
+  }
+
+  // Turns a part on or off and says who may open it. Adults only. Turning one off keeps everything in it.
+  rpc UpdatePart(UpdatePartRequest) returns (UpdatePartResponse) {
+    option (google.api.http) = {
+      put: "/v1/parts/{id}"
+      body: "*"
+      response_body: "part"
+    };
+  }
+}
+
+message Part {
+  string id = 1;
+  string name = 2;
+  string about = 3;
+  bool on = 4;
+  // Whether only adults may open it.
+  bool adults_only = 5;
+  // Whether it's running now.
+  bool answering = 6;
+}
+
+message ListPartsRequest {}
+
+message ListPartsResponse {
+  repeated Part parts = 1;
+}
+
+message UpdatePartRequest {
+  string id = 1;
+  bool on = 2;
+  bool adults_only = 3;
+}
+
+message UpdatePartResponse {
+  Part part = 1;
+}

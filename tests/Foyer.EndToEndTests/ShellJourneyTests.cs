@@ -1,0 +1,197 @@
+using System.Net.Http.Json;
+using Foyer.Tests;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+[assembly: AssemblyFixture(typeof(Services))]
+[assembly: AssemblyFixture(typeof(Foyer.EndToEndTests.Browser))]
+
+namespace Foyer.EndToEndTests;
+
+public sealed class Browser : IAsyncLifetime
+{
+    private readonly BrowserServer server = new();
+    private IPlaywright playwright = null!;
+    public IBrowser Chromium { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await server.StartAsync();
+        playwright = await Playwright.CreateAsync();
+        Chromium = await server.ConnectAsync(playwright);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        playwright?.Dispose();
+        await server.DisposeAsync();
+    }
+}
+
+/// <summary>It feels like one application, whichever way it's running.</summary>
+public class ShellJourneyTests(Services services, Browser browser)
+{
+    public static TheoryData<bool> Both => [false, true];
+
+    private async Task<IPage> SignInAsync(Arrangement foyer, string username, BrowserNewContextOptions? options = null)
+    {
+        var context = await browser.Chromium.NewContextAsync(options);
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync(username);
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        return page;
+    }
+
+    private static ILocator Area(IPage page, string name) => page.Locator("#switcher nav a").Filter(new() { HasText = name });
+
+    private static async Task SwitchAsync(IPage page, string name)
+    {
+        await page.Locator("#switcher summary").ClickAsync();
+        await Area(page, name).ClickAsync();
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Moving_between_areas_never_loads_a_page(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var page = await SignInAsync(foyer, "alex");
+        var problems = new List<string>();
+        page.PageError += (_, e) => problems.Add(e);
+        page.Console += (_, m) => { if (m.Type == "error") problems.Add(m.Text); };
+        await page.EvaluateAsync("window.same = true");
+
+        await SwitchAsync(page, "Alpha");
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/alpha/plan$"));
+        await Expect(page.Locator("#switcher summary")).ToContainTextAsync("Alpha");
+        await Expect(page).ToHaveTitleAsync("Plan");
+        await page.Locator("nav.tabs a", new() { HasText = "Notes" }).ClickAsync();
+        await Expect(page.Locator("nav.tabs [aria-current=page]")).ToHaveTextAsync("Notes");
+
+        // A link goes straight across, and Back comes back.
+        await page.Locator("nav.tabs a", new() { HasText = "Plan" }).ClickAsync();
+        await page.Locator("a.link", new() { HasText = "About $38 to make" }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Costs");
+        await Expect(page.Locator("#switcher summary")).ToContainTextAsync("Beta");
+        await Expect(page.Locator("nav.tabs [aria-current=page]")).ToHaveTextAsync("Costs");
+        Assert.True(await page.EvaluateAsync<bool>("window.same === true"));
+        await page.GoBackAsync();
+        await Expect(page.Locator("#switcher summary")).ToContainTextAsync("Alpha");
+
+        // Each area opens where it was left.
+        await page.Locator("nav.tabs a", new() { HasText = "Notes" }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Notes");
+        await SwitchAsync(page, "Beta");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Costs");
+        await SwitchAsync(page, "Alpha");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Notes");
+
+        // A form saves in place.
+        await page.GetByLabel("Note").FillAsync("Buy a pumpkin");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add" }).ClickAsync();
+        await Expect(page.Locator(".alpha-note")).ToContainTextAsync("Buy a pumpkin");
+        Assert.Empty(problems);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Turning_a_part_off_in_settings_takes_it_away_everywhere(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var page = await SignInAsync(foyer, "alex");
+        await Expect(page.Locator("a[href='/attention'] b")).ToContainTextAsync("1");
+        await page.Locator("#me summary").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Settings" }).ClickAsync();
+        await page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" }).ClickAsync();
+        await Expect(page.Locator("#switcher nav a", new() { HasText = "Beta" })).ToHaveCountAsync(0);
+        await Expect(page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" })).Not.ToBeCheckedAsync();
+        await Arrangement.SettleAsync();
+        await SwitchAsync(page, "Alpha");
+        await Expect(page.Locator("h2")).ToHaveTextAsync("Roast chicken");
+        await Expect(page.Locator("main")).Not.ToContainTextAsync("$38");
+        await page.GotoAsync(foyer.Address + "beta/costs");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Everything_works_without_javascript(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = false });
+        await SwitchAsync(page, "Alpha");
+        await page.Locator("nav.tabs a", new() { HasText = "Notes" }).ClickAsync();
+        await page.GetByLabel("Note").FillAsync("Without a script");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add" }).ClickAsync();
+        await Expect(page.Locator(".alpha-note")).ToContainTextAsync("Without a script");
+        await page.Locator("a[aria-label=Search]").ClickAsync();
+        await page.GetByRole(AriaRole.Searchbox).FillAsync("chicken");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Search" }).ClickAsync();
+        await page.Locator("a.li", new() { HasText = "Roast chicken" }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("This week's dinners");
+        await page.Locator("#me summary").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "People" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Add someone" }).ClickAsync();
+        await page.GetByLabel("Name").FillAsync("Robin");
+        await page.GetByLabel("A child").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Robin");
+        await page.GotoAsync(foyer.Address + "settings");
+        await page.GetByRole(AriaRole.Switch, new() { Name = "Alpha on" }).UncheckAsync();
+        await page.Locator("form.part", new() { HasText = "Alpha" }).GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.Locator("#switcher nav a", new() { HasText = "Alpha" })).ToHaveCountAsync(0);
+        await page.Locator("#me summary").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
+    }
+
+    [Fact] // Split only: whole, a part can't stop by itself.
+    public async Task A_part_that_stops_leaves_the_rest_usable()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        var page = await SignInAsync(foyer, "alex");
+        await SwitchAsync(page, "Alpha");
+        await foyer.StopOneAsync("beta");
+        await page.Locator("nav.tabs a", new() { HasText = "Plan" }).ClickAsync();
+        await Expect(page.Locator(".gone")).ToHaveTextAsync("Beta isn't available just now");
+        await SwitchAsync(page, "Beta");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("This part isn't available just now");
+        await SwitchAsync(page, "Alpha");
+        await Expect(page.Locator("h2")).ToHaveTextAsync("Roast chicken");
+    }
+
+    [Fact]
+    public async Task Nothing_scrolls_sideways_and_every_control_can_be_pressed()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var wrong = new List<string>();
+        var shots = Environment.GetEnvironmentVariable("FOYER_SHOTS");
+        await Task.WhenAll(new[] { (360, 740, ColorScheme.Light), (390, 844, ColorScheme.Dark), (799, 900, ColorScheme.Light), (1280, 860, ColorScheme.Light), (1280, 860, ColorScheme.Dark) }.Select(async size =>
+        {
+            var (width, height, scheme) = size;
+            var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search?q=chicken", "people", "people/new", "settings", "nothing" })
+            {
+                await page.GotoAsync(foyer.Address + path);
+                await page.EvaluateAsync("document.fonts.ready");
+                foreach (var menu in new[] { null, "#switcher", "#me" })
+                {
+                    if (menu is not null) await page.Locator(menu + " summary").ClickAsync();
+                    // Only what can be pressed, and not links inside a sentence or a heading's row.
+                    var found = await page.EvaluateAsync<string[]>("""
+                        () => { const out = []; const m = document.querySelector('main');
+                          for (const e of [document.documentElement, m]) if (e.scrollWidth > e.clientWidth) out.push('scrolls sideways');
+                          for (const e of document.querySelectorAll('.ib,.sw,.tab,.btn,.row,.box,summary,select,.themes button,.dots label')) { if (!e.checkVisibility({ contentVisibilityAuto: true })) continue; const r = e.getBoundingClientRect();
+                            if (r.width && (r.height < 38 || r.width < 38)) out.push(`${e.className || e.tagName} is ${Math.round(r.width)}x${Math.round(r.height)}`);
+                            if (r.width && (r.left < 0 || r.right > innerWidth + 1)) out.push(`${e.className} is off the side`); }
+                          return out; }
+                        """);
+                    lock (wrong) wrong.AddRange(found.Select(f => $"{width} {scheme} /{path} {menu}: {f}"));
+                    if (shots is not null && (menu is null || path == "")) await page.ScreenshotAsync(new() { Path = $"{shots}/{width}{scheme}-{path.Split('?')[0].Replace('/', '_')}{menu?.TrimStart('#')}.png" });
+                }
+            }
+        }));
+        Assert.Empty(wrong.Distinct());
+    }
+}

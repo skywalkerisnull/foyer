@@ -1,0 +1,23 @@
+@page "/error/{Status:int}"
+<PageTitle>@words.Title</PageTitle>
+<div class="wrap narrow"><section class="empty"><h1>@words.Title</h1><p>@words.Text</p><div class="btns">
+    @if (Status >= 500)
+    {
+        <a class="btn p" href="@(Context.Items[Pipeline.FailedPath] is PathString p ? p.Value : "/")">Try again</a>
+    }
+    <a class="btn @(Status >= 500 ? null : "p")" href="/">Go to Home</a></div></section></div>
+
+@code {
+    [Parameter] public int Status { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private (string Title, string Text) words;
+
+    protected override void OnParametersSet() => words = Status switch
+    {
+        403 => ("That's for adults", "Ask one to do it for you."),
+        400 => ("That didn't save", "The page had been open too long. Go back, load it again and try once more."),
+        502 or 503 or 504 => ("This part isn't available just now", "It may be restarting. The rest of Foyer still works."),
+        >= 500 => ("Something went wrong", "Nothing else is affected."),
+        _ => ("There's nothing here", "The page may have moved, or its part may be turned off."),
+    };
+}

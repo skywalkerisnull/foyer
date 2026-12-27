@@ -1,0 +1,6 @@
+<span class="tile @(Of.Id == "home" ? "home" : null) @(Small ? "s" : null)" style="--k:@Of.Colour"><Icon Name="@Of.Icon" /></span>
+
+@code {
+    [Parameter, EditorRequired] public ModuleInfo Of { get; set; } = null!;
+    [Parameter] public bool Small { get; set; }
+}

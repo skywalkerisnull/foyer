@@ -1,0 +1,22 @@
+@page "/alpha/notes"
+@inject Npgsql.NpgsqlDataSource Data
+<PageTitle>Notes</PageTitle>
+<div class="wrap narrow"><div class="head"><h1>Notes</h1></div>
+    <section class="alpha-note">
+        @foreach (var note in notes)
+        {
+            <p class="li">@note</p>
+        }
+        <form method="post" action="/alpha/notes/add"><AntiforgeryToken /><div class="field"><label for="text">Note</label><input class="box" id="text" name="text" /></div><button class="btn p">Add</button></form>
+    </section></div>
+
+@code {
+    private readonly List<string> notes = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var c = Data.CreateCommand("SELECT text FROM alpha.notes ORDER BY id");
+        await using var r = await c.ExecuteReaderAsync();
+        while (await r.ReadAsync()) notes.Add(r.GetString(0));
+    }
+}

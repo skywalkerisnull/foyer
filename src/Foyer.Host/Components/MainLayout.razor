@@ -1,0 +1,89 @@
+@inherits LayoutComponentBase
+@inject ShellData Shell
+@inject Assets Files
+@if (areas is not null)
+{
+    <a class="skip" href="#main" hx-boost="false">Skip to content</a>
+    @* What js/foyer.js swaps for the next page's. *@
+    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => a.Info.Id))}")" data-failed="@(Failed is null ? null : "")">
+        <header>
+            @if (areas.Count == 1)
+            {
+                <a class="sw" href="/"><AreaTile Of="here.Info" /><span>@here.Info.Name</span></a>
+            }
+            else
+            {
+                <details class="menu" id="switcher">
+                    <summary class="sw" aria-label="@here.Info.Name. Change area"><AreaTile Of="here.Info" /><span>@here.Info.Name</span><Icon Name="down" /></summary>
+                    <nav class="pop l" aria-label="Areas">
+                        @foreach (var area in areas)
+                        {
+                            <a class="row @(area.Answering ? null : "quiet")" href="@area.Info.Tabs[0].Path" data-to="@area.Info.Id" aria-current="@(area == here ? "true" : null)">
+                                <AreaTile Of="area.Info" />
+                                <span><strong>@area.Info.Name</strong><small>@(area.Answering ? area.Info.About : "Not available just now")</small></span>
+                                @if (area == here)
+                                {
+                                    <Icon Name="check" />
+                                }
+                            </a>
+                        }
+                    </nav>
+                </details>
+            }
+            <div class="tools">
+            <a class="ib" href="/search" aria-label="Search"><Icon Name="search" /></a>
+            <a class="ib" href="/attention" aria-label="Needs a look"><Icon Name="bell" /><span hx-get="/attention/count" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML transition:false"></span></a>
+            <details class="menu" id="me">
+                <summary class="av" style="--c:var(--p@(me.Colour))" aria-label="@me.Name: your menu">@me.Name[..1].ToUpperInvariant()</summary>
+                <div class="pop r">
+                    <p class="who">@me.Name</p>
+                    <a class="row" href="/people"><Icon Name="people" /><span>People</span></a>
+                    @if (Context.User.IsAdult())
+                    {
+                        <a class="row" href="/settings"><Icon Name="gear" /><span>Settings</span></a>
+                    }
+                    <form class="themes" method="post" action="/theme" hx-boost="false">
+                        <AntiforgeryToken />
+                        @foreach (var (value, name) in new[] { ("", "Auto"), ("light", "Light"), ("dark", "Dark") })
+                        {
+                            <button name="theme" value="@value" aria-pressed="@((Context.Request.Cookies[HomeEndpoints.ThemeCookie] ?? "") == value ? "true" : "false")">@name</button>
+                        }
+                    </form>
+                    <form method="post" action="/signout" hx-boost="false"><AntiforgeryToken /><button class="row"><Icon Name="out" /><span>Sign out</span></button></form>
+                </div>
+            </details>
+            </div>
+        </header>
+        @if (here.Info.Tabs.Count > 1)
+        {
+            <nav class="tabs" aria-label="@here.Info.Name" style="--k:@here.Info.Colour">
+                @foreach (var tab in here.Info.Tabs)
+                {
+                    <a class="tab" href="@tab.Path" aria-current="@(tab == current ? "page" : null)"><span><Icon Name="@tab.Icon" /></span>@tab.Name</a>
+                }
+            </nav>
+        }
+        <main id="main" tabindex="-1">@Body</main>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Area>? areas;
+    private Area here = null!;
+    private Tab? current;
+    private Me me = null!;
+
+    private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var open = await Shell.AreasAsync();
+        me = await Shell.MeAsync();
+        var path = Failed ?? Context.Request.Path;
+        here = open.FirstOrDefault(a => path.StartsWithSegments("/" + a.Info.Id)) ?? open[0];
+        // The longest that matches: a page deeper in belongs to the tab it's under.
+        current = here.Info.Tabs.Where(t => t.Path == "/" ? path == "/" : path.StartsWithSegments(t.Path)).MaxBy(t => t.Path.Length);
+        areas = open;
+    }
+}

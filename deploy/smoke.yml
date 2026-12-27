@@ -1,0 +1,40 @@
+# For scripts/smoke.sh: both arrangements from one image, with the stand-in parts. Nothing is published to this machine's network.
+name: foyer-smoke
+x-foyer: &foyer
+  image: foyer:smoke
+  environment: &settings
+    ConnectionStrings__foyer: Host=db;Username=postgres;Password=smoke;Database=whole
+    Auth__Authority: http://auth:8080/foyer
+    Auth__RequireHttpsMetadata: "false"
+  depends_on: { db: { condition: service_healthy }, auth: { condition: service_started } }
+x-split: &split
+  <<: *settings
+  ConnectionStrings__foyer: Host=db;Username=postgres;Password=smoke;Database=split
+services:
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_PASSWORD: smoke, POSTGRES_DB: whole }
+    command: -c fsync=off
+    configs: [{ source: split, target: /docker-entrypoint-initdb.d/split.sql }]
+    healthcheck: { test: "pg_isready -h 127.0.0.1 -U postgres -d split", interval: 1s, retries: 40 }
+  auth:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
+    environment: { JSON_CONFIG_PATH: /config/mock-oidc.json }
+    volumes: [./mock-oidc.json:/config/mock-oidc.json:ro]
+  whole: { <<: *foyer }
+  front:
+    <<: *foyer
+    environment: { <<: *split, Modules: foyer, Remote__alpha: http://alpha:8080, Remote__beta: http://beta:8080 }
+    volumes: [keys:/var/lib/foyer/keys]
+  alpha:
+    <<: *foyer
+    environment: { <<: *split, Modules: alpha }
+    volumes: [keys:/var/lib/foyer/keys]
+  beta:
+    <<: *foyer
+    environment: { <<: *split, Modules: beta }
+    volumes: [keys:/var/lib/foyer/keys]
+configs:
+  split: { content: CREATE DATABASE split; }
+volumes:
+  keys:

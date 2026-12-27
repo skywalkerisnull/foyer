@@ -1,0 +1,56 @@
+@page "/"
+@inject PartsGateway Gateway
+@inject ModuleSet Modules
+@inject TimeProvider Clock
+@inject IConfiguration Settings
+<PageTitle>Foyer</PageTitle>
+@if (cards is not null)
+{
+    <div class="wrap two">
+        <div class="head"><h1>@today</h1></div>
+        <div class="col">
+            @Cards(true)
+            <AttentionList Parts="attention" OnHome="true" />
+        </div>
+        <div class="col">
+            @Cards(false)
+            @if (cards.Count == 0)
+            {
+                <section class="empty"><h2>No parts are turned on</h2><p>@(Context.User.IsAdult() ? "Turn some on in Settings." : "An adult can turn some on in Settings.")</p></section>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<FromPart<string>>? cards;
+    private IReadOnlyList<FromPart<List<AttentionItem>>> attention = [];
+    private string today = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(Settings["Home:TimeZone"] ?? "Australia/Brisbane");
+        today = TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+        var asked = Gateway.CardsAsync(Context.User, Context.RequestAborted);
+        attention = await Gateway.AttentionAsync(Context.User, Context.RequestAborted);
+        cards = await asked;
+    }
+
+    private RenderFragment Cards(bool wide) => @<text>
+        @foreach (var card in cards!.Where(c => c.Answer != "" && WideOf(c.Part) == wide))
+        {
+            if (card.Answer is null)
+            {
+                <p class="gone"><AreaTile Of="card.Part" Small="true" />@card.Part.Name isn't available just now</p>
+            }
+            else
+            {
+                @((MarkupString)card.Answer)
+            }
+        }
+    </text>;
+
+    // What the card says of itself. One this image doesn't run is still in it, so ask the catalogue.
+    private bool WideOf(ModuleInfo part) => Modules.IsWide(part.Id);
+}

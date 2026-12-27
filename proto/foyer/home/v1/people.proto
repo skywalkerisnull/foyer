@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// The people in the household, shared by every part. Anyone in the household can read them; only adults add, change or
+// remove them. A sign-in is linked to a person as it arrives: the oldest person without one who has the same first name,
+// else a new person.
+//
+// What someone may do always comes from their sign-in, never from a person's role here.
+service PeopleService {
+  // Lists everyone: adults first, then children, each in the order they were added.
+  rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
+    option (google.api.http) = {get: "/v1/people"};
+  }
+
+  // Gets one person.
+  rpc GetPerson(GetPersonRequest) returns (GetPersonResponse) {
+    option (google.api.http) = {
+      get: "/v1/people/{id}"
+      response_body: "person"
+    };
+  }
+
+  // Adds a person. Names are unique, ignoring case. A colour of 0 picks the least used one.
+  rpc CreatePerson(CreatePersonRequest) returns (CreatePersonResponse) {
+    option (google.api.http) = {
+      post: "/v1/people"
+      body: "person"
+      response_body: "person"
+    };
+  }
+
+  // Replaces a person's name, role and colour. Their sign-in is unchanged.
+  rpc UpdatePerson(UpdatePersonRequest) returns (UpdatePersonResponse) {
+    option (google.api.http) = {
+      put: "/v1/people/{person.id}"
+      body: "person"
+      response_body: "person"
+    };
+  }
+
+  // Removes a person. You can't remove the person linked to your own sign-in.
+  rpc DeletePerson(DeletePersonRequest) returns (DeletePersonResponse) {
+    option (google.api.http) = {delete: "/v1/people/{id}"};
+  }
+}
+
+enum HouseholdRole {
+  HOUSEHOLD_ROLE_UNSPECIFIED = 0;
+  HOUSEHOLD_ROLE_ADULT = 1;
+  HOUSEHOLD_ROLE_CHILD = 2;
+}
+
+message Person {
+  // Set by the server.
+  string id = 1;
+  // 1 to 40 characters.
+  string name = 2;
+  // Describes them; it grants nothing.
+  HouseholdRole role = 3;
+  // 1 to 5, the shell's person colours.
+  int32 colour = 4;
+  // Whether a sign-in is linked. Set by the server.
+  bool has_sign_in = 5;
+  // Whether that sign-in is the caller's. Set by the server.
+  bool is_me = 6;
+}
+
+message ListPeopleRequest {}
+
+message ListPeopleResponse {
+  repeated Person people = 1;
+}
+
+message GetPersonRequest {
+  string id = 1;
+}
+
+message GetPersonResponse {
+  Person person = 1;
+}
+
+message CreatePersonRequest {
+  Person person = 1;
+}
+
+message CreatePersonResponse {
+  Person person = 1;
+}
+
+message UpdatePersonRequest {
+  Person person = 1;
+}
+
+message UpdatePersonResponse {
+  Person person = 1;
+}
+
+message DeletePersonRequest {
+  string id = 1;
+}
+
+message DeletePersonResponse {}

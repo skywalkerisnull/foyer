@@ -1,0 +1,73 @@
+using System.Reflection;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+
+namespace Foyer;
+
+/// <summary>
+/// One part of Foyer: its pages, API, tables and background work. The same module runs beside the others in one container or
+/// alone in its own, and can't tell which. Its pages write their full address (<c>@page "/mise/plan"</c>).
+/// </summary>
+public interface IModule
+{
+    ModuleInfo Info { get; }
+
+    /// <summary>Where its pages are.</summary>
+    Assembly Pages => GetType().Assembly;
+
+    /// <summary>Its stylesheets, scripts and pictures, served from <c>/{id}/_assets/</c>; null when it has none.</summary>
+    IFileProvider? Assets => null;
+
+    void AddServices(IServiceCollection services, IConfiguration configuration);
+
+    /// <summary>Its API and form posts. <paramref name="routes"/> already starts with <c>/{id}</c>.</summary>
+    void Map(IEndpointRouteBuilder routes);
+
+    /// <summary>Brings its own schema up to date, and no other. Runs before the container answers.</summary>
+    Task MigrateAsync(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
+}
+
+/// <summary>What the rest of Foyer knows about a part, wherever it runs.</summary>
+/// <param name="Id">The first piece of its addresses, its schema's name and its name in settings.</param>
+/// <param name="About">A word or two under its name in the switcher: "Food".</param>
+/// <param name="Icon">A name from the shell's icons.</param>
+/// <param name="Colour">Its tile, as a CSS colour. Dark ink is written on it in both themes.</param>
+/// <param name="Tabs">Its own tabs. The first is where the switcher goes.</param>
+/// <param name="Features">What it publishes for other parts to link to, each with a version: "costs.v1".</param>
+/// <param name="AdultsOnly">Who may open it until an adult says otherwise in Settings.</param>
+public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
+    IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null);
+
+public sealed record Tab(string Path, string Name, string Icon);
+
+/// <summary>A part's card on Home: a component whose root is a <c>section</c>. Only one that can open the part is shown it.</summary>
+public interface IHasCard
+{
+    Type Card { get; }
+
+    /// <summary>In the wide column on a desktop, rather than the narrow one.</summary>
+    bool Wide => false;
+}
+
+/// <summary>Something waiting for a person: a bill, a medicine, a job. It leaves the list when it's done.</summary>
+/// <param name="Action">What the link says: "Look", "How".</param>
+public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look");
+
+/// <summary>What a part adds to "Needs a look". Register one; it's asked only for people who can open the part.</summary>
+public interface IAttention
+{
+    string Module { get; }
+    Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct);
+}
+
+public sealed record SearchHit(string Title, string Detail, string Path);
+
+/// <summary>What a part adds to search. Register one; it's asked only for people who can open the part.</summary>
+public interface ISearch
+{
+    string Module { get; }
+    Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct);
+}

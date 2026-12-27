@@ -1,8 +1,10 @@
 bin/
 obj/
 .vs/
+.idea/
 *.user
-.env
-.claude/
-.claude-offload/
+TestResults/
 .ci-trx/
+artifacts/
+deploy/.env
+.claude-offload/

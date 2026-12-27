@@ -1,0 +1,7 @@
+@namespace Foyer
+@* The shapes are in the shell's sprite (Components/IconSprite.razor in the host). *@
+<svg class="i" aria-hidden="true"><use href="#i-@Name" /></svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

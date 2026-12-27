@@ -1,0 +1,59 @@
+using Foyer.Host.Data;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.EntityFrameworkCore;
+
+namespace Foyer.Host.Home;
+
+/// <summary>Links a sign-in to its person as it arrives: the oldest unlinked person with the same first name, else a new one.</summary>
+public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
+{
+    // One at a time, so two first sign-ins can't take the same person or the same new name.
+    private const long ClaimLock = 0x466f7965_50656f70; // "FoyePeop"
+
+    public async Task<PersonEntity> EnsureAsync(SignIn signIn, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ClaimLock})", ct);
+        var people = await db.People.OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct);
+        var person = people.FirstOrDefault(p => p.Subject == signIn.Subject);
+        if (person is null)
+        {
+            var now = clock.GetUtcNow();
+            person = people.FirstOrDefault(p => p.Subject is null && PeopleRules.NameKey(PeopleRules.FirstWord(p.Name)) == PeopleRules.NameKey(signIn.FirstName));
+            if (person is null)
+            {
+                var name = PeopleRules.NewName(signIn.FirstName, people.Select(p => p.NameKey).ToHashSet());
+                person = new PersonEntity
+                {
+                    Id = Guid.CreateVersion7(), Name = name, NameKey = PeopleRules.NameKey(name), Role = (short)(signIn.IsAdult ? 1 : 2),
+                    Colour = PeopleRules.NextColour(people.Select(p => p.Colour)), CreatedAt = now,
+                };
+                db.People.Add(person);
+            }
+
+            person.Subject = signIn.Subject;
+            person.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        return person;
+    }
+
+    /// <summary>A failure is logged and never stops anyone signing in: they'd only be missing their name and colour.</summary>
+    internal static async Task ClaimOnSignInAsync(TokenValidatedContext context)
+    {
+        var services = context.HttpContext.RequestServices;
+        // Roles are added to the session's principal later, so ask for them now.
+        var user = await services.GetRequiredService<Microsoft.AspNetCore.Authentication.IClaimsTransformation>().TransformAsync(context.Principal!);
+        if (!user.IsMember() || PeopleRules.Read(user) is not { } signIn) return;
+        try
+        {
+            await services.GetRequiredService<PersonDirectory>().EnsureAsync(signIn, context.HttpContext.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            services.GetRequiredService<ILogger<PersonDirectory>>().LogWarning(ex, "Couldn't link a sign-in to a person.");
+        }
+    }
+}

@@ -1,0 +1,94 @@
+@page "/people/new"
+@page "/people/{Id:guid}"
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@title</h1></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="person" novalidate>
+                <AntiforgeryToken />
+                <div class="field">
+                    <label for="name">Name</label>
+                    <input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="@PeopleRules.NameMax" autocomplete="off" aria-invalid="@(Error("name") is null ? null : "true")" aria-describedby="name-error" />
+                    <p class="wrong" id="name-error">@Error("name")</p>
+                </div>
+                <fieldset>
+                    <legend>They are</legend>
+                    @foreach (var (value, name) in new[] { (1, "An adult"), (2, "A child") })
+                    {
+                        <label class="pick"><input type="radio" name="Form.Role" value="@value" checked="@(Form.Role == value)" />@name</label>
+                    }
+                    <p class="n">What they can do comes from their sign-in, not from this.</p>
+                </fieldset>
+                <fieldset>
+                    <legend>Colour</legend>
+                    <div class="dots">
+                        @for (var n = 1; n <= PeopleRules.Colours; n++)
+                        {
+                            <label><input type="radio" name="Form.Colour" value="@n" checked="@(Form.Colour == n)" /><span class="av" style="--c:var(--p@(n))"><Icon Name="check" /></span><span class="unseen">@ColourNames[n - 1]</span></label>
+                        }
+                    </div>
+                </fieldset>
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/people">Cancel</a></div>
+            </form>
+        </section>
+        @if (person is { IsMe: false })
+        {
+            <section>
+                <h2>Remove @person.Name</h2>
+                <p class="n">Their sign-in, if they have one, would make a new person next time.</p>
+                <form method="post" action="/people/remove"><AntiforgeryToken /><input type="hidden" name="id" value="@person.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private static readonly string[] ColourNames = ["Blue", "Orange", "Green", "Purple", "Pink"];
+
+    public sealed class Input
+    {
+        public string? Name { get; set; }
+        public int Role { get; set; }
+        public int Colour { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "person")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Person? person;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Add someone";
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            person = await Api.PersonAsync(id.ToString(), Context.RequestAborted);
+            title = person.Name;
+        }
+
+        Form ??= person is null ? new Input { Role = 1, Colour = 0 } : new Input { Name = person.Name, Role = (int)person.Role, Colour = person.Colour };
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Api.SaveAsync(new Person { Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Role = (HouseholdRole)Form.Role, Colour = Form.Colour }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/people");
+    }
+}

@@ -1,0 +1,14 @@
+using Foyer;
+using Foyer.Host;
+
+// Every part this build has. Which of them run here, and where the rest are, is settings (Parts/ModuleSet.cs).
+IModule[] catalogue =
+[
+#if STANDINS
+    new Foyer.StandIns.Alpha(), new Foyer.StandIns.Beta(),
+#endif
+];
+
+var app = FoyerApp.Create(args, catalogue);
+await app.StartFoyerAsync();
+await app.WaitForShutdownAsync();

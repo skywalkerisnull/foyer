@@ -1,0 +1,48 @@
+@inject Assets Files
+@inject ShellData Shell
+<!DOCTYPE html>
+<html lang="en-AU" data-theme="@(Context.Request.Cookies[HomeEndpoints.ThemeCookie] is "light" or "dark" ? Context.Request.Cookies[HomeEndpoints.ThemeCookie] : null)">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="@Files.Url("/_foyer/icons/favicon-32.png")" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="@Files.Url("/_foyer/icons/apple-touch-icon.png")" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Foyer" />
+    <meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1211" media="(prefers-color-scheme: dark)" />
+    <link rel="preload" href="/_foyer/fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="@Files.Url("/_foyer/css/foyer.css")" />
+    @* Every part this person can open, on every page: moving to one then needs nothing new. js/foyer.js loads the page whole when this list changes. *@
+    @foreach (var sheet in areas.SelectMany(a => a.Info.Stylesheets ?? []))
+    {
+        <link rel="stylesheet" href="@Files.Url(sheet)" />
+    }
+    @* htmx keeps no pages in the browser's storage and needs nothing the Content-Security-Policy refuses. Error pages are pages too. *@
+    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"globalViewTransitions":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}' />
+    <script src="@Files.Url("/_foyer/js/htmx.min.js")" defer></script>
+    <script src="@Files.Url("/_foyer/js/foyer.js")" defer></script>
+    @foreach (var script in areas.SelectMany(a => a.Info.Scripts ?? []))
+    {
+        <script src="@Files.Url(script)" defer></script>
+    }
+    <HeadOutlet />
+</head>
+<body hx-boost="true" hx-target="#app" hx-select="#app" hx-swap="outerHTML show:window:top">
+    <IconSprite />
+    <Router AppAssembly="typeof(App).Assembly" AdditionalAssemblies="Modules.Here.Select(m => m.Pages).Distinct()">
+        <Found Context="route">
+            <RouteView RouteData="route" DefaultLayout="typeof(MainLayout)" />
+        </Found>
+    </Router>
+    <p class="said" id="said" role="status"></p>
+</body>
+</html>
+
+@code {
+    [Inject] private ModuleSet Modules { get; set; } = null!;
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Area> areas = [];
+
+    protected override async Task OnInitializedAsync() => areas = await Shell.AreasAsync();
+}

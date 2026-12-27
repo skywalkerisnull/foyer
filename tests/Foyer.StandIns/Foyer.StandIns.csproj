@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup><GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest></PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
+    <ProjectReference Include="../../src/Foyer.Shared/Foyer.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="assets/**" /></ItemGroup>
+</Project>

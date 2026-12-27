@@ -1,0 +1,132 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text.Json;
+using Foyer.Host;
+using Foyer.StandIns;
+using Microsoft.AspNetCore.Builder;
+
+namespace Foyer.Tests;
+
+/// <summary>
+/// Foyer with the two stand-in parts, whole or split: the same program either way, listening on real ports. Split, each part is a
+/// server of its own behind the front, as in deploy/split.yml, and only the front's address is used.
+/// </summary>
+public sealed class Arrangement : IAsyncDisposable
+{
+    private readonly Services services;
+    private readonly bool split;
+    private readonly string database;
+    private readonly string keys = Directory.CreateTempSubdirectory("foyer-keys-").FullName;
+    private readonly string[] extra;
+    private readonly Dictionary<string, int> ports = [];
+    private readonly Dictionary<string, WebApplication> running = [];
+    private readonly string[] parts;
+
+    /// <summary>What Beta publishes: empty for what it does today.</summary>
+    public string[] BetaFeatures { get; set; } = [];
+    public Uri Address => new($"http://localhost:{ports["foyer"]}/");
+    public string Database => database;
+
+    private Arrangement(Services services, bool split, string database, string[] parts, string[] extra) => (this.services, this.split, this.database, this.parts, this.extra) = (services, split, database, parts, extra);
+
+    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra)
+    {
+        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra);
+        foreach (var name in (string[])["foyer", .. a.parts]) a.ports[name] = FreePort();
+        // All at once, on an empty database, as containers would.
+        await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
+        return a;
+    }
+
+    /// <summary>Starts a part's own server; whole, there's only the one.</summary>
+    public async Task StartOneAsync(string name)
+    {
+        var modules = split ? name : string.Join(',', (string[])["foyer", .. parts]);
+        var app = FoyerApp.Create(
+        [
+            "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Modules={modules}",
+            .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
+            $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false",
+            $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
+        ], [new Alpha(), new Beta(BetaFeatures)]);
+        await app.StartFoyerAsync();
+        lock (running) running[name] = app;
+    }
+
+    /// <summary>Stops a part's server as a deploy or a crash would leave it: gone. Only when split.</summary>
+    public async Task StopOneAsync(string name)
+    {
+        await running[name].StopAsync();
+        await running[name].DisposeAsync();
+        running.Remove(name);
+        await SettleAsync();
+    }
+
+    /// <summary>Longer than a container keeps what it knows of the parts.</summary>
+    public static Task SettleAsync() => Task.Delay(TimeSpan.FromSeconds(1.2));
+
+    /// <summary>A browser as far as cookies go, signed in through the provider. "child-robin" is a child, "norole-x" nobody.</summary>
+    public async Task<HttpClient> SignInAsync(string username)
+    {
+        var browser = NewBrowser();
+        var challenge = await browser.GetAsync("/");
+        var authorize = challenge.Headers.Location ?? throw new InvalidOperationException($"No sign-in: {(int)challenge.StatusCode}");
+        using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        var login = await provider.PostAsync(authorize, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = username }));
+        var signedIn = await browser.GetAsync(login.Headers.Location);
+        if (signedIn.StatusCode != HttpStatusCode.Redirect) throw new InvalidOperationException($"The callback didn't sign in: {(int)signedIn.StatusCode}");
+        return browser;
+    }
+
+    public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
+
+    /// <summary>An API client. Its role comes from the scope asked for: "parent" or "child".</summary>
+    public async Task<HttpClient> ApiAsync(string scope)
+    {
+        using var http = new HttpClient();
+        var answer = await http.PostAsync(services.Issuer + "/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = "tests", ["client_secret"] = "unused", ["scope"] = "openid " + scope,
+        }));
+        using var json = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+        return new HttpClient { BaseAddress = Address, DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", json.RootElement.GetProperty("access_token").GetString()) } };
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var app in running.Values)
+        {
+            await app.StopAsync();
+            await app.DisposeAsync();
+        }
+
+        Directory.Delete(keys, true);
+    }
+
+    private static int FreePort()
+    {
+        using var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        return ((IPEndPoint)l.LocalEndpoint).Port;
+    }
+
+    /// <summary>Keeps every cookie and sends them all. .NET's own jar won't send a Secure one over http, as a browser does to localhost.</summary>
+    private sealed class Cookies() : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        private readonly Dictionary<string, string> jar = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (jar.Count > 0) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")));
+            var response = await base.SendAsync(request, ct);
+            foreach (var set in response.Headers.TryGetValues("Set-Cookie", out var all) ? all : [])
+            {
+                var pair = set.Split(';')[0].Split('=', 2);
+                if (pair[1].Length == 0) jar.Remove(pair[0]); else jar[pair[0]] = pair[1];
+            }
+
+            return response;
+        }
+    }
+}

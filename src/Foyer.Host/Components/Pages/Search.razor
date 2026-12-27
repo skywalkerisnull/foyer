@@ -1,0 +1,44 @@
+@page "/search"
+@inject PartsGateway Gateway
+<PageTitle>Search</PageTitle>
+@if (ready)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Search</h1></div>
+        <section>
+            <form method="get" action="/search" role="search" class="find">
+                <input class="box" type="search" name="q" value="@Words" aria-label="Search everything" autocomplete="off" autofocus="@(Words.Length == 0)" />
+                <button class="btn p">Search</button>
+            </form>
+            @foreach (var part in found)
+            {
+                @foreach (var hit in part.Answer ?? [])
+                {
+                    <a class="li" href="@hit.Path"><AreaTile Of="part.Part" Small="true" /><span class="grow"><strong>@hit.Title</strong><small>@hit.Detail</small></span></a>
+                }
+                @if (part.Answer is null)
+                {
+                    <p class="gone"><AreaTile Of="part.Part" Small="true" />@part.Part.Name isn't available just now</p>
+                }
+            }
+            @if (Words.Length > 0 && found.All(p => p.Answer is []))
+            {
+                <p class="n">Nothing found for "@Words".</p>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")] private string? Q { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private string Words => Q?.Trim() is { } q ? q[..Math.Min(q.Length, 100)] : "";
+    private IReadOnlyList<FromPart<List<SearchHit>>> found = [];
+    private bool ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Words.Length > 0) found = await Gateway.SearchAsync(Words, Context.User, Context.RequestAborted);
+        ready = true;
+    }
+}

@@ -1,0 +1,42 @@
+@page "/settings"
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+@inject ModuleSet Modules
+<PageTitle>Settings</PageTitle>
+@if (parts is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Parts of Foyer</h1></div>
+        <section>
+            @foreach (var p in parts)
+            {
+                <form class="li part" method="post" action="/settings/part">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="id" value="@p.Id" />
+                    <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
+                    <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small></span>
+                    <label class="only"><span class="unseen">Who can open @p.Name</span>
+                        <select name="who"><option value="everyone" selected="@(!p.AdultsOnly)">Everyone</option><option value="adults" selected="@p.AdultsOnly">Adults</option></select>
+                    </label>
+                    <label class="onoff"><input class="sw2" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
+                    <button class="btn save">Save</button>
+                </form>
+            }
+            @if (parts.Count == 0)
+            {
+                <p class="n">This installation has no parts yet.</p>
+            }
+        </section>
+        <section>
+            <h2>Turning a part off</h2>
+            <p>It leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Part>? parts;
+
+    protected override async Task OnInitializedAsync() => parts = await Api.PartsAsync(Context.RequestAborted);
+}

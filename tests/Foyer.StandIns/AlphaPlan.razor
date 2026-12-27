@@ -1,0 +1,9 @@
+@page "/alpha/plan"
+@inject Costs Costs
+<PageTitle>Plan</PageTitle>
+<div class="wrap"><div class="head"><h1>This week's dinners</h1></div>
+    <section class="dinner"><h2>Roast chicken</h2>
+        <PartLink T="string" To="beta" Name="Beta" Feature="costs.v1" Load="@(ct => Costs.OfAsync("Roast chicken", ct))" Context="cost">
+            <a class="link" href="/beta/costs"><Icon Name="prospera" /><span class="grow"><strong>About @cost to make</strong></span><Icon Name="right" /></a>
+        </PartLink>
+    </section></div>

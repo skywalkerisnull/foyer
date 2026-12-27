@@ -1,0 +1,183 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Foyer.Tests;
+
+namespace Foyer.IntegrationTests;
+
+/// <summary>Who gets in, what a failure says, and what happens at the awkward moments. The same in both arrangements.</summary>
+public partial class BoundaryTests(Services services)
+{
+    public static TheoryData<bool> Both => [false, true];
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"")]
+    private static partial Regex TokenField();
+
+    private static async Task<HttpResponseMessage> PostAsync(HttpClient who, string page, string to, params (string, string)[] fields)
+    {
+        var token = TokenField().Match(await who.GetStringAsync(page, Ct)).Groups[1].Value;
+        return await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Without_signing_in_only_public_things_answer(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var stranger = foyer.NewBrowser();
+        foreach (var path in new[] { "/", "/people", "/settings", "/alpha/plan", "/alpha/notes", "/beta/week", "/alpha/_parts/card", "/attention/count", "/nothing" })
+        {
+            var r = await stranger.GetAsync(path, Ct);
+            Assert.True(r.StatusCode == HttpStatusCode.Redirect && r.Headers.Location!.AbsoluteUri.StartsWith(new Uri(foyer.Address, "/").Scheme) && r.Headers.Location.AbsolutePath.EndsWith("/authorize"), $"{path}: {r.StatusCode}");
+        }
+
+        foreach (var path in new[] { "/v1/people", "/v1/parts", "/alpha/v1/meals", "/beta/v1/costs" }) Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync(path, Ct)).StatusCode);
+        foreach (var path in new[] { "/health/live", "/health/ready", "/manifest.webmanifest", "/apple-touch-icon.png", "/_foyer/css/foyer.css", "/alpha/_assets/alpha.css" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await stranger.GetAsync(path, Ct)).StatusCode);
+        }
+
+        // Signed in at the provider, but with no role in this household.
+        Assert.Contains("/denied", (await (await foyer.SignInAsync("norole-x")).GetAsync("/", Ct)).Headers.Location!.OriginalString);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_child_cant_reach_an_adults_part_or_change_anything_of_foyers(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var child = await foyer.ApiAsync("child");
+        Assert.Equal(HttpStatusCode.NotFound, (await child.GetAsync("/beta/v1/costs", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/alpha/v1/meals", Ct)).StatusCode);
+        Assert.DoesNotContain("beta", await child.GetStringAsync("/v1/parts", Ct));
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PutAsJsonAsync("/v1/parts/beta", new { on = true, adultsOnly = false }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync("/v1/people", new { name = "X", role = 1 }, Ct)).StatusCode);
+
+        // Opened to everyone, it's theirs too.
+        (await (await foyer.ApiAsync("parent")).PutAsJsonAsync("/v1/parts/beta", new { on = true, adultsOnly = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/beta/v1/costs", Ct)).StatusCode);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_form_left_open_while_its_part_goes_off_changes_nothing(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(alex, "/alpha/notes", "/alpha/notes/add", ("text", "first"))).StatusCode);
+
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        var api = await foyer.ApiAsync("parent");
+        (await api.PutAsJsonAsync("/v1/parts/alpha", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        var late = await alex.PostAsync("/alpha/notes/add", new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", "late")]), Ct);
+        Assert.Equal(HttpStatusCode.NotFound, late.StatusCode);
+
+        (await api.PutAsJsonAsync("/v1/parts/alpha", new { on = true }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        var notes = await alex.GetStringAsync("/alpha/notes", Ct);
+        Assert.Contains("first", notes);
+        Assert.DoesNotContain("late", notes);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_link_that_hangs_costs_the_page_a_second_at_most(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, null, "--Alpha:Slow=30");
+        var alex = await foyer.SignInAsync("alex");
+        await alex.GetStringAsync("/alpha/notes", Ct); // the first page also warms things up
+        var took = Stopwatch.StartNew();
+        var plan = await alex.GetStringAsync("/alpha/plan", Ct);
+        Assert.True(took.Elapsed < TimeSpan.FromSeconds(2.5), $"It took {took.Elapsed}");
+        Assert.Contains("Roast chicken", plan);
+        Assert.Contains("Beta isn&#x27;t available just now", plan);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_failure_is_a_page_that_says_nothing_of_it(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        var r = await alex.GetAsync("/alpha/fails", Ct);
+        var text = await r.Content.ReadAsStringAsync(Ct);
+        Assert.Equal(HttpStatusCode.InternalServerError, r.StatusCode);
+        Assert.Contains("Something went wrong", text);
+        Assert.Contains("id=\"app\"", text);
+        Assert.DoesNotContain("secret detail", text);
+        Assert.DoesNotContain("InvalidOperation", text);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task An_expired_session_sends_a_swapped_page_to_sign_in(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var stranger = foyer.NewBrowser();
+        stranger.DefaultRequestHeaders.Add("HX-Request", "true");
+        var r = await stranger.GetAsync("/alpha/plan?week=2", Ct);
+        Assert.Equal("/alpha/plan?week=2", Assert.Single(r.Headers.GetValues("HX-Redirect")));
+        Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Every_answer_has_our_headers_and_files_are_kept_by_what_they_hold(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        foreach (var path in new[] { "/", "/alpha/plan", "/nothing", "/alpha/fails", "/alpha/_assets/alpha.css" })
+        {
+            var r = await alex.GetAsync(path, Ct);
+            Assert.Contains("frame-ancestors 'none'", Assert.Single(r.Headers.GetValues("Content-Security-Policy")));
+            Assert.Equal("nosniff", Assert.Single(r.Headers.GetValues("X-Content-Type-Options")));
+            Assert.Single(r.Headers.GetValues("X-Foyer"));
+            if (!path.Contains("_assets")) Assert.True(r.Headers.CacheControl!.NoStore, path);
+        }
+
+        var page = await alex.GetStringAsync("/alpha/plan", Ct);
+        foreach (Match asset in Regex.Matches(page, "(?:href|src)=\"(/[^\"]*(?:_foyer|_assets)/[^\"]*\\?v=[^\"]*)\""))
+        {
+            var r = await alex.GetAsync(asset.Groups[1].Value, Ct);
+            Assert.True(r.IsSuccessStatusCode && r.Headers.CacheControl!.MaxAge > TimeSpan.FromDays(300), asset.Value);
+        }
+
+        Assert.Contains("/alpha/_assets/alpha.css", page);
+        Assert.DoesNotContain("<script>", page);
+    }
+
+    [Fact]
+    public async Task People_api_and_the_sign_in_that_claims_one()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var api = await foyer.ApiAsync("parent");
+        async Task<JsonElement> Read(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync(Ct)).RootElement;
+
+        var sam = await Read(await api.PostAsJsonAsync("/v1/people", new { name = " Sam ", role = "HOUSEHOLD_ROLE_ADULT" }, Ct));
+        Assert.Equal("Sam", sam.GetProperty("name").GetString());
+        Assert.False(sam.GetProperty("hasSignIn").GetBoolean());
+        var again = await api.PostAsJsonAsync("/v1/people", new { name = "SAM", role = "HOUSEHOLD_ROLE_CHILD" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+        Assert.Contains("already someone called SAM", await again.Content.ReadAsStringAsync(Ct));
+        var bad = await (await api.PostAsJsonAsync("/v1/people", new { name = "" }, Ct)).Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Enter a name.", bad);
+        Assert.Contains("Choose adult or child.", bad);
+
+        // Signing in takes the person with that first name; a second sign-in of the same name gets a new one.
+        var me = await foyer.SignInAsync("sam");
+        Assert.Contains("aria-label=\"Sam: your menu\"", await me.GetStringAsync("/", Ct));
+        var other = await foyer.SignInAsync("sam jones");
+        Assert.Contains("aria-label=\"sam 2: your menu\"", await other.GetStringAsync("/", Ct));
+        var list = (await Read(await api.GetAsync("/v1/people", Ct))).GetProperty("people").EnumerateArray().ToList();
+        Assert.Equal(["Sam", "sam 2"], list.Select(p => p.GetProperty("name").GetString()));
+        Assert.All(list, p => Assert.True(p.GetProperty("hasSignIn").GetBoolean()));
+
+        // On the pages: a mistake is shown on the form, a good one saved, and nobody removes themselves.
+        var id = sam.GetProperty("id").GetString()!;
+        var wrong = await PostAsync(me, "/people/new", "/people/new", ("_handler", "person"), ("Form.Name", "Sam"), ("Form.Role", "1"), ("Form.Colour", "2"));
+        Assert.Contains("already someone called Sam", await wrong.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(me, "/people/new", "/people/new", ("_handler", "person"), ("Form.Name", "Robin"), ("Form.Role", "2"), ("Form.Colour", "3"))).StatusCode);
+        Assert.Contains("Robin", await me.GetStringAsync("/people", Ct));
+        Assert.DoesNotContain("Remove Sam", await me.GetStringAsync($"/people/{id}", Ct));
+        await PostAsync(me, "/people", "/people/remove", ("id", id));
+        Assert.Contains(id, await api.GetStringAsync("/v1/people", Ct));
+    }
+}

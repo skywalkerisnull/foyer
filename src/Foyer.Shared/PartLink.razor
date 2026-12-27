@@ -1,0 +1,55 @@
+@namespace Foyer
+@typeparam T where T : class
+@inject IParts Parts
+@inject ILogger<PartLink<T>> Log
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Logging
+@*
+    What joins this part to another: the only way a part's page may show something of another's. The page is complete without it.
+    The other part off, missing, too old or closed to this person: nothing at all. Not answering, or its answer late or broken: one quiet line.
+*@
+@if (state == PartState.Ready && found is not null)
+{
+    @ChildContent(found)
+}
+else if (state == PartState.NotAnswering)
+{
+    <p class="gone">@Name isn't available just now</p>
+}
+
+@code {
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
+    private PartState state = PartState.Hidden;
+    private T? found;
+
+    /// <summary>The other part's id.</summary>
+    [Parameter, EditorRequired] public string To { get; set; } = "";
+    /// <summary>What to call it when it isn't answering.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>What it must publish: "costs.v1".</summary>
+    [Parameter, EditorRequired] public string Feature { get; set; } = "";
+    /// <summary>The link's own query, over the other part's published views and on its own connection. Null: nothing to show.</summary>
+    [Parameter, EditorRequired] public Func<CancellationToken, Task<T?>> Load { get; set; } = null!;
+    [Parameter, EditorRequired] public RenderFragment<T> ChildContent { get; set; } = null!;
+    [CascadingParameter] private Task<AuthenticationState> Auth { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var asked = await Parts.StateAsync(To, (await Auth).User, Feature);
+        if (asked == PartState.Ready)
+        {
+            using var limit = new CancellationTokenSource(Limit);
+            try
+            {
+                found = await Load(limit.Token).WaitAsync(limit.Token);
+            }
+            catch (Exception ex)
+            {
+                Log.LogWarning(ex, "The link to {Part} ({Feature}) gave up.", To, Feature);
+                asked = PartState.NotAnswering;
+            }
+        }
+
+        state = asked;
+    }
+}

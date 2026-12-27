@@ -1,0 +1,26 @@
+namespace Foyer.Host.Auth;
+
+/// <summary>OIDC settings (section "Auth"). The provider is configuration (IDN-003): a mock one to develop with, Entra ID at home.</summary>
+public sealed class FoyerAuthOptions
+{
+    public const string Section = "Auth";
+
+    public string Authority { get; set; } = "";
+    public string ClientId { get; set; } = "foyer-web";
+    public string ClientSecret { get; set; } = "";
+    /// <summary>A .pfx with its private key, used instead of a secret to prove who Foyer is at the code exchange.</summary>
+    public string ClientCertificatePath { get; set; } = "";
+    public string ClientCertificatePassword { get; set; } = "";
+    /// <summary>Asked for beyond openid and profile. Entra ID needs Foyer's own API scope here, so the token is for Foyer.</summary>
+    public string[] Scopes { get; set; } = [];
+    /// <summary>The audience API bearer tokens must carry.</summary>
+    public string Audience { get; set; } = "foyer-api";
+    public bool RequireHttpsMetadata { get; set; } = true;
+    public string RoleClaimType { get; set; } = "roles";
+    /// <summary>Foyer role to the claim values that grant it (IDN-030). "parent" is what Mise's registration already sends.</summary>
+    public Dictionary<string, string[]> RoleMap { get; set; } = new()
+    {
+        [Roles.Adult] = ["adult", "parent"],
+        [Roles.Child] = ["child"],
+    };
+}
