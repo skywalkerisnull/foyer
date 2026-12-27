@@ -82,6 +82,9 @@ message ListEventsRequest {
   // Only those with these words in the title or notes, ignoring case. Then "from" left out is the beginning, any span may be asked for,
   // and the 50 newest are given.
   string query = 4;
+  // Every one there has ever been: "from" and "to" aren't needed. For a query, it changes nothing.
+  // There's no limit on how many: a family has few.
+  bool all_time = 5;
 }
 message ListEventsResponse { repeated Event events = 1; }
 message GetEventRequest { int32 id = 1; }

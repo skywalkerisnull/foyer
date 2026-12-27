@@ -19,7 +19,7 @@
                 case FormulaGuideState.Ready:
                     <p class="hero small">About @guide.MlPerFeed mL a feed</p>
                     <p class="lead">@guide.MlPerDay mL a day over @Words.Figure(guide.Settings.FeedsPerDay) feeds</p>
-                    <p>@guide.MlPerKg mL for each kg a day at @(guide.AgeMonths == 0 ? "under a month, from 5 days old" : Words.Count(guide.AgeMonths, "month", "months"))@(guide.AgeMonths >= 6 ? ", as solids take over: 90 to 120 is usual" : "")@(guide.Settings.AdjustmentPercent is not 0 and var by ? $", {by:+0;-0}%" : "").</p>
+                    <p>@guide.MlPerKg mL for each kg a day at @(guide.AgeMonths == 0 ? "under a month, from 5 days old" : Words.Count(guide.AgeMonths, "month", "months"))@(guide.Settings.AdjustmentPercent is not 0 and var by ? $", {by:+0;-0}%" : "").</p>
                     break;
                 case FormulaGuideState.NoWeight:
                     <p class="lead">Record a weight, or enter one below.</p>
@@ -66,14 +66,24 @@
         }
         <section>
             <h2>By age</h2>
-            <table><thead><tr><th>Age</th><th>mL for each kg a day</th></tr></thead><tbody>
-                <tr><td>5 days to 3 months</td><td>150</td></tr><tr><td>3 to 6 months</td><td>120</td></tr><tr><td>6 to 12 months</td><td>90 to 120</td></tr>
-            </tbody></table>
+            <table>
+                <thead><tr><th>Age</th><th>mL for each kg a day</th>@if (guide.WeightKg > 0) {<th>For @Words.Figure(guide.WeightKg) kg a day</th>}</tr></thead>
+                <tbody>
+                    @foreach (var (ages, from, to, each) in Ages)
+                    {
+                        var now = guide.State == FormulaGuideState.Ready && guide.AgeMonths >= from && guide.AgeMonths < to;
+                        <tr class="@(now ? "now-row" : null)"><td>@ages@(now ? " (now)" : "")</td><td>@each</td>@if (guide.WeightKg > 0) {<td>@(((int)Math.Round((decimal)guide.WeightKg * each, MidpointRounding.AwayFromZero))) mL</td>}</tr>
+                    }
+                </tbody>
+            </table>
+            <p class="n">From "Your guide to the first 12 months", Children's Health Queensland, June 2026, page 68. Before any adjustment.</p>
+            <p class="n">A guide only: go by whether the baby is showing they're hungry or full. Victoria's Better Health Channel says 90 to 120 mL from 6 to 12 months.</p>
         </section>
     </div>
 }
 
 @code {
+    private static readonly IReadOnlyList<(string Ages, int From, int To, int Each)> Ages = [("5 days to 3 months", 0, 3, 150), ("3 to 6 months", 3, 6, 120), ("6 to 12 months", 6, 12, 100)];
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Done { get; set; }
     private FormulaGuide? guide;

@@ -40,6 +40,22 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task A_day_asked_for_with_no_connection_is_never_taken_for_today()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await ReadyAsync(app);
+        visit.Away = true;
+        await app.GoAsync();
+        // The form is kept, for today.
+        await visit.Page.GotoAsync(app.Address + "feeding/log/solids");
+        await Expect(visit.Page.Locator("input[name=date]")).ToHaveCountAsync(1);
+        // From the grid, for another day: better nothing than the wrong one.
+        await visit.Page.GotoAsync(app.Address + $"feeding/log/solids?food=1&date={DateTime.UtcNow.AddDays(-3):yyyy-MM-dd}");
+        await Expect(visit.Page.Locator("html[data-offline]")).ToHaveCountAsync(1);
+        await Expect(visit.Page.Locator("input[name=date]")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
     public async Task Two_feeds_logged_from_the_same_saved_page_are_two_feeds_at_their_own_times()
     {
         await using var app = await FeedingApp.StartAsync(Containers);

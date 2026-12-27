@@ -13,6 +13,14 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string> { "feed", "nappy", "sleep", "dose", "measurement", "event", "solids", "reaction" };
     public static readonly IReadOnlyDictionary<string, string> NoErrors = new Dictionary<string, string>();
 
+    /// <summary>For a food on a day, from the grid. A day that's no day, still to come or long past is as if it weren't said.</summary>
+    public Posted Fresh(int? food, string? date)
+    {
+        var fresh = Fresh();
+        if (food is > 0 and var id) fresh = fresh.With("food_ids", Posted.Text([id]));
+        return DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day <= home.Today && day > home.Today.AddDays(-31) ? fresh.With("date", date!) : fresh;
+    }
+
     /// <summary>What a form starts with. The amounts are those today's app offers.</summary>
     public Posted Fresh()
     {

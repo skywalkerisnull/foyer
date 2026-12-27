@@ -33,6 +33,7 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     public Task<Measurement> AddAsync(Measurement measured, CancellationToken ct) => SendAsync<Measurement>(HttpMethod.Post, At + "measurements", measured, ct);
     public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);
     public async Task<IReadOnlyList<Event>> EventsAsync(string words, CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?query={Uri.EscapeDataString(words)}", null, ct)).Events;
+    public async Task<IReadOnlyList<Event>> EventsAsync(CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?all_time=true", null, ct)).Events;
     public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct) => SendAsync<Medicine>(HttpMethod.Post, At + "medicines", medicine, ct);
     public async Task<IReadOnlyList<Medicine>> MedicinesWithDeletedAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines?show_deleted=true", null, ct)).Medicines;
 

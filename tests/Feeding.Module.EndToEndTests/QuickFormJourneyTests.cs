@@ -71,4 +71,31 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await Expect(page.Locator(".done")).ToBeVisibleAsync();
         Assert.Equal(9, (await api.GetAsync<Feed>($"feeds/{feed.Id}")).BreastMinutes);
     }
+
+    /// <summary>The page's clock is where home is, and the phone is somewhere else.</summary>
+    [Fact]
+    public async Task The_time_is_set_with_a_thumb()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers, null, "--Home:TimeZone=Asia/Tokyo");
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/log/nappy");
+        DateTime Home() => DateTime.UtcNow.AddHours(9);
+        async Task<DateTime> SaysAsync() => DateTime.Parse($"{await page.Locator("[name=date]").InputValueAsync()}T{await page.Locator("[name=time]").InputValueAsync()}", System.Globalization.CultureInfo.InvariantCulture);
+        Task PressAsync(string name) => page.Locator("main").GetByRole(AriaRole.Button, new() { Name = name, Exact = true }).ClickAsync();
+        await PressAsync("15 minutes earlier");
+        await PressAsync("5 minutes earlier");
+        Assert.InRange((Home() - await SaysAsync()).TotalMinutes, 19, 22);
+        await PressAsync("5 minutes later");
+        Assert.InRange((Home() - await SaysAsync()).TotalMinutes, 14, 17);
+        // Over midnight the day goes too, and never past now.
+        await page.Locator("[name=time]").FillAsync("00:03");
+        var day = (await SaysAsync()).Date;
+        await PressAsync("5 minutes earlier");
+        Assert.Equal(day.AddMinutes(-2), await SaysAsync());
+        await PressAsync("Now");
+        await PressAsync("15 minutes later");
+        Assert.InRange((Home() - await SaysAsync()).TotalMinutes, 0, 2);
+        await visit.LooksRightAsync("quick-time-390");
+    }
 }

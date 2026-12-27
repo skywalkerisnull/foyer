@@ -15,7 +15,7 @@ namespace Feeding.Module.Api;
 [Authorize(Policy = Policies.Member)]
 internal sealed class TimelineGrpcService(TimelineDataService timeline, Records records, ZonedSession session, TimeProvider clock) : TimelineService.TimelineServiceBase
 {
-    private const int MostDays = 31;
+    private const int MostDays = 93;
     private const string Iso = "yyyy-MM-dd";
 
     public override async Task<ListTimelineResponse> ListTimeline(ListTimelineRequest request, ServerCallContext context)

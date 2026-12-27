@@ -2,6 +2,7 @@
 'use strict';
 self.part({
   files: ['feeding.css', 'feeding.js', 'waits.js', 'signalr.min.js', 'live.js', 'foods.js'].map(name => '/feeding/_assets/' + name),
-  keyOf: url => (/^\/feeding\/(today|log|log\/(feed|nappy|sleep|dose|measurement|event|solids|reaction))$/.test(url.pathname) ? url.pathname : null),
+  // Not one asked for with a day: the kept page would say today, and it would be written down on the wrong one.
+  keyOf: url => (!url.searchParams.has('date') && /^\/feeding\/(today|log|log\/(feed|nappy|sleep|dose|measurement|event|solids|reaction))$/.test(url.pathname) ? url.pathname : null),
   always: () => ['/feeding/today', '/feeding/log', ...['feed', 'nappy', 'sleep', 'dose', 'measurement', 'event', 'solids', 'reaction'].map(kind => '/feeding/log/' + kind)],
 });
