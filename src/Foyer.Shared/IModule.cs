@@ -76,7 +76,8 @@ public sealed record Permission(string Id, string Title, string Description, boo
 /// <param name="Badge">Where to fetch a small number for it, under <c>/{id}/_parts/</c>. The page doesn't wait for it.</param>
 /// <param name="Needs">The permission without which it isn't shown.</param>
 /// <param name="Plus">For adding something: raised among the others, wherever it stands. The part's own script may open it over the page; without one it's a page.</param>
-public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null, string? Needs = null, bool Plus = false);
+/// <param name="GivesWay">Left out on a phone when there are more than five. The last tab then has to have a link to it.</param>
+public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null, string? Needs = null, bool Plus = false, bool GivesWay = false);
 
 /// <summary>A part's card on Home: a component whose root is a <c>section</c>. Only one that can open the part is shown it.</summary>
 public interface IHasCard

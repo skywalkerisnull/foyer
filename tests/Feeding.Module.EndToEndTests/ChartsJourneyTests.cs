@@ -21,7 +21,7 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
         await FillAsync(app);
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
-        await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Charts" }).ClickAsync();
+        await ToChartsAsync(page, width);
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Charts", Level = 1 })).ToBeVisibleAsync();
         await visit.LooksRightAsync(Named("charts", script, width));
         await page.Locator("#main").GetByRole(AriaRole.Link, new() { Name = "Milk by bottle" }).ClickAsync();
