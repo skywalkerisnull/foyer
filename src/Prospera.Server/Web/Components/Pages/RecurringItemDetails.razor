@@ -1,0 +1,72 @@
+@page "/recurring/{id:guid}"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null || item is null) { return; } @* still loading *@
+<PanelPage Title="@item.Name" Subtitle="@($"{item.Kind}, {item.Frequency.Words().ToLowerInvariant()}")" Back="/recurring">
+    <ChildContent>
+        <div>
+            <p class="big">@(item.Varies ? "About " : "")@MoneyText.Format(Math.Abs(item.AmountCents))</p>
+            <p class="soft">@(item.NextDue is null ? RecurringRead.Ended(item, names) : RecurringRead.NextOf(item) is { } next ? $"Next on {SafeText.LongDay(next)}" : "None due")</p>
+        </div>
+        @if (by is { IsDoubtful: true }) { <RecognisedBy By="by" Account="@names.AccountName(by.AccountId)" OnlyDoubt="true" /> }
+        @if (item.Coming() is { Count: > 0 } coming)
+        {
+            <section aria-labelledby="coming">
+                <h2 id="coming">Due to change</h2>
+                <ul class="rows">
+                    @foreach (var change in coming)
+                    {
+                        <li>
+                            <span class="row-main"><span class="row-name">@change.Words()</span></span>
+                            @if (change == coming[^1])
+                            {
+                                <PostButton Action="@($"/recurring/{item.Id}/amounts/{DayText.ForInput(change.From.ToDay())}/cancel")" Label="Cancel this change" Says="@($"Cancel this change: {change.Words()}")">
+                                    <input type="hidden" name="version" value="@item.Version" />
+                                </PostButton>
+                            }
+                        </li>
+                    }
+                </ul>
+                <p class="small soft">A new amount from an earlier date replaces @(coming.Count == 1 ? "this" : "these").</p>
+            </section>
+        }
+        <dl class="sums">
+            <dt>A week</dt><dd><Money Cents="item.WeeklyCents" /></dd>
+            @if (item.Kind == RecurringKind.Transfer) { <dt>From and to</dt><dd class="sums-words">@RecurringRead.Route(item, names)</dd> }
+            else
+            {
+                <dt>@(item.Kind == RecurringKind.Income ? "Paid into" : "Paid from")</dt><dd class="sums-words">@names.AccountName(item.AccountId)</dd>
+                <dt>Category</dt><dd class="sums-words">@(names.Category(item.CategoryId)?.Name ?? "None")</dd>
+            }
+            @if (names.People.Any(p => p.Id == item.PersonId)) { <dt>Whose</dt><dd class="sums-words">@names.PersonName(item.PersonId)</dd> }
+            @if (item.LastDue is { } last) { <dt>Last due</dt><dd>@DayText.Short(last)</dd> }
+            <dt>Recognised by</dt><dd class="sums-words">@(item.MatchText.Length == 0 ? "Its amount" : item.MatchText)</dd>
+        </dl>
+        @if (item is { Kind: RecurringKind.Income, PersonId.Length: > 0 }) { <PayPanel Item="item" Names="names" /> }
+    </ChildContent>
+    <Foot>
+        <PanelLink Class="btn btn--primary" Href="@($"/recurring/{item.Id}/edit")">Change</PanelLink>
+        <PanelLink Class="btn" Href="@($"/recurring/{item.Id}/end")">End it</PanelLink>
+        <PanelLink Class="btn btn--danger" Href="@($"/recurring/{item.Id}/delete")">Delete</PanelLink>
+    </Foot>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private HouseholdNames? names;
+    private RecurringItem? item;
+    private Recognition? by;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        item = await RecurringRead.ItemAsync(Api, Id.ToString(), ct);
+        by = await RecurringRead.RecogniseAsync(Api, item, Clock.Today(), ct);
+        names = known;
+    }
+}

@@ -39,7 +39,7 @@ internal static class ForecastForms
             return Done(context, $"/accounts/{id}#forecast");
         });
 
-        app.MapForm("/recurring/{id}/pay", RecurringForms.Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/recurring/{id}/pay", RecurringForms.ItemPage, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new RateFields(context.Request.Form);
             var asked = new SetPayDetailRequest
@@ -53,13 +53,13 @@ internal static class ForecastForms
             if (typed.Text("net_per_pay_cents").Length > 0) asked.NetPerPayCents = typed.Fields.PositiveCents("net_per_pay_cents", typed.Text("net_per_pay_cents"));
             typed.Fields.ThrowIfWrong();
             await api.SetPayDetailAsync(asked, ct);
-            return Done(context, $"/recurring?edit={id}#pay");
+            return Done(context, $"{RecurringForms.Item(id)}#pay");
         });
 
-        app.MapForm("/recurring/{id}/pay/remove", RecurringForms.Page, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/recurring/{id}/pay/remove", RecurringForms.ItemPage, async (HttpContext context, string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             await api.ClearPayDetailAsync(id, version, ct);
-            return Done(context, $"/recurring?edit={id}#pay");
+            return Done(context, $"{RecurringForms.Item(id)}#pay");
         });
 
         app.MapForm("/accounts/{id:guid}/rental", AccountPage, async (HttpContext context, Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>

@@ -1,4 +1,5 @@
 @page "/settle/payments/{id:guid}"
+@attribute [Panel]
 @inject ProsperaApiClient Api
 @inject PageState State
 @{
@@ -6,50 +7,56 @@
     if (payment is null || names is null) return;
     var link = SettlingText.Link(payment);
 }
-<a class="back" href="@SharingText.Page">Back to settling up</a>
-<PageHead Title="@($"What did this {MoneyText.Format(payment.AmountCents)} pay for?")" Subtitle="@SettlingText.Route(payment, names)" />
-@if (payment.How != SettledHow.Unspecified)
-{
-    <section class="panel">
-        <h2>@(payment.How == SettledHow.None ? "It wasn't for particular purchases" : "What it paid for")</h2>
-        @if (payment.How != SettledHow.None) { <p>@SettlingText.Why(payment)</p> }
-        <ul class="list">@foreach (var purchase in payment.Purchases) { <li>@Line(purchase)<Money Cents="purchase.Cents" /></li> }</ul>
-        <PostButton Action="@(link + "/undo")" Label="Undo" />
+<PanelPage Title="@($"What did this {MoneyText.Format(payment.AmountCents)} pay for?")" Subtitle="@SettlingText.Route(payment, names)" Back="/settle">
+    @if (payment.How != SettledHow.Unspecified)
+    {
+        <section aria-labelledby="paid-for">
+            <h2 id="paid-for">@(payment.How == SettledHow.None ? "It wasn't for particular purchases" : "What it paid for")</h2>
+            @if (payment.How != SettledHow.None) { <p class="soft">@SettlingText.Why(payment)</p> }
+            <ul class="rows">@foreach (var purchase in payment.Purchases) { @Row(purchase) }</ul>
+        </section>
+        <div><PostButton Action="@(link + "/undo")" Label="Undo" /></div>
+        return;
+    }
+    <section aria-labelledby="sets">
+        <h2 id="sets">@(payment.Sets.Count == 0 ? "Nothing to suggest" : payment.Sets.Count == 1 ? "Suggestion" : "What fits")</h2>
+        <p class="soft">@SettlingText.Found(payment)</p>
+        @if (payment.NothingBefore is { } start) { <p><Icon Name="alert" /> What was bought before @DayText.Short(start.ToDay()), when shared spending started, isn't here. It stays whose card it was on.</p> }
+        @if (shared.Count > 0)
+        {
+            <h3>In each of them</h3>
+            <ul class="rows">@foreach (var purchase in shared) { @Row(purchase) }</ul>
+        }
+        @foreach (var (i, set) in payment.Sets.Index())
+        {
+            var rest = set.TransactionIds.Select(id => byId[id]).Except(shared).ToList();
+            <div class="set">
+                @if (payment.Sets.Count > 1) { <h3>Suggestion @(i + 1)@(shared.Count > 0 ? ", with these" : "")</h3> }
+                <ul class="rows">@foreach (var purchase in rest) { @Row(purchase) }</ul>
+                <PostButton Action="@(link + "/suggestion")" Label="@(set.TransactionIds.Count == 1 ? "It was this" : "It was these")" Says="@($"It was {AccountText.List([.. set.TransactionIds.Select(id => byId[id].Description)])}")">
+                    <input type="hidden" name="version" value="@payment.Version" />
+                    @foreach (var id in set.TransactionIds) { <input type="hidden" name="ids" value="@id" /> }
+                </PostButton>
+            </div>
+        }
+        @if (payment.SetCount > payment.Sets.Count) { <p class="small soft">And @(payment.SetCount >= 100 ? "many" : payment.SetCount - payment.Sets.Count) more.</p> }
     </section>
-    return;
-}
-<section class="panel" aria-labelledby="sets">
-    <h2 id="sets">@(payment.Sets.Count == 0 ? "Nothing to suggest" : payment.Sets.Count == 1 ? "Suggestion" : "What fits")</h2>
-    <p>@SettlingText.Found(payment)</p>
-    @if (payment.NothingBefore is { } start) { <p><Icon Name="alert" /> What was bought before @DayText.Short(start.ToDay()), when shared spending started, isn't here. It stays whose card it was on.</p> }
-    @if (shared.Count > 0)
-    {
-        <h3>In each of them</h3>
-        <ul class="list">@foreach (var purchase in shared) { <li>@Line(purchase)<Money Cents="purchase.Cents" /></li> }</ul>
-    }
-    @foreach (var (i, set) in payment.Sets.Index())
-    {
-        var rest = set.TransactionIds.Select(id => byId[id]).Except(shared).ToList();
-        @if (payment.Sets.Count > 1) { <h3>Suggestion @(i + 1)@(shared.Count > 0 ? ", with these" : "")</h3> }
-        <ul class="list">@foreach (var purchase in rest) { <li>@Line(purchase)<Money Cents="purchase.Cents" /></li> }</ul>
-        <PostButton Action="@(link + "/suggestion")" Label="@(set.TransactionIds.Count == 1 ? "It was this" : "It was these")" Says="@($"It was {AccountText.List([.. set.TransactionIds.Select(id => byId[id].Description)])}")">
-            <input type="hidden" name="version" value="@payment.Version" />
-            @foreach (var id in set.TransactionIds) { <input type="hidden" name="ids" value="@id" /> }
-        </PostButton>
-    }
-    @if (payment.SetCount > payment.Sets.Count) { <p class="small soft">And @(payment.SetCount >= 100 ? "many" : payment.SetCount - payment.Sets.Count) more.</p> }
-</section>
-<section class="panel" aria-labelledby="hand">
-    <h2 id="hand">Or tick what it paid for</h2>
-    <p>These then count for @(SharingText.IsJoint(payment.ForBudgetId) ? "the household" : names.BudgetName(payment.ForBudgetId)). They can come to less than the payment.</p>
+    <section aria-labelledby="hand">
+        <h2 id="hand">Or tick what it paid for</h2>
+        <p class="soft">These then count for @(SharingText.IsJoint(payment.ForBudgetId) ? "the household" : names.BudgetName(payment.ForBudgetId)). They can come to less than the payment.</p>
+        <div class="row">
+            <PostButton Action="@(link + "/none")" Label="It wasn't for particular purchases"><input type="hidden" name="version" value="@payment.Version" /></PostButton>
+            @if (!Older) { <PanelLink Class="btn btn--quiet" Href="@(link + "?older=true")">Show older and later ones</PanelLink> }
+        </div>
+    </section>
     <PostForm Action="@(link + "/choose")" Submit="It was the ticked ones" data-pick-total="@payment.AmountCents">
         <input type="hidden" name="version" value="@payment.Version" />
-        <ul class="list">
+        <ul class="rows pay-ticks">
             @foreach (var purchase in listed)
             {
                 <li>
-                    <label class="check list-main"><input type="checkbox" name="ids" value="@purchase.TransactionId" data-cents="@purchase.Cents" checked="@ticked.Contains(purchase.TransactionId)" /> @Line(purchase)</label>
-                    <Money Cents="purchase.Cents" />
+                    <label class="check"><input type="checkbox" name="ids" value="@purchase.TransactionId" data-cents="@purchase.Cents" checked="@ticked.Contains(purchase.TransactionId)" /> <span class="row-main"><span class="row-name">@purchase.Description</span><span class="row-meta">@About(purchase)</span></span></label>
+                    <span class="amount">@MoneyText.Format(purchase.Cents)</span>
                 </li>
             }
         </ul>
@@ -57,11 +64,7 @@
         <p class="split-left" data-pick-left role="status">@SettlingText.Sum(listed.Where(p => ticked.Contains(p.TransactionId)).Sum(p => p.Cents), payment.AmountCents)</p>
         <noscript><button class="btn" type="submit" formaction="@(link + "/count" + Context.Request.QueryString)">Add up what is ticked</button></noscript>
     </PostForm>
-    <div class="row">
-        @if (!Older) { <a class="btn" href="@(link + "?older=true")">Show older and later ones</a> }
-        <PostButton Action="@(link + "/none")" Label="It wasn't for particular purchases"><input type="hidden" name="version" value="@payment.Version" /></PostButton>
-    </div>
-</section>
+</PanelPage>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -93,6 +96,10 @@
         (names, payment) = (await known, found);
     }
 
-    private RenderFragment Line(SettledPurchase purchase) =>
-        @<span class="list-main">@purchase.Description<small>@DayText.Short(purchase.Date.ToDay())@(purchase.AlreadyTheirs ? ", " + (SharingText.IsJoint(payment!.ForBudgetId) ? "for the household already" : $"for {names!.BudgetName(payment.ForBudgetId)} already") : "")@(purchase.MayBePayment ? ", money in: a refund, or a payment that isn't linked" : purchase.Cents < 0 ? ", a refund" : "")</small></span>;
+    private RenderFragment Row(SettledPurchase purchase) =>
+        @<li><span class="row-main"><span class="row-name">@purchase.Description</span><span class="row-meta">@About(purchase)</span></span><span class="amount">@MoneyText.Format(purchase.Cents)</span></li>;
+
+    private string About(SettledPurchase purchase) => DayText.Short(purchase.Date.ToDay())
+        + (purchase.AlreadyTheirs ? ", " + (SharingText.IsJoint(payment!.ForBudgetId) ? "for the household already" : $"for {names!.BudgetName(payment.ForBudgetId)} already") : "")
+        + (purchase.MayBePayment ? ", money in: a refund, or a payment that isn't linked" : purchase.Cents < 0 ? ", a refund" : "");
 }

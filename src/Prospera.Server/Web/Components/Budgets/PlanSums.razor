@@ -1,0 +1,17 @@
+@* Whether what comes in covers what is planned, as weekly amounts, in three sums. *@
+@if (Plan.IncomeCents == 0 && Plan.ContributionsInCents == 0)
+{
+    <p class="soft">No regular pay is known, so this can't be said yet. <a class="tap tap--after" href="/recurring">Add your pay</a></p>
+}
+else
+{
+    <dl class="sums">
+        <dt>@(Plan.ContributionsOutCents != 0 ? "Coming in, less contributions" : "Coming in, as a week")</dt><dd><Money Cents="Plan.IncomeCents + Plan.ContributionsInCents - Plan.ContributionsOutCents" /></dd>
+        <dt>Envelopes</dt><dd><Money Cents="-Plan.EnvelopesCents" /></dd>
+        <dt class="sums-total">@(Plan.NotGivenAJobCents < 0 ? "Planned over what comes in" : "Not given a job")</dt><dd class="sums-total">@MoneyText.Format(Math.Abs(Plan.NotGivenAJobCents)) a week</dd>
+    </dl>
+}
+
+@code {
+    [Parameter, EditorRequired] public WeeklyPlan Plan { get; set; } = null!;
+}

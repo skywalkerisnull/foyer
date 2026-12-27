@@ -1,0 +1,32 @@
+@* A week or a month, the one before and the one after: plain links. *@
+<div class="when">
+    <nav class="switch" aria-label="View">
+        <a href="@((At with { View = BudgetView.Week }).Url)" aria-current="@(At.IsMonth ? null : "true")">Week</a>
+        <a href="@((At with { View = BudgetView.Month }).Url)" aria-current="@(At.IsMonth ? "true" : null)">Month</a>
+    </nav>
+    <nav class="period" aria-label="Period">
+        @if (At.From > At.Budget.StartWeek.ToDay()) { <a class="round-btn" href="@At.Step(-1).Url" aria-label="@Name(-1)"><Icon Name="left" /></a> }
+        @if (At.IsNow) { <span>@Shown</span> }
+        else { <a class="tap" href="@((At with { Date = At.Today }).Url)">@(At.IsMonth ? "This month" : "This week")</a> }
+        <a class="round-btn" href="@At.Step(1).Url" aria-label="@Name(1)"><Icon Name="right" /></a>
+    </nav>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+
+    private string Shown => At.IsMonth ? BudgetText.MonthName(At.From)
+        : $"{(At.From.Month == At.To.Month ? $"{At.From.Day}" : BudgetText.Day(At.From))} to {BudgetText.Day(At.To)}";
+
+    private string Name(int periods)
+    {
+        if (At.IsMonth) return BudgetText.MonthName(At.Step(periods).From);
+        return (At.IsNow, periods) switch
+        {
+            (true, < 0) => "Last week",
+            (true, _) => "Next week",
+            (_, < 0) => "Week before",
+            _ => "Week after",
+        };
+    }
+}

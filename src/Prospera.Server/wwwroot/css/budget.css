@@ -1,1 +1,64 @@
 /* Budget: this week, bills and income, settling up. Only what no other area uses; what two use is in app.css. Tokens only: no colour values here. */
+
+/* ---- This week ---- */
+.when { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-3); }
+.when .period { margin-right: calc(-1 * var(--s-2)); }
+.lead-when .week { max-width: none; }
+.lead-doubt .badge { min-height: var(--tap); font-size: var(--fs-m); text-decoration: none; }
+.group-head > span { font-weight: var(--fw); color: var(--c-ink-soft); font-size: var(--fs-s); }
+h3.group-head, h2.group-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3); font-size: var(--fs-m); font-weight: var(--fw-bold); }
+.envs + .group-head { margin-top: var(--s-4); }
+
+/* An envelope: its name and what is left, a bar under them, and what comes next. The bar is between them where there is room. */
+.envs > li { gap: var(--s-1) var(--s-3); padding-block: var(--s-3); }
+.envs .bar, .envs .row-meta { grid-column: 1 / -1; }
+.envs .amount small { font-size: var(--fs-s); font-weight: var(--fw); color: var(--c-ink-soft); }
+.env-short { color: var(--c-warn); }
+.env-short .icon { width: 1rem; height: 1rem; margin-right: .3em; vertical-align: -.15em; }
+@container sheet (min-width: 36rem) {
+  .envs > li { grid-template-columns: minmax(9rem, 2fr) minmax(0, 3fr) 9.5rem; }
+  .envs .bar { grid-column: 2; grid-row: 1; }
+  .envs .row-end { grid-column: 3; grid-row: 1; }
+  .envs .row-meta { grid-column: 1 / -1; }
+}
+.big--short { color: var(--c-debt); }
+.big--short .icon { width: .8em; height: .8em; }
+.big small { font-size: var(--fs-m); font-weight: var(--fw); letter-spacing: normal; color: var(--c-ink-soft); }
+.env-figure { display: grid; gap: var(--s-1); }
+.env-links { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); }
+.folds { border-top: 1px solid var(--c-line); }
+.folds > .fold { border-bottom: 1px solid var(--c-line); }
+.fold > summary > .soft { margin-left: auto; }
+.counts { display: grid; gap: var(--s-3); padding-bottom: var(--s-3); }
+.counts dt { font-weight: var(--fw-medium); }
+.sums-words { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---- Bills and income ---- */
+.due-switches { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); }
+.rows.due-rows > li:has(> .row-date) { grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: var(--s-2); }
+.due-rows .row-end--acts { margin-right: calc(-1 * var(--s-2)); }
+.found { row-gap: var(--s-2); padding-block: var(--s-3); }
+.found > :is(p, .actions) { grid-column: 1 / -1; }
+
+/* ---- Settling up ---- */
+.owings { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-6); }
+.owings > * { flex: 1 1 15rem; max-width: 26rem; }
+.pays > li { padding-block: var(--s-3); }
+.pays .bought { margin-top: var(--s-1); color: var(--c-ink); }
+@container sheet (max-width: 30rem) {
+  .pays > li:has(.pay-tap) { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
+}
+.settle-off .points { list-style: disc; padding-left: var(--s-4); display: grid; gap: var(--s-1); }
+.settle-off { display: grid; gap: var(--s-3); max-width: 40rem; }
+.set { display: grid; gap: var(--s-2); justify-items: start; padding-block: var(--s-3); border-top: 1px solid var(--c-line); }
+.set > .rows { width: 100%; }
+.pay-ticks { width: 100%; }
+.pay-ticks .check { min-width: 0; }
+.pay-ticks > li { padding-block: 0; }
+[aria-labelledby="hand"] .row { margin-top: var(--s-2); }
+/* The running sum stays above the button while the list is ticked. */
+.over-body [data-pick-left] { position: sticky; bottom: calc(4.5rem - var(--s-5)); z-index: 1; width: 100%; margin: 0; padding-block: var(--s-2); background: var(--c-raised, var(--c-surface)); }
+.main--panel .over-body [data-pick-left] { background: var(--c-surface); }
+
+/* A long name wraps in its row, rather than widening the page. */
+.row-name .who { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

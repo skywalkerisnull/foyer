@@ -273,13 +273,14 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         await using var month = await MonthAsync();
         await month.PayAsync();
         using var browser = await BrowserAsync(month);
-        var off = Pages.Words(await browser.ReadPageAsync("/settle"));
+        Assert.Contains("href=\"/settle/start\"", await browser.ReadPageAsync("/settle"));
+        var off = Pages.Words(await browser.ReadPageAsync("/settle/start"));
         Assert.Contains("Nothing changes until you have seen what would", off);
         Assert.Contains("$120.00 on your own accounts", off);
         Assert.DoesNotContain("aria-pressed", await browser.ReadPageAsync("/transactions"));
 
         // Any day in the week of 23 November will do.
-        var address = $"/settle?from=2026-11-25&category={month.Groceries.Id}&account-{month.AlexCard.Id}=";
+        var address = $"/settle/start?from=2026-11-25&category={month.Groceries.Id}&account-{month.AlexCard.Id}=";
         var preview = await browser.ReadPageAsync(address);
         Assert.Contains("What it changes", preview);
         Assert.Contains($"name=\"owed-{month.Alex}\" ", preview);
@@ -299,7 +300,9 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", settled);
         Assert.Contains($"{month.Home.Sam.DisplayName} and the household are square", settled);
         Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", Pages.Words(await browser.ReadPageAsync("/")));
-        Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", Pages.Words(await browser.ReadPageAsync("/week")));
+        Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", Pages.Words(await browser.ReadPageAsync("/week/safe")));
+        using var before = await browser.GetAsync("/settle?from=2026-11-25", Ct);
+        Assert.EndsWith("/settle/start?from=2026-11-25", before.Headers.Location!.OriginalString);
 
         // One tap on the phone's list, and one that takes it back.
         var coffee = await month.Home.SpendAsync(month.AlexCard, Day(2026, 12, 20), -9_00, "Coffee");
@@ -320,11 +323,11 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         Assert.Contains("turned shared spending on from", changes);
         Assert.Contains("said a purchase was for the household", changes);
         var lines = Pages.Words(await browser.ReadPageAsync($"/week/transactions?budget={month.Home.Alex.Id}&view=month&kind=paid-for"));
-        Assert.Contains("For Household", lines);
+        Assert.Contains("for Household", lines);
         Assert.Contains("No category", lines);
         Assert.DoesNotContain("Transfer out", lines);
 
-        using var turnedOff = await browser.SendFormAsync("/settle", "/settle/off");
+        using var turnedOff = await browser.SendFormAsync("/settle/off", "/settle/off");
         Assert.False((await month.Api.GetSharingAsync(Ct)).On);
     }
 
@@ -335,10 +338,10 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         await month.TurnOnAsync(new() { On = true, From = Day(2026, 11, 2) });
         using var browser = await BrowserAsync(month);
 
-        using var saved = await browser.SendFormAsync("/settle", "/settle/category", ("category_id", month.Groceries.Id), ("for_budget_id", BudgetScene.Joint));
+        using var saved = await browser.SendFormAsync("/settle/usual", "/settle/category", ("category_id", month.Groceries.Id), ("for_budget_id", BudgetScene.Joint));
         Assert.Equal(260_00, (await month.Api.GetSharingAsync(Ct)).Owed.Sum(o => o.Cents));
-        using var removed = await browser.SendFormAsync("/settle", $"/settle/categories/{month.Groceries.Id}/clear");
-        using var account = await browser.SendFormAsync("/settle", $"/settle/accounts/{month.SamCard.Id}", ("for_budget_id", BudgetScene.Joint));
+        using var removed = await browser.SendFormAsync("/settle/usual", $"/settle/categories/{month.Groceries.Id}/clear");
+        using var account = await browser.SendFormAsync("/settle/usual", $"/settle/accounts/{month.SamCard.Id}", ("for_budget_id", BudgetScene.Joint));
         Assert.Equal([60_00L, 110_00L, 0L], (await month.Api.GetSharingAsync(Ct)).Owed.Select(o => o.Cents));
     }
 

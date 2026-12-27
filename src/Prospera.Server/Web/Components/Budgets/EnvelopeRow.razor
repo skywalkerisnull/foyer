@@ -1,47 +1,36 @@
-@* An envelope in the list: what is left, a bar of what was spent, and moving money. *@
-<li class="env" id="env-@Line.EnvelopeId">
-    <a class="env-name" href="@At.Envelope(Line.EnvelopeId)">@Line.Name</a>
-    <span class="env-left"><EnvelopeLeft Line="Line" /></span>
-    @if (Line.Kind != EnvelopeKind.SetAside) { <EnvelopeBar Line="Line" Pace="Pace" /> }
-    <div class="env-meta">
-        <span><a href="@(At.Envelope(Line.EnvelopeId) + "#transactions")">Spent <Money Cents="Line.SpentCents" /></a>@if (Held >= 0) { <text> of <Money Cents="Held" /></text> }
-            (<Money Cents="Line.BudgetCents" /> <text>budget</text>@if (Line.CarriedInCents != 0) { <text>, <Money Cents="Line.CarriedInCents" /> carried in</text> }@if (Moved.Length > 0) { <text>, <Money Cents="Math.Abs(Line.MovedCents)" /> @Moved</text> }<text>)</text></span>
-        @if (Line.NextBills.Count > 0)
-        {
-            <span>Next: @foreach (var (index, bill) in Line.NextBills.Take(MostBills).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="Math.Abs(bill.AmountCents)" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(Line.NextBills.Count > MostBills ? $" and {Line.NextBills.Count - MostBills} more" : "")</span>
-        }
-        @if (Line.Shortfall is { } shortfall)
-        {
-            <span class="state state--maybe state--long"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span>
-        }
-        @if (Goals.Count > 0)
-        {
-            var goal = GoalText.Filling(Goals, Line.LeftCents);
-            <span><a href="@($"{GoalForms.Page}#goal-{(goal ?? Goals[^1]).Id}")">@(goal is null ? "Goal reached" : $"Goal: {MoneyText.Format(goal.TargetCents)}{(goal.TargetDate is { } by ? $" by {DayText.Short(by)}" : "")}")</a></span>
-        }
-        <RevealForm Action="@($"/week/move/{Line.EnvelopeId}")" Label="Move money">
-            <MoveFields BudgetId="@At.Budget.Id" Envelope="Line" Names="Names" Date="Date" />
-        </RevealForm>
-    </div>
+@* An envelope in the list: what is left, and a bar of what was spent. The row opens the envelope. One that is set aside for bills has
+   no pace to keep, so it says what comes next instead. *@
+<li id="env-@Line.EnvelopeId">
+    <PanelLink Class="row-name" Href="@At.Envelope(Line.EnvelopeId)">@Line.Name</PanelLink>
+    <span class="row-end">
+        @if (Line.OverCents > 0) { <span class="badge badge--debt"><Icon Name="alert" />Over by @MoneyText.Format(Line.OverCents)</span> }
+        else { <span class="amount">@MoneyText.Format(Line.LeftCents) <small>left</small></span> }
+    </span>
+    @if (Line.Kind != EnvelopeKind.SetAside)
+    {
+        <EnvelopeBar Line="Line" Pace="Pace" />
+        <span class="visually-hidden">Spent @MoneyText.Format(Line.SpentCents)@(EnvelopeBar.Held(Line) is >= 0 and var held ? $" of {MoneyText.Format(held)}" : "")</span>
+    }
+    @if (Line.Shortfall is { } shortfall)
+    {
+        <span class="row-meta env-short"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span>
+    }
+    else if (Line.NextBills is [var next, ..])
+    {
+        <span class="row-meta">Next: @next.Name <Money Cents="Math.Abs(next.AmountCents)" /> @(next.Late ? "late from" : "on") @BudgetText.Day(next.Due.ToDay())</span>
+    }
+    @if (Goals.Count > 0)
+    {
+        var goal = GoalText.Filling(Goals, Line.LeftCents);
+        <span class="row-meta">@(goal is null ? "Goal reached" : $"Goal: {MoneyText.Format(goal.TargetCents)}{(goal.TargetDate is { } by ? $" by {DayText.Short(by)}" : "")}")</span>
+    }
 </li>
 
 @code {
     [Parameter, EditorRequired] public EnvelopeLine Line { get; set; } = null!;
     [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
-    /// <summary>What the envelopes that money can move between are called, by id, in order.</summary>
-    [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Name)> Names { get; set; } = [];
-    /// <summary>What moves did to it, in words to follow the amount; empty when nothing moved.</summary>
-    [Parameter, EditorRequired] public string Moved { get; set; } = "";
     /// <summary>How far through the period today is, from 0 to 1; null when today isn't in it.</summary>
     [Parameter] public double? Pace { get; set; }
-    /// <summary>The day a move counts from, unless another is chosen.</summary>
-    [Parameter, EditorRequired] public DateOnly Date { get; set; }
-
     /// <summary>The goals on it, in the order it fills them.</summary>
     [Parameter] public IReadOnlyList<Goal> Goals { get; set; } = [];
-
-    /// <summary>How many of its next bills are named.</summary>
-    private const int MostBills = 2;
-
-    private long Held => EnvelopeBar.Held(Line);
 }

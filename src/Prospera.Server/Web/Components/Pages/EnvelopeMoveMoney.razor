@@ -1,0 +1,28 @@
+@page "/week/envelopes/{id:guid}/move"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (read is null) { return; } @* still loading *@
+<PanelPage Title="@(read.Found.Figures.OverCents > 0 ? "Move money in" : "Move money")" Subtitle="@($"{read.Envelope.Name}, in {BudgetText.Budget(read.At.Budget.Name)}")" Back="@($"/week/envelopes/{Id}")">
+    <PostForm Action="@($"/week/envelopes/{Id}/move")" Submit="Move money" Cancel="true">
+        <MoveFields BudgetId="@read.At.Budget.Id" Envelope="read.Found.Figures" Open="BudgetRead.Open(read.All, read.At.Today)" Lines="lines" Date="read.AsAt" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private EnvelopeRead? read;
+    private IReadOnlyList<EnvelopeLine> lines = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var found = await EnvelopeRead.OfAsync(Api, Context.Request, Id, Clock.Today(), ct);
+        lines = (await Api.GetBudgetPeriodAsync(new() { BudgetId = found.At.Budget.Id, View = found.At.View, Date = found.At.Date.ToProto() }, ct)).Envelopes;
+        read = found;
+    }
+}

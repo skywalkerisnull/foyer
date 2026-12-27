@@ -1,0 +1,29 @@
+@page "/week/envelopes/{id:guid}/edit"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (read is null) { return; } @* still loading *@
+<PanelPage Title="Change envelope" Subtitle="@read.Envelope.Name" Back="@($"/week/envelopes/{Id}")">
+    <p class="env-links">
+        @if (!read.HasStopped) { <PanelLink Class="tap" Href="@($"/week/envelopes/{Id}/amount")">Change its weekly amount</PanelLink> }
+        @if (read.Envelope.ArchivedFrom is null) { <PanelLink Class="tap" Href="@($"/week/envelopes/{Id}/stop")">Stop envelope</PanelLink> }
+    </p>
+    <PostForm Action="@($"/week/envelopes/{Id}/edit")" Submit="Save changes" Cancel="true" Said="Saved">
+        <input type="hidden" name="version" value="@read.Envelope.Version" />
+        <p class="soft">Changes here apply to its earlier weeks too.</p>
+        <EnvelopeFields Envelope="read.Envelope" All="read.All" Names="read.Names" BudgetAccounts="@(read.Names.Budgets.SelectMany(b => b.AccountIds).ToHashSet())">
+            <Field Name="position" Label="Place in the list" Type="number" Value="@read.Envelope.Position.ToString(System.Globalization.CultureInfo.InvariantCulture)" min="0" max="10000" Hint="Lower numbers come first." />
+        </EnvelopeFields>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private EnvelopeRead? read;
+
+    protected override async Task OnInitializedAsync() => read = await EnvelopeRead.OfAsync(Api, Context.Request, Id, Clock.Today(), Context.RequestAborted);
+}

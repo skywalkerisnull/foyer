@@ -17,6 +17,8 @@ internal enum SafeView
 /// <summary>Whether a budget's figure is safe to spend, and how it is said.</summary>
 internal static class SafeText
 {
+    private const int MostNamed = 3;
+
     public static SafeView View(SafeToSpend safe) => safe.Basis switch
     {
         SafeToSpendBasis.NextPay => SafeView.Safe,
@@ -45,6 +47,30 @@ internal static class SafeText
         if (safe.OnClosedAccounts.Count is > 0 and var closed) all.Add($"Leaves out {(closed == 1 ? "1 item on a closed account" : $"{closed} items on closed accounts")}.");
         return string.Join(' ', all);
     }
+
+    /// <summary>What comes in today and isn't here yet; null when nothing does. "Your pay" is for the person's own budget; any other goes by its name.</summary>
+    /// <param name="safe">The budget's figures.</param>
+    /// <param name="own">Whether it is the budget of whoever is looking.</param>
+    public static string? Payday(SafeToSpend safe, bool own) => DueInToday(safe) switch
+    {
+        [] => null,
+        [{ Kind: RecurringKind.Income }] when own => "Your pay is due today. It counts once it's here.",
+        [var one] => $"{one.Name} is due today. It counts once it's here.",
+        var several => $"{AccountText.List(Named(several, d => d.Name))} are due today. They count once they're here.",
+    };
+
+    /// <summary>The first few, and how many more there are.</summary>
+    public static List<string> Named(IReadOnlyList<BudgetDue> dues, Func<BudgetDue, string> name) =>
+        [.. dues.Take(MostNamed).Select(name), .. dues.Count > MostNamed ? [$"{dues.Count - MostNamed} more"] : Array.Empty<string>()];
+
+    /// <summary>In a word or two, that the figure may be out; null when nothing says so.</summary>
+    public static string? Doubt(SafeToSpend safe) =>
+        safe.Awaited.Count > 0 ? $"{MoneyText.Format(safe.Awaited.Sum(d => d.AmountCents))} isn't here yet"
+        : (Old(safe).Count > 0 || safe.Missed.Count > 0) && View(safe) != SafeView.NotSetUp ? "May be wrong"
+        : safe.OnClosedAccounts.Count > 0 ? "Leaves something out" : null;
+
+    /// <summary>"Thu 31 Dec", in a row or beside a figure.</summary>
+    public static string ShortDay(DateOnly day) => day.ToString("ddd d MMM", CultureInfo.InvariantCulture);
 
     /// <summary>"Thursday 31 December".</summary>
     public static string LongDay(DateOnly day) => day.ToString("dddd d MMMM", CultureInfo.InvariantCulture);

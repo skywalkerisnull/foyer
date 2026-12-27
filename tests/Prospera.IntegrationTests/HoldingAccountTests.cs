@@ -120,9 +120,10 @@ public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetim
     public async Task The_offer_leads_to_what_would_change_and_to_both_answers()
     {
         const string Offer = "Money passes through Loan holding. Count it in the joint budget, so each dollar counts for what it paid?";
-        Assert.Contains(Offer, await browser.ReadPageAsync("/week"));
+        Assert.Contains("Money passes through Loan holding. Count it?", await browser.ReadPageAsync("/week"));
+        Assert.Contains(Offer, await browser.ReadPageAsync("/week/settings"));
         Assert.Contains(Offer, await browser.ReadPageAsync("/flow"));
-        Assert.DoesNotContain(Offer, await browser.ReadPageAsync("/week?date=2026-12-01"));
+        Assert.DoesNotContain("Money passes through", await browser.ReadPageAsync("/week?date=2026-12-01"));
 
         var page = await browser.ReadPageAsync(Page);
         Assert.Contains("Counted in no budget.", page);
@@ -133,7 +134,8 @@ public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetim
 
         using var left = await browser.SendFormAsync(Page, Page + "/leave");
         Assert.Equal("/week/settings", left.Headers.Location!.OriginalString);
-        Assert.DoesNotContain(Offer, await browser.ReadPageAsync("/week"));
+        Assert.DoesNotContain("Money passes through", await browser.ReadPageAsync("/week"));
+        Assert.DoesNotContain(Offer, await browser.ReadPageAsync("/week/settings"));
         Assert.DoesNotContain("won't ask about", await browser.ReadPageAsync(Page));
 
         using var counted = await browser.SendFormAsync(Page, Page + "/count");

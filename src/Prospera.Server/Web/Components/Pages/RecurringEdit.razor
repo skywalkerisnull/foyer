@@ -1,0 +1,33 @@
+@page "/recurring/{id:guid}/edit"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@if (names is null || item is null) { return; } @* still loading *@
+<PanelPage Title="Change" Subtitle="@item.Name" Back="@RecurringForms.Item(item.Id)">
+    <PostForm Action="@($"/recurring/{item.Id}/edit")" Submit="Save changes" Cancel="true">
+        <input type="hidden" name="version" value="@item.Version" />
+        <RecurringFields Kind="item.Kind" Names="names" Item="item" By="by" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private HouseholdNames? names;
+    private RecurringItem? item;
+    private Recognition? by;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (ct, today) = (Context.RequestAborted, Clock.Today());
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        item = await RecurringRead.ItemAsync(Api, Id.ToString(), ct);
+        by = State.Refused is { } refused && refused.Values.ContainsKey("match_text")
+            ? await RecurringRead.RecogniseAsync(Api, refused, item, moneyOut: true, await RecurringRead.PaidByAsync(Api, item, today, ct), ct)
+            : await RecurringRead.RecogniseAsync(Api, item, today, ct);
+        names = known;
+    }
+}

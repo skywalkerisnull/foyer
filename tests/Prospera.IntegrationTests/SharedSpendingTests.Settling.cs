@@ -264,7 +264,8 @@ public partial class SharedSpendingTests
         using var browser = await BrowserAsync(bill.Month);
         var address = $"/settle/payments/{bill.Payment.Id}";
 
-        Assert.Contains("1 card payment waits for you to say what it paid for.", Pages.Words(await browser.ReadPageAsync("/week")));
+        Assert.Contains("1 card payment waits for you to say what it paid for", Pages.Words(await browser.ReadPageAsync("/attention")));
+        Assert.Contains("1 card payment waits for you to say what it paid for", Pages.Words(await browser.ReadPageAsync("/settle")));
         Assert.Contains(address, await browser.ReadPageAsync("/settle"));
         var page = await browser.ReadPageAsync(address);
         Assert.Contains("2 sets of purchases come to exactly this", Pages.Words(page));

@@ -1,0 +1,89 @@
+@page "/recurring/{id:guid}/{due}"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null || choosing is null) { return; } @* still loading *@
+<PanelPage Title="@choosing.Name" Subtitle="@($"Due {DayText.Short(choosing.Due)}")" Back="/recurring">
+    <ChildContent>
+        @if (choosing.State == OccurrenceState.Paid) { <p>Paid by the transaction of @DayText.Short(choosing.PaidOn), <Money Cents="choosing.ActualCents" Flow="true" />.@if (OneSided is { } oneSided) { @($" {oneSided}") }</p> }
+        else if (choosing.State == OccurrenceState.Skipped) { <p>It was skipped, so it isn't counted as due.</p> }
+        else { <p>No transaction has paid it yet. <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
+        <section aria-labelledby="paid">
+            <h2 id="paid">@(choosing.State == OccurrenceState.Paid ? "Something else paid it?" : "What paid it?")</h2>
+            <p class="small soft">From @names.AccountName(choosing.AccountId)@(choosing.OtherAccountId.Length > 0 ? $" and {names.AccountName(choosing.OtherAccountId)}" : ""), around that date. The closest amounts are first.</p>
+            @if (payments.Count == 0) { <p>There are none. The account's file may not be <a href="/import">imported</a> yet.</p> }
+            else
+            {
+                <ul class="rows">@foreach (var payment in payments.Take(AtOnce)) { @Payment(payment) }</ul>
+                @if (payments.Count > AtOnce)
+                {
+                    <details class="fold"><summary>Show @(payments.Count - AtOnce) more</summary><ul class="rows">@foreach (var payment in payments.Skip(AtOnce)) { @Payment(payment) }</ul></details>
+                }
+            }
+        </section>
+    </ChildContent>
+    <Foot>
+        @if (choosing.Corrected) { <PostButton Action="@(Address + "/clear")" Label="@(choosing.State == OccurrenceState.Skipped ? "Don't skip it" : "Undo the choice of transaction")" /> }
+        @if (choosing.State != OccurrenceState.Skipped) { <PostButton Action="@(Address + "/skip")" Label="Skip this one" /> }
+        <PanelLink Class="btn btn--quiet" Href="@RecurringForms.Item(choosing.ItemId)">Open @choosing.Name</PanelLink>
+    </Foot>
+</PanelPage>
+
+@code {
+    private const int MostPayments = 15;
+    private const int AtOnce = 5;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public string Due { get; set; } = "";
+
+    private HouseholdNames? names;
+    private Occurrence? choosing;
+    private List<Transaction> payments = [];
+
+    private string Address => $"/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
+
+    /// <summary>Where a transfer has been seen, when that is only one of its two accounts.</summary>
+    private string? OneSided => choosing is not { OtherAccountId.Length: > 0 } || choosing.InAccount == choosing.InOtherAccount ? null
+        : choosing.InAccount == choosing.PlannedCents < 0 ? $"It left {SeenIn} and isn't in {NotIn} yet." : $"It arrived in {SeenIn} and hasn't been seen leaving {NotIn} yet.";
+    private string SeenIn => names!.AccountName(choosing!.InAccount ? choosing.AccountId : choosing.OtherAccountId);
+    private string NotIn => names!.AccountName(choosing!.InAccount ? choosing.OtherAccountId : choosing.AccountId);
+
+    private RenderFragment Payment(Transaction payment) =>
+        @<li>
+            <span class="row-main"><span class="row-name">@payment.Description</span><span class="row-meta">@DayText.Short(payment.Date)@(choosing!.OtherAccountId.Length > 0 ? $", {names!.AccountName(payment.AccountId)}" : ""), <Money Cents="payment.AmountCents" Flow="true" /></span></span>
+            <PostButton Action="@($"{Address}/paid/{payment.Id}")" Label="This paid it" Says="@($"This paid it: {payment.Description}, {DayText.Short(payment.Date)}")" />
+        </li>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        choosing = (await RecurringRead.DatesAsync(Api, Clock.Today(), ct)).FirstOrDefault(o => o.ItemId == Id.ToString() && DayText.ForInput(o.Due.ToDay()) == Due) ?? throw new ApiNotFoundException();
+        payments = await PaymentsAsync(choosing, ct);
+        names = known;
+    }
+
+    /// <summary>Transactions that go the same way within a month either side; the closest amounts first, then the closest dates.</summary>
+    private async Task<List<Transaction>> PaymentsAsync(Occurrence occurrence, CancellationToken ct)
+    {
+        var day = occurrence.Due.ToDay();
+        var found = new List<Transaction>();
+        foreach (var account in new[] { occurrence.AccountId, occurrence.OtherAccountId }.Where(a => a.Length > 0))
+        {
+            // At the other end of a transfer it goes the opposite way.
+            var moneyOut = occurrence.PlannedCents < 0 == (account == occurrence.AccountId);
+            var request = new ListTransactionsRequest { AccountId = account, From = day.AddDays(-30).ToProto(), To = day.AddDays(45).ToProto() };
+            do
+            {
+                var page = await Api.ListTransactionsAsync(request, ct);
+                found.AddRange(page.Transactions.Where(t => t.Id != occurrence.TransactionId && t.AmountCents < 0 == moneyOut));
+                request.PageToken = page.NextPageToken;
+            }
+            while (request.PageToken.Length > 0);
+        }
+
+        return [.. found.OrderBy(t => Math.Abs(Math.Abs(t.AmountCents) - Math.Abs(occurrence.PlannedCents))).ThenBy(t => Math.Abs(t.Date.ToDay().DayNumber - day.DayNumber)).Take(MostPayments)];
+    }
+}

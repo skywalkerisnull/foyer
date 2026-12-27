@@ -1,0 +1,30 @@
+@page "/week/move"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (read is null) { return; } @* still loading *@
+<PanelPage Title="Move money" Subtitle="@($"Between envelopes in {BudgetText.Budget(read.At.Budget.Name)}")" Back="/week">
+    @if (envelopes.Count == 0) { <p>There are no envelopes to move money between yet.</p> }
+    else
+    {
+        <PostForm Action="/week/move" Submit="Move money" Cancel="true">
+            <MoveFields BudgetId="@read.At.Budget.Id" Envelope="@(read.Period.Envelopes.Where(e => e.OverCents > 0).ToList() is [var only] ? only : null)" Open="envelopes" Lines="read.Period.Envelopes" Date="@(read.At.To < read.At.Today ? read.At.To : read.At.Today)" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private BudgetRead? read;
+    private IReadOnlyList<Envelope> envelopes = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await BudgetRead.OfAsync(Api, Context.Request, Clock.Today(), Context.RequestAborted);
+        envelopes = BudgetRead.Open(await Api.ListEnvelopesAsync(found.At.Budget.Id, includeArchived: true, Context.RequestAborted), found.At.Today);
+        read = found;
+    }
+}

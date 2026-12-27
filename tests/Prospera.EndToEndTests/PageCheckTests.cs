@@ -57,14 +57,15 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", $"/transactions/{linked.Id}", imported,
-                $"/categories/{scene.Category("Groceries")}", $"/rules/{(await scene.Api.CallAsync<ListRulesResponse>(HttpMethod.Get, "/v1/rules")).Rules[0].Id}")
-            .Concat(["/categories?view=rules", "/changes?what=rules", scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned", "/flow?view=categories", $"/transactions/{bought.Id}", $"/transactions/{bought.Id}/split", "/transactions?tick=all", "/transfers?show=linked", "/transfers?show=confirmed", "/transfers?show=unsure", "/import?show=all",
+                $"/categories/{scene.Category("Groceries")}", $"/rules/{(await scene.Api.CallAsync<ListRulesResponse>(HttpMethod.Get, "/v1/rules")).Rules[0].Id}",
+                $"/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}")
+            .Concat(["/categories?view=rules", "/changes?what=rules", scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring/add?kind=bill", "/recurring?show=weeks", "/recurring?show=all", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned", "/flow?view=categories", $"/transactions/{bought.Id}", $"/transactions/{bought.Id}/split", "/transactions?tick=all", "/transfers?show=linked", "/transfers?show=confirmed", "/transfers?show=unsure", "/import?show=all",
                 imported, imported + "?remove=true", asking]).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
         var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
         var from = new DateOnly(sharing.Earliest.Year, sharing.Earliest.Month, sharing.Earliest.Day).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle?from={from}&category={scene.Category("Groceries")}"]);
+        var early = await CheckAsync(await phone.Context.NewPageAsync(), "phone", ["/settle", $"/settle/start?from={from}&category={scene.Category("Groceries")}"]);
         var joint = Prospera.Server.Data.BudgetEntity.JointId.ToString();
         await scene.Api.CallAsync<SharedSpending>(HttpMethod.Put, "/v1/sharing", new SetSharingRequest
         {
@@ -149,6 +150,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
                     tried.Add($"{on} {ShapeOf(href)}");
                     var over = opening = $", panel {ShapeOf(href)}";
                     var link = page.Locator($"#app a[data-panel][href='{href}']").First;
+                    await link.EvaluateAsync("a => { for (let fold = a.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true; }");
                     if (await link.EvaluateAsync<string?>("a => a.closest('[popover]')?.id") is { } menu) await page.ClickAsync($"[popovertarget='{menu}']");
                     await link.ClickAsync();
                     await Assertions.Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
@@ -180,6 +182,6 @@ public sealed class PageCheckTests(E2eFixture fixture)
         }
     }
 
-    /// <summary>An address without its query, and with any id left open: /people/…/rename.</summary>
-    private static string ShapeOf(string href) => System.Text.RegularExpressions.Regex.Replace(href.Split('?', '#')[0], "[0-9a-f]{8}-[0-9a-f-]{27}", "…");
+    /// <summary>An address without its query, and with any id or date left open: /people/…/rename.</summary>
+    private static string ShapeOf(string href) => System.Text.RegularExpressions.Regex.Replace(href.Split('?', '#')[0], "[0-9a-f]{8}-[0-9a-f-]{27}|[0-9]{4}-[0-9]{2}-[0-9]{2}", "…");
 }
