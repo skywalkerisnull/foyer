@@ -18,8 +18,10 @@ internal static class AllPages
     /// <param name="change">The address that a what-if's change is under.</param>
     /// <param name="transaction">The address of a transaction's panel, which its others are under.</param>
     /// <param name="imported">The address of a file that has gone in.</param>
+    /// <param name="category">The address that a category's panels are under.</param>
+    /// <param name="rule">The address that a rule's panels are under.</param>
     /// <param name="due">The address of one date a recurring item is due, which has the item's own before it; null when there is none.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string? due = null)
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string category, string rule, string? due = null)
     {
         var accountId = account.Split("/accounts/")[1];
         var item = due?[..due.LastIndexOf('/')] ?? "/recurring";
@@ -104,6 +106,11 @@ internal static class AllPages
             ["/shares/{account:guid}/{security:guid}/splits/{date}/delete"] = holding + "/splits/2026-12-10/delete",
             ["/shares/{account:guid}/{security:guid}/entries/{entry:guid}/edit"] = $"{holding}/entries/{accountId}/edit",
             ["/shares/{account:guid}/{security:guid}/entries/{entry:guid}/delete"] = $"{holding}/entries/{accountId}/delete",
+            ["/categories/{Id}/edit"] = category + "/edit",
+            ["/categories/{Id}/archive"] = category + "/archive",
+            ["/categories/{Id}/delete"] = category + "/delete",
+            ["/rules/{Id}/edit"] = rule + "/edit",
+            ["/rules/{Id}/delete"] = rule + "/delete",
         };
         var all = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)
             .Where(t => t != "/choose").Select(t => addresses.GetValueOrDefault(t, t)).Append("/no-such-page").ToList();

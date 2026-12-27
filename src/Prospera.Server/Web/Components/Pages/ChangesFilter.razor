@@ -1,0 +1,31 @@
+@page "/changes/filter"
+@attribute [Panel(Modal = true)]
+@inject PageState State
+<PanelPage Title="Filter" Back="/changes">
+    <form class="form" method="get" action="/changes" role="search" aria-label="Changes">
+        @if (filter.RecordId.Length > 0) { <input type="hidden" name="record_id" value="@filter.RecordId" /> }
+        <div class="field">
+            <label for="f-what">What</label>
+            <select class="select" id="f-what" name="what">
+                <option value="">Everything</option>
+                @foreach (var kind in ChangeFilter.Kinds) { <option value="@kind.Slug" selected="@(kind == filter.Kind)">@kind.Label</option> }
+            </select>
+        </div>
+        <div class="field">
+            <label for="f-who">Who</label>
+            <select class="select" id="f-who" name="who">
+                <option value="">Everyone</option>
+                @foreach (var person in State.People) { <option value="@person.Id" selected="@(person.Id == filter.PersonId)">@person.DisplayName</option> }
+            </select>
+        </div>
+        <div class="actions"><button class="btn btn--primary" type="submit">Show</button><a class="btn" href="@(new ChangeFilter { RecordId = filter.RecordId }.Url())">Clear</a></div>
+    </form>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private ChangeFilter filter = new();
+
+    protected override void OnInitialized() => filter = ChangeFilter.Of(Context.Request.Query);
+}

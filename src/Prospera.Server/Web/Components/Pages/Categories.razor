@@ -1,8 +1,12 @@
 @page "/categories"
+@using System.Globalization
 @inject ProsperaApiClient Api
 @inject PageState State
 @if (names is null) { return; } @* still loading *@
-<PageHead Title="Categories and rules" Subtitle="Rules sort new transactions for you." />
+<PageHead Title="Categories and rules">
+    @if (IsRules) { <PanelLink Href="/rules/add" Class="btn btn--primary"><Icon Name="plus" /><span>Add<span class="visually-hidden"> rule</span></span></PanelLink> }
+    else { <PanelLink Href="/categories/add" Class="btn btn--primary"><Icon Name="plus" /><span>Add<span class="visually-hidden"> category</span></span></PanelLink> }
+</PageHead>
 @if (State.Refused is null && Ran is { } ran)
 {
     <Notice Icon="check">
@@ -10,122 +14,143 @@
         <a class="btn" href="@(new TransactionFilter { Uncategorised = true }.Url())">See what is left</a>
     </Notice>
 }
-<datalist id="category-groups">@foreach (var group in names.Categories.Select(c => c.Group).Distinct()) { <option value="@group"></option> }</datalist>
-<div class="columns columns--2">
-    <section class="panel" id="rules" aria-labelledby="rules-head">
-        <h2 id="rules-head">Rules</h2>
-        <p class="small soft">Tried from the top on each import. The first that matches wins. A category a person chose is never replaced.</p>
-        <div class="actions">
-            <RevealForm Action="/rules/add" Label="Add rule" Title="Add a rule" Icon="plus" Primary="true" Swap="main"><RuleFields Names="names" /></RevealForm>
-            @if (rules.Count > 0)
-            {
-                <form method="post" action="/rules/run" hx-post="/rules/run" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
-                    <AntiforgeryToken />
-                    <button class="btn" type="submit">Run on uncategorised</button>
-                </form>
-            }
-        </div>
-        @if (rules.Count == 0) { <p>No rules yet. After you choose a category in Transactions, you can make one from it.</p> }
-        <ol class="list">
-            @foreach (var (index, rule) in rules.Index())
-            {
-                var category = names.Category(rule.CategoryId);
-                <li>
-                    <span class="rule-order">@(index + 1)</span>
-                    <span class="list-main list-main--rule">
-                        Contains "@rule.Text" becomes <strong>@category?.Name</strong>
-                        <small>@(rule.AccountId.Length == 0 ? "Any account" : names.AccountName(rule.AccountId))</small>
-                        @if (category is { Archived: true }) { <small class="stale"><Icon Name="alert" />Does nothing: its category is archived.</small> }
-                    </span>
-                    <form class="actions" method="post" action="@($"/rules/{rule.Id}/move")" hx-post="@($"/rules/{rule.Id}/move")" hx-target="#rules" hx-select="#rules" hx-swap="outerHTML">
-                        <AntiforgeryToken />
-                        <button class="btn btn--icon" id="@($"up-{rule.Id}")" name="direction" value="up" aria-label="@($"Move rule {index + 1} up")" disabled="@(index == 0)">↑</button>
-                        <button class="btn btn--icon" id="@($"down-{rule.Id}")" name="direction" value="down" aria-label="@($"Move rule {index + 1} down")" disabled="@(index == rules.Count - 1)">↓</button>
-                    </form>
-                    <RevealForm Action="@($"/rules/{rule.Id}/edit")" Label="Edit" Submit="Save rule" Swap="main">
-                        <input type="hidden" name="version" value="@rule.Version" />
-                        <RuleFields Rule="rule" Names="names" />
-                    </RevealForm>
-                    <RevealForm Action="@($"/rules/{rule.Id}/delete")" Label="Delete" Submit="Delete rule" Danger="true" Swap="main">
-                        <p>Transactions it gave a category keep it.</p>
-                    </RevealForm>
-                </li>
-            }
-        </ol>
-    </section>
-    <section class="panel" aria-labelledby="categories-head">
-        <h2 id="categories-head">Categories</h2>
-        <RevealForm Action="/categories/add" Label="Add category" Title="Add a category" Icon="plus" Swap="main"><CategoryFields /></RevealForm>
+<nav class="switch" aria-label="What to show">
+    <a href="/categories" aria-current="@(IsRules ? null : "page")">Categories</a>
+    <a href="@CategoryForms.Rules" id="@(IsRules ? null : "rules")" aria-current="@(IsRules ? "page" : null)">Rules</a>
+</nav>
+@if (!IsRules)
+{
+    <section class="sheet" aria-label="Categories">
         @foreach (var group in names.Categories.Where(c => !c.Archived).GroupBy(c => (c.Kind, c.Group)))
         {
-            <h3 class="tx-day">@Heading(group.Key.Kind, group.Key.Group)</h3>
-            <ul class="list">
-                @foreach (var category in group)
-                {
-                    var count = rules.Count(r => r.CategoryId == category.Id);
-                    <li>
-                        <span class="list-main">@category.Name@if (count > 0) { <small>@(count == 1 ? "1 rule" : $"{count} rules")</small> }</span>
-                        <RevealForm Action="@($"/categories/{category.Id}/edit")" Label="Edit" Submit="Save changes" Swap="main">
-                            <input type="hidden" name="version" value="@category.Version" />
-                            <CategoryFields Category="category" />
-                        </RevealForm>
-                        @if (category.InUse)
-                        {
-                            <RevealForm Action="@($"/categories/{category.Id}/archive")" Label="Archive" Submit="Archive category" Danger="true" Swap="main">
-                                <input type="hidden" name="version" value="@category.Version" />
-                                <p>Transactions in @category.Name keep it, but it can't be chosen any more@(count > 0 ? " and its rules stop working" : ""). You can restore it.</p>
-                            </RevealForm>
-                        }
-                        else
-                        {
-                            <RevealForm Action="@($"/categories/{category.Id}/delete")" Label="Delete" Submit="Delete category" Danger="true" Swap="main">
-                                <p>Nothing uses @category.Name, so it can be deleted.</p>
-                            </RevealForm>
-                        }
-                    </li>
-                }
-            </ul>
+            <div class="part cat-group">
+                <h2>@Heading(group.Key.Kind, group.Key.Group)</h2>
+                <ul class="cat-names">
+                    @foreach (var category in group)
+                    {
+                        var count = rules.Count(r => r.CategoryId == category.Id);
+                        <li><PanelLink Href="@($"/categories/{category.Id}/edit")"><span>@category.Name</span>@if (count > 0) { <small>@ImportWords.Count(count, "rule")</small> }</PanelLink></li>
+                    }
+                </ul>
+            </div>
         }
-        @if (names.Categories.Where(c => c.Archived).ToList() is { Count: > 0 } archived)
+        @if (archived.Count > 0)
         {
-            <h3 class="tx-day">Archived</h3>
-            <ul class="list">
-                @foreach (var category in archived)
-                {
-                    var address = $"/categories/{category.Id}/restore";
-                    <li>
-                        <span class="list-main">@category.Name<small>@category.Group</small></span>
-                        <form method="post" action="@address" hx-post="@address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
-                            <AntiforgeryToken />
-                            <input type="hidden" name="version" value="@category.Version" />
-                            <button class="btn" type="submit">Restore<span class="visually-hidden"> @category.Name</span></button>
-                        </form>
-                    </li>
-                }
-            </ul>
+            <div class="part">
+                <details class="fold-list" open="@(archived.Count <= 3)">
+                    <summary><h2>Archived</h2><span class="soft">@archived.Count</span><Icon Name="down" /></summary>
+                    <ul class="rows">
+                        @foreach (var category in archived)
+                        {
+                            <li>
+                                <span class="row-main"><span class="row-name">@category.Name</span><span class="row-meta">@category.Group</span></span>
+                                <span class="row-end--acts">
+                                    <PostButton Action="@($"/categories/{category.Id}/restore")" Label="Restore" Says="@($"Restore {category.Name}")"><input type="hidden" name="version" value="@category.Version" /></PostButton>
+                                </span>
+                            </li>
+                        }
+                    </ul>
+                </details>
+            </div>
         }
     </section>
-</div>
+}
+else if (rules.Count == 0)
+{
+    <EmptyState Title="No rules yet"><p>A rule gives new transactions a category by the words in them. After you choose a category in Transactions, you can make one from it.</p></EmptyState>
+}
+else
+{
+    <section class="sheet" id="rules" aria-label="Rules">
+        <div class="part">
+            <div class="rule-tools">
+                <form class="rule-find" method="get" action="/categories" role="search" aria-label="Rules">
+                    <input type="hidden" name="view" value="rules" />
+                    <label class="visually-hidden" for="rule-find">Find a rule</label>
+                    <input class="input" id="rule-find" name="find" type="search" value="@Find" autocomplete="off" placeholder="Find a rule" />
+                    <button class="btn btn--icon" type="submit" aria-label="Find"><Icon Name="search" /></button>
+                </form>
+                <PostButton Action="/rules/run" Label="Run now" Says="Run now on transactions without a category" />
+            </div>
+            <p class="part-note">@Summary<Explain Label="How rules work">Rules are tried from the top on each import. The first that matches wins. A category a person chose is never replaced. Run now tries them on transactions without a category.</Explain></p>
+        </div>
+        @if (found.Count > 0)
+        {
+            <ol class="rows rule-rows">
+                @foreach (var (place, rule) in found.Take(Shown))
+                {
+                    var category = names.Category(rule.CategoryId);
+                    <li id="@($"rule-{rule.Id}")">
+                        <span class="rule-place">@place</span>
+                        <span class="row-main">
+                            <PanelLink Class="row-name" Href="@($"/rules/{rule.Id}/edit")">@rule.Text</PanelLink>
+                            <span class="row-meta"><strong>@category?.Name</strong>@(rule.AccountId.Length == 0 ? "" : $", only in {names.AccountName(rule.AccountId)}")</span>
+                            @if (category is { Archived: true }) { <span class="rule-off"><span class="badge badge--warn"><Icon Name="alert" />Does nothing</span> <span class="row-meta">Its category is archived.</span></span> }
+                        </span>
+                        <span class="row-end--acts">
+                            <RowMenu Label="@($"More for rule {place}, {rule.Text}")" Key="@rule.Id">
+                                @* No button is disabled while it is sent: that would lose the focus, which goes back to the row's menu. *@
+                                <form method="post" action="@Moving(rule)" hx-post="@Moving(rule)" hx-target="#rules" hx-select="#rules" hx-swap="outerHTML">
+                                    <AntiforgeryToken />
+                                    <button name="direction" value="top" disabled="@(place == 1)"><Icon Name="flag" />Move to top</button>
+                                    <button name="direction" value="up" disabled="@(place == 1)"><Icon Name="up" />Move up</button>
+                                    <button name="direction" value="down" disabled="@(place == rules.Count)"><Icon Name="up" />Move down</button>
+                                </form>
+                                <PanelLink Href="@($"/rules/{rule.Id}/delete")" Class="is-danger"><Icon Name="bin" />Delete</PanelLink>
+                            </RowMenu>
+                        </span>
+                    </li>
+                }
+            </ol>
+        }
+    </section>
+    @if (found.Count > Shown)
+    {
+        <div class="pager"><a class="btn" href="@More">Show @Math.Min(CategoryForms.PageSize, found.Count - Shown) more</a></div>
+    }
+}
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
+    /// <summary>"rules" for the rules.</summary>
+    [SupplyParameterFromQuery(Name = "view")] private string? View { get; set; }
+    /// <summary>Only rules with these words in what they look for, their category or their account.</summary>
+    [SupplyParameterFromQuery(Name = "find")] private string? Find { get; set; }
+    [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
     /// <summary>The rules were just run: how many transactions they gave a category.</summary>
     [SupplyParameterFromQuery(Name = "ran")] private int? Ran { get; set; }
 
     private HouseholdNames? names;
     private IReadOnlyList<CategoryRule> rules = [];
+    /// <summary>Each with its place among them all, from 1.</summary>
+    private List<(int Place, CategoryRule Rule)> found = [];
+    private List<Category> archived = [];
 
-    private static string Heading(CategoryKind kind, string group)
-    {
-        var word = kind == CategoryKind.Income ? "income" : "spending";
-        return group.Equals(word, StringComparison.OrdinalIgnoreCase) ? group : $"{group} ({word})";
-    }
+    private bool IsRules => View == "rules";
+    private int Shown => int.TryParse(Show, NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Max(show, CategoryForms.PageSize) : CategoryForms.PageSize;
+
+    private string Summary => string.IsNullOrWhiteSpace(Find) ? $"{ImportWords.Count(rules.Count, "rule")}, tried from the top." : $"{found.Count} of {ImportWords.Count(rules.Count, "rule")}.";
+
+    // Opened at the first of those that weren't there.
+    private string More => CategoryForms.Rules + (string.IsNullOrWhiteSpace(Find) ? "" : "&find=" + Uri.EscapeDataString(Find)) + $"&show={Shown + CategoryForms.PageSize}#rule-{found[Shown - 1].Rule.Id}";
+
+    private string Moving(CategoryRule rule) => $"/rules/{rule.Id}/move{Context.Request.QueryString}";
+
+    // Most are spending, so only money in says so, as the choices of a category do.
+    private static string Heading(CategoryKind kind, string group) =>
+        kind == CategoryKind.Income && !group.Equals("income", StringComparison.OrdinalIgnoreCase) ? $"{group} (money in)" : group;
 
     protected override async Task OnInitializedAsync()
     {
         var (loading, ordered) = (HouseholdNames.LoadAsync(Api, Context.RequestAborted), Api.ListRulesAsync(Context.RequestAborted));
         await Task.WhenAll(loading, ordered);
-        (names, rules) = (await loading, await ordered);
+        var known = await loading;
+        rules = await ordered;
+        archived = [.. known.Categories.Where(c => c.Archived)];
+        var words = Find?.Trim() ?? "";
+        bool Has(string? text) => text?.Contains(words, StringComparison.OrdinalIgnoreCase) == true;
+        found = [.. rules.Index().Where(r => words.Length == 0 || Has(r.Item.Text) || Has(known.Category(r.Item.CategoryId)?.Name) || (r.Item.AccountId.Length > 0 && Has(known.AccountName(r.Item.AccountId)))).Select(r => (r.Index + 1, r.Item))];
+        names = known;
     }
 }

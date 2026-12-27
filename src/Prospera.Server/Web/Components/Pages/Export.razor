@@ -1,13 +1,15 @@
 @page "/export"
 <PageHead Title="Export" Subtitle="Your figures as Excel files, to keep or to work on yourself." />
-<section class="panel" aria-labelledby="everything">
-    <h2 id="everything">Everything in one file</h2>
-    <p>Every account, transaction and category, your bills and income, the check of your loans' interest, this week's and this month's budgets, the forecast, your goals and your net worth over time. Each has a sheet.</p>
-    <Notice Tone="Notice.NoticeTone.Warn"><p>The file isn't protected. It holds all of the household's finances, and anyone who has it can read it. Keep it somewhere safe, and delete it when you're done.</p></Notice>
-    <div><a class="btn btn--primary" href="/export/everything" hx-boost="false"><Icon Name="export" />Export everything</a></div>
-    <p class="small soft">It can take a few seconds. This isn't a back-up: Prospera can't read the file back in.</p>
-</section>
-<section class="panel" aria-labelledby="part">
-    <h2 id="part">Only a part</h2>
-    <p>Choose <strong>Export to Excel</strong> on the page you want. The file has what that page shows, such as the week, the person or the years you chose. From <a href="/transactions">Transactions</a> it has every one that your filters find, not only those on the screen.</p>
+<section class="sheet" aria-label="Export">
+    <div class="part stack" aria-labelledby="everything" role="group">
+        <h2 id="everything">Everything in one file</h2>
+        <p>Every account, transaction and category, your bills and income, the check of your loans' interest, this week's and this month's budgets, the forecast, your goals and your net worth over time. Each has a sheet.</p>
+        <Notice Tone="Notice.NoticeTone.Warn"><p>The file isn't protected. Anyone who has it can read all of the household's finances. Keep it somewhere safe, and delete it when you're done.</p></Notice>
+        <div><a class="btn btn--primary" href="/export/everything" hx-boost="false"><Icon Name="export" />Export everything</a></div>
+        <p class="part-note">It can take a few seconds. This isn't a back-up: Prospera can't read the file back in.</p>
+    </div>
+    <div class="part stack stack--tight" aria-labelledby="part" role="group">
+        <h2 id="part">Only a part</h2>
+        <p>Choose <strong>Export to Excel</strong> on the page you want. The file has what that page shows, such as the week, the person or the years you chose. From <a href="/transactions">Transactions</a> it has every one that your filters find, not only those on the screen.</p>
+    </div>
 </section>

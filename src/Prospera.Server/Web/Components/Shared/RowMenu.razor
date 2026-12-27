@@ -1,6 +1,7 @@
 @* What can be done with a row, behind three dots: links, PanelLinks and PostButtons, never a field. It isn't there where popovers
-   aren't known, so all of it is also in the row's panel or on its page. An item that deletes has the class is-danger. *@
-<button class="round-btn row-more" type="button" popovertarget="@Id" aria-label="@Label"><Icon Name="more" /></button>
+   aren't known, so all of it is also in the row's panel or on its page. An item that deletes has the class is-danger. The button has an id so
+   that the focus, which goes back to it, is still there after one of them has changed the page. *@
+<button class="round-btn row-more" id="@(Id + "-button")" type="button" popovertarget="@Id" aria-label="@Label"><Icon Name="more" /></button>
 <div class="pop menu" id="@Id" popover>@ChildContent</div>
 
 @code {
@@ -8,7 +9,9 @@
 
     /// <summary>It names the row, so no two are the same: "More for Groceries".</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>What its id is made from instead, when an item in it changes the label, such as a place in an order.</summary>
+    [Parameter] public string? Key { get; set; }
     [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
 
-    private string Id => PopId.Of(Label, Panel is not null);
+    private string Id => PopId.Of(Key ?? Label, Panel is not null);
 }
