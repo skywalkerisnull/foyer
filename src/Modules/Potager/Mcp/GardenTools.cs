@@ -1,0 +1,204 @@
+using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Google.Protobuf;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+using Potager.Contracts.Garden.V1;
+using Potager.Web;
+
+namespace Potager.Mcp;
+
+[JsonConverter(typeof(JsonStringEnumConverter<GrowsIn>))]
+public enum GrowsIn { Bed = 1, Pot, Tree }
+
+[JsonConverter(typeof(JsonStringEnumConverter<Light>))]
+public enum Light { FullSun = 1, PartShade, Shade }
+
+[JsonConverter(typeof(JsonStringEnumConverter<StartedAs>))]
+public enum StartedAs { SeedWhereItGrows = 1, SeedInTray, Seedling, CloveTuberOrCutting }
+
+[JsonConverter(typeof(JsonStringEnumConverter<HowItWent>))]
+public enum HowItWent { Well = 1, SoSo, Failed }
+
+[JsonConverter(typeof(JsonStringEnumConverter<PickedIn>))]
+public enum PickedIn { Grams = 1, Kilograms, Each, Bunches }
+
+/// <summary>The garden for assistants. Each tool calls the API as the person asking, and answers in the names the proto documents.</summary>
+[McpServerToolType]
+internal sealed class GardenTools(PotagerClient api)
+{
+    public const string Guide =
+        """
+        Potager is a family's vegetable garden in Australia, where summer is December to February: its beds, pots and trees, the plants they grow, what's planted where, the small jobs and what's been picked.
+        Dates are YYYY-MM-DD at home. Jobs aren't written by anyone: they follow from the garden, and come back by themselves. When a plant's months, days or spacing aren't known, leave them out
+        rather than guess, and say where a figure came from in source. Recording a harvest doesn't tell the kitchen: to do that too, use Mise's add_pantry_item with place Garden, if you've been let.
+        """;
+
+    private const string FromBeds = "From list_beds.", FromPlants = "From list_plants.", FromPlantings = "From list_plantings.", Date = "YYYY-MM-DD. Leave out for today.";
+
+    private static string Of(IMessage message) => JsonFormatter.Default.Format(message);
+
+    [Rpc("ListBeds")]
+    [McpServerTool(Name = "list_beds", Title = "The beds", ReadOnly = true, OpenWorld = false), Description("Every bed, pot and tree, and what's growing in each now.")]
+    public async Task<string> Beds(CancellationToken ct) => Of(new ListBedsResponse { Beds = { await api.BedsAsync(ct) } });
+
+    [Rpc("CreateBed")]
+    [McpServerTool(Name = "add_bed", Title = "Add a bed, pot or tree", Destructive = false, OpenWorld = false), Description("Adds somewhere things grow.")]
+    public async Task<string> AddBed(string name, GrowsIn kind = GrowsIn.Bed, [Description("In their own words: \"2.4 by 1.2 m\".")] string? size = null, Light? sun = null, string? note = null,
+        [Description("For a reminder to water it, 1 to 60. Only when they say.")] int waterEveryDays = 0, [Description("For a reminder to feed it, 1 to 52. Only when they say.")] int feedEveryWeeks = 0, CancellationToken ct = default) =>
+        Of(await api.SaveBedAsync(new Bed { Name = name, Kind = (BedKind)kind, Size = size ?? "", Sun = (Sun)(sun ?? 0), Note = note ?? "", WaterEveryDays = waterEveryDays, FeedEveryWeeks = feedEveryWeeks }, ct));
+
+    [Rpc("ListBeds", "UpdateBed")]
+    [McpServerTool(Name = "update_bed", Title = "Change a bed", Destructive = true, Idempotent = true, OpenWorld = false), Description("Changes a bed, pot or tree. Only what's given changes; 0 stops a reminder.")]
+    public async Task<string> UpdateBed([Description(FromBeds)] string bedId, string? name = null, GrowsIn? kind = null, string? size = null, Light? sun = null, string? note = null, int? waterEveryDays = null, int? feedEveryWeeks = null, CancellationToken ct = default)
+    {
+        var bed = Find(await api.BedsAsync(ct), b => b.Id, bedId, "list_beds").Clone();
+        bed.Growing.Clear();
+        (bed.Name, bed.Kind, bed.Size, bed.Sun) = (name ?? bed.Name, kind is { } k ? (BedKind)k : bed.Kind, size ?? bed.Size, sun is { } s ? (Sun)s : bed.Sun);
+        (bed.Note, bed.WaterEveryDays, bed.FeedEveryWeeks) = (note ?? bed.Note, waterEveryDays ?? bed.WaterEveryDays, feedEveryWeeks ?? bed.FeedEveryWeeks);
+        return Of(await api.SaveBedAsync(bed, ct));
+    }
+
+    [Rpc("DeleteBed"), AsksFirst(Says = nameof(SaysDeleteBed))]
+    [McpServerTool(Name = "delete_bed", Title = "Remove a bed", Destructive = true, OpenWorld = false), Description("Removes a bed, pot or tree with nothing growing in it.")]
+    public async Task<string> DeleteBed([Description(FromBeds)] string bedId, CancellationToken ct)
+    {
+        await api.RemoveBedAsync(bedId, ct);
+        return "Removed.";
+    }
+
+    [Rpc("ListBeds")]
+    private async Task<string?> SaysDeleteBed(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Remove {AsksFirstAttribute.Named(Held(call, "bedId", await api.BedsAsync(ct), b => b.Id).Name)} from the garden.";
+
+    [Rpc("ListPlants")]
+    [McpServerTool(Name = "list_plants", Title = "The plants", ReadOnly = true, OpenWorld = false), Description("Plants the family grows or might, with the months to start each (8 to 1 is August to January), days to harvest and spacing. chosen: it's on their list.")]
+    public async Task<string> Plants(CancellationToken ct) => Of(new ListPlantsResponse { Plants = { await api.PlantsAsync(ct) } });
+
+    [Rpc("GetPlantingGuide")]
+    [McpServerTool(Name = "what_to_plant", Title = "What can go in now", ReadOnly = true, OpenWorld = false), Description("What can be sown or planted this month, which are in their last weeks, and the beds and pots that are free.")]
+    public async Task<string> WhatToPlant(CancellationToken ct) => Of(await api.GuideAsync(ct));
+
+    [Rpc("CreatePlant")]
+    [McpServerTool(Name = "add_plant", Title = "Add a plant", Destructive = false, OpenWorld = false), Description("Adds a plant to choose from.")]
+    public async Task<string> AddPlant([Description("As the kitchen would say it: \"Tomatoes\".")] string name, [Description("Whether it's on the family's own list, which brings up jobs.")] bool chosen = true, StartedAs? start = null,
+        [Description("The first month to start it, 1 to 12, for where they live.")] int sowFrom = 0, [Description("The last month, 1 to 12.")] int sowTo = 0, int daysFrom = 0, int daysTo = 0, int spacingFromCm = 0, int spacingToCm = 0,
+        string? note = null, [Description("Where the figures came from.")] string? source = null, CancellationToken ct = default) =>
+        Of(await api.SavePlantAsync(new Plant { Name = name, Chosen = chosen, Start = (Start)(start ?? 0), SowFrom = sowFrom, SowTo = sowTo, DaysFrom = daysFrom, DaysTo = daysTo, SpacingFromCm = spacingFromCm, SpacingToCm = spacingToCm, Note = note ?? "", Source = source ?? "" }, ct));
+
+    [Rpc("ListPlants", "UpdatePlant")]
+    [McpServerTool(Name = "update_plant", Title = "Change a plant", Destructive = true, Idempotent = true, OpenWorld = false), Description("Changes a plant, or puts it on the family's list or takes it off. Only what's given changes; 0 means not known.")]
+    public async Task<string> UpdatePlant([Description(FromPlants)] string plantId, string? name = null, bool? chosen = null, StartedAs? start = null, int? sowFrom = null, int? sowTo = null, int? daysFrom = null, int? daysTo = null,
+        int? spacingFromCm = null, int? spacingToCm = null, string? note = null, string? source = null, CancellationToken ct = default)
+    {
+        var plant = Find(await api.PlantsAsync(ct), p => p.Id, plantId, "list_plants").Clone();
+        (plant.Name, plant.Chosen, plant.Start) = (name ?? plant.Name, chosen ?? plant.Chosen, start is { } s ? (Start)s : plant.Start);
+        (plant.SowFrom, plant.SowTo, plant.DaysFrom, plant.DaysTo) = (sowFrom ?? plant.SowFrom, sowTo ?? plant.SowTo, daysFrom ?? plant.DaysFrom, daysTo ?? plant.DaysTo);
+        (plant.SpacingFromCm, plant.SpacingToCm, plant.Note, plant.Source) = (spacingFromCm ?? plant.SpacingFromCm, spacingToCm ?? plant.SpacingToCm, note ?? plant.Note, source ?? plant.Source);
+        return Of(await api.SavePlantAsync(plant, ct));
+    }
+
+    [Rpc("DeletePlant"), AsksFirst(Says = nameof(SaysDeletePlant))]
+    [McpServerTool(Name = "delete_plant", Title = "Remove a plant", Destructive = true, OpenWorld = false), Description("Removes a plant that has never been planted or picked. Otherwise use update_plant with chosen false.")]
+    public async Task<string> DeletePlant([Description(FromPlants)] string plantId, CancellationToken ct)
+    {
+        await api.RemovePlantAsync(plantId, ct);
+        return "Removed.";
+    }
+
+    [Rpc("ListPlants")]
+    private async Task<string?> SaysDeletePlant(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Remove {AsksFirstAttribute.Named(Held(call, "plantId", await api.PlantsAsync(ct), p => p.Id).Name)} from the plants to choose from.";
+
+    [Rpc("ListPlantings")]
+    [McpServerTool(Name = "list_plantings", Title = "What's planted", ReadOnly = true, OpenWorld = false), Description("What's in the ground, or everything there's been, with when each went in, is expected and finished, and how it went.")]
+    public async Task<string> Plantings([Description("False for past ones too.")] bool growing = true, [Description("Only what's expected from this day, YYYY-MM-DD.")] string? readyFrom = null, [Description("Only what's expected by this day, YYYY-MM-DD.")] string? readyTo = null, CancellationToken ct = default) =>
+        Of(new ListPlantingsResponse { Plantings = { await api.PlantingsAsync(growing, readyFrom ?? "", readyTo ?? "", ct) } });
+
+    [Rpc("CreatePlanting")]
+    [McpServerTool(Name = "add_planting", Title = "Plant something", Destructive = false, OpenWorld = false), Description("Records something sown or planted. When it's ready is worked out from the plant unless given.")]
+    public async Task<string> AddPlanting([Description(FromPlants)] string plantId, [Description(FromBeds)] string bedId, [Description(Date)] string? startedOn = null, StartedAs? start = null, [Description("YYYY-MM-DD.")] string? readyOn = null, string? note = null, CancellationToken ct = default) =>
+        Of(await api.SavePlantingAsync(new Planting { PlantId = plantId, BedId = bedId, StartedOn = startedOn ?? "", Start = (Start)(start ?? 0), ReadyOn = readyOn ?? "", Note = note ?? "" }, ct));
+
+    [Rpc("ListPlantings", "UpdatePlanting")]
+    [McpServerTool(Name = "update_planting", Title = "Change a planting", Destructive = true, Idempotent = true, OpenWorld = false), Description("Corrects a planting. Only what's given changes. An empty readyOn is worked out again; an empty finishedOn puts it back in the ground.")]
+    public async Task<string> UpdatePlanting([Description(FromPlantings)] string plantingId, string? bedId = null, string? startedOn = null, string? readyOn = null, string? finishedOn = null, HowItWent? outcome = null, string? note = null, CancellationToken ct = default)
+    {
+        var planting = Find(await api.PlantingsAsync(ct: ct), p => p.Id, plantingId, "list_plantings").Clone();
+        (planting.BedId, planting.StartedOn, planting.ReadyOn) = (bedId ?? planting.BedId, startedOn ?? planting.StartedOn, readyOn ?? planting.ReadyOn);
+        (planting.FinishedOn, planting.Outcome, planting.Note) = (finishedOn ?? planting.FinishedOn, outcome is { } o ? (Outcome)o : planting.Outcome, note ?? planting.Note);
+        return Of(await api.SavePlantingAsync(planting, ct));
+    }
+
+    [Rpc("FinishPlanting")]
+    [McpServerTool(Name = "finish_planting", Title = "Finish with a planting", Destructive = false, OpenWorld = false), Description("Says a planting is over and how it went, which frees its bed.")]
+    public async Task<string> Finish([Description(FromPlantings)] string plantingId, HowItWent outcome, [Description(Date)] string? finishedOn = null, [Description("Added to its note.")] string? note = null, CancellationToken ct = default) =>
+        Of(await api.FinishAsync(new FinishPlantingRequest { Id = plantingId, Outcome = (Outcome)outcome, FinishedOn = finishedOn ?? "", Note = note ?? "" }, ct));
+
+    [Rpc("DeletePlanting"), AsksFirst(Says = nameof(SaysDeletePlanting))]
+    [McpServerTool(Name = "delete_planting", Title = "Remove a planting", Destructive = true, OpenWorld = false), Description("Removes a planting recorded by mistake. One that's over is finished, not removed.")]
+    public async Task<string> DeletePlanting([Description(FromPlantings)] string plantingId, CancellationToken ct)
+    {
+        await api.RemovePlantingAsync(plantingId, ct);
+        return "Removed.";
+    }
+
+    [Rpc("ListPlantings")]
+    private async Task<string?> SaysDeletePlanting(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var planting = Held(call, "plantingId", await api.PlantingsAsync(ct: ct), p => p.Id);
+        return $"Remove the planting of {AsksFirstAttribute.Named(planting.PlantName)}{(planting.BedName.Length > 0 ? $" in {AsksFirstAttribute.Named(planting.BedName)}" : "")} from {planting.StartedOn}, as if it never was.";
+    }
+
+    [Rpc("ListJobs")]
+    [McpServerTool(Name = "list_garden_jobs", Title = "Garden jobs", ReadOnly = true, OpenWorld = false), Description("What there is to do in the garden today, and what's been done.")]
+    public async Task<string> Jobs(CancellationToken ct) => Of(await api.JobsAsync(ct));
+
+    [Rpc("MarkJobDone")]
+    [McpServerTool(Name = "tick_garden_job", Title = "Tick off a job", Destructive = false, Idempotent = true, OpenWorld = false), Description("Ticks off a job the person says they've done. For something picked, record_harvest says how much too.")]
+    public async Task<string> Tick([Description("From list_garden_jobs.")] string jobId, CancellationToken ct)
+    {
+        await api.DoneAsync(jobId, ct);
+        return "Done.";
+    }
+
+    [Rpc("UndoJob")]
+    [McpServerTool(Name = "untick_garden_job", Title = "Take back a tick", Destructive = false, Idempotent = true, OpenWorld = false), Description("Takes back a job ticked off today.")]
+    public async Task<string> Untick([Description("From list_garden_jobs.")] string jobId, CancellationToken ct)
+    {
+        await api.UndoAsync(jobId, ct);
+        return "It's to do again.";
+    }
+
+    [Rpc("ListHarvests")]
+    [McpServerTool(Name = "list_harvests", Title = "What's been picked", ReadOnly = true, OpenWorld = false), Description("What was picked in a season, by whom, with totals.")]
+    public async Task<string> Harvests([Description("Any day in the season, YYYY-MM-DD. Leave out for this one.")] string? on = null, CancellationToken ct = default) => Of(await api.HarvestsAsync(on ?? "", ct));
+
+    [Rpc("RecordHarvest")]
+    [McpServerTool(Name = "record_harvest", Title = "Record a harvest", Destructive = false, OpenWorld = false), Description("Records something picked. Give plantingId when it's known what it came from, otherwise plantId.")]
+    public async Task<string> Record(double amount, PickedIn unit, [Description(FromPlantings)] string? plantingId = null, [Description(FromPlants)] string? plantId = null, [Description(Date)] string? pickedOn = null, string? note = null, CancellationToken ct = default) =>
+        Of((await api.RecordAsync(new Harvest { PlantingId = plantingId ?? "", PlantId = plantId ?? "", PickedOn = pickedOn ?? "", Amount = amount, Unit = (HarvestUnit)unit, Note = note ?? "" }, pantry: false, ct)).Harvest);
+
+    [Rpc("DeleteHarvest"), AsksFirst(Says = nameof(SaysDeleteHarvest))]
+    [McpServerTool(Name = "delete_harvest", Title = "Remove a harvest", Destructive = true, OpenWorld = false), Description("Removes a harvest recorded by mistake.")]
+    public async Task<string> DeleteHarvest([Description("From list_harvests.")] string harvestId, [Description("Its pickedOn, YYYY-MM-DD.")] string pickedOn, CancellationToken ct)
+    {
+        await api.RemoveHarvestAsync(harvestId, ct);
+        return "Removed.";
+    }
+
+    [Rpc("ListHarvests")]
+    private async Task<string?> SaysDeleteHarvest(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        // What's said is what's stored; the day only says which season to look in.
+        var on = call.TryGetValue("pickedOn", out var day) && day.ValueKind == JsonValueKind.String ? day.GetString()! : "";
+        var harvest = Held(call, "harvestId", (await api.HarvestsAsync(on, ct)).Harvests, h => h.Id);
+        return $"Remove the harvest of {AsksFirstAttribute.Named(harvest.PlantName)} on {harvest.PickedOn}: {GardenText.Amount(harvest.Amount, harvest.Unit)}{(harvest.PickedBy.Length > 0 ? $", recorded by {AsksFirstAttribute.Named(harvest.PickedBy)}" : "")}.";
+    }
+
+    private static T Find<T>(IEnumerable<T> all, Func<T, string> id, string asked, string from) where T : class => all.FirstOrDefault(x => id(x) == asked) ?? throw new McpException($"Not found: check the id with {from}.");
+
+    /// <summary>What a held call is about, read as the API reads its id. When it isn't there, nobody is asked.</summary>
+    private static T Held<T>(IReadOnlyDictionary<string, JsonElement> call, string argument, IEnumerable<T> all, Func<T, string> id) where T : class =>
+        call.TryGetValue(argument, out var value) && value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var asked) && all.FirstOrDefault(x => Guid.TryParse(id(x), out var its) && its == asked) is { } found
+            ? found : throw new McpException($"Not found: check {argument}.");
+}
