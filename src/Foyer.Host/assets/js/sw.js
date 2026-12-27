@@ -64,12 +64,13 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     for (const name of await caches.keys()) if (name !== SHELL && name !== PAGES) await caches.delete(name);
-    const pages = await caches.open(PAGES);
-    if ((await pages.match('/'))?.headers.get('X-Stamp') !== HOME) await pages.delete('/');
     // The page is asked for while this worker wakes up, which on a phone can take a while (Safari 15.4+, Chrome).
     await self.registration.navigationPreload?.enable().catch(() => { /* not supported */ });
     await self.clients.claim();
     for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ version: VERSION });
+    // Last, so that nothing puts off taking the pages: one that opens meanwhile isn't taken.
+    const pages = await caches.open(PAGES), home = await pages.match('/');
+    if (home && home.headers.get('X-Stamp') !== HOME) await pages.delete('/');
   })());
 });
 

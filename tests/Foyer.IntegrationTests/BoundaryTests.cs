@@ -112,6 +112,21 @@ public partial class BoundaryTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
+    public async Task What_the_api_refuses_a_page_is_said_on_a_page(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        foreach (var (status, words) in new[] { (HttpStatusCode.Forbidden, "isn't yours to change"), (HttpStatusCode.NotFound, "There's nothing here") })
+        {
+            var r = await alex.GetAsync($"/alpha/refused/{(int)status}", Ct);
+            var text = WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(Ct));
+            Assert.Equal(status, r.StatusCode);
+            Assert.Contains(words, text);
+            Assert.Contains("id=\"app\"", text);
+        }
+    }
+
+    [Theory, MemberData(nameof(Both))]
     public async Task An_expired_session_sends_a_swapped_page_to_sign_in(bool split)
     {
         await using var foyer = await Arrangement.StartAsync(services, split);
@@ -513,6 +528,20 @@ public partial class BoundaryTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/", Ct)).StatusCode);
         await Task.Delay(TimeSpan.FromSeconds(3.5), Ct);
         Assert.Equal(HttpStatusCode.Redirect, (await alex.GetAsync("/", Ct)).StatusCode);
+    }
+
+    /// <summary>Its cookie was cleared, or the page had been open too long: a page says so, with a way back. It was an empty one.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_form_without_its_token_is_refused_on_a_page(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        foreach (var path in new[] { "/search", "/people/new", "/alpha/notes" })
+        {
+            var r = await alex.PostAsync(path, new FormUrlEncodedContent([new("q", "roast"), new("_handler", path == "/search" ? "search" : "person")]), Ct);
+            var text = WebUtility.HtmlDecode(await r.Content.ReadAsStringAsync(Ct));
+            Assert.True(r.StatusCode == HttpStatusCode.BadRequest && text.Contains("That didn't save") && text.Contains("id=\"app\""), $"{path}: {(int)r.StatusCode} {text.Length}");
+        }
     }
 
     [Fact]
