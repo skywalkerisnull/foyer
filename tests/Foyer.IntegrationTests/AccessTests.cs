@@ -155,7 +155,7 @@ public sealed class AccessTests(Services services)
         Assert.Contains("changed=", await SayAsync(gran, ids["gran"], "beta", true));
         Assert.Contains("changed=", await SayAsync(gran, ids["alex"], "beta", true));
         Assert.Contains("error=", await WhoAsync(gran, "adults"));
-        Assert.Contains("settings say who may be first", await gran.GetStringAsync("/settings", Ct));
+        Assert.Contains("settings say who may let themselves in", await gran.GetStringAsync("/settings", Ct));
         Assert.False(await In(gran));
 
         Assert.Contains("Let yourself in", await alex.GetStringAsync("/settings", Ct));
@@ -183,6 +183,77 @@ public sealed class AccessTests(Services services)
         Assert.False(await In(alex));
         Assert.Contains("alex was put out by gran", await gran.GetStringAsync("/settings", Ct));
         Assert.DoesNotContain("was put out by", await alex.GetStringAsync("/settings", Ct));
+    }
+
+    /// <summary>The ways round it: someone else's name, both going at once, the only one in gone, and a child's sign-in where an adult's was.</summary>
+    [Fact]
+    public async Task A_closed_part_has_no_way_round_and_a_way_back()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, () => [new StandIns.Alpha(), new StandIns.Beta { Info = new StandIns.Beta().Info with { StartsClosed = true, NoChildren = true } }], null, "--Home:FirstIn=alex");
+        var alex = await foyer.SignInAsync("alex");
+        var gran = await foyer.SignInAsync("gran");
+        var sam = await foyer.SignInAsync("sam");
+        using var api = await foyer.ApiAsync("parent");
+        (await api.PostAsJsonAsync("/v1/people", new { name = "Pat", role = "HOUSEHOLD_ROLE_ADULT" }, Ct)).EnsureSuccessStatusCode();
+        var ids = await PeopleAsync(foyer);
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        async Task<long> SqlAsync(string sql)
+        {
+            await using var c = data.CreateCommand(sql);
+            return await c.ExecuteScalarAsync(Ct) as long? ?? 0;
+        }
+
+        async Task<HttpStatusCode> WeekAsync(HttpClient who)
+        {
+            await Arrangement.SettleAsync();
+            return (await who.GetAsync("/beta/week", Ct)).StatusCode;
+        }
+
+        async Task RemoveAsync(HttpClient who, string name)
+        {
+            var token = await TokenAsync(who, "/people/" + ids[name]);
+            await who.PostAsync("/people/remove", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("id", ids[name])]), Ct);
+        }
+
+        Assert.Contains("saved=1", await SayAsync(alex, ids["alex"], "beta", true));
+        // Pat is a name nobody has signed in by: whoever did would have the place.
+        Assert.Contains("changed=", await SayAsync(alex, ids["Pat"], "beta", true));
+        // Who's in isn't an outsider's to know, and a no isn't theirs to wipe out.
+        Assert.DoesNotContain("Beta", System.Text.RegularExpressions.Regex.Match(await gran.GetStringAsync("/people/" + ids["alex"], Ct), "id=\"access\".*?</section>", System.Text.RegularExpressions.RegexOptions.Singleline).Value);
+        Assert.Contains("saved=1", await SayAsync(alex, ids["sam"], "beta", true));
+        Assert.Contains("saved=1", await SayAsync(alex, ids["sam"], "beta", false));
+        await RemoveAsync(gran, "sam");
+        Assert.Equal(1, await SqlAsync("SELECT count(*) FROM home.people WHERE name = 'sam'"));
+
+        // Two who are in, removing each other at once: one stays.
+        Assert.Contains("saved=1", await SayAsync(alex, ids["sam"], "beta", true));
+        await Task.WhenAll(RemoveAsync(alex, "sam"), RemoveAsync(sam, "alex"));
+        Assert.Equal(1, await SqlAsync("SELECT count(*) FROM home.person_access WHERE what = 'beta' AND allowed"));
+
+        // The only one in never comes back. The one the server names lets themselves in, and nobody else does.
+        await SqlAsync("DELETE FROM home.person_access");
+        await SqlAsync($"INSERT INTO home.person_access VALUES ('{ids["gran"]}', 'beta', true, now())");
+        await foyer.SignInAsync("alex");
+        await foyer.SignInAsync("sam");
+        ids = await PeopleAsync(foyer);
+        Assert.Contains("changed=", await SayAsync(sam, ids["sam"], "beta", true));
+        await Arrangement.SettleAsync();
+        Assert.Contains("Let yourself in", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("saved=1", await SayAsync(alex, ids["alex"], "beta", true));
+        Assert.Equal(HttpStatusCode.OK, await WeekAsync(alex));
+
+        // Let in as an adult, and since then a child: not in, and what was said is gone at the next sign-in.
+        var robin = await foyer.SignInAsync("child-robin");
+        ids = await PeopleAsync(foyer);
+        await SqlAsync($"INSERT INTO home.person_access VALUES ('{ids["child-robin"]}', 'beta', true, now())");
+        Assert.Equal(HttpStatusCode.NotFound, await WeekAsync(robin));
+        await SqlAsync("UPDATE home.people SET signed_in_as_adult = true WHERE name = 'child-robin'");
+        await foyer.SignInAsync("child-robin");
+        Assert.Equal(0, await SqlAsync($"SELECT count(*) FROM home.person_access WHERE person_id = '{ids["child-robin"]}'"));
+
+        // Opened to adults again, no adult's yes is left behind.
+        Assert.EndsWith("/settings", await WhoAsync(alex, "adults"));
+        Assert.Equal(0, await SqlAsync("SELECT count(*) FROM home.person_access WHERE allowed"));
     }
 
     [Fact]

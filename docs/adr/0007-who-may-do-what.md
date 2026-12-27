@@ -16,7 +16,8 @@ look at the garden and nothing else", or "this assistant may read the plan". ADR
   So nothing changes for anyone until an adult changes it.
 - **A part is open to everyone, to adults, or only to those let in** (28 December 2026). A person's own yes or no beats all three, so one child can be let into an adults' part.
   For one only those let in may open (Prospera), an adult who's in decides who else is, what they may do there, and whether it opens wider, and the last adult stays. The first in is
-  someone the server's settings name (`Home:FirstIn`), never whoever signs in first. Who was let in and put out, and by whom, is shown to the adults who are in. Changing a part to this keeps in the adults
+  someone the server's settings name (`Home:FirstIn`), never whoever signs in first; they can always let themselves in, which is also the way back when the only one in has lost their sign-in.
+  Only someone who has signed in can be let in: until then they're a name, and whoever signs in by it first would have their place. Someone whose sign-in changes between adult and child is let in afresh. Who was let in and put out, and by whom, is shown to the adults who are in. Changing a part to this keeps in the adults
   who can open it. A part not ready for children says so (`NoChildren`), and letting one in isn't offered.
 - **One limit stays.** Only adults
   manage people, parts and permissions: that comes from the sign-in, so nobody can lock every adult out.

@@ -52,8 +52,8 @@ message PartAccess {
   bool closed = 6;
   // Nobody opens it, adults too, unless they're let in.
   bool let_in_only = 7;
-  // Whether the caller may change this. For a part only those let in may open, that takes an adult who is in. While none is, only
-  // someone the server's settings name may let themselves in.
+  // Whether the caller may change this. For a part only those let in may open, that takes an adult who is in. Someone
+  // the server's settings name may let themselves in. Nobody is let in before they have signed in once.
   bool yours_to_change = 8;
 }
 
