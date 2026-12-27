@@ -7,7 +7,7 @@ Five questions were researched separately. The notes have the sources, versions,
 | [.NET plugins](notes/dotnet_plugins.md) | Run-time plugins need restarts and give no isolation. Separate processes fit best. |
 | [One domain](notes/one_domain.md) | On phones, only one address gives free movement in an installed app. Paths aren't a security boundary. |
 | [Prior art](notes/prior_art.md) | Home Assistant's add-ons are the closest model. Things linked to documents is the most wanted connection. |
-| [Sharing and releases](notes/sharing_and_releases.md) | A repository per app, small technical packages, a database per app, no events yet. |
+| [Sharing and releases](notes/sharing_and_releases.md) | A repository per app, small technical packages, a database per app, no events yet. (The design departs from this: the owner wants the data mixed, so there is one database.) |
 | [Names](notes/names.md) | Why Foyer, and what else uses the name. |
 
 ## How far to trust it
