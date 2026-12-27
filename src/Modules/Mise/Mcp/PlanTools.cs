@@ -34,6 +34,11 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
         return McpJson.Of(("week", week), ("absences", await api.ListAbsencesAsync(week.WeekStart, end, ct)));
     }
 
+    [Rpc("ListMealEntries")]
+    [McpServerTool(Name = "find_planned_meals", Title = "When a recipe is planned", ReadOnly = true, OpenWorld = false)]
+    [Description("Every time a recipe was or will be on the plan, by date.")]
+    public async Task<string> Planned([Description("From search_recipes.")] string recipeId, CancellationToken ct) => McpJson.Of(("meals", await api.ListMealEntriesOfRecipeAsync(recipeId, ct)));
+
     [Rpc("CreateMealEntry")]
     [McpServerTool(Name = "plan_meal", Title = "Plan a meal", Destructive = false, OpenWorld = false)]
     [Description("Puts one meal on a day. Give exactly one of recipeId, freezerBatchId, takeawayPlaceId, leftoversOfMealId or somethingSimple. A meal of several dishes (roast, sauce, sides) is planned main first, then each other dish with servedWithMealId. With suggest, it's a suggestion for the family to vote on. Answers with the meal, including allergy warnings to pass on.")]
@@ -134,8 +139,9 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
         McpJson.Of(await api.MoveMealEntryAsync(mealId, date, meal.Slot(), swap, reason ?? "", ct));
 
     [Rpc("DeleteMealEntry")]
+    [AsksFirst(Says = nameof(SaysRemove))]
     [McpServerTool(Name = "remove_meal", Title = "Remove a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Takes a meal or suggestion off the plan. Freezer portions go back. For a meal that just didn't happen, use skip_meal.")]
+    [Description("Takes a meal or suggestion off the plan, with the dishes served with it. Freezer portions go back. For a meal that just didn't happen, use skip_meal.")]
     public async Task<string> Remove([Description(MealId)] string mealId, CancellationToken ct)
     {
         await api.DeleteMealEntryAsync(mealId, ct);
@@ -159,6 +165,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     public async Task<string> Vote([Description("The suggestion's id, from get_week.")] string mealId, CancellationToken ct) => McpJson.Of(await api.VoteForMealEntryAsync(mealId, ct));
 
     [Rpc("ChooseMealEntry")]
+    [AsksFirst(Says = nameof(SaysChoose))]
     [McpServerTool(Name = "choose_meal", Title = "Choose a suggestion", Destructive = true, OpenWorld = false)]
     [Description("Plans one suggestion and drops the others for that meal.")]
     public async Task<string> Choose([Description("The suggestion's id, from get_week.")] string mealId, CancellationToken ct) => McpJson.Of(await api.ChooseMealEntryAsync(mealId, ct));
@@ -204,7 +211,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     [McpServerTool(Name = "set_meal_cooks", Title = "Who's cooking", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Sets who's cooking a planned meal (person ids from get_household); an empty list clears it. Start-by and thaw reminders go to the cooks, or to everyone when nobody's named. On a dish it sets its meal's cooks. Anyone in the household may, until it's cooked.")]
     public async Task<string> Cooks([Description(MealId)] string mealId,
-        [Description("Who's cooking: person ids from get_household. Empty for nobody yet.")] string[]? personIds = null,
+        [Description("Who's cooking: person ids from get_household. Leave out or empty for nobody yet.")] string[]? personIds = null,
         CancellationToken ct = default) =>
         McpJson.Of(await api.SetMealEntryCooksAsync(mealId, personIds ?? [], ct));
 
@@ -251,6 +258,34 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
         await api.DeleteTakeawayPlaceAsync(placeId, ct);
         return "Removed.";
     }
+
+    /// <summary>One dish by itself is easily planned again. More than was asked about needs saying.</summary>
+    [Rpc("ListMealEntries")]
+    private async Task<string?> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var (it, others) = await MealAsync(call, ct);
+        // It would be refused after the yes. Leftovers that are part of the meal go with it.
+        var left = others.Prepend(it).SelectMany(m => m.Leftovers).Where(l => others.All(o => o.Id != l.EntryId)).MinBy(l => l.Date, StringComparer.Ordinal);
+        if (left is not null && Weeks.TryParse(left.Date, out var day)) throw new McpException(LeftoversRules.InUseMessage(day));
+        return others.Count == 0 ? null : $"Remove {Named(it)} and what's served with it: {string.Join(", ", others.Select(Named))}.";
+    }
+
+    [Rpc("ListMealEntries", "GetWeek")]
+    private async Task<string?> SaysChoose(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var (it, _) = await MealAsync(call, ct);
+        var dropped = (await api.GetWeekAsync(it.Date, ct)).Entries.Where(e => e.Id != it.Id && e.Slot == it.Slot && e.Date == it.Date && e.Status == MealEntryStatus.Candidate).Select(Named).ToList();
+        return dropped.Count == 0 ? null : $"Plan {Named(it)} and drop the other suggestions: {string.Join(", ", dropped)}.";
+    }
+
+    private async Task<(MealEntry It, IReadOnlyList<MealEntry> Others)> MealAsync(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var all = await api.ListMealEntriesAsync(call.TryGetValue("mealId", out var id) ? id.ToString() : "", ct);
+        var it = McpJson.Held(call, "mealId", all, m => m.Id);
+        return (it, [.. all.Where(m => m != it)]);
+    }
+
+    private static string Named(MealEntry meal) => AsksFirstAttribute.Named(meal.RecipeTitle);
 
     [Rpc("ListTakeawayPlaces")]
     private async Task<string> SaysRemoveTakeaway(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>

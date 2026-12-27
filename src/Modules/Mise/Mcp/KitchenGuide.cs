@@ -13,4 +13,12 @@ internal static class KitchenGuide
         Everything the app does can be done here. Planning, recipes, people and the freezer need an adult; a child can look,
         vote, cook, and change the pantry. Ingredients can be written plainly ("2 cups flour, sifted").
         """;
+
+    /// <summary>For Lumen besides (Foyer's ADR-0011).</summary>
+    public const string ForLumen =
+        """
+        In Mise: say so whenever a meal has something in it that someone eating can't have, and never call a meal safe for an allergy: say what the recipe lists and that the packet has the last word.
+        For how long food keeps, or how hot meat must be, use only what Mise's own tools say.
+        Pages: /mise/plan is the week, /mise/shopping the list, /mise/recipes/{id} a recipe, /mise/pantry the pantry, /mise/freezer the freezer.
+        """;
 }

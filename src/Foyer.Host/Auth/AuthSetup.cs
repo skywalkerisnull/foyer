@@ -193,6 +193,8 @@ internal static class AuthSetup
                         }
                         else if (scopes.Length > 0 && !ApiScope.IsFrom(context.Principal!, o.ApiClients.Length > 0 ? o.ApiClients : [o.ClientId])) context.Fail("The token was given to a program that isn't one of Foyer's.");
                         else if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
+                        // Lumen's tools use the person's own token, and are held to the methods they name all the same (ADR-0011).
+                        else if (context.Request.Headers.ContainsKey(AssistantCall.Header) && !context.HttpContext.RequestServices.GetRequiredService<Assistants.AssistantProof>().Covers(context.HttpContext)) context.Fail("The call isn't one its tool said it makes.");
                         return Task.CompletedTask;
                     },
                     OnChallenge = async context =>

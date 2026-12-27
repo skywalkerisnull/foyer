@@ -32,6 +32,15 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
     {
         var start = ParseWeek(request.WeekStart, "week_start");
         var end = start.AddDays(6);
+        var week = new Week { WeekStart = Weeks.ToText(start) };
+        week.Entries.AddRange(await ReadAsync(m => m.Date >= start && m.Date <= end, context));
+        var shopped = await db.ShoppedWeeks.AsNoTracking().FirstOrDefaultAsync(w => w.WeekStart == start, context.CancellationToken);
+        if (shopped is not null) week.ShoppedTime = Timestamp.FromDateTimeOffset(shopped.ShoppedAt);
+        return new GetWeekResponse { Week = week };
+    }
+
+    private async Task<List<MealEntry>> ReadAsync(System.Linq.Expressions.Expression<Func<MealEntryEntity, bool>> which, ServerCallContext context)
+    {
         var me = Caller(context).Subject;
         var entries = await db.MealEntries.AsNoTracking()
             .Include(m => m.Recipe)
@@ -42,7 +51,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             .Include(m => m.Votes).ThenInclude(v => v.Person)
             .Include(m => m.Eaters)
             .Include(m => m.Cooks)
-            .Where(m => m.Date >= start && m.Date <= end)
+            .Where(which)
             .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.PlacedAt).ThenBy(m => m.CreatedAt).ThenBy(m => m.Id)
             .AsSplitQuery()
             .ToListAsync(context.CancellationToken);
@@ -50,11 +59,15 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         var leftovers = await LeftoversFromAsync(entries.Where(e => e.Kind == RecipeKind).Select(e => e.Id).ToList(), context.CancellationToken);
         var eating = await servings.ResolveAsync(entries, context.CancellationToken);
         var warnings = await servings.WarningsAsync(entries, eating, context.CancellationToken);
-        var week = new Week { WeekStart = Weeks.ToText(start) };
-        week.Entries.AddRange(entries.Select(e => ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id])));
-        var shopped = await db.ShoppedWeeks.AsNoTracking().FirstOrDefaultAsync(w => w.WeekStart == start, context.CancellationToken);
-        if (shopped is not null) week.ShoppedTime = Timestamp.FromDateTimeOffset(shopped.ShoppedAt);
-        return new GetWeekResponse { Week = week };
+        return [.. entries.Select(e => ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id]))];
+    }
+
+    public override async Task<ListMealEntriesResponse> ListMealEntries(ListMealEntriesRequest request, ServerCallContext context)
+    {
+        if (request.Id.Length > 0 == request.RecipeId.Length > 0) throw RpcErrors.Invalid("id", "Give an id or a recipe_id.");
+        var id = Guid.TryParse(request.Id.Length > 0 ? request.Id : request.RecipeId, out var one) ? one : Guid.Empty;
+        var entries = await (request.Id.Length > 0 ? ReadAsync(m => m.Id == id || m.WithEntryId == id, context) : ReadAsync(m => m.RecipeId == id, context));
+        return new ListMealEntriesResponse { Entries = { entries.OrderBy(e => e.Date, StringComparer.Ordinal).ThenBy(e => e.Slot).ThenBy(e => e.WithEntryId.Length > 0) } };
     }
 
     [Authorize(Policy = MisePolicies.Plan)]

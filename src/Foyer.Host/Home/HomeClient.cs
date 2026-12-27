@@ -61,6 +61,15 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task RemoveAssistantAsync(string assistant, string part, CancellationToken ct = default) =>
         SendAsync<RemoveAssistantAccessResponse>(HttpMethod.Post, $"v1/assistants/{Uri.EscapeDataString(assistant)}:remove", new RemoveAssistantAccessRequest { Part = part }, ct);
 
+    public Task<GetLumenResponse> LumenAsync(CancellationToken ct = default) => SendAsync<GetLumenResponse>(HttpMethod.Get, "v1/lumen", null, ct);
+    public Task<ListLumenConversationsResponse> LumenConversationsAsync(string? from, CancellationToken ct = default) =>
+        SendAsync<ListLumenConversationsResponse>(HttpMethod.Get, "v1/lumen/conversations?page_token=" + Uri.EscapeDataString(from ?? ""), null, ct);
+    public Task<LumenConversation> LumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<LumenConversation>(HttpMethod.Get, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);
+    public async Task<string> AskLumenAsync(AskLumenRequest question, CancellationToken ct = default) => (await SendAsync<AskLumenResponse>(HttpMethod.Post, "v1/lumen/questions", question, ct)).ConversationId;
+    public Task DeleteLumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<DeleteLumenConversationResponse>(HttpMethod.Delete, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);
+    public Task<LumenDraft> AnswerLumenDraftAsync(string id, bool yes, CancellationToken ct = default) =>
+        SendAsync<LumenDraft>(HttpMethod.Post, $"v1/lumen/drafts/{Uri.EscapeDataString(id)}:answer", new AnswerLumenDraftRequest { Yes = yes }, ct);
+
     public async Task<string> PushKeyAsync(CancellationToken ct = default) => (await SendAsync<GetVapidPublicKeyResponse>(HttpMethod.Get, "v1/push-config", null, ct)).PublicKey;
     public async Task<IReadOnlyList<PushDevice>> DevicesAsync(CancellationToken ct = default) => (await SendAsync<ListPushDevicesResponse>(HttpMethod.Get, "v1/push-devices", null, ct)).Devices;
     public Task AddDeviceAsync(PushDevice device, CancellationToken ct = default) => SendAsync<PushDevice>(HttpMethod.Post, "v1/push-devices", device, ct);
