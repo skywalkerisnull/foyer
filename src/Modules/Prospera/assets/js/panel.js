@@ -6,7 +6,7 @@
 //   answer is 204 with X-Prospera-Then: where a page's form would have gone (FormEndpoints). Then the page under it is brought up to date.
 // - Also here, as they need a script only in browsers that don't place popovers themselves: where a popover stands.
 // - The dialog comes with each page of Prospera's, but has to outlast the page under it, which is brought up to date while it is open.
-//   So the first one is moved to the end of the body, in a div.prospera of its own (its styles stop at that class), and later ones go.
+//   So the first one is moved to the end of the body (prosperaBeside, in app.js), and later ones go.
 // Loaded before pages.js, so that it hears a click first. Whatever isn't a good panel opens the ordinary way.
 (function () {
   'use strict';
@@ -18,11 +18,7 @@
     var its = document.querySelector('main.prospera #over');
     if (!its) return;
     if (over.isConnected) { its.remove(); document.querySelectorAll('main.prospera #prospera-said').forEach(function (one) { one.remove(); }); return; }
-    var home = document.createElement('div');
-    home.className = 'prospera';
-    home.setAttribute('hx-disinherit', '*'); // the shell's own htmx settings are for its pages
-    home.append(its, document.getElementById('prospera-said'));
-    document.body.append(home);
+    window.prosperaBeside().append(its, document.getElementById('prospera-said'));
     over = its;
     listen();
   }

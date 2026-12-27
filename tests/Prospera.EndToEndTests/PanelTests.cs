@@ -248,7 +248,7 @@ public class PanelTests(E2eFixture fixture)
 
         await page.ClickAsync(".tools a[href='/attention']");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Needs a look");
-        await Expect(page.Locator("main")).ToContainTextAsync("no category");
+        await Expect(page.Locator("#main")).ToContainTextAsync("no category");
         await page.GotoAsync(scene.Host.BaseUrl + E2eHost.Overview);
         await page.ClickAsync("section[aria-labelledby=look] a[data-panel]");
 

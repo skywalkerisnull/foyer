@@ -135,7 +135,7 @@ public class JourneyTests(E2eFixture fixture)
 
         var accountPage = page.Url;
         await page.GotoAsync(fixture.BaseUrl + "/prospera/week");
-        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "alex-" + tag }).ClickAsync();
+        await page.Locator("#main").GetByRole(AriaRole.Link, new() { Name = "alex-" + tag }).ClickAsync();
         await page.OpenPanelAsync("Add envelope");
         var adding = page.Locator("form[action^='/prospera/week/add']");
         await adding.GetByLabel("Name", new() { Exact = true }).FillAsync("Householdgoodsandgroceriesandeverythingelse " + tag);

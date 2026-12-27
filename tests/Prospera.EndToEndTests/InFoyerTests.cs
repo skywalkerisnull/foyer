@@ -29,7 +29,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
 
         // Home and its search have it.
         await page.GotoAsync(foyer.Address.ToString());
-        await Expect(page.Locator("main")).ToContainTextAsync("Net worth $1,");
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth $1,");
         await page.ClickAsync("main a:text-is('Choose')");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Transactions");
         await page.ClickAsync("a[aria-label=Search]");
@@ -78,6 +78,19 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/week");
     }
 
+    /// <summary>The shell gives every section a sheet's padding and corners. A panel is in the page's end, where that would reach it.</summary>
+    [Fact]
+    public async Task The_shells_styles_stay_out_of_an_open_panel()
+    {
+        var page = await fixture.SignInAsync("inner" + Guid.NewGuid().ToString("N")[..6]);
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/people");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Add person" }).ClickAsync();
+        await Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
+
+        Assert.Equal("0px 0px", await page.Locator("#over #panel").EvaluateAsync<string>("e => getComputedStyle(e).padding.split(' ')[0] + ' ' + getComputedStyle(e).borderTopLeftRadius"));
+        Assert.Equal(1, await page.GetByRole(AriaRole.Main).Or(page.Locator("main:not([role])")).CountAsync());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -86,7 +99,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await using var foyer = await StartAsync(split);
         await SetUpAsync(foyer);
         var page = await SignInAsync(foyer, "alex");
-        await Expect(page.Locator("main")).ToContainTextAsync("Net worth");
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth");
 
         await TurnAsync(false);
         await page.GotoAsync(foyer.Address.ToString());
@@ -96,7 +109,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
 
         await TurnAsync(true);
         await page.GotoAsync(foyer.Address.ToString());
-        await Expect(page.Locator("main")).ToContainTextAsync("Net worth");
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth");
 
         async Task TurnAsync(bool on)
         {
@@ -126,11 +139,11 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await page.GotoAsync(foyer.Address + "search");
         await page.Locator("input[name=q]").FillAsync("Corner");
         await page.Locator("input[name=q]").PressAsync("Enter");
-        await Expect(page.Locator("main")).ToContainTextAsync("Nothing found");
+        await Expect(page.Locator("#main")).ToContainTextAsync("Nothing found");
         Assert.Empty(asked);
         await page.GotoAsync(foyer.Address + "prospera/week");
         await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
-        await Expect(page.Locator("main")).Not.ToContainTextAsync("Prospera");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("Prospera");
     }
 
     /// <summary>Every part's stylesheets and scripts are on every page. Without another part's, each page is exactly what it is with them.</summary>

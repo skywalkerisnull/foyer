@@ -21,7 +21,7 @@ public class SignInTests(E2eFixture fixture)
         // The heading goes on with a figure once any test that shares this household has added an account.
         Assert.Matches(@"^Home(\.|$)", await page.Locator("h1").InnerTextAsync());
         await page.GotoAsync(fixture.BaseUrl + "/prospera/profile");
-        await Assertions.Expect(page.Locator("main")).ToContainTextAsync($"Alex {username}");
+        await Assertions.Expect(page.Locator("#main")).ToContainTextAsync($"Alex {username}");
     }
 
     [Theory]
@@ -72,7 +72,7 @@ public class SignInTests(E2eFixture fixture)
         await Assertions.Expect(page.Locator(".bars .notice[role=alert]")).ToHaveTextAsync("You'd been signed out, so your last change wasn't saved. Please make it again.");
         await page.GotoAsync(fixture.BaseUrl + "/prospera/people");
         await Assertions.Expect(page.Locator(".bars .notice[role=alert]")).ToHaveCountAsync(0);
-        Assert.DoesNotContain("Too late " + username, await page.Locator("main").InnerTextAsync());
+        Assert.DoesNotContain("Too late " + username, await page.Locator("#main").InnerTextAsync());
     }
 
     [Fact]

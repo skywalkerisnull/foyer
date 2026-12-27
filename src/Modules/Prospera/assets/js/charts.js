@@ -29,16 +29,15 @@
   }
   // These sit beside #app, which is what a page swap replaces, or in the panel that is open over it with the chart: only what is in
   // that can be seen and read out.
-  // Its styles stop at .prospera, so by the page it has one of its own, from the first page of Prospera's on.
-  var beside = make('div', 'prospera');
-  function join() { if (!beside.isConnected && document.querySelector('main.prospera')) document.body.append(beside); }
-  join();
-  document.addEventListener('foyer:page', join);
-  var tip = make('div', 'chart-tip', beside);
+  var tip = make('div', 'chart-tip');
   tip.hidden = true;
   tip.setAttribute('aria-hidden', 'true');
-  var spoken = make('div', 'visually-hidden', beside);
+  var spoken = make('div', 'visually-hidden');
   spoken.setAttribute('aria-live', 'polite');
+  // There before it says anything, or it isn't read out. Not before there is a page of Prospera's.
+  function join() { if (!spoken.isConnected && document.querySelector('main.prospera')) window.prosperaBeside().append(tip, spoken); }
+  join();
+  document.addEventListener('foyer:page', join);
 
   // ---- What a drawing holds ----
 
@@ -151,7 +150,7 @@
   function show(plot, svg, at, by) {
     var model = modelOf(svg), point = model.points[at];
     if (current && current.svg === svg && current.at === at && !tip.hidden) { current.by = by; return; }
-    var home = svg.closest('#over') || beside;
+    var home = svg.closest('#over') || window.prosperaBeside();
     if (tip.parentNode !== home) home.append(tip, spoken);
     unmark();
     current = { plot: plot, svg: svg, at: at, by: by };
@@ -194,7 +193,7 @@
       down = above >= EDGE ? above : below + high <= low ? below : middle > window.innerHeight / 2 ? EDGE : low - high;
     }
     // Within the page, so that it moves with the chart as the page scrolls.
-    var over = tip.parentNode !== beside; // in a panel it follows below
+    var over = tip.closest('#over') !== null; // in a panel it follows below
     seen = box.top;
     tip.style.left = left + (over ? 0 : window.scrollX) + 'px';
     tip.style.top = down + (over ? 0 : window.scrollY) + 'px';
@@ -203,7 +202,7 @@
   // A panel scrolls inside the window, so there it is moved along with its chart.
   var seen = 0;
   document.addEventListener('scroll', function () {
-    if (!current || tip.parentNode === beside) return;
+    if (!current || !tip.closest('#over')) return;
     var top = current.svg.getBoundingClientRect().top;
     tip.style.top = parseFloat(tip.style.top) + top - seen + 'px';
     seen = top;
