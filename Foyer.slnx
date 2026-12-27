@@ -5,6 +5,8 @@
     <Project Path="src/Foyer.Shared/Foyer.Shared.csproj" />
     <Project Path="src/Modules/Mise.Contracts/Mise.Contracts.csproj" />
     <Project Path="src/Modules/Mise/Mise.Server.csproj" />
+    <Project Path="src/Modules/Prospera.Contracts/Prospera.Contracts.csproj" />
+    <Project Path="src/Modules/Prospera.Forecasting/Prospera.Forecasting.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Foyer.EndToEndTests/Foyer.EndToEndTests.csproj" />
