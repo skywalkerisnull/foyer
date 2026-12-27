@@ -99,5 +99,6 @@
         }
 
         chart = await Maker.MakeAsync(at, Context.RequestAborted);
+        if (at.Range.Length == 0) at = at with { Range = chart.Range ?? at.Ranges[0].Id };
     }
 }

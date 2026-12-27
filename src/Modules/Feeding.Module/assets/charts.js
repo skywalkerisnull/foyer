@@ -30,6 +30,17 @@
     event.preventDefault();
   });
   const ready = () => { for (const area of document.querySelectorAll('.fd .plot .area:not([tabindex])')) { area.tabIndex = 0; area.removeAttribute('aria-hidden'); area.setAttribute('role', 'group'); area.setAttribute('aria-label', 'Chart: the arrow keys read each mark'); } };
+  // Drawn again while someone's reading it: the same mark, and the keys still in the same plot.
+  document.addEventListener('feeding:swapped', ({ detail: { old, fresh, focused } }) => {
+    ready();
+    const now = [...fresh.querySelectorAll('.plot')];
+    [...old.querySelectorAll('.plot')].forEach((plot, n) => {
+      if (!now[n]) return;
+      const on = marks(plot).findIndex(m => m.classList.contains('on'));
+      if (on >= 0) show(now[n], marks(now[n])[on]);
+      if (focused && plot.contains(focused)) now[n].querySelector('.area')?.focus({ preventScroll: true });
+    });
+  });
   ready();
   for (const came of ['htmx:afterSettle', 'htmx:historyRestore', 'feeding:fresh']) document.addEventListener(came, ready);
 })();

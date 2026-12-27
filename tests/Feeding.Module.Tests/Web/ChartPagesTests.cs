@@ -1,9 +1,13 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Feeding.Contracts.V1;
+using Feeding.Data;
+using Feeding.Models;
 using Feeding.Module.Tests.Api;
 using Feeding.Module.Web;
+using Feeding.Services;
 using Feeding.Services.Ui;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Feeding.Module.Tests.Web;
@@ -110,6 +114,95 @@ public partial class ChartPagesTests(Containers containers)
         page = await browser.PageAsync("/feeding/charts/growth?range=6");
         Assert.Equal(5, Regex.Count(page, "class=\"curve"));
         Assert.Matches("6.4 kg, 5[0-4](th|st|nd|rd) percentile", Browsing.Words(page));
+    }
+
+    [Theory]
+    [InlineData(100, "6", 1)]
+    [InlineData(300, "12", 1)]
+    [InlineData(425, "24", 1)]
+    [InlineData(800, "24", 0)]
+    public async Task Growth_opens_on_a_range_that_has_the_latest(int days, string range, int plots)
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-days)), Sex = "male" });
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 10.1, Time = Rest.Ago(24) });
+        var page = await browser.PageAsync("/feeding/charts/growth");
+        Assert.Matches($"range={range}\"[^>]*aria-current=\"page\"", page);
+        Assert.Equal(plots, Regex.Count(page, "class=\"area\""));
+        Assert.Equal(plots == 0, Browsing.Words(page).Contains("The standards here stop at 2 years", StringComparison.Ordinal));
+        // One that's chosen is kept, and says what it leaves out.
+        if (days == 425) Assert.Contains("1 later is in a longer range", Browsing.Words(await browser.PageAsync("/feeding/charts/growth?range=12")));
+    }
+
+    [Fact]
+    public async Task A_year_is_weekly_averages_with_the_edges_right()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (zone, today) = Today();
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            // 364 days ago is out and 363 is in. The first week has two days with any.
+            foreach (var (ago, ml) in new[] { (364, 999), (363, 300), (360, 100), (10, 500) }) db.Add(new FeedingEntry { DateTime = LocalTimes.StartOf(today.AddDays(-ago), zone).AddHours(1), IsIF = true, AmountFormula = $"{ml}" });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var page = await browser.PageAsync("/feeding/charts/intake?range=year");
+        var slots = Slot.Matches(page).Select(m => m.Groups[1].Value).ToList();
+        Assert.EndsWith(": 200 mL: 0 expressed, 200 formula a day", slots[0]);
+        Assert.Equal(2, slots.Count(s => s.EndsWith(" a day", StringComparison.Ordinal)));
+        Assert.Contains("300 mL a day", Browsing.Words(page));
+    }
+
+    [Fact]
+    public async Task What_each_page_says_of_the_day()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var (zone, today) = Today();
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            foreach (var n in new[] { 1, 2 })
+            {
+                var day = LocalTimes.StartOf(today.AddDays(-n), zone);
+                db.AddRange(new FeedingEntry { DateTime = day.AddHours(1), IsBF = true, BFDurationMinutes = 20 }, new FeedingEntry { DateTime = day.AddHours(4), IsIF = true, AmountFormula = "about 60" },
+                    new FeedingEntry { DateTime = day.AddHours(5), WetNappies = NappiesType.S, DirtyNappies = NappiesType.L }, new SleepSession { StartTime = day.AddHours(-4), EndTime = day.AddHours(4) });
+            }
+
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        async Task<string> Words(string at) => Browsing.Words(await browser.PageAsync("/feeding/charts/" + at));
+        Assert.Contains("2 feeds have an amount that can't be read as a number, and aren't counted.", await Words("intake"));
+        Assert.Contains("2 feeds a day", await Words("feeds"));
+        Assert.Contains("20m a day", await Words("breastfeeding"));
+        var nappies = await Words("nappies");
+        Assert.Contains("1 wet and 1 dirty a day", nappies);
+        Assert.Contains("The bars count every wet nappy, small ones too", nappies);
+        Assert.Contains("8h a day", await Words("sleep"));
+        Assert.Contains("Most often asleep from 20:00 to 04:00", await Words("sleep?view=hours"));
+    }
+
+    private static (TimeZoneInfo, DateOnly) Today()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+        return (zone, LocalTimes.DayOf(DateTime.UtcNow, zone));
+    }
+
+    [Theory]
+    // Every hour of the night is as good as the next, so it's a stretch and not midnight.
+    [InlineData("20-23 0-3", "Most often asleep from 20:00 to 04:00")]
+    [InlineData("13", "Most often asleep from 13:00 to 14:00")]
+    [InlineData("0-23", "No hour stands out")]
+    [InlineData("", "No hour stands out")]
+    public void The_hours_most_slept(string slept, string said)
+    {
+        var byHour = new double[24];
+        foreach (var run in slept.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(r => r.Split('-').Select(int.Parse).ToList()))
+            for (var hour = run[0]; hour <= run[^1]; hour++) byHour[hour] = 0.9;
+        Assert.Equal(said, ChartMaker.MostlyAsleep(byHour));
     }
 
     [Theory]

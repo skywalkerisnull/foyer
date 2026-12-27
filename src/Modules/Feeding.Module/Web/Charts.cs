@@ -57,6 +57,9 @@ public sealed record Plot(string Name, string Unit, IReadOnlyList<string> Key)
 /// <param name="Headline">The one figure to take away.</param>
 public sealed record Chart(string Headline, string About, IReadOnlyList<Plot> Plots, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows)
 {
+    /// <summary>The range it was drawn over, where that depends on what there was.</summary>
+    public string? Range { get; init; }
+
     public static Chart Nothing(string about) => new("", about, [], [], []);
 }
 
@@ -85,14 +88,14 @@ public sealed record ChartAt(string Name, string Range, string View, DateOnly La
         "sleep" => [("total", "Total"), ("longest", "Longest"), ("hours", "By hour")], _ => [],
     };
 
-    /// <summary>What's asked for, or the usual in place of anything that isn't one of its choices.</summary>
+    /// <summary>What's asked for, or the usual in place of anything that isn't one of its choices. What's usual for growth is up to the baby's age, so its range is then empty until the chart is made.</summary>
     public static ChartAt? Of(string name, string? range, string? view, string? to, DateOnly today)
     {
         if (All.All(c => c.Name != name)) return null;
         var at = new ChartAt(name, "", "", DateOnly.TryParseExact(to, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var last) && last < today && last.Year >= 2001 ? last : today);
         return at with
         {
-            Range = at.Ranges.Any(r => r.Id == range) ? range! : at.ByAge ? "12" : at.Ranges[0].Id,
+            Range = at.Ranges.Any(r => r.Id == range) ? range! : at.ByAge ? "" : at.Ranges[0].Id,
             View = at.Views.Any(v => v.Id == view) ? view! : at.Views.Select(v => v.Id).FirstOrDefault() ?? "",
         };
     }

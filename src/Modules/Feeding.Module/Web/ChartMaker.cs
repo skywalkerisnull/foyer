@@ -16,9 +16,10 @@ public sealed class ChartMaker(FeedingClient api, Household home)
     {
         var days = await DaysAsync(at, d => d.Feeds > 0, ct);
         if (days.Count == 0) return Chart.Nothing("No feeds recorded in this time.");
-        var unmeasured = days.Values.Sum(d => d.UnmeasuredFeeds);
+        var (unmeasured, unreadable) = (days.Values.Sum(d => d.UnmeasuredFeeds), days.Values.Sum(d => d.UnreadableFeeds));
         return new($"{Mean(days, d => d.EbmMl + d.FormulaMl):0} mL a day",
-            Average + (unmeasured > 0 ? $" {Words.Count(unmeasured, "feed has", "feeds have")} no amount, and {(unmeasured == 1 ? "isn't" : "aren't")} counted." : ""),
+            Average + (unmeasured > 0 ? $" {Words.Count(unmeasured, "feed has", "feeds have")} no amount, and {(unmeasured == 1 ? "isn't" : "aren't")} counted." : "")
+            + (unreadable > 0 ? $" {Words.Count(unreadable, "feed has", "feeds have")} an amount that can't be read as a number, and {(unreadable == 1 ? "isn't" : "aren't")} counted." : ""),
             [new Plot("Milk by bottle", "mL", ["Expressed", "Formula"]) { Slots = Slots(at, days, [d => d.EbmMl, d => d.FormulaMl], v => $"{v.Sum():0} mL: {v[0]:0} expressed, {v[1]:0} formula"), Bottom = Dates(at) }.Scaled(least: 100)],
             ["Day", "Expressed, mL", "Formula, mL", "Total, mL"], Rows(days, d => [$"{d.EbmMl}", $"{d.FormulaMl}", $"{d.EbmMl + d.FormulaMl}"]));
     }
@@ -56,23 +57,35 @@ public sealed class ChartMaker(FeedingClient api, Household home)
     {
         var answer = await api.ChartDaysAsync(at.First, at.Last, home.Zone.Id, ct);
         var days = ByDate(answer.Days.Where(d => d.Sleeps > 0));
-        if (days.Count == 0) return Chart.Nothing("No sleep recorded in this time.");
+        var overlong = answer.Days.Sum(d => d.OverlongSleeps);
+        var wrong = overlong > 0 ? $" {Words.Count(overlong, "sleep is", "sleeps are")} down as longer than a day, so {(overlong == 1 ? "isn't" : "aren't")} counted: one of the times must be wrong." : "";
+        if (days.Count == 0) return Chart.Nothing((overlong > 0 ? "No other sleep recorded in this time." : "No sleep recorded in this time.") + wrong);
         IReadOnlyList<string> columns = ["Day", "Night", "Day", "Total", "Longest"];
         var rows = Rows(days, d => [Household.Span(d.NightMinutes), Household.Span(d.DayMinutes), Household.Span(d.NightMinutes + d.DayMinutes), Household.Span(d.LongestSleepMinutes)]);
         const string Belongs = "A sleep belongs to the day it ended. ";
         if (at.View == "hours")
         {
-            var most = answer.AsleepByHour.IndexOf(answer.AsleepByHour.Max());
-            return new($"Most often asleep at {most:00}:00", "How much of each hour was slept, on a usual day in this time.",
+            return new(MostlyAsleep(answer.AsleepByHour), "How much of each hour was slept, on a usual day in this time. Today isn't in it until it's over." + wrong,
                 [new Plot("Asleep, by hour", "%", ["Asleep"]) { Slots = [.. answer.AsleepByHour.Select((share, hour) => new PlotSlot($"{hour:00}:00 to {(hour + 1) % 24:00}:00: asleep {share * 100:0}%", [share * 100]))], Bottom = [.. Enumerable.Range(0, 5).Select(n => (n / 4d, $"{n * 6 % 24:00}:00"))], To = 100, Step = 25 }],
                 ["Hour", "Asleep"], [.. answer.AsleepByHour.Select((share, hour) => (IReadOnlyList<string>)[$"{hour:00}:00", $"{share * 100:0}%"])]);
         }
 
         return at.View == "longest"
-            ? new($"{Span(Mean(days, d => d.LongestSleepMinutes))} at the longest", Belongs + Average,
+            ? new($"{Span(Mean(days, d => d.LongestSleepMinutes))} at the longest", Belongs + Average + wrong,
                 [new Plot("Longest sleep", "hours", ["Longest sleep"]) { Slots = Slots(at, days, [d => d.LongestSleepMinutes / 60d], v => $"longest {Span(v[0] * 60)}"), Bottom = Dates(at) }.Scaled()], columns, rows)
-            : new($"{Span(Mean(days, d => d.NightMinutes + d.DayMinutes))} a day", $"Night is a sleep begun from 18:00 to before 06:00. {Belongs}{Average}",
+            : new($"{Span(Mean(days, d => d.NightMinutes + d.DayMinutes))} a day", $"Night is a sleep begun from 18:00 to before 06:00. {Belongs}{Average}{wrong}",
                 [new Plot("Sleep", "hours", ["Night", "Day"]) { Slots = Slots(at, days, [d => d.NightMinutes / 60d, d => d.DayMinutes / 60d], v => $"{Span(v.Sum() * 60)}: night {Span(v[0] * 60)}, day {Span(v[1] * 60)}"), Bottom = Dates(at) }.Scaled()], columns, rows);
+    }
+
+    /// <summary>The longest stretch of the hours most slept, or near enough to it. It can go past midnight.</summary>
+    public static string MostlyAsleep(IReadOnlyList<double> byHour)
+    {
+        var most = byHour.Count == 24 ? byHour.Max() : 0;
+        if (most <= 0) return "No hour stands out";
+        bool Near(int hour) => byHour[hour % 24] >= most - 0.05;
+        if (Enumerable.Range(0, 24).All(Near)) return "No hour stands out";
+        var (start, length) = Enumerable.Range(0, 24).Where(h => Near(h) && !Near(h + 23)).Select(h => (h, Enumerable.Range(0, 24).TakeWhile(n => Near(h + n)).Count())).MaxBy(run => run.Item2);
+        return $"Most often asleep from {start:00}:00 to {(start + length) % 24:00}:00";
     }
 
     private async Task<Chart> NappiesAsync(ChartAt at, CancellationToken ct)
@@ -80,7 +93,7 @@ public sealed class ChartMaker(FeedingClient api, Household home)
         var days = await DaysAsync(at, d => d.Wet + d.Dirty > 0, ct);
         if (days.Count == 0) return Chart.Nothing("No nappies recorded in this time.");
         return new($"{Mean(days, d => d.Wet):0.#} wet and {Mean(days, d => d.Dirty):0.#} dirty a day",
-            Average + " From the fifth day, at least 5 heavy disposables or 6 very wet cloth nappies in 24 hours is usual for a baby fed only on breast milk. Ask a nurse or doctor about fewer.",
+            Average + " The bars count every wet nappy, small ones too. From the fifth day, at least 5 heavy disposables or 6 very wet cloth nappies in 24 hours is usual for a baby fed only on breast milk. Ask a nurse or doctor about fewer.",
             [
                 new Plot("Wet", "nappies", ["Wet"]) { Slots = Slots(at, days, [d => d.Wet], v => $"{v[0]:0.#} wet"), Bottom = Dates(at), Limit = (5, "5 wet"), Whole = true }.Scaled(),
                 new Plot("Dirty", "nappies", ["Dirty"]) { Slots = Slots(at, days, [d => d.Dirty], v => $"{v[0]:0.#} dirty"), Bottom = Dates(at), Colour = 2, Whole = true }.Scaled(),
@@ -134,8 +147,10 @@ public sealed class ChartMaker(FeedingClient api, Household home)
             GrowthState.NoSex => "Boys and girls have different standards. Say which on the baby's Profile to see them.",
             _ => "The lines are the WHO's 3rd, 15th, 50th, 85th and 97th percentiles: of 100 healthy babies, how many are smaller. How a baby follows a line over time says more than which one it is. For one born early, ask a nurse about a corrected age.",
         };
-        var months = int.Parse(at.Range, CultureInfo.InvariantCulture);
         var aged = growth.State != GrowthState.NoBirthDate;
+        // Unless one was chosen, the shortest that has the latest in it.
+        var range = at.Range.Length > 0 ? at.Range : !aged ? "12" : growth.Points.Max(p => p.AgeMonths) switch { <= 6 => "6", <= 12 => "12", _ => "24" };
+        var months = int.Parse(range, CultureInfo.InvariantCulture);
         var plots = new List<Plot>();
         foreach (var (measure, name, unit) in Sizes)
         {
@@ -147,16 +162,19 @@ public sealed class ChartMaker(FeedingClient api, Household home)
             var dots = points.Select(p => new PlotPoint(Across(p), p.Figure, $"{Moment(p.Time)}: {Size(p)}")).ToList();
             plots.Add(new Plot(name, unit, [name])
             {
-                Lines = [.. growth.Curves.Where(c => c.Measure == measure).Select(c => new PlotLine([.. c.Figures.Take(months + 1).Select((f, month) => new PlotPoint((double)month / months, f))], Ordinal(c.Percentile), c.Percentile == 50))],
+                Lines = [.. growth.Curves.Where(c => c.Measure == measure).Select(c => new PlotLine([.. c.AgesMonths.Zip(c.Figures).Where(p => p.First <= months).Select(p => new PlotPoint(p.First / months, p.Second))], Ordinal(c.Percentile), c.Percentile == 50))],
                 Measured = [new(dots)], Dots = dots,
                 Bottom = aged ? [.. Enumerable.Range(0, months / (months / 6) + 1).Select(n => (n / 6d, n == 6 ? $"{months} mo" : $"{n * months / 6}"))]
                     : to > from ? [(0, Short(home.Local(points[0].Time))), (1, Short(home.Local(points[^1].Time)))] : [(0.5, Short(home.Local(points[0].Time)))],
             }.Scaled(fromNought: false));
         }
 
+        var later = aged ? growth.Points.Count(p => p.AgeMonths > months) : 0;
+        var left = later > 0 ? months == 24 ? $" The standards here stop at 2 years, so {later} later {(later == 1 ? "is" : "are")} only in the figures below." : $" {later} later {(later == 1 ? "is" : "are")} in a longer range."
+            : plots.Count == 0 ? " Nothing was measured in this time." : "";
         var latest = growth.Points.GroupBy(p => p.Measure).Select(g => g.Last()).OrderBy(p => p.Measure).ToList();
-        return new(Size(latest[0]), about + (plots.Count == 0 ? " Nothing was measured in this time." : ""), plots, ["When", "What", "Figure", "Percentile"],
-            [.. growth.Points.Reverse().Select(p => (IReadOnlyList<string>)[Moment(p.Time), Sizes.First(s => s.Item1 == p.Measure).Item2, Figure(p), p.HasPercentile ? Percentile(p) : "–"])]);
+        return new(Size(latest[0]), about + left, plots, ["When", "What", "Figure", "Percentile"],
+            [.. growth.Points.Reverse().Select(p => (IReadOnlyList<string>)[Moment(p.Time), Sizes.First(s => s.Item1 == p.Measure).Item2, Figure(p), p.HasPercentile ? Percentile(p) : "–"])]) { Range = range };
 
         static string Figure(GrowthPoint p) => $"{Words.Figure(Math.Round(p.Figure, 2))} {Sizes.First(s => s.Item1 == p.Measure).Item3}";
         static string Percentile(GrowthPoint p) => p.Percentile < 1 ? "below the 1st" : p.Percentile > 99 ? "above the 99th" : Ordinal((int)Math.Round(p.Percentile));

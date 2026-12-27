@@ -38,6 +38,14 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
             await Expect(plot.Locator(".readout")).ToHaveTextAsync(said!);
             await plot.Locator(".area").PressAsync("ArrowRight");
             await Expect(plot.Locator(".readout")).ToHaveTextAsync((await plot.Locator(".slot").Nth(3).GetAttributeAsync("data-say"))!);
+            // Someone else's feed redraws it, and the keys carry on from there.
+            using var api = await app.ApiAsync();
+            var today = await plot.Locator(".slot").Last.GetAttributeAsync("data-say");
+            await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 77 });
+            await Expect(plot.Locator(".slot").Last).Not.ToHaveAttributeAsync("data-say", today!);
+            await Expect(plot.Locator(".area")).ToBeFocusedAsync();
+            await page.Keyboard.PressAsync("ArrowRight");
+            await Expect(plot.Locator(".readout")).ToHaveTextAsync((await plot.Locator(".slot").Nth(4).GetAttributeAsync("data-say"))!);
         }
 
         await page.GetByText("The figures").ClickAsync();

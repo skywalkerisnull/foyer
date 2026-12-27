@@ -9,7 +9,9 @@
     // Where each strip was scrolled to, and what had the focus.
     const strips = [...old.querySelectorAll('.over')].map(s => [s.closest('[data-day]')?.dataset.day, s.scrollLeft]);
     const at = old.contains(document.activeElement) && document.activeElement.getAttribute('href');
+    const focused = document.activeElement;
     old.replaceWith(fresh);
+    document.dispatchEvent(new CustomEvent('feeding:swapped', { detail: { old, fresh, focused } }));
     for (const [day, left] of strips) {
       const strip = fresh.querySelector(`[data-day="${day}"] .over`);
       if (strip) { strip.dataset.at = 'kept'; strip.scrollLeft = left; }

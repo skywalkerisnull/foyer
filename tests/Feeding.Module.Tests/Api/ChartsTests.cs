@@ -124,8 +124,8 @@ public class ChartsTests(Containers containers)
         growth = await GrowthAsync();
         Assert.Equal((GrowthState.Ready, 15), (growth.State, growth.Curves.Count));
         Assert.All(growth.Points, p => Assert.InRange(p.Percentile, 48, 52));
-        Assert.All(growth.Curves, c => Assert.Equal(25, c.Figures.Count));
-        Assert.Equal(8.9481, growth.Curves.Single(c => c is { Measure: GrowthMeasure.Weight, Percentile: 50 }).Figures[12], 3);
+        Assert.All(growth.Curves, c => Assert.Equal(c.AgesMonths.Count, c.Figures.Count));
+        Assert.Equal(8.9481, growth.Curves.Single(c => c is { Measure: GrowthMeasure.Weight, Percentile: 50 }) is var middle ? middle.Figures[middle.AgesMonths.IndexOf(12)] : 0, 3);
         await profile.SaveAsync(new() { DateOfBirth = new(2025, 7, 1), Sex = "male" });
         Assert.InRange((await GrowthAsync()).Points.Single(p => p.Measure == GrowthMeasure.Weight).Percentile, 23, 26);
 
@@ -134,6 +134,83 @@ public class ChartsTests(Containers containers)
         Assert.All((await GrowthAsync()).Points, p => Assert.False(p.HasPercentile));
         await profile.SaveAsync(new() { DateOfBirth = new(2026, 8, 1), Sex = "male" });
         Assert.All((await GrowthAsync()).Points, p => Assert.False(p.HasPercentile));
+    }
+
+    [Fact]
+    public async Task A_ten_day_olds_percentiles_are_the_published_ones()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = new(2026, 6, 21), Sex = "male" });
+        foreach (var kg in (double[])[2.667, 3.594, 4.738]) await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = kg, Time = Rest.At("2026-07-01T02:00Z") });
+        var points = (await api.GetAsync<GetGrowthResponse>("charts/growth?" + Sydney[1..])).Points;
+        Assert.All(points.Zip([2.275, 50, 97.725]), p => Assert.InRange(p.First.Percentile, p.Second - 0.8, p.Second + 0.8));
+    }
+
+    [Fact]
+    public async Task The_curves_dip_after_birth_as_babies_do()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        using var scope = app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = new(2026, 1, 1), Sex = "male" });
+        var middle = (await api.GetAsync<GetGrowthResponse>("charts/growth?" + Sydney[1..])).Curves.Single(c => c is { Measure: GrowthMeasure.Weight, Percentile: 50 });
+        Assert.Equal(middle.AgesMonths.Count, middle.Figures.Count);
+        Assert.Equal((0, 24), (middle.AgesMonths[0], middle.AgesMonths[^1]));
+        Assert.True(middle.Figures[1] < middle.Figures[0]);
+        Assert.Equal(3.4879, middle.Figures[middle.AgesMonths.ToList().FindIndex(a => Math.Abs(a * 30.4375 - 7) < 0.01)], 3);
+    }
+
+    [Fact]
+    public async Task Whats_deleted_isnt_counted_and_an_amount_that_cant_be_read_is_told_apart()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var gone = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Only a deleted dose", IntervalHours = 4, Active = true });
+        var stopped = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Deleted since", IntervalHours = 4, Active = true });
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        {
+            var at = Rest.At("2026-07-10T01:00Z").ToDateTime();
+            foreach (var (amount, deleted) in new[] { ("60 mL", false), ("62.5", false), ("about 60", false), ("500", true) }) db.Add(new FeedingEntry { DateTime = at, IsIF = true, AmountFormula = amount, IsDeleted = deleted });
+            db.Add(new FeedingEntry { DateTime = at, IsIF = true });
+            db.Add(new FeedingEntry { DateTime = at, WetNappies = NappiesType.S, IsDeleted = true });
+            db.Add(new SleepSession { StartTime = at, EndTime = at.AddHours(1), IsDeleted = true });
+            db.Add(new Feeding.Models.Medications.MedicationDose { MedicineId = gone.Id, AdministeredAt = at, IsDeleted = true });
+            db.Add(new Feeding.Models.Medications.MedicationDose { MedicineId = stopped.Id, AdministeredAt = at });
+            (await db.Medicines.SingleAsync(m => m.Id == stopped.Id, Ct)).IsDeleted = true;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var day = Assert.Single((await DaysAsync(api, "2026-07-10", "2026-07-10")).Days);
+        Assert.Equal((4, 0, 0), (day.Feeds, day.Wet, day.Sleeps));
+        Assert.Equal((1, 3), (day.UnmeasuredFeeds, day.UnreadableFeeds));
+        Assert.Equal(["Deleted since"], (await api.GetAsync<ListDoseDaysResponse>($"charts/doses?first=2026-07-10&last=2026-07-10{Sydney}")).Medicines.Select(m => m.Name));
+    }
+
+    [Fact]
+    public async Task By_the_hour_leaves_out_today_and_a_sleep_is_no_longer_than_its_times()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var today = DateTime.UtcNow.Date;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        {
+            // An hour a day for three days, one of them with a length that isn't so, and a minute today.
+            for (var n = 1; n <= 3; n++) db.Add(new SleepSession { StartTime = today.AddDays(-n).AddHours(3), EndTime = today.AddDays(-n).AddHours(4), DurationMinutes = n == 1 ? 600 : 60 });
+            db.Add(new SleepSession { StartTime = today.AddMilliseconds(-2), EndTime = today.AddMilliseconds(1), DurationMinutes = 0 });
+            // Never ended until days later.
+            db.Add(new SleepSession { StartTime = today.AddDays(-20), EndTime = today.AddDays(-17).AddHours(-12) });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Task<ListDaysResponse> Utc(int first) => api.GetAsync<ListDaysResponse>($"charts/days?first={today.AddDays(first):yyyy-MM-dd}&last={today:yyyy-MM-dd}&time_zone=UTC");
+        var answer = await Utc(-3);
+        Assert.Equal(1, answer.AsleepByHour[3]);
+        Assert.Equal([60, 60, 60], answer.Days.Take(3).Select(d => d.LongestSleepMinutes));
+        // More than a day long can't be right: it's counted, and not charted.
+        var odd = (await Utc(-25)).Days[0];
+        Assert.Equal((0, 0, 1), (odd.Sleeps, odd.LongestSleepMinutes, odd.OverlongSleeps));
     }
 
     [Fact]

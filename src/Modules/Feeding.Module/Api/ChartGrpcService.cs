@@ -17,6 +17,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
 {
     private const int MostDays = 366;
     private const string Iso = "yyyy-MM-dd";
+    private static readonly TimeSpan TooLong = TimeSpan.FromDays(1);
     private static readonly int[] Percentiles = [3, 15, 50, 85, 97];
     /// <summary>How many standard deviations each of those is from the middle.</summary>
     private static readonly double[] Deviations = [-1.880794, -1.036433, 0, 1.036433, 1.880794];
@@ -46,11 +47,11 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             var day = Day(e.DateTime);
             if (nappy) (day.Wet, day.Dirty) = (day.Wet + (e.WetNappies is null ? 0 : 1), day.Dirty + (e.DirtyNappies is null ? 0 : 1));
             if (!feed) continue;
-            var (ebm, formula) = (e.IsEBM ? Amounts.Read(e.AmountEBM).Ml : 0, e.IsIF ? Amounts.Read(e.AmountFormula).Ml : 0);
+            var ((ebm, odd), (formula, strange)) = (e.IsEBM ? Amounts.Read(e.AmountEBM) : (0, ""), e.IsIF ? Amounts.Read(e.AmountFormula) : (0, ""));
             day.Feeds++;
             day.EbmMl += ebm ?? 0;
             day.FormulaMl += formula ?? 0;
-            if (ebm is null || formula is null) day.UnmeasuredFeeds++;
+            if (odd.Length + strange.Length > 0) day.UnreadableFeeds++; else if (ebm is null || formula is null) day.UnmeasuredFeeds++;
             if (e.IsBF) day.BreastFeeds++;
             if (e.IsEBM) day.EbmFeeds++;
             if (e.IsIF) day.FormulaFeeds++;
@@ -67,19 +68,32 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
 
         foreach (var (date, its) in gaps) days[date].UsualGapMinutes = (int)Math.Round(Middle(its), MidpointRounding.AwayFromZero);
 
-        var (hours, sleptOn) = (new double[24], new HashSet<DateOnly>());
-        foreach (var s in slept)
+        // Under way, but today isn't among the days asked for.
+        var ended = slept.Select(s => (s.StartTime, End: s.EndTime ?? now)).Where(s => s.End >= from && s.End < to).ToList();
+        foreach (var (start, end) in ended)
         {
-            var end = s.EndTime ?? now;
-            // Under way, but today isn't among the days asked for.
-            if (end < from || end >= to) continue;
-            var minutes = s.EndTime is null ? (int)Math.Max(0, (end - s.StartTime).TotalMinutes) : SleepGrpcService.ToContract(s).Minutes;
             var day = Day(end);
-            sleptOn.Add(LocalTimes.DayOf(end, zone));
+            if (end - start > TooLong)
+            {
+                day.OverlongSleeps++;
+                continue;
+            }
+
+            // From its times: the length kept beside them has been wrong.
+            var minutes = (int)Math.Max(0, (end - start).TotalMinutes);
             day.Sleeps++;
-            if (LocalTimes.ToLocal(s.StartTime, zone).Hour is >= 18 or < 6) day.NightMinutes += minutes; else day.DayMinutes += minutes;
+            if (LocalTimes.ToLocal(start, zone).Hour is >= 18 or < 6) day.NightMinutes += minutes; else day.DayMinutes += minutes;
             day.LongestSleepMinutes = Math.Max(day.LongestSleepMinutes, minutes);
-            for (var at = s.StartTime; at < end;)
+        }
+
+        // Today isn't over, so its later hours would all count as awake.
+        var today = LocalTimes.DayOf(now, zone);
+        var usual = ended.Where(s => s.End - s.StartTime <= TooLong).ToLookup(s => LocalTimes.DayOf(s.End, zone));
+        var over = usual.Where(d => d.Key != today).ToList() is { Count: > 0 } full ? full : [.. usual];
+        var hours = new double[24];
+        foreach (var (start, end) in over.SelectMany(d => d))
+        {
+            for (var at = start; at < end;)
             {
                 var local = LocalTimes.ToLocal(at, zone);
                 var next = at + (TimeSpan.FromHours(1) - TimeSpan.FromTicks(local.TimeOfDay.Ticks % TimeSpan.TicksPerHour));
@@ -89,7 +103,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         }
 
         var answer = new ListDaysResponse { Days = { days.Values } };
-        if (sleptOn.Count > 0) answer.AsleepByHour.Add(hours.Select(h => Math.Round(Math.Min(1, h / sleptOn.Count), 3)));
+        if (over.Count > 0) answer.AsleepByHour.Add(hours.Select(h => Math.Round(Math.Min(1, h / over.Count), 3)));
         return answer;
     }
 
@@ -98,9 +112,9 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var (zone, _, _, from, to) = Range(request.First, request.Last, request.TimeZone);
         var ct = context.CancellationToken;
         await using var db = await contexts.CreateDbContextAsync(ct);
+        var ids = await db.MedicationDoses.Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).Select(d => d.MedicineId).Distinct().ToListAsync(ct);
         // One deleted since was still given.
-        var medicines = await db.Medicines.IgnoreQueryFilters().AsNoTracking().Where(m => db.MedicationDoses.Any(d => d.MedicineId == m.Id && d.AdministeredAt >= from && d.AdministeredAt < to)).ToListAsync(ct);
-        var ids = medicines.Select(m => m.Id).ToList();
+        var medicines = await db.Medicines.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.Id)).ToListAsync(ct);
         var earliest = from.AddHours(-medicines.Select(Period).DefaultIfEmpty(0).Max());
         var doses = (await db.MedicationDoses.Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= earliest && d.AdministeredAt < to).Select(d => new { d.MedicineId, d.AdministeredAt }).ToListAsync(ct)).ToLookup(d => d.MedicineId, d => d.AdministeredAt);
         var answer = new ListDoseDaysResponse();
@@ -155,7 +169,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         if (answer.State != GrowthState.Ready) return answer;
         foreach (var (measure, what) in new[] { (GrowthMeasure.Weight, GrowthStandard.Of.Weight), (GrowthMeasure.Length, GrowthStandard.Of.Length), (GrowthMeasure.Head, GrowthStandard.Of.Head) })
             foreach (var (percentile, z) in Percentiles.Zip(Deviations))
-                answer.Curves.Add(new GrowthCurve { Measure = measure, Percentile = percentile, Figures = { Enumerable.Range(0, GrowthStandard.LastMonth + 1).Select(month => Math.Round(GrowthStandard.At(what, girl!.Value, month, z), 4)) } });
+                answer.Curves.Add(new GrowthCurve { Measure = measure, Percentile = percentile, AgesMonths = { GrowthStandard.AgesInMonths }, Figures = { GrowthStandard.AgesInMonths.Select(age => Math.Round(GrowthStandard.At(what, girl!.Value, age, z), 4)) } });
         return answer;
     }
 

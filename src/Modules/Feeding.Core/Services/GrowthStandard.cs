@@ -2,7 +2,7 @@ namespace Feeding.Services;
 
 /// <summary>
 /// The World Health Organization's child growth standards, birth to 24 months: L, M and S by month, as the CDC publishes them
-/// (www.cdc.gov/growthcharts/who-data-files.htm).
+/// (www.cdc.gov/growthcharts/who-data-files.htm), and by week for the first three months, from the WHO (www.who.int/tools/child-growth-standards/standards).
 /// </summary>
 public static class GrowthStandard
 {
@@ -27,17 +27,19 @@ public static class GrowthStandard
     /// <summary>Between two months, part way between their figures.</summary>
     public static (double L, double M, double S) Lms(Of what, bool girl, double months)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(months);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(months, LastMonth);
-        var table = (what, girl) switch
-        {
-            (Of.Weight, false) => BoysWeight, (Of.Weight, true) => GirlsWeight, (Of.Length, false) => BoysLength,
-            (Of.Length, true) => GirlsLength, (Of.Head, false) => BoysHead, _ => GirlsHead,
-        };
-        var (at, part) = ((int)months, months - (int)months);
-        var (a, b) = (table[at], table[Math.Min(at + 1, LastMonth)]);
+        var table = Tables[(what, girl)];
+        var next = Array.FindIndex(Ages, age => age > months);
+        if (next < 0) return table[^1];
+        if (next == 0) return table[0];
+        var part = (months - Ages[next - 1]) / (Ages[next] - Ages[next - 1]);
+        var (a, b) = (table[next - 1], table[next]);
         return (a.L + part * (b.L - a.L), a.M + part * (b.M - a.M), a.S + part * (b.S - a.S));
     }
+
+    // Babies lose weight, then regain it, so from month to month is too far apart at first: up to nine percentiles out in the second week.
+    // These are from the WHO's own tables by day. With them it's within one percentile of those at every age.
+    private const double DaysInMonth = 30.4375;
+    private static readonly int[] EarlyDays = [1, 7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84, 91];
 
     private static readonly (double L, double M, double S)[] BoysWeight =
     [
@@ -92,4 +94,61 @@ public static class GrowthStandard
         (1, 45.6551, 0.03006), (1, 45.865, 0.02999), (1, 46.0598, 0.02993), (1, 46.2424, 0.02987), (1, 46.4152, 0.02982),
         (1, 46.5801, 0.02977), (1, 46.7384, 0.02972), (1, 46.8913, 0.02967), (1, 47.0391, 0.02962), (1, 47.1822, 0.02957),
     ];
+
+    private static readonly (double L, double M, double S)[] BoysWeightEarly =
+    [
+        (0.3127, 3.3174, 0.14693), (0.2776, 3.4879, 0.14483), (0.2581, 3.7529, 0.14142), (0.2442, 4.0603, 0.13807), (0.2331, 4.3671, 0.13497),
+        (0.2237, 4.659, 0.13215), (0.2155, 4.9303, 0.1296), (0.2081, 5.1817, 0.12729), (0.2014, 5.4149, 0.1252), (0.1952, 5.6319, 0.1233),
+        (0.1894, 5.8346, 0.12157), (0.184, 6.0242, 0.12001), (0.1789, 6.2019, 0.1186), (0.174, 6.369, 0.11732),
+    ];
+
+    private static readonly (double L, double M, double S)[] BoysLengthEarly =
+    [
+        (1, 50.0601, 0.03785), (1, 51.1152, 0.03723), (1, 52.3461, 0.03652), (1, 53.3905, 0.03609), (1, 54.3881, 0.0357),
+        (1, 55.3374, 0.03534), (1, 56.2357, 0.03501), (1, 57.0851, 0.0347), (1, 57.8889, 0.03442), (1, 58.6536, 0.03416),
+        (1, 59.3872, 0.03392), (1, 60.0894, 0.03369), (1, 60.7605, 0.03348), (1, 61.4013, 0.03329),
+    ];
+
+    private static readonly (double L, double M, double S)[] BoysHeadEarly =
+    [
+        (1, 34.562, 0.03656), (1, 35.1634, 0.03472), (1, 35.8649, 0.03258), (1, 36.5216, 0.03197), (1, 37.0926, 0.03148),
+        (1, 37.601, 0.03107), (1, 38.0609, 0.03072), (1, 38.4824, 0.03041), (1, 38.8724, 0.03014), (1, 39.2368, 0.0299),
+        (1, 39.5797, 0.02969), (1, 39.9033, 0.0295), (1, 40.2096, 0.02933), (1, 40.5008, 0.02918),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsWeightEarly =
+    [
+        (0.3259, 3.1957, 0.14578), (0.2671, 3.3388, 0.146), (0.2304, 3.5693, 0.14339), (0.2024, 3.8352, 0.1406), (0.1789, 4.0987, 0.13805),
+        (0.1582, 4.3476, 0.13583), (0.1395, 4.5793, 0.13392), (0.1224, 4.795, 0.13228), (0.1065, 4.9959, 0.13087), (0.0918, 5.1842, 0.12966),
+        (0.0779, 5.3618, 0.12861), (0.0648, 5.5295, 0.1277), (0.0525, 5.6883, 0.12691), (0.0407, 5.8393, 0.12622),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsLengthEarly =
+    [
+        (1, 49.3166, 0.03783), (1, 50.3298, 0.03742), (1, 51.512, 0.03694), (1, 52.4695, 0.03669), (1, 53.3809, 0.03647),
+        (1, 54.2454, 0.03627), (1, 55.0642, 0.03609), (1, 55.8406, 0.03593), (1, 56.5767, 0.03578), (1, 57.2761, 0.03564),
+        (1, 57.9436, 0.03552), (1, 58.5816, 0.0354), (1, 59.1922, 0.0353), (1, 59.7773, 0.0352),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsHeadEarly =
+    [
+        (1, 33.975, 0.03479), (1, 34.5529, 0.03374), (1, 35.2272, 0.03251), (1, 35.843, 0.03231), (1, 36.3761, 0.03215),
+        (1, 36.8472, 0.03202), (1, 37.2711, 0.03191), (1, 37.6584, 0.03182), (1, 38.0167, 0.03173), (1, 38.3516, 0.03166),
+        (1, 38.6673, 0.03158), (1, 38.9661, 0.03152), (1, 39.2501, 0.03146), (1, 39.521, 0.0314),
+    ];
+
+    // Last, as they're made from the ones above.
+    private static readonly double[] Ages = [.. EarlyDays.Select(day => day / DaysInMonth).Concat(Enumerable.Range(0, LastMonth + 1).Select(month => (double)month)).Order()];
+
+    private static readonly Dictionary<(Of, bool), (double L, double M, double S)[]> Tables = new()
+    {
+        [(Of.Weight, false)] = Together(BoysWeight, BoysWeightEarly), [(Of.Length, false)] = Together(BoysLength, BoysLengthEarly), [(Of.Head, false)] = Together(BoysHead, BoysHeadEarly),
+        [(Of.Weight, true)] = Together(GirlsWeight, GirlsWeightEarly), [(Of.Length, true)] = Together(GirlsLength, GirlsLengthEarly), [(Of.Head, true)] = Together(GirlsHead, GirlsHeadEarly),
+    };
+
+    /// <summary>The ages in months the standard is given at: closer together in the first three.</summary>
+    public static IReadOnlyList<double> AgesInMonths => Ages;
+
+    private static (double L, double M, double S)[] Together((double L, double M, double S)[] byMonth, (double L, double M, double S)[] early) =>
+        [.. early.Zip(EarlyDays, (row, day) => (Age: day / DaysInMonth, Row: row)).Concat(byMonth.Select((row, month) => (Age: (double)month, Row: row))).OrderBy(r => r.Age).Select(r => r.Row)];
 }
