@@ -50,7 +50,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         var old = await browser.ReadPageAsync(action);
         using var changed = await browser.SendAsync(Pages.FormRequest(old, action, ("name", name + "2"), ("group", "Page tests"), ("kind", "spending")), Ct);
         Assert.Equal(Page, changed.Headers.Location!.OriginalString);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, ("name", name + "3"), ("group", "Page tests"), ("kind", "spending")), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, ("name", name + "3"), ("group", "Page tests"), ("kind", "spending")), Ct);
         Assert.Contains("This changed since you opened it", await RefusedAsync(stale, HttpStatusCode.Conflict));
         Assert.Equal(CategoryKind.Spending, (await CategoryAsync(home, name + "2")).Kind);
 
@@ -76,7 +76,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         using var archived = await browser.SendAsync(Pages.FormRequest(old, $"/prospera/categories/{category.Id}/archive"), Ct);
         Assert.Equal(Page, archived.Headers.Location!.OriginalString);
         Assert.True((await CategoryAsync(home, category.Name)).Archived);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, $"/prospera/categories/{category.Id}/archive"), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), $"/prospera/categories/{category.Id}/archive"), Ct);
         Assert.Contains("It is archived already.", await RefusedAsync(stale, HttpStatusCode.Conflict));
         Assert.Matches("Does nothing</span>\\s*<span class=\"row-meta\">Its category is archived.", await browser.ReadPageAsync(Rules));
 
@@ -107,7 +107,7 @@ public class CategoryPageTests(ProsperaFixture fixture)
         var old = await browser.ReadPageAsync(action);
         using var changed = await browser.SendAsync(Pages.FormRequest(old, action, ("text", text + "x"), ("account_id", ""), ("category_id", category.Id)), Ct);
         Assert.Equal(Rules, changed.Headers.Location!.OriginalString);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, ("text", text + "y"), ("account_id", ""), ("category_id", category.Id)), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, ("text", text + "y"), ("account_id", ""), ("category_id", category.Id)), Ct);
         await RefusedAsync(stale, HttpStatusCode.Conflict);
         Assert.Equal((text + "x", ""), (await RulesAsync(home)).Where(r => r.Id == rule.Id).Select(r => (r.Text, r.AccountId)).Single());
 

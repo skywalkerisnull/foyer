@@ -146,7 +146,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
             await SqlAsync(host, $"CREATE TRIGGER household_moved AFTER INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION household_moved()");
             await WatchAsync(host);
             Assert.Empty(await ListAsync(host, $"""SELECT tgname::text AS "Value" FROM pg_trigger WHERE tgrelid = '{table}'::regclass AND NOT tgisinternal"""));
-            await SqlAsync(host, $"ALTER TABLE {table} RENAME TO not_there");
+            await SqlAsync(host, $"ALTER TABLE {table} RENAME TO not_there_{table}");
         }
 
         var memory = MemoryOf(host);
