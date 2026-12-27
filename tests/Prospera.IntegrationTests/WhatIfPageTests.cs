@@ -192,6 +192,36 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Empty(await api.ListScenariosAsync(Ct));
     }
 
+    /// <summary>A take-home pay from a payslip may have a study loan repayment in it, which nothing here can work out for less pay.</summary>
+    [Fact]
+    public async Task Less_of_a_pay_with_its_own_take_home_says_a_study_loan_is_not_worked_out_again()
+    {
+        const string InForm = "If less is worked, a study loan (HELP) repayment isn't worked out again.", InRow = "A study loan (HELP) repayment isn't worked out again";
+        await FurnishAsync();
+        ScenarioChange Pay(int? percent, long? gross = null)
+        {
+            var change = new ChangePayChange { PayId = pay.Id, From = Day(2027, 2, 1) };
+            if (percent is { } bp) change.PercentBp = bp;
+            if (gross is { } cents) change.GrossYearlyCents = cents;
+            return new() { ChangePay = change };
+        }
+
+        var part = await ScenarioAsync("Part-time", Pay(6_000));
+        Assert.Contains($"From 1 Feb 2027. {InRow}", await RowsAsync(part));
+        Assert.Contains(InForm, Words(await browser.ReadPageAsync($"/prospera/whatif/{part.Id}/changes/{part.Changes[0].Id}/save")));
+        foreach (var start in (string[])["job", "leave"]) Assert.Contains(InForm, Words(await browser.ReadPageAsync($"/prospera/whatif/new?start={start}")));
+
+        // No pay has no repayment, and another salary's take-home is an estimate, not the pay's own.
+        foreach (var other in (ScenarioChange[])[Pay(0), Pay(10_000), Pay(null, 7_000_000), Pay(6_000, 7_000_000)]) Assert.DoesNotContain(InRow, await RowsAsync(await ScenarioAsync("Other", other)));
+        Assert.DoesNotContain(InRow, await RowsAsync(await ScenarioAsync("Both", Pay(null, 7_000_000), Pay(6_000))));
+
+        await api.SetPayDetailAsync(new() { ItemId = pay.Id, Version = (await api.GetPayDetailAsync(pay.Id, Ct)).Version, GrossYearlyCents = 9_600_000 }, Ct);
+        Assert.DoesNotContain(InRow, await RowsAsync(part));
+        Assert.DoesNotContain(InForm, Words(await browser.ReadPageAsync("/prospera/whatif/new?start=job")));
+
+        async Task<string> RowsAsync(Scenario scenario) => Words(await browser.ReadPageAsync($"/prospera/whatif/{scenario.Id}"));
+    }
+
     [Fact]
     public async Task Each_change_form_saves_and_is_edited()
     {
