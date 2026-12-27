@@ -32,7 +32,7 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
         await visit.LooksRightAsync(Named("camera", script, width));
         if (!script) return;
         // Left: it stops asking.
-        await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Charts" }).ClickAsync();
+        await ToChartsAsync(page, width);
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Charts", Level = 1 })).ToBeVisibleAsync();
         await page.WaitForTimeoutAsync(2000);
         var asked = gateway.Asked.Count;

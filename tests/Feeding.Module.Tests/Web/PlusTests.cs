@@ -18,6 +18,8 @@ public class PlusTests(Containers containers)
             Assert.Matches("<nav class=\"tabs\"[^>]*>.*<a class=\"tab plus\" href=\"/feeding/log\" data-panel", (await browser.PageAsync("/feeding/" + path)).ReplaceLineEndings(""));
         }
 
+        // And the camera is one tap away, as in today's app.
+        Assert.Matches("<nav class=\"tabs\"[^>]*>.*<a class=\"tab\" href=\"/feeding/camera\"", (await browser.PageAsync("/feeding/today")).ReplaceLineEndings(""));
         Assert.DoesNotContain("tab plus", await browser.PageAsync("/"));
         // Without JavaScript it's a page, and with it a sheet of the same.
         using var piece = await browser.PieceAsync(HttpMethod.Get, "/feeding/log/panel", "/feeding/charts");
