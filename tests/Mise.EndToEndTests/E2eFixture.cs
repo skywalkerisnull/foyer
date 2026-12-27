@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.AspNetCore.Builder;
@@ -41,7 +40,7 @@ public class E2eFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync(), browserServer.StartAsync());
-        var port = FreePort();
+        var port = Foyer.Tests.Ports.Free();
         BaseUrl = $"http://localhost:{port}";
         issuer = $"http://localhost:{oidc.GetMappedPublicPort(8080)}/foyer";
 
@@ -148,13 +147,6 @@ public class E2eFixture : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",
             json.RootElement.GetProperty("access_token").GetString());
         return client;
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }
 
