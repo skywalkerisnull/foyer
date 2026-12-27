@@ -2,12 +2,18 @@
 @attribute [Authorize(Policy = Policies.Adult)]
 @inject HomeClient Api
 @inject ModuleSet Modules
+@inject IConfiguration Configuration
 <PageTitle>Settings</PageTitle>
 @if (parts is not null)
 {
     <div class="wrap narrow">
-        <div class="head"><h1>Parts of Foyer</h1></div>
+        <div class="head"><h1>Settings</h1></div>
+        @if (Error is { Length: > 0 })
+        {
+            <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
+        }
         <section>
+            <h2>Parts</h2>
             @foreach (var p in parts)
             {
                 <form class="li part" method="post" action="/settings/part">
@@ -26,17 +32,29 @@
             {
                 <p class="n">This installation has no parts yet.</p>
             }
+            <p class="n">A part that's turned off leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
         </section>
-        <section>
-            <h2>Turning a part off</h2>
-            <p>It leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
-        </section>
+        @foreach (var group in settings.GroupBy(s => s.Part))
+        {
+            <section>
+                <h2>@(Modules.Known.FirstOrDefault(m => m.Id == group.Key)?.Name ?? "Foyer")</h2>
+                @foreach (var s in group) { <SettingRowForm Of="s" Zone="zone" /> }
+            </section>
+        }
     </div>
 }
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<Part>? parts;
+    private IReadOnlyList<Contracts.Home.V1.Setting> settings = [];
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
-    protected override async Task OnInitializedAsync() => parts = await Api.PartsAsync(Context.RequestAborted);
+    protected override async Task OnInitializedAsync()
+    {
+        zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        settings = await Api.SettingsAsync(Context.RequestAborted);
+        parts = await Api.PartsAsync(Context.RequestAborted);
+    }
 }

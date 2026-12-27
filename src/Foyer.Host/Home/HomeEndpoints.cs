@@ -46,6 +46,20 @@ internal static class HomeEndpoints
             return Results.LocalRedirect("/settings");
         }).RequireAuthorization(Policies.Adult);
 
+        // An unticked switch sends only the "false" before it.
+        app.MapPost("/settings/value", async ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.ChooseSettingAsync(id, form["value"].LastOrDefault() ?? "", ct);
+                return Results.LocalRedirect("/settings");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).RequireAuthorization(Policies.Adult);
+
         app.MapPost("/theme", ([FromForm] string? theme, HttpContext http) =>
         {
             if (theme is "light" or "dark")

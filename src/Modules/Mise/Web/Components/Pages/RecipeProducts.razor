@@ -1,7 +1,7 @@
 @page "/mise/recipes/{Id}/products"
 @attribute [Authorize(Policy = MisePolicies.Shopping)]
 @inject MiseApiClient Api
-@inject IOptions<ColesOptions> Coles
+@inject IOptionsSnapshot<ColesOptions> Coles
 
 <PageTitle>Products · Mise</PageTitle>
 

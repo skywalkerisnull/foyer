@@ -564,7 +564,7 @@ internal static class WebEndpoints
 
         // "Find on Coles": off to their search, remembering what it's for; then what they picked comes back to the form, shared
         // from a phone or sent by the bookmark. Both are GETs another site could open, so neither saves anything.
-        app.MapGet("/products/find", (string? ingredient, string? recipe, string? week, HttpContext http, TimeProvider clock, IOptions<ColesOptions> coles) =>
+        app.MapGet("/products/find", (string? ingredient, string? recipe, string? week, HttpContext http, TimeProvider clock, IOptionsSnapshot<ColesOptions> coles) =>
         {
             if (!coles.Value.Enabled || string.IsNullOrWhiteSpace(ingredient) || ingredient.Length > 200) return Results.Redirect("/mise/products");
             new FindingProduct(ingredient.Trim(), recipe, week).Remember(http.Response, clock.GetUtcNow());

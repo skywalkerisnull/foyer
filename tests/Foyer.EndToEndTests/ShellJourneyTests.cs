@@ -108,10 +108,39 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" })).Not.ToBeCheckedAsync();
         await Arrangement.SettleAsync();
         await SwitchAsync(page, "Alpha");
-        await Expect(page.Locator("h2")).ToHaveTextAsync("Roast chicken");
+        await Expect(page.Locator("h2").First).ToHaveTextAsync("Roast chicken");
         await Expect(page.Locator("main")).Not.ToContainTextAsync("$38");
         await page.GotoAsync(foyer.Address + "beta/costs");
         await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+    }
+
+    /// <summary>ADR-0008: with a script it's saved as it's changed; without, with a button, and an unticked switch is off.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_setting_is_changed_and_says_by_whom(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script });
+        async Task SaveAsync(string id)
+        {
+            if (!script) await page.Locator($"[id='{id}'] .save").ClickAsync();
+        }
+
+        await page.GotoAsync(foyer.Address + "settings");
+        var specials = page.GetByRole(AriaRole.Switch, new() { Name = "Specials" });
+        // The button is only for a browser that needs it.
+        await Expect(page.Locator(".part .save:visible")).ToHaveCountAsync(script ? 0 : await page.Locator(".part").CountAsync());
+        await specials.ClickAsync();
+        await SaveAsync("alpha.specials");
+        await Expect(page.Locator("[id='alpha.specials']")).ToContainTextAsync("Changed by alex on");
+        await Expect(specials).ToBeCheckedAsync();
+        await specials.ClickAsync();
+        await SaveAsync("alpha.specials");
+        await Expect(page.Locator("[id='alpha.specials']")).Not.ToContainTextAsync("Changed by");
+        await Expect(specials).Not.ToBeCheckedAsync();
+        await page.GetByLabel("Cooking").SelectOptionAsync("curry");
+        await SaveAsync("alpha.style");
+        await Expect(page.Locator("[id='alpha.style']")).ToContainTextAsync("Changed by alex on");
+        await Expect(page.GetByLabel("Cooking")).ToHaveValueAsync("curry");
     }
 
     [Theory, MemberData(nameof(Both))]

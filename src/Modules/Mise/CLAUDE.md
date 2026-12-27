@@ -59,7 +59,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   name and pack size from the pasted address alone (nothing is fetched). `ShoppingListBuilder` groups by product, so a recipe's
   own product is a separate line (key `ingredient#product`), and `ProductPacks` rounds up to packs. Pages: `/mise/products`,
   `/mise/recipes/{id}/products`.
-- **Coles flag** — `Coles:Enabled` (`ColesOptions`, off by default, ADR-0001 D6) gates the Coles integration:
+- **Coles flag** — `Coles:Enabled` (`ColesOptions`, read with `IOptionsSnapshot`; the household's to change, `mise.coles` in Settings; off by default, ADR-0001 D6) gates the Coles integration:
   `SHOPPED_VIA_COLES` and the shopping list's `coles_trolley` (`mise.shopping` only): `ColesTrolleyLink` (pure) writes the `coles.com.au/ext-cart` address that fills the
   trolley in the family's own browser ("Send to Coles", `SendToColes.razor`), one line per product still to buy, never an unanswered "Check you have these" item. Coles **adds** to the trolley, so `:sendToColes` remembers packs sent per week (`coles_sends`) and gives only the difference; never show the address without recording it. Plain product links to Coles are not behind it. New Coles code must check it.
   "Find on Coles" (`/mise/products/search`, D9): `SearchProducts` asks the partner search named by `Coles:SearchPartner` (empty = none; `Coles/ProductSearch`, token in memory only) and

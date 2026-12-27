@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227090251_Assistants";
+    public override string LastMigrationId => "20261227091442_Settings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -462,6 +462,38 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("sent_changes", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SettingEntity", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset?>("ChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at");
+
+                b.Property<Guid?>("ChangedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changed_by");
+
+                b.Property<string>("Usual")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("usual");
+
+                b.Property<string>("Value")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("value");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ChangedBy");
+
+                b.ToTable("settings", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.VapidKeyEntity", b =>
             {
                 b.Property<short>("Id")
@@ -553,6 +585,14 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SettingEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 #pragma warning restore 612, 618
     }

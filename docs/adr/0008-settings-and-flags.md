@@ -1,0 +1,27 @@
+# ADR-0008: Settings and flags
+
+27 December 2026. Built.
+
+## Context
+
+Whether Mise uses Coles, or which time zone the house is in, could only be changed by editing the containers' configuration and restarting. With a container per part that's several
+files that must agree. New features also need a way to be turned off without a deploy.
+
+## Decision
+
+- **A part lists its settings** in `ModuleInfo`, as it does its notifications and permissions: an id (`mise.coles`), the configuration key it's read by, a title, a kind (on or off, a
+  choice, a number, words, a time zone) and what's usual. A flag is a setting that's on or off; there's nothing else to a feature flag.
+- **It's read as configuration.** What's chosen is laid over the container's own configuration (`LiveSettings`), so code asks `configuration["Coles:Enabled"]` or
+  `IOptionsSnapshot<T>` and needs nothing of Foyer's. `IOptions<T>` reads once and doesn't see a change.
+- **What the container was started with is what's usual.** Each container writes that down for its own parts, so the settings page and a front without the part know it too. Choosing
+  the usual again keeps nothing.
+- **Kept in `home.settings`**, looked at every two seconds by every container and at once by the one that changed it. Without the database, the last known hold.
+- **Adults only, on the settings page or `SettingsService`.** No assistant's tool can call it.
+- **Never a secret, and never what only the container's owner may say**: sign-in, addresses, database, keys. `ModuleSet` refuses to start with such a key. Secrets belong to integrations.
+
+## Consequences
+
+- A setting is the household's. What's one person's stays with them: notifications, light or dark, what they may do.
+- A value this version can't have (a choice since removed) is passed over, not an error.
+- Turning assistants off (`home.assistants`) refuses every assistant's token at the door, in every container.
+- Few settings. One that nobody would change is a constant.

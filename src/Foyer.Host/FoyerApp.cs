@@ -39,6 +39,9 @@ public static class FoyerApp
         services.AddSingleton<PartsStore>();
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
+        services.AddSingleton<LiveSettings>();
+        services.AddSingleton<HouseholdSettings>();
+        services.AddHostedService<SettingsWatch>();
         services.AddScoped<PersonDirectory>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
@@ -112,6 +115,7 @@ public static class FoyerApp
             app.MapGrpcService<PeopleGrpcService>();
             app.MapGrpcService<PartsGrpcService>();
             app.MapGrpcService<AccessGrpcService>();
+            app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
             app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy);
@@ -130,6 +134,7 @@ public static class FoyerApp
     {
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await app.ShareSessionKeysAsync(ct);
+        await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);
         var parts = app.Services.GetRequiredService<PartsStore>();

@@ -11,6 +11,15 @@ public sealed class ModuleSet
 
     private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants"];
 
+    /// <summary>"Foyer itself", where something belongs to no part.</summary>
+    public const string Home = "home";
+
+    /// <summary>Every setting this image knows, Foyer's own first, with whose it is.</summary>
+    public IReadOnlyList<(string Part, Setting Setting)> Settings { get; }
+
+    // What only whoever runs the container may say.
+    private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls"];
+
     public bool IsFront { get; }
     public IReadOnlyList<IModule> Here { get; }
     public IReadOnlyDictionary<string, Uri> Remote { get; }
@@ -31,6 +40,16 @@ public sealed class ModuleSet
         var permissions = Known.SelectMany(m => (m.Permissions ?? []).Select(p => (Part: m.Id, p.Id))).ToList();
         if (permissions.FirstOrDefault(p => !p.Id.StartsWith(p.Part + ".", StringComparison.Ordinal) || p.Id.Length > 80) is { Id: { } wrong }) throw new InvalidOperationException($"A permission can't be called '{wrong}': it starts with its part's id and a dot.");
         if (permissions.CountBy(p => p.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } twice }) throw new InvalidOperationException($"Two permissions are called '{twice}'.");
+
+        Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Select(s => (m.Id, s)))];
+        foreach (var (part, s) in Settings)
+        {
+            if (!s.Id.StartsWith(part + ".", StringComparison.Ordinal) || s.Id.Length > 80) throw new InvalidOperationException($"A setting can't be called '{s.Id}': it starts with its part's id and a dot.");
+            if (NotSettings.Contains(s.Key.Split(':')[0], StringComparer.OrdinalIgnoreCase) || !s.Key.Contains(':')) throw new InvalidOperationException($"'{s.Key}' isn't the household's to set.");
+            if (s.Read(s.Usual) != s.Usual) throw new InvalidOperationException($"{s.Id} can't usually be '{s.Usual}'.");
+        }
+
+        if (Settings.CountBy(s => s.Setting.Id).Concat(Settings.CountBy(s => s.Setting.Key.ToLowerInvariant())).FirstOrDefault(c => c.Value > 1) is { Key: { } same }) throw new InvalidOperationException($"Two settings are '{same}'.");
 
         Remote = configuration.GetSection("Remote").GetChildren().Where(c => !string.IsNullOrWhiteSpace(c.Value)).ToDictionary(c => c.Key.ToLowerInvariant(), c => new Uri(c.Value!));
         // Nothing said: everything, except what's said to be elsewhere.

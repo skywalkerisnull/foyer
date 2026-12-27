@@ -48,6 +48,17 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(a => a.UpdatedAt).HasColumnName("updated_at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<SettingEntity>(e =>
+        {
+            e.ToTable("settings");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(s => s.Value).HasColumnName("value").HasMaxLength(500);
+            e.Property(s => s.Usual).HasColumnName("usual").HasMaxLength(500);
+            e.Property(s => s.ChangedBy).HasColumnName("changed_by");
+            e.Property(s => s.ChangedAt).HasColumnName("changed_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.ChangedBy).OnDelete(DeleteBehavior.SetNull);
+        });
         model.Entity<AssistantGrantEntity>(e =>
         {
             e.ToTable("assistant_grants");

@@ -18,7 +18,20 @@ public sealed class Alpha : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("alpha", "Alpha", "Meals", "mise", "#ffd34e",
         [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner],
-        Permissions: [new("alpha.notes", "Write notes", "On the notes page.", Everyone: true), new("alpha.menu", "Change the menu", "What's for dinner.")]);
+        Permissions: [new("alpha.notes", "Write notes", "On the notes page.", Everyone: true), new("alpha.menu", "Change the menu", "What's for dinner.")],
+        Settings:
+        [
+            Setting.Flag("alpha.specials", "Alpha:Specials", "Specials", "Something different on Fridays.", on: false),
+            new("alpha.style", "Alpha:Style", "Cooking", "What dinner is mostly.", SettingKind.Choice, "roast", [("roast", "Roasts"), ("curry", "Curries")]),
+            Setting.Number("alpha.seats", "Alpha:Seats", "Seats", "At the table.", 4, 1, 12),
+            new("alpha.motto", "Alpha:Motto", "Motto", "On the menu.", SettingKind.Text, ""),
+        ]);
+
+    public sealed class Options
+    {
+        public bool Specials { get; set; }
+        public int Seats { get; set; } = 4;
+    }
 
     public static NotificationKind Dinner { get; } = new("dinner", "Dinner is ready", "When it's on the table.", Lead: new(1, new TimeOnly(17, 0)));
 
@@ -30,6 +43,7 @@ public sealed class Alpha : IModule, IHasCard
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
+        services.Configure<Options>(configuration.GetSection("Alpha"));
         services.AddScoped<ISearch, Finds>().AddSingleton<Costs>();
         AddClient(services, configuration);
     }
@@ -38,6 +52,7 @@ public sealed class Alpha : IModule, IHasCard
 
     public void Map(IEndpointRouteBuilder routes)
     {
+        routes.MapGet("/v1/table", (Microsoft.Extensions.Options.IOptionsSnapshot<Options> o, IConfiguration c) => $"{o.Value.Seats} seats{(o.Value.Specials ? ", specials" : "")}, {c["Home:TimeZone"]}");
         routes.MapGet("/v1/meals", () => new[] { "Roast chicken" });
         routes.MapGet("/v1/notes", async (NpgsqlDataSource data) =>
         {

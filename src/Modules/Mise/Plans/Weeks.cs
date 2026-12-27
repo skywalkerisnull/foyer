@@ -17,17 +17,17 @@ public static class Weeks
 
     public static string ToText(DateOnly date) => date.ToString(Format, CultureInfo.InvariantCulture);
 
-    /// <summary>Today in the household's time zone (config Mise:TimeZone, default Australia/Brisbane).</summary>
+    /// <summary>Today in the household's time zone (Home:TimeZone, default Australia/Brisbane).</summary>
     public static DateOnly Today(TimeProvider clock, IConfiguration configuration) => LocalDate(clock.GetUtcNow(), configuration);
 
-    /// <summary>The household's date at <paramref name="instant"/> (config Mise:TimeZone, default Australia/Brisbane).</summary>
+    /// <summary>The household's date at <paramref name="instant"/> (Home:TimeZone, default Australia/Brisbane).</summary>
     public static DateOnly LocalDate(DateTimeOffset instant, IConfiguration configuration) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Zone(configuration)).DateTime);
 
-    /// <summary>The household's time zone (config Mise:TimeZone, default Australia/Brisbane; UTC when unknown).</summary>
+    /// <summary>The household's time zone (Home:TimeZone, default Australia/Brisbane; UTC when unknown).</summary>
     public static TimeZoneInfo Zone(IConfiguration configuration)
     {
-        var zoneId = configuration["Mise:TimeZone"] ?? "Australia/Brisbane";
+        var zoneId = configuration["Home:TimeZone"] ?? "Australia/Brisbane";
         return TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var found) ? found : TimeZoneInfo.Utc;
     }
 }

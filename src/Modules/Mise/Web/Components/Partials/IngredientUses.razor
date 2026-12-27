@@ -1,4 +1,4 @@
-@inject IOptions<ColesOptions> Coles
+@inject IOptionsSnapshot<ColesOptions> Coles
 @* "12 recipes", opening to which ones and how each writes the ingredient. Without a product, one recipe can have its own. *@
 <details class="ingredient-uses">
     <summary class="row__sub">@ProductText.Recipes(Count)@Also</summary>

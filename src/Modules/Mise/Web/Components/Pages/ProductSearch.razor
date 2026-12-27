@@ -1,7 +1,7 @@
 @page "/mise/products/search"
 @attribute [Authorize(Policy = MisePolicies.Shopping)]
 @inject MiseApiClient Api
-@inject IOptions<ColesOptions> Coles
+@inject IOptionsSnapshot<ColesOptions> Coles
 
 @* "Find on Coles": an ingredient's products, one tap to link one. The page opens at once and htmx asks for the products as it
    loads, so a finger landing on a link (which fetches the page ahead) doesn't search; without JavaScript, Search does it. *@

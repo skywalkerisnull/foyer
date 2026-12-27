@@ -22,6 +22,10 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         return SendAsync<Part>(HttpMethod.Put, "v1/parts/" + Uri.EscapeDataString(id), change, ct);
     }
 
+    public async Task<IReadOnlyList<Contracts.Home.V1.Setting>> SettingsAsync(CancellationToken ct = default) => (await SendAsync<ListSettingsResponse>(HttpMethod.Get, "v1/settings", null, ct)).Settings;
+    public Task ChooseSettingAsync(string id, string value, CancellationToken ct = default) =>
+        SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), new UpdateSettingRequest { Value = value }, ct);
+
     public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words }, ct);
     public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention", null, ct);
 

@@ -3,7 +3,7 @@
 @attribute [Authorize(Policy = MisePolicies.Shopping)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
-@inject IOptions<ColesOptions> Coles
+@inject IOptionsSnapshot<ColesOptions> Coles
 
 @* Link an ingredient to a product, or edit a link. Pasting the address is enough: the store, name and pack size are read
    from it. When the size isn't in it, saving comes back here to ask (see WebEndpoints' /products/save). *@
