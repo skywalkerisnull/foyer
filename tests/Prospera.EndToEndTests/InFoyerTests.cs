@@ -78,17 +78,37 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/week");
     }
 
-    /// <summary>The shell gives every section a sheet's padding and corners. A panel is in the page's end, where that would reach it.</summary>
+    /// <summary>A panel is at the end of the body, where the shell's styles reach. app.css takes them back: here each is held against the same panel where they don't.</summary>
     [Fact]
-    public async Task The_shells_styles_stay_out_of_an_open_panel()
+    public async Task The_shells_styles_change_nothing_in_an_open_panel()
     {
-        var page = await fixture.SignInAsync("inner" + Guid.NewGuid().ToString("N")[..6]);
-        await page.GotoAsync(fixture.BaseUrl + "/prospera/people");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Add person" }).ClickAsync();
-        await Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync();
+        var found = new List<string>();
+        foreach (var address in (string[])["/prospera/accounts/add", "/prospera/week/add", "/prospera/recurring/add", "/prospera/transactions/add", "/prospera/transactions/filter", "/prospera/goals/add",
+            "/prospera/loans/new", "/prospera/shares/add", "/prospera/people/add", "/prospera/attention", "/prospera/net-worth", "/prospera/forecast/assumptions", "/prospera/week/plan"])
+        {
+            await page.GotoAsync(scene.Host.BaseUrl + "/prospera/people");
+            await page.EvaluateAsync("""
+                address => { const a = Object.assign(document.createElement('a'), { href: address, textContent: 'Open' }); a.dataset.panel = ''; document.getElementById('main').append(a); a.click(); }
+                """, address);
+            await Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
+            await Expect(page.Locator("#over [data-later]")).ToHaveCountAsync(0);
+            found.AddRange(await page.EvaluateAsync<string[]>("""
+                address => {
+                    const all = document.querySelector('body > div.prospera'), els = [...all.querySelectorAll('*')], own = document.createElement('main');
+                    const looks = () => els.map(e => Object.fromEntries([...getComputedStyle(e)].map(name => [name, getComputedStyle(e)[name]])));
+                    own.dataset.own = ''; own.style.display = 'contents'; document.body.append(own);
+                    own.append(all); const alone = looks();
+                    document.body.append(all); const here = looks();
+                    own.remove();
+                    return els.flatMap((e, i) => Object.keys(here[i]).filter(name => here[i][name] !== alone[i][name]).slice(0, 3)
+                        .map(name => `${address}: ${e.tagName}.${e.getAttribute('class')} ${name} is ${here[i][name]}, not ${alone[i][name]}`)).slice(0, 5);
+                }
+                """, address));
+        }
 
-        Assert.Equal("0px 0px", await page.Locator("#over #panel").EvaluateAsync<string>("e => getComputedStyle(e).padding.split(' ')[0] + ' ' + getComputedStyle(e).borderTopLeftRadius"));
-        Assert.Equal(1, await page.GetByRole(AriaRole.Main).Or(page.Locator("main:not([role])")).CountAsync());
+        Assert.True(found.Count == 0, string.Join('\n', found));
     }
 
     [Theory]

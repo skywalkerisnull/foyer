@@ -4,19 +4,14 @@
   'use strict';
 
   // Where the panel and the charts' tooltips go: at the end of the body, so they outlast the page under them. The shell's styles stop inside a
-  // main[data-own] and nowhere else, so it is in one, which is nothing to a reader and takes no room. Made with the first page of Prospera's.
+  // main[data-own] and nowhere else, so app.css starts by taking them back here. Made with the first page of Prospera's.
   var beside = null;
   window.prosperaBeside = function () {
     if (beside) return beside;
-    var around = document.createElement('main');
-    around.setAttribute('data-own', '');
-    around.setAttribute('role', 'none');
-    around.style.display = 'contents';
     beside = document.createElement('div');
     beside.className = 'prospera';
     beside.setAttribute('hx-disinherit', '*'); // the shell's own htmx settings are for its pages
-    around.append(beside);
-    document.body.append(around);
+    document.body.append(beside);
     return beside;
   };
 

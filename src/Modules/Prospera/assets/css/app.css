@@ -10,6 +10,23 @@ html:has(.prospera .over[open]) body { padding-right: var(--bar-w, 0); }   /* js
 @keyframes later-slow { to { visibility: visible; } }
 
 @scope (.prospera) {
+/* The shell's styles stop at main[data-own], and what is open over a page is outside it (prosperaBeside, in js/app.js). So what they would
+   change there is taken back first, for everything below to add to. InFoyerTests finds what is missing here. */
+:where(div:scope) * { min-width: auto; }
+:where(div:scope) :is(button, select, input) { font: revert; color: revert; text-align: revert; }
+:where(div:scope) :is(a, label, legend) { font-weight: inherit; }
+:where(div:scope) section { background: none; border-radius: 0; padding: 0; }
+:where(div:scope) summary { list-style: revert; }
+:where(div:scope) .field { margin-bottom: 0; }
+:where(div:scope) .field :is(label, legend) { margin-bottom: 0; }
+:where(div:scope) .field label.check { display: flex; }
+:where(div:scope) .bar { margin-top: 0; overflow: visible; }
+:where(div:scope) .notice { margin: 0; font-weight: inherit; }
+:where(div:scope) .row { min-height: auto; padding: 0; border-radius: 0; }
+:where(div:scope) .part { flex-wrap: nowrap; }
+:where(div:scope) .pop { z-index: auto; }
+:where(div:scope) .who { padding: 0; font-size: inherit; font-weight: inherit; }
+
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 main:scope { background: var(--c-ground); }
