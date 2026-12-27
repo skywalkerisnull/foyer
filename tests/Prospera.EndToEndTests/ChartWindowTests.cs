@@ -23,7 +23,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         var page = await scene.SignInAsync(phone: phone);
         var found = new List<string>();
         var charts = 0;
-        foreach (var url in new[] { "/", "/?range=5-years", "/?range=all", "/goals", "/forecast", "/forecast?people=1", "/forecast?years=30", $"/week?budget={scene.Alex.Id}", "/shares", scene.Holding, "/whatif", values, whatIf })
+        foreach (var url in new[] { "/net-worth", "/?range=5-years", "/?range=all", "/goals", "/forecast", "/forecast?people=1", "/forecast?years=30", $"/week?budget={scene.Alex.Id}", "/shares", scene.Holding, "/whatif", values, whatIf })
         {
             await page.GotoAsync(scene.Host.BaseUrl + url);
             await Expect(page.Locator("#app [data-later]")).ToHaveCountAsync(0);

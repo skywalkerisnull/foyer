@@ -21,11 +21,13 @@ public class JourneyTests(E2eFixture fixture)
         await page.GetByRole(AriaRole.Link, new() { Name = "Home", Exact = true }).First.ClickAsync();
 
         // Other tests' people are in the same household, so only this person's figures are known.
-        var mine = page.Locator(".person-figure", new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "alex-" + tag }) });
-        await Assertions.Expect(mine.Locator(".big")).ToHaveTextAsync("$750.00");
+        await Assertions.Expect(page.Locator(".home-worth")).ToContainTextAsync("$");
+        await page.Locator(".home-worth").ClickAsync();
+        var mine = page.Locator("#over .part", new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "alex-" + tag }) });
+        await Assertions.Expect(mine.Locator(".part-head a")).ToHaveTextAsync("$750.00");
         await Assertions.Expect(mine.Locator("dd").Nth(0)).ToHaveTextAsync("$1,000.00");
         await Assertions.Expect(mine.Locator("dd").Nth(1)).ToContainTextAsync("$250.00");
-        await Assertions.Expect(page.Locator(".networth-total")).ToContainTextAsync("$");
+        await Assertions.Expect(page.Locator("#over .networth-total")).ToContainTextAsync("$");
         await mine.Locator("dd a").Nth(1).ClickAsync();
         await Assertions.Expect(page.Locator(".account-name")).ToHaveTextAsync(["Card " + tag]);
     }

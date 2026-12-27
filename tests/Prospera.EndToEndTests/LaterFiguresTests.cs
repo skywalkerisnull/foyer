@@ -248,7 +248,7 @@ public sealed class LaterFiguresTests(E2eFixture fixture) : IAsyncLifetime
 
     /// <summary>Where the first panel with late figures starts, and the first graph.</summary>
     private static Task<double[]> TopsAsync(IPage page) => page.EvaluateAsync<double[]>("""
-        () => ['main :is(.later .panel, .panel > .later > *)', 'main .later figure.chart'].map(s => [...document.querySelectorAll(s)].find(e => e.checkVisibility()))
+        () => ['main :is(.later .panel, .panel > .later > *, .part > .later > *)', 'main .later figure.chart'].map(s => [...document.querySelectorAll(s)].find(e => e.checkVisibility()))
             .map(e => e ? e.getBoundingClientRect().top + scrollY : -1)
         """);
 }

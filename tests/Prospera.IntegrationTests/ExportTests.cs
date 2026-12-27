@@ -329,10 +329,10 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(("@Trip", true, 900_000, new DateOnly(2027, 6, 30), goal.NowCents), (row["Goal"].Text, row["Goal"].IsText, row["Amount wanted"].Cents, row["Wanted by"].Day, row["Now"].Cents));
         Assert.Equal(progress.Sum(g => g.History.Count + g.Pace.Count + g.Forecast.Count + g.Plan.Count), goals["Goals over time"].Rows.Count);
 
-        foreach (var (query, range) in new[] { ("", HistoryRange.OneYear), ("?range=all", HistoryRange.All) })
+        foreach (var (query, range) in new[] { ("", HistoryRange.OneYear), ("?period=all", HistoryRange.All) })
         {
             var points = await Api.GetNetWorthHistoryAsync(range, Ct);
-            var worth = (await DownloadAsync(await LinkOnAsync("/" + query), "net-worth"))["Net worth"];
+            var worth = (await DownloadAsync(await LinkOnAsync("/net-worth" + query), "net-worth"))["Net worth"];
             Assert.Equal(points.Select(p => ((DateOnly?)p.Date.ToDay(), (long?)p.HouseholdCents, (long?)p.People.Single(a => a.PersonId == Home.Sam.Id).AmountCents)),
                 worth.Rows.Select(r => (r["Date"].Day, r["Household"].Cents, r[Home.Sam.DisplayName].Cents)));
         }

@@ -53,8 +53,11 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         await home.SpendAsync(account, Today.ToProto(), -17_77);
 
         var worth = await home.GetAsync<GetNetWorthResponse>("/v1/net-worth");
-        var page = await browser.ReadPageAsync("/");
+        var overview = Pages.Words(await browser.ReadPageAsync("/"));
+        var page = await browser.ReadPageAsync("/net-worth");
 
+        Assert.Contains($"Net worth Accounts {MoneyText.Dollars(worth.Household.NetCents)}", overview);
+        Assert.Contains($"Money in {Text(2_345_67)} Money out {Text(83_21)}", overview);
         Assert.Equal(5_000_01 - 1_200_00 - 83_21 + 2_345_67 - 41_10 - 17_77, worth.Household.NetCents);
         Assert.Equal(Text(worth.Household.NetCents), Linked(page, "/accounts"));
         Assert.Equal(Text(worth.Household.AssetsCents), Linked(page, "/accounts?show=assets"));
@@ -64,8 +67,17 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
             Assert.Equal(Text(person.Totals.NetCents), Linked(page, $"/accounts?person={person.PersonId}"));
             Assert.Equal(Text(person.Totals.AssetsCents), Linked(page, $"/accounts?person={person.PersonId}&show=assets"));
             Assert.Equal(Text(person.Totals.DebtsCents), Linked(page, $"/accounts?person={person.PersonId}&show=debts"));
+        }
+
+        Assert.All(worth.People, p => Assert.Contains($"{p.DisplayName} {MoneyText.Dollars(p.Totals.NetCents)}", overview));
+        page = await browser.ReadPageAsync("/in-and-out");
+        foreach (var person in worth.People)
+        {
             var month = await home.GetAsync<GetMoneyInOutResponse>($"/v1/money-in-out?year={Today.Year}&month={Today.Month}&person_id={person.PersonId}");
-            Assert.Equal([Text(month.IncomeCents), Text(-month.SpendingCents)], Sums(page, person.PersonId, "so far"));
+            // Each person has a table of their own, headed by their name.
+            var own = page[page.IndexOf($">{person.DisplayName}</span></th>", StringComparison.Ordinal)..];
+            own = own[..own.IndexOf("</table>", StringComparison.Ordinal)];
+            Assert.Equal((Text(month.IncomeCents), Text(-month.SpendingCents)), (Row(own, "Money in")[0], Row(own, "Money out")[0]));
         }
 
         Assert.Equal([Text(2_345_67), Text(0)], Row(page, "Total money in"));
@@ -78,9 +90,9 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
     }
 
     [Theory]
-    [InlineData("/", "ONE_YEAR")]
-    [InlineData("/?range=5-years", "FIVE_YEARS")]
-    [InlineData("/?range=all", "ALL")]
+    [InlineData("/net-worth", "ONE_YEAR")]
+    [InlineData("/net-worth?period=5-years", "FIVE_YEARS")]
+    [InlineData("/net-worth?period=all", "ALL")]
     public async Task The_table_has_every_figure_of_the_chart(string url, string range)
     {
         await AddAsync(home.NewJointAccount(opening: 900_03), MonthStart.AddMonths(-30));
@@ -103,6 +115,17 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         Assert.Contains("class=\"fill-p2\"", page);
     }
 
+    [Theory]
+    [InlineData("/?range=5-years", "/net-worth?period=5-years")]
+    [InlineData("/?range=all", "/net-worth?period=all")]
+    [InlineData("/?range=//elsewhere.example", "/net-worth?period=%2F%2Felsewhere.example")]
+    public async Task An_old_address_of_net_worth_over_time_leads_to_it(string old, string now)
+    {
+        using var answer = await browser.GetAsync(old, TestContext.Current.CancellationToken);
+
+        Assert.Equal((System.Net.HttpStatusCode.Redirect, now), (answer.StatusCode, answer.Headers.Location?.OriginalString));
+    }
+
     [Fact]
     public async Task Someone_below_zero_gets_lines_instead_of_columns()
     {
@@ -111,7 +134,9 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         debt.Owners[0].PersonId = home.Sam.Id;
         await AddAsync(debt, MonthStart.AddMonths(-3));
 
-        var page = await browser.ReadPageAsync("/");
+        // A bar can't be split between them either.
+        Assert.DoesNotContain("class=\"split\"", await browser.ReadPageAsync("/"));
+        var page = await browser.ReadPageAsync("/net-worth");
 
         // Once in each size of the chart, and once in the legend.
         Assert.Equal(3, Regex.Count(page, "class=\"line s-p2\""));
@@ -133,13 +158,15 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         empty.Name = "Unvalued shares";
         await AddAsync(empty);
 
-        var page = await browser.ReadPageAsync("/");
+        var page = await browser.ReadPageAsync("/net-worth");
 
-        Assert.Contains($"Beach <b>house</b> was last valued on {DayText.Short(old)}, more than 90 days ago.", page);
-        Assert.Contains($"""href="/accounts/{valued.Id}">Record a new value</a>""", page);
-        Assert.DoesNotContain("Fresh fund was last valued", page);
-        Assert.Contains("Unvalued shares has no value yet", page);
-        Assert.DoesNotContain("<b>house</b>", await browser.GetStringAsync("/", TestContext.Current.CancellationToken));
+        Assert.Contains("2 accounts need a new value", page);
+        Assert.Contains($"""href="/accounts/{valued.Id}">Beach <b>house</b></a><span class="row-meta">Last valued on {DayText.Short(old)}, more than 90 days ago</span>""", page);
+        Assert.DoesNotContain("Fresh fund</a>", page);
+        Assert.Contains("Unvalued shares No value yet, so it isn't counted", Pages.Words(page));
+        // Home says so once, in what needs a look.
+        Assert.Contains("Beach <b>house</b> has an old value", await browser.ReadPageAsync("/"));
+        foreach (var address in new[] { "/", "/net-worth" }) Assert.DoesNotContain("<b>house</b>", await browser.GetStringAsync(address, TestContext.Current.CancellationToken));
     }
 
     /// <summary>Adds an account that opens long enough ago to count last month, or on the day given.</summary>
@@ -162,21 +189,10 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         return Amounts(row.Groups["cells"].Value);
     }
 
-    /// <summary>A person's amounts whose label has this in it.</summary>
-    private static string[] Sums(string page, string personId, string label)
-    {
-        var section = page[page.IndexOf($"id=\"person-{personId}\"", StringComparison.Ordinal)..];
-        return [.. Sum().Matches(section[..section.IndexOf("</section>", StringComparison.Ordinal)])
-            .Where(m => m.Groups["label"].Value.Contains(label, StringComparison.Ordinal)).SelectMany(m => Amounts(m.Groups["amount"].Value))];
-    }
-
     private static string[] Amounts(string html) => [.. Amount().Matches(html).Select(m => m.Groups[1].Value)];
 
     [GeneratedRegex("""<tr[^>]*>\s*<th scope="row">(?<heading>.*?)</th>(?<cells>.*?)</tr>""", RegexOptions.Singleline)]
     private static partial Regex TableRow();
-
-    [GeneratedRegex("<dt>(?<label>.*?)</dt>\\s*<dd>(?<amount>.*?)</dd>", RegexOptions.Singleline)]
-    private static partial Regex Sum();
 
     [GeneratedRegex("""<span class="money[^"]*">([^<]*)</span>""")]
     private static partial Regex Amount();

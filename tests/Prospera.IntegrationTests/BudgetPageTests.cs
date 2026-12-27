@@ -88,10 +88,10 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
 
         // The overview leads with the budget: the same figure, envelopes and shortfall, before net worth.
         var overview = Words(await browser.ReadPageAsync("/"));
-        Assert.Contains("Joint $642.46 until 31 Dec", overview);
-        Assert.Contains("will be short by $364.41 for Home insurance on 14 Jan", overview);
-        Assert.Contains("Health insurance $368.00 on 28 Dec", overview);
-        var (joint, groceries, worth) = (overview.IndexOf("Joint $642.46", StringComparison.Ordinal), overview.IndexOf("Groceries", StringComparison.Ordinal), overview.IndexOf("Household net worth", StringComparison.Ordinal));
+        Assert.Contains("$642.46 safe to spend in the joint budget until Thu 31 Dec", overview);
+        Assert.Contains("will be short by $364.41 For Home insurance on 14 Jan", overview);
+        Assert.Contains("28 Dec Health insurance Bill −$368.00 Due", overview);
+        var (joint, groceries, worth) = (overview.IndexOf("$642.46 safe to spend", StringComparison.Ordinal), overview.IndexOf("Groceries", StringComparison.Ordinal), overview.IndexOf("Net worth", StringComparison.Ordinal));
         Assert.True(joint < groceries && groceries < worth, $"{joint}, {groceries}, {worth}");
     }
 
@@ -105,14 +105,14 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("$5,000.00 is in these accounts. Add your pay, your bills and some envelopes to see what is safe to spend.", Words(page));
         Assert.DoesNotContain("safe-figure", page);
         Assert.Contains("No regular pay or contribution is known", page);
-        Assert.Contains("Joint Add a pay, bills and envelopes", Words(await browser.ReadPageAsync("/")));
+        Assert.Contains("$5,000.00 in the joint accounts. Add a pay, bills and envelopes to see what is safe to spend.", Words(await browser.ReadPageAsync("/")));
 
         await scene.EnvelopeAsync(10000, name: "Food shop");
         page = await browser.ReadPageAsync("/week");
         Assert.Contains("Spare over the next five weeks</h2>", page);
         Assert.Contains("No pay is entered for the next five weeks, so this counts only what is in the accounts now, less everything due and your envelopes to 28 January.", page);
         Assert.DoesNotContain("Safe to spend until", page);
-        Assert.Contains("spare over five weeks, no pay entered", await browser.ReadPageAsync("/"));
+        Assert.Contains("spare in the joint budget over five weeks, with no pay entered", await browser.ReadPageAsync("/"));
 
         // With a pay it is safe to spend, and says that no bill is counted.
         var pay = await scene.Home.AddCategoryAsync(CategoryKind.Income);
@@ -164,7 +164,9 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         // The one after the pay comes out of what is kept for the envelope.
         Assert.Contains("Power (late) −$500.00", Words(page));
         Assert.Contains("Power, from Groceries −$500.00", Words(page));
-        Assert.Contains("Short by $", Words(await browser.ReadPageAsync("/")));
+        var home = await browser.ReadPageAsync("/");
+        Assert.Contains("lead-figure lead-figure--short", home);
+        Assert.Matches(@"\$[\d,.]+ short in the joint budget by \w{3} \d", Words(home));
     }
 
     [Fact]
@@ -683,8 +685,12 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("Safe to spend today $700.00 Your pay is due today. It counts once it's here.", Words(await browser.ReadPageAsync($"/week?budget={kim.Id}")));
         Assert.Contains("Safe to spend today $1,000.00 Contribution is due today. It counts once it's here.", Words(await browser.ReadPageAsync("/week")));
         var overview = Words(await browser.ReadPageAsync("/"));
-        Assert.Contains("$1,000.00 today", overview);
-        Assert.DoesNotContain("until 26 Dec", overview);
+        Assert.Contains("$1,000.00 safe to spend in the joint budget today", overview);
+        Assert.Contains("Fri 25 + In", overview);
+        Assert.DoesNotContain("until Sat 26 Dec", overview);
+        // Another budget leads when it is chosen, and one that isn't there leads to the first.
+        Assert.Contains($"$700.00 safe to spend in {kim.DisplayName}'s budget today", Words(await browser.ReadPageAsync($"/?budget={kim.Id}")));
+        Assert.Contains("$1,000.00 safe to spend in the joint budget today", Words(await browser.ReadPageAsync("/?budget=nobody")));
 
         await scene.Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 25), 250000, "Salary", pay);
         Assert.Contains("Safe to spend until Friday 8 January", Words(await browser.ReadPageAsync(alex)));
