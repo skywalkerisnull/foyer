@@ -172,7 +172,7 @@ public class ImportReconcileTests(ProsperaFixture fixture)
         await ReconcileAsync(home, account, Day(2026, 2, 28), 0, "Grocer");
         if (closed) await home.CloseAsync(await home.AccountAsync(account.Id));
 
-        var words = WebUtility.HtmlDecode(Pages.Words(await browser.ReadPageAsync($"/import/{one.Id}")));
+        var words = WebUtility.HtmlDecode(Pages.Words(await browser.ReadPageAsync($"/import/{one.Id}/undo")));
 
         Assert.Contains("1 of the rows removed is reconciled", words);
         Assert.Contains("The statement of 28 Feb 2026 will no longer agree", words);

@@ -14,7 +14,9 @@ internal static class AllPages
     /// <param name="holding">The address of a holding's page.</param>
     /// <param name="payment">The address of the page of a payment to a card.</param>
     /// <param name="person">The address that a person's panels are under.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person)
+    /// <param name="transaction">The address of a transaction's panel, which its others are under.</param>
+    /// <param name="imported">The address of a file that has gone in.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string transaction, string imported)
     {
         // One with a parameter needs an address here.
         var addresses = new Dictionary<string, string>
@@ -32,6 +34,20 @@ internal static class AllPages
             ["/people/{Id}/unlink"] = person + "/unlink",
             ["/people/{Id}/delete"] = person + "/delete",
             ["/error/{Status:int}"] = "/error/404",
+            ["/transactions/{id:guid}"] = transaction,
+            ["/transactions/{id:guid}/split"] = transaction + "/split",
+            ["/transactions/{id:guid}/unsplit"] = transaction + "/unsplit",
+            ["/transactions/{id:guid}/transfer"] = transaction + "/transfer",
+            ["/transactions/{id:guid}/unlink"] = transaction + "/unlink",
+            ["/transactions/{id:guid}/rule"] = transaction + "/rule",
+            ["/transactions/{id:guid}/delete"] = transaction + "/delete",
+            ["/transactions/value/{accountId:guid}"] = "/transactions/value/" + holding.Split("/shares/")[1].Split('/')[0],
+            ["/transfers/{id:guid}/unlink"] = transaction.Replace("/transactions/", "/transfers/", StringComparison.Ordinal) + "/unlink",
+            ["/transfers/{id:guid}/undo-missing"] = transaction.Replace("/transactions/", "/transfers/", StringComparison.Ordinal) + "/undo-missing",
+            ["/import/{id:guid}/account"] = draft + "/account",
+            ["/import/{id:guid}/new-account"] = draft + "/new-account",
+            ["/import/{id:guid}/mapping"] = draft + "/mapping",
+            ["/import/{id:guid}/undo"] = imported + "/undo",
         };
         var all = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>()).Select(r => r.Template)
             .Where(t => t != "/choose").Select(t => addresses.GetValueOrDefault(t, t)).Append("/no-such-page").ToList();
