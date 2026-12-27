@@ -1,0 +1,50 @@
+@page "/tablinum/things"
+@inject TablinumClient Api
+@inject HomeClock Clock
+<PageTitle>Things</PageTitle>
+@if (things is not null)
+{
+    <div class="wrap tablinum">
+        <div class="head act"><h1>Things</h1>@if (May && things.Count > 0) { <a class="btn" href="/tablinum/things/new"><Icon Name="plus" />Add</a> }</div>
+        @if (things.Count == 0)
+        {
+            <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="tablinum" /></span><h2>Nothing here yet</h2><p>Start with something that has a manual, like the dishwasher, or something easily forgotten, like the smoke alarms.</p>
+                @if (May) { <div class="btns"><a class="btn p" href="/tablinum/things/new"><Icon Name="plus" />Add a thing</a></div> }</section>
+        }
+        else
+        {
+            <div class="places">
+                @foreach (var place in things.GroupBy(t => t.Place, StringComparer.OrdinalIgnoreCase))
+                {
+                    <section>
+                        <h2>@(place.Key.Length > 0 ? place.Key : things.All(t => t.Place.Length == 0) ? "Everything" : "Elsewhere")</h2>
+                        @foreach (var thing in place)
+                        {
+                            <a class="li" href="/tablinum/things/@thing.Id"><span class="grow"><strong>@thing.Name</strong><small>@About(thing)</small></span><Icon Name="right" /></a>
+                        }
+                    </section>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Thing>? things;
+    private ILookup<string, Job> jobs = null!;
+    private DateOnly today;
+    private bool May => Context.User.May(TablinumPermissions.Things);
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today;
+        var all = Api.ThingsAsync(Context.RequestAborted);
+        // The soonest first, as the API gives them.
+        jobs = (await Api.JobsAsync(Context.RequestAborted)).ToLookup(j => j.ThingId);
+        things = await all;
+    }
+
+    // What it needs next, else what it is.
+    private string About(Thing t) => jobs[t.Id].FirstOrDefault() is { } next ? $"{next.Name}: {Text.InSentence(Text.Due(next.NextDue, today))}" : $"{t.Make} {t.Model}".Trim() is { Length: > 0 } made ? made : Text.Of(t.Kind);
+}

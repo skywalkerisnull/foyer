@@ -1,0 +1,119 @@
+@page "/tablinum/things/new"
+@page "/tablinum/things/{Id:guid}/edit"
+@attribute [Authorize(Policy = TablinumPermissions.Things)]
+@inject TablinumClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><h1>@title</h1></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="thing" novalidate>
+                <AntiforgeryToken />
+                <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <Changed Error="@Wrong("revision")" Now="@Now" />
+                <TextField Label="Name" Name="Form.Name" Value="@Form.Name" Max="80" Error="@Wrong("name")" />
+                <div class="pair">
+                    <TextField Label="Room or place" Name="Form.Place" Value="@Form.Place" Max="60" List="places" Error="@Wrong("place")" />
+                    <ChoiceField Label="Kind" Name="Form.Kind" Value="@Form.Kind.ToString(CultureInfo.InvariantCulture)" Options="Kinds" Error="@Wrong("kind")" />
+                </div>
+                <datalist id="places">@foreach (var place in places) { <option value="@place"></option> }</datalist>
+                <div class="pair">
+                    <TextField Label="Make" Name="Form.Make" Value="@Form.Make" Max="80" Error="@Wrong("make")" />
+                    <TextField Label="Model" Name="Form.Model" Value="@Form.Model" Max="80" Error="@Wrong("model")" />
+                </div>
+                <TextField Label="Serial number" Name="Form.Serial" Value="@Form.Serial" Max="80" Error="@Wrong("serial")" />
+                <div class="pair">
+                    <TextField Label="Bought on" Name="Form.BoughtOn" Type="date" Value="@Form.BoughtOn" Error="@Wrong("boughtOn")" />
+                    <TextField Label="Bought from" Name="Form.BoughtFrom" Value="@Form.BoughtFrom" Max="80" Error="@Wrong("boughtFrom")" />
+                </div>
+                <TextField Label="Warranty until" Name="Form.WarrantyUntil" Type="date" Value="@Form.WarrantyUntil" Hint="The last day it's covered. Foyer says so a month before." Error="@Wrong("warrantyUntil")" />
+                <TextField Label="Notes" Name="Form.Notes" Rows="4" Value="@Form.Notes" Max="2000" Error="@Wrong("notes")" />
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="@Back">Cancel</a></div>
+            </form>
+        </section>
+        @if (thing is not null)
+        {
+            <section>
+                <h2>Delete @thing.Name</h2>
+                <p class="n">Its papers, upkeep and history go too. This can't be undone.</p>
+                <form method="post" action="/tablinum/things/@thing.Id/delete"><AntiforgeryToken />
+                    <label class="pick"><input type="checkbox" name="sure" value="true" required />Yes, delete it and everything kept with it</label>
+                    <div class="btns"><button class="btn danger">Delete</button></div>
+                </form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        /// <summary>Which state of it the form was filled in from.</summary>
+        public string? Revision { get; set; }
+        public string? Name { get; set; }
+        public string? Place { get; set; }
+        public int Kind { get; set; }
+        public string? Make { get; set; }
+        public string? Model { get; set; }
+        public string? Serial { get; set; }
+        public string? BoughtOn { get; set; }
+        public string? BoughtFrom { get; set; }
+        public string? WarrantyUntil { get; set; }
+        public string? Notes { get; set; }
+    }
+
+    private static IEnumerable<(string, string)> Kinds => Enum.GetValues<ThingKind>().Where(k => k != ThingKind.Unspecified).Select(k => (((int)k).ToString(CultureInfo.InvariantCulture), Text.Of(k)));
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "thing")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Thing? thing;
+    private IReadOnlyList<string> places = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Add a thing";
+    private string Back => Id is null ? "/tablinum/things" : $"/tablinum/things/{Id}";
+    private IEnumerable<(string, string, string?)>? Now => thing is null ? null :
+    [
+        ("Name", thing.Name, Form!.Name), ("Room or place", thing.Place, Form.Place), ("Kind", Text.Of(thing.Kind), Text.Of((ThingKind)Form.Kind)), ("Make", thing.Make, Form.Make), ("Model", thing.Model, Form.Model),
+        ("Serial number", thing.Serial, Form.Serial), ("Bought on", Text.Full(thing.BoughtOn), Text.Full(Form.BoughtOn ?? "")), ("Bought from", thing.BoughtFrom, Form.BoughtFrom), ("Warranty until", Text.Full(thing.WarrantyUntil), Text.Full(Form.WarrantyUntil ?? "")), ("Notes", thing.Notes, Form.Notes),
+    ];
+    private string? Wrong(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        places = [.. (await Api.ThingsAsync(Context.RequestAborted)).Select(t => t.Place).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (Id is { } id)
+        {
+            thing = await Api.ThingAsync(id.ToString(), Context.RequestAborted);
+            title = "Edit " + thing.Name;
+        }
+
+        Form ??= thing is null ? new Input { Kind = 1 } : new Input
+        {
+            Revision = thing.Revision, Name = thing.Name, Place = thing.Place, Kind = (int)thing.Kind, Make = thing.Make, Model = thing.Model, Serial = thing.Serial, BoughtOn = thing.BoughtOn, BoughtFrom = thing.BoughtFrom, WarrantyUntil = thing.WarrantyUntil, Notes = thing.Notes,
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        Thing saved;
+        try
+        {
+            saved = await Api.SaveAsync(new Thing
+            {
+                Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", Place = Form.Place ?? "", Kind = (ThingKind)Form.Kind, Make = Form.Make ?? "", Model = Form.Model ?? "", Serial = Form.Serial ?? "",
+                BoughtOn = Form.BoughtOn ?? "", BoughtFrom = Form.BoughtFrom ?? "", WarrantyUntil = Form.WarrantyUntil ?? "", Notes = Form.Notes ?? "",
+            }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            if (errors.ContainsKey("revision")) Form!.Revision = (thing = await Api.ThingAsync(Id!.Value.ToString(), Context.RequestAborted)).Revision;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/things/{saved.Id}");
+    }
+}

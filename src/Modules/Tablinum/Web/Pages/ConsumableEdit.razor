@@ -1,0 +1,84 @@
+@page "/tablinum/consumables/new"
+@page "/tablinum/consumables/{Id:guid}"
+@attribute [Authorize(Policy = TablinumPermissions.Upkeep)]
+@inject TablinumClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><h1>@title</h1></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="consumable" novalidate>
+                <AntiforgeryToken />
+                <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <input type="hidden" name="Form.LeftWas" value="@Form.LeftWas" />
+                <Changed Error="@Wrong("revision")" Now="@(one is null ? null : [("Name", one.Name, Form.Name), ("Exact size or part number", one.Size, Form.Size), ("How many are left", one.Left.ToString(CultureInfo.InvariantCulture), Form.Left), ("Note", one.Note, Form.Note)])" />
+                <TextField Label="Name" Name="Form.Name" Value="@Form.Name" Max="80" Error="@Wrong("name")" />
+                <TextField Label="Exact size or part number" Name="Form.Size" Value="@Form.Size" Max="80" Error="@Wrong("size")" />
+                <TextField Label="How many are left" Name="Form.Left" Type="number" Least="0" Most="9999" Value="@Form.Left" Error="@Wrong("left")" />
+                <TextField Label="Note" Name="Form.Note" Value="@Form.Note" Max="300" Hint="Where you buy it, say." Error="@Wrong("note")" />
+                @if (Id is null) { <p class="n">To say which job uses it, open the job.</p> }
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/tablinum/consumables">Cancel</a></div>
+            </form>
+        </section>
+        @if (one is not null)
+        {
+            <section><h2>Delete @Text.InSentence(one.Name)</h2><p class="n">@(one.UsedFor.Count == 0 ? "No job uses it." : "The jobs that use it stay, without it.")</p>
+                <form method="post" action="/tablinum/consumables/@one.Id/delete"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form></section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        /// <summary>Which state of it the form was filled in from.</summary>
+        public string? Revision { get; set; }
+        public string? Name { get; set; }
+        public string? Size { get; set; }
+        public string? Left { get; set; } = "0";
+        /// <summary>How many the form began with. Left alone, a newer count is taken up rather than put back.</summary>
+        public string? LeftWas { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "consumable")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Consumable? one;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Add a consumable";
+    private string? Wrong(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            one = (await Api.ConsumablesAsync(Context.RequestAborted)).FirstOrDefault(c => c.Id == id.ToString()) ?? throw new ApiNotFoundException();
+            title = "Edit " + Text.InSentence(one.Name);
+        }
+
+        Form ??= one is null ? new Input() : new Input { Revision = one.Revision, Name = one.Name, Size = one.Size, Left = one.Left.ToString(CultureInfo.InvariantCulture), LeftWas = one.Left.ToString(CultureInfo.InvariantCulture), Note = one.Note };
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Api.SaveAsync(new Consumable { Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", Size = Form.Size ?? "", Left = int.TryParse(Form.Left, CultureInfo.InvariantCulture, out var left) ? left : -1, Note = Form.Note ?? "" }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            if (!errors.ContainsKey("revision")) return;
+            one = (await Api.ConsumablesAsync(Context.RequestAborted)).FirstOrDefault(c => c.Id == one!.Id) ?? throw new ApiNotFoundException();
+            var now = one.Left.ToString(CultureInfo.InvariantCulture);
+            if (Form!.Left == Form.LeftWas) Form.Left = now;
+            (Form.Revision, Form.LeftWas) = (one.Revision, now);
+            return;
+        }
+
+        Nav.NavigateTo("/tablinum/consumables");
+    }
+}

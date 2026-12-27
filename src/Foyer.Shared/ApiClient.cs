@@ -29,12 +29,14 @@ public abstract class ApiClient(HttpClient http)
 
     protected async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
     {
-        using var request = new HttpRequestMessage(method, url);
-        if (body is not null)
-        {
-            request.Content = new StringContent(JsonFormatter.Default.Format(body), Encoding.UTF8, "application/json");
-        }
+        using var content = body is null ? null : new StringContent(JsonFormatter.Default.Format(body), Encoding.UTF8, "application/json");
+        return await SendContentAsync<T>(method, url, content, ct);
+    }
 
+    /// <summary>For a body too big to hold as a message.</summary>
+    protected async Task<T> SendContentAsync<T>(HttpMethod method, string url, HttpContent? body, CancellationToken ct) where T : IMessage, new()
+    {
+        using var request = new HttpRequestMessage(method, url) { Content = body };
         using var response = await http.SendAsync(request, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
         switch (response.StatusCode)
