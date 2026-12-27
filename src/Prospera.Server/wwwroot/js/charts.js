@@ -189,10 +189,20 @@
       down = above >= EDGE ? above : below + high <= low ? below : middle > window.innerHeight / 2 ? EDGE : low - high;
     }
     // Within the page, so that it moves with the chart as the page scrolls.
-    var over = tip.parentNode !== document.body; // it stays where it is on the screen
+    var over = tip.parentNode !== document.body; // in a panel it follows below
+    seen = box.top;
     tip.style.left = left + (over ? 0 : window.scrollX) + 'px';
     tip.style.top = down + (over ? 0 : window.scrollY) + 'px';
   }
+
+  // A panel scrolls inside the window, so there it is moved along with its chart.
+  var seen = 0;
+  document.addEventListener('scroll', function () {
+    if (!current || tip.parentNode === document.body) return;
+    var top = current.svg.getBoundingClientRect().top;
+    tip.style.top = parseFloat(tip.style.top) + top - seen + 'px';
+    seen = top;
+  }, { capture: true, passive: true });
 
   function unmark() {
     if (!current) return;
