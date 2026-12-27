@@ -349,7 +349,7 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
         account = closing;
         await AddBillAsync("Rent", cents: -200000, month: 12, day: 28);
 
-        var before = Pages.Words(await browser.ReadPageAsync($"/accounts/{closing.Id}"));
+        var before = Pages.Words(await browser.ReadPageAsync($"/accounts/{closing.Id}/close"));
         Assert.Contains("This recurring item uses it: Rent Next due 28 Dec 2026", before);
         Assert.Contains("won't be counted in safe to spend or the forecast", before);
 

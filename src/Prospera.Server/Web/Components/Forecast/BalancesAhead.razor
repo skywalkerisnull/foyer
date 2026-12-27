@@ -1,30 +1,18 @@
 @using Prospera.Server.Web.Components.Charts
-@if (accounts.Count == 0) { return; }
-<section class="panel" aria-labelledby="balances-ahead">
-    <div class="panel-head"><h2 id="balances-ahead">Account balances</h2><span class="soft small">Today to @ForecastShown.MonthName(Shown.Dates[^1]). Each has its own scale.</span></div>
+@if (accounts.Count == 0) { <section class="part"><p class="soft">Every account here is a debt.</p></section> return; }
+<section class="part" aria-labelledby="balances-ahead">
+    <h2 class="ahead-what" id="balances-ahead">Account balances</h2>
+    <p class="small soft">Today to @ForecastShown.MonthName(Shown.Dates[^1]). Each has its own scale.</p>
     @if (People.Count > 0)
     {
         <div class="legend">@foreach (var person in People) { <span class="key"><svg viewBox="0 0 26 8" aria-hidden="true"><line class="line @person.Line" x1="1" x2="25" y1="4" y2="4" /></svg>@person.Name</span> }</div>
         <p class="small soft">A joint account is divided by what each person owns of it, with @People[0].Name nearest the zero line. The top line is all of it.</p>
     }
-    <div class="multiples">
-        @foreach (var (at, account) in accounts)
-        {
-            <figure class="multiple">
-                <h3><a href="@Ask.Events(account: account.Id)">@account.Name</a></h3>
-                <p><span class="now">@MoneyText.Dollars(Run.Points[^1].BalancesCents[at])</span> <span class="then">from @MoneyText.Dollars(Run.Points[0].BalancesCents[at])</span></p>
-                @if (Owners(at) is { Count: > 0 } owners)
-                {
-                    <p class="small parts">@foreach (var person in owners) { <span><OwnerLabel Name="@person.Name" Order="person.Order" /> <span class="money">@MoneyText.Dollars(person.Points[^1].BalancesCents[at])</span></span> }</p>
-                    <LineChart Small="true" Stacked="true" Total="@(owners.Count > 1 ? account.Name : null)" Id="@($"balance-{at}")" Title="@($"{account.Name} at each month's end, {(owners.Count == 1 ? $"all {owners[0].Name}'s" : $"divided between {AccountText.List([.. owners.Select(p => p.Name)])}")}")" Series="@([.. owners.Select(p => new ChartSeries(p.Name, p.Line, p.Shown.Line(x => x.BalancesCents[at])))])" />
-                }
-                else
-                {
-                    <LineChart Small="true" Id="@($"balance-{at}")" Title="@($"{account.Name} at each month's end")" Series="@([new ChartSeries(account.Name, "s-base", Shown.Line(p => p.BalancesCents[at]))])" />
-                }
-            </figure>
-        }
-    </div>
+    <div class="multiples">@foreach (var (at, account) in accounts.Take(Few)) { @Multiple(at, account) }</div>
+    @if (accounts.Count > Few)
+    {
+        <details class="data-table"><summary>Show @(accounts.Count - Few) more</summary><div class="multiples">@foreach (var (at, account) in accounts.Skip(Few)) { @Multiple(at, account) }</div></details>
+    }
     <DataTable Columns="@([new("Account"), new("Today", true), .. Years.Select(y => new StackedTable.Column(ForecastShown.MonthName(y.Date.ToDay()), true)), .. People.Select(p => new StackedTable.Column(Part(p), true))])">
         @foreach (var (at, account) in accounts)
         {
@@ -40,6 +28,8 @@
 </section>
 
 @code {
+    private const int Few = 4;
+
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
     [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
     [Parameter, EditorRequired] public ForecastShown Shown { get; set; } = null!;
@@ -49,6 +39,21 @@
     private List<(int At, ForecastAccount Account)> accounts = [];
 
     protected override void OnParametersSet() => accounts = [.. Run.Accounts.Index().Where(a => !DebtsAhead.IsDebt(a.Item.Kind)).Select(a => (a.Index, a.Item))];
+
+    private RenderFragment Multiple(int at, ForecastAccount account) =>
+        @<figure class="multiple">
+            <h3><a href="@Ask.Events(account: account.Id)">@account.Name</a></h3>
+            <p><span class="now">@MoneyText.Dollars(Run.Points[^1].BalancesCents[at])</span> <span class="then">from @MoneyText.Dollars(Run.Points[0].BalancesCents[at])</span></p>
+            @if (Owners(at) is { Count: > 0 } owners)
+            {
+                <p class="small parts">@foreach (var person in owners) { <span><OwnerLabel Name="@person.Name" Order="person.Order" /> <span class="money">@MoneyText.Dollars(person.Points[^1].BalancesCents[at])</span></span> }</p>
+                <LineChart Small="true" Stacked="true" Total="@(owners.Count > 1 ? account.Name : null)" Id="@($"balance-{at}")" Title="@($"{account.Name} at each month's end, {(owners.Count == 1 ? $"all {owners[0].Name}'s" : $"divided between {AccountText.List([.. owners.Select(p => p.Name)])}")}")" Series="@([.. owners.Select(p => new ChartSeries(p.Name, p.Line, p.Shown.Line(x => x.BalancesCents[at])))])" />
+            }
+            else
+            {
+                <LineChart Small="true" Id="@($"balance-{at}")" Title="@($"{account.Name} at each month's end")" Series="@([new ChartSeries(account.Name, "s-base", Shown.Line(p => p.BalancesCents[at]))])" />
+            }
+        </figure>;
 
     /// <summary>Those who ever have something of an account in them; none when it stays empty.</summary>
     private List<PersonAhead> Owners(int at) => [.. People.Where(p => p.Points.Any(x => x.BalancesCents[at] != 0))];

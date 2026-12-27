@@ -1,0 +1,16 @@
+@page "/whatif/{id:guid}/delete"
+@attribute [Panel(Modal = true)]
+@inject ProsperaApiClient Api
+@if (scenario is null) { return; } @* still loading *@
+<PanelPage Title="@($"Delete {scenario.Name}?")" Back="@($"/whatif/{Id}")">
+    <p>Its changes go too. Your accounts and budget stay as they are.</p>
+    <PostForm Action="@($"/whatif/{Id}/delete")" Submit="Delete what-if" Danger="true" Keep="Keep it" Said="Deleted" />
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Scenario? scenario;
+
+    protected override async Task OnInitializedAsync() => scenario = await Api.GetScenarioAsync(Id.ToString());
+}

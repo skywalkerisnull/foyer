@@ -267,4 +267,10 @@ public sealed class Scene : IAsyncDisposable
         for (var shop = new DateOnly(2026, 9, 16); shop < Today; shop = shop.AddDays(7)) yield return SpendAsync(shop, -15_000, "Corner Grocer", "Groceries");
         for (var bill = new DateOnly(2026, 9, 10); bill < Today; bill = bill.AddMonths(1)) yield return SpendAsync(bill, -12_000, "Power Company", "Electricity and gas");
     }
+
+    /// <summary>The address of a goal, by its name.</summary>
+    public async Task<string> GoalAsync(string name) => $"/goals/{(await Api.CallAsync<ListGoalsResponse>(HttpMethod.Get, "/v1/goals")).Goals.Single(g => g.Name == name).Id}";
+
+    /// <summary>The address that a what-if's first change is under.</summary>
+    public async Task<string> ChangeAsync(string scenario) => $"{scenario}/changes/{(await Api.CallAsync<Scenario>(HttpMethod.Get, "/v1/scenarios" + scenario["/whatif".Length..])).Changes[0].Id}";
 }

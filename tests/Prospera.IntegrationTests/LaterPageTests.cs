@@ -39,10 +39,13 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
 
     [Theory]
     [InlineData("/", "New roof")]
-    [InlineData("/goals", "aria-labelledby=\"goal-")]
+    [InlineData("/goals", "id=\"goal-")]
     [InlineData("/forecast", "id=\"cash-flow-narrow\"")]
-    [InlineData("/whatif", "id=\"compare-narrow\"")]
-    [InlineData("/whatif/{id}", "id=\"worth-chart-narrow\"")]
+    [InlineData("/whatif", "id=\"cash-compare-narrow\"")]
+    [InlineData("/whatif?show=worth", "id=\"compare-narrow\"")]
+    [InlineData("/whatif/{id}?show=worth", "id=\"worth-chart-narrow\"")]
+    [InlineData("/forecast/details", "class=\"stack\"")]
+    [InlineData("/forecast/tax", "No tax is worked out yet.")]
     public async Task Figures_come_later_only_when_they_arent_remembered_and_a_script_can_fetch_them(string address, string figures)
     {
         address = address.Replace("{id}", scenario.Id, StringComparison.Ordinal);
@@ -86,7 +89,7 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task A_refused_form_and_a_form_that_was_asked_for_come_whole()
     {
         browser.DefaultRequestHeaders.Add("Cookie", Script);
-        var goals = await browser.ReadPageAsync("/goals");
+        var goals = await browser.ReadPageAsync("/goals/add");
         await ChangeAsync();
 
         using var refused = await browser.SendAsync(Pages.FormRequest(goals, "/goals/add", ("name", "")), Ct);
@@ -94,7 +97,7 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.DoesNotContain(Waiting, await refused.ReadHtmlAsync(), StringComparison.Ordinal);
         await ChangeAsync();
-        Assert.DoesNotContain(Waiting, await browser.ReadPageAsync($"/whatif/{scenario.Id}?add=rates"), StringComparison.Ordinal);
+        Assert.DoesNotContain(Waiting, await browser.ReadPageAsync($"/whatif/{scenario.Id}/changes/add?add=rates"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -136,11 +139,13 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task What_is_compared_is_in_one_line()
+    public async Task What_is_compared_is_ticked_with_its_line_and_what_it_comes_to()
     {
         var page = await browser.ReadPageAsync($"/whatif?chosen=true&with={scenario.Id}&years=5");
 
-        Assert.Contains("Comparing 1 of 1 what-if, 5 years", Pages.Words(page), StringComparison.Ordinal);
+        Assert.Matches($"name=\"with\" value=\"{scenario.Id}\" checked", page);
+        Assert.Contains("<line class=\"line s-1\"", page, StringComparison.Ordinal);
+        Assert.Matches("aria-current=\"(page|true)\"[^>]*>5 years", page);
     }
 
     /// <summary>Any change, so that no forecast is remembered.</summary>

@@ -45,7 +45,7 @@ internal static class SearchPlaces
         new("Add a transaction", "/transactions/add", "/transactions/add", "plus", "new transaction spent record enter"),
         new("Add a bill", "/recurring?add=bill", "/recurring", "plus", "new bill regular payment subscription"),
         new("Add income", "/recurring?add=income", "/recurring", "plus", "new pay salary wages"),
-        new("Add a goal", "/goals", "/goals", "plus", "new goal target save"),
+        new("Add a goal", "/goals/add", "/goals", "plus", "new goal target save"),
         new("Add a buy", "/shares/add?kind=buy", "/shares/add", "plus", "buy bought purchase shares stocks etf"),
         new("Record a dividend", "/shares/add?kind=dividend", "/shares/add", "plus", "dividend dividends distribution shares stocks etf franking"),
         new("Share prices", "/shares/prices", "/shares/prices", "shares", "price prices paste update stocks etf ticker"),

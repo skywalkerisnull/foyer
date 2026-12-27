@@ -1,14 +1,11 @@
 @using Prospera.Server.Web.Components.Charts
-<section class="panel" aria-labelledby="ahead">
-    <h2 class="networth-label" id="ahead">@Whose net worth in @LongMonth(Last.Date.ToDay())</h2>
-    <span class="safe-figure">@MoneyText.Dollars(Last.NetWorthCents)</span>
+<section class="part" aria-labelledby="ahead">
+    <h2 class="ahead-what" id="ahead">@Whose net worth in @LongMonth(Last.Date.ToDay())</h2>
+    <p class="big num safe-figure">@MoneyText.Dollars(Last.NetWorthCents)</p>
     <p>
         @if (Change == 0) { <span>No change</span> }
         else { <span class="delta @(Change > 0 ? "delta--up" : "delta--down")">@(Change > 0 ? "Up" : "Down") <span class="money">@MoneyText.Dollars(Math.Abs(Change))</span></span> }
-        @(" ")<span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <a href="@Ask.Events()">See the events behind this</a>
-    </p>
-    <p class="small soft">In the dollars of that time, when prices will be higher too.</p>
-    @if (Rough > 0) { <p>This is a rough start: <a href="#next">@(Rough == 1 ? "one detail" : $"{Rough} details") would make it more accurate</a>.</p> }
+        @(" ")<span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <Explain Label="What those dollars are worth">In the dollars of that time, when prices will be higher too.@if (Rough > 0) { <text> This is a rough start: @(Rough == 1 ? "one detail" : $"{Rough} details") would make it more accurate.</text> }</Explain></p>
     <LineChart Id="net-worth" Title="@($"{Whose} net worth at each month's end")" Series="Lines" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
         <Table>
             <DataTable Columns="@([new("Month end"), .. People.Select(p => new StackedTable.Column(p.Name, true)), new("Assets", true), new("Debts", true), new("Net worth", true)])">
@@ -36,8 +33,9 @@
     [Parameter, EditorRequired] public IReadOnlyList<PersonAhead> People { get; set; } = [];
     /// <summary>"Household", or "Alex's".</summary>
     [Parameter, EditorRequired] public string Whose { get; set; } = "";
-    /// <summary>How many details are missing.</summary>
-    [Parameter] public int Rough { get; set; }
+
+    /// <summary>How many details would make it more accurate.</summary>
+    [Parameter, EditorRequired] public int Rough { get; set; }
 
     private ForecastPoint First => Shown.Point(0);
     private ForecastPoint Last => Shown.Point(Shown.Dates.Count - 1);

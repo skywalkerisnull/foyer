@@ -17,13 +17,22 @@ public sealed record ForecastAsk(int Years, string PersonId)
     /// <summary>Whether the household's graphs show each person, as the address or this browser's cookie says; null when neither does.</summary>
     public bool? EachPerson { get; init; }
 
+    /// <summary>Which graph the page shows, a slug of <see cref="Views"/>; empty for the first.</summary>
+    public string Show { get; init; } = "";
+
+    /// <summary>The page's graphs, one at a time.</summary>
+    public static readonly IReadOnlyList<(string Slug, string Name)> Views = [("", "Cash"), ("balances", "Balances"), ("worth", "Net worth"), ("debts", "Debts")];
+
     /// <summary>From an address, where anything unknown is left out.</summary>
     public static ForecastAsk Of(string? years, string? who, HouseholdNames names) =>
         new(int.TryParse(years, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && Periods.Contains(number) ? number : 0, names.People.Any(p => p.Id == who) ? who! : "");
 
     /// <summary>The forecast page's, or its file's: the address decides, then what this browser last chose.</summary>
     public static ForecastAsk Of(HttpRequest request, HouseholdNames names) =>
-        Of(request.Query["years"], request.Query["who"], names) with { EachPerson = request.Query["people"].ToString() switch { "1" => true, "0" => false, _ => PeopleInGraphs.IsOn(request) ? true : null } };
+        Of(request.Query["years"], request.Query["who"], names) with { EachPerson = request.Query["people"].ToString() switch { "1" => true, "0" => false, _ => PeopleInGraphs.IsOn(request) ? true : null }, Show = ShowOf(request) };
+
+    /// <summary>The graph a request's address asks for.</summary>
+    public static string ShowOf(HttpRequest request) => Views.FirstOrDefault(v => v.Slug == request.Query["show"], Views[0]).Slug;
 
     /// <summary>Whether the graphs can show each person: for a household of two or three. More can't be told apart.</summary>
     public bool CanShowEach(HouseholdNames names) => PersonId.Length == 0 && names.People.Count is 2 or 3;
@@ -32,7 +41,7 @@ public sealed record ForecastAsk(int Years, string PersonId)
 
     public RunForecastRequest ToRequest(HouseholdNames names) => new() { Years = Years, PersonId = PersonId, ByPerson = ShowsEach(names) };
 
-    public string Page => ScenarioId.Length > 0 ? ScenarioForms.Url(ScenarioId, Years) : "/forecast" + Query(("people", EachPerson switch { true => "1", false => "0", _ => "" }));
+    public string Page => ScenarioId.Length > 0 ? ScenarioForms.Url(ScenarioId, Years) : "/forecast" + Query(("show", Show), ("people", EachPerson switch { true => "1", false => "0", _ => "" }));
 
     /// <summary>The events a figure adds up. Without any narrowing, all of them.</summary>
     /// <param name="tax">Whose refunds and tax bills; empty for every event.</param>

@@ -1,19 +1,18 @@
 @* What the forecast had to do without: the most useful detail first, then the rest, then what it took from the past. *@
 @if (Gaps.Count == 0) { return; }
-<section class="panel" id="next" aria-labelledby="next-head">
-    <h2 id="next-head">@(steps.Count > 0 ? "Make this more accurate" : "What this is based on")</h2>
+<div class="stack">
     @if (steps.Count > 0)
     {
         var first = steps[0];
-        <p>Everything here works without these details, but they make it more accurate. This one matters most.</p>
-        <h3>@Heading(first)</h3>
+        <p class="soft">This one matters most.</p>
+        <h2>@Heading(first)</h2>
         @if (first.HistoryFrom is not null) { <p><strong>@Weekly(first)</strong>, over @DayText.Short(first.HistoryFrom) to @DayText.Short(first.HistoryTo).</p> }
         <p>@first.Message</p>
-        <div class="actions"><a class="btn btn--primary" href="@Link(first).Href">@Link(first).Text</a></div>
+        <div class="actions"><PanelLink Class="btn btn--primary" Href="@Link(first).Href" Query="@ComesBack(Link(first).Href)">@Link(first).Text</PanelLink></div>
     }
     @if (steps.Count > 1)
     {
-        <h3>After that</h3>
+        <h2>After that</h2>
         <ul class="list list--steps">@foreach (var gap in steps.Skip(1).Take(FewSteps)) { @Row(gap) }</ul>
         if (steps.Count - 1 > FewSteps)
         {
@@ -22,11 +21,11 @@
     }
     @if (assumed.Count > 0)
     {
-        if (steps.Count > 0) { <h3>What it is based on</h3> }
+        if (steps.Count > 0) { <h2>What it is based on</h2> }
         <p>@Based</p>
         <details class="data-table"><summary>@(assumed.Count == 1 ? "Show what was assumed" : $"Show all {assumed.Count}")</summary><ul class="list list--steps">@foreach (var gap in assumed) { @Row(gap) }</ul></details>
     }
-</section>
+</div>
 
 @code {
     private const int FewSteps = 3;
@@ -49,6 +48,13 @@
     /// <summary>The gaps that a detail fills, by how much each is likely to change the forecast.</summary>
     public static List<ForecastGap> Steps(IEnumerable<ForecastGap> gaps, HouseholdNames names) =>
         [.. gaps.Select(g => (Gap: g, Order: Order(g, names))).Where(g => g.Order is not null).OrderBy(g => g.Order).ThenByDescending(g => Size(g.Gap, names)).Select(g => g.Gap)];
+
+    /// <summary>What this is called: there may be nothing left to add.</summary>
+    public static string Title(IEnumerable<ForecastGap> gaps, HouseholdNames names) => Steps(gaps, names).Count > 0 ? "Make this more accurate" : "What this is based on";
+
+    /// <summary>In a line: how many details are missing, and the first.</summary>
+    public static string Brief(IEnumerable<ForecastGap> gaps, HouseholdNames names) =>
+        Steps(gaps, names) is { Count: > 0 } steps ? $"{(steps.Count == 1 ? "One detail" : $"{steps.Count} details, first")}: {Heading(steps[0])}" : "Averages of your past weeks";
 
     private static int? Order(ForecastGap gap, HouseholdNames names) => gap.Kind switch
     {
@@ -101,6 +107,9 @@
         _ => gap.Name,
     };
 
+    /// <summary>Whether saving there comes back to the forecast, which then has the same graph and years.</summary>
+    private static bool ComesBack(string href) => href.Contains(ForecastForms.FromForecast, StringComparison.Ordinal);
+
     /// <summary>Where the detail is entered. From there, saving comes back.</summary>
     private (string Href, string Text) Link(ForecastGap gap) => gap.Kind switch
     {
@@ -109,13 +118,13 @@
         ForecastGapKind.NoBalance => ($"/accounts/{gap.AccountId}", "Record a value"),
         ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast", "See its details"),
         ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.SetAsideSpent or ForecastGapKind.EnvelopeFreed => ("/week/settings", "See the envelopes"),
-        ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => ($"/recurring?edit={gap.ItemId}&{ForecastForms.FromForecast}{(gap.Kind is ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed ? "#pay" : "")}", gap.Kind == ForecastGapKind.PayAmountNotUsed ? "Change pay details" : gap.Kind == ForecastGapKind.NoPayDetails ? "Add pay details" : "Say whose it is"),
+        ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => ($"/recurring/{gap.ItemId}?{ForecastForms.FromForecast}{(gap.Kind is ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed ? "#pay" : "")}", gap.Kind == ForecastGapKind.PayAmountNotUsed ? "Change pay details" : gap.Kind == ForecastGapKind.NoPayDetails ? "Add pay details" : "Say whose it is"),
         ForecastGapKind.RepaidByTerms => ($"/accounts/{gap.AccountId}#forecast", "See its terms"),
-        ForecastGapKind.IncomeFromHistory => ("/recurring?add=income", "Add a pay"),
-        ForecastGapKind.TransfersFromHistory or ForecastGapKind.EnvelopeTransfer => ("/recurring?add=transfer", "Add a transfer"),
+        ForecastGapKind.IncomeFromHistory => ("/recurring/add?kind=income", "Add a pay"),
+        ForecastGapKind.TransfersFromHistory or ForecastGapKind.EnvelopeTransfer => ("/recurring/add?kind=transfer", "Add a transfer"),
         ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => ("/transfers", "Link transfers"),
         ForecastGapKind.UnsortedSpending => ("/transactions?uncategorised=true", "Sort them"),
-        ForecastGapKind.SuperLeftOut => ($"/recurring?edit={gap.ItemId}&{ForecastForms.FromForecast}#pay", "Choose a super account"),
+        ForecastGapKind.SuperLeftOut => ($"/recurring/{gap.ItemId}?{ForecastForms.FromForecast}#pay", "Choose a super account"),
         ForecastGapKind.DividendsReinvested => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast", "Choose an account"),
         ForecastGapKind.DueLeftOut when gap.ItemId.Length == 0 => ($"/transactions?account_id={gap.AccountId}", "See its transactions"),
         ForecastGapKind.LateIncome or ForecastGapKind.LatePaidFirst or ForecastGapKind.DueLeftOut => ("/recurring", "See it"),
@@ -130,7 +139,7 @@
                 @if (gap.HistoryFrom is not null) { <small>@Weekly(gap), over @DayText.Short(gap.HistoryFrom) to @DayText.Short(gap.HistoryTo)</small> }
                 <small>@gap.Message</small>
             </span>
-            <a href="@Link(gap).Href">@Link(gap).Text</a>
+            <PanelLink Href="@Link(gap).Href" Query="@ComesBack(Link(gap).Href)">@Link(gap).Text</PanelLink>
         </li>;
 
     private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind == ForecastGapKind.TransfersFromHistory ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");

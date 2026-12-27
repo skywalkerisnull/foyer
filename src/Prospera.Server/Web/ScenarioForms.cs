@@ -105,9 +105,12 @@ internal static class ScenarioForms
         return given.Count == 0 ? "" : "?" + string.Join('&', given);
     }
 
-    /// <summary>The page over the period it had, without the form that was open.</summary>
+    /// <summary>The years in an address; 0 for as many as the assumptions say.</summary>
+    public static int PeriodOf(string? years) => int.TryParse(years, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) && ForecastAsk.Periods.Contains(number) ? number : 0;
+
+    /// <summary>The page over the period and with the graph it had, without what its panel's address says besides.</summary>
     private static IResult Done(HttpContext context, Guid id) =>
-        Results.Redirect(LocalUrl.Safe(Url(id.ToString(), int.TryParse(context.Request.Query["years"], out var years) ? years : 0)));
+        Results.Redirect(LocalUrl.Safe(Url(id.ToString(), PeriodOf(context.Request.Query["years"]), ("show", context.Request.Query["show"].ToString()))));
 }
 
 /// <summary>Reads a change, as ScenarioFields asks for it.</summary>

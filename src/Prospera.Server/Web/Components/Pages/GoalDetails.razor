@@ -1,0 +1,98 @@
+@page "/goals/{id:guid}"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Forecast
+@using Prospera.Server.Web.Components.Goals
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (named is null) { return; } @* still loading *@
+<PanelPage Title="@named.Name" Subtitle="@Wanted" Back="/goals">
+    <ChildContent>
+        <LaterPart Id="goal" Waits="goal is null">
+            <Shape><ShapePanel Title="How it is going" Lines="4" LinesOnPhone="2" Chart="lines" /></Shape>
+            <ChildContent>
+                <div class="goal-now">
+                    <p><span class="big num">@MoneyText.Format(goal!.NowCents)</span> <span class="soft">@(goal.IsDebt ? "owed" : $"of {MoneyText.Format(named.TargetCents)}")</span></p>
+                    <GoalStatusBadge Goal="goal" Today="today" />
+                    <div class="bar" aria-hidden="true"><span class="bar-fill" style="width:@GoalFigures.Percent(goal)"></span></div>
+                    <p class="row-meta">@GoalFigures.Percent(goal) of the way@(goal.IsDebt ? $" from the most owed, {MoneyText.Format(goal.StartCents)}" : ""), @(goal.IsDebt ? "on" : "in")@(" ")@if (envelope is null) { <a href="/accounts/@named.AccountId">@names.AccountName(named.AccountId)</a> }
+                        else { <a href="/week/envelopes/@envelope.Id">@envelope.Name</a><text> in @envelopes.BudgetOf(envelope.Id)</text> }</p>
+                </div>
+                @if (goal.OverCents > 0) { <p><span class="state state--problem state--long"><Icon Name="alert" />The envelope is over by @MoneyText.Format(goal.OverCents)</span></p> }
+                @if (GoalText.Outlook(goal, today) is { Length: > 0 } outlook) { <p>@outlook</p> }
+                @if (GoalText.Spare(goal, envelopes.BudgetOf(named.EnvelopeId)) is { Length: > 0 } spare) { <p>@spare</p> }
+                @if (envelope is not null && goal.ExtraWeeklyCents > 0)
+                {
+                    <p>@if (GoalForms.CanRaise(envelope, today)) { <PanelLink Href="@($"/goals/{Id}/amount")" Class="btn" Query="false">Raise the weekly amount</PanelLink> }
+                        else { <a class="btn" href="/week/envelopes/@envelope.Id">Change its weekly amounts</a> }</p>
+                }
+                <GoalChart Goal="goal" Today="today" />
+                @if (GoalText.Pace(goal) is { Length: > 0 } pace) { <p class="small soft">@pace</p> }
+                @if (ahead.Count > 0)
+                {
+                    <div class="goal-order">
+                        <p class="small">@Upper(envelope?.Name ?? names.AccountName(named.AccountId)) fills @AccountText.List([.. ahead.Select(g => g.Goal.Name)]) first. Only what is above that counts here.</p>
+                        <PostButton Action="@($"/goals/{Id}/move")" Label="@($"Fill before {ahead[^1].Goal.Name}")" Said="Moved"><input type="hidden" name="position" value="@ahead[^1].Goal.Position" /></PostButton>
+                    </div>
+                }
+                @if (envelopes.Budget(goal.SetAsideBudgetId) is { } holding) { <p class="small soft">@GoalText.SetAside(goal, BudgetText.Budget(holding.Name), holding.AccountIds.Count)</p> }
+                @if (goal.Plan.Count > 0) { <p class="small soft">Your plan is the envelope's weekly amounts going on, less the bills known to come from it. Other spending from it isn't known yet, so it isn't counted.</p> }
+                @if (goal.Forecast.Count + goal.Plan.Count > 0) { <EstimateNote /> }
+                else if (refused.Length > 0 && !GoalText.IsEnvelope(goal)) { <p class="small soft">There is no forecast for this goal. @refused</p> }
+            </ChildContent>
+        </LaterPart>
+        @if (goal is null) { <LaterWords /> }
+    </ChildContent>
+    <Foot>
+        <PanelLink Href="@($"/goals/{Id}/edit")" Class="btn btn--primary" Query="false">Change goal</PanelLink>
+        <a class="btn" href="/whatif">Try a what-if</a>
+        <PanelLink Href="@($"/goals/{Id}/delete")" Class="btn btn--quiet" Query="false">Delete</PanelLink>
+    </Foot>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private Goal? named;
+    /// <summary>Null while its figures are still to come.</summary>
+    private GoalProgress? goal;
+    private Envelope? envelope;
+    /// <summary>The goals that its account or envelope fills first.</summary>
+    private List<GoalProgress> ahead = [];
+    private HouseholdNames names = null!;
+    private GoalEnvelopes envelopes = null!;
+    private string refused = "";
+    private DateOnly today;
+
+    private string Wanted => (named!.TargetCents == 0 ? "Paid off" : goal?.IsDebt == true ? $"Down to {MoneyText.Format(named.TargetCents)}" : MoneyText.Format(named.TargetCents))
+        + (named.TargetDate is { } by ? $" by {DayText.Short(by)}" : ", no date set");
+
+    private static string Upper(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        Api.OnlyRemembered = Later.MayBe(Context.Request);
+        var (known, progress) = (HouseholdNames.LoadAsync(Api), Api.ListGoalProgressAsync(wholeHistory: true));
+        envelopes = await GoalEnvelopes.LoadAsync(Api, today);
+        names = await known;
+        Goal? found;
+        try
+        {
+            var all = (await progress).Goals;
+            refused = (await progress).ForecastRefused;
+            goal = all.FirstOrDefault(g => g.Goal.Id == Id.ToString());
+            found = goal?.Goal;
+            if (goal is { IsDebt: false }) ahead = [.. all.TakeWhile(g => g != goal).Where(g => GoalText.ShareAPlace(g.Goal, goal.Goal))];
+        }
+        catch (ApiNotReadyException)
+        {
+            found = (await Api.ListGoalsAsync()).FirstOrDefault(g => g.Id == Id.ToString());
+        }
+
+        if (found is null) throw new ApiNotFoundException();
+        envelope = envelopes.Find(found.EnvelopeId);
+        named = found;
+    }
+}
