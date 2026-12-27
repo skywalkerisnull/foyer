@@ -117,6 +117,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 {
                     var link = page.Locator($"#app a[data-panel][href='{href}']").First;
                     await link.EvaluateAsync("a => { for (let fold = a.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true; }");
+                    await link.EvaluateAsync("a => { for (let fold = a.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true; }");
                     if (await link.EvaluateAsync<string?>("a => a.closest('[popover]')?.id") is { } menu) await page.ClickAsync($"[popovertarget='{menu}']");
                     await link.ClickAsync();
                     await Assertions.Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
@@ -144,6 +145,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 await page.EvaluateAsync(Checks.Shorten);
                 // Half faded in, nothing has its own colours.
                 await page.EvaluateAsync("Promise.allSettled(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished))");
+                // Half faded in, nothing has its own colours.
+                await page.EvaluateAsync("Promise.allSettled(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished))");
                 var axe = await page.RunAxe(new AxeRunOptions { ResultTypes = [ResultType.Violations] });
                 Assert.NotEmpty(axe.Passes);
                 wrong.AddRange(axe.Violations.Select(v => $"{on} {url}{over}: {v.Id}: {v.Help}: {string.Join(" | ", v.Nodes.Take(3).Select(n => n.Html))}"));
@@ -151,6 +154,6 @@ public sealed class PageCheckTests(E2eFixture fixture)
         }
     }
 
-    /// <summary>An address without its query, and with any id left open: /people/…/rename.</summary>
-    private static string ShapeOf(string href) => System.Text.RegularExpressions.Regex.Replace(href.Split('?', '#')[0], "[0-9a-f]{8}-[0-9a-f-]{27}", "…");
+    /// <summary>An address without its query, and with any id or date left open: /people/…/rename.</summary>
+    private static string ShapeOf(string href) => System.Text.RegularExpressions.Regex.Replace(href.Split('?', '#')[0], "[0-9a-f]{8}-[0-9a-f-]{27}|[0-9]{4}-[0-9]{2}-[0-9]{2}", "…");
 }
