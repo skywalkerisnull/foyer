@@ -8,7 +8,7 @@ namespace Mise.IntegrationTests;
 /// <c>extra_dishes</c>: recipes cooked with another though no planned meal serves them together (the start sheet's "Cook with…").
 /// GetCookPlan merges them; StartCookSession stores them as the session's dishes, re-planned on every read; finishing still works.
 /// </summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class CookWithApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

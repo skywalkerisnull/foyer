@@ -6,7 +6,7 @@ namespace Mise.IntegrationTests;
 
 /// <summary>A planned roast's weight and doneness (<c>:roast</c>, <c>weight_grams</c> and <c>doneness</c> on create), over
 /// REST, and a roast dish with its weight cooked with its meal (GetCookPlan, StartCookSession).</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class MealRoastApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

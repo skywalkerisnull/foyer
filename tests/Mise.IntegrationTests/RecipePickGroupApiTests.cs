@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>"Pick from these" groups on a recipe's lines, over REST.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class RecipePickGroupApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

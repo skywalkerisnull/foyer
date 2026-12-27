@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Mise.IntegrationTests;
 
 /// <summary>What a phone saves, and the changes it sends later.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class OfflineDataTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

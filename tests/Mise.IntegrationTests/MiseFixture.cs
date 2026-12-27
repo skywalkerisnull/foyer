@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Mise.Server.Web;
 using Testcontainers.PostgreSql;
@@ -49,9 +50,18 @@ public sealed class MiseFixture : IAsyncLifetime
         await oidc.DisposeAsync();
     }
 
+    /// <summary>Says why, before tests of who's eating start failing for no reason anyone can see.</summary>
+    private async Task CheckRoomAsync()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var people = await scope.ServiceProvider.GetRequiredService<Mise.Server.Data.MiseDbContext>().People.CountAsync();
+        Assert.True(people < 90, $"{people} people in one test household, and servings stop at 100. Move a class to another MiseCollection, or add one.");
+    }
+
     /// <summary>An API client carrying a token whose role is chosen by scope: parent, child or nobody.</summary>
     public async Task<HttpClient> ApiClientAsync(string? role)
     {
+        await CheckRoomAsync();
         var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
         if (role is not null)
         {
@@ -174,11 +184,25 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
     public RecordingPushTransport Pushes { get; } = new();
 }
 
-[CollectionDefinition(Name)]
-public sealed class MiseCollection : ICollectionFixture<MiseFixture>
+/// <summary>
+/// Households the test classes share, each with a database of its own, running side by side. More than one, because every class adds people, and
+/// "everyone home" can't be more than 100 servings.
+/// </summary>
+public static class MiseCollection
 {
-    public const string Name = "mise";
+    public const string First = "mise-1";
+    public const string Second = "mise-2";
+    public const string Third = "mise-3";
 }
+
+[CollectionDefinition(MiseCollection.First)]
+public sealed class FirstHousehold : ICollectionFixture<MiseFixture>;
+
+[CollectionDefinition(MiseCollection.Second)]
+public sealed class SecondHousehold : ICollectionFixture<MiseFixture>;
+
+[CollectionDefinition(MiseCollection.Third)]
+public sealed class ThirdHousehold : ICollectionFixture<MiseFixture>;
 
 /// <summary>Knows cocoa powder; "down" isn't answering.</summary>
 public sealed class CannedProductSearch : Mise.Server.Coles.IProductSearch

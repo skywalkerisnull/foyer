@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Mise.IntegrationTests;
 
 /// <summary>Pick-and-mix meals: dishes served with a planned meal, and the snacks and supper slots.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class DishesApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
