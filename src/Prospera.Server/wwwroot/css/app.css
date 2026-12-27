@@ -284,7 +284,7 @@ html:has(.over[open]) body { padding-right: var(--bar-w, 0); }   /* js/panel.js 
 /* The last form's buttons stand in the foot, whatever its length, and stay in sight while it scrolls. */
 .over-body > .form:last-child { flex: 1 0 auto; display: flex; flex-direction: column; }
 .over-body > .form:last-child > .actions { position: sticky; bottom: calc(-1 * var(--s-5)); z-index: 2; margin: auto calc(-1 * var(--s-5)) calc(-1 * var(--s-5)); padding: var(--s-3) var(--s-5) calc(var(--s-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--c-line); background: var(--c-raised); }
-.main--panel .over-body > .form:last-child > .actions { background: var(--c-surface); border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
+.main--panel .over-body > .form:last-child > .actions { position: static; background: var(--c-surface); border-radius: 0 0 var(--r-sheet) var(--r-sheet); }
 .main--panel .over-body { overflow: visible; }
 .over-body > .form:last-child > .actions > .btn { flex: 1; }
 /* "Discard what you typed?", in place of the foot */
