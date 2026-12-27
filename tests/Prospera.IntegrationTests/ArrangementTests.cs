@@ -92,7 +92,7 @@ public class ArrangementTests(Services services)
         await RefusedAsync(child, api, "closed", HttpStatusCode.NotFound);
         await NotMentionedAsync(child);
 
-        // Even when Settings opens it to everyone.
+        // Even if the table says it opens to everyone: it says itself that it has nothing for children.
         await using (var db = NpgsqlDataSource.Create(foyer.Database))
         {
             await using var open = db.CreateCommand("UPDATE home.parts SET adults_only = false WHERE id = 'prospera'");
@@ -100,7 +100,7 @@ public class ArrangementTests(Services services)
         }
 
         await Arrangement.SettleAsync();
-        await RefusedAsync(child, api, "opened", null);
+        await RefusedAsync(child, api, "opened", HttpStatusCode.NotFound);
         Assert.DoesNotContain(Name, await FoundAsync(child), StringComparison.Ordinal);
         var home = await child.GetStringAsync("/", Ct);
         Assert.DoesNotContain(Card, home, StringComparison.Ordinal);
