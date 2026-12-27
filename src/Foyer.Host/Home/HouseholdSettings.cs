@@ -32,7 +32,7 @@ internal sealed class LiveSettings : ConfigurationProvider, IConfigurationSource
 internal sealed record SettingRow(string? Value, string? Usual, string? ChangedBy, DateTimeOffset? ChangedAt);
 
 /// <summary>Reads and writes <c>home.settings</c>, and keeps this container's configuration in step with it.</summary>
-internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, TimeProvider clock, ILogger<HouseholdSettings> log)
+internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, TimeProvider clock)
 {
     private readonly SemaphoreSlim turn = new(1, 1);
 
@@ -62,9 +62,9 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             var chosen = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
             foreach (var (part, setting) in modules.Settings)
             {
-                if (rows.GetValueOrDefault(setting.Id) is not { } row || (row.Value ?? (IsOurs(part) ? null : row.Usual)) is not { } value) continue;
-                if (setting.Read(value) is { } good) chosen[setting.Key] = good;
-                else if (!live.TryGet(setting.Key, out _)) log.LogDebug("What's kept for {Setting} isn't one it can have in this version.", setting.Id);
+                // Always said, so that code reads just what the page shows: not something the container was given that it can't be.
+                var row = rows.GetValueOrDefault(setting.Id);
+                if ((setting.Read(row?.Value) ?? (IsOurs(part) ? Beneath(setting) : setting.Read(row?.Usual))) is { } value) chosen[setting.Key] = value;
             }
 
             live.Apply(chosen);
@@ -93,13 +93,11 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     public async Task ChooseAsync(Setting setting, string value, Guid? by, CancellationToken ct)
     {
         await using (var command = data.CreateCommand("""
-            INSERT INTO home.settings AS s (id, value, changed_by, changed_at) VALUES ($1, nullif($2, $3), $4, $5)
-            ON CONFLICT (id) DO UPDATE SET value = nullif($2, coalesce(s.usual, $3)), changed_by = excluded.changed_by, changed_at = excluded.changed_at
+            UPDATE home.settings SET value = nullif($2, usual), changed_by = $3, changed_at = $4 WHERE id = $1
             """))
         {
             command.Parameters.Add(new() { Value = setting.Id });
             command.Parameters.Add(new() { Value = value });
-            command.Parameters.Add(new() { Value = setting.Usual });
             command.Parameters.Add(new() { Value = (object?)by ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
             command.Parameters.Add(new() { Value = clock.GetUtcNow() });
             await command.ExecuteNonQueryAsync(ct);
@@ -140,7 +138,7 @@ internal sealed class SettingsWatch(HouseholdSettings settings, TimeProvider clo
                     await settings.TakeUpAsync(stopping);
                     failing = false;
                 }
-                catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     if (!failing) log.LogWarning(ex, "Couldn't read the household's settings. The last known hold.");
                     failing = true;

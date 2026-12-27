@@ -16,15 +16,15 @@
             <h2>Parts</h2>
             @foreach (var p in parts)
             {
-                <form class="li part" method="post" action="/settings/part">
+                <form class="li part now" method="post" action="/settings/part">
                     <AntiforgeryToken />
                     <input type="hidden" name="id" value="@p.Id" />
                     <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
                     <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small></span>
                     <label class="only"><span class="unseen">Who can open @p.Name</span>
-                        <select name="who"><option value="everyone" selected="@(!p.AdultsOnly)">Everyone</option><option value="adults" selected="@p.AdultsOnly">Adults</option></select>
+                        <select id="who-@p.Id" name="who"><option value="everyone" selected="@(!p.AdultsOnly)">Everyone</option><option value="adults" selected="@p.AdultsOnly">Adults</option></select>
                     </label>
-                    <label class="onoff"><input class="sw2" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
+                    <label class="onoff"><input class="sw2" id="on-@p.Id" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
                     <button class="btn save">Save</button>
                 </form>
             }

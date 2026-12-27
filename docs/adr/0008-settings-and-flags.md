@@ -22,6 +22,8 @@ files that must agree. New features also need a way to be turned off without a d
 ## Consequences
 
 - A setting is the household's. What's one person's stays with them: notifications, light or dark, what they may do.
-- A value this version can't have (a choice since removed) is passed over, not an error.
+- A value this version can't have, chosen or given to the container, is passed over for what's usual, so what the page shows is what's in use.
+- A setting whose part hasn't started with this version isn't shown yet: what's usual there isn't known.
+- Changing the time zone moves when reminders come. One already sent isn't sent again: they're remembered by the clock on the wall.
 - Turning assistants off (`home.assistants`) refuses every assistant's token at the door, in every container.
 - Few settings. One that nobody would change is a constant.

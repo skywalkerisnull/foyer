@@ -128,7 +128,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "settings");
         var specials = page.GetByRole(AriaRole.Switch, new() { Name = "Specials" });
         // The button is only for a browser that needs it.
-        await Expect(page.Locator(".part .save:visible")).ToHaveCountAsync(script ? 0 : await page.Locator(".part").CountAsync());
+        await Expect(page.Locator(".part .save:visible")).ToHaveCountAsync(await page.Locator(script ? ".part:not(.now)" : ".part").CountAsync());
         await specials.ClickAsync();
         await SaveAsync("alpha.specials");
         await Expect(page.Locator("[id='alpha.specials']")).ToContainTextAsync("Changed by alex on");
@@ -137,10 +137,23 @@ public class ShellJourneyTests(Services services, Browser browser)
         await SaveAsync("alpha.specials");
         await Expect(page.Locator("[id='alpha.specials']")).Not.ToContainTextAsync("Changed by");
         await Expect(specials).Not.ToBeCheckedAsync();
-        await page.GetByLabel("Cooking").SelectOptionAsync("curry");
-        await SaveAsync("alpha.style");
+        if (script)
+        {
+            await Expect(specials).ToBeFocusedAsync();
+            // A list by keyboard changes at each key: nothing is saved until it's said.
+            await page.GetByLabel("Time zone", new() { Exact = true }).FocusAsync();
+            await page.Keyboard.PressAsync("ArrowDown");
+            await page.Keyboard.PressAsync("ArrowDown");
+            await Expect(page.GetByLabel("Time zone", new() { Exact = true })).ToBeFocusedAsync();
+            await Expect(page.GetByLabel("Time zone", new() { Exact = true })).Not.ToHaveValueAsync("Australia/Brisbane");
+            await page.ReloadAsync();
+            await Expect(page.GetByLabel("Time zone", new() { Exact = true })).ToHaveValueAsync("Australia/Brisbane");
+        }
+
+        await page.GetByLabel("Cooking", new() { Exact = true }).SelectOptionAsync("curry");
+        await page.Locator("[id='alpha.style'] .save").ClickAsync();
         await Expect(page.Locator("[id='alpha.style']")).ToContainTextAsync("Changed by alex on");
-        await Expect(page.GetByLabel("Cooking")).ToHaveValueAsync("curry");
+        await Expect(page.GetByLabel("Cooking", new() { Exact = true })).ToHaveValueAsync("curry");
     }
 
     [Theory, MemberData(nameof(Both))]

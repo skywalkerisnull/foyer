@@ -65,7 +65,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                     : new Notice($"Time to start {title}", $"{(what.Length > 0 ? what + ". " : "")}Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}");
                 foreach (var person in NotificationRules.Recipients([.. meal.Cooks.Select(c => c.PersonId)], haveOn.Keys))
                 {
-                    if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.StartBy, meal.Id.ToString(), due, payload, ct)) sent++;
+                    if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.StartBy, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
                 }
             }
         }
@@ -126,7 +126,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 var payload = new Notice($"Move the {NotificationRules.InSentence(meal.Title)} to the fridge",
                     $"It's for {NotificationRules.When(meal.Date, (MealSlot)meal.Slot, today)}, so it has time to thaw.",
                     $"/mise/plan/{Weeks.ToText(Weeks.StartOf(meal.Date))}/day/{Weeks.ToText(meal.Date)}", $"thaw-{meal.Id}");
-                if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.Thaw, meal.Id.ToString(), due, payload, ct)) sent++;
+                if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.Thaw, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
             }
         }
 

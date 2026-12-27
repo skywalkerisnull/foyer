@@ -65,6 +65,42 @@ public sealed class SettingsTests(Services services)
         Assert.StartsWith("8 seats", await parent.GetStringAsync("/alpha/v1/table", Ct));
     }
 
+    /// <summary>Something a container was given that a setting can't be isn't used, so the page never shows one thing while another holds.</summary>
+    [Fact]
+    public async Task Nonsense_given_to_a_container_is_passed_over()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Alpha:Seats=99", "--Home:TimeZone=Nowhere/Land", "--Assistants:On=");
+        using var parent = await foyer.ApiAsync("parent");
+        Assert.Equal("4 seats, Australia/Brisbane", await parent.GetStringAsync("/alpha/v1/table", Ct));
+        var browser = await foyer.SignInAsync("alex");
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/settings", Ct)).StatusCode);
+        Assert.Equal("true", (await ReadAsync(parent, "home.assistants")).GetProperty("value").GetString());
+    }
+
+    /// <summary>An older container has the part: what's usual there isn't known, so nothing is claimed or kept.</summary>
+    [Fact]
+    public async Task A_setting_its_part_hasnt_started_with_waits_for_it()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var older = data.CreateCommand("DELETE FROM home.settings WHERE id = 'alpha.seats'")) await older.ExecuteNonQueryAsync(Ct);
+        Assert.DoesNotContain("alpha.seats", await parent.GetStringAsync("/v1/settings", Ct));
+        Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, "alpha.seats", "5"));
+    }
+
+    /// <summary>Kept by an older version and no longer possible: what the front was given holds in every container.</summary>
+    [Fact]
+    public async Task A_choice_that_cant_be_any_more_leaves_whats_usual()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true, null, "--Home:TimeZone=Australia/Perth");
+        using var parent = await foyer.ApiAsync("parent");
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var odd = data.CreateCommand("UPDATE home.settings SET value = 'Mars/Olympus' WHERE id = 'home.time_zone'; UPDATE home.settings SET value = 'true' WHERE id = 'alpha.specials'")) await odd.ExecuteNonQueryAsync(Ct);
+        await UntilAsync(parent, "/alpha/v1/table", t => t.EndsWith("specials, Australia/Perth", StringComparison.Ordinal));
+        Assert.Equal("Australia/Perth", (await ReadAsync(parent, "home.time_zone")).GetProperty("value").GetString());
+    }
+
     [Fact]
     public async Task Only_adults_change_them_and_only_to_what_they_can_be()
     {
@@ -73,7 +109,7 @@ public sealed class SettingsTests(Services services)
         using var child = await foyer.ApiAsync("child");
         Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync("/v1/settings", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, await SetAsync(child, "alpha.seats", "5"));
-        foreach (var (id, value) in new[] { ("alpha.seats", "13"), ("alpha.seats", "many"), ("alpha.specials", "perhaps"), ("alpha.style", "Roasts"), ("home.time_zone", "Mars/Olympus"), ("alpha.motto", "two\nlines"), ("alpha.motto", null) })
+        foreach (var (id, value) in new[] { ("alpha.seats", "13"), ("alpha.seats", "many"), ("alpha.specials", "perhaps"), ("alpha.style", "Roasts"), ("home.time_zone", "Mars/Olympus"), ("home.time_zone", "E. Australia Standard Time"), ("home.time_zone", "localtime"), ("alpha.motto", "two\nlines"), ("alpha.motto", null) })
         {
             Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, id, value));
         }

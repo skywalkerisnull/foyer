@@ -18,7 +18,7 @@ public sealed class ModuleSet
     public IReadOnlyList<(string Part, Setting Setting)> Settings { get; }
 
     // What only whoever runs the container may say.
-    private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls"];
+    private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "Authentication", "Authorization", "Microsoft365", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls"];
 
     public bool IsFront { get; }
     public IReadOnlyList<IModule> Here { get; }

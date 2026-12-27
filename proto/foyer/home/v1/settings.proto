@@ -10,7 +10,7 @@ option csharp_namespace = "Foyer.Contracts.Home.V1";
 // What the household decides about how Foyer and its parts work, features turned on or off among them. Adults only, and no assistant.
 // A change is in use everywhere within a few seconds. Secrets are never settings.
 service SettingsService {
-  // Lists every setting of Foyer and the parts installed.
+  // Lists every setting of Foyer and the parts installed. One its part hasn't yet started with isn't listed, and can't be changed.
   rpc ListSettings(ListSettingsRequest) returns (ListSettingsResponse) {
     option (google.api.http) = {get: "/v1/settings"};
   }

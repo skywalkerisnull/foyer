@@ -29,6 +29,12 @@ public static class NotificationRules
     /// <summary>The start-by notifications for a meal that should start at <paramref name="start"/>: the heads-up, then the start.</summary>
     public static IReadOnlyList<(DateTimeOffset Due, bool HeadsUp)> StartByTimes(DateTimeOffset start) => [(start - HeadsUp, true), (start, false)];
 
+    /// <summary>
+    /// What a reminder set by the clock on the wall is remembered by: "5 pm on the 30th", whichever zone that's in. By the moment, changing the household's
+    /// time zone would make it another reminder and send it twice.
+    /// </summary>
+    public static DateTimeOffset ByTheClock(DateTimeOffset due, TimeZoneInfo zone) => new(TimeZoneInfo.ConvertTime(due, zone).DateTime, TimeSpan.Zero);
+
     /// <summary>When to say to thaw a freezer meal on <paramref name="mealDate"/>, by a person's lead: days before, at a time of day.</summary>
     public static DateTimeOffset ThawAt(DateOnly mealDate, NotificationLead lead, TimeZoneInfo zone) =>
         ServeTimes.At(mealDate.AddDays(-lead.DaysBefore), lead.Time, zone);
