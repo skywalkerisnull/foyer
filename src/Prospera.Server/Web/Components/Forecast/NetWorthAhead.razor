@@ -5,7 +5,7 @@
     <p>
         @if (Change == 0) { <span>No change</span> }
         else { <span class="delta @(Change > 0 ? "delta--up" : "delta--down")">@(Change > 0 ? "Up" : "Down") <span class="money">@MoneyText.Dollars(Math.Abs(Change))</span></span> }
-        @(" ")<span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <Explain Label="What those dollars are worth">In the dollars of that time, when prices will be higher too.</Explain></p>
+        @(" ")<span class="soft">from @MoneyText.Dollars(First.NetWorthCents) today.</span> <Explain Label="What those dollars are worth">In the dollars of that time, when prices will be higher too.@if (Rough > 0) { <text> This is a rough start: @(Rough == 1 ? "one detail" : $"{Rough} details") would make it more accurate.</text> }</Explain></p>
     <LineChart Id="net-worth" Title="@($"{Whose} net worth at each month's end")" Series="Lines" LastLabel="@Shown.RowName(Shown.Dates.Count - 1)">
         <Table>
             <DataTable Columns="@([new("Month end"), .. People.Select(p => new StackedTable.Column(p.Name, true)), new("Assets", true), new("Debts", true), new("Net worth", true)])">
@@ -33,6 +33,9 @@
     [Parameter, EditorRequired] public IReadOnlyList<PersonAhead> People { get; set; } = [];
     /// <summary>"Household", or "Alex's".</summary>
     [Parameter, EditorRequired] public string Whose { get; set; } = "";
+
+    /// <summary>How many details would make it more accurate.</summary>
+    [Parameter, EditorRequired] public int Rough { get; set; }
 
     private ForecastPoint First => Shown.Point(0);
     private ForecastPoint Last => Shown.Point(Shown.Dates.Count - 1);

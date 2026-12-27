@@ -45,13 +45,16 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
         Assert.True(string.CompareOrdinal(owed[1], owed[0]) < 0, $"Owed went from {owed[0]} to {owed[1]}.");
 
         // Then the pay.
-        await AskedForAsync();
+        await AskedForAsync("?show=debts");
         await Assertions.Expect(next.Locator("h2").First).ToHaveTextAsync("Employer Pay");
         await next.GetByRole(AriaRole.Link, new() { Name = "Add pay details" }).ClickAsync();
-        var pay = page.Locator("#pay form").First;
+        // In a panel over the forecast, not on the page of bills and income.
+        var pay = next.Locator("#pay form").First;
         await pay.GetByLabel("Pay before tax, a year").FillAsync("104,000");
         await pay.GetByRole(AriaRole.Button, new() { Name = "Save pay details" }).ClickAsync();
-        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast#next");
+        // Back to the graph it was opened over.
+        await page.WaitForURLAsync(scene.Host.BaseUrl + "/forecast?show=debts" + (javaScript ? "" : "#next"));
+        await Assertions.Expect(page.Locator("#over[open]")).ToHaveCountAsync(0);
         Assert.NotEqual(withLoan, await WorthAsync());
         await page.GotoAsync(scene.Host.BaseUrl + "/forecast?show=debts");
         await page.Locator("#tax a").ClickAsync();
@@ -74,9 +77,9 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
             return await page.Locator(".safe-figure").First.InnerTextAsync();
         }
 
-        async Task AskedForAsync()
+        async Task AskedForAsync(string graph = "")
         {
-            await page.GotoAsync(scene.Host.BaseUrl + "/forecast");
+            await page.GotoAsync(scene.Host.BaseUrl + "/forecast" + graph);
             await page.OpenPanelAsync("Make this more accurate", javaScript);
         }
     }

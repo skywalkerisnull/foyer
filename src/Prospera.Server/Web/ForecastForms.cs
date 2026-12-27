@@ -143,7 +143,9 @@ internal static class ForecastForms
         }
     }
 
-    private static IResult Done(HttpContext context, string otherwise) => Results.Redirect(IsFromForecast(context.Request) ? "/forecast#next" : otherwise);
+    /// <summary>Back to the forecast when that asked for it, with the graph and years that its link brought along.</summary>
+    private static IResult Done(HttpContext context, string otherwise) =>
+        Results.Redirect(IsFromForecast(context.Request) ? $"/forecast{QueryString.Create(context.Request.Query.Where(q => q.Key != "from"))}#next" : otherwise);
 }
 
 /// <summary>Reads percentages and whole numbers.</summary>

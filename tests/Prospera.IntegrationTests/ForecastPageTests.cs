@@ -227,6 +227,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
 
         Assert.Contains($"{home.Sam.DisplayName}'s net worth in December 2036", html);
         Assert.DoesNotContain("Home loan", html);
+        Assert.Matches("This is a rough start: (one detail|[0-9]+ details) would make it more accurate.", html);
         Assert.Matches("(?s)<nav class=\"tabs\".*?href=\"/forecast\" aria-current=\"page\"", html);
         Assert.Matches("(?s)<nav class=\"tabs\".*?href=\"/whatif\"", html);
     }
