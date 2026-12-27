@@ -179,7 +179,7 @@ public class MedicineSafetyTests(Containers containers)
         await api.SendAsync<DeleteMedicineResponse>(HttpMethod.Delete, $"medicines/{nurofen.Id}");
         var panadol = await api.PostAsync<Medicine>("medicines", Of("Panadol"));
         panadol.Name = " nurofen";
-        Assert.Contains("deleted", (await api.RefusedAsync(HttpMethod.Put, $"medicines/{panadol.Id}", panadol))["name"]);
+        Assert.Contains("change the medicine on", (await api.RefusedAsync(HttpMethod.Put, $"medicines/{panadol.Id}", panadol))["name"]);
         Assert.Equal(MedicineState.Safe, (await StatusAsync(api, panadol.Id)).State);
         Assert.Equal(MedicineState.Waiting, (await api.PostAsync<Medicine>("medicines", Of("Nurofen"))).Status.State);
         // A deleted one nothing was ever given of is in nobody's way, nor is one's own old name.

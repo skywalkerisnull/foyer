@@ -193,6 +193,8 @@ message GetDoseCheckResponse {
   google.protobuf.Timestamp near_time = 4;
   // How many that makes in the medicine's period, when it's over the most.
   int32 given = 5;
+  // Asked by client_id: it was ticked on a feed.
+  bool on_feed = 6;
 }
 message CreateDoseRequest {
   Dose dose = 1;

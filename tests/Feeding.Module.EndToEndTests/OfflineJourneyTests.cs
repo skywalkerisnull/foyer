@@ -150,6 +150,29 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         Assert.Equal(2, (await after.GetAsync<ListDosesResponse>("doses")).Doses.Count);
     }
 
+    /// <summary>The panel over Today, and no other page opened before the signal is back.</summary>
+    [Fact]
+    public async Task One_from_a_panel_still_open_is_said_to_be_early_too()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        int id;
+        using (var api = await app.ApiAsync()) id = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true })).Id;
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/today");
+        await page.Locator("a[data-panel][href^='/feeding/log/dose']").First.ClickAsync();
+        await Expect(page.Locator("#log form")).ToBeVisibleAsync();
+        visit.Away = true;
+        using (var api = await app.ApiAsync()) await api.PostAsync<Dose>("doses", new Dose { MedicineId = id });
+        await app.GoAsync();
+        var radio = page.Locator("#log input[name=medicine_id]");
+        if (!await radio.IsCheckedAsync()) await page.Locator("#log label:has(input[name=medicine_id])").ClickAsync();
+        await page.Locator("#log").GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1, new() { Timeout = 20_000 });
+        await BackAsync(app, visit);
+        await Expect(page.Locator("#late-doses")).ToContainTextAsync("is recorded, but check it");
+    }
+
     [Fact]
     public async Task Vitamin_d_on_a_feed_sent_later_is_said_to_be_early()
     {

@@ -29,6 +29,16 @@
       button('pip').hidden = !(document.pictureInPictureEnabled && video.requestPictureInPicture) && !video.webkitSupportsPresentationMode?.('picture-in-picture');
     };
 
+    // Foyer didn't take the question: the sign-in has ended, as it does after an hour or so, or they may no longer look. The page, opened
+    // again, signs in by itself or says so.
+    const shut = answer => {
+      if (over || ![401, 403].includes(answer.status)) return false;
+      over = true;
+      hangUp();
+      location.reload();
+      return true;
+    };
+
     const gathered = p => new Promise(done => {
       if (p.iceGatheringState === 'complete') return done();
       setTimeout(done, 1500);
@@ -44,9 +54,11 @@
       mine.oniceconnectionstatechange = () => { if (mine.iceConnectionState === 'failed') again(); };
       await mine.setLocalDescription(await mine.createOffer());
       await gathered(mine);
-      const answer = await fetch('/feeding/camera/whep', { method: 'POST', headers: { 'Content-Type': 'application/sdp' }, body: mine.localDescription.sdp, signal: AbortSignal.timeout(15000) });
+      const answer = await fetch('/feeding/camera/whep', { method: 'POST', headers: { 'Content-Type': 'application/sdp', 'HX-Request': 'true' }, body: mine.localDescription.sdp, signal: AbortSignal.timeout(15000) });
       const where = answer.headers.get('Location');
       if (over || peer !== mine) { if (where) fetch(where, { method: 'DELETE', keepalive: true }).catch(() => { }); return; }
+      // Not found is Foyer's own word too: the gateway's troubles are a 502.
+      if (shut(answer.status === 404 ? { status: 403 } : answer)) return;
       if (!answer.ok) throw new Error(String(answer.status));
       session = where;
       await mine.setRemoteDescription({ type: 'answer', sdp: await answer.text() });
@@ -82,8 +94,8 @@
       const about = session;
       if (!about) return;
       try {
-        const answer = await fetch(about + '/still', { method: 'POST', redirect: 'manual' });
-        if (!answer.ok && session === about) again();
+        const answer = await fetch(about + '/still', { method: 'POST', headers: { 'HX-Request': 'true' } });
+        if (!shut(answer) && !answer.ok && session === about) again();
       } catch { /* the network: it's said again */ }
     }, STILL);
 

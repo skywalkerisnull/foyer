@@ -82,7 +82,8 @@
       const panel = form.closest('#log');
       if (!panel) { location.assign('/feeding/today'); return; }
       panel.replaceChildren();
-      setTimeout(waiting);
+      // Noted now: the signal may be back before another page is opened.
+      setTimeout(() => { waiting(); late(); });
     },
   }]);
 

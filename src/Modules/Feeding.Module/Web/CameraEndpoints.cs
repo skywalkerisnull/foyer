@@ -48,7 +48,7 @@ internal static partial class CameraEndpoints
             if (about is not null && ask.Method == HttpMethod.Delete) watchers.Left(about);
             // Known before anything can go wrong on the way back: the picture may be on its way already.
             var begun = answer.Headers.Location?.OriginalString.Split('/')[^1] is { } session && Session().IsMatch(session) ? session : null;
-            if (begun is not null) watchers.Saw(begun, Person(http), at);
+            if (begun is not null) watchers.Began(begun, Person(http), at);
             if (await ReadAsync(await answer.Content.ReadAsStreamAsync(http.RequestAborted), http.RequestAborted) is not { } came) return Results.StatusCode(StatusCodes.Status502BadGateway);
             http.Response.StatusCode = (int)answer.StatusCode;
             if (answer.Headers.ETag is { } mark) http.Response.Headers.ETag = mark.ToString();

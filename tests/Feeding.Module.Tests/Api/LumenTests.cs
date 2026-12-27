@@ -109,6 +109,94 @@ public class LumenTests(Containers containers)
         Assert.Contains("wilhelmina", (await api.GetAsync<Conversation>($"lumen/conversations/{first.Summary.Id}?time_zone={Sydney}")).ToString());
     }
 
+    private static async Task NamedAsync(HttpClient api, string name)
+    {
+        using var named = await api.PutAsJsonAsync("/feeding/v1/baby", new { name, birthDate = DateTime.UtcNow.AddMonths(-7).ToString("yyyy-MM-dd") }, Ct);
+        Assert.True(named.IsSuccessStatusCode, await named.Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>All the words the model was sent, as it reads them: a tool's answer is JSON inside JSON.</summary>
+    private static string Read(ModelGateway model)
+    {
+        var words = new System.Text.StringBuilder();
+        void Take(System.Text.Json.Nodes.JsonNode? node)
+        {
+            if (node is System.Text.Json.Nodes.JsonObject o) foreach (var (key, value) in o) { words.Append(key).Append(' '); Take(value); }
+            else if (node is System.Text.Json.Nodes.JsonArray a) foreach (var one in a) Take(one);
+            else if (node?.GetValueKind() == System.Text.Json.JsonValueKind.String)
+            {
+                var text = node.GetValue<string>();
+                System.Text.Json.Nodes.JsonNode? inside = null;
+                if (text.StartsWith('{')) try { inside = System.Text.Json.Nodes.JsonNode.Parse(text); } catch (System.Text.Json.JsonException) { }
+                if (inside is null) words.AppendLine(text); else Take(inside);
+            }
+        }
+
+        foreach (var asked in model.Asked) Take(asked["messages"]);
+        return words.ToString();
+    }
+
+    [Fact]
+    public async Task Nor_by_any_part_of_the_name_however_a_note_holds_it()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await NamedAsync(api, "Mia Zoë Smith");
+        await api.PostAsync<Event>("events", new Event { Title = "Rolled over", Category = EventCategory.Milestone, Notes = "slept\nMia woke. \"Mia\" and Zoë, Mia Smith\tZOË Zoe\u0308 mia-zoë" });
+        model.Uses("get_events", new { }).Says("Fine.").Says("Fine.");
+        await AnsweredAsync(api, Question("How did zoe do? Was Mia Smith well? And miaow, Smithfield?"));
+        var sent = Read(model).Normalize();
+        Assert.Contains("the baby woke", sent);
+        Assert.Contains("miaow, Smithfield", sent);
+        Assert.DoesNotMatch("(?i)\\b(mia|zoë|zoe|smith)\\b", sent);
+        Assert.DoesNotContain("the baby the baby", sent);
+    }
+
+    [Fact]
+    public async Task Olive_oil_is_still_olive_oil()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await NamedAsync(api, "Olive");
+        var oil = await api.FoodAsync("Olive oil", allergen: true);
+        await api.FoodAsync("Olive");
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Olive leaf", IntervalHours = 4, Active = true });
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Olive had hives", Severity = ReactionSeverity.Mild, FoodIds = { oil.Id } });
+        model.Uses("get_catalog", new { }).Uses("get_food_introductions", new { }).Uses("get_reactions", new { }).Says("Fine.").Says("Fine.");
+        await AnsweredAsync(api, Question("Olive liked olive bread. OLIVE had Olive oil and Olive leaf"));
+        var sent = Read(model);
+        Assert.Contains("the baby liked olive bread. the baby had Olive oil and Olive leaf", sent);
+        Assert.Contains("the baby had hives", sent);
+        Assert.DoesNotContain("the baby oil", sent);
+        Assert.DoesNotMatch("Olive (?!oil|leaf)\\w", sent);
+        // The food by itself, as the tools name it.
+        Assert.Matches("(?m) Olive\\r?$", sent);
+    }
+
+    /// <summary>The model knows it without the name, and what it plans is still that food: one with a reaction is still left out.</summary>
+    [Fact]
+    public async Task A_food_called_after_the_baby_can_be_planned_and_is_known_when_it_was_reacted_to()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await NamedAsync(api, "Mia");
+        await api.FoodAsync("Mia's mash");
+        var bad = await api.FoodAsync("Mia's custard", allergen: true);
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { bad.Id } });
+        var day = $"{DateTime.UtcNow.AddDays(3):yyyy-MM-dd}";
+        model.Uses("get_catalog", new { }).Uses("propose_meal_plan", new { entries = new[] { new { date = day, meal = "Lunch", item = "the baby's mash" }, new { date = day, meal = "Dinner", item = "The baby's custard" } } });
+        var draft = (await AnsweredAsync(api, Question("Plan it"))).Messages[^1].Draft;
+        Assert.Contains("the baby's mash", Read(model));
+        Assert.DoesNotContain("Mia", Read(model));
+        var good = Assert.Single(draft.Rows, r => r.Chosen);
+        Assert.Equal("Mia's mash", good.Name);
+        Assert.DoesNotContain("New", good.About);
+        Assert.Contains(draft.Notes, n => n.Contains("Mia's custard", StringComparison.Ordinal) && n.Contains("reaction", StringComparison.Ordinal));
+    }
+
     [Theory, InlineData("BABY_SEX_FEMALE", true), InlineData("BABY_SEX_MALE", true), InlineData("BABY_SEX_UNSPECIFIED", false)]
     public async Task Percentiles_are_for_this_babys_sex_and_age_or_not_given(string sex, bool given)
     {

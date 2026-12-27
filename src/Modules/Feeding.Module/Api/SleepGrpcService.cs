@@ -52,13 +52,19 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
         return new()
         {
             // One at a time, or two started at once would each find none under way.
-            Sleep = ToContract(await turns.TakeAsync("sleep", () => records.MakeOnceAsync(id, What, Any, () =>
+            Sleep = ToContract(await turns.TakeAsync("sleep", () => records.MakeOnceAsync(id, What, Any, async () =>
             {
                 // Checked only if it's new: an old start sent again is still answered. A minute's grace, for the time it took to arrive.
                 problems.Unless(start >= said.AddHours(-6).AddMinutes(-1), "start_time", "That's more than six hours ago. Add it with both times instead.");
                 problems.Unless(start > records.Now - Longest, "start_time", "That's more than a day ago. Add it with both times instead.");
                 problems.ThrowIfAny();
-                return sleeps.StartSleepSessionAsync(start, id, said);
+                if (await SinceAsync(start, context.CancellationToken) is { } since)
+                {
+                    problems.Add("start_time", since.StartTime <= start ? "A sleep at that time is already recorded. If this was another, change that one, or add this with both times." : "A sleep after that is already recorded. If this was another, add it with both times.");
+                    problems.ThrowIfAny();
+                }
+
+                return await sleeps.StartSleepSessionAsync(start, id, said);
             }, context.CancellationToken), context.CancellationToken)),
         };
     }
@@ -130,6 +136,15 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
         var earliest = end - Longest;
         return id is null ? 0 : await db.SleepSessions.Where(s => s.ClientId == id).Select(s => s.Id).FirstOrDefaultAsync(ct) is > 0 and var mine ? mine
             : await db.SleepSessions.Where(s => s.EndTime == null && s.StartTime < end && s.StartTime >= earliest).OrderByDescending(s => s.StartTime).Select(s => s.Id).FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>A sleep that's over, but not before this. Null when one is under way: that one is the answer. To the minute, as times are typed.</summary>
+    private async Task<SleepSession?> SinceAsync(DateTime start, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var (earliest, after) = (records.Now - Longest, start.AddMinutes(1));
+        return await db.SleepSessions.AnyAsync(s => s.EndTime == null && s.StartTime >= earliest, ct) ? null
+            : await db.SleepSessions.AsNoTracking().Where(s => s.EndTime > after).OrderBy(s => s.StartTime).FirstOrDefaultAsync(ct);
     }
 
     private static bool Any(SleepSession _) => true;

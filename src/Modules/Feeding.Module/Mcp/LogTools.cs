@@ -36,7 +36,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("GetDoseCheck")]
     private async Task<string?> SaysFeed(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
-        if (!Telling.HeldOr<bool>(call, "vitaminD") || await IsRecordedAsync(call, ct)) return null;
+        if (!Telling.HeldOr<bool>(call, "vitaminD") || await IsRecordedAsync(call, true, ct)) return null;
         var check = await api.VitaminDCheckAsync(tell.At(Telling.HeldOr<string>(call, "time"))?.ToDateTime(), ct);
         return check.Fine ? null : $"Record a feed with vitamin D, given at {tell.Said(check.Time)}. {tell.Against(check)}";
     }
@@ -134,19 +134,18 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("GetDoseCheck")]
     private async Task<string?> SaysDose(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
-        if (await IsRecordedAsync(call, ct)) return null;
+        if (await IsRecordedAsync(call, false, ct)) return null;
         var check = await api.DoseCheckAsync(Telling.Held<int>(call, "medicineId"), tell.At(Telling.HeldOr<string>(call, "time"))?.ToDateTime(), ct);
         return check.Fine ? null : $"Record that {AsksFirstAttribute.Named(check.Medicine.Name)} was given at {tell.Said(check.Time)}. {tell.Against(check)}";
     }
 
     /// <summary>Sent again because no answer came: it's recorded already, and isn't in its own way.</summary>
-    private async Task<bool> IsRecordedAsync(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    private async Task<bool> IsRecordedAsync(IReadOnlyDictionary<string, JsonElement> call, bool onFeed, CancellationToken ct)
     {
         if (!Guid.TryParse(Telling.HeldOr<string>(call, "clientId"), out var sent)) return false;
         try
         {
-            await api.DoseCheckAsync(sent, ct);
-            return true;
+            return (await api.DoseCheckAsync(sent, ct)).OnFeed == onFeed;
         }
         catch (ApiNotFoundException)
         {

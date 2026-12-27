@@ -264,7 +264,7 @@ public sealed class ChatService
 
         var model = string.IsNullOrWhiteSpace(convo.ModelAlias) ? _options.DefaultModel : convo.ModelAlias!;
         var toolCapable = _options.IsToolCapable(model);
-        var unsaid = _caps.NamesTheBaby ? null : (await _baby.GetAsync()).Name?.Trim();
+        var unsaid = await NamesAsync(db, ct);
 
         // Prior visible history (text turns only), captured before adding the new message.
         var messages = new List<LlmMessage>();
@@ -463,7 +463,7 @@ public sealed class ChatService
                 yield return new LumenChunk(LumenChunkKind.Activity, label);
                 // It may name one it wasn't offered, such as a draft the family has turned off.
                 var result = tools!.Any(t => string.Equals(t.Function.Name, tc.Function.Name, StringComparison.OrdinalIgnoreCase))
-                    ? await _registry.ExecuteAsync(tc.Function.Name, tc.Function.Arguments, ct)
+                    ? await _registry.ExecuteAsync(tc.Function.Name, unsaid?.Back(tc.Function.Arguments) ?? tc.Function.Arguments, ct)
                     : JsonSerializer.Serialize(new { error = "That tool isn't available." }, Json);
                 messages.Add(new LlmMessage { Role = "tool", ToolCallId = tc.Id, Name = tc.Function.Name, Content = result });
                 db.ChatMessages.Add(new ChatMessage
@@ -597,28 +597,26 @@ public sealed class ChatService
         catch { return false; }
     }
 
-    /// <summary>
-    /// What's sent, with the baby's name taken out of all of it: earlier answers and the family's own notes hold it too. What's kept here
-    /// isn't changed. A name that's also an everyday word goes only where it has its capital, or "may" would be taken out of every rule.
-    /// </summary>
-    internal static LlmChatRequest Unnamed(LlmChatRequest request, string? name)
+    /// <summary>What's sent, with the baby's name taken out of all of it: earlier answers and the family's own notes hold it too. What's kept here isn't changed.</summary>
+    private static LlmChatRequest Unnamed(LlmChatRequest request, BabyNames? names) => names is null ? request : new()
     {
-        if (string.IsNullOrWhiteSpace(name)) return request;
-        var word = @"(?<![\p{L}\p{N}])" + Regex.Escape(name) + @"(?![\p{L}\p{N}])";
-        var options = AlsoWords.Contains(name) ? RegexOptions.CultureInvariant : RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-        string? Without(string? text) => text is null ? null : Regex.Replace(text, word, "the baby", options);
-        return new()
+        Model = request.Model, Tools = request.Tools, MaxTokens = request.MaxTokens, Temperature = request.Temperature,
+        Messages = [.. request.Messages.Select(m => new LlmMessage
         {
-            Model = request.Model, Tools = request.Tools, MaxTokens = request.MaxTokens, Temperature = request.Temperature,
-            Messages = [.. request.Messages.Select(m => new LlmMessage
-            {
-                Role = m.Role, Content = Without(m.Content), ToolCallId = m.ToolCallId, Name = m.Name,
-                ToolCalls = m.ToolCalls?.Select(c => new LlmToolCall { Id = c.Id, Type = c.Type, Function = new() { Name = c.Function.Name, Arguments = Without(c.Function.Arguments)! } }).ToList(),
-            })],
-        };
-    }
+            Role = m.Role, Content = names.Without(m.Content), ToolCallId = m.ToolCallId, Name = m.Name,
+            ToolCalls = m.ToolCalls?.Select(c => new LlmToolCall { Id = c.Id, Type = c.Type, Function = new() { Name = c.Function.Name, Arguments = names.Without(c.Function.Arguments)! } }).ToList(),
+        })],
+    };
 
-    private static readonly HashSet<string> AlsoWords = new(StringComparer.OrdinalIgnoreCase) { "May", "Will", "Grace", "Mark", "Rose", "Hope", "Faith", "Joy", "Art", "Bill", "Grant", "Pat", "Sunny", "Summer", "Sky", "Drew", "Rich", "Baby" };
+    private async Task<BabyNames?> NamesAsync(FeedingContext db, CancellationToken ct)
+    {
+        if (_caps.NamesTheBaby || (await _baby.GetAsync()).Name is not { } name) return null;
+        // Deleted ones too: a reaction still names them.
+        return BabyNames.Of(name, [
+            .. await db.SolidFoods.IgnoreQueryFilters().Select(f => f.Name).ToListAsync(ct),
+            .. await db.Meals.IgnoreQueryFilters().Select(m => m.Name).ToListAsync(ct),
+            .. await db.Medicines.IgnoreQueryFilters().Select(m => m.Name).ToListAsync(ct)]);
+    }
 
     // ── System prompt ──────────────────────────────────────────────────────
 

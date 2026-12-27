@@ -12,11 +12,16 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider cl
 {
     /// <summary>Long enough for a page behind others, which a browser wakes once a minute.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromSeconds(150);
+    private const int Most = 10;
     private readonly ConcurrentDictionary<string, (string Person, string At, long Seen)> watching = new();
 
-    /// <summary>False when it's someone else's. One not known here was begun before this server was.</summary>
+    /// <summary>One the gateway has just begun.</summary>
+    public void Began(string session, string person, string at) => watching[session] = (person, at, clock.GetTimestamp());
+
+    /// <summary>False when it's someone else's. One not known here was begun before this server was, if it looks like the gateway's: more than a few aren't.</summary>
     public bool Saw(string session, string person, string at)
     {
+        if (!watching.ContainsKey(session) && (!Guid.TryParse(session, out _) || watching.Count(w => w.Value.Person == person) >= Most)) return false;
         var now = watching.AddOrUpdate(session, _ => (person, at, clock.GetTimestamp()), (_, was) => was.Person == person ? was with { Seen = clock.GetTimestamp() } : was);
         return now.Person == person;
     }
@@ -37,8 +42,8 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider cl
             try
             {
                 using var answer = await clients.CreateClient(CameraEndpoints.Client).DeleteAsync($"{one.Value.At}/{one.Key}", ct);
-                // Not there is as good as ended.
-                if (answer.IsSuccessStatusCode || answer.StatusCode == System.Net.HttpStatusCode.NotFound) watching.TryRemove(one);
+                // Not there, or never was, is as good as ended.
+                if (answer.IsSuccessStatusCode || answer.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Gone) watching.TryRemove(one);
                 else log.LogWarning("The camera's gateway wouldn't end a picture: {Status}", (int)answer.StatusCode);
             }
             catch (Exception e) when (!ct.IsCancellationRequested)

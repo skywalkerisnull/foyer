@@ -63,7 +63,7 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
                 var others = (await db.Medicines.IgnoreQueryFilters().Where(m => m.IsDeleted && m.Id != row.Id).Select(m => new { m.Id, m.Name }).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == now).Select(m => m.Id).ToList();
                 var problems = new Problems();
                 problems.Unless(others.Count == 0 || !await db.MedicationDoses.IgnoreQueryFilters().AnyAsync(d => others.Contains(d.MedicineId), context.CancellationToken),
-                    "name", $"A deleted medicine was called {row.Name}, and its doses count by that name. Restore that one, or use another name.");
+                    "name", $"A deleted medicine called {row.Name} has doses of its own. Use another name. Or restore that one, but it counts only its own doses: first change the medicine on any recorded here that were {row.Name}.");
                 problems.ThrowIfAny();
                 // Deleted ones of the old name are this medicine too, and what was given of them goes on counting.
                 foreach (var same in (await db.Medicines.IgnoreQueryFilters().Where(m => m.IsDeleted && m.Id != row.Id).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == was)) same.Name = row.Name;

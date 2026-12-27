@@ -49,7 +49,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         }
         catch (ApiNotFoundException) when (p.Form == "log-end")
         {
-            return new(null, new Dictionary<string, string> { [""] = "This sleep was deleted while you had it open." });
+            return new(null, new Dictionary<string, string> { [""] = p["start_client"].Length > 0 ? "No sleep was under way then. If there was one, add it with both times." : "This sleep was deleted while you had it open." });
         }
         catch (ApiValidationException e)
         {

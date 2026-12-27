@@ -31,6 +31,7 @@ service SleepService {
   }
 
   // Starts a sleep now, or up to six hours ago. If one is already under way, that one is the answer.
+  // Refused when one that's over covers that time or came after it.
   rpc StartSleep(StartSleepRequest) returns (StartSleepResponse) {
     option (google.api.http) = {
       post: "/v1/sleeps:start"

@@ -172,6 +172,11 @@ public class ToolTests(Containers containers)
         Assert.Contains("“Paracetamol” was given at", early);
         Assert.Contains("needs 4h between doses", early);
         await helper.ReadAsync("log_dose", new { medicineId = id, clientId = again });
+        // The same id on another kind of record says nothing about this one.
+        var onAFeed = Guid.NewGuid().ToString();
+        await helper.ReadAsync("log_feed", new { breastMinutes = 5, vitaminD = true, time = $"{DateTime.UtcNow.AddDays(-3):yyyy-MM-dd} 10:00", clientId = onAFeed });
+        var (alike, _) = await helper.AskAsync("log_dose", new { medicineId = id, clientId = onAFeed });
+        Assert.StartsWith("Record that", alike);
         await helper.AskAsync("add_medicine", new { name = "Vitamin D", hoursBetween = 20 });
         await helper.ReadAsync("log_feed", new { breastMinutes = 5, vitaminD = true });
         var (second, _) = await helper.AskAsync("log_feed", new { breastMinutes = 6, vitaminD = true });

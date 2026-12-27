@@ -47,7 +47,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         problems.ThrowIfAny();
         var clash = vitaminD ? await medicines.GetVitaminDClashAsync(at, feed) : await medicines.GetClashAsync(which, at, itself);
         medicine ??= clash?.Medicine;
-        return new() { Fine = clash is null, Medicine = medicine is null ? null : MedicineGrpcService.ToContract(medicine, null), Time = at.ToTimestamp(), NearTime = clash?.Near?.ToTimestamp(), Given = clash?.Given ?? 0 };
+        return new() { Fine = clash is null, Medicine = medicine is null ? null : MedicineGrpcService.ToContract(medicine, null), Time = at.ToTimestamp(), NearTime = clash?.Near?.ToTimestamp(), Given = clash?.Given ?? 0, OnFeed = feed is not null };
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

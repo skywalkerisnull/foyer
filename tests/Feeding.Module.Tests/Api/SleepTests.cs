@@ -1,5 +1,6 @@
 using System.Net;
 using Feeding.Contracts.V1;
+using Feeding.Module.Tests.Web;
 
 namespace Feeding.Module.Tests.Api;
 
@@ -66,5 +67,39 @@ public class SleepTests(Containers containers)
         using var two = await other.ApiAsync();
         await Task.WhenAll(Enumerable.Range(0, 8).Select(i => (i % 2 == 0 ? one : two).PostAsync<Sleep>("sleeps:start", new StartSleepRequest { ClientId = Rest.NewId() })));
         Assert.Single((await one.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+    }
+
+    /// <summary>One phone said "Asleep" with no signal, and another has recorded that sleep, or a later one, since.</summary>
+    [Fact]
+    public async Task A_start_that_arrives_after_the_sleep_was_recorded_opens_no_other()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(5), EndTime = Rest.Ago(3) });
+        foreach (var ago in (double[])[5.1, 4, 3.5])
+            Assert.Contains("already", (await api.RefusedAsync(HttpMethod.Post, "sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(ago), SaidTime = Rest.Ago(ago) }))["start_time"]);
+        Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+        // Down again as soon as up is a sleep of its own.
+        Assert.Null((await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(3) })).EndTime);
+    }
+
+    [Fact]
+    public async Task Nor_does_the_waking_sent_after_it()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(5), EndTime = Rest.Ago(3) });
+        var (page, id, at) = (await browser.PageAsync("/feeding/log/sleep"), Rest.NewId(), DateTime.UtcNow.AddHours(-4.9));
+        async Task<string> SendAsync(string form, params (string, string?)[] typed)
+        {
+            using var answer = await browser.SubmitAsync(page, form, [("later", "true"), .. typed]);
+            return Browsing.Words(await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)) + Uri.UnescapeDataString(answer.Headers.Location?.ToString() ?? "");
+        }
+
+        Assert.Contains("already", await SendAsync("log-start", ("client_id", id), ("date", $"{at:yyyy-MM-dd}"), ("time", $"{at:HH:mm}"), ("ended", $"{at:O}")));
+        Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+        using var woke = await api.PostAsync("/feeding/v1/sleeps/0:end?start_client_id=" + id, null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, woke.StatusCode);
     }
 }

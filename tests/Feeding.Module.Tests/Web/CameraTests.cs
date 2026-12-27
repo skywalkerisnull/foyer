@@ -101,4 +101,24 @@ public class CameraTests(Containers containers)
         Assert.Equal(1, await EndedAsync(TimeSpan.Zero));
         Assert.Equal(1, await EndedAsync(TimeSpan.Zero));
     }
+
+    [Fact]
+    public async Task Only_pictures_that_may_exist_are_remembered()
+    {
+        await using var gateway = await CameraGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Camera:Gateway=" + gateway.Address);
+        var browser = await app.SignInAsync("sam");
+        async Task<HttpStatusCode> StillAsync(string session) => (await browser.PostAsync($"/feeding/camera/whep/{session}/still", null, Ct)).StatusCode;
+        Assert.Equal(HttpStatusCode.NotFound, await StillAsync("made-up"));
+        // One from before Foyer started again looks like this. Nobody watches ten at once.
+        for (var i = 0; i < 10; i++) Assert.Equal(HttpStatusCode.NoContent, await StillAsync(Guid.NewGuid().ToString()));
+        Assert.Equal(HttpStatusCode.NotFound, await StillAsync(Guid.NewGuid().ToString()));
+        // What the gateway has never heard of is forgotten, whichever way it says so.
+        gateway.Ending = 400;
+        var watchers = app.Services.GetRequiredService<CameraWatchers>();
+        await watchers.EndAsync(TimeSpan.Zero, Ct);
+        var asked = gateway.Asked.Count;
+        await watchers.EndAsync(TimeSpan.Zero, Ct);
+        Assert.Equal(asked, gateway.Asked.Count);
+    }
 }

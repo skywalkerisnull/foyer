@@ -108,6 +108,8 @@ public class GiveDoseJourneyTests(Containers containers, Browsers browsers) : Jo
         await page.GetByRole(AriaRole.Link, new() { Name = "Give Panadol" }).ClickAsync();
         await Expect(page.Locator(".med .state")).ToContainTextAsync("May be given now");
         await Button(page, "Save").ClickAsync();
+        // The live connection may tell of it before the save's own answer, which then puts Today back over whatever has been opened.
+        if (script) await Expect(page.GetByText("Panadol recorded")).ToBeVisibleAsync();
         await Expect(page.Locator("#today .li .state")).ToContainTextAsync("Wait until");
         await OpenAsync(page, "Medicine");
         await Expect(page.Locator(".med .state")).ToContainTextAsync("Wait until");
