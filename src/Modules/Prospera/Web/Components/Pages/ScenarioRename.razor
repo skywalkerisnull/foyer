@@ -1,4 +1,5 @@
 @page "/prospera/whatif/{id:guid}/rename"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (scenario is null) { return; } @* still loading *@

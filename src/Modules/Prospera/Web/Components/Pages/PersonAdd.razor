@@ -1,4 +1,5 @@
 @page "/prospera/people/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 <PanelPage Title="Add person" Subtitle="You can give them accounts before they first sign in." Back="/prospera/people">
     <PostForm Action="/prospera/people/add" Submit="Add person" Cancel="true">

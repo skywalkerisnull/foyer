@@ -32,6 +32,7 @@ public sealed partial class BudgetGrpcService(
         return new() { Budgets = { budgets.OrderBy(b => b.PersonId is not null).ThenBy(b => b.Person?.CreatedAt).ThenBy(b => b.Id).Select(b => ToMessage(b, accounts)) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateBudgetResponse> UpdateBudget(UpdateBudgetRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -55,6 +56,7 @@ public sealed partial class BudgetGrpcService(
         return new() { Budget = ToMessage(budget, await lines.AccountsAsync(ct)) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetBudgetAccountResponse> SetBudgetAccount(SetBudgetAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -96,6 +98,7 @@ public sealed partial class BudgetGrpcService(
         return new() { Envelopes = { scheme.Envelopes.Where(e => request.IncludeArchived || !(e.ArchivedFrom <= today)).Select(e => ToMessage(e, scheme, items)) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateEnvelopeResponse> CreateEnvelope(CreateEnvelopeRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -134,6 +137,7 @@ public sealed partial class BudgetGrpcService(
         return new() { Envelope = await ToMessageAsync(envelope.Id, budget.Id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateEnvelopeResponse> UpdateEnvelope(UpdateEnvelopeRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -158,6 +162,7 @@ public sealed partial class BudgetGrpcService(
         return new() { Envelope = await ToMessageAsync(envelope.Id, budget.Id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetEnvelopeAmountResponse> SetEnvelopeAmount(SetEnvelopeAmountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -190,6 +195,7 @@ public sealed partial class BudgetGrpcService(
         return new() { Envelope = await ToMessageAsync(envelope.Id, budget.Id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ArchiveEnvelopeResponse> ArchiveEnvelope(ArchiveEnvelopeRequest request, ServerCallContext context)
     {
         var read = new Fields();
@@ -199,9 +205,11 @@ public sealed partial class BudgetGrpcService(
         return new() { Envelope = await SetArchivedAsync(id!.Value, request.Version, "archived", week, context.CancellationToken) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RestoreEnvelopeResponse> RestoreEnvelope(RestoreEnvelopeRequest request, ServerCallContext context) =>
         new() { Envelope = await SetArchivedAsync(RpcErrors.ParseId("id", request.Id), request.Version, "restored", null, context.CancellationToken) };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<MoveMoneyResponse> MoveMoney(MoveMoneyRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -257,6 +265,7 @@ public sealed partial class BudgetGrpcService(
         return new() { Moves = { moves.Select(ToMessage) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteMoveResponse> DeleteMove(DeleteMoveRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

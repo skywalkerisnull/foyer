@@ -24,6 +24,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         return new() { Terms = ToMessage(account, terms, clock.Today()) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetAccountTermsResponse> SetAccountTerms(SetAccountTermsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

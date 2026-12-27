@@ -24,8 +24,11 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
         _ => FormattableString.Invariant($"{Total:N0} results."),
     };
 
-    /// <summary>Searches for <paramref name="typed"/>. Nothing typed asks nothing.</summary>
-    internal static async Task<SearchView> ForAsync(ProsperaApiClient api, string? typed, CancellationToken ct)
+    /// <summary>
+    /// Searches for <paramref name="typed"/>. Nothing typed asks nothing. Someone who may not change records isn't offered a page that is only
+    /// for that: what was found leads to the list it is in instead.
+    /// </summary>
+    internal static async Task<SearchView> ForAsync(ProsperaApiClient api, string? typed, bool mayChange, CancellationToken ct)
     {
         var text = (typed ?? "").Trim();
         if (text.Length > Search.SearchTerms.TextMax) text = text[..Search.SearchTerms.TextMax].Trim();
@@ -33,8 +36,8 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
 
         var found = await api.SearchAsync(new() { Text = text }, ct);
         var people = found.Groups.Count > 0 ? await api.ListPeopleAsync(ct) : [];
-        var sections = found.Groups.Select(g => Section(g, text)).ToList();
-        var (places, total, rank) = SearchPlaces.Find(text, FewPlaces);
+        var sections = found.Groups.Select(g => Section(g, text, mayChange)).ToList();
+        var (places, total, rank) = SearchPlaces.Find(text, FewPlaces, mayChange);
         if (total > 0)
         {
             var go = new SearchSection("places", "Pages and actions", places.Count, [.. places.Select(p => new SearchRow(p.Href, p.Icon, p.Label, ""))]);
@@ -45,7 +48,7 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
         return new(text, sections, people);
     }
 
-    private static SearchSection Section(SearchGroup group, string text)
+    private static SearchSection Section(SearchGroup group, string text, bool mayChange)
     {
         var (id, title, all) = group.Kind switch
         {
@@ -63,7 +66,7 @@ public sealed record SearchView(string Text, IReadOnlyList<SearchSection> Sectio
         var label = group.Kind == SearchKind.Transaction
             ? FormattableString.Invariant($"See all {group.Total:N0}")
             : FormattableString.Invariant($"{group.Total - group.Hits.Count} more in {title.ToLowerInvariant()}");
-        return new(id, title, group.Total, [.. group.Hits.Select(h => Row(group.Kind, h))], more ? all : null, more ? label : "");
+        return new(id, title, group.Total, [.. group.Hits.Select(h => Row(group.Kind, h)).Select(r => mayChange || !AppPages.Changes(r.Href.Split('?', '#')[0]) ? r : r with { Href = all })], more ? all : null, more ? label : "");
     }
 
     private static SearchRow Row(SearchKind kind, SearchHit hit)

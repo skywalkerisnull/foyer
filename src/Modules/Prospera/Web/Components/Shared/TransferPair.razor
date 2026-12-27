@@ -1,3 +1,4 @@
+@inject PageState State
 @* Two transactions that look like one transfer, to confirm. The row opens the one that left, where it can be seen in full. *@
 <li>
     <div class="row-main">
@@ -8,10 +9,13 @@
     </div>
     <div class="row-end tr-end">
         <span class="amount"><Money Cents="Pair.Incoming.AmountCents" /></span>
-        <form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
-            <AntiforgeryToken />
-            <button class="btn btn--quiet" type="submit">Confirm<span class="visually-hidden"> @MoneyText.Format(Pair.Incoming.AmountCents) from @Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</span></button>
-        </form>
+        @if (State.MayChange)
+        {
+            <form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                <AntiforgeryToken />
+                <button class="btn btn--quiet" type="submit">Confirm<span class="visually-hidden"> @MoneyText.Format(Pair.Incoming.AmountCents) from @Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</span></button>
+            </form>
+        }
     </div>
 </li>
 

@@ -135,7 +135,7 @@ else
             <Notice Tone="Notice.NoticeTone.Warn">
                 <p><strong>This may be wrong.</strong> @string.Join(' ', old.Select(a => a.LatestTransaction is null
                     ? $"{Names.AccountName(a.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(a.AccountId)} is {today.DayNumber - a.LatestTransaction.ToDay().DayNumber} days old."))</p>
-                @if (Safe.Awaited.Count == 0) { <a class="btn" href="/prospera/import">Import</a> }
+                @if (Safe.Awaited.Count == 0) { <PanelLink Class="btn" Query="false" Href="/prospera/import">Import</PanelLink> }
             </Notice>
         }
         @if (Safe.Missed.Count > 0)

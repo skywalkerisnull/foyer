@@ -1,6 +1,12 @@
 @* A link to a [Panel] page, which opens over this one. The address keeps this page's query, so that its filters are there on the way
-   back. To any other page it is an ordinary link, so a link may be a PanelLink before its panel is made. *@
-<a href="@Address" class="@Class" data-panel="@(Panel is not null)" data-kind="@Panel?.Kind" @attributes="Attributes">@ChildContent</a>
+   back. To any other page it is an ordinary link, so a link may be a PanelLink before its panel is made. Someone who may not change records gets none to a page
+   that is only for that: a row's name is then its name alone, and anything else isn't there. *@
+@inject PageState State
+@if (State.MayChange || !AppPages.Changes(Href.Split('?', '#')[0]))
+{
+    <a href="@Address" class="@Class" data-panel="@(Panel is not null)" data-kind="@Panel?.Kind" @attributes="Attributes">@ChildContent</a>
+}
+else if (Words || Class == "row-name") { <span class="@Class">@ChildContent</span> }
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -9,6 +15,8 @@
     [Parameter] public string? Class { get; set; }
     /// <summary>Whether this page's query goes with it. Not for a panel that has nothing to do with this page.</summary>
     [Parameter] public bool Query { get; set; } = true;
+    /// <summary>Its words say something by themselves, so they stay when the link can't.</summary>
+    [Parameter] public bool Words { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
 

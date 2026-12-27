@@ -6,8 +6,12 @@
     @if (accounts == 0)
     {
         <h2>Money</h2>
-        <p>Add an account to see what is safe to spend.</p>
-        <div class="btns"><a class="btn p" href="/prospera/accounts">Add account</a></div>
+        @if (MayChange)
+        {
+            <p>Add an account to see what is safe to spend.</p>
+            <div class="btns"><a class="btn p" href="/prospera/accounts">Add account</a></div>
+        }
+        else { <p>There are no accounts yet.</p> }
     }
     else
     {
@@ -24,6 +28,8 @@
 </section>
 
 @code {
+    [Inject] private IHttpContextAccessor Accessor { get; set; } = null!;
+    private bool MayChange => Accessor.HttpContext!.User.May(Auth.ProsperaPolicies.Change);
     private int accounts;
     private long worth;
     /// <summary>Each budget that has accounts, in the overview's order.</summary>

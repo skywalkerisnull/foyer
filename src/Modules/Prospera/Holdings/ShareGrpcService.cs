@@ -32,6 +32,7 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         return new() { Entries = { entries.Select(e => ToMessage(e, books[e.SecurityId], accountId ?? e.AccountId)) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateEntryResponse> CreateEntry(CreateEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -76,6 +77,7 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         return new() { Entry = ToMessage(entry, book, entry.AccountId) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateEntryResponse> UpdateEntry(UpdateEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -97,6 +99,7 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         return new() { Entry = ToMessage(entry, book, entry.AccountId) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteEntryResponse> DeleteEntry(DeleteEntryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

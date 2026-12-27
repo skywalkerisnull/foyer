@@ -49,7 +49,7 @@
         </div>
         @if (IsPlanned) { <PlannedPanel Flow="flow" Names="names" Today="Clock.Today()" /> }
         else if (IsByCategory) { <CategoryAmounts Flow="flow" Now="byCategory!" Then="before" ThenName="@beforeName" /> }
-        else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <a href="/prospera/import">import their files</a>.</p> }
+        else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <PanelLink Query="false" Words="true" Href="/prospera/import">import their files</PanelLink>.</p> }
         else
         {
             var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);

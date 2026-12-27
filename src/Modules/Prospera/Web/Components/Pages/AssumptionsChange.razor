@@ -1,4 +1,5 @@
 @page "/prospera/forecast/assumptions/change"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @if (assumed is null) { return; } @* still loading *@

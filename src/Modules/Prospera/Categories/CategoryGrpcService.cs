@@ -31,6 +31,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateCategoryResponse> CreateCategory(CreateCategoryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -44,6 +45,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Category = ToMessage(category, inUse: false) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateCategoryResponse> UpdateCategory(UpdateCategoryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -56,12 +58,15 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Category = await ToMessageAsync(category, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ArchiveCategoryResponse> ArchiveCategory(ArchiveCategoryRequest request, ServerCallContext context) =>
         new() { Category = await SetArchivedAsync(request.Id, request.Version, true, context.CancellationToken) };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RestoreCategoryResponse> RestoreCategory(RestoreCategoryRequest request, ServerCallContext context) =>
         new() { Category = await SetArchivedAsync(request.Id, request.Version, false, context.CancellationToken) };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteCategoryResponse> DeleteCategory(DeleteCategoryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -83,6 +88,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<ListRulesResponse> ListRules(ListRulesRequest request, ServerCallContext context) =>
         new() { Rules = { (await OrderedRulesAsync(context.CancellationToken)).Select(ToMessage) } };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateRuleResponse> CreateRule(CreateRuleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -99,6 +105,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Rule = ToMessage(rule) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateRuleResponse> UpdateRule(UpdateRuleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -118,6 +125,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Rule = ToMessage(rule) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<MoveRuleResponse> MoveRule(MoveRuleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -152,6 +160,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteRuleResponse> DeleteRule(DeleteRuleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -163,6 +172,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ApplyRulesResponse> ApplyRules(ApplyRulesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

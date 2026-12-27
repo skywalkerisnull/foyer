@@ -1,4 +1,5 @@
 @page "/prospera/accounts/{id:guid}/delete"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inherits AccountPanelBase
 @if (Account is null) { return; } @* still loading *@

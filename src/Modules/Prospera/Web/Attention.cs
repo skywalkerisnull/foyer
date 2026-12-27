@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
@@ -29,7 +30,7 @@ internal sealed class AttentionMemory
 /// "Needs a look": the one list of what waits for a person, from what the pages say already. It is worked out when somebody asks and kept
 /// until any record or the date changes. It never waits for a forecast: what that warns of is <c>AttentionForecast</c>, and isn't counted.
 /// </summary>
-internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments)
+internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, IHttpContextAccessor accessor)
 {
     /// <summary>How far back a payment that didn't come is still worth a look. /recurring has the older ones.</summary>
     private const int DaysBack = 35;
@@ -37,8 +38,14 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
     /// <summary>How many there were when last asked, for a page to show at once. Null when nobody has asked yet.</summary>
     public int? Known => memory.Last?.Items.Count;
 
-    /// <summary>Everything, what is urgent first.</summary>
+    /// <summary>Everything, what is urgent first. For someone who may not change records, only what is short or over: they can do nothing about the rest.</summary>
     public async Task<IReadOnlyList<AttentionItem>> ListAsync(CancellationToken ct = default)
+    {
+        var all = await EverythingAsync(ct);
+        return accessor.HttpContext?.User.May(ProsperaPolicies.Change) == false ? [.. all.Where(i => i.Urgent)] : all;
+    }
+
+    private async Task<IReadOnlyList<AttentionItem>> EverythingAsync(CancellationToken ct)
     {
         var now = await moments.NowAsync(ct);
         if (memory.Last is { } last && last.Moment == now) return last.Items;

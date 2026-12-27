@@ -29,7 +29,7 @@
         <div>
             <p><strong>Loan added.</strong> Next:</p>
             <ul>
-                <li><a class="tap" href="/prospera/import?account_id=@account.Id">Import its file from the bank</a></li>
+                <li><PanelLink Class="tap" Query="false" Words="true" Href="@($"/prospera/import?account_id={account.Id}")">Import its file from the bank</PanelLink></li>
                 <li><a class="tap" href="@Address/interest">Then check the interest</a></li>
                 @if (Added == "investment") { <li>Choose this loan in the property's rental details, so the forecast has its tax right. <a class="tap tap--after" href="/prospera/accounts">Find the property</a></li> }
             </ul>
@@ -129,7 +129,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
                 </section>
             }
             <section class="part" aria-labelledby="latest">
-                <div class="part-head"><h2 id="latest">Latest transactions</h2>@if (account.ClosedOn is null) { <a href="/prospera/import?account_id=@account.Id">Import</a> } @if (total > 0) { <a href="/prospera/transactions?account_id=@account.Id">All @total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</a> }</div>
+                <div class="part-head"><h2 id="latest">Latest transactions</h2>@if (account.ClosedOn is null) { <PanelLink Query="false" Words="false" Href="@($"/prospera/import?account_id={account.Id}")">Import</PanelLink> } @if (total > 0) { <a href="/prospera/transactions?account_id=@account.Id">All @total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</a> }</div>
                 @if (total == 0) { <p>There are none yet.</p> }
                 <ul class="rows">
                     @foreach (var (transaction, balance) in recent)
@@ -159,11 +159,11 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
                 @if (budgets is not null && (account.Kind.HoldsCash() || account.Kind == AccountKind.CreditCard))
                 {
                     var budget = budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
-                    <div><dt>Budget</dt><dd>@(budget is null ? "Counted in no budget." : $"Counted in {BudgetText.Budget(budget.Name)}.") <a class="tap tap--after" href="@HoldingText.Page(account.Id)">@(budget is null ? "Count it in the budget" : "What that means")</a></dd></div>
+                    <div><dt>Budget</dt><dd>@(budget is null ? "Counted in no budget." : $"Counted in {BudgetText.Budget(budget.Name)}.") <PanelLink Class="tap tap--after" Query="false" Href="@HoldingText.Page(account.Id)">@(budget is null ? "Count it in the budget" : "What that means")</PanelLink></dd></div>
                 }
                 @if (lastImport is not null)
                 {
-                    <div><dt>Last import</dt><dd><a class="tap tap--after" href="@($"/prospera/import/{lastImport.Id}")">@lastImport.FileName</a>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction"). <PanelLink Href="@($"/prospera/import/{lastImport.Id}/undo")" Query="false" Class="tap tap--after">Remove this import</PanelLink></dd></div>
+                    <div><dt>Last import</dt><dd><PanelLink Class="tap tap--after" Query="false" Words="true" Href="@($"/prospera/import/{lastImport.Id}")">@lastImport.FileName</PanelLink>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction"). <PanelLink Href="@($"/prospera/import/{lastImport.Id}/undo")" Query="false" Class="tap tap--after">Remove this import</PanelLink></dd></div>
                 }
                 @if (Statements.Count > 0)
                 {

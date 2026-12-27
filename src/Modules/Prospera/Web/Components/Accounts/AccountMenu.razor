@@ -1,9 +1,10 @@
 @using Prospera.Server.Forecasts
+@inject PageState State
 @using TermsKind = Prospera.Server.Data.TermsKind
 @* What can be changed about an account, behind one button. Each is a panel with an address of its own. *@
-<button class="btn with-popover" type="button" popovertarget="change"><Icon Name="edit" />Change</button>
+<button class="btn with-popover" type="button" popovertarget="change"><Icon Name="@(State.MayChange ? "edit" : "more")" />@Label</button>
 <div class="pop menu" id="change" popover>@Items</div>
-<details class="reveal without-popover"><summary class="btn">Change</summary><div class="reveal-body">@Items</div></details>
+<details class="reveal without-popover"><summary class="btn">@Label</summary><div class="reveal-body">@Items</div></details>
 
 @code {
     [Parameter, EditorRequired] public Account Account { get; set; } = null!;
@@ -14,6 +15,7 @@
     [Parameter] public bool IsRented { get; set; }
 
     private string Address => $"/prospera/accounts/{Account.Id}";
+    private string Label => State.MayChange ? "Change" : "More";
     private bool HasTransactions => Account.Source == BalanceSource.Transactions;
 
     private RenderFragment Items => @<text>

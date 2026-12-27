@@ -1,16 +1,22 @@
+@inject PageState State
 @inject IHttpContextAccessor Accessor
 @* A button that posts to a MapForm endpoint with nothing to fill in. It isn't the page's main action. *@
-<form method="post" action="@Address" @attributes="Htmx">
-    <AntiforgeryToken />
-    @ChildContent
-    <button class="@(Icon is not null ? "btn btn--icon" : Quiet ? "btn btn--quiet" : "btn")" type="submit" aria-label="@(Says ?? (Icon is null ? null : Label))">@if (Icon is null) {@Label} else {<Icon Name="@Icon" />}</button>
-</form>
+@if (Asks || State.MayChange)
+{
+    <form method="post" action="@Address" @attributes="Htmx">
+        <AntiforgeryToken />
+        @ChildContent
+        <button class="@(Icon is not null ? "btn btn--icon" : Quiet ? "btn btn--quiet" : "btn")" type="submit" aria-label="@(Says ?? (Icon is null ? null : Label))">@if (Icon is null) {@Label} else {<Icon Name="@Icon" />}</button>
+    </form>
+}
 
 @code {
     [CascadingParameter] private PanelPage? Panel { get; set; }
 
     /// <summary>The MapForm address, without a query.</summary>
     [Parameter, EditorRequired] public string Action { get; set; } = "";
+    /// <inheritdoc cref="PostForm.Asks" />
+    [Parameter] public bool Asks { get; set; }
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     /// <summary>The label with what it is about, where several buttons on a page say the same.</summary>
     [Parameter] public string? Says { get; set; }

@@ -36,10 +36,13 @@ else
                     <h2>@(clear.Count == 1 ? "1 clear match" : $"{clear.Count} clear matches")<Explain Label="What a clear match is">Opposite amounts in two accounts, within 3 days of each other. Confirming takes their categories off. Unlinking gives them back.</Explain></h2>
                     @if (clear.Count > 1)
                     {
-                        <form method="post" action="@ConfirmAll" hx-post="@ConfirmAll" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
-                            <AntiforgeryToken />
-                            <button class="btn btn--primary" type="submit">Confirm all</button>
-                        </form>
+                        @if (State.MayChange)
+                        {
+                            <form method="post" action="@ConfirmAll" hx-post="@ConfirmAll" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                                <AntiforgeryToken />
+                                <button class="btn btn--primary" type="submit">Confirm all</button>
+                            </form>
+                        }
                     }
                 </div>
                 <ul class="rows tr-pairs">@foreach (var pair in Some(clear)) { <TransferPair Pair="pair" Names="names" /> }</ul>

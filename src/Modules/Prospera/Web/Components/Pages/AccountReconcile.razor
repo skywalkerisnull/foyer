@@ -2,6 +2,7 @@
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Reconcile
+@inject PageState State
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @if (account is null) { return; } @* still loading *@
@@ -71,7 +72,7 @@ else
                 <p><PanelLink Href="@($"{Address}/add")" Class="btn"><Icon Name="plus" />Add a missing transaction</PanelLink></p>
             </div>
             <section class="sheet" aria-label="Transactions"><div class="part">
-                <div class="part-head"><h2>Tick what is on the statement</h2></div>
+                <div class="part-head"><h2>@(State.MayChange ? "Tick what is on the statement" : "What is ticked")</h2></div>
                 @if (view.LineCount == 0)
                 {
                     <p>There are no transactions to tick up to @DayText.Short(open.StatementDate). Import a file, or add what is missing.</p>
@@ -80,13 +81,18 @@ else
                 {
                     <p class="small soft">@ImportWords.Count(view.LineCount, "transaction") up to @DayText.Short(open.StatementDate), oldest first. What you leave unticked is carried to the next statement.</p>
                     <div class="actions" id="rec-all">
+                        @if (State.MayChange)
+                        {
                         @All(open, true, $"Tick all {view.LineCount}")
                         @if (open.TickedCount > 0) { @All(open, false, "Untick all") }
+                        }
                     </div>
                     <ul class="acc-lines">
                         @foreach (var line in view.Lines)
                         {
                             <li class="rec-line" id="line-@line.TransactionId">
+                                @if (!State.MayChange) { <span class="rec-tick"><span class="rec-box" aria-hidden="true">@if (line.Ticked) { <Icon Name="check" /> }</span><span>@(line.Ticked ? "Ticked" : "Not ticked")</span></span> }
+                                else {
                                 <TickForm Account="@account.Id" Reconciliation="@open.Id" Transaction="@line.TransactionId" Tick="!line.Ticked" Row="@($"#line-{line.TransactionId}")">
                                     <button class="rec-tick" type="submit" id="tick-@line.TransactionId" aria-pressed="@(line.Ticked ? "true" : "false")"
                                             aria-label="@($"Ticked: {line.Description}, {MoneyText.Format(line.AmountCents, plus: true)}, {DayText.Short(line.Date)}")">
@@ -94,6 +100,7 @@ else
                                         <span aria-hidden="true">@(line.Ticked ? "Ticked" : "Tick")</span>
                                     </button>
                                 </TickForm>
+                                }
                                 <PanelLink Href="@($"/prospera/transactions/{line.TransactionId}")" Query="false" Class="rec-desc">@line.Description</PanelLink>
                                 <span class="rec-amount"><Money Cents="line.AmountCents" Flow="true" /></span>
                                 <span class="rec-meta">
@@ -206,7 +213,7 @@ else
     private RenderFragment Offer(string words, ReconcileLine line, bool tick, string label, Reconciliation open) =>
         @<text>
             <span class="list-main">@words</span>
-            <TickForm Account="@account!.Id" Reconciliation="@open.Id" Transaction="@line.TransactionId" Tick="tick"><button class="btn" type="submit">@label</button></TickForm>
+            @if (State.MayChange) { <TickForm Account="@account!.Id" Reconciliation="@open.Id" Transaction="@line.TransactionId" Tick="tick"><button class="btn" type="submit">@label</button></TickForm> }
         </text>;
 
     private RenderFragment Link(string words, ReconcileLine line, string label) =>

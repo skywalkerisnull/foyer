@@ -1,4 +1,5 @@
 using System.Data;
+using Frequency = Prospera.Forecasting.Frequency;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,6 @@ using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Transactions;
-using Frequency = Prospera.Forecasting.Frequency;
 
 namespace Prospera.Server.Recurring;
 
@@ -40,6 +40,7 @@ public sealed class RecurringGrpcService(
     public override async Task<ListRecurringSuggestionsResponse> ListRecurringSuggestions(ListRecurringSuggestionsRequest request, ServerCallContext context) =>
         new() { Suggestions = { (await suggestions.FindAsync(context.CancellationToken)).Select(ToMessage) } };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DismissRecurringSuggestionResponse> DismissRecurringSuggestion(DismissRecurringSuggestionRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -64,6 +65,7 @@ public sealed class RecurringGrpcService(
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateRecurringItemResponse> CreateRecurringItem(CreateRecurringItemRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -85,6 +87,7 @@ public sealed class RecurringGrpcService(
         return item;
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateRecurringItemResponse> UpdateRecurringItem(UpdateRecurringItemRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -125,6 +128,7 @@ public sealed class RecurringGrpcService(
         return new() { Item = await ToMessageAsync(item, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<EndRecurringItemResponse> EndRecurringItem(EndRecurringItemRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -145,6 +149,7 @@ public sealed class RecurringGrpcService(
         return new() { Item = await ToMessageAsync(item, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteRecurringItemResponse> DeleteRecurringItem(DeleteRecurringItemRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -188,9 +193,11 @@ public sealed class RecurringGrpcService(
         bool IsIn(Guid id) => budgets!.TryGetValue(id, out var budget) && budget == budgetId;
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SkipOccurrenceResponse> SkipOccurrence(SkipOccurrenceRequest request, ServerCallContext context) =>
         new() { Occurrence = await CorrectAsync(request.Id, request.Due, "skipped", _ => Task.FromResult<(ExceptionKind, Guid?)?>((ExceptionKind.Skipped, null)), context.CancellationToken) };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<MatchOccurrenceResponse> MatchOccurrence(MatchOccurrenceRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -208,6 +215,7 @@ public sealed class RecurringGrpcService(
         };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ClearOccurrenceResponse> ClearOccurrence(ClearOccurrenceRequest request, ServerCallContext context) =>
         new() { Occurrence = await CorrectAsync(request.Id, request.Due, "cleared", _ => Task.FromResult<(ExceptionKind, Guid?)?>(null), context.CancellationToken) };
 

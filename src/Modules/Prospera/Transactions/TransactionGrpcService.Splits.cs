@@ -1,6 +1,8 @@
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -11,6 +13,7 @@ public sealed partial class TransactionGrpcService
 {
     private const int PartsMax = 20;
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SplitTransactionResponse> SplitTransaction(SplitTransactionRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -73,6 +76,7 @@ public sealed partial class TransactionGrpcService
         }
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UnsplitTransactionResponse> UnsplitTransaction(UnsplitTransactionRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

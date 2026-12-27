@@ -42,7 +42,7 @@
         @if (Mine is { Agreed: true })
         {
             <p class="small soft">Stopping works at once, for everyone.</p>
-            <PostForm Action="@AssistantForms.Stop" Submit="Stop now" Danger="true" />
+            <PostForm Asks="true" Action="@AssistantForms.Stop" Submit="Stop now" Danger="true" />
             <RevealForm Action="@AssistantForms.Allow" Label="Allow for longer" Submit="Allow for 90 days from today" />
         }
         else if (NoSignIn.Length > 0)
@@ -52,7 +52,7 @@
         else
         {
             <p class="small">By allowing it you agree that these figures go to that company. The assistant isn't given single transactions, but one that asks every day can work some out from how balances change.</p>
-            <PostForm Action="@AssistantForms.Allow" Submit="Allow for 90 days" />
+            <PostForm Asks="true" Action="@AssistantForms.Allow" Submit="Allow for 90 days" />
         }
         <h2 id="assistant-calls">What assistants looked at lately</h2>
         @if (looked.Days.Count == 0)

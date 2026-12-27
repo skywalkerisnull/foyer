@@ -90,6 +90,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         return new() { People = { people.Select(ToMessage) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreatePersonResponse> CreatePerson(CreatePersonRequest request, ServerCallContext context)
     {
         await current.GetAsync(context.CancellationToken);
@@ -99,6 +100,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         return new() { Person = ToMessage(person) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RenamePersonResponse> RenamePerson(RenamePersonRequest request, ServerCallContext context)
     {
         var id = RpcErrors.ParseId("id", request.Id);
@@ -113,6 +115,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         return new() { Person = ToMessage(person) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeletePersonResponse> DeletePerson(DeletePersonRequest request, ServerCallContext context)
     {
         var person = await FindAsync(RpcErrors.ParseId("id", request.Id), context.CancellationToken);
@@ -132,6 +135,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UnlinkPersonResponse> UnlinkPerson(UnlinkPersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

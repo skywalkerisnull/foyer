@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 
 namespace Prospera.Server.Web;
 
@@ -21,6 +22,7 @@ internal static class LinkedPerson
         var state = context.RequestServices.GetRequiredService<PageState>();
         // A refused form's page has it from the form.
         if (state.Me is not null) return true;
+        state.MayChange = context.User.May(ProsperaPolicies.Change);
         var api = context.RequestServices.GetRequiredService<ProsperaApiClient>();
         // Your name shows in the colour that goes by your place among everyone.
         var (me, people) = (api.GetMeAsync(context.RequestAborted), api.ListPeopleAsync(context.RequestAborted));

@@ -1,7 +1,9 @@
 using System.Data;
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
@@ -75,6 +77,7 @@ public sealed partial class TransactionGrpcService
         return new() { Payment = message };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SettlePurchasesResponse> SettlePurchases(SettlePurchasesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -101,6 +104,7 @@ public sealed partial class TransactionGrpcService
         return new() { Count = purchases.Count };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UndoSettlingResponse> UndoSettling(UndoSettlingRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

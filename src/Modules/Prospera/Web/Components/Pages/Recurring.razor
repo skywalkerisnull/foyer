@@ -165,7 +165,7 @@ else
         await Task.WhenAll(loading, all, dates, found);
         var known = await loading;
         items = await all;
-        suggestions = (await found).Count;
+        suggestions = State.MayChange ? (await found).Count : 0;
         current = [.. items.Where(i => i.NextDue is not null && IsShown(i.AccountId, i.OtherAccountId, known))];
         ended = [.. items.Where(i => i.NextDue is null && IsShown(i.AccountId, i.OtherAccountId, known))];
 

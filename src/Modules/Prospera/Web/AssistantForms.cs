@@ -11,8 +11,8 @@ internal static class AssistantForms
 
     public static void MapAssistantForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm(Allow, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.AllowAssistantAsync(ct));
-        app.MapForm(Stop, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.StopAssistantAsync(ct));
+        app.MapForm(Allow, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.AllowAssistantAsync(ct), changes: false);
+        app.MapForm(Stop, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.StopAssistantAsync(ct), changes: false);
     }
 
     /// <summary>What a tool gives, in words. One this doesn't know is still described.</summary>

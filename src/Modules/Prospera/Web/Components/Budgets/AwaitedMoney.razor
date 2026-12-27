@@ -15,7 +15,7 @@
             <p>Import the latest files to bring this up to date.</p>
         </div>
     }
-    <a class="btn" href="/prospera/import">Import</a>
+    <PanelLink Class="btn" Query="false" Href="/prospera/import">Import</PanelLink>
     @if (Due is [var only]) { <PanelLink Class="btn" Href="@Item(only)">See @only.Name</PanelLink> }
 </Notice>
 

@@ -1,6 +1,8 @@
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
@@ -10,6 +12,7 @@ namespace Prospera.Server.Transactions;
 /// <summary>Whose a purchase is.</summary>
 public sealed partial class TransactionGrpcService
 {
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetForResponse> SetFor(SetForRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

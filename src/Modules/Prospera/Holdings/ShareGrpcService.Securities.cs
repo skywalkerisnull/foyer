@@ -1,7 +1,9 @@
 using System.Data;
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Web;
@@ -27,6 +29,7 @@ public sealed partial class ShareGrpcService
         return new() { Securities = { securities.Select(s => ToMessage(s, past[s.Id], books[s.Id], today)) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateSecurityResponse> UpdateSecurity(UpdateSecurityRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -60,6 +63,7 @@ public sealed partial class ShareGrpcService
         return new() { Security = ToMessage(security, past[id], book, clock.Today()) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteSecurityResponse> DeleteSecurity(DeleteSecurityRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -84,6 +88,7 @@ public sealed partial class ShareGrpcService
         return new() { Prices = { prices.Select(p => new SecurityPrice { Date = p.Date.ToProto(), PriceMicros = p.PriceMicros, Source = p.Source }) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RecordPriceResponse> RecordPrice(RecordPriceRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -105,6 +110,7 @@ public sealed partial class ShareGrpcService
         return new() { Price = new() { Date = date.Value.ToProto(), PriceMicros = request.PriceMicros, Source = PriceSource.Typed } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RecordPricesResponse> RecordPrices(RecordPricesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -151,6 +157,7 @@ public sealed partial class ShareGrpcService
         };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeletePriceResponse> DeletePrice(DeletePriceRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -171,6 +178,7 @@ public sealed partial class ShareGrpcService
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RecordSplitResponse> RecordSplit(RecordSplitRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -195,6 +203,7 @@ public sealed partial class ShareGrpcService
         return new() { Split = ToMessage(split) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteSplitResponse> DeleteSplit(DeleteSplitRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

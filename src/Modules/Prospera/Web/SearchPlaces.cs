@@ -69,10 +69,10 @@ internal static class SearchPlaces
     ];
 
     /// <summary>Those that match, the best first, and the best's rank; 3 when none does.</summary>
-    public static (IReadOnlyList<SearchPlace> Places, int Total, int Rank) Find(string text, int most)
+    public static (IReadOnlyList<SearchPlace> Places, int Total, int Rank) Find(string text, int most, bool mayChange = true)
     {
         var search = SearchTerms.Parse(text);
-        var found = All.Select((place, order) => (place, order, rank: search.Rank(place.Label, [], place.Words)))
+        var found = All.Where(p => mayChange || !AppPages.Changes(p.Href.Split('?', '#')[0])).Select((place, order) => (place, order, rank: search.Rank(place.Label, [], place.Words)))
             .Where(x => x.rank is not null)
             .OrderBy(x => x.rank).ThenBy(x => x.order)
             .ToList();

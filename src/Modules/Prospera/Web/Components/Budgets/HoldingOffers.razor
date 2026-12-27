@@ -1,5 +1,6 @@
+@inject PageState State
 @* Accounts that money only passes through and that no budget counts: one notice for each budget, with where to see what counting each does. *@
-@foreach (var offers in Offers.GroupBy(o => o.BudgetId))
+@foreach (var offers in Offers.Where(_ => State.MayChange).GroupBy(o => o.BudgetId))
 {
     var budget = BudgetText.Budget(Budgets.FirstOrDefault(b => b.Id == offers.Key)?.Name);
     var accounts = offers.Select(o => (Id: o.AccountId, Name: Names.AccountName(o.AccountId))).ToList();

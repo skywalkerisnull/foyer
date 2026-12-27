@@ -1,4 +1,5 @@
 @page "/prospera/accounts/{id:guid}/offset/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @inherits AccountPanelBase
 @using Prospera.Server.Infrastructure

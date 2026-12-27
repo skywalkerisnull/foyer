@@ -20,7 +20,7 @@
             </li>
         }
     </ul>
-    @if (Old) { <p class="small"><span class="stale"><Icon Name="history" />Some prices are old, the oldest from @DayText.Short(All.OldestPrice)</span> <a class="tap tap--after" href="/prospera/shares/prices">Enter new prices</a></p> }
+    @if (Old) { <p class="small"><span class="stale"><Icon Name="history" />Some prices are old, the oldest from @DayText.Short(All.OldestPrice)</span> <PanelLink Class="tap tap--after" Query="false" Href="/prospera/shares/prices">Enter new prices</PanelLink></p> }
     else if (All.OldestPrice is { } oldest) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(oldest).</p> }
 </section>
 

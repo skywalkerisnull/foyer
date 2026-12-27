@@ -33,6 +33,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return new() { Account = await ToMessageAsync(account, context.CancellationToken) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateAccountResponse> CreateAccount(CreateAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -54,6 +55,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return account;
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateAccountResponse> UpdateAccount(UpdateAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -139,6 +141,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         }
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CloseAccountResponse> CloseAccount(CloseAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -173,6 +176,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return new() { Account = await ToMessageAsync(account, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ReopenAccountResponse> ReopenAccount(ReopenAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -202,6 +206,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             $"{m.Fields.Single(f => f.Field == "offset_accounts").Old}, now with {m.Fields.Single(f => f.Field == "moved_to").New}"));
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteAccountResponse> DeleteAccount(DeleteAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -239,6 +244,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return new() { Values = { await ToMessagesAsync(account, values, ct) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RecordValueResponse> RecordValue(RecordValueRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -277,6 +283,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return new() { Value = (await ToMessagesAsync(account, [value], ct)).Single() };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteValueResponse> DeleteValue(DeleteValueRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

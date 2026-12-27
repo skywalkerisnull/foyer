@@ -41,9 +41,15 @@
         </div>
     }
     <ul class="tx-facts">
+        @if (IsOpen && !State.MayChange)
+        {
+            @if (!IsTransfer && !IsSplit) { <li>@(Names.Category(Row.CategoryId)?.Name ?? "No category")</li> }
+            @if (Row.CountsForBudgetId.Length > 0) { <li>For @SharingText.For(Row.CountsForBudgetId, Names), @SharingText.Why(Row.ForReason)</li> }
+            @if (Row.Note.Length > 0) { <li>@Row.Note</li> }
+        }
         @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <li>@paid</li> }
         @if (IsLinked) { <li><PanelLink Href="@($"{Page}/{Row.TransferTransactionId}")" Class="tap">Its other side in @Names.AccountName(Row.TransferAccountId)</PanelLink></li> }
-        @if (from is not null) { <li><a class="tap" href="@($"/prospera/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</a></li> }
+        @if (from is not null) { <li><PanelLink Class="tap" Query="false" Words="true" Href="@($"/prospera/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</PanelLink></li> }
         @if (changes.Count > 0)
         {
             <li>

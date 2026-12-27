@@ -1,4 +1,5 @@
 @page "/prospera/week/settings/{budgetId:guid}/start"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (budget is null) { return; } @* still loading *@

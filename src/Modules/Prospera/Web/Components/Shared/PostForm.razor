@@ -3,36 +3,41 @@
 @* A form that posts to a MapForm endpoint. After a refusal it says which fields are wrong and its Fields keep
    what was typed. Only one form on a page may have a given Action: that is how the refused one is known. In a PanelPage js/panel.js
    sends it, so Swap has no effect there. *@
-<form class="form" method="post" action="@Address" @attributes="All">
-    <AntiforgeryToken />
-    @if (Title is not null) { <h2>@Title</h2> }
-    @if (Refused is { Errors.Count: > 0 } refused)
-    {
-        <Notice Tone="Notice.NoticeTone.Error" Focus="true">
-            <div>
-                <p>@refused.Message</p>
-                <ul>
-                    @foreach (var (field, error) in refused.Errors)
-                    {
-                        <li>@if (refused.Values.ContainsKey(field)) { <a href="@("#" + IdOf(field))">@error</a> } else { @error }</li>
-                    }
-                </ul>
-            </div>
-        </Notice>
-    }
-    <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
-    <div class="actions">
-        <button class="@($"btn {(Danger ? "btn--danger" : "btn--primary")}")" type="submit">@Submit</button>
-        @if (Panel is not null && (Cancel || Keep is not null)) { <a class="btn" href="@Panel.Close" data-panel-close>@(Keep ?? "Cancel")</a> }
-        else if (Cancel) { <a class="btn btn--quiet" href="@Page">Cancel</a> }
-    </div>
-</form>
+@if (Asks || State.MayChange)
+{
+    <form class="form" method="post" action="@Address" @attributes="All">
+        <AntiforgeryToken />
+        @if (Title is not null) { <h2>@Title</h2> }
+        @if (Refused is { Errors.Count: > 0 } refused)
+        {
+            <Notice Tone="Notice.NoticeTone.Error" Focus="true">
+                <div>
+                    <p>@refused.Message</p>
+                    <ul>
+                        @foreach (var (field, error) in refused.Errors)
+                        {
+                            <li>@if (refused.Values.ContainsKey(field)) { <a href="@("#" + IdOf(field))">@error</a> } else { @error }</li>
+                        }
+                    </ul>
+                </div>
+            </Notice>
+        }
+        <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
+        <div class="actions">
+            <button class="@($"btn {(Danger ? "btn--danger" : "btn--primary")}")" type="submit">@Submit</button>
+            @if (Panel is not null && (Cancel || Keep is not null)) { <a class="btn" href="@Panel.Close" data-panel-close>@(Keep ?? "Cancel")</a> }
+            else if (Cancel) { <a class="btn btn--quiet" href="@Page">Cancel</a> }
+        </div>
+    </form>
+}
 
 @code {
     [CascadingParameter] private PanelPage? Panel { get; set; }
 
     /// <summary>The MapForm address, without a query: <c>/prospera/people/add</c>.</summary>
     [Parameter, EditorRequired] public string Action { get; set; } = "";
+    /// <summary>It changes no record, or only what is the person's own. Any other isn't there for someone who may not change records.</summary>
+    [Parameter] public bool Asks { get; set; }
     /// <summary>The button: it names the act.</summary>
     [Parameter, EditorRequired] public string Submit { get; set; } = "";
     [Parameter] public string? Title { get; set; }

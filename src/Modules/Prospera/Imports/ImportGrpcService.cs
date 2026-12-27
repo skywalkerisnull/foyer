@@ -38,6 +38,7 @@ public sealed class ImportGrpcService(
     // Refusals are logged, so this names neither the account nor any digits; the preview says which.
     private const string Disagrees = "The file's account number doesn't match this account. Check it, and confirm that it is the right one.";
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<StartImportResponse> StartImport(StartImportRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -154,6 +155,7 @@ public sealed class ImportGrpcService(
         return new() { Import = ToMessage(imports[0], 0), Imports = { imports.Select(i => ToMessage(i, 0)) } };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetImportAccountResponse> SetImportAccount(SetImportAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -191,6 +193,7 @@ public sealed class ImportGrpcService(
         return new() { Preview = await PreviewAsync(RequireDraft(import), ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetCsvMappingResponse> SetCsvMapping(SetCsvMappingRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -219,6 +222,7 @@ public sealed class ImportGrpcService(
         return new() { Preview = await PreviewAsync(import, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ConfirmImportResponse> ConfirmImport(ConfirmImportRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -290,6 +294,7 @@ public sealed class ImportGrpcService(
         return new() { Import = await ToMessageAsync(import, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DiscardImportResponse> DiscardImport(DiscardImportRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -309,6 +314,7 @@ public sealed class ImportGrpcService(
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UndoImportResponse> UndoImport(UndoImportRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

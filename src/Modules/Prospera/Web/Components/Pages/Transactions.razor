@@ -11,7 +11,7 @@
             <PanelLink Href="/prospera/transactions/add" Class="btn btn--primary"><Icon Name="plus" />Add</PanelLink>
             @if (list.TotalCount > 0)
             {
-                <RowMenu Label="More for these transactions">
+                <RowMenu Looks="true" Label="More for these transactions">
                     @if (CanTick) { <a href="@filter.Url(("tick", "all"))"><Icon Name="check" />Tick all shown</a> }
                     <ExportLink Page="@((filter with { PageToken = "", Show = TransactionFilter.PageSize }).Url())" />
                 </RowMenu>
@@ -86,7 +86,7 @@ else
 {
     <EmptyState Title="No transactions yet">
         <p>Import a file from your bank, or add one by hand with the button above.</p>
-        @if (AppPages.Exists("/prospera/import")) { <a class="btn btn--primary" href="/prospera/import">Import a file</a> }
+        @if (AppPages.Exists("/prospera/import")) { <PanelLink Class="btn btn--primary" Query="false" Words="false" Href="/prospera/import">Import a file</PanelLink> }
     </EmptyState>
 }
 
@@ -122,7 +122,7 @@ else
         + (filter.PageToken.Length > 0 && list.Transactions.Count > 0 ? $". These start at {DayText.Short(list.Transactions[0].Date.ToDay())}" : "");
 
     /// <summary>Whether any shown can be given a category here.</summary>
-    private bool CanTick => list.Transactions.Any(t => t.TransferAccountId.Length == 0 && t.Parts.Count == 0 && names!.IsOpen(t.AccountId));
+    private bool CanTick => State.MayChange && list.Transactions.Any(t => t.TransferAccountId.Length == 0 && t.Parts.Count == 0 && names!.IsOpen(t.AccountId));
 
     /// <summary>The same page with more on it, opened at the first of them, until it is as long as it may be. Then the next page.</summary>
     private (string Href, string Label)? More => list.NextPageToken.Length == 0 ? null

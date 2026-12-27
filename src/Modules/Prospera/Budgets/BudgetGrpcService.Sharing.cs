@@ -1,7 +1,9 @@
 using System.Data;
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Transactions;
@@ -74,6 +76,7 @@ public sealed partial class BudgetGrpcService
         static long Sum(IEnumerable<BudgetTotal> totals, Counted what) => totals.Where(t => t.Kind == what.Kind && t.EnvelopeId == what.EnvelopeId).Sum(t => t.AmountCents);
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetSharingResponse> SetSharing(SetSharingRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -123,6 +126,7 @@ public sealed partial class BudgetGrpcService
         }
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetUsualForResponse> SetUsualFor(SetUsualForRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

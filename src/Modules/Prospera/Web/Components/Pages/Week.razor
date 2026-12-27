@@ -134,8 +134,8 @@
         _ when shortfalls is [var one] => Line("alert", CoverText.Short(one, read!.Names.AccountName(one.AccountId)), @<PanelLink Href="/prospera/week/safe">See how</PanelLink>),
         _ when shortfalls.Count > 1 => Line("alert", $"{shortfalls.Count} accounts don't hold enough for what is due.", @<PanelLink Href="/prospera/week/safe">See which</PanelLink>),
         { Period.UnsortedCents: var cents, Period.UnsortedCount: > 0 and var count } => Line("question",
-            $"{(count == 1 ? "1 transaction isn't" : $"{count} transactions aren't")} sorted, {MoneyText.Format(Math.Abs(cents))}{(cents < 0 ? " more in than out" : "")}.", @<PanelLink Href="@read!.At.Lines(LineKind.Unsorted)">Sort @(count == 1 ? "it" : "them")</PanelLink>),
-        _ when holding is [var first, ..] => Line("flow", $"Money passes through {AccountText.List([.. holding.Select(h => read!.Names.AccountName(h.AccountId))])}. Count {(holding.Count == 1 ? "it" : "them")}?",
+            $"{(count == 1 ? "1 transaction isn't" : $"{count} transactions aren't")} sorted, {MoneyText.Format(Math.Abs(cents))}{(cents < 0 ? " more in than out" : "")}.", @<PanelLink Href="@read!.At.Lines(LineKind.Unsorted)">@(State.MayChange ? "Sort" : "See") @(count == 1 ? "it" : "them")</PanelLink>),
+        _ when State.MayChange && holding is [var first, ..] => Line("flow", $"Money passes through {AccountText.List([.. holding.Select(h => read!.Names.AccountName(h.AccountId))])}. Count {(holding.Count == 1 ? "it" : "them")}?",
             @<PanelLink Href="@(holding.Count == 1 ? HoldingText.Page(first.AccountId) : "/prospera/week/settings")">See what changes</PanelLink>),
         _ => null,
     };

@@ -21,6 +21,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
     public override async Task<ListGoalsResponse> ListGoals(ListGoalsRequest request, ServerCallContext context) =>
         new() { Goals = { (await db.Goals.AsNoTracking().OrderBy(g => g.Position).ToListAsync(context.CancellationToken)).Select(ToMessage) } };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateGoalResponse> CreateGoal(CreateGoalRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -66,6 +67,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         return new() { Goal = ToMessage(goal) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateGoalResponse> UpdateGoal(UpdateGoalRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -89,6 +91,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         return new() { Goal = ToMessage(goal) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<MoveGoalResponse> MoveGoal(MoveGoalRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -108,6 +111,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         return new() { Goal = ToMessage(goal) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteGoalResponse> DeleteGoal(DeleteGoalRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

@@ -32,6 +32,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<GetScenarioResponse> GetScenario(GetScenarioRequest request, ServerCallContext context) =>
         new() { Scenario = await ReadAsync(RpcErrors.ParseId("id", request.Id), context.CancellationToken) };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateScenarioResponse> CreateScenario(CreateScenarioRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -46,6 +47,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Scenario = await ReadAsync(scenario.Id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateScenarioResponse> UpdateScenario(UpdateScenarioRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -66,6 +68,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Scenario = await ReadAsync(scenario.Id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteScenarioResponse> DeleteScenario(DeleteScenarioRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -80,6 +83,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CopyScenarioResponse> CopyScenario(CopyScenarioRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -123,6 +127,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         Guid? Own(Guid? named) => named is { } given && added.TryGetValue(given, out var own) ? own : named;
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<AddChangeResponse> AddChange(AddChangeRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -142,6 +147,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Scenario = await ReadAsync(id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateChangeResponse> UpdateChange(UpdateChangeRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -168,6 +174,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Scenario = await ReadAsync(id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<RemoveChangeResponse> RemoveChange(RemoveChangeRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -185,6 +192,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Scenario = await ReadAsync(id, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<MoveChangeResponse> MoveChange(MoveChangeRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

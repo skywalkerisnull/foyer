@@ -1,11 +1,14 @@
 @inject PageState State
 @* A button that opens a form in place, without a script. It is open when its form was refused. *@
-<details class="reveal" open="@(Open || IsRefused)">
-    <summary class="@($"btn {(Primary ? "btn--primary" : "")}".TrimEnd())">@if (Icon is not null) { <Icon Name="@Icon" /> }@Label</summary>
-    <div class="reveal-body">
-        <PostForm Action="@Action" Submit="@(Submit ?? Label)" Title="@Title" Danger="Danger" Cancel="!Danger" Swap="@Swap" @attributes="Attributes">@ChildContent</PostForm>
-    </div>
-</details>
+@if (State.MayChange)
+{
+    <details class="reveal" open="@(Open || IsRefused)">
+        <summary class="@($"btn {(Primary ? "btn--primary" : "")}".TrimEnd())">@if (Icon is not null) { <Icon Name="@Icon" /> }@Label</summary>
+        <div class="reveal-body">
+            <PostForm Action="@Action" Submit="@(Submit ?? Label)" Title="@Title" Danger="Danger" Cancel="!Danger" Swap="@Swap" @attributes="Attributes">@ChildContent</PostForm>
+        </div>
+    </details>
+}
 
 @code {
     /// <summary>The MapForm address, without a query: <c>/prospera/people/add</c>.</summary>

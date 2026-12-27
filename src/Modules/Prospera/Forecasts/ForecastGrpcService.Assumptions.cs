@@ -1,6 +1,8 @@
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -15,6 +17,7 @@ public sealed partial class ForecastGrpcService
         Defaults = ToMessage(new AssumptionsEntity()),
     };
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetAssumptionsResponse> SetAssumptions(SetAssumptionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -46,6 +49,7 @@ public sealed partial class ForecastGrpcService
         return new() { Assumptions = ToMessage(stored) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ResetAssumptionsResponse> ResetAssumptions(ResetAssumptionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

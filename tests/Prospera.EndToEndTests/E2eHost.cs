@@ -54,6 +54,8 @@ public sealed class E2eHost : IAsyncDisposable
         return new(fixture, factory, baseUrl);
     }
 
+    public IServiceProvider Services => factory.Services;
+
     public ValueTask DisposeAsync() => factory.DisposeAsync();
 
     /// <summary>

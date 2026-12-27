@@ -1,6 +1,7 @@
 @page "/prospera/search"
 @using Prospera.Server.Web.Components.Search
 @inject ProsperaApiClient Api
+@inject PageState State
 @if (view is null) { return; } @* still loading *@
 <PageHead Title="Search" />
 @* A post, so what is typed is in no address. It changes nothing, which data-changes-nothing tells js/pages.js. *@
@@ -26,6 +27,6 @@
     {
         // Posted from a form; or, without a script, asked for by its address.
         var typed = Context.Request.HasFormContentType ? Context.Request.Form["q"].ToString() : Context.Request.Query["q"].ToString();
-        view = await SearchView.ForAsync(Api, typed, Context.RequestAborted);
+        view = await SearchView.ForAsync(Api, typed, State.MayChange, Context.RequestAborted);
     }
 }

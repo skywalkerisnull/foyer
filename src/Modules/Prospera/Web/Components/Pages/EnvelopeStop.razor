@@ -1,4 +1,5 @@
 @page "/prospera/week/envelopes/{id:guid}/stop"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api

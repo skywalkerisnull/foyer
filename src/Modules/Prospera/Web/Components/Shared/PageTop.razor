@@ -6,7 +6,7 @@
 @if (Tabs && Links is { Count: > 1 } links)
 {
     <nav class="subtabs" aria-label="@(Area?.Label ?? "Set up")">
-        @foreach (var link in links)
+        @foreach (var link in links.Where(l => State.MayChange || !AppPages.Changes(l.Href)))
         {
             <a href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Path) ? "page" : null)">@(link.Tab ?? link.Label)</a>
         }

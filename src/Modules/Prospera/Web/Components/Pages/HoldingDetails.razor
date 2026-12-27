@@ -5,6 +5,7 @@
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @inject NavigationManager Navigation
+@inject PageState State
 @if (names is null || holding is null) { return; } @* still loading, or sent on *@
 <a class="back" href="/prospera/shares"><Icon Name="left" />Shares</a>
 <PageHead Title="@holding.Security.Code" Subtitle="@holding.Security.Name">
@@ -12,6 +13,8 @@
         @if (IsOpen)
         {
             <PanelLink Href="@ShareText.Add(HoldingEntryKind.Buy, holding.AccountId, holding.Security.Id)" Query="false" Class="btn btn--primary"><Icon Name="plus" />Add a buy</PanelLink>
+            @if (State.MayChange)
+            {
             <PageMenu Label="@($"More for {holding.Security.Code}")">
                 @if (holding.UnitsE8 > 0) { <PanelLink Href="@ShareText.Add(HoldingEntryKind.Sell, holding.AccountId, holding.Security.Id)" Query="false"><Icon Name="move" />Add a sale</PanelLink> }
                 <PanelLink Href="@ShareText.Add(HoldingEntryKind.Dividend, holding.AccountId, holding.Security.Id)" Query="false"><Icon Name="import" />Record a dividend</PanelLink>
@@ -19,6 +22,7 @@
                 <PanelLink Href="@($"{Address}/split")" Query="false"><Icon Name="branch" />Enter a split</PanelLink>
                 <PanelLink Href="@($"{Address}/security")" Query="false"><Icon Name="edit" />Change its details</PanelLink>
             </PageMenu>
+            }
         }
     </div>
 </PageHead>

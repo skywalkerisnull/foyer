@@ -1,4 +1,5 @@
 @page "/prospera/week/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets

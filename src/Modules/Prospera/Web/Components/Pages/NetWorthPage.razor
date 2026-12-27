@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Home
 @inject ProsperaApiClient Api
+@inject PageState State
 @if (worth is null) { return; } @* still loading *@
 <PanelPage Title="Net worth" Back="@ProsperaAddress.Home">
     <div>
@@ -54,7 +55,7 @@
             <details class="data-table">
                 <summary>@(old.Count == 1 ? "1 account needs a new value" : $"{old.Count} accounts need a new value")</summary>
                 <ul class="rows">
-                    @foreach (var (name, why, href) in old) { <li><span class="row-main"><a class="row-name" href="@href">@name</a><span class="row-meta">@why</span></span><span class="row-act" aria-hidden="true"><Icon Name="right" /></span></li> }
+                    @foreach (var (name, why, href) in old) { <li><span class="row-main"><PanelLink Class="row-name" Query="false" Href="@href">@name</PanelLink><span class="row-meta">@why</span></span><span class="row-act" aria-hidden="true"><Icon Name="right" /></span></li> }
                 </ul>
             </details>
         }
@@ -114,7 +115,7 @@
         old =
         [
             .. read.Accounts.Where(a => a.ValueIsOld).Select(a => (a.Name, $"Last valued on {DayText.Short(a.ValueDate)}, more than {AccountText.OldValueDays} days ago",
-                accounts.FirstOrDefault(b => b.Id == a.AccountId)?.Source == BalanceSource.Holdings ? "/prospera/shares/prices" : $"/prospera/accounts/{a.AccountId}")),
+                accounts.FirstOrDefault(b => b.Id == a.AccountId)?.Source == BalanceSource.Holdings ? State.MayChange ? "/prospera/shares/prices" : "/prospera/shares" : $"/prospera/accounts/{a.AccountId}")),
             .. accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents).Select(a => (a.Name, "No value yet, so it isn't counted", $"/prospera/accounts/{a.Id}")),
         ];
         worth = read;

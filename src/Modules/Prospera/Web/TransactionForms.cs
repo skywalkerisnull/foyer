@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Web.Components.Shared;
 
 namespace Prospera.Server.Web;
@@ -55,7 +56,7 @@ internal static class TransactionForms
             var (row, names) = (api.GetTransactionAsync(id.ToString(), ct), HouseholdNames.LoadAsync(api, ct));
             await Task.WhenAll(row, names);
             return new RazorComponentResult<TransactionChoices>(new { Row = await row, Names = await names });
-        }).WithMetadata(new FormPageMetadata(Page));
+        }).WithMetadata(new FormPageMetadata(Page)).RequireAuthorization(ProsperaPolicies.Change);
 
         app.MapForm("/prospera/transactions/categorise", Page, async (HttpContext context, [FromForm] string[]? ids,
             [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>

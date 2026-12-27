@@ -21,6 +21,7 @@ public sealed class LoanGrpcService(
     ProsperaDbContext db, CurrentPerson current, HouseholdClock clock, AccountGrpcService accounts, ForecastGrpcService forecast, RecurringGrpcService recurring)
     : LoanService.LoanServiceBase
 {
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateLoanResponse> CreateLoan(CreateLoanRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

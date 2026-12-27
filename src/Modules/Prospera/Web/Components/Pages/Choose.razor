@@ -8,7 +8,7 @@
     <h1>Which of these is you?</h1>
     <p>You're signed in. Pick your name so your accounts show as yours.</p>
 </div>
-<PostForm Action="/prospera/choose/link" Submit="Continue">
+<PostForm Asks="true" Action="/prospera/choose/link" Submit="Continue">
     <fieldset class="choices">
         <legend class="visually-hidden">Which of these is you?</legend>
         @foreach (var (order, person) in people.Index())

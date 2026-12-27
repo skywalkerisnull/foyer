@@ -1,4 +1,5 @@
 @page "/prospera/categories/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 <PanelPage Title="Add category" Back="/prospera/categories">
     <PostForm Action="/prospera/categories/add" Submit="Add category" Cancel="true" Said="Category added"><CategoryFields /></PostForm>

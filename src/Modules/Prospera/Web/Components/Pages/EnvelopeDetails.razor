@@ -96,7 +96,7 @@
             <PanelLink Class="btn btn--primary" Href="@($"{Address}/move")">Move money</PanelLink>
             <PanelLink Class="btn" Href="@($"{Address}/amount")">Change amount</PanelLink>
         }
-        <RowMenu Label="@($"More for {envelope.Name}")">
+        <RowMenu Looks="true" Label="@($"More for {envelope.Name}")">
             @if (!read.HasStopped) { <PanelLink Href="@($"{Address}/edit")"><Icon Name="edit" />Change envelope</PanelLink> }
             @if (goals.Count == 0 && envelope is { Kind: EnvelopeKind.SetAside } && !read.HasStopped) { <PanelLink Href="@GoalForms.AddFor(envelope.Id)" Query="false"><Icon Name="flag" />Set a goal</PanelLink> }
             <a href="/prospera/changes?record_id=@envelope.Id"><Icon Name="history" />See its changes</a>

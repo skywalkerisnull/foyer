@@ -19,7 +19,7 @@ internal static class AccountForms
             var chosen = AccountsAddress.Parse(by) ?? AccountGrouping.Kind;
             AccountsAddress.Save(context, chosen);
             return Results.Redirect(LocalUrl.Safe((AccountsAddress.Of(context.Request) with { By = chosen, SaysBy = true }).Link(closed: context.Request.Query["closed"] == "true")));
-        });
+        }, changes: false);
 
         app.MapForm("/prospera/accounts/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {

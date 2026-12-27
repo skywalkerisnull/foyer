@@ -56,6 +56,10 @@ public static class ProsperaPolicies
 {
     /// <summary>An adult of the household. A child is refused even if Settings opens Prospera to everyone.</summary>
     public const string Member = "prospera";
+    /// <summary>What an adult can give someone or take away (ADR-0007): on every method that changes a record, and every page and form for one. Beside <see cref="Member"/>.</summary>
+    public const string Change = "prospera.change";
+    public static IReadOnlyList<Permission> Permissions { get; } =
+        [new(Change, "Add and change records", "Accounts, transactions, budgets, bills, goals and the forecast. Without it, they can still look at everything.")];
     /// <summary>Connected to <c>/prospera/mcp</c> with an assistant's own token.</summary>
     public const string Assistant = "prospera-assistant";
 }

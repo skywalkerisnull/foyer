@@ -20,6 +20,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
 {
     private const int TickMax = 1000;
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<StartReconciliationResponse> StartReconciliation(StartReconciliationRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -46,6 +47,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         return new() { Reconciliation = await ToMessageAsync(account, row, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateReconciliationResponse> UpdateReconciliation(UpdateReconciliationRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -66,6 +68,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         return new() { Reconciliation = await ToMessageAsync(account, row, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<TickTransactionsResponse> TickTransactions(TickTransactionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -109,6 +112,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<AddToReconciliationResponse> AddToReconciliation(AddToReconciliationRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -155,6 +159,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         return new() { Ticked = ticked };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<FinishReconciliationResponse> FinishReconciliation(FinishReconciliationRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -186,6 +191,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DiscardReconciliationResponse> DiscardReconciliation(DiscardReconciliationRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -202,6 +208,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UndoReconciliationResponse> UndoReconciliation(UndoReconciliationRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

@@ -1,8 +1,10 @@
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Prospera.Contracts.V1;
 using Prospera.Forecasting;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -18,6 +20,7 @@ public sealed partial class ForecastGrpcService
         return new() { Pay = ToMessage(pay ?? throw RpcErrors.NotFound("Pay details")) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetPayDetailResponse> SetPayDetail(SetPayDetailRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -60,6 +63,7 @@ public sealed partial class ForecastGrpcService
         return new() { Pay = ToMessage(pay) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ClearPayDetailResponse> ClearPayDetail(ClearPayDetailRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -114,6 +118,7 @@ public sealed partial class ForecastGrpcService
         return new() { Rental = ToMessage(rental ?? throw RpcErrors.NotFound("Rental details")) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetRentalDetailResponse> SetRentalDetail(SetRentalDetailRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -182,6 +187,7 @@ public sealed partial class ForecastGrpcService
 
     private Task<Dictionary<Guid, string>> ItemNamesAsync(CancellationToken ct) => db.RecurringItems.ToDictionaryAsync(i => i.Id, i => i.Name, ct);
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<ClearRentalDetailResponse> ClearRentalDetail(ClearRentalDetailRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -226,6 +232,7 @@ public sealed partial class ForecastGrpcService
         return new() { Tax = ToMessage(await db.PersonTax.AsNoTracking().SingleOrDefaultAsync(p => p.PersonId == id, ct) ?? new() { PersonId = id }) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<SetPersonTaxResponse> SetPersonTax(SetPersonTaxRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

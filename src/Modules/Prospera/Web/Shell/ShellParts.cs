@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Prospera.Server.Auth;
 
 namespace Prospera.Server.Web.Shell;
 
@@ -33,5 +34,5 @@ internal sealed class ShellSearch(ProsperaApiClient api, IConfiguration configur
     public string Module => ProsperaModule.Id;
 
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        ShellAsker.MayBeTold(user, configuration) ? [.. (await SearchView.ForAsync(api, words, ct)).Sections.SelectMany(s => s.Rows.Take(FewOfEach).Select(r => new SearchHit(r.Title, r.What.Length > 0 ? r.What : s.Title, r.Href)))] : [];
+        ShellAsker.MayBeTold(user, configuration) ? [.. (await SearchView.ForAsync(api, words, user.May(ProsperaPolicies.Change), ct)).Sections.SelectMany(s => s.Rows.Take(FewOfEach).Select(r => new SearchHit(r.Title, r.What.Length > 0 ? r.What : s.Title, r.Href)))] : [];
 }

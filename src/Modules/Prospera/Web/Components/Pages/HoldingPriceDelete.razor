@@ -1,4 +1,5 @@
 @page "/prospera/shares/{account:guid}/{security:guid}/prices/{date}/delete"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inherits HoldingPanelBase
 @using Prospera.Server.Infrastructure

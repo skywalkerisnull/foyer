@@ -1,6 +1,8 @@
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -87,6 +89,7 @@ public sealed partial class TransactionGrpcService
         return response;
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<LinkTransferResponse> LinkTransfer(LinkTransferRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -132,6 +135,7 @@ public sealed partial class TransactionGrpcService
         return new() { Outgoing = messages[0], Incoming = messages[1] };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<LinkUnambiguousTransfersResponse> LinkUnambiguousTransfers(LinkUnambiguousTransfersRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -155,6 +159,7 @@ public sealed partial class TransactionGrpcService
         return new() { Count = pairs.Count };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<MarkTransferToAccountResponse> MarkTransferToAccount(MarkTransferToAccountRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -192,6 +197,7 @@ public sealed partial class TransactionGrpcService
         return new() { Transaction = await ToMessageAsync(row, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UnlinkTransferResponse> UnlinkTransfer(UnlinkTransferRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

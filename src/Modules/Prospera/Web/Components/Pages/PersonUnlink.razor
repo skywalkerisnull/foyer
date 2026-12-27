@@ -1,4 +1,5 @@
 @page "/prospera/people/{Id}/unlink"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inject PageState State
 <PanelPage Title="@($"Unlink {(isMe ? "your" : person.DisplayName + "'s")} sign-in")" Back="/prospera/people">

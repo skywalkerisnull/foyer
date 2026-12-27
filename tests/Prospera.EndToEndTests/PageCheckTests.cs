@@ -86,7 +86,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
             return await CheckAsync(await page.Context.NewPageAsync(), on, addresses.Where((_, i) => i % Tabs == tab % Tabs));
         }));
 
-        var found = early.Concat(problems.SelectMany(p => p)).Distinct().ToList();
+        var found = early.Concat(problems.SelectMany(p => p)).Concat(await scene.OfferedWithoutPermissionAsync(addresses)).Distinct().ToList();
         Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
 
         async Task<List<string>> CheckAsync(IPage page, string on, IEnumerable<string> urls)

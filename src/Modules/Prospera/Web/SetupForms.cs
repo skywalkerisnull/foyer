@@ -12,7 +12,7 @@ internal static class SetupForms
         {
             await api.LinkMeAsync(personId == "new" ? new() { NewDisplayName = newName ?? "" } : new() { PersonId = NotEmpty("person_id", personId, "Choose who you are.") }, ct);
             return Results.Redirect(LocalUrl.Safe(context.Request.Query["return"]));
-        }).WithMetadata(new ChoosesPersonAttribute());
+        }, changes: false).WithMetadata(new ChoosesPersonAttribute());
 
         app.MapForm("/prospera/people/add", "/prospera/people", async (HttpContext context, [FromForm(Name = "display_name")] string? name, ProsperaApiClient api, CancellationToken ct) =>
         {

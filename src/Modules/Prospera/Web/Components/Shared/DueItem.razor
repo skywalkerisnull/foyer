@@ -8,7 +8,7 @@
         @if (Look is { } look) { <span class="@($"badge {look.Css}".TrimEnd())"><Icon Name="@look.Icon" />@look.Words</span> }
     </span>
     <span class="row-end--acts">
-        <RowMenu Label="@($"More for {Due.Name}, {DayText.Short(Day)}")">
+        <RowMenu Looks="true" Label="@($"More for {Due.Name}, {DayText.Short(Day)}")">
             <PanelLink Href="@Address"><Icon Name="check" />@(Due.State == OccurrenceState.Paid ? "See what paid it" : "Say what paid it")</PanelLink>
             @if (Due.State is not (OccurrenceState.Paid or OccurrenceState.Skipped)) { <PostButton Action="@($"{Address}/skip")" Label="Skip this one" Says="@($"Skip {Due.Name}, {DayText.Short(Day)}")" /> }
             <PanelLink Href="@RecurringForms.Item(Due.ItemId)"><Icon Name="repeat" />Open @Due.Name</PanelLink>

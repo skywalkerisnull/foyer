@@ -72,7 +72,7 @@ internal static class AppPages
     public static readonly IReadOnlyList<MenuLink> Links = [.. Areas.SelectMany(a => a.Links), .. SetUp];
 
     private static HashSet<string>? routes;
-    private static List<(TemplateMatcher Matcher, PanelAttribute? Panel)>? matchers;
+    private static List<(TemplateMatcher Matcher, Type? Page)>? matchers;
 
     private static IEnumerable<Type> Pages => typeof(AppPages).Assembly.GetTypes().Where(t => t.GetCustomAttributes<RouteAttribute>().Any());
 
@@ -89,11 +89,16 @@ internal static class AppPages
     /// <summary>The area of the page shown. Null for what is seldom changed.</summary>
     public static AppArea? AreaOf(PathString path) => Areas.FirstOrDefault(a => a.Has(path));
 
+    /// <summary>Whether the page at this address is only for changing records.</summary>
+    public static bool Changes(string path) => At(path)?.GetCustomAttributes<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>().Any(a => a.Policy == Auth.ProsperaPolicies.Change) == true;
+
     /// <summary>How the page at this address opens over another, or null when it is only ever a page.</summary>
-    public static PanelAttribute? PanelAt(string path) =>
-        (matchers ??= [.. Pages.SelectMany(t => t.GetCustomAttributes<RouteAttribute>().Select(r => (Template: TemplateParser.Parse(r.Template.TrimStart('/')), Panel: t.GetCustomAttribute<PanelAttribute>())))
-            .OrderBy(p => RoutePrecedence.ComputeInbound(p.Template)).Select(p => (new TemplateMatcher(p.Template, []), p.Panel))])
-        .FirstOrDefault(m => m.Matcher.TryMatch(path, [])).Panel;
+    public static PanelAttribute? PanelAt(string path) => At(path)?.GetCustomAttribute<PanelAttribute>();
+
+    private static Type? At(string path) =>
+        (matchers ??= [.. Pages.SelectMany(t => t.GetCustomAttributes<RouteAttribute>().Select(r => (Template: TemplateParser.Parse(r.Template.TrimStart('/')), Page: t)))
+            .OrderBy(p => RoutePrecedence.ComputeInbound(p.Template)).Select(p => (new TemplateMatcher(p.Template, []), p.Page))])
+        .FirstOrDefault(m => m.Matcher.TryMatch(path, [])).Page;
 
     private static AppArea[] AreasThere(AppArea[] areas) => [.. areas.Select(a => a with { Links = There([.. a.Links]) }).Where(a => a.Links.Count > 0)];
 

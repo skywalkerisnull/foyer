@@ -1,4 +1,5 @@
 @page "/prospera/shares/account/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @using Prospera.Server.Web.Components.Accounts
 @inject ProsperaApiClient Api

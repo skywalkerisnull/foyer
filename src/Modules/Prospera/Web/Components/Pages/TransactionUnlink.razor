@@ -1,6 +1,7 @@
 @page "/prospera/transactions/{id:guid}/unlink"
 @page "/prospera/transfers/{id:guid}/unlink"
 @page "/prospera/transfers/{id:guid}/undo-missing"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inherits TransactionPanelBase
 @if (Row is null) { return; } @* still loading *@

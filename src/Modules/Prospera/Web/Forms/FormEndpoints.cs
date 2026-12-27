@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Prospera.Server.Auth;
 
 namespace Prospera.Server.Web;
 
@@ -16,14 +17,17 @@ internal static class FormEndpoints
     /// <param name="pattern">The form's whole address. Its parameters include those of the page.</param>
     /// <param name="page">The <c>@page</c> address of the page the form is on, exactly as written there.</param>
     /// <param name="handler">A minimal API handler. It may throw the <c>Api…Exception</c>s, which are what refuses the form.</param>
-    public static RouteHandlerBuilder MapForm(this IEndpointRouteBuilder app, string pattern, string page, Delegate handler)
+    /// <param name="changes">Not for a form that only asks, or says something of the person's own: anyone who may open Prospera can send it.</param>
+    public static RouteHandlerBuilder MapForm(this IEndpointRouteBuilder app, string pattern, string page, Delegate handler, bool changes = true)
     {
         if (!AppPages.Exists(page)) throw new ArgumentException($"No page has the address {page}.", nameof(page));
         var metadata = new FormPageMetadata(page);
         // After a refusal the browser shows the form's address: opening it again goes to the page. A form in a panel has a page of its
         // own at that address, which is also what a refusal shows.
         if (!AppPages.AnyAt(pattern)) app.MapGet(ProsperaAddress.Within(pattern), (HttpContext context) => Results.Redirect(FormPage.Of(context))).WithMetadata(metadata);
-        return app.MapPost(ProsperaAddress.Within(pattern), handler)
+        var form = app.MapPost(ProsperaAddress.Within(pattern), handler);
+        if (changes) form.RequireAuthorization(ProsperaPolicies.Change);
+        return form
             .WithMetadata(metadata, new RequireAntiforgeryTokenAttribute())
             .AddEndpointFilter(LinkedPerson.RequireAsync)
             .AddEndpointFilter(RunAsync)

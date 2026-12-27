@@ -70,6 +70,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         return new() { Transaction = await ToMessageAsync(row, context.CancellationToken) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CreateTransactionResponse> CreateTransaction(CreateTransactionRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -122,6 +123,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         return row;
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UpdateTransactionResponse> UpdateTransaction(UpdateTransactionRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -169,6 +171,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         return new() { Transaction = await ToMessageAsync(row, ct) };
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<DeleteTransactionResponse> DeleteTransaction(DeleteTransactionRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -188,6 +191,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         return new();
     }
 
+    [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<CategoriseTransactionsResponse> CategoriseTransactions(CategoriseTransactionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

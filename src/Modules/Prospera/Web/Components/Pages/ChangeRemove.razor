@@ -1,4 +1,5 @@
 @page "/prospera/whatif/{id:guid}/changes/{change:guid}/remove"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inject ProsperaApiClient Api
 @if (change is null) { return; } @* still loading *@
