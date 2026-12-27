@@ -18,7 +18,8 @@ public class SignInTests(E2eFixture fixture)
         await page.ClickAsync("button:text-is('Continue')");
         await page.WaitForURLAsync(fixture.BaseUrl + "/");
 
-        Assert.Equal("Home", await page.Locator("h1").InnerTextAsync());
+        // The heading goes on with a figure once any test that shares this household has added an account.
+        Assert.Matches(@"^Home(\.|$)", await page.Locator("h1").InnerTextAsync());
         Assert.StartsWith($"Alex {username}", await page.Locator("[popovertarget=you] .visually-hidden").InnerTextAsync(), StringComparison.Ordinal);
     }
 
