@@ -166,7 +166,7 @@
       const at = new URL(response.url);
       let why = at.searchParams.get('error');
       if (!why && (!response.ok || at.pathname === '/denied')) why = response.status === 404 ? "It's no longer there." : "You can't do that.";
-      if (why) setList(PROBLEMS, [...list(PROBLEMS), { label: change.label, why }].slice(-10));
+      if (why) setList(PROBLEMS, [...list(PROBLEMS), { label: change.label, why }]);
       setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id));
     }
     return true;
