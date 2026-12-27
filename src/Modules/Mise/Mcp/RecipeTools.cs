@@ -241,9 +241,15 @@ internal sealed class RecipeTools(MiseApiClient api)
         return result;
     }
 
-    [Rpc("GetRecipe")]
-    private async Task<string> SaysDelete(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
-        $"Delete the recipe {AsksFirstAttribute.Named((await HeldAsync(call, ct)).Title)} for good.";
+    [Rpc("GetRecipe", "ListMealEntries")]
+    private async Task<string> SaysDelete(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var it = await HeldAsync(call, ct);
+        // Its meals go with it, had and to come.
+        var days = (await api.ListMealEntriesOfRecipeAsync(it.Id, ct)).Select(m => m.Date).Distinct().ToList();
+        var meals = days.Count switch { 0 => "", <= 6 => $", and take it off the plan on {string.Join(", ", days)}", var n => $", and take it off the plan on {n} days from {days[0]} to {days[^1]}" };
+        return $"Delete the recipe {AsksFirstAttribute.Named(it.Title)} for good{meals}.";
+    }
 
     /// <summary>Small changes needn't ask. The whole list of ingredients or steps can't be got back.</summary>
     [Rpc("GetRecipe")]
@@ -258,7 +264,26 @@ internal sealed class RecipeTools(MiseApiClient api)
             ingredients is { } i ? $"ingredients ({it.Ingredients.Count} now, {i} after)" : null,
             steps is { } s ? $"steps ({it.Steps.Count} now, {s} after)" : null,
         }.OfType<string>();
-        return $"Replace the {string.Join(" and ", replaced)} in the recipe {AsksFirstAttribute.Named(it.Title)}. What's there now can't be got back.";
+        return $"Replace the {string.Join(" and ", replaced)} in the recipe {AsksFirstAttribute.Named(it.Title)}. What's there now can't be got back.{Untimed()}";
+
+        string Untimed()
+        {
+            if (steps is null) return "";
+            StepInput[] given;
+            try
+            {
+                given = call["steps"].Deserialize<StepInput[]>(ModelContextProtocol.McpJsonUtilities.DefaultOptions) ?? [];
+            }
+            catch (JsonException)
+            {
+                // Then the call itself is refused.
+                return "";
+            }
+
+            var before = it.Method.ToList();
+            var lost = given.Where(s => s?.Text is not null).Count(s => ToStep(s, before).Timing.Kind == StepTimingKind.None && before.Any(b => b.Text == s.Text.Trim() && b.Timing is { Kind: not (StepTimingKind.None or StepTimingKind.Unspecified) }));
+            return lost == 0 ? "" : lost == 1 ? " 1 step with a time now has none after." : $" {lost} steps with a time now have none after.";
+        }
     }
 
     private async Task<Recipe> HeldAsync(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>

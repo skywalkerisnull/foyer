@@ -109,7 +109,7 @@ internal sealed class PeopleTools(MiseApiClient api)
         recipeIds.Length == 0 ? throw new McpException("Say which recipes.") : McpJson.Of(("warnings", await api.ListFoodWarningsAsync(recipeIds, personIds, ct)));
 
     [Rpc("ListPeople")]
-    private async Task<string> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Remove {await NameAsync(call, "personId", ct)} from the household.";
+    private async Task<string> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Remove {await NameAsync(call, "personId", ct)} from the household, the meals they're marked as eating or cooking, and the days they're out.";
 
     [Rpc("ListPeople")]
     private async Task<string> SaysMerge(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>

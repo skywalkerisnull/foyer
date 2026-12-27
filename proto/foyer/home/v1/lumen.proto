@@ -83,13 +83,15 @@ message LumenConversation {
   repeated string looked_at = 6;
   // For one that didn't finish: why, in words for the caller.
   string problem = 7;
+  // For one that didn't finish: the names kept back may have changed since, so asking it again is refused. Offer its text to be sent as a new question.
+  bool ask_afresh = 8;
 }
 
 enum LumenState {
   LUMEN_STATE_UNSPECIFIED = 0;
   LUMEN_STATE_ANSWERING = 1;
   LUMEN_STATE_ANSWERED = 2;
-  // There's no answer, and none is coming. It can be asked again.
+  // There's no answer, and none is coming. It can be asked again, unless ask_afresh is set.
   LUMEN_STATE_UNFINISHED = 3;
 }
 

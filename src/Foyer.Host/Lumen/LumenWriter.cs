@@ -147,11 +147,18 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
     private async Task<(IReadOnlyList<(bool Question, string Text)> Said, bool LeftOut)> HistoryAsync(Guid talk, long question, Outgoing going, CancellationToken ct)
     {
         var all = await db.LumenMessages.AsNoTracking().Where(m => m.ConversationId == talk && m.Id <= question).OrderByDescending(m => m.Id).Take(MostHistory).ToListAsync(ct);
-        if (!going.Covers(all[0].Kept, asking: true)) throw new NoAnswerException("What Lumen may look in, or keeps back, has changed since that was asked. Ask it as something new.");
+        if (!going.Covers(all[0].Kept, asking: true))
+        {
+            // Nothing it was hidden under is known any more, so asking again puts it back in the box.
+            await db.LumenMessages.Where(m => m.Id == question).ExecuteUpdateAsync(m => m.SetProperty(x => x.Kept, going.Parts.Select(p => p.Id).ToArray()), ct);
+            throw new NoAnswerException("What Lumen may look in, or keeps back, has changed since that was asked. Ask it as something new.");
+        }
+
         await db.LumenMessages.Where(m => m.Id == question).ExecuteUpdateAsync(m => m.SetProperty(x => x.Kept, going.Kept), ct);
         var leftOut = all.RemoveAll(m => m.Id != question && !going.Covers(m.Kept, asking: false)) > 0;
         var ids = all.Select(m => m.Id).ToList();
-        var drafts = (await db.LumenDrafts.AsNoTracking().Where(d => ids.Contains(d.MessageId)).OrderBy(d => d.Place).ToListAsync(ct)).ToLookup(d => d.MessageId);
+        // One that took another's place was written later than its answer, when other names may have been kept back.
+        var drafts = (await db.LumenDrafts.AsNoTracking().Where(d => ids.Contains(d.MessageId) && !db.LumenDrafts.Any(o => o.Instead == d.Id)).OrderBy(d => d.Place).ToListAsync(ct)).ToLookup(d => d.MessageId);
         var (kept, letters) = (new List<(bool, string)>(), 0);
         foreach (var m in all)
         {

@@ -420,10 +420,10 @@ public class LumenTests(Services services)
         Assert.Equal(("LUMEN_STATE_UNFINISHED", "Gamma isn't answering, so Lumen can't tell which names to keep back. Nothing was sent. Try again in a minute."), (answer.GetProperty("state").GetString(), answer.GetProperty("problem").GetString()));
         Assert.Equal(used, (await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("answersToday").GetInt32());
 
-        // Back, it can be asked again.
+        // Back, it's theirs to send afresh: which names it was written under was never known.
         fails = false;
-        (await parent.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = answer.GetProperty("id").GetString(), again = true }, Ct)).EnsureSuccessStatusCode();
-        Assert.Equal("LUMEN_STATE_ANSWERED", (await DoneAsync(parent, answer.GetProperty("id").GetString()!)).GetProperty("state").GetString());
+        Assert.True(answer.GetProperty("askAfresh").GetBoolean());
+        Assert.Equal("LUMEN_STATE_ANSWERED", (await AnswerAsync(parent, "And then?", talk: answer.GetProperty("id").GetString()!)).GetProperty("state").GetString());
         NothingOfGammasNames(Sent(foyer, 0));
     }
 
@@ -466,6 +466,8 @@ public class LumenTests(Services services)
         before = foyer.Gateway.Asked.Count;
         (await asks.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = unanswered, again = true }, Ct)).EnsureSuccessStatusCode();
         Assert.Equal("What Lumen may look in, or keeps back, has changed since that was asked. Ask it as something new.", (await DoneAsync(asks, unanswered)).GetProperty("problem").GetString());
+        Assert.True((await TalkAsync(asks, unanswered)).GetProperty("askAfresh").GetBoolean());
+        Assert.Equal(HttpStatusCode.BadRequest, (await asks.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = unanswered, again = true }, Ct)).StatusCode);
         Assert.Equal(before, foyer.Gateway.Asked.Count);
     }
 
@@ -629,6 +631,107 @@ public class LumenTests(Services services)
         await AnswerAsync(parent, "And then?", talk: talk);
         Assert.Contains("And then?", Sent(foyer, 0));
         NothingOfGammasNames(Sent(foyer, 0));
+    }
+
+    /// <summary>It failed before anyone could say what to keep back, and a child's name has changed since: it isn't sent as it was.</summary>
+    [Fact]
+    public async Task A_question_from_before_the_names_changed_goes_back_in_the_box()
+    {
+        string[]? children = null;
+        var (foyer, parent) = await WithGammaAsync(false, () => children ?? throw new HttpRequestException("down"));
+        await using var _ = foyer;
+        using var __ = parent;
+        var talk = (await AnswerAsync(parent, "Does Juno like it?")).GetProperty("id").GetString()!;
+        children = ["June"];
+        using (var again = await parent.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = talk, again = true }, Ct))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+            Assert.Contains("send it from the box", await again.Content.ReadAsStringAsync(Ct));
+        }
+
+        Assert.Empty(foyer.Gateway.Asked);
+        Assert.Equal(0, (await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("answersToday").GetInt32());
+        using var alex = await foyer.SignInAsync("alex");
+        await SqlAsync(foyer, "UPDATE home.lumen_conversations SET person_id = (SELECT id FROM home.people WHERE subject = 'alex')");
+        var page = await alex.GetStringAsync("/lumen/" + talk, Ct);
+        Assert.Matches("<textarea[^>]*>Does Juno like it\\?</textarea>", page);
+        Assert.DoesNotContain("action=\"/lumen/again\"", page);
+        Assert.Contains("Put it in the box", page);
+    }
+
+    /// <summary>What took a draft's place was written later than the answer it's under, when other names may have been kept back.</summary>
+    [Fact]
+    public async Task What_took_a_drafts_place_is_not_sent_with_what_was_said()
+    {
+        string[] children = ["Juno"];
+        var (foyer, parent) = await WithGammaAsync(false, () => children);
+        await using var _ = foyer;
+        using var __ = parent;
+        await NoteAsync(parent, "Roast on Sunday");
+        foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("read_notes", new { })]), 1 => new(Asks: [("answer_note", new { noteId = "note-0", text = "Yes" })]), _ => new("Shall I?") };
+        var talk = await AnswerAsync(parent, "Say yes to the roast");
+        children = ["Juno", "June"];
+        await SqlAsync(foyer, "UPDATE alpha.notes SET text = 'June is away'");
+        Assert.Contains("June is away", (await PressAsync(parent, Drafts(talk).Single())).GetProperty("instead").GetProperty("says").GetString());
+        children = ["Juno"];
+        var before = foyer.Gateway.Asked.Count;
+        foyer.Gateway.Does = (_, _) => new("Right.");
+        await AnswerAsync(parent, "And then?", talk: talk.GetProperty("id").GetString()!);
+        Assert.Contains("Roast on Sunday", Sent(foyer, before));
+        Assert.DoesNotContain("June", Sent(foyer, before));
+    }
+
+    [Fact]
+    public async Task A_call_with_half_a_letter_in_it_is_no_call()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        foyer.Gateway.Does = (_, found) => found == 0 ? new(Asks: [("add_note", """{"text":"\ud800"}""")]) : new("Sorry.");
+        var talk = await AnswerAsync(parent, "Note it");
+        Assert.Equal("Sorry.", Said(talk));
+        Assert.Empty(Drafts(talk));
+        Assert.Equal("That call wasn't a JSON object.", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
+    }
+
+    /// <summary>A removal that takes more with it says what, and what was added since the draft was read isn't taken unsaid.</summary>
+    [Fact]
+    public async Task What_else_a_removal_takes_is_said()
+    {
+        var (foyer, parent, recipe, _) = await WithMiseAsync();
+        await using var __ = foyer;
+        using var ___ = parent;
+        var day = DateTime.UtcNow.AddDays(2).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        async Task<string> PlanAsync(object what) => (await (await parent.PostAsJsonAsync("/mise/v1/meal-entries", what, Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
+        Task<string> DishAsync(string with, string title) => PlanAsync(new { note = title, kind = "MEAL_KIND_NOTE", withEntryId = with });
+        var meal = await PlanAsync(new { date = day, slot = "MEAL_SLOT_DINNER", recipeId = recipe });
+        async Task<JsonElement> DraftAsync(string tool, object with)
+        {
+            foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("get_week", new { date = day }), ("search_recipes", new { })]), 2 => new(Asks: [(tool, with)]), _ => new("Shall I?") };
+            return Assert.Single(Drafts(await AnswerAsync(parent, "Do it", part: "mise")));
+        }
+
+        // By itself, there's no more to say.
+        var draft = await DraftAsync("remove_meal", new { mealId = meal });
+        var it = $"Meal: “Satay, {day}, dinner”";
+        Assert.Equal(it, draft.GetProperty("says").GetString());
+        await DishAsync(meal, "Peas");
+        var instead = (await PressAsync(parent, draft)).GetProperty("instead");
+        Assert.Equal($"Remove “Satay” and what's served with it: “Peas”.\n{it}", instead.GetProperty("says").GetString());
+        await DishAsync(meal, "Greens");
+        instead = (await PressAsync(parent, instead)).GetProperty("instead");
+        Assert.Equal($"Remove “Satay” and what's served with it: “Peas”, “Greens”.\n{it}", instead.GetProperty("says").GetString());
+
+        // A recipe takes its meals with it.
+        var delete = await DraftAsync("delete_recipe", new { recipeId = recipe });
+        Assert.Equal($"Delete the recipe “Satay” for good, and take it off the plan on {day}.\nRecipe: “Satay”", delete.GetProperty("says").GetString());
+        Assert.Equal("LUMEN_DRAFT_STATE_DONE", (await PressAsync(parent, instead)).GetProperty("state").GetString());
+        Assert.DoesNotContain("Peas", await parent.GetStringAsync("/mise/v1/weeks/" + day, Ct));
+        Assert.Equal("Delete the recipe “Satay” for good.\nRecipe: “Satay”", (await PressAsync(parent, delete)).GetProperty("instead").GetProperty("says").GetString());
+
+        // Choosing one suggestion drops the others.
+        var one = await PlanAsync(new { date = day, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, status = "MEAL_ENTRY_STATUS_CANDIDATE" });
+        await PlanAsync(new { date = day, slot = "MEAL_SLOT_LUNCH", note = "Toast", kind = "MEAL_KIND_NOTE", status = "MEAL_ENTRY_STATUS_CANDIDATE" });
+        Assert.Equal($"Plan “Satay” and drop the other suggestions: “Toast”.\nMeal: “Satay, {day}, lunch”", (await DraftAsync("choose_meal", new { mealId = one })).GetProperty("says").GetString());
     }
 
     [Fact]

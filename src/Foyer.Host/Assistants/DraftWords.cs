@@ -15,11 +15,13 @@ internal sealed record Lookup(string Tool, JsonObject Arguments);
 /// so there's nowhere for a model to put words of its own. An id says nothing to anyone, so it's shown as what the parts' answers called it.
 /// </summary>
 /// <param name="unnamed">Whether an id nobody has named is shown as it is. Otherwise the call isn't suggested at all.</param>
-internal sealed partial class DraftWords(bool unnamed = false, int longest = 6000)
+internal sealed partial class DraftWords(bool unnamed = false, int longest = 12_000)
 {
     private readonly Dictionary<string, (string Name, int From)> names = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Lookup> lookups = [];
     private readonly SortedSet<int> used = [];
+    /// <summary>What's nought in a list's items without being said there, to be said once under it.</summary>
+    private readonly List<string> unsaid = [];
 
     /// <summary>What was looked up to name the things in the last call asked about, to be looked up again before it's made.</summary>
     public IReadOnlyList<Lookup> Used => [.. used.Select(u => lookups[u])];
@@ -44,7 +46,7 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 600
         var called = ((string[])["name", "title", "label"]).Select(k => Word(thing, k)).FirstOrDefault(n => n.Length > 0)
             ?? thing.Where(p => p.Key.EndsWith("Title", StringComparison.Ordinal) || p.Key.EndsWith("Name", StringComparison.Ordinal)).Select(p => Word(thing, p.Key)).FirstOrDefault(n => n.Length > 0);
         // Two meals of one dish are told apart by their days.
-        return called is null ? null : string.Join(", ", ((string[])[called, Word(thing, "date"), Word(thing, "slot").ToLowerInvariant()]).Where(w => w.Length > 0));
+        return called is null ? null : string.Join(", ", ((string[])[called, Word(thing, "date"), AKind().Replace(Word(thing, "slot"), "").Replace('_', ' ').ToLowerInvariant()]).Where(w => w.Length > 0));
     }
 
     private static string Word(JsonObject of, string name) => of.TryGetPropertyValue(name, out var value) && value?.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : "";
@@ -100,9 +102,11 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 600
         foreach (var (key, value) in given)
         {
             if (known?.At(key) is not { } its) throw new CantSayException(within is null ? $"It doesn't take {key}." : $"It doesn't take something in {within}.");
-            if (value is null) continue;
+            if (value is null || (within is not null && IsUsual(key, value, its))) continue;
+            if (within is null) unsaid.Clear();
             var said = Say(key, value, its, sets);
             yield return $"{Spaced(key)}: {said}{(sets && within is null && IsNothing(value) ? Clue(its, Clears()) : "")}";
+            if (within is null && unsaid.Count > 0) yield return $"{Spaced(key)}, where it isn't said: {string.Join(", ", unsaid)}";
         }
 
         if (known is not { } all) yield break;
@@ -110,8 +114,18 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 600
         {
             var its = all.At(left.Name)!.Value;
             var usual = its.At("default") is { Here.ValueKind: not JsonValueKind.Null } d ? JsonNode.Parse(d.Here.GetRawText()) : null;
+            if (within is not null && usual is not null && IsUsual(left.Name, usual, its)) continue;
             if (usual is not null && (sets || !IsNothing(usual))) yield return $"{Spaced(left.Name)}: {Say(left.Name, usual, its, sets)}{(within is null && IsNothing(usual) ? Clue(its, LeftOut()) : "")}";
             else if (usual is null && sets && within is null && Clue(its, LeftOut()) is { Length: > 0 } clue) yield return $"{Spaced(left.Name)}: left out{clue}";
+        }
+
+        // Nought is mostly nothing said, forty times over in a long recipe. In a tool that sets things it may take something away.
+        bool IsUsual(string key, JsonNode value, Shape its)
+        {
+            if (!IsNothing(value) || its.At("default") is not { } usual || usual.Here.GetRawText() != value.ToJsonString()) return false;
+            var says = $"{Spaced(key).ToLowerInvariant()} {Say(key, value, its, sets)}";
+            if (sets && !unsaid.Contains(says)) unsaid.Add(says);
+            return true;
         }
     }
 
@@ -127,7 +141,7 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 600
             case JsonArray many:
                 var each = its.At("items") ?? new Shape(its.Whole, default);
                 return many.Count == 0 ? "none" : string.Join(", ", many.Select(m => m is null ? "nothing" : Say(key, m, each, sets)));
-            case JsonObject inner: return $"({string.Join("; ", Lines(its, inner, sets, key))})";
+            case JsonObject inner: return string.Join("; ", Lines(its, inner, sets, key)) is { Length: > 0 } lines ? $"({lines})" : "(nothing set)";
         }
 
         if (value.GetValueKind() is JsonValueKind.True or JsonValueKind.False) return value.GetValue<bool>() ? "yes" : "no";
@@ -168,6 +182,9 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 600
 
     [GeneratedRegex("(?:(?<=[a-z])Ids?|_ids?|^ids?)$")]
     private static partial Regex AnId();
+    /// <summary>What an enum's values start with in a part's answers: "MEAL_SLOT_DINNER".</summary>
+    [GeneratedRegex("^[A-Z_]*SLOT_")]
+    private static partial Regex AKind();
     [GeneratedRegex("(?<![A-Z_]|^)([A-Z])")]
     private static partial Regex Capitals();
     [GeneratedRegex(" {2,}")]

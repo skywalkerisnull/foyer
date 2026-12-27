@@ -75,31 +75,36 @@ internal sealed class NameHiding
         var (head, tail) = (name[..copy.Start[first]], name[copy.End[last]..]);
         if (marksOnly) return (folded[first..(last + 1)], Regex.Escape(folded[first..(last + 1)]), head, tail);
 
-        // D'Arcy, Darcy and D Arcy are one, so an apostrophe is a gap here.
-        folded = Fold(new string([.. name.Select(c => IsApostrophe(c) ? Gap : c)]), false).Text.ToString();
-        letters = Letters(folded);
-        var (key, pattern, any) = (new StringBuilder(), new StringBuilder(), false);
-        for (int i = 0, from = 0; i <= folded.Length; i++)
+        var (key, pattern, ended) = (new StringBuilder(), new StringBuilder(), 0);
+        for (int i = first, from = first; i <= last + 1; i++)
         {
-            if (i < folded.Length && letters[i]) continue;
+            if (i <= last && letters[i]) continue;
             if (i > from)
             {
-                var word = folded[from..i];
-                // "St. Clair" and "J. R.", but not "I saw Anna. Lee came".
-                if (key.Length > 0) pattern.Append(any ? @"[^\p{L}\p{N}]*" : Regex.Match(pattern.ToString(), @"[\p{L}\p{N}]{4}\z").Success ? @"(?:[ *~·]|\.(?! ))*" : "[ *~·.]*");
-                key.Append(word);
-                pattern.Append(Regex.Escape(word));
-                any = false;
+                if (key.Length > 0)
+                {
+                    // D'Arcy, Darcy and D Arcy are one. So are "St. Clair" and "St Clair", but "I saw Anna. Lee came" isn't Anna Lee.
+                    var between = folded[ended..from];
+                    pattern.Append(between != "'" && between.Trim(Gap).Length > 0 ? @"[^\p{L}\p{N}]*" : Regex.Match(pattern.ToString(), @"[\p{L}\p{N}]{4}\z").Success ? @"(?:'|(?:[ *~·]|\.(?! ))*)" : "(?:'|[ *~·.]*)");
+                }
+
+                key.Append(folded[from..i]);
+                pattern.Append(Regex.Escape(folded[from..i]));
+                ended = i;
             }
 
-            any |= i < folded.Length && folded[i] != Gap;
             from = i + 1;
         }
 
         var all = key.ToString();
         var made = $"{(char.IsDigit(all[0]) ? @"(?<!\d)" : "")}{pattern}{(char.IsDigit(all[^1]) ? @"(?!\d)" : "")}";
-        // Some scripts leave no space between a name and the next word. A plural of one letter is a word: "is", "as".
-        return (all, all.Any(c => char.GetUnicodeCategory(c) == UnicodeCategory.OtherLetter) ? made : $@"(?<!\p{{L}}){made}(?={(all.Length > 1 ? "s?" : "")}(?!\p{{L}}))", head, tail);
+        // Some scripts leave no space between a name and the next word.
+        if (all.Any(c => char.GetUnicodeCategory(c) == UnicodeCategory.OtherLetter)) return (all, made, head, tail);
+        // Several of them: Mias, Jameses. Of one letter that's a word: "is", "as".
+        var plural = all.Length == 1 ? "" : Regex.IsMatch(all, "(?:[sxz]|[cs]h)$") ? "(?:es|s)?" : "s?";
+        // "It's" isn't about a child called S.
+        var cut = all is "s" or "t" or "d" or "m" or "ll" or "re" or "ve" ? @"(?<!\p{L}')" : "";
+        return (all, $@"(?<!\p{{L}}){cut}{made}(?={plural}(?!\p{{L}}))", head, tail);
     }
 
     /// <summary>Which of them are part of a letter or a digit.</summary>
@@ -159,11 +164,17 @@ internal sealed class NameHiding
             if (rune.IsAscii)
             {
                 var c = (char)rune.Value;
-                if (!IsApostrophe(c)) Add(char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : c is '-' or '+' or '_' || char.IsWhiteSpace(c) ? Gap : c, start, end);
+                Add(IsApostrophe(c) ? '\'' : char.IsAsciiLetterOrDigit(c) ? char.ToLowerInvariant(c) : c is '-' or '+' or '_' || char.IsWhiteSpace(c) ? Gap : c, start, end);
                 return;
             }
 
-            if (rune.IsBmp && IsApostrophe((char)rune.Value)) return;
+            // One mark for all of them: a name may have one in it, and anywhere else it's the edge of a word ("Mia'll").
+            if (rune.IsBmp && IsApostrophe((char)rune.Value))
+            {
+                Add('\'', start, end);
+                return;
+            }
+
             foreach (var part in rune.ToString().Normalize(NormalizationForm.FormKD).EnumerateRunes())
             {
                 var kind = Rune.GetUnicodeCategory(part);

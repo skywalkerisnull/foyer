@@ -20,7 +20,8 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
   stopped by the part if it tries to change something.
 - **A draft says all it would do**, never in the model's words: a part's own words first, where it has some (`AsksFirst`), as they may be about one thing in the call, and always under them everything the tool
   would be given. Each thing has the name the tool gives it, at every depth, and a call with any other isn't suggested. Ids are shown as the names the parts' own answers gave them, so a change to something not looked
-  up in the same answer isn't suggested. What's emptied, or left out where that clears something, is said in the tool's own words. What outside assistants ask (ADR-0006) is shown the same way, with an id as it is.
+  up in the same answer isn't suggested. What's emptied, or left out where that clears something, is said in the tool's own words, and what's nought in a long list's items is
+  said once under it. A removal that takes more with it says what: a meal's dishes, a recipe's days on the plan, the other suggestions. What outside assistants ask (ADR-0006) is shown the same way, with an id as it is.
 - **What a draft is about is looked up again when it's pressed**, by the same calls that named it. If it would say anything else now, nothing is done and there's a new draft to say yes or no to. If it can't be looked up, it
   waits. A draft lasts a day.
 - **A tool called for its answer isn't Lumen's** (`ForItsAnswer`): a draft has nowhere to show it. "Send to Coles" gives a link and counts the packs as sent, so without the link they'd never be bought.
@@ -36,13 +37,14 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 - **Names go out as something else and come back.** A part says which names to hide (`Hidden`), and Foyer does the hiding, the same for every part. Mise hides children's names: the model reads "mise-child-1 can't have
   peanuts" and the person reads the name. The part's id is in it, so two parts can't mean different children by one. A name is found without regard to case, accents, apostrophes, hyphens, letters that can't be seen, wide
   letters, a plural s, digits beside it, or being written as JSON, HTML or an address would. A name saved with other marks in it (J.R., Anna (Annie) Lee) is found with or without them, and always as it was saved. "Anna, Lee" isn't
-  taken for Anna Lee, as that would make one of two people. A nickname or a misspelling is not found.
+  taken for Anna Lee, as that would make one of two people. Nor is a nickname found, a misspelling, or a name run together with another word ("MiaTom").
 - **Hiding fails closed.** If any part Lumen may look in can't say what to hide, nothing is sent and the answer says which part isn't answering, rather than going on without that part: the question itself, or something
   said earlier, may have a name in it that only that part knows to hide. All that goes to the gateway is an `Outgoing`, which can't be made without every part's hiding. Only parts in it are looked in, by tools,
   search and "Needs a look" alike, and each is checked again before every request, so one turned off or closed while an answer is written ends that answer.
 - **What was said earlier goes only under the hiding it was said under.** Each message remembers which parts Lumen could look in and a key for what each hid. If one has since been turned off, closed to them, or hides
   other names, that message stays in the conversation for its owner and isn't sent. A question with no answer that was asked then has to be asked as something new,
-  and one that failed before anything was hidden is never sent as part of a later one.
+  and one that failed before anything was hidden is never sent as part of a later one, nor again as it is: it's put back in the box for the person to send. A draft that took another's place isn't sent
+  with what was said, as it was written later than its answer.
 - What Foyer can't do is hide a name no part that's on would: with Mise off for Lumen, a child's name typed in a question about something else is sent as it's typed.
 - **Logs and traces never hold what was asked, looked up or answered.** The record of what assistants did (ADR-0006) has Lumen's too: which tool, when and how it went.
 

@@ -106,13 +106,20 @@ internal sealed class Outgoing
         try
         {
             var node = JsonNode.Parse(text);
-            // Reads it through: a key given twice is only noticed then.
-            _ = node?.ToJsonString();
-            return node is JsonObject o && o.Count >= 0 ? o : node;
+            // Reads it through: a key given twice, or half a character, is only noticed then.
+            Read(node);
+            return node;
         }
-        catch (Exception e) when (e is JsonException or ArgumentException)
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
         {
             return null;
+        }
+
+        static void Read(JsonNode? of)
+        {
+            if (of is JsonObject o) foreach (var (_, value) in o) Read(value);
+            else if (of is JsonArray a) foreach (var one in a) Read(one);
+            else if (of?.GetValueKind() == JsonValueKind.String) _ = of.GetValue<string>();
         }
     }
 }

@@ -70,6 +70,61 @@ public class LumenTests
     }
 
     [Fact]
+    public void An_apostrophe_is_part_of_a_name_or_the_edge_of_one()
+    {
+        // Words that only look like a name with the apostrophe out.
+        const string words = "we'd say she'll, we’ll and I'll; it's his, don't, they're, I've, I'm";
+        Assert.Equal(words, Hide("Wed", "Shell", "Well", "Ill", "Its", "Ll", "S", "T", "Re", "Ve", "M", "D").Out(words));
+        foreach (var said in new[] { "D'Arcy", "Darcy", "D Arcy", "D’Arcy" })
+        {
+            Assert.Equal("said'mise-child-1' and mise-child-1's", Hide("D'Arcy").Out($"said'{said}' and {said}'s"));
+            Assert.Equal("mise-child-1'll", Hide("D Arcy").Out(said == "Darcy" ? "D'Arcy'll" : said + "'ll"));
+        }
+
+        Assert.Equal("{\"a\":\"mise-child-1\\u2019ll\"} mise-child-1&#39;ll", Hide("Mia").Out("{\"a\":\"Mia\\u2019ll\"} Mia&#39;ll"));
+    }
+
+    [Theory]
+    [InlineData("James", "the Jameses", "the mise-child-1es")]
+    [InlineData("Max", "Maxes' and Max's", "mise-child-1es' and mise-child-1's")]
+    [InlineData("Josh", "Joshes", "mise-child-1es")]
+    [InlineData("Mia", "Miaes", "Miaes")]
+    public void Several_of_a_name_are_hidden(string name, string said, string sent)
+    {
+        Assert.Equal(sent, Hide(name).Out(said));
+        Assert.Equal(said, Hide(name).Back(sent));
+    }
+
+    [Fact]
+    public void What_is_not_quite_JSON_is_not_taken_for_it()
+    {
+        foreach (var odd in new[] { """{"text":"\ud800"}""", """{"\ud800":1}""", """["a",{"b":["\udc00"]}]""" })
+        {
+            Assert.Null(Outgoing.Json(odd));
+            Assert.Equal(odd, Outgoing.Each(odd, t => t, out var json));
+            Assert.False(json);
+        }
+    }
+
+    [Fact]
+    public void A_long_recipe_is_all_there_and_no_longer_than_it_has_to_be()
+    {
+        var words = new DraftWords();
+        words.Learn(new("look", []), JsonNode.Parse("""{"recipes":[{"id":"r","title":"Feast"}],"entries":[{"id":"m","recipeTitle":"Curry","date":"2026-12-30","slot":"MEAL_SLOT_DINNER"}]}"""));
+        // Plain words, however the part's answer had it.
+        Assert.Equal("Meal: “Curry, 2026-12-30, dinner”", Words(words, """{"mealId":"m"}""", out _));
+
+        var step = new string('a', 150);
+        var steps = new JsonArray([.. Enumerable.Range(0, 40).Select(i => new JsonObject { ["course"] = step + i, ["minutes"] = i == 3 ? 5 : 0 })]);
+        var says = Words(words, new JsonObject { ["recipeId"] = "r", ["dishes"] = steps }.ToJsonString(), out var wrong);
+        Assert.Equal("", wrong);
+        Assert.Contains($"(Course: “{step}2”), (Course: “{step}3”; Minutes: 5), (Course: “{step}4”)", says);
+        // Nought may still take something away, so it's said, once.
+        Assert.EndsWith("\nDishes, where it isn't said: minutes 0", says);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(says!, "minutes 0"));
+    }
+
+    [Fact]
     public void What_is_round_a_name_stays()
     {
         // The stop is the sentence's, or the name's own.
@@ -111,6 +166,13 @@ public class LumenTests
         {
             var (hiding, text) = (Hide(name), $"Did {name}, who is little, eat? Ask {name}.");
             var gone = hiding.Out(text);
+            // Quoted, and with a word run on to it by an apostrophe, on either side.
+            foreach (var (before, after) in new[] { ("", "'ll see"), ("", "’d like tea"), ("", "'ve"), ("said'", "'"), ("x'n'", "'n'Tom"), ("‘", "’"), ("“", "”"), ("(`", "`)") })
+            {
+                var (said, sent) = ($"So {before}{name}{after}.", hiding.Out($"So {before}{name}{after}."));
+                if (sent != $"So {before}mise-child-1{after}." || hiding.Back(sent) != said) wrong.Add($"{said} => {sent} => {hiding.Back(sent)}");
+            }
+
             if (!gone.StartsWith("Did mise-child-1, ", StringComparison.Ordinal) || !gone.EndsWith(" mise-child-1.", StringComparison.Ordinal) || hiding.Back(gone) != text) wrong.Add($"{name} => {gone} => {hiding.Back(gone)}");
         }
 
@@ -177,7 +239,7 @@ public class LumenTests
         words.Learn(new("look", []), JsonNode.Parse($$"""{"week":{"entries":[{"id":"{{meal}}","recipeTitle":"Curry","date":"2026-12-30","slot":"DINNER"}]},"recipes":[{"id":"{{roast}}","title":"Roast”: ok"}],"people":[{"id":"{{robin}}","name":"Robin"}]}"""));
         Assert.Equal("Recipe: “Roast': ok”\nDate: “2026-12-31”\nEater: “Robin”\nExtra to freeze: 2\nSwap: no", Words(words, $$"""{"recipeId":"{{roast}}","date":"2026-12-31","eaterIds":["{{robin}}"],"extraToFreeze":2,"note":null,"swap":false}""", out _));
         Assert.Equal("Meal: “Curry, 2026-12-30, dinner”", Words(words, $$"""{"mealId":"{{meal}}"}""", out _));
-        Assert.Equal("Dishes: (Recipe: “Roast': ok”; Course: “side”; With: (Course: Air fryer; Minutes: 0); Minutes: 0), (Course: Side dish; Minutes: 5)",
+        Assert.Equal("Dishes: (Recipe: “Roast': ok”; Course: “side”; With: (Course: Air fryer)), (Course: Side dish; Minutes: 5)\nDishes, where it isn't said: minutes 0",
             Words(words, $$$"""{"dishes":[{"recipeId":"{{{roast}}}","course":"side","with":{"course":"AirFryer"}},{"course":"SIDE_DISH","minutes":5}]}""", out _));
         Assert.Single(words.Used);
         // Emptied or left out, it says what that does. The words of an id somewhere it would be written as it is are both.
@@ -199,8 +261,8 @@ public class LumenTests
 
         // Nothing unseen, no second line, and nothing left out.
         Assert.Equal("Note: “a b‮c”".Replace("‮", ""), Words(words, "{\"note\":\"a\\nb\\u202ec\"}", out _));
-        Assert.Null(Words(words, $$"""{"note":"{{new string('a', 7000)}}"}""", out _));
-        Assert.Contains(new string('a', 5000), Words(words, $$"""{"note":"{{new string('a', 5000)}}"}""", out _));
+        Assert.Null(Words(words, $$"""{"note":"{{new string('a', 13000)}}"}""", out _));
+        Assert.Contains(new string('a', 11000), Words(words, $$"""{"note":"{{new string('a', 11000)}}"}""", out _));
     }
 
     [Fact]

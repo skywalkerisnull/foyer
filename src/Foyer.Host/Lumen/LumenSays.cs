@@ -6,9 +6,11 @@ internal static class LumenSays
     public const string Off = "Lumen isn't turned on in any part you can open.", Busy = "Lumen is still answering your last question.", Answered = "That has been answered already.",
         PartOff = "Lumen isn't on there any more, so this can't be done from here.", CantCheck = "What this is about can't be looked up just now, so nothing was changed. Try again in a minute.";
 
+    public const string Afresh = "The names Lumen keeps back may have changed since that was asked, so it won't go as it is. Read it over and send it from the box.";
+
     public static string Enough(int aDay) => $"You've had today's {aDay} answers. There are more tomorrow.";
 
-    private static readonly Dictionary<string, string> Codes = new() { ["off"] = Off, ["busy"] = Busy, ["answered"] = Answered, ["part-off"] = PartOff, ["cant-check"] = CantCheck };
+    private static readonly Dictionary<string, string> Codes = new() { ["off"] = Off, ["busy"] = Busy, ["answered"] = Answered, ["part-off"] = PartOff, ["cant-check"] = CantCheck, ["afresh"] = Afresh };
 
     public static string CodeOf(string words) => Codes.FirstOrDefault(c => c.Value == words).Key ?? (words.StartsWith("You've had", StringComparison.Ordinal) ? "enough" : "no");
 

@@ -232,7 +232,7 @@ public class McpTests(MiseFixture fixture)
 
         var name = "Vic" + Tag();
         var id = (string)(await ReadAsync(client, "add_person", new { name }))["id"]!;
-        Assert.Equal($"Remove “{name}” from the household.", await AskedAsync("remove_person", new() { ["personId"] = id.ToUpperInvariant() }));
+        Assert.Equal($"Remove “{name}” from the household, the meals they're marked as eating or cooking, and the days they're out.", await AskedAsync("remove_person", new() { ["personId"] = id.ToUpperInvariant() }));
         // All of it, under the words for the part of it that has some.
         Assert.Equal($"Change “{name}”'s allergies from none to “nuts”.\nPerson: “{id}” (an id)\nAllergies: “nuts”\nName: “Someone else {name}”\nIs child: yes",
             await AllAsync("update_person", new() { ["personId"] = id, ["allergies"] = new[] { "nuts" }, ["name"] = "Someone else " + name, ["isChild"] = true }));
@@ -241,10 +241,16 @@ public class McpTests(MiseFixture fixture)
         var title = "Cake" + Tag();
         var recipe = (string)(await ReadAsync(client, "create_recipe", new { title, servings = 2, ingredients = new[] { "1 egg", "100 g sugar" }, steps = new[] { new { text = "Bake" } } }))["id"]!;
         Assert.Equal($"Replace the ingredients (2 now, 1 after) in the recipe “{title}”. What's there now can't be got back.", await AskedAsync("update_recipe", new() { ["recipeId"] = recipe, ["ingredients"] = new[] { "1 egg" } }));
-        Assert.DoesNotContain("Held", await AskedAsync("update_recipe", new() { ["recipeId"] = recipe, ["servings"] = 4 }));
-        // Tidied by hand, so later tests' three noes an hour aren't used up.
+        // A time that goes with the steps is one more thing lost. The noes so far are tidied by hand, as no more than three an hour are asked.
         await using var data = Npgsql.NpgsqlDataSource.Create(fixture.Database);
         await using var tidy = data.CreateCommand("DELETE FROM home.assistant_asks");
+        await tidy.ExecuteNonQueryAsync(Ct);
+        await ReadAsync(client, "create_recipe", new { title = "Timed" + title, servings = 2, ingredients = new[] { "1 egg" }, steps = new object[] { new { text = "Bake", minutes = 20 }, new { text = "Rest", minutes = 5 } } });
+        var timed = (string)(await ReadAsync(client, "search_recipes", new { query = "Timed" + title }))["recipes"]!.AsArray().Single()!["id"]!;
+        Assert.Equal($"Replace the steps (2 now, 2 after) in the recipe “Timed{title}”. What's there now can't be got back. 1 step with a time now has none after.",
+            await AskedAsync("update_recipe", new() { ["recipeId"] = timed, ["steps"] = new object[] { new { text = "Bake" }, new { text = "Rest", minutes = 6 } } }));
+        Assert.DoesNotContain("Held", await AskedAsync("update_recipe", new() { ["recipeId"] = recipe, ["servings"] = 4 }));
+        // So later tests have theirs.
         await tidy.ExecuteNonQueryAsync(Ct);
     }
 

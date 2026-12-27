@@ -67,7 +67,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             conversation.SoFar = live!.Text;
             conversation.LookedAt.Add(live.LookedAt);
         }
-        else if (conversation.State == LumenState.Unfinished) conversation.Problem = messages[^1].Problem ?? "";
+        else if (conversation.State == LumenState.Unfinished) (conversation.Problem, conversation.AskAfresh) = (messages[^1].Problem ?? "", Afresh(messages[^1]));
 
         return new() { Conversation = conversation };
     }
@@ -89,6 +89,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         {
             var question = request.Again ? await db.LumenMessages.Where(m => m.ConversationId == talk.Id).OrderByDescending(m => m.Id).FirstOrDefaultAsync(ct) : null;
             if (request.Again && question is not { Question: true }) throw RpcErrors.FailedPrecondition(LumenSays.Answered);
+            if (question is not null && Afresh(question)) throw RpcErrors.FailedPrecondition(LumenSays.Afresh);
             var (day, now) = (await TodayAsync(context), clock.GetUtcNow());
             await using (var transaction = await db.Database.BeginTransactionAsync(ct))
             {
@@ -197,6 +198,9 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         Task EndAsync(short from, short state, string? problem) => mine.Where(d => d.State == from)
             .ExecuteUpdateAsync(d => d.SetProperty(x => x.State, state).SetProperty(x => x.Problem, problem).SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null), CancellationToken.None);
     }
+
+    /// <summary>Nobody knows what was kept back when it was written, so a name could go with it that nothing would take out now.</summary>
+    private static bool Afresh(LumenMessageEntity question) => question.Kept.Length == 0 || question.Kept.Any(k => !k.Contains(':', StringComparison.Ordinal));
 
     private int ADay => configuration.GetValue(LumenSettings.DailyKey, 30);
 
