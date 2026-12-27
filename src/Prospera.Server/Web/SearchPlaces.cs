@@ -16,7 +16,7 @@ internal static class SearchPlaces
     /// <summary>Other words for the pages in <see cref="AppPages"/>, by address.</summary>
     private static readonly Dictionary<string, string> PageWords = new()
     {
-        ["/"] = "home dashboard summary net worth",
+        ["/"] = "overview dashboard summary net worth",
         ["/week"] = "budget envelopes spend spending safe month",
         ["/accounts"] = "balances banks debts assets",
         ["/transactions"] = "spending payments history statement",
@@ -31,7 +31,7 @@ internal static class SearchPlaces
         ["/reconcile"] = "reconciliation check balance statement match",
         ["/forecast"] = "future projection warnings paid off payoff retire retirement tax super",
         ["/whatif"] = "scenario scenarios compare",
-        ["/categories"] = "category rules",
+        ["/categories"] = "category rule",
         ["/people"] = "person household",
         ["/changes"] = "audit record who changed",
         ["/export"] = "excel download spreadsheet backup",
@@ -59,7 +59,7 @@ internal static class SearchPlaces
         new("Category rules", "/categories#rules", "/categories", "rule", "automatic categorise"),
         new("Export", "/export", "/export", "export", "excel download spreadsheet backup"),
         new("Theme", "/profile#theme", "/profile", "people", "dark light appearance colours mode"),
-        new("Your profile and sign out", "/profile", "/profile", "people", "log out logout signout account settings"),
+        new("Your profile and sign out", "/profile", "/profile", "people", "log out logout signout account settings name"),
     ];
 
     /// <summary>Every place there is now: the navigation's pages, then the things to do that don't repeat one.</summary>

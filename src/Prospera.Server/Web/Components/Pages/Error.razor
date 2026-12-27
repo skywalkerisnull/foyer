@@ -12,14 +12,14 @@ else if (Status == StatusCodes.Status503ServiceUnavailable && Again is { } again
     <PageTitle>Exports are busy · Prospera</PageTitle>
     <h1>Exports are busy</h1>
     <p>Other files are being made, and only one is made at a time. Nothing is wrong. Try again in a minute.</p>
-    <div class="actions"><a class="btn btn--primary" href="@again" hx-boost="false">Try again</a><a class="btn btn--quiet" href="/">Go to the overview</a></div>
+    <div class="actions"><a class="btn btn--primary" href="@again" hx-boost="false">Try again</a><a class="btn btn--quiet" href="/">Go to Home</a></div>
 }
 else
 {
     <PageTitle>Something went wrong · Prospera</PageTitle>
     <h1>Something went wrong</h1>
     <p>Your changes weren't saved. Try again in a moment.</p>
-    <div class="actions"><a class="btn btn--primary" href="/">Go to the overview</a></div>
+    <div class="actions"><a class="btn btn--primary" href="/">Go to Home</a></div>
 }
 
 @code {

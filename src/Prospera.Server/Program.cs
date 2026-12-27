@@ -73,6 +73,9 @@ builder.Services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri(b
     .AddHttpMessageHandler<AccessTokenHandler>();
 builder.Services.AddRazorComponents();
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddSingleton<Prospera.Server.Infrastructure.HouseholdMoments>();
+builder.Services.AddSingleton<AttentionMemory>();
+builder.Services.AddScoped<Attention>();
 builder.Services.AddAntiforgery(o => { o.Cookie.Name = "prospera.af"; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 // Only where it is set up for (Auth:AssistantAudience): an MCP server through which AI assistants read, and nothing else.
 var assistants = builder.Services.AddAssistants(builder.Configuration);

@@ -219,7 +219,7 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await MoveToAsync(page, Drawing(page), 3, .5);
         await Expect(Tip(page)).ToBeVisibleAsync();
 
-        await page.EvaluateAsync("document.querySelector('.nav a[href=\"/forecast\"]').click()");
+        await page.EvaluateAsync("document.querySelector('.tabs a[href=\"/forecast\"]').click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Forecast");
         await Expect(Tip(page)).ToBeHiddenAsync();
         await page.FiguresAsync();

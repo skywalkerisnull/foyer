@@ -5,7 +5,7 @@
         @foreach (var choice in Theme.Choices)
         {
             var isOn = choice == Theme.FromRequest(Context.Request);
-            <button class="@(isOn ? "btn btn--primary" : "btn btn--quiet")" type="submit" name="theme" value="@choice" aria-pressed="@(isOn ? "true" : "false")">@(char.ToUpperInvariant(choice[0]) + choice[1..])</button>
+            <button class="btn btn--quiet" type="submit" name="theme" value="@choice" aria-pressed="@(isOn ? "true" : "false")">@(char.ToUpperInvariant(choice[0]) + choice[1..])</button>
         }
     </div>
 </form>

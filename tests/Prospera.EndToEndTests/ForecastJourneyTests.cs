@@ -17,7 +17,7 @@ public sealed class ForecastJourneyTests(E2eFixture fixture)
         await using var scene = await Scene.StartAsync(fixture);
         await scene.AddPayAsync();
         var page = await scene.SignInAsync(javaScript, phone);
-        if (phone) await page.Locator(".nav-more > summary").ClickAsync();
+        await page.Locator(".nav-link", new() { HasText = "Plan" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Forecast", Exact = true }).Locator("visible=true").ClickAsync();
         var worth = page.Locator(".safe-figure").First;
         var rough = await worth.InnerTextAsync();

@@ -22,10 +22,15 @@ public class PageSwapTests(E2eFixture fixture)
         await Expect(Tab(page, "/week")).Not.ToHaveAttributeAsync("aria-current", "page");
         await Expect(page.Locator("#main")).ToBeFocusedAsync();
 
-        await page.Locator(".nav-more > summary").ClickAsync();
-        await page.Locator(".nav-menu a[href='/goals']").ClickAsync();
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Goals");
-        await Expect(page.Locator(".nav-more")).Not.ToHaveAttributeAsync("open", "");
+        await page.Locator(".tabs a[href='/loans']").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Loans");
+        await Expect(page.Locator(".tabs a[href='/loans']")).ToHaveAttributeAsync("aria-current", "page");
+        await Expect(Tab(page, "/accounts")).ToHaveAttributeAsync("aria-current", "page");
+
+        await page.ClickAsync("[popovertarget=you]");
+        await page.Locator("#you a[href='/people']").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("People");
+        await Expect(page.Locator("#you")).ToBeHiddenAsync();
 
         await Tab(page, "/transactions").ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Transactions");
@@ -41,7 +46,7 @@ public class PageSwapTests(E2eFixture fixture)
         await page.GoBackAsync();
         await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/transactions");
         await page.GoBackAsync();
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Goals");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("People");
         await page.GoForwardAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Transactions");
 
@@ -204,6 +209,8 @@ public class PageSwapTests(E2eFixture fixture)
     public async Task Going_back_to_a_refused_form_opens_its_page_without_sending_it_again()
     {
         var page = await PhoneAsync("/people");
+        await page.EvaluateAsync("location.assign(document.querySelector('main a[href$=\"/rename\"]').href)");
+        await page.WaitForURLAsync("**/rename");
         var posts = 0;
         page.Request += (_, r) => { if (r.Method == "POST") posts++; };
         // Without htmx, so that the browser itself shows the answer, at the form's address.
@@ -212,13 +219,14 @@ public class PageSwapTests(E2eFixture fixture)
             form.querySelector('[name=display_name]').value = '';
             HTMLFormElement.prototype.submit.call(form);
             """);
-        await page.WaitForURLAsync("**/rename*");
+        await Expect(page.Locator(".field-error")).ToBeVisibleAsync();
         await Tab(page, "/accounts").ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
 
         await page.GoBackAsync();
 
-        await Expect(page.Locator("h1")).ToHaveTextAsync("People");
+        await Expect(page.Locator("h1")).ToContainTextAsync("Rename");
+        await Expect(page.Locator(".field-error")).ToHaveCountAsync(0);
         Assert.Equal(1, posts);
     }
 

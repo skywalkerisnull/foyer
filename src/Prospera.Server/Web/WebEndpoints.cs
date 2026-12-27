@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using Prospera.Contracts.V1;
 
 namespace Prospera.Server.Web;
 
@@ -19,7 +18,7 @@ internal static class WebEndpoints
         });
 
         app.MapWhole();
-        app.MapPeopleForms();
+        app.MapSetupForms();
         app.MapImportForms();
         app.MapAccountForms();
         app.MapTransactionForms();
@@ -37,31 +36,8 @@ internal static class WebEndpoints
         app.MapShareForms();
         app.MapOffsetForms();
         app.MapSearch();
+        app.MapAttention();
         app.MapAssistantForms();
         app.MapExports();
     }
-
-    private static void MapPeopleForms(this WebApplication app)
-    {
-        app.MapForm("/choose/link", "/choose", async (HttpContext context, [FromForm(Name = "person_id")] string? personId,
-            [FromForm(Name = "new_display_name")] string? newName, ProsperaApiClient api, CancellationToken ct) =>
-        {
-            await api.LinkMeAsync(personId == "new" ? new() { NewDisplayName = newName ?? "" } : new() { PersonId = NotEmpty("person_id", personId, "Choose who you are.") }, ct);
-            return Results.Redirect(LocalUrl.Safe(context.Request.Query["return"]));
-        }).WithMetadata(new ChoosesPersonAttribute());
-
-        app.MapForm("/people/add", "/people", ([FromForm(Name = "display_name")] string? name, ProsperaApiClient api, CancellationToken ct) =>
-            (Task)api.CreatePersonAsync(new() { DisplayName = name ?? "" }, ct));
-
-        app.MapForm("/people/{id}/rename", "/people", (string id, [FromForm(Name = "display_name")] string? name, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
-            (Task)api.RenamePersonAsync(new() { Id = id, DisplayName = name ?? "", Version = version }, ct));
-
-        app.MapForm("/people/{id}/unlink", "/people", (string id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
-            (Task)api.UnlinkPersonAsync(new() { Id = id, Version = version }, ct));
-
-        app.MapForm("/people/{id}/delete", "/people", (string id, ProsperaApiClient api, CancellationToken ct) => api.DeletePersonAsync(id, ct));
-    }
-
-    private static string NotEmpty(string field, string? value, string message) =>
-        string.IsNullOrWhiteSpace(value) ? throw new ApiValidationException(message, new Dictionary<string, string> { [field] = message }) : value;
 }

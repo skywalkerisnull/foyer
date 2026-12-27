@@ -1,0 +1,265 @@
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>A panel over a page (js/panel.js), on /people: opening, every way out, a refusal, saving, one after another, and none of it without scripts.</summary>
+public class PanelTests(E2eFixture fixture)
+{
+    private readonly string tag = new(Random.Shared.GetItems("abcdefghijklmnopqrstuvwxyz".AsSpan(), 10));
+
+    [Theory]
+    [InlineData("Escape")]
+    [InlineData("Close")]
+    [InlineData("Cancel")]
+    [InlineData("beside")]
+    [InlineData("Back")]
+    public async Task It_opens_over_the_page_and_each_way_out_goes_back_to_it(string way)
+    {
+        var page = await OpenAsync("/people?a=1", phone: way == "beside");
+        await page.OpenPanelAsync("Add person");
+
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people/add?a=1");
+        await Expect(page).ToHaveTitleAsync(new Regex("^Add person"));
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("People");
+        await Expect(page.Locator("#over [name=display_name]")).ToBeFocusedAsync();
+        // Everything behind it is out of reach.
+        for (var i = 0; i < 8; i++)
+        {
+            await page.Keyboard.PressAsync("Tab");
+            Assert.False(await page.EvaluateAsync<bool>("document.getElementById('app').contains(document.activeElement)"));
+        }
+
+        await (way switch
+        {
+            "Escape" => page.Keyboard.PressAsync("Escape"),
+            "Back" => page.GoBackAsync(),
+            "beside" => page.Mouse.ClickAsync(195, 60),
+            _ => page.Locator("#over").GetByRole(AriaRole.Link, new() { Name = way }).ClickAsync(),
+        });
+
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people?a=1");
+        await Expect(page).ToHaveTitleAsync(new Regex("^People"));
+        await Expect(page.Locator("main a[data-panel]").First).ToBeFocusedAsync();
+        Assert.True(await IsSameDocumentAsync(page));
+
+        await page.GoForwardAsync();
+        await Expect(page.Locator("#over[open] h1")).ToHaveTextAsync("Add person");
+        await page.GoBackAsync();
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task Refused_it_stays_open_and_leaving_what_was_typed_asks_first()
+    {
+        var page = await OpenAsync("/people");
+        await page.OpenPanelAsync("Add person");
+        var typed = new string('x', 101);
+        await page.FillAsync("#over [name=display_name]", typed);
+        await page.ClickAsync("#over button[type=submit]");
+
+        await Expect(page.Locator("#over .field-error")).ToBeVisibleAsync();
+        await Expect(page.Locator("#over .notice--error")).ToBeFocusedAsync();
+        await Expect(page.Locator("#over [name=display_name]")).ToHaveValueAsync(typed);
+        await Expect(page.Locator("#over button[type=submit]")).ToBeEnabledAsync();
+        Assert.Equal(1, await page.Locator("#over #panel").CountAsync());
+
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(page.GetByText("Discard what you typed?")).ToBeVisibleAsync();
+        await page.ClickAsync("text=Keep editing");
+        await Expect(page.Locator("#over [name=display_name]")).ToHaveValueAsync(typed);
+        await page.ClickAsync("#over [data-panel-close] >> nth=0");
+        await page.ClickAsync("#over button:text-is('Discard')");
+
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        Assert.True(await IsSameDocumentAsync(page));
+    }
+
+    [Fact]
+    public async Task Saved_it_closes_says_so_and_the_page_under_it_is_new()
+    {
+        var page = await OpenAsync("/people", phone: true);
+        var name = $"Åsa {tag}";
+        await page.OpenPanelAsync("Add person");
+        await page.FillAsync("#over [name=display_name]", name);
+        await page.Keyboard.PressAsync("Enter");
+
+        await Expect(page.Locator("main strong", new() { HasText = name })).ToBeVisibleAsync();
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page.Locator("#said")).ToHaveTextAsync($"Added {name}");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        await Expect(page.Locator("main a[data-panel]").First).ToBeFocusedAsync();
+
+        // From a menu, in the middle, by a button that says no and then one that says yes.
+        await page.GetByRole(AriaRole.Button, new() { Name = $"More for {name}" }).ClickAsync();
+        await page.OpenPanelAsync("Delete");
+        await Expect(page.Locator("#over")).ToHaveClassAsync(new Regex("over--modal"));
+        await page.ClickAsync($"#over >> text=Keep {name}");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = $"More for {name}" })).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await page.OpenPanelAsync("Delete");
+        await page.ClickAsync("#over button:text-is('Delete person')");
+
+        await Expect(page.Locator("main strong", new() { HasText = name })).ToHaveCountAsync(0);
+        await Expect(page.Locator("#said")).ToHaveTextAsync("Deleted");
+        Assert.True(await IsSameDocumentAsync(page));
+        // Closing one never leaves its address behind.
+        await page.GoBackAsync();
+        await Expect(page).Not.ToHaveURLAsync(new Regex("delete|add"));
+    }
+
+    [Fact]
+    public async Task One_takes_the_place_of_another_and_a_plain_link_leaves()
+    {
+        var page = await OpenAsync("/people");
+        await page.OpenPanelAsync("Add person");
+        // No panel links to another yet, so this stands in for one, and for a link to a page.
+        await page.EvaluateAsync("""
+            const link = document.querySelector('main a[href$="/rename"]').cloneNode(true);
+            link.textContent = 'Another';
+            const plain = document.createElement('a');
+            plain.href = '/accounts';
+            plain.textContent = 'Every account';
+            document.querySelector('#over .over-body').prepend(link, plain);
+            """);
+        await page.OpenPanelAsync("Another");
+        await Expect(page.Locator("#over h1")).ToContainTextAsync("Rename");
+        await Expect(page.Locator("#over [data-panel-back]")).ToHaveTextAsync("Back to Add person");
+
+        await page.ClickAsync("#over [data-panel-back]");
+        await Expect(page.Locator("#over h1")).ToHaveTextAsync("Add person");
+        await page.GoForwardAsync();
+        await Expect(page.Locator("#over h1")).ToContainTextAsync("Rename");
+
+        // Close leaves both.
+        await page.ClickAsync("#over .over-head [data-panel-close]");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+
+        await page.OpenPanelAsync("Add person");
+        await page.EvaluateAsync("document.querySelector('#over .over-body').insertAdjacentHTML('afterbegin', '<a href=\"/accounts\">Every account</a>')");
+        await page.ClickAsync("#over >> text=Every account");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
+        await page.GoBackAsync();
+        await Expect(page.Locator("#over[open] h1")).ToHaveTextAsync("Add person");
+        await Expect(page.Locator("main h1")).ToHaveTextAsync("People");
+        await page.GoBackAsync();
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        Assert.True(await IsSameDocumentAsync(page));
+    }
+
+    [Fact]
+    public async Task Reloaded_it_is_a_page_and_its_close_leads_back()
+    {
+        var page = await OpenAsync("/people?a=1");
+        await page.OpenPanelAsync("Add person");
+        await page.ReloadAsync();
+
+        await Expect(page.Locator("main #panel h1")).ToHaveTextAsync("Add person");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await page.FillAsync("[name=display_name]", $"Paged {tag}");
+        await page.ClickAsync("main button[type=submit]");
+        await Expect(page.Locator("main strong", new() { HasText = $"Paged {tag}" })).ToBeVisibleAsync();
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people?a=1");
+
+        await page.GotoAsync(fixture.BaseUrl + "/people/add?a=1");
+        await page.ClickAsync("main [data-panel-close] >> nth=0");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("People");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people?a=1");
+    }
+
+    [Fact]
+    public async Task What_the_panel_was_about_may_have_gone_and_a_failure_shows_in_it()
+    {
+        var page = await OpenAsync("/people");
+        await page.OpenPanelAsync("Add person");
+        await page.RouteAsync("**/people/add", r => r.Request.Method == "POST" ? r.AbortAsync() : r.ContinueAsync());
+        await page.FillAsync("#over [name=display_name]", $"Gone {tag}");
+        await page.ClickAsync("#over button[type=submit]");
+        await Expect(page.Locator("#over #request-failed")).ToBeVisibleAsync();
+        await page.UnrouteAllAsync();
+        await page.ClickAsync("#over button[type=submit]");
+        var row = page.Locator("main li", new() { HasText = $"Gone {tag}" });
+        await Expect(row).ToBeVisibleAsync();
+
+        await row.GetByRole(AriaRole.Link, new() { Name = $"Rename Gone {tag}" }).ClickAsync();
+        await Expect(page.Locator("#over [name=display_name]")).ToBeVisibleAsync();
+        var other = await page.Context.NewPageAsync();
+        await other.GotoAsync(page.Url.Replace("/rename", "/delete", StringComparison.Ordinal));
+        await other.ClickAsync("button:text-is('Delete person')");
+        await Expect(other.Locator("h1")).ToHaveTextAsync("People");
+        await page.FillAsync("#over [name=display_name]", "Typed");
+        await page.ClickAsync("#over button[type=submit]");
+
+        await Expect(page.Locator("#over .notice--error")).ToContainTextAsync("no longer here");
+        await Expect(page.Locator("#over [name=display_name]")).ToHaveValueAsync("Typed");
+    }
+
+    [Fact]
+    public async Task A_slow_one_shows_at_once_that_it_is_coming()
+    {
+        var page = await OpenAsync("/people");
+        await page.RouteAsync("**/people/add", async r => { await Task.Delay(1500); await r.ContinueAsync(); });
+        await page.ClickAsync("main a:has-text('Add person')");
+
+        await Expect(page.Locator("#over[open] .shape").First).ToBeVisibleAsync(new() { Timeout = 1000 });
+        await Expect(page.Locator("#over [name=display_name]")).ToBeFocusedAsync();
+
+        // Given up on while it is on its way, it doesn't open after all.
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await page.ClickAsync("main a:has-text('Add person')");
+        await Expect(page.Locator("#over[open]")).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await page.WaitForTimeoutAsync(2000);
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/people");
+    }
+
+    [Fact]
+    public async Task Without_scripts_it_is_a_page()
+    {
+        var page = await fixture.SignInAsync("alex-" + tag, javaScript: false);
+        await page.GotoAsync(fixture.BaseUrl + "/people?a=1");
+        await page.OpenPanelAsync("Add person", javaScript: false);
+        Assert.Equal(fixture.BaseUrl + "/people/add?a=1", page.Url);
+        await page.ClickAsync("main [data-panel-close] >> nth=0");
+        Assert.Equal(fixture.BaseUrl + "/people?a=1", page.Url);
+        await page.ClickAsync("header a:has-text('Needs a look')");
+        await Expect(page.Locator("main #panel h1")).ToHaveTextAsync("Needs a look");
+    }
+
+    [Fact]
+    public async Task Needs_a_look_opens_from_any_page_with_the_count_on_its_bell()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.SpendAsync(new(2026, 12, 20), -500, "Nobody knows", "");
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/shares");
+        await Expect(page.Locator("#look-count .count")).ToContainTextAsync(new Regex("[1-9]"));
+
+        await page.ClickAsync("header a[data-panel]");
+
+        await Expect(page.Locator("#over h1")).ToHaveTextAsync("Needs a look");
+        await Expect(page.Locator("#over")).ToContainTextAsync("no category");
+        await Expect(page.Locator("#look-ahead [data-quiet]")).ToHaveCountAsync(0);
+        await page.ClickAsync("#over >> text=Choose >> nth=0");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Transactions");
+        await Expect(page.Locator("#over")).ToBeHiddenAsync();
+    }
+
+    private async Task<IPage> OpenAsync(string path, bool phone = false)
+    {
+        var page = phone ? await fixture.SignInAsync("alex-" + tag, width: 390, height: 844) : await fixture.SignInAsync("alex-" + tag);
+        await page.GotoAsync(fixture.BaseUrl + path);
+        await page.EvaluateAsync("window.kept = 1");
+        return page;
+    }
+
+    private static Task<bool> IsSameDocumentAsync(IPage page) => page.EvaluateAsync<bool>("window.kept === 1");
+}

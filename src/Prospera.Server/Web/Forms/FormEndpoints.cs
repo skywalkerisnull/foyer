@@ -20,11 +20,22 @@ internal static class FormEndpoints
     {
         if (!AppPages.Exists(page)) throw new ArgumentException($"No page has the address {page}.", nameof(page));
         var metadata = new FormPageMetadata(page);
-        // After a refusal the browser shows the form's address: opening it again goes to the page.
-        app.MapGet(pattern, (HttpContext context) => Results.Redirect(FormPage.Of(context))).WithMetadata(metadata);
+        // After a refusal the browser shows the form's address: opening it again goes to the page. A form in a panel has a page of its
+        // own at that address, which is also what a refusal shows.
+        if (!AppPages.AnyAt(pattern)) app.MapGet(pattern, (HttpContext context) => Results.Redirect(FormPage.Of(context))).WithMetadata(metadata);
         return app.MapPost(pattern, handler)
             .WithMetadata(metadata, new RequireAntiforgeryTokenAttribute())
-            .AddEndpointFilter(RunAsync);
+            .AddEndpointFilter(RunAsync)
+            .WithOrder(-1); // before the page at the same address, which would take a post too
+    }
+
+    /// <summary>
+    /// Says what was done, once, over the page that a form in a panel goes back to. For words that depend on what was typed: otherwise
+    /// give the form its <c>Said</c>. Without scripts the page itself shows what changed.
+    /// </summary>
+    public static void Say(this HttpContext context, string done)
+    {
+        if (context.Request.IsFromPanel()) context.Response.Headers["X-Prospera-Said"] = Uri.EscapeDataString(done);
     }
 
     /// <summary>For a handler to return: the form's page, shown from this post. The page reads what was sent from the request.</summary>
@@ -37,7 +48,12 @@ internal static class FormEndpoints
         try
         {
             var result = await next(invocation);
-            return result is null or EmptyHttpResult ? Results.Redirect(FormPage.Of(context)) : result;
+            var then = result is null or EmptyHttpResult ? FormPage.Of(context) : (result as RedirectHttpResult)?.Url;
+            if (then is null) return result;
+            if (!context.Request.IsFromPanel()) return result is RedirectHttpResult ? result : Results.Redirect(then);
+            // js/panel.js closes the panel, or shows it again, and brings the page under it up to date.
+            context.Response.Headers["X-Prospera-Then"] = then;
+            return Results.NoContent();
         }
         catch (ApiValidationException ex)
         {
@@ -53,15 +69,15 @@ internal static class FormEndpoints
         }
         catch (ApiNotFoundException)
         {
-            return await RefuseAsync(StatusCodes.Status409Conflict, "That is no longer here, so nothing was saved.");
+            return await RefuseAsync(StatusCodes.Status409Conflict, "That is no longer here, so nothing was saved.", gone: true);
         }
 
-        async Task<IResult> RefuseAsync(int status, string message, IReadOnlyDictionary<string, string>? errors = null)
+        async Task<IResult> RefuseAsync(int status, string message, IReadOnlyDictionary<string, string>? errors = null, bool gone = false)
         {
             var values = await context.Request.ReadFormAsync(context.RequestAborted);
             context.RequestServices.GetRequiredService<PageState>().Refused =
                 new RefusedForm(context.Request.Path, values, message, errors ?? new Dictionary<string, string>());
-            if (errors is not { Count: > 0 } && context.Request.IsHtmx())
+            if (errors is not { Count: > 0 } && context.Request.IsHtmx() && !context.Request.IsFromPanel())
             {
                 // The message is at the top of the page, and the form may be gone from it: htmx swaps the whole page.
                 context.Response.Headers["HX-Retarget"] = "#main";
@@ -69,18 +85,24 @@ internal static class FormEndpoints
                 context.Response.Headers["HX-Reswap"] = "outerHTML";
             }
 
-            return new PageAgain(status);
+            return new PageAgain(status, gone);
         }
     }
 
-    /// <summary>Answers a form's post with its page, rendered as if it had been opened.</summary>
-    private sealed class PageAgain(int status) : IResult
+    /// <summary>
+    /// Answers a form's post with its page, rendered as if it had been opened: the one at the form's own address, or else the one it
+    /// says it is on. What a panel was about may be <paramref name="gone"/>, and the panel with it: then the page behind it shows.
+    /// </summary>
+    private sealed class PageAgain(int status, bool gone = false) : IResult
     {
         public Task ExecuteAsync(HttpContext context)
         {
-            var template = context.GetEndpoint()!.Metadata.GetRequiredMetadata<FormPageMetadata>().Page;
-            var page = context.RequestServices.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-                .First(e => e.RoutePattern.RawText == template && e.Metadata.GetMetadata<ComponentTypeMetadata>() is not null);
+            var form = (RouteEndpoint)context.GetEndpoint()!;
+            var behind = form.Metadata.GetRequiredMetadata<FormPageMetadata>().Page;
+            var pages = context.RequestServices.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(e => e.Metadata.GetMetadata<ComponentTypeMetadata>() is not null).ToList();
+            var own = gone && form.RoutePattern.Parameters.Count > 0 ? null : pages.Find(e => FormPage.IsSame(e.RoutePattern.RawText, form.RoutePattern.RawText));
+            var page = own ?? pages.First(e => e.RoutePattern.RawText == behind);
+            var template = page.RoutePattern.RawText!;
             var values = context.Request.RouteValues;
             context.Request.Method = HttpMethods.Get;
             context.Request.Path = FormPage.PathOf(template, values);

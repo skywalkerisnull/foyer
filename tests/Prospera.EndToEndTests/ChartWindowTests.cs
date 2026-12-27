@@ -208,7 +208,7 @@ public sealed class ChartWindowTests(E2eFixture fixture)
         // Opened again, it begins again.
         await page.EvaluateAsync("document.querySelector('.nav a[href=\"/goals\"]').click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Goals");
-        await page.EvaluateAsync("document.querySelector('.nav a[href=\"/forecast\"]').click()");
+        await page.EvaluateAsync("document.querySelector('.tabs a[href=\"/forecast\"]').click()");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Forecast");
         await Expect(shown).Not.ToHaveTextAsync(place);
         Assert.Equal(1, await page.EvaluateAsync<int>("window.kept"));

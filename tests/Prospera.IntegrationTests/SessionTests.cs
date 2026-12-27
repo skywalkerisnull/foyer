@@ -50,7 +50,7 @@ public class SessionTests(ProsperaFixture fixture)
         var username = ProsperaFixture.NewSubject();
         await fixture.LinkAsync(username);
         using var client = await ProsperaFixture.PageClientAsync(factory, username);
-        var page = await client.ReadPageAsync("/people?from=here");
+        var page = await client.ReadPageAsync("/people/add?from=here");
         var tooLate = ProsperaFixture.NewSubject("too-late");
 
         clock.Ahead = TimeSpan.FromMinutes(61);
