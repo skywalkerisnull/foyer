@@ -66,6 +66,10 @@ service DoseService {
     };
   }
 
+  // Whether a dose would be, or was, too soon or more than the most.
+  rpc GetDoseCheck(GetDoseCheckRequest) returns (GetDoseCheckResponse) {
+    option (google.api.http) = {get: "/v1/doses:check"};
+  }
   rpc CreateDose(CreateDoseRequest) returns (CreateDoseResponse) {
     option (google.api.http) = {
       post: "/v1/doses"
@@ -171,7 +175,28 @@ message ListDosesRequest {
 message ListDosesResponse { repeated Dose doses = 1; }
 message GetDoseRequest { int32 id = 1; }
 message GetDoseResponse { Dose dose = 1; }
-message CreateDoseRequest { Dose dose = 1; }
+message GetDoseCheckRequest {
+  int32 medicine_id = 1;
+  // Left out: now.
+  google.protobuf.Timestamp time = 2;
+  // Instead of those two: one already recorded.
+  string client_id = 3;
+}
+message GetDoseCheckResponse {
+  // Nothing is against it.
+  bool fine = 1;
+  Medicine medicine = 2;
+  google.protobuf.Timestamp time = 3;
+  // The nearest other dose, when there's less than the medicine's hours between them.
+  google.protobuf.Timestamp near_time = 4;
+  // How many that makes in the medicine's period, when it's over the most.
+  int32 given = 5;
+}
+message CreateDoseRequest {
+  Dose dose = 1;
+  // Refuse it, under this field's name, when it's too soon or more than the most. Left out, what happened is recorded whatever it was.
+  bool only_if_due = 2;
+}
 message CreateDoseResponse { Dose dose = 1; }
 message UpdateDoseRequest { Dose dose = 1; }
 message UpdateDoseResponse { Dose dose = 1; }

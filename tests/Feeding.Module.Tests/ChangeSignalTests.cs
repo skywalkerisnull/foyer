@@ -1,4 +1,6 @@
+using System.Security.Claims;
 using Feeding.Services;
+using Foyer;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -16,11 +18,19 @@ public class ChangeSignalTests(Containers containers)
         var builder = Host.CreateEmptyApplicationBuilder(new());
         builder.Services.AddLogging();
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
+        builder.Services.AddSingleton<IParts, AllOn>();
         new FeedingModule().AddServices(builder.Services, new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:foyer", database)]).Build());
         var host = builder.Build();
         await host.StartAsync(Ct);
         await UntilAsync(() => host.Services.GetRequiredService<ChangeSignal>().IsListening);
         return host;
+    }
+
+    /// <summary>Foyer's own part in this, which the host has.</summary>
+    private sealed class AllOn : IParts
+    {
+        public Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> IsOnAsync(string id, CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private static async Task UntilAsync(Func<bool> met, double seconds = 5)

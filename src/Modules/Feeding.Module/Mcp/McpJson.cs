@@ -93,6 +93,8 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     /// <summary>The first instant of the first day, and the one after the last day ends.</summary>
     public (DateTime From, DateTime To) Span(string from, string to) => (LocalTimes.StartOf(Date(from), home.Zone), LocalTimes.StartOf(Date(to).AddDays(1), home.Zone));
 
+    public string Against(GetDoseCheckResponse check) => home.Against(check);
+
     /// <summary>In words, for the person who's asked.</summary>
     public string Said(Timestamp at) => home.Local(at).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 

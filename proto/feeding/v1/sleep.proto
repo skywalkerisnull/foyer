@@ -98,12 +98,17 @@ message CreateSleepResponse { Sleep sleep = 1; }
 message StartSleepRequest {
   google.protobuf.Timestamp start_time = 1;
   string client_id = 2;
+  // When that was said, if it's only being sent now. It may have begun up to six hours before. Left out: now.
+  google.protobuf.Timestamp said_time = 3;
 }
 message StartSleepResponse { Sleep sleep = 1; }
 message EndSleepRequest {
   int32 id = 1;
   // When it ended, if that's being said later: after it began, and not in the future. Left out: now.
   google.protobuf.Timestamp end_time = 2;
+  // With an id of 0, for whoever started it and never heard its id: the client_id they sent. If someone else had already started that
+  // sleep, theirs is ended.
+  string start_client_id = 3;
 }
 message EndSleepResponse { Sleep sleep = 1; }
 message UpdateSleepRequest { Sleep sleep = 1; }

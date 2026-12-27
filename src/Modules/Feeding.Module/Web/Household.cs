@@ -1,4 +1,5 @@
 using System.Globalization;
+using Feeding.Contracts.V1;
 using Google.Protobuf.WellKnownTypes;
 using Microsoft.Extensions.Configuration;
 
@@ -30,6 +31,13 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
     public string Day(DateOnly day) => (day.DayNumber - Today.DayNumber) switch { 0 => "", -1 => "yesterday", 1 => "tomorrow", _ => day.ToString(day.Year == Today.Year ? "ddd d MMM" : "dd/MM/yyyy", English) };
 
     public int MinutesSince(Timestamp at) => Math.Max(0, (int)(clock.GetUtcNow() - at.ToDateTimeOffset()).TotalMinutes);
+
+    /// <summary>Why a dose is, or would be, wrong.</summary>
+    public string Against(GetDoseCheckResponse check) => string.Join(" ", new[]
+    {
+        check.NearTime is { } near ? $"There's another dose at {When(near)}, and it needs {check.Medicine.IntervalHours}h between doses." : "",
+        check.Given > 0 ? $"That makes {check.Given} in {check.Medicine.PeriodHours}h, and the most is {check.Medicine.MaxDoses}." : "",
+    }.Where(s => s.Length > 0));
 
     /// <summary>"2h 10m". assets/feeding.js writes it the same way.</summary>
     public static string Span(int minutes) => minutes < 60 ? $"{minutes}m" : minutes % 60 == 0 ? $"{minutes / 60}h" : $"{minutes / 60}h {minutes % 60}m";

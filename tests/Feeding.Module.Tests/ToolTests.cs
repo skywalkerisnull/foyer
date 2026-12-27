@@ -166,6 +166,16 @@ public class ToolTests(Containers containers)
         var dose = await helper.ReadAsync("log_dose", new { medicineId = id });
         Assert.Equal("MEDICINE_STATE_WAITING", (string)dose["medicine"]!["status"]!["state"]!);
         Assert.NotNull(dose["medicine"]!["status"]!["nextDoseTime"]);
+        // Another so soon is theirs to say yes to, with why. Sent again, it's the same one and isn't asked about.
+        var again = Guid.NewGuid().ToString();
+        var (early, _) = await helper.AskAsync("log_dose", new { medicineId = id, clientId = again });
+        Assert.Contains("“Paracetamol” was given at", early);
+        Assert.Contains("needs 4h between doses", early);
+        await helper.ReadAsync("log_dose", new { medicineId = id, clientId = again });
+        var (guide, _) = await helper.AskAsync("change_formula_settings", new { feedsPerDay = 6, adjustmentPercent = 20 });
+        Assert.Contains("Feeds a day: 6. It was: ", guide);
+        Assert.Contains("Adjustment: 20%. It was: 0%.", guide);
+        await helper.ReadAsync("change_formula_settings", new { feedsPerDay = 6 });
         // Its notes are where an amount is kept, so they're seen whole, however long.
         var amount = string.Concat(Enumerable.Repeat("With food. ", 12)) + "10 mL";
         var (told, baby) = await helper.AskAsync("change_baby", new { birthDate = "2026-06-01", notes = "Eczema" });

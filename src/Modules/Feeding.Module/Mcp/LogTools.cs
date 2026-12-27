@@ -109,13 +109,38 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     public async Task<string> ChangeSleep([Description(Id)] int id, [Description(NewWhen)] string? start = null, [Description(NewWhen)] string? end = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Sleep>("sleep", id, s => (s.StartTime, s.EndTime) = (tell.At(start) ?? s.StartTime, tell.At(end) ?? s.EndTime), ct));
 
-    [Rpc("CreateDose", "GetMedicine")]
+    [Rpc("CreateDose", "GetDoseCheck", "GetMedicine")]
     [McpServerTool(Name = "log_dose", Title = "Log a dose", Destructive = false, OpenWorld = false)]
-    [Description("Logs a dose of a medicine that has been given. It's recorded even if it was early: this is what happened, not whether it may. The answer has the medicine's status now, with when the next may be given.")]
+    [AsksFirst(Says = nameof(SaysDose))]
+    [Description("Logs a dose of a medicine that has been given. One that was too soon, or more than the most, asks first with why. The answer has the medicine's status now, with when the next may be given.")]
     public async Task<string> Dose([Description("From list_medicines.")] int medicineId, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
     {
-        var dose = await api.AddAsync(new Dose { ClientId = Telling.IdOr(clientId), MedicineId = medicineId, Notes = notes ?? "", Time = tell.At(time) }, ct);
+        var at = tell.At(time);
+        // Not due, so they've been asked. Due, and it's refused if someone gives one in the meantime.
+        var due = (await api.DoseCheckAsync(medicineId, at?.ToDateTime(), ct)).Fine;
+        var dose = await api.AddAsync(new Dose { ClientId = Telling.IdOr(clientId), MedicineId = medicineId, Notes = notes ?? "", Time = at }, ct, onlyIfDue: due);
         return tell.Of(("dose", dose), ("medicine", await api.GetAsync<Medicine>("medicine", medicineId, ct)));
+    }
+
+    [Rpc("GetDoseCheck")]
+    private async Task<string?> SaysDose(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        // Sent again because no answer came: it's recorded already, and isn't in its own way.
+        if (Guid.TryParse(Telling.HeldOr<string>(call, "clientId"), out var sent))
+        {
+            try
+            {
+                await api.DoseCheckAsync(sent, ct);
+                return null;
+            }
+            catch (ApiNotFoundException)
+            {
+                // The first time.
+            }
+        }
+
+        var check = await api.DoseCheckAsync(Telling.Held<int>(call, "medicineId"), tell.At(Telling.HeldOr<string>(call, "time"))?.ToDateTime(), ct);
+        return check.Fine ? null : $"Record that {AsksFirstAttribute.Named(check.Medicine.Name)} was given at {tell.Said(check.Time)}. {tell.Against(check)}";
     }
 
     [Rpc("GetDose", "UpdateDose")]

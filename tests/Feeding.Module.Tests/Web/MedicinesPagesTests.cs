@@ -96,6 +96,45 @@ public class MedicinesPagesTests(Containers containers)
     }
 
     [Fact]
+    public async Task An_early_dose_is_asked_about_before_its_recorded()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 1, PeriodHours = 24, Active = true });
+        // Open since before someone else gave it.
+        var page = await browser.PageAsync("/feeding/log/dose");
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id, Time = Rest.Ago(1) });
+        string html;
+        using (var asked = await browser.SubmitAsync(page, "log-dose")) html = await asked.Content.ReadAsStringAsync(Ct);
+        var words = Browsing.Words(html);
+        Assert.Contains("There's another dose at", words);
+        Assert.Contains("needs 4h between doses. That makes 2 in 24h, and the most is 1. Nothing has been recorded.", words);
+        Assert.Single((await api.GetAsync<ListDosesResponse>("doses")).Doses);
+        // A yes is to that dose and not to another.
+        var sure = System.Text.RegularExpressions.Regex.Match(html, "name=\"sure\" value=\"([^\"]+)\"").Groups[1].Value;
+        using (var other = await browser.SubmitAsync(html, "log-dose", ("sure", sure), ("time", "00:01"))) Assert.Contains("Nothing has been recorded", Browsing.Words(await other.Content.ReadAsStringAsync(Ct)));
+        using (await browser.SubmitAsync(html, "log-dose", ("sure", sure))) { }
+        Assert.Equal(2, (await api.GetAsync<ListDosesResponse>("doses")).Doses.Count);
+    }
+
+    [Fact]
+    public async Task What_an_open_form_asks_again_is_whether_each_may_be_given_and_no_form()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var id = Rest.NewId();
+        Assert.Contains("May be given now", await browser.PageAsync("/feeding/medicines/states"));
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id, Time = Rest.Ago(1), ClientId = Rest.NewId() });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id, ClientId = id });
+        var states = await browser.PageAsync("/feeding/medicines/states");
+        Assert.Contains("Wait until", states);
+        Assert.DoesNotContain("<input", states);
+        var late = Browsing.Words(await browser.PageAsync($"/feeding/doses/late?id={id}&id={Guid.NewGuid()}"));
+        Assert.Contains("is recorded, but check it. There's another dose at", late);
+    }
+
+    [Fact]
     public async Task Restoring_isnt_in_a_part_thats_redrawn()
     {
         var (app, browser, api) = await OpenAsync();

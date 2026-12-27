@@ -22,6 +22,21 @@ public class MedicineStatus
     public MedicineState State { get; set; }
 }
 
+/// <summary>Why a dose then would be wrong: another within the hours between them, or more than the most in its period (0 when it isn't).</summary>
+public sealed record DoseClash(Medicine Medicine, DateTime? Near, int Given);
+
+/// <summary>When two medicines are one: by name, whatever its capitals and spaces. Two brands of one drug can't be known.</summary>
+public static partial class MedicineNames
+{
+    public static string Key(string name) => string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+
+    /// <summary>"Vitamin D", and as drops are labelled: "Vit D3", "Vitamin D drops".</summary>
+    public static bool IsVitaminD(string name) => VitaminD().IsMatch(name);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bvit(amin)?\.?[\s-]*d3?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex VitaminD();
+}
+
 public class MedicationService
 {
     private readonly IDbContextFactory<FeedingContext> _contextFactory;
@@ -244,24 +259,9 @@ public class MedicationService
         if (meds.Count == 0) return new List<MedicineStatus>();
 
         var now = DateTime.UtcNow;
-        var ids = meds.Select(m => m.Id).ToList();
-
-        var windowStart = now.AddHours(-meds.Max(WindowHours));
-
-        var recentDoses = await db.MedicationDoses
-            .Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= windowStart)
-            .ToListAsync();
-
-        var dosesByMedicine = recentDoses
-            .GroupBy(d => d.MedicineId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.AdministeredAt).ToList());
-
+        var given = await GivenAsync(db, meds, now.AddHours(-meds.Max(WindowHours)), now);
         var result = new List<MedicineStatus>(meds.Count);
-        foreach (var med in meds)
-        {
-            dosesByMedicine.TryGetValue(med.Id, out var doses);
-            result.Add(BuildStatus(med, doses ?? new List<MedicationDose>(), now));
-        }
+        foreach (var med in meds) result.Add(BuildStatus(med, given[med.Id], now));
         return result;
     }
 
@@ -272,30 +272,75 @@ public class MedicationService
         if (med == null) return null;
 
         var now = DateTime.UtcNow;
-        var windowStart = now.AddHours(-WindowHours(med));
+        return BuildStatus(med, (await GivenAsync(db, [med], now.AddHours(-WindowHours(med)), now))[med.Id], now);
+    }
 
+    /// <summary>
+    /// When each was given, newest first, by its name and not only its record: one deleted and added again, or recorded twice, is still the
+    /// same medicine to the baby. Vitamin D ticked on a feed is a dose of a medicine called that.
+    /// </summary>
+    private static async Task<Dictionary<int, List<DateTime>>> GivenAsync(FeedingContext db, List<Medicine> meds, DateTime from, DateTime to, int? except = null)
+    {
+        var called = (await db.Medicines.IgnoreQueryFilters().Select(m => new { m.Id, m.Name }).ToListAsync()).ToLookup(m => MedicineNames.Key(m.Name), m => m.Id);
+        var ids = meds.SelectMany(m => called[MedicineNames.Key(m.Name)]).Distinct().ToList();
         var doses = await db.MedicationDoses
-            .Where(d => d.MedicineId == medicineId && d.AdministeredAt >= windowStart)
-            .OrderByDescending(d => d.AdministeredAt)
-            .ToListAsync();
+            .Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= from && d.AdministeredAt <= to && d.Id != except)
+            .Select(d => new { d.MedicineId, d.AdministeredAt }).ToListAsync();
+        var feeds = meds.Any(m => MedicineNames.IsVitaminD(m.Name))
+            ? await db.FeedingEntries.Where(e => e.VitaminDAdministered && e.DateTime >= from && e.DateTime <= to).Select(e => e.DateTime).ToListAsync()
+            : [];
+        // Before all that matters, the last there was: "never given" is only said when it's so.
+        var before = await db.MedicationDoses.Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt < from).GroupBy(d => d.MedicineId)
+            .Select(g => new { MedicineId = g.Key, AdministeredAt = g.Max(d => d.AdministeredAt) }).ToListAsync();
+        return meds.ToDictionary(m => m.Id, m =>
+        {
+            var same = called[MedicineNames.Key(m.Name)].ToHashSet();
+            return doses.Concat(before).Where(d => same.Contains(d.MedicineId)).Select(d => d.AdministeredAt).Concat(MedicineNames.IsVitaminD(m.Name) ? feeds : []).OrderDescending().ToList();
+        });
+    }
 
-        return BuildStatus(med, doses, now);
+    /// <summary>What's against giving this medicine then, or null. <paramref name="except"/> is a dose already recorded, asked about itself.</summary>
+    public async Task<DoseClash?> GetClashAsync(int medicineId, DateTime at, int? except = null)
+    {
+        using var db = _contextFactory.CreateDbContext();
+        var med = await db.Medicines.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == medicineId);
+        if (med is null) return null;
+        var hours = WindowHours(med);
+        return Clash(med, (await GivenAsync(db, [med], at.AddHours(-hours), at.AddHours(hours), except))[med.Id], at);
+    }
+
+    internal static DoseClash? Clash(Medicine med, IReadOnlyList<DateTime> others, DateTime at)
+    {
+        // To the minute, as forms say it and people read it: "wait until 14:00" is over at 14:00.
+        static DateTime Minute(DateTime t) => new(t.Ticks - t.Ticks % TimeSpan.TicksPerMinute, t.Kind);
+        at = Minute(at);
+        // Before it or after: one put in late can be too near what was given since.
+        var near = others.Select(Minute).Where(o => (o - at).Duration() < TimeSpan.FromHours(med.IntervalHours)).OrderBy(o => (o - at).Duration()).Select(o => (DateTime?)o).FirstOrDefault();
+        var most = 0;
+        if (med is { PeriodHours: { } period, MaxDosesPerPeriod: { } max })
+        {
+            var all = others.Select(Minute).Append(at).ToList();
+            most = all.Where(start => start <= at && start > at.AddHours(-period)).Max(start => all.Count(t => t >= start && t < start.AddHours(period)));
+            if (most <= max) most = 0;
+        }
+
+        return near is null && most == 0 ? null : new(med, near, most);
     }
 
     /// <summary>How far back a dose can still matter: to the interval, the period, or the day's count.</summary>
     private static int WindowHours(Medicine med) => Math.Max(24, Math.Max(med.IntervalHours, med.PeriodHours ?? 0));
 
-    internal static MedicineStatus BuildStatus(Medicine med, List<MedicationDose> recentDoses, DateTime now)
+    internal static MedicineStatus BuildStatus(Medicine med, List<DateTime> recentDoses, DateTime now)
     {
         var status = new MedicineStatus { Medicine = med };
 
-        var last = recentDoses.FirstOrDefault();
-        if (last != null)
+        if (recentDoses.Count > 0)
         {
-            status.LastDoseAt = last.AdministeredAt;
-            status.TimeSinceLastDose = now - last.AdministeredAt;
+            var last = recentDoses[0];
+            status.LastDoseAt = last;
+            status.TimeSinceLastDose = now - last;
 
-            var nextAllowed = last.AdministeredAt.AddHours(med.IntervalHours);
+            var nextAllowed = last.AddHours(med.IntervalHours);
             if (nextAllowed > now)
                 status.TimeUntilNextDose = nextAllowed - now;
         }
@@ -303,21 +348,21 @@ public class MedicationService
         if (med.PeriodHours is int periodHours && med.MaxDosesPerPeriod is int max)
         {
             var periodStart = now.AddHours(-periodHours);
-            var dosesInPeriod = recentDoses.Where(d => d.AdministeredAt >= periodStart).ToList();
+            var dosesInPeriod = recentDoses.Where(d => d >= periodStart).ToList();
             status.DosesInPeriod = dosesInPeriod.Count;
 
             if (dosesInPeriod.Count >= max)
             {
                 // Another is allowed once enough have aged out to leave fewer than the most: the oldest, or more if too many were given.
-                var lastToLeave = dosesInPeriod.OrderBy(d => d.AdministeredAt).ElementAt(dosesInPeriod.Count - max);
-                status.PeriodResetsAt = lastToLeave.AdministeredAt.AddHours(periodHours);
+                var lastToLeave = dosesInPeriod.Order().ElementAt(dosesInPeriod.Count - max);
+                status.PeriodResetsAt = lastToLeave.AddHours(periodHours);
                 status.State = MedicineState.MaxReached;
                 return status;
             }
         }
         else
         {
-            status.DosesInPeriod = recentDoses.Count(d => d.AdministeredAt >= now.AddHours(-24));
+            status.DosesInPeriod = recentDoses.Count(d => d >= now.AddHours(-24));
         }
 
         status.State = status.TimeUntilNextDose.HasValue ? MedicineState.Waiting : MedicineState.Safe;

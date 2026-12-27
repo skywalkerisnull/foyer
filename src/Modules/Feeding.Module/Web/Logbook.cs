@@ -73,11 +73,21 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
 
     private async Task<string?> StartAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
     {
-        var start = new StartSleepRequest { ClientId = p["client_id"], StartTime = home.Instant(p, "date", "time", errors) };
+        var start = new StartSleepRequest { ClientId = p["client_id"], StartTime = home.Instant(p, "date", "time", errors), SaidTime = Forms.Seen(p["ended"]) };
+        // A phone's clock may be a little fast.
+        if (start.SaidTime is { } said && said.ToDateTime() > DateTime.UtcNow) start.SaidTime = null;
         if (errors.Count > 0) return null;
         try
         {
-            return $"Asleep since {home.When((await api.StartSleepAsync(start, ct)).StartTime)}";
+            var made = await api.StartSleepAsync(start, ct);
+            // Sent late, and there was one already: the same one if it's near enough, and otherwise not quietly dropped.
+            if (start.SaidTime is not null && made.ClientId != start.ClientId && (made.StartTime.ToDateTime() - start.StartTime!.ToDateTime()).Duration() > TimeSpan.FromMinutes(30))
+            {
+                errors[""] = $"There was already a sleep under way, since {home.When(made.StartTime)}. If this was another, add it with both times.";
+                return null;
+            }
+
+            return $"Asleep since {home.When(made.StartTime)}";
         }
         catch (ApiValidationException e) when (e.Fields.TryGetValue("start_time", out var wrong))
         {
@@ -90,7 +100,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     private async Task<string?> EndAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
     {
         var pressed = Forms.Seen(p["ended"]);
-        var ended = (await api.EndSleepAsync(p.Choice("sleep_id"), pressed, ct)).EndTime;
+        var ended = (await api.EndSleepAsync(p.Choice("sleep_id"), pressed, ct, p["start_client"])).EndTime;
         // Sent late, for a sleep someone else ended meanwhile: there may be another under way since, so this isn't quietly dropped.
         if (pressed is not null && (pressed.ToDateTime() - ended.ToDateTime()).Duration() > TimeSpan.FromMinutes(5))
         {
@@ -154,12 +164,25 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         return errors.Count > 0 ? null : $"Event recorded, {home.When((await api.AddAsync(happened, ct)).Time)}";
     }
 
+    /// <summary>Which dose someone was asked about, so a yes to one isn't a yes to another.</summary>
+    public static string Sure(Posted p) => $"{p.Choice("medicine_id")} {p["date"]} {p["time"]}";
+
     private async Task<string?> DoseAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
     {
         var dose = new Dose { ClientId = p["client_id"] };
         forms.Fill(dose, p, errors);
         if (errors.Count > 0) return null;
-        var made = await api.AddAsync(dose, ct);
-        return $"{made.MedicineName} recorded, {home.When(made.Time)}";
+        // What was said is only about that medicine then. One sent later has happened, and is told of afterwards (waits.js).
+        var sure = Sure(p);
+        try
+        {
+            var made = await api.AddAsync(dose, ct, onlyIfDue: p["sure"] != sure && p["later"] != "true");
+            return $"{made.MedicineName} recorded, {home.When(made.Time)}";
+        }
+        catch (ApiValidationException e) when (e.Fields.ContainsKey("only_if_due"))
+        {
+            errors["sure"] = home.Against(await api.DoseCheckAsync(dose.MedicineId, dose.Time?.ToDateTime(), ct));
+            return null;
+        }
     }
 }

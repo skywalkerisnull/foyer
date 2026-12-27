@@ -39,7 +39,7 @@ public sealed class FeedingModule : IModule, IHasCard
         // As ModuleDatabase.AddModuleDatabaseOfItsOwn, for a factory. "public" is for extensions someone else put there.
         services.AddKeyedSingleton(Id, (_, _) =>
         {
-            var c = ModuleDatabase.Limited(configuration.GetConnectionString("foyer") ?? "", 20);
+            var c = ModuleDatabase.Limited(configuration.GetConnectionString("foyer") ?? "", 10);
             (c.SearchPath, c.ApplicationName) = (Id + ",public", "foyer-" + Id);
             return new NpgsqlDataSourceBuilder(c.ConnectionString).Build();
         });
@@ -59,6 +59,7 @@ public sealed class FeedingModule : IModule, IHasCard
         services.AddSingleton<Feeding.Services.FeatureFlags.IChatbotCapabilities>(sp => sp.GetRequiredService<LumenSettings>());
         services.AddSingleton<Answers>();
         services.AddSingleton<Records>();
+        services.AddSingleton<Turns>();
         services.AddSingleton<FoodBook>();
         services.Configure<EcowittOptions>(configuration.GetSection(EcowittOptions.SectionName));
         services.AddHttpClient<IEcowittClient, EcowittClient>((sp, c) => (c.BaseAddress, c.Timeout, c.MaxResponseContentBufferSize) = (new(sp.GetRequiredService<IOptions<EcowittOptions>>().Value.BaseUrl), TimeSpan.FromSeconds(10), 256 * 1024));
@@ -71,6 +72,8 @@ public sealed class FeedingModule : IModule, IHasCard
             // Foyer's own name at the gateway, which answers nobody else.
             if (configuration["Camera:Password"] is { Length: > 0 } password) c.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{configuration["Camera:User"]}:{password}")));
         }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<CameraWatchers>();
+        services.AddHostedService(sp => sp.GetRequiredService<CameraWatchers>());
         services.AddSingleton<Rights>();
         services.AddSingleton<Forms>();
         services.AddScoped<Logbook>();
@@ -124,6 +127,6 @@ public sealed class FeedingModule : IModule, IHasCard
         routes.MapFiles();
         // Nothing asks for it, so it starts with the hub it serves.
         routes.ServiceProvider.GetRequiredService<LiveChanges>();
-        routes.MapHub<FeedingHub>("/hub");
+        routes.MapHub<FeedingHub>("/hubs/live");
     }
 }

@@ -58,12 +58,31 @@
     }
   };
 
+  // "May be given now" is acted on, so it's asked again wherever it's shown, also in a form: nothing else in one is changed. When
+  // that can't be asked, waits.js says when it was true.
+  let asking = false;
+  const states = async () => {
+    if (asking || document.hidden || !document.querySelector('[data-medicine]')) return;
+    asking = true;
+    try {
+      const answer = await fetch('/feeding/medicines/states', { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      if (!answer.ok || answer.redirected || !answer.headers.has('X-Foyer')) throw new Error(String(answer.status));
+      const next = new DOMParser().parseFromString(await answer.text(), 'text/html');
+      for (const old of document.querySelectorAll('[data-medicine]')) {
+        const fresh = next.querySelector(`[data-medicine="${old.dataset.medicine}"]`);
+        if (fresh) old.replaceWith(document.importNode(fresh, true));
+        else old.textContent = 'No longer given';
+      }
+      document.dispatchEvent(new CustomEvent('feeding:states', { detail: { asked: true } }));
+    } catch { document.dispatchEvent(new CustomEvent('feeding:states', { detail: { asked: false } })); } finally { asking = false; }
+  };
+
   const listen = async () => {
     if (!root() || !window.signalR) return;
     if (!hub) {
-      hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hub').configureLogging(signalR.LogLevel.None)
+      hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hubs/live').configureLogging(signalR.LogLevel.None)
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
-      hub.on('changed', version => { latest = version; refresh(); });
+      hub.on('changed', version => { latest = version; refresh(); states(); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });
       hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; });
     }
@@ -76,7 +95,10 @@
 
   listen();
   refresh();
-  setInterval(refresh, 30000);
+  setInterval(() => { refresh(); states(); }, 30000);
+  document.addEventListener('foyer:back', states);
+  window.addEventListener('offline', states);
+  window.addEventListener('pageshow', event => { if (event.persisted) states(); });
   for (const came of ['htmx:afterSettle', 'htmx:historyRestore']) document.addEventListener(came, () => { listen(); refresh(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { listen(); refresh(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { listen(); refresh(); states(); } });
 })();

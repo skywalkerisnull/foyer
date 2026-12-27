@@ -17,9 +17,13 @@ public class LiveTests(Containers containers)
     public async Task Only_those_who_may_open_feeding_can_listen()
     {
         await using var app = await FeedingApp.StartAsync(containers);
-        const string at = "/feeding/hub/negotiate?negotiateVersion=1";
+        const string at = "/feeding/hubs/live/negotiate?negotiateVersion=1";
         Assert.Equal(HttpStatusCode.OK, (await (await app.SignInAsync("sam")).PostAsync(at, null, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await (await app.SignInAsync("child-robin")).PostAsync(at, null, Ct)).StatusCode);
-        Assert.NotEqual(HttpStatusCode.OK, (await app.NewBrowser().PostAsync(at, null, Ct)).StatusCode);
+        // Told no, and not sent to sign in: it's a page's script that asks.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.NewBrowser().PostAsync(at, null, Ct)).StatusCode);
+        // An app's token does as well as a page's session.
+        using var api = await app.ApiAsync();
+        Assert.Equal(HttpStatusCode.OK, (await api.PostAsync(at, null, Ct)).StatusCode);
     }
 }

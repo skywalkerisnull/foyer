@@ -15,6 +15,10 @@ internal static class FeedingEndpoints
     public static void MapPieces(this IEndpointRouteBuilder routes)
     {
         MapUndo(routes);
+        // Asked again by a page that's open, for a form too: nothing else in one is ever changed (live.js).
+        routes.MapGet("/medicines/states", () => new RazorComponentResult<MedicineStates>());
+        // What was given with no connection and has now been sent (waits.js).
+        routes.MapGet("/doses/late", ([FromQuery] Guid[] id) => new RazorComponentResult<LateDoses>(new { Ids = id.Take(50).ToArray() }));
         routes.MapGet("/room", () => new RazorComponentResult<RoomNow>());
         routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, Logbook book, Rights rights) =>
         {
@@ -27,7 +31,7 @@ internal static class FeedingEndpoints
         {
             var posted = Posted.From(form);
             // Taken away with the form open: said in it, as the shell would blame the connection.
-            var outcome = rights.Change(kind) ? await book.SaveAsync(posted.With("ended", ""), ct) : new(null, new Dictionary<string, string> { [""] = "This isn't yours to change any more. Ask an adult to do it, or to let you." });
+            var outcome = rights.Change(kind) ? await book.SaveAsync(posted.With("ended", "").With("later", ""), ct) : new(null, new Dictionary<string, string> { [""] = "This isn't yours to change any more. Ask an adult to do it, or to let you." });
             if (outcome.Said is { } said) return new RazorComponentResult<TodayBody>(new { Said = said });
             http.Response.Headers["HX-Retarget"] = "#log";
             http.Response.Headers["HX-Reswap"] = "innerHTML show:#log:top";

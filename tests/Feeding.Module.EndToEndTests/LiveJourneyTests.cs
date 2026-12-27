@@ -73,7 +73,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
         var page = visit.Page;
         var held = new TaskCompletionSource();
-        await page.RouteAsync("**/feeding/hub/negotiate**", async r => { await held.Task; await r.ContinueAsync(); });
+        await page.RouteAsync("**/feeding/hubs/live/negotiate**", async r => { await held.Task; await r.ContinueAsync(); });
         await page.ReloadAsync();
         await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 120 });
         await Expect(page.Locator("#today .head")).ToContainTextAsync("No feeds yet");
@@ -133,5 +133,32 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(page.Locator("#log form")).ToBeVisibleAsync();
         // And the change is shown once it's let go.
         await Expect(page.Locator("#live-now")).ToContainTextAsync("Wet S");
+    }
+
+    [Fact]
+    public async Task An_open_dose_form_keeps_up_and_says_when_it_cant()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var id = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true })).Id;
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/log/dose");
+        await page.Locator("[name=notes]").FillAsync("Half");
+        var state = page.Locator("[data-medicine]");
+        await Expect(state).ToContainTextAsync("May be given now");
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = id });
+        // As coming back to the phone does; otherwise within half a minute.
+        const string Look = "() => document.dispatchEvent(new Event('visibilitychange'))";
+        await page.EvaluateAsync(Look);
+        await Expect(state).ToContainTextAsync("Wait until");
+        Assert.Equal("Half", await page.Locator("[name=notes]").InputValueAsync());
+        visit.Failing = "/feeding/medicines/states";
+        await page.RouteAsync("**/feeding/medicines/states", r => r.AbortAsync());
+        await page.EvaluateAsync(Look);
+        await Expect(state).ToContainTextAsync("As of ");
+        await page.UnrouteAsync("**/feeding/medicines/states");
+        await page.EvaluateAsync(Look);
+        await Expect(state).Not.ToContainTextAsync("As of ");
     }
 }

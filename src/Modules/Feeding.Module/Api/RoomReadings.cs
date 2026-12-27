@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace Feeding.Module.Api;
 
 /// <summary>Takes the house's room temperatures from its sensors' gateway, every few minutes. With several servers one takes each round.</summary>
-internal sealed class RoomReadings(IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptions<EcowittOptions> options, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
+internal sealed class RoomReadings(IParts parts, IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptions<EcowittOptions> options, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
 {
     private TimeSpan Every => TimeSpan.FromMinutes(Math.Max(1, options.Value.PollMinutes));
     private bool lost;
@@ -42,6 +42,8 @@ internal sealed class RoomReadings(IServiceScopeFactory scopes, IDbContextFactor
     {
         try
         {
+            // Turned off by an adult, it does nothing of its own either.
+            if (!await parts.IsOnAsync(FeedingModule.Id, ct)) return;
             await Telemetry.RoundAsync(FeedingModule.Id, "room readings", () => SaveAsync(ct));
             if (lost) log.LogInformation("The room sensors answer again");
             lost = false;

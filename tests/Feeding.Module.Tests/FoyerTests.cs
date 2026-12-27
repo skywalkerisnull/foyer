@@ -71,7 +71,7 @@ public class FoyerTests(Containers containers)
         using var saved = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/nappy"), "log-nappy", ("wet", "1"));
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Single((await api.GetAsync<ListNappiesResponse>("nappies")).Nappies);
-        Assert.Equal(HttpStatusCode.OK, (await browser.PostAsync("/feeding/hub/negotiate?negotiateVersion=1", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.PostAsync("/feeding/hubs/live/negotiate?negotiateVersion=1", null, Ct)).StatusCode);
     }
 
     [Fact]

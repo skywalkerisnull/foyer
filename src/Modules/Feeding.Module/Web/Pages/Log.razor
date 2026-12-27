@@ -34,7 +34,7 @@
     {
         // Sent later by Foyer's queue, when there was no connection. Only then is the phone's own clock asked when a sleep ended.
         var later = Context.Request.Headers.ContainsKey("X-Foyer-Change");
-        var outcome = await Book.SaveAsync(later ? posted! : posted!.With("ended", ""), Context.RequestAborted);
+        var outcome = await Book.SaveAsync(later ? posted!.With("later", "true") : posted!.With("ended", "").With("later", ""), Context.RequestAborted);
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
         else if (outcome.Said is null) errors = outcome.Errors;

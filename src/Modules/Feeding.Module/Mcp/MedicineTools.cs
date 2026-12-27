@@ -24,7 +24,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [Rpc("CreateMedicine")]
     [AsksFirst(Says = nameof(SaysAdd))]
     [McpServerTool(Name = "add_medicine", Title = "Add a medicine", Destructive = false, OpenWorld = false)]
-    [Description("Adds a medicine with the limits the person gives.")]
+    [Description("Adds a medicine with the limits the person gives. Doses are counted by its name: two brands of the same drug aren't known to be the same, so look at list_medicines first and use one name for both.")]
     public async Task<string> Add(string name, [Description(Hours)] int hoursBetween, [Description(Most)] int? maxDoses = null, int? periodHours = null, string? notes = null, CancellationToken ct = default) =>
         tell.Of(await api.AddAsync(Fill(new() { Active = true }, name, hoursBetween, maxDoses, periodHours, notes, null), ct));
 
@@ -110,14 +110,34 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     }
 
     [Rpc("GetFormulaGuide", "UpdateFormulaSettings")]
+    [AsksFirst(Says = nameof(SaysFormula))]
     [McpServerTool(Name = "change_formula_settings", Title = "Change the formula guide's settings", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes how the formula guide works out a feed. Only what's given changes.")]
     public async Task<string> Formula([Description("1 to 24.")] double? feedsPerDay = null, [Description("More or less than the published amount, -50 to 50.")] int? adjustmentPercent = null, [Description("1, 5 or 10.")] int? roundToMl = null,
         [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, CancellationToken ct = default)
     {
         var settings = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
-        (settings.FeedsPerDay, settings.AdjustmentPercent, settings.RoundToMl, settings.Suggest) =
-            (feedsPerDay ?? settings.FeedsPerDay, adjustmentPercent ?? settings.AdjustmentPercent, roundToMl ?? settings.RoundToMl, suggest ?? settings.Suggest);
-        return tell.Of(await api.ChangeAsync(settings, ct));
+        return tell.Of(await api.ChangeAsync(Fill(settings, feedsPerDay, adjustmentPercent, roundToMl, suggest), ct));
+    }
+
+    private static FormulaSettings Fill(FormulaSettings was, double? feeds, int? adjustment, int? round, bool? suggest) => new()
+    {
+        FeedsPerDay = feeds ?? was.FeedsPerDay, AdjustmentPercent = adjustment ?? was.AdjustmentPercent, RoundToMl = round ?? was.RoundToMl, Suggest = suggest ?? was.Suggest,
+    };
+
+    /// <summary>How much to feed a baby is worked out from these.</summary>
+    [Rpc("GetFormulaGuide")]
+    private async Task<string?> SaysFormula(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var was = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
+        var now = Fill(was, Telling.HeldOr<double?>(call, "feedsPerDay"), Telling.HeldOr<int?>(call, "adjustmentPercent"), Telling.HeldOr<int?>(call, "roundToMl"), Telling.HeldOr<bool?>(call, "suggest"));
+        string[] changes =
+        [
+            Said("Feeds a day", Words.Figure(now.FeedsPerDay), Words.Figure(was.FeedsPerDay)), Said("Adjustment", $"{now.AdjustmentPercent}%", $"{was.AdjustmentPercent}%"),
+            Said("To the nearest", $"{now.RoundToMl} mL", $"{was.RoundToMl} mL"), Said("Mentioned where a feed is logged", now.Suggest ? "yes" : "no", was.Suggest ? "yes" : "no"),
+        ];
+        return changes.All(c => c.Length == 0) ? null : $"Change how the formula guide works out a feed. {string.Join(" ", changes.Where(c => c.Length > 0))}";
+
+        static string Said(string what, string now, string was) => now == was ? "" : $"{what}: {now}. It was: {was}.";
     }
 }

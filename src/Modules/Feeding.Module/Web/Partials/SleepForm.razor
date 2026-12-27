@@ -11,6 +11,7 @@ else if (ready)
     {
         <LogShell Name="log-end" Save="Awake now" Cancel="false">
             <input type="hidden" name="ended" value="" />
+            <input type="hidden" name="start_client" value="@Of.Posted["start_client"]" />
             <input type="hidden" name="sleep_id" value="@(asleep?.Id.ToString() ?? Of.Posted["sleep_id"])" />
             @if (asleep is not null)
             {
@@ -20,7 +21,21 @@ else if (ready)
     }
     if (asleep is null || Of.Posted.Form == "log-start")
     {
-        <LogShell Name="log-start" Save="Asleep" Cancel="false"><When Label="Fell asleep" /></LogShell>
+        <LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" /></LogShell>
+    }
+    @* The other one, for a phone with no signal once the first has been pressed there (waits.js). *@
+    @if (asleep is null && Of.Posted.Form.Length == 0)
+    {
+        <template data-sleep="log-end">
+            <LogShell Name="log-end" Save="Awake now" Cancel="false">
+                <input type="hidden" name="ended" value="" /><input type="hidden" name="start_client" value="" /><input type="hidden" name="sleep_id" value="" />
+                <p class="lead"></p>
+            </LogShell>
+        </template>
+    }
+    else if (Of.Posted.Form.Length == 0)
+    {
+        <template data-sleep="log-start"><LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" /></LogShell></template>
     }
     <details class="past" open="@(Of.Posted.Form == "log-past")">
         <summary>Add one that's over</summary>

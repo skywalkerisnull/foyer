@@ -38,4 +38,26 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.WaitForTimeoutAsync(5000);
         Assert.Equal(asked, gateway.Asked.Count);
     }
+
+    [Fact]
+    public async Task The_rooms_next_reading_takes_only_its_own_place()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers, null, "--Ecowitt:NurseryChannel=1", "--Camera:Gateway=http://127.0.0.1:9/nursery/whep");
+        async Task ReadAsync(decimal degrees)
+        {
+            await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+            db.Add(new EnvironmentReading { RecordedAt = DateTime.UtcNow, Channel = 1, SensorName = "Nursery", TemperatureCelsius = degrees, HumidityPercent = 48 });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await ReadAsync(20.4m);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false, DateTime.UtcNow);
+        var page = visit.Page;
+        await Expect(page.Locator("#room")).ToContainTextAsync("20.4 °C");
+        await ReadAsync(21.7m);
+        await page.Clock.FastForwardAsync(301_000);
+        await Expect(page.Locator("#room")).ToContainTextAsync("21.7 °C");
+        await Expect(page.Locator("#today")).ToBeVisibleAsync();
+        await Expect(page.Locator("nav.tabs")).ToBeVisibleAsync();
+    }
 }

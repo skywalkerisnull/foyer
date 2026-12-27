@@ -244,7 +244,11 @@ public class FilesTests(Containers containers)
             ["ready"] = Browsing.Form(shown, "bring").Fields["ready"], ["__RequestVerificationToken"] = Browsing.Form(await alex.PageAsync("/feeding/files"), "check").Fields["__RequestVerificationToken"],
         }), Ct);
         Assert.Contains("Choose it again", Browsing.Words(await alex.PageAsync(theirs.Headers.Location!.OriginalString)));
-        using var saved = await browser.SubmitAsync(shown, "bring");
+        // One held for each of them, so many can't fill the server's memory.
+        using var second = await UploadAsync(browser, page, file.ToJsonString());
+        using var first = await browser.SubmitAsync(shown, "bring");
+        Assert.Contains("Choose it again", Browsing.Words(await browser.PageAsync(first.Headers.Location!.OriginalString)));
+        using var saved = await browser.SubmitAsync(await second.Content.ReadAsStringAsync(Ct), "bring");
         Assert.Contains("1 brought in", Browsing.Words(await browser.PageAsync(saved.Headers.Location!.OriginalString)));
         Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z")).Sleeps);
 

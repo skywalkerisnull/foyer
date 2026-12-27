@@ -19,18 +19,17 @@ public sealed class LumenAnalyticsService
     private readonly MeasurementService _meas;
     private readonly FoodReactionService _reactions;
     private readonly EventService _events;
-    private readonly WhoGrowthChartService _who;
     private readonly BabyProfileService _baby;
     private readonly ITimezoneSessionService _tz;
 
     public LumenAnalyticsService(
         FeedingService feeds, SleepSessionService sleep, SolidsService solids,
         MedicationService meds, MeasurementService meas, FoodReactionService reactions,
-        EventService events, WhoGrowthChartService who, BabyProfileService baby,
+        EventService events, BabyProfileService baby,
         ITimezoneSessionService tz)
     {
         _feeds = feeds; _sleep = sleep; _solids = solids; _meds = meds; _meas = meas;
-        _reactions = reactions; _events = events; _who = who; _baby = baby; _tz = tz;
+        _reactions = reactions; _events = events; _baby = baby; _tz = tz;
     }
 
     // ── Per-day rollup ─────────────────────────────────────────────────────────
@@ -83,32 +82,41 @@ public sealed class LumenAnalyticsService
 
     public async Task<object> GetGrowthPercentilesAsync()
     {
-        var dob = (await _baby.GetAsync()).DateOfBirth;
-        int AgeMonthsAt(DateTime utc) => dob is { } d
-            ? Math.Max(0, (int)((LocalDate(utc).DayNumber - d.DayNumber) / 30.4375))
-            : 0;
+        var baby = await _baby.GetAsync();
+        bool? girl = baby.Sex?.Trim().ToLowerInvariant() switch { "female" => true, "male" => false, _ => null };
+
+        // For this baby's own sex and age, or not at all: another's percentile is a wrong answer that looks like a right one.
+        (double? Months, double? Percentile, string? Display) Assess(GrowthStandard.Of what, double figure, DateTime utc)
+        {
+            if (baby.DateOfBirth is not { } born) return default;
+            var months = (LocalDate(utc).DayNumber - born.DayNumber) / 30.4375;
+            if (girl is not { } sex || months is < 0 or > GrowthStandard.LastMonth) return (Math.Round(months, 1), null, null);
+            var percentile = WhoGrowthChartService.ZToPercentile(GrowthStandard.Z(what, sex, months, figure));
+            return (Math.Round(months, 1), Math.Round(percentile), percentile < 1 ? "below the 1st" : percentile > 99 ? "above the 99th" : $"{Math.Round(percentile)} of 100");
+        }
 
         object? weight = null, height = null, head = null;
-
-        var w = (await _meas.GetEveryWeightAsync()).FirstOrDefault();
-        if (w is not null)
+        if ((await _meas.GetEveryWeightAsync()).FirstOrDefault() is { } w)
         {
-            var am = AgeMonthsAt(w.DateTime);
-            var a = _who.AssessWeight(w.NetWeightKilograms, am);
-            weight = new { kg = Math.Round(w.NetWeightKilograms, 2), recorded = LocalDateStr(w.DateTime), ageMonths = am, percentile = a.IsOutOfRange ? (double?)null : Math.Round(a.Percentile), display = a.PercentileDisplay };
+            var (ageMonths, percentile, display) = Assess(GrowthStandard.Of.Weight, (double)w.NetWeightKilograms, w.DateTime);
+            weight = new { kg = Math.Round(w.NetWeightKilograms, 2), recorded = LocalDateStr(w.DateTime), ageMonths, percentile, display };
         }
-        var h = (await _meas.GetEveryHeightAsync()).FirstOrDefault();
-        if (h is not null)
-        {
-            var am = AgeMonthsAt(h.DateTime);
-            var a = _who.AssessHeight(h.HeightCentimetres, am);
-            height = new { cm = Math.Round(h.HeightCentimetres, 1), recorded = LocalDateStr(h.DateTime), ageMonths = am, percentile = a.IsOutOfRange ? (double?)null : Math.Round(a.Percentile), display = a.PercentileDisplay };
-        }
-        var hc = (await _meas.GetEveryHeadAsync()).FirstOrDefault();
-        if (hc is not null)
-            head = new { cm = Math.Round(hc.HeadCircumferenceCm, 1), recorded = LocalDateStr(hc.DateTime) };
 
-        return new { note = "WHO centiles", weight, height, head };
+        if ((await _meas.GetEveryHeightAsync()).FirstOrDefault() is { } h)
+        {
+            var (ageMonths, percentile, display) = Assess(GrowthStandard.Of.Length, (double)h.HeightCentimetres, h.DateTime);
+            height = new { cm = Math.Round(h.HeightCentimetres, 1), recorded = LocalDateStr(h.DateTime), ageMonths, percentile, display };
+        }
+
+        if ((await _meas.GetEveryHeadAsync()).FirstOrDefault() is { } hc)
+        {
+            var (ageMonths, percentile, display) = Assess(GrowthStandard.Of.Head, (double)hc.HeadCircumferenceCm, hc.DateTime);
+            head = new { cm = Math.Round(hc.HeadCircumferenceCm, 1), recorded = LocalDateStr(hc.DateTime), ageMonths, percentile, display };
+        }
+
+        var note = baby.DateOfBirth is null ? "No percentiles: the baby's date of birth isn't recorded." : girl is null ? "No percentiles: the baby's sex isn't recorded, and the WHO's are different for girls and boys."
+            : $"WHO percentiles for {(girl.Value ? "girls" : "boys")}, to 24 months.";
+        return new { note, weight, height, head };
     }
 
     // ── Health-visit summary ───────────────────────────────────────────────────

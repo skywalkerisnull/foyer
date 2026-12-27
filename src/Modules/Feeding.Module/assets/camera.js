@@ -2,7 +2,7 @@
 // the network drops for a moment, is asked for again until it moves.
 (() => {
   'use strict';
-  const STUCK = 6000, UNSURE = 2500, LOOK = 2000, LONGEST = 15000;
+  const STUCK = 6000, UNSURE = 2500, LOOK = 2000, LONGEST = 15000, STILL = 30000;
   let stop = null;
 
   const watch = box => {
@@ -37,7 +37,8 @@
 
     const ask = async () => {
       hangUp();
-      const mine = peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      // Only this house's own addresses are offered: nobody else's server is asked where this phone is.
+      const mine = peer = new RTCPeerConnection({ iceServers: [] });
       for (const kind of ['video', 'audio']) mine.addTransceiver(kind, { direction: 'recvonly' });
       mine.ontrack = e => { if (e.streams[0] && video.srcObject !== e.streams[0]) { video.srcObject = e.streams[0]; play(); } };
       mine.oniceconnectionstatechange = () => { if (mine.iceConnectionState === 'failed') again(); };
@@ -72,9 +73,19 @@
       if (video.srcObject && video.paused) { moved = Date.now(); at = video.currentTime; if (seen) say('Paused'); return; }
       if (video.srcObject && video.currentTime !== at && at !== -1) { moved = Date.now(); wait = 0; seen = true; at = video.currentTime; live(); return; }
       if (at === -1 && video.srcObject) at = video.currentTime;
-      const still = Date.now() - moved;
-      if (still > STUCK) { wait = wait || 1000; again(); } else if (still > UNSURE && seen) say('Lost the picture. Trying again.');
+      const stuck = Date.now() - moved;
+      if (stuck > STUCK) { wait = wait || 1000; again(); } else if (stuck > UNSURE && seen) say('Lost the picture. Trying again.');
     }, LOOK);
+
+    // The gateway ends a picture Foyer hasn't heard about for a while, as when they may no longer see it.
+    const still = setInterval(async () => {
+      const about = session;
+      if (!about) return;
+      try {
+        const answer = await fetch(about + '/still', { method: 'POST', redirect: 'manual' });
+        if (!answer.ok && session === about) again();
+      } catch { /* the network: it's said again */ }
+    }, STILL);
 
     button('sound').onclick = async () => { video.muted = false; try { await video.play(); } catch { video.muted = true; } live(); };
     button('pip').onclick = async () => {
@@ -91,6 +102,7 @@
     return () => {
       over = true;
       clearInterval(look);
+      clearInterval(still);
       clearTimeout(timer);
       window.removeEventListener('online', back);
       window.removeEventListener('offline', gone);

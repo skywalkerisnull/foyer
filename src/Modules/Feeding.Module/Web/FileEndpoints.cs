@@ -31,11 +31,11 @@ internal static class FileEndpoints
         });
         routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, IMemoryCache held, HttpContext http, CancellationToken ct) =>
         {
-            var key = Key(http.User, form["ready"].ToString());
-            if (!held.TryGetValue(key, out byte[]? file)) return Results.LocalRedirect("/feeding/files?wrong=gone#file");
+            var key = Key(http.User);
+            if (!held.TryGetValue(key, out (string Id, byte[] Data) file) || file.Id != form["ready"].ToString()) return Results.LocalRedirect("/feeding/files?wrong=gone#file");
             try
             {
-                var brought = await api.ImportAsync(file!, save: true, ct);
+                var brought = await api.ImportAsync(file.Data, save: true, ct);
                 held.Remove(key);
                 return Results.LocalRedirect($"/feeding/files?added={brought.Kinds.Sum(k => k.Added)}");
             }
@@ -52,15 +52,15 @@ internal static class FileEndpoints
         });
     }
 
-    /// <summary>Held for ten minutes, for whoever sent it, so that it needn't be chosen twice.</summary>
+    /// <summary>Held for ten minutes, for whoever sent it, so that it needn't be chosen twice. One each: the next takes its place.</summary>
     public static string Hold(IMemoryCache held, ClaimsPrincipal person, byte[] file)
     {
         var id = Guid.NewGuid().ToString("N");
-        held.Set(Key(person, id), file, TimeSpan.FromMinutes(10));
+        held.Set(Key(person), (id, file), TimeSpan.FromMinutes(10));
         return id;
     }
 
-    private static object Key(ClaimsPrincipal person, string id) => ("feeding.file", SignInKey.Of(person) ?? throw new ApiUnauthorizedException(), id);
+    private static object Key(ClaimsPrincipal person) => ("feeding.file", SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
 
     private static IResult File(HttpContext http, byte[] data, string type, string what, string ending, Household home)
     {

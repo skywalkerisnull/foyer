@@ -36,6 +36,7 @@
 .fd .clash{border:2px solid var(--ink)}.fd table{border-collapse:collapse;width:100%;margin-top:12px}.fd th,.fd td{text-align:left;padding:8px 10px 8px 0;border-top:1px solid var(--line);vertical-align:top}.fd thead th{border:0;color:var(--soft);font-size:14px}
 .fd .col{display:grid;gap:16px;align-content:start}.fd #live-days{width:100%;margin:0}
 .fd .hero.small{font-size:40px}.fd p.state{margin-top:12px}
+.fd.late{margin:12px;padding:12px;border:2px solid currentColor;border-radius:8px}.fd.late p{margin:0 0 8px;font-weight:700}
 .fd .waits{margin-top:12px}.fd .waits p{font-weight:700}.fd .waits ul{margin:4px 0 0;padding-left:20px}
 .fd .lines{display:block;white-space:pre-line}.fd .days{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.fd .days li{display:grid;justify-items:center;gap:2px;padding:6px 0;border-radius:12px;border:1.5px solid var(--line);min-height:52px;font-size:14px}
 .fd .days li.yes{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}.fd .days svg{width:18px;height:18px}.fd .days i{font-style:normal}

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Feeding.Data;
 using Feeding.Helpers;
 using Feeding.Models.Chat;
@@ -263,6 +264,7 @@ public sealed class ChatService
 
         var model = string.IsNullOrWhiteSpace(convo.ModelAlias) ? _options.DefaultModel : convo.ModelAlias!;
         var toolCapable = _options.IsToolCapable(model);
+        var unsaid = _caps.NamesTheBaby ? null : (await _baby.GetAsync()).Name?.Trim();
 
         // Prior visible history (text turns only), captured before adding the new message.
         var messages = new List<LlmMessage>();
@@ -325,7 +327,7 @@ public sealed class ChatService
                 toolCalls = null;
                 finishReason = null;
 
-                await foreach (var ev in _client.StreamAsync(req, ct))
+                await foreach (var ev in _client.StreamAsync(Unnamed(req, unsaid), ct))
                 {
                     if (!string.IsNullOrEmpty(ev.ContentDelta))
                     {
@@ -509,7 +511,7 @@ public sealed class ChatService
                 };
                 string? blFinish = null;
                 var blReasoningChars = 0;
-                await foreach (var ev in _client.StreamAsync(blReq, ct))
+                await foreach (var ev in _client.StreamAsync(Unnamed(blReq, unsaid), ct))
                 {
                     if (!string.IsNullOrEmpty(ev.ContentDelta))
                     {
@@ -594,6 +596,29 @@ public sealed class ChatService
         }
         catch { return false; }
     }
+
+    /// <summary>
+    /// What's sent, with the baby's name taken out of all of it: earlier answers and the family's own notes hold it too. What's kept here
+    /// isn't changed. A name that's also an everyday word goes only where it has its capital, or "may" would be taken out of every rule.
+    /// </summary>
+    internal static LlmChatRequest Unnamed(LlmChatRequest request, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return request;
+        var word = @"(?<![\p{L}\p{N}])" + Regex.Escape(name) + @"(?![\p{L}\p{N}])";
+        var options = AlsoWords.Contains(name) ? RegexOptions.CultureInvariant : RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        string? Without(string? text) => text is null ? null : Regex.Replace(text, word, "the baby", options);
+        return new()
+        {
+            Model = request.Model, Tools = request.Tools, MaxTokens = request.MaxTokens, Temperature = request.Temperature,
+            Messages = [.. request.Messages.Select(m => new LlmMessage
+            {
+                Role = m.Role, Content = Without(m.Content), ToolCallId = m.ToolCallId, Name = m.Name,
+                ToolCalls = m.ToolCalls?.Select(c => new LlmToolCall { Id = c.Id, Type = c.Type, Function = new() { Name = c.Function.Name, Arguments = Without(c.Function.Arguments)! } }).ToList(),
+            })],
+        };
+    }
+
+    private static readonly HashSet<string> AlsoWords = new(StringComparer.OrdinalIgnoreCase) { "May", "Will", "Grace", "Mark", "Rose", "Hope", "Faith", "Joy", "Art", "Bill", "Grant", "Pat", "Sunny", "Summer", "Sky", "Drew", "Rich", "Baby" };
 
     // ── System prompt ──────────────────────────────────────────────────────
 

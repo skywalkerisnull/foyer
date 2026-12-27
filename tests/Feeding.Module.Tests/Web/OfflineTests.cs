@@ -80,4 +80,36 @@ public class OfflineTests(Containers containers)
         Assert.Contains("error=That sleep had already ended at", await SendAsync(1));
         Assert.Equal(60, (await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).Minutes);
     }
+
+    [Fact]
+    public async Task Asleep_sent_much_later_is_measured_from_when_it_was_pressed()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        var browser = await app.SignInAsync("sam");
+        using var api = await app.ApiAsync();
+        var (start, pressed) = (Rest.Ago(9).ToDateTime(), Rest.Ago(8.9).ToDateTime());
+        var client = Guid.NewGuid().ToString();
+        using (var kept = await SendLaterAsync(browser, "sleep", "log-start", Guid.NewGuid(), ("client_id", client), ("date", start.ToString("yyyy-MM-dd")), ("time", start.ToString("HH:mm")), ("ended", pressed.ToString("O"))))
+            Assert.DoesNotContain("error=", kept.Headers.Location!.ToString());
+        var sleep = Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+        Assert.Equal(start.ToString("HH:mm"), sleep.StartTime.ToDateTime().ToString("HH:mm"));
+        // Woken since, on the same phone, which never learnt the sleep's own number.
+        using (var awake = await SendLaterAsync(browser, "sleep", "log-end", Guid.NewGuid(), ("sleep_id", ""), ("start_client", client), ("ended", Rest.Ago(6).ToDateTime().ToString("O"))))
+            Assert.DoesNotContain("error=", awake.Headers.Location!.ToString());
+        Assert.Equal(Rest.Ago(6).ToDateTime(), (await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).EndTime.ToDateTime(), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Asleep_while_another_is_under_way_isnt_dropped_in_silence()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        var browser = await app.SignInAsync("sam");
+        using var api = await app.ApiAsync();
+        var kept = await browser.PageAsync("/feeding/log/sleep");
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(5) });
+        var (action, fields) = Browsing.Form(kept, "log-start", ("ended", DateTime.UtcNow.ToString("O")));
+        using var answer = await browser.SendAsync(new(HttpMethod.Post, action) { Content = new FormUrlEncodedContent(fields), Headers = { { "X-Foyer-Change", Guid.NewGuid().ToString() } } }, Ct);
+        Assert.Contains("error=There was already a sleep under way", Uri.UnescapeDataString(answer.Headers.Location!.ToString()));
+        Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+    }
 }

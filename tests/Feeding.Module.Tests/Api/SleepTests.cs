@@ -56,4 +56,15 @@ public class SleepTests(Containers containers)
         over.EndTime = null;
         Assert.Equal(["end_time"], (await api.RefusedAsync(HttpMethod.Put, $"sleeps/{over.Id}", over)).Keys);
     }
+
+    [Fact]
+    public async Task Two_started_at_once_are_one()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var other = await FeedingApp.StartAsync(containers, app.Database);
+        using var one = await app.ApiAsync();
+        using var two = await other.ApiAsync();
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(i => (i % 2 == 0 ? one : two).PostAsync<Sleep>("sleeps:start", new StartSleepRequest { ClientId = Rest.NewId() })));
+        Assert.Single((await one.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+    }
 }

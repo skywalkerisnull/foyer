@@ -2,7 +2,7 @@
 @* The baby's room, or nothing when no sensor is said to be there. Asked for again as often as the sensor is read. *@
 @if (room is { State: not RoomState.NoSensor })
 {
-    <section id="room" hx-get="/feeding/room" hx-trigger="every 300s" hx-swap="outerHTML" hx-select="unset">
+    <section id="room" hx-get="/feeding/room" hx-trigger="every 300s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
         <div class="sh"><h2>@(room.Sensor.Length > 0 ? room.Sensor : "Nursery")</h2><a href="/feeding/charts/nursery">Chart</a></div>
         @if (room.State == RoomState.NoReading)
         {

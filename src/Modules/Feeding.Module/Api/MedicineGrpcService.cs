@@ -13,9 +13,10 @@ using MedicineStatus = Feeding.Contracts.V1.MedicineStatus;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class MedicineGrpcService(Records records, MedicationService medicines, IDbContextFactory<FeedingContext> contexts) : MedicineService.MedicineServiceBase
+internal sealed class MedicineGrpcService(Records records, Turns turns, MedicationService medicines, IDbContextFactory<FeedingContext> contexts) : MedicineService.MedicineServiceBase
 {
     private const string What = "Medicine";
+    private const string Names = "medicines";
 
     public override async Task<ListMedicinesResponse> ListMedicines(ListMedicinesRequest request, ServerCallContext context)
     {
@@ -36,9 +37,12 @@ internal sealed class MedicineGrpcService(Records records, MedicationService med
     public override async Task<CreateMedicineResponse> CreateMedicine(CreateMedicineRequest request, ServerCallContext context)
     {
         var sent = request.Medicine ?? new();
-        var row = new MedicineRow();
-        Apply(row, sent, await TakenAsync(sent, context.CancellationToken));
-        var made = await medicines.CreateMedicineAsync(row);
+        var made = await turns.TakeAsync(Names, async () =>
+        {
+            var row = new MedicineRow();
+            Apply(row, sent, await TakenAsync(sent, context.CancellationToken));
+            return await medicines.CreateMedicineAsync(row);
+        }, context.CancellationToken);
         return new() { Medicine = await WithStatusAsync(await records.GetAsync<MedicineRow>(made.Id, What, Any, context.CancellationToken)) };
     }
 
@@ -46,8 +50,19 @@ internal sealed class MedicineGrpcService(Records records, MedicationService med
     public override async Task<UpdateMedicineResponse> UpdateMedicine(UpdateMedicineRequest request, ServerCallContext context)
     {
         var sent = request.Medicine ?? new();
-        var taken = await TakenAsync(sent, context.CancellationToken);
-        return new() { Medicine = await WithStatusAsync(await records.UpdateAsync<MedicineRow>(sent.Id, sent.UpdateTime, What, Any, row => Apply(row, sent, taken), context.CancellationToken)) };
+        var changed = await turns.TakeAsync(Names, async () =>
+        {
+            var taken = await TakenAsync(sent, context.CancellationToken);
+            return await records.UpdateAsync<MedicineRow>(sent.Id, sent.UpdateTime, What, Any, async (db, row) =>
+            {
+                var was = MedicineNames.Key(row.Name);
+                Apply(row, sent, taken);
+                if (MedicineNames.Key(row.Name) == was) return;
+                // Deleted ones of the old name are this medicine too, and what was given of them goes on counting.
+                foreach (var same in (await db.Medicines.IgnoreQueryFilters().Where(m => m.IsDeleted && m.Id != row.Id).ToListAsync(context.CancellationToken)).Where(m => MedicineNames.Key(m.Name) == was)) same.Name = row.Name;
+            }, context.CancellationToken);
+        }, context.CancellationToken);
+        return new() { Medicine = await WithStatusAsync(changed) };
     }
 
     [Authorize(Policy = FeedingPolicies.Medicines)]
@@ -61,22 +76,28 @@ internal sealed class MedicineGrpcService(Records records, MedicationService med
     [Authorize(Policy = FeedingPolicies.Medicines)]
     public override async Task<RestoreMedicineResponse> RestoreMedicine(RestoreMedicineRequest request, ServerCallContext context)
     {
-        var row = await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);
+        await turns.TakeAsync(Names, () => RestoreAsync(request.Id, context.CancellationToken), context.CancellationToken);
+        return new() { Medicine = await WithStatusAsync(await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken)) };
+    }
+
+    private async Task<bool> RestoreAsync(int id, CancellationToken ct)
+    {
+        var row = await records.GetAsync<MedicineRow>(id, What, Any, ct, evenDeleted: true);
         var problems = new Problems();
         // Two of a name would each say when another may be given.
-        problems.Unless(!row.IsDeleted || !await TakenAsync(new() { Id = row.Id, Name = row.Name }, context.CancellationToken), "name", $"There's already a medicine called {row.Name}.");
+        problems.Unless(!row.IsDeleted || !await TakenAsync(new() { Id = row.Id, Name = row.Name }, ct), "name", $"There's already a medicine called {row.Name}.");
         problems.ThrowIfAny();
-        await medicines.RestoreMedicineAsync(request.Id);
-        return new() { Medicine = await WithStatusAsync(await records.GetAsync<MedicineRow>(request.Id, What, Any, context.CancellationToken)) };
+        await medicines.RestoreMedicineAsync(id);
+        return true;
     }
 
     private static bool Any(MedicineRow _) => true;
 
     private async Task<bool> TakenAsync(Medicine sent, CancellationToken ct)
     {
-        var name = sent.Name.Trim().ToLowerInvariant();
+        var name = MedicineNames.Key(sent.Name);
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return await db.Medicines.AnyAsync(m => m.Id != sent.Id && m.Name.ToLower() == name, ct);
+        return (await db.Medicines.Where(m => m.Id != sent.Id).Select(m => m.Name).ToListAsync(ct)).Any(n => MedicineNames.Key(n) == name);
     }
 
     private static void Apply(MedicineRow row, Medicine sent, bool taken)

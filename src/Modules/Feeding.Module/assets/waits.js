@@ -86,6 +86,59 @@
     },
   }]);
 
+  // Doses sent from here once there was a connection. Each is recorded whatever it was, and then said if it was early or over the most.
+  // Only their ids are kept, over the reload that follows, until they've been read.
+  const SENT = 'feeding.doses';
+  const late = async () => {
+    const queued = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'dose').map(change => foyer.field(change, 'client_id'));
+    const ids = [...new Set([...JSON.parse(sessionStorage.getItem(SENT) ?? '[]'), ...queued])];
+    if (ids.length === 0) return;
+    sessionStorage.setItem(SENT, JSON.stringify(ids));
+    const gone = ids.filter(id => !queued.includes(id));
+    if (gone.length === 0 || foyer.offline()) return;
+    try {
+      const answer = await fetch(`/feeding/doses/late?${gone.map(id => `id=${id}`).join('&')}`, { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      if (!answer.ok || answer.redirected || !answer.headers.has('X-Foyer')) return;
+      const said = [...new DOMParser().parseFromString(await answer.text(), 'text/html').querySelectorAll('p')].map(p => p.textContent);
+      const read = () => sessionStorage.setItem(SENT, JSON.stringify(JSON.parse(sessionStorage.getItem(SENT) ?? '[]').filter(id => !gone.includes(id))));
+      document.getElementById('late-doses')?.remove();
+      if (said.length === 0) { read(); return; }
+      const box = Object.assign(document.createElement('div'), { id: 'late-doses', className: 'fd late' });
+      box.setAttribute('role', 'alert');
+      for (const words of said) box.append(Object.assign(document.createElement('p'), { textContent: words }));
+      const ok = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'OK' });
+      ok.addEventListener('click', () => { read(); box.remove(); });
+      box.append(ok);
+      document.getElementById('sync-bar')?.after(box);
+    } catch { /* asked again on the next page */ }
+  };
+
+  let unanswered = false;
+  document.addEventListener('feeding:states', event => { unanswered = !event.detail.asked; waiting(); });
+
+  // Asleep or awake as this phone has it, though the page was kept before that was pressed.
+  const formOf = handler => document.querySelector(`.fd form:has(input[name=_handler][value=${handler}])`);
+  const slept = () => {
+    const last = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'sleep' && /^log-(start|end)$/.test(foyer.field(change, '_handler'))).pop();
+    if (!last) return;
+    const start = foyer.field(last, '_handler') === 'log-start', want = start ? 'log-end' : 'log-start';
+    if (!formOf(want)) {
+      const other = document.querySelector(`template[data-sleep="${want}"]`);
+      if (!other) return;
+      formOf(start ? 'log-start' : 'log-end')?.replaceWith(other.content.cloneNode(true));
+    }
+    const form = formOf(want);
+    if (!start || !form) return;
+    form.elements.sleep_id.value = '';
+    form.elements.start_client.value = foyer.field(last, 'client_id');
+    form.querySelector('.lead').textContent = `Asleep since ${foyer.field(last, 'time')}, kept on this phone`;
+  };
+
+  // Back shows a form as it was when it was sent. What's saved from it now is another record.
+  const renew = () => { for (const box of document.querySelectorAll('.fd form [name=client_id]')) if (LOG.test(box.form.getAttribute('action') ?? '')) box.value = crypto.randomUUID(); };
+  window.addEventListener('pageshow', event => { if (event.persisted || performance.getEntriesByType('navigation')[0]?.type === 'back_forward') renew(); });
+  document.addEventListener('htmx:historyRestore', renew);
+
   const waiting = () => {
     const mine = foyer.waiting().filter(change => LOG.test(change.url)), today = document.getElementById('today');
     today?.querySelector('.waits')?.remove();
@@ -107,17 +160,19 @@
         words.textContent = `Given at ${foyer.field(given, 'time')} on this phone. Check how long to wait before giving more.`;
         // Not a tick beside it.
         state.querySelector('svg')?.remove();
-      } else if (foyer.saved && foyer.offline() && !state.dataset.asOf) {
-        state.dataset.asOf = foyer.saved;
-        words.textContent = `As of ${time(new Date(foyer.saved))}: ${words.textContent[0].toLowerCase()}${words.textContent.slice(1)}. A dose given since may not show.`;
+      } else if (((foyer.saved && foyer.offline()) || unanswered) && words && !state.dataset.asOf) {
+        state.dataset.asOf = state.dataset.at;
+        words.textContent = `As of ${time(new Date(state.dataset.at))}: ${words.textContent[0].toLowerCase()}${words.textContent.slice(1)}. A dose given since may not show.`;
       }
     }
   };
 
   foyer.onPage(() => {
     waiting();
+    late();
     // A form still open when the signal came back holds what was typed, and its answers are the server's own.
     if (!foyer.saved || !foyer.offline()) return;
+    slept();
     // Saved some time ago, and shown each time: a new record and the time now, or two feeds would count as one.
     const [date, now] = at(new Date()).split(' ');
     if (at(new Date(foyer.saved)).slice(0, 10) !== date) for (const title of document.querySelectorAll('.fd .sub')) if (title.textContent === 'Planned for today') title.textContent = 'Planned for the day this page was kept';
@@ -129,7 +184,7 @@
     }
   });
   for (const changed of ['feeding:fresh', 'htmx:afterSettle']) document.addEventListener(changed, waiting);
-  document.addEventListener('foyer:back', waiting);
+  document.addEventListener('foyer:back', () => { waiting(); late(); });
 
   // A panel has to be fetched; its page is kept.
   const panel = link => link?.matches?.('a[data-panel][href^="/feeding/log/"]') && link;

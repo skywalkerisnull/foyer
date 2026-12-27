@@ -80,4 +80,19 @@ public class RoomReadingsTests(Containers containers)
         using var nobody = new HttpClient { BaseAddress = app.Address };
         Assert.True((await nobody.GetAsync("/health/ready", Ct)).IsSuccessStatusCode);
     }
+
+    [Fact]
+    public async Task Turned_off_it_takes_none()
+    {
+        var (server, address) = await SensorAsync();
+        await using var _ = server;
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:NurseryChannel=1", "--Ecowitt:PollMinutes=5", "--Ecowitt:BaseUrl=" + address);
+        await UntilAsync(async () => await CountAsync(app) == 2);
+        await CountAsync(app, "UPDATE \"EnvironmentReadings\" SET \"RecordedAt\" = \"RecordedAt\" - interval '5 minutes'; ");
+        await using (var data = NpgsqlDataSource.Create(app.Database))
+        await using (var off = data.CreateCommand("UPDATE home.parts SET is_on = false WHERE id = 'feeding'")) Assert.Equal(1, await off.ExecuteNonQueryAsync(Ct));
+        await Task.Delay(1500, Ct); // Foyer keeps the answer for a second.
+        await app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct);
+        Assert.Equal(2, await CountAsync(app));
+    }
 }

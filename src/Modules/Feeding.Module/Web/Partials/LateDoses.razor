@@ -1,0 +1,29 @@
+@inject FeedingClient Api
+@inject Household Home
+<div>
+    @foreach (var said in late)
+    {
+        <p>@said</p>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid[] Ids { get; set; } = [];
+    private readonly List<string> late = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        foreach (var id in Ids)
+        {
+            try
+            {
+                var check = await Api.DoseCheckAsync(id, default);
+                if (!check.Fine) late.Add($"{check.Medicine.Name} at {Home.When(check.Time)} is recorded, but check it. {Home.Against(check)} If one dose was put in twice, delete one of them.");
+            }
+            catch (ApiNotFoundException)
+            {
+                // Deleted since, or never taken: the queue says that itself.
+            }
+        }
+    }
+}

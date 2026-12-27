@@ -54,6 +54,8 @@ public class RoomTests(Containers containers)
             var room = await api.GetAsync<GetRoomResponse>("room");
             Assert.Equal((RoomState.Ready, "Nursery", (double)c, 48), (room.State, room.Sensor, room.TemperatureC, room.HumidityPercent));
             using var piece = await browser.PieceAsync(HttpMethod.Get, "/feeding/room", "/feeding/today");
+            // Its own place and not the whole page, which is where the shell's pages go.
+            Assert.Contains("hx-target=\"this\"", await browser.PageAsync("/feeding/today"));
             var text = WebUtility.HtmlDecode(await piece.Content.ReadAsStringAsync(Ct));
             Assert.Contains($"{(double)c:0.0} °C", text);
             Assert.Contains($">{band}<", text);

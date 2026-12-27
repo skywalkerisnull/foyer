@@ -32,7 +32,8 @@ public class SleepSessionService
     /// <c>DateTime.UtcNow</c>. Values in the future are clamped to now;
     /// values more than six hours in the past are clamped to six hours ago.
     /// </param>
-    public async Task<SleepSession> StartSleepSessionAsync(DateTime? startTimeUtc = null, Guid? clientId = null)
+    /// <param name="saidAtUtc">When that was said, if it only arrived now. The six hours are from then.</param>
+    public async Task<SleepSession> StartSleepSessionAsync(DateTime? startTimeUtc = null, Guid? clientId = null, DateTime? saidAtUtc = null)
     {
         var nowUtc = DateTime.UtcNow;
         var start = startTimeUtc ?? nowUtc;
@@ -47,7 +48,7 @@ public class SleepSessionService
 
         // Clamp: not in the future, not more than 6 hours in the past.
         if (start > nowUtc) start = nowUtc;
-        var earliest = nowUtc.AddHours(-6);
+        var earliest = (saidAtUtc ?? nowUtc).AddHours(-6);
         if (start < earliest) start = earliest;
 
         using var context = _contextFactory.CreateDbContext();
@@ -147,13 +148,7 @@ public class SleepSessionService
     /// <summary>
     /// Checks if the baby is currently sleeping (has an active sleep session).
     /// </summary>
-    public async Task<bool> GetCurrentSleepStateAsync()
-    {
-        using var context = _contextFactory.CreateDbContext();
-        return await context.SleepSessions
-            .Where(s => s.EndTime == null)
-            .AnyAsync();
-    }
+    public async Task<bool> GetCurrentSleepStateAsync() => await GetCurrentSessionAsync() is not null;
 
     /// <summary>
     /// Returns the currently-active sleep session (one row) or null if baby is awake.
@@ -163,8 +158,10 @@ public class SleepSessionService
     public async Task<SleepSession?> GetCurrentSessionAsync()
     {
         using var context = _contextFactory.CreateDbContext();
+        // One never ended isn't under way for ever: the same day's limit as starting and ending have.
+        var freshnessThreshold = DateTime.UtcNow.AddHours(-24);
         return await context.SleepSessions
-            .Where(s => s.EndTime == null)
+            .Where(s => s.EndTime == null && s.StartTime >= freshnessThreshold)
             .OrderByDescending(s => s.StartTime)
             .FirstOrDefaultAsync();
     }

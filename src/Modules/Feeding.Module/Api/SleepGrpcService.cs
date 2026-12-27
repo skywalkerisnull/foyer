@@ -1,15 +1,17 @@
 using Feeding.Contracts.V1;
+using Feeding.Data;
 using Feeding.Module.Auth;
 using Feeding.Models;
 using Feeding.Services;
 using Foyer;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class SleepGrpcService(Records records, SleepSessionService sleeps) : SleepService.SleepServiceBase
+internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessionService sleeps, IDbContextFactory<FeedingContext> contexts) : SleepService.SleepServiceBase
 {
     private const string What = "Sleep";
 
@@ -45,23 +47,26 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
         var problems = new Problems();
         var id = problems.ClientId(request.ClientId);
         var start = problems.Time(request.StartTime, "start_time", records.Now);
+        var said = problems.Time(request.SaidTime, "said_time", records.Now);
         problems.ThrowIfAny();
         return new()
         {
-            Sleep = ToContract(await records.MakeOnceAsync(id, What, Any, () =>
+            // One at a time, or two started at once would each find none under way.
+            Sleep = ToContract(await turns.TakeAsync("sleep", () => records.MakeOnceAsync(id, What, Any, () =>
             {
                 // Checked only if it's new: an old start sent again is still answered. A minute's grace, for the time it took to arrive.
-                problems.Unless(start >= records.Now.AddHours(-6).AddMinutes(-1), "start_time", "That's more than six hours ago. Add it with both times instead.");
+                problems.Unless(start >= said.AddHours(-6).AddMinutes(-1), "start_time", "That's more than six hours ago. Add it with both times instead.");
+                problems.Unless(start > records.Now - Longest, "start_time", "That's more than a day ago. Add it with both times instead.");
                 problems.ThrowIfAny();
-                return sleeps.StartSleepSessionAsync(start, id);
-            }, context.CancellationToken)),
+                return sleeps.StartSleepSessionAsync(start, id, said);
+            }, context.CancellationToken), context.CancellationToken)),
         };
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<EndSleepResponse> EndSleep(EndSleepRequest request, ServerCallContext context) => new()
     {
-        Sleep = ToContract(await records.ChangeAsync<SleepSession>(request.Id, What, Any, s =>
+        Sleep = ToContract(await records.ChangeAsync<SleepSession>(await WhichAsync(request, context.CancellationToken), What, Any, s =>
         {
             if (s.EndTime is not null) return false;
             var now = records.Now;
@@ -112,6 +117,19 @@ internal sealed class SleepGrpcService(Records records, SleepSessionService slee
         await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);
         await sleeps.RestoreSleepSessionAsync(request.Id);
         return new() { Sleep = ToContract(await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken)) };
+    }
+
+    private async Task<int> WhichAsync(EndSleepRequest request, CancellationToken ct)
+    {
+        if (request.Id != 0) return request.Id;
+        var problems = new Problems();
+        var id = problems.ClientId(request.StartClientId);
+        var end = problems.Time(request.EndTime, "end_time", records.Now);
+        problems.ThrowIfAny();
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var earliest = end - Longest;
+        return id is null ? 0 : await db.SleepSessions.Where(s => s.ClientId == id).Select(s => s.Id).FirstOrDefaultAsync(ct) is > 0 and var mine ? mine
+            : await db.SleepSessions.Where(s => s.EndTime == null && s.StartTime < end && s.StartTime >= earliest).OrderByDescending(s => s.StartTime).Select(s => s.Id).FirstOrDefaultAsync(ct);
     }
 
     private static bool Any(SleepSession _) => true;

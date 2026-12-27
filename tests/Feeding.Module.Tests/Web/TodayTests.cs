@@ -151,9 +151,6 @@ public class TodayTests(Containers containers)
         // From eight in the evening the wait runs past midnight.
         var until = (next.Date > given.Date ? "tomorrow " : "") + next.ToString("HH:mm");
         foreach (var page in (string[])["/feeding/log/dose", "/feeding/today"]) Assert.Contains($"Wait until {until}", Browsing.Words(await browser.PageAsync(page)));
-        // It's still a record of what happened: a second one is let through.
-        using var early = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/dose"), "log-dose", ("medicine_id", medicine.Id.ToString()));
-        Assert.Equal(HttpStatusCode.Redirect, early.StatusCode);
     }
 
     [Fact]

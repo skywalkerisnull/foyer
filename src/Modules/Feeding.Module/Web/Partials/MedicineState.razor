@@ -1,6 +1,6 @@
 @inject Household Home
 @* Whether it may be given, in words and a shape as well as a colour. *@
-<small class="state" data-medicine="@Of.Id">
+<small class="state" data-medicine="@Of.Id" data-at="@Home.ServerTime">
     @if (Of.Status.State == Feeding.Contracts.V1.MedicineState.Safe)
     {
         <Icon Name="check" /><span>May be given now</span>

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using Feeding.Module.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Feeding.Module.Tests.Web;
 
@@ -69,5 +71,34 @@ public class CameraTests(Containers containers)
         var other = await gone.SignInAsync("sam");
         using var down = await other.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
         Assert.Equal(HttpStatusCode.BadGateway, down.StatusCode);
+    }
+
+    [Fact]
+    public async Task Whoever_can_no_longer_say_theyre_watching_stops_seeing_it()
+    {
+        await using var gateway = await CameraGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Camera:Gateway=" + gateway.Address);
+        var watchers = app.Services.GetRequiredService<CameraWatchers>();
+        var (browser, alex) = (await app.SignInAsync("sam"), await app.SignInAsync("alex"));
+        const string still = "/feeding/camera/whep/5e55-10/still";
+        async Task<int> EndedAsync(TimeSpan after)
+        {
+            await watchers.EndAsync(after, Ct);
+            return gateway.Asked.Count(a => a.StartsWith("DELETE /nursery/whep/5e55-10", StringComparison.Ordinal));
+        }
+
+        using (await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct)) { }
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.PostAsync(still, null, Ct)).StatusCode);
+        // Nobody can keep or end another's.
+        Assert.Equal(HttpStatusCode.NotFound, (await alex.PostAsync(still, null, Ct)).StatusCode);
+        Assert.False((await alex.DeleteAsync("/feeding/camera/whep/5e55-10", Ct)).IsSuccessStatusCode);
+        Assert.Equal(0, await EndedAsync(CameraWatchers.Longest));
+        // Shut out, they can't say so, and it's ended once.
+        await using (var data = Npgsql.NpgsqlDataSource.Create(app.Database))
+        await using (var off = data.CreateCommand("UPDATE home.parts SET is_on = false WHERE id = 'feeding'")) await off.ExecuteNonQueryAsync(Ct);
+        await Task.Delay(1500, Ct);
+        Assert.NotEqual(HttpStatusCode.NoContent, (await browser.PostAsync(still, null, Ct)).StatusCode);
+        Assert.Equal(1, await EndedAsync(TimeSpan.Zero));
+        Assert.Equal(1, await EndedAsync(TimeSpan.Zero));
     }
 }

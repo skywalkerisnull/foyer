@@ -126,6 +126,31 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task A_dose_sent_later_is_recorded_and_said_to_be_early()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        int id;
+        using (var api = await app.ApiAsync()) id = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true })).Id;
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        // The other parent, meanwhile.
+        using (var api = await app.ApiAsync()) await api.PostAsync<Dose>("doses", new Dose { MedicineId = id });
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/dose");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await BackAsync(app, visit);
+        await Expect(page.Locator("#late-doses")).ToContainTextAsync("is recorded, but check it");
+        await page.Locator("#late-doses button").ClickAsync();
+        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(page.Locator("#today")).ToBeVisibleAsync();
+        await Expect(page.Locator("#late-doses")).ToHaveCountAsync(0);
+        using var after = await app.ApiAsync();
+        Assert.Equal(2, (await after.GetAsync<ListDosesResponse>("doses")).Doses.Count);
+    }
+
+    [Fact]
     public async Task What_cant_be_saved_is_said_while_it_can_be_put_right()
     {
         await using var app = await FeedingApp.StartAsync(Containers);
@@ -331,5 +356,57 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         using var after = await app.ApiAsync();
         Assert.Equal(["Egg", "Kiwi", "Pear"], (await after.GetAsync<ListFoodsResponse>("foods")).Foods.Where(f => f.TimesGiven == 1).Select(f => f.Name));
         Assert.Equal(["Egg"], Assert.Single((await after.GetAsync<ListReactionsResponse>("reactions")).Reactions).Foods.Select(f => f.Name));
+    }
+
+    [Fact]
+    public async Task A_night_of_sleeps_with_no_signal_is_a_night_of_sleeps()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        // Kept while awake: asleep, awake, asleep again.
+        foreach (var (press, next) in (ValueTuple<string, string>[])[("Asleep", "Awake now"), ("Awake now", "Asleep"), ("Asleep", "Awake now")])
+        {
+            await page.GotoAsync(app.Address + "feeding/log/sleep");
+            await Expect(Button(page, next)).ToHaveCountAsync(0);
+            await Button(page, press).ClickAsync();
+            await Expect(page).ToHaveURLAsync(app.Address + "feeding/today");
+        }
+
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(3);
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await Expect(page.Locator(".lead")).ToContainTextAsync("Asleep since");
+        await BackAsync(app, visit);
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await Expect(Button(page, "Awake now")).ToBeVisibleAsync();
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => foyer.waiting().length"));
+    }
+
+    [Fact]
+    public async Task Going_back_after_saving_and_saving_again_is_another_record()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/nappy");
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Small" }).First.CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await page.GoBackAsync();
+        // This browser loads it again. A phone's shows it as it was left, and says so with this event.
+        var id = await page.Locator("form [name=client_id]").First.InputValueAsync();
+        await page.EvaluateAsync("() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))");
+        Assert.NotEqual(id, await page.Locator("form [name=client_id]").First.InputValueAsync());
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Large" }).First.CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(2);
+        Assert.Equal(2, await page.EvaluateAsync<int>("() => new Set(foyer.waiting().map(change => foyer.field(change, 'client_id'))).size"));
+        await BackAsync(app, visit);
+        using var api = await app.ApiAsync();
+        Assert.Equal(2, (await api.GetAsync<ListNappiesResponse>("nappies")).Nappies.Count);
     }
 }

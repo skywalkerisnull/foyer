@@ -24,7 +24,10 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     public Task<Feed> AddAsync(Feed feed, CancellationToken ct) => SendAsync<Feed>(HttpMethod.Post, At + "feeds", feed, ct);
     public Task<Nappy> AddAsync(Nappy nappy, CancellationToken ct) => SendAsync<Nappy>(HttpMethod.Post, At + "nappies", nappy, ct);
     public Task<Sleep> AddAsync(Sleep sleep, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps", sleep, ct);
-    public Task<Dose> AddAsync(Dose dose, CancellationToken ct) => SendAsync<Dose>(HttpMethod.Post, At + "doses", dose, ct);
+    /// <summary><paramref name="onlyIfDue"/>: refused, for "only_if_due", when it's too soon or over the most.</summary>
+    public Task<Dose> AddAsync(Dose dose, CancellationToken ct, bool onlyIfDue = false) => SendAsync<Dose>(HttpMethod.Post, At + (onlyIfDue ? "doses?only_if_due=true" : "doses"), dose, ct);
+    public Task<GetDoseCheckResponse> DoseCheckAsync(int medicine, DateTime? at, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?medicine_id={medicine}{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
+    public Task<GetDoseCheckResponse> DoseCheckAsync(Guid client, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?client_id={client}", null, ct);
     public Task<Measurement> AddAsync(Measurement measured, CancellationToken ct) => SendAsync<Measurement>(HttpMethod.Post, At + "measurements", measured, ct);
     public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);
     public async Task<IReadOnlyList<Event>> EventsAsync(string words, CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?query={Uri.EscapeDataString(words)}", null, ct)).Events;
@@ -94,8 +97,8 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     } + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     public Task<Sleep> StartSleepAsync(StartSleepRequest start, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps:start", start, ct);
-    public Task<Sleep> EndSleepAsync(int id, Google.Protobuf.WellKnownTypes.Timestamp? at, CancellationToken ct) =>
-        SendAsync<Sleep>(HttpMethod.Post, $"{At}sleeps/{id}:end{(at is null ? "" : "?end_time=" + Iso(at.ToDateTime()))}", null, ct);
+    public Task<Sleep> EndSleepAsync(int id, Google.Protobuf.WellKnownTypes.Timestamp? at, CancellationToken ct, string startedAs = "") =>
+        SendAsync<Sleep>(HttpMethod.Post, $"{At}sleeps/{id}:end?start_client_id={Uri.EscapeDataString(startedAs)}{(at is null ? "" : "&end_time=" + Iso(at.ToDateTime()))}", null, ct);
 
     public async Task<(byte[] Data, string Type)> ExportAsync(FileKind kind, string first, string last, string zone, CancellationToken ct)
     {

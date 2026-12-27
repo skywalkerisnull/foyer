@@ -87,6 +87,60 @@ public class LumenTests(Containers containers)
     }
 
     [Fact]
+    public async Task Nor_by_what_was_said_or_written_before()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        using var named = await api.PutAsJsonAsync("/feeding/v1/baby", new { name = "Wilhelmina", birthDate = DateTime.UtcNow.AddMonths(-7).ToString("yyyy-MM-dd") }, Ct);
+        await api.PostAsync<Event>("events", new Event { Title = "Wilhelmina's first crawl", Category = EventCategory.Milestone });
+        // As a conversation brought over from the old app holds it.
+        model.Says("Wilhelmina slept well.").Says("Wilhelmina slept well.");
+        var first = await AnsweredAsync(api, Question("How did wilhelmina sleep?"));
+        model.Uses("get_events", new { }).Says("Fine.").Says("Fine.");
+        var next = Question("And WILHELMINA’s crawling?");
+        next.ConversationId = first.Summary.Id;
+        await AnsweredAsync(api, next);
+        var sent = string.Concat(model.Asked.Select(a => a.ToJsonString()));
+        Assert.Contains("the baby slept well", sent);
+        Assert.Contains("first crawl", sent);
+        Assert.DoesNotContain("wilhelmina", sent, StringComparison.OrdinalIgnoreCase);
+        // What was written stays as it was.
+        Assert.Contains("wilhelmina", (await api.GetAsync<Conversation>($"lumen/conversations/{first.Summary.Id}?time_zone={Sydney}")).ToString());
+    }
+
+    [Theory, InlineData("BABY_SEX_FEMALE", true), InlineData("BABY_SEX_MALE", true), InlineData("BABY_SEX_UNSPECIFIED", false)]
+    public async Task Percentiles_are_for_this_babys_sex_and_age_or_not_given(string sex, bool given)
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        using var set = await api.PutAsJsonAsync("/feeding/v1/baby", new { sex, birthDate = DateTime.UtcNow.AddDays(-183).ToString("yyyy-MM-dd") }, Ct);
+        Assert.True(set.IsSuccessStatusCode, await set.Content.ReadAsStringAsync(Ct));
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 5.8, Time = Rest.Ago(1) });
+        model.Uses("get_growth_percentiles", new { }).Says("Yes.").Says("Yes.");
+        await AnsweredAsync(api, Question("How is the weight?"));
+        var said = model.Asked[^1]!["messages"]!.AsArray().Select(m => (string?)m!["content"] ?? "").Single(c => c.Contains("5.8", StringComparison.Ordinal) && c.Contains("kg", StringComparison.Ordinal) && c.StartsWith('{'));
+        var growth = await api.GetAsync<GetGrowthResponse>($"charts/growth?time_zone={Sydney}");
+        if (!given) Assert.Contains("\"percentile\":null", said);
+        else Assert.Contains($"\"percentile\":{Math.Round(Assert.Single(growth.Points).Percentile)}", said);
+    }
+
+    [Fact]
+    public async Task A_sleep_never_ended_isnt_said_to_be_under_way()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        var sleep = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(2) });
+        sleep.StartTime = Rest.Ago(50);
+        await api.PutAsync<Sleep>($"sleeps/{sleep.Id}", sleep);
+        model.Uses("get_status", new { }).Says("Awake.").Says("Awake.");
+        await AnsweredAsync(api, Question("Asleep?"));
+        Assert.DoesNotContain("asleep since", string.Concat(model.Asked.Select(a => a!["messages"]!.ToJsonString())), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task A_weight_and_length_taken_together_are_the_latest_it_is_told()
     {
         await using var model = await ModelGateway.StartAsync();

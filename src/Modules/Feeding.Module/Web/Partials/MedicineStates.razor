@@ -1,0 +1,14 @@
+@inject FeedingClient Api
+@inject Household Home
+<div>
+    @foreach (var m in medicines)
+    {
+        <MedicineState Of="m" />
+    }
+</div>
+
+@code {
+    private IReadOnlyList<Medicine> medicines = [];
+
+    protected override async Task OnInitializedAsync() => medicines = [.. (await Api.MedicinesAsync(default)).Where(m => m.Active)];
+}

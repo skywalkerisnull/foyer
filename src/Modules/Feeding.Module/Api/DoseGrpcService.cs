@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class DoseGrpcService(Records records, MedicationService medicines, IDbContextFactory<FeedingContext> contexts) : DoseService.DoseServiceBase
+internal sealed class DoseGrpcService(Records records, Turns turns, MedicationService medicines, IDbContextFactory<FeedingContext> contexts) : DoseService.DoseServiceBase
 {
     private const string What = "Dose";
 
@@ -27,6 +27,26 @@ internal sealed class DoseGrpcService(Records records, MedicationService medicin
     public override async Task<GetDoseResponse> GetDose(GetDoseRequest request, ServerCallContext context) =>
         new() { Dose = await ToContractAsync(await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken), context.CancellationToken) };
 
+    public override async Task<GetDoseCheckResponse> GetDoseCheck(GetDoseCheckRequest request, ServerCallContext context)
+    {
+        var problems = new Problems();
+        var id = problems.ClientId(request.ClientId);
+        var at = request.Time?.ToDateTime() ?? records.Now;
+        var (which, itself) = (request.MedicineId, (int?)null);
+        await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
+        if (id is not null)
+        {
+            var dose = await db.MedicationDoses.AsNoTracking().FirstOrDefaultAsync(d => d.ClientId == id, context.CancellationToken) ?? throw Problems.NotFound(What);
+            (which, at, itself) = (dose.MedicineId, dose.AdministeredAt, dose.Id);
+        }
+
+        var medicine = await db.Medicines.AsNoTracking().IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == which, context.CancellationToken);
+        problems.Unless(medicine is not null, "medicine_id", "Choose a medicine.");
+        problems.ThrowIfAny();
+        var clash = await medicines.GetClashAsync(which, at, itself);
+        return new() { Fine = clash is null, Medicine = MedicineGrpcService.ToContract(medicine!, null), Time = at.ToTimestamp(), NearTime = clash?.Near?.ToTimestamp(), Given = clash?.Given ?? 0 };
+    }
+
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateDoseResponse> CreateDose(CreateDoseRequest request, ServerCallContext context)
     {
@@ -36,13 +56,16 @@ internal sealed class DoseGrpcService(Records records, MedicationService medicin
         var time = problems.Time(dose.Time, "time", records.Now);
         var notes = problems.Notes(dose.Notes, null, 500);
         problems.ThrowIfAny();
-        var made = await records.MakeOnceAsync(id, What, Any, async () =>
+        // One at a time, or two parents giving it at once would each be told nothing's against it.
+        var made = await turns.TakeAsync("doses", () => records.MakeOnceAsync(id, What, Any, async () =>
         {
             // Checked only if it's new: the medicine may have been deleted since it was first sent.
             problems.Unless(await IsMedicineAsync(dose.MedicineId, context.CancellationToken), "medicine_id", "Choose a medicine.");
             problems.ThrowIfAny();
+            problems.Unless(!request.OnlyIfDue || await medicines.GetClashAsync(dose.MedicineId, time) is null, "only_if_due", "It's too soon, or more than the most.");
+            problems.ThrowIfAny();
             return await medicines.LogDoseAsync(dose.MedicineId, time, notes, clientId: id);
-        }, context.CancellationToken);
+        }, context.CancellationToken), context.CancellationToken);
         return new() { Dose = await ToContractAsync(made, context.CancellationToken) };
     }
 
