@@ -1,17 +1,9 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Prospera.Server.Data;
 
 public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : DbContext(options)
 {
-    /// <summary>
-    /// EF writes a failed save or query to the log as words, with all the failure says, where Foyer's loggers can't leave it out.
-    /// It is thrown as well, and whoever catches it logs it.
-    /// </summary>
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        optionsBuilder.ConfigureWarnings(w => w.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed));
-
     public DbSet<PersonEntity> People => Set<PersonEntity>();
     public DbSet<AccountEntity> Accounts => Set<AccountEntity>();
     public DbSet<RecordedValueEntity> RecordedValues => Set<RecordedValueEntity>();

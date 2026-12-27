@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
@@ -199,8 +200,17 @@ public class ArrangementTests(Services services)
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.DoesNotContain("quoted", await failed.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
 
+        // Entity Framework logs a failed query in words of its own, as it does the failed save above.
+        await using (var scope = foyer.Of("prospera").Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+            await Assert.ThrowsAnyAsync<Exception>(() => db.Database.SqlQueryRaw<int>("SELECT CAST('quot' || 'ed: x' AS integer) AS \"Value\"").SingleAsync(Ct));
+        }
+
         var lines = logs.SelectMany(l => l.Lines).ToList();
         Assert.Equal(split ? 2 : 1, logs.Count);
+        Assert.Contains(lines, l => l.Contains("Microsoft.EntityFrameworkCore.Query", StringComparison.Ordinal) && l.Contains("It failed.", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("Microsoft.EntityFrameworkCore.Update", StringComparison.Ordinal) && l.Contains("It failed.", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.Contains("Npgsql.PostgresException", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains(Part, StringComparison.Ordinal) || l.Contains("quoted:", StringComparison.Ordinal));
     }

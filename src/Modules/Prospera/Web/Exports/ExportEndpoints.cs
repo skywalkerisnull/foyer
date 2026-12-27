@@ -125,7 +125,7 @@ internal static class ExportEndpoints
             using var turn = await turns.TakeAsync(ct);
             if (turn is null)
             {
-                // The host's error page has no words for this one.
+                // Foyer's error page says that it's busy, and leads back to this same address.
                 context.Response.Headers.RetryAfter = "30";
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }

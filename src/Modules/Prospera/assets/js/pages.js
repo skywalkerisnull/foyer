@@ -361,5 +361,7 @@
     if (isHere()) document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: false } }));
     start();
   });
-  start();
+  // After the shell's, which may take something out of the address. A deferred script runs before this.
+  function load() { shown = location.pathname + location.search; start(); }
+  if (document.readyState === 'complete') load(); else document.addEventListener('DOMContentLoaded', load);
 })();

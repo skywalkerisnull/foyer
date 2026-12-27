@@ -61,16 +61,20 @@ public class SessionTests(ProsperaFixture fixture)
         var answer = await client.SendAsync(post, Ct);
         if (htmx)
         {
-            Assert.Equal("/prospera/people?from=here", answer.Headers.GetValues("HX-Redirect").Single());
-            answer = await client.GetAsync("/prospera/people?from=here", Ct);
+            Assert.Equal("/prospera/people?from=here&unsaved=1", answer.Headers.GetValues("HX-Redirect").Single());
+            answer = await client.GetAsync("/prospera/people?from=here&unsaved=1", Ct);
         }
 
         clock.Ahead = TimeSpan.Zero;
         using var signedIn = await ProsperaFixture.CompleteSignInAsync(client, answer, username);
-        Assert.Equal("/prospera/people?from=here", signedIn.Headers.Location!.OriginalString);
-        var back = await client.ReadPageAsync("/prospera/people?from=here");
+        Assert.Equal("/prospera/people?from=here&unsaved=1", signedIn.Headers.Location!.OriginalString);
+        var back = await client.ReadPageAsync("/prospera/people?from=here&unsaved=1");
 
         Assert.DoesNotContain(tooLate, back);
+        // Foyer says it, once: nothing on the page leads back to it being said.
+        Assert.Contains("your last change wasn't saved", System.Net.WebUtility.HtmlDecode(back));
+        Assert.DoesNotContain("unsaved", back[back.IndexOf("<main", StringComparison.Ordinal)..], StringComparison.Ordinal);
+        Assert.Contains("/prospera/people/add?from=here\"", back);
         answer.Dispose();
     }
 
