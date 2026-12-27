@@ -11,6 +11,9 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<PartEntity> Parts => Set<PartEntity>();
 
     public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
+    public DbSet<AssistantGrantEntity> AssistantGrants => Set<AssistantGrantEntity>();
+    public DbSet<AssistantAskEntity> AssistantAsks => Set<AssistantAskEntity>();
+    public DbSet<AssistantActEntity> AssistantActs => Set<AssistantActEntity>();
     public DbSet<PushDeviceEntity> PushDevices => Set<PushDeviceEntity>();
     public DbSet<NotificationChoiceEntity> NotificationChoices => Set<NotificationChoiceEntity>();
     public DbSet<NotificationSentEntity> NotificationsSent => Set<NotificationSentEntity>();
@@ -43,6 +46,52 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(a => a.What).HasColumnName("what").HasMaxLength(80);
             e.Property(a => a.Allowed).HasColumnName("allowed");
             e.Property(a => a.UpdatedAt).HasColumnName("updated_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<AssistantGrantEntity>(e =>
+        {
+            e.ToTable("assistant_grants");
+            e.HasKey(g => new { g.PersonId, g.Assistant, g.Part });
+            e.Property(g => g.PersonId).HasColumnName("person_id");
+            e.Property(g => g.Assistant).HasColumnName("assistant").HasMaxLength(100);
+            e.Property(g => g.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(g => g.MayChange).HasColumnName("may_change");
+            e.Property(g => g.Until).HasColumnName("until");
+            e.Property(g => g.GivenAt).HasColumnName("given_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(g => g.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<AssistantAskEntity>(e =>
+        {
+            e.ToTable("assistant_asks", t => t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 5"));
+            e.HasKey(a => a.Id);
+            e.Property(a => a.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(a => a.PersonId).HasColumnName("person_id");
+            e.Property(a => a.Assistant).HasColumnName("assistant").HasMaxLength(100);
+            e.Property(a => a.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(a => a.Change).HasColumnName("change");
+            e.Property(a => a.Tool).HasColumnName("tool").HasMaxLength(100);
+            e.Property(a => a.Arguments).HasColumnName("arguments");
+            e.Property(a => a.Says).HasColumnName("says");
+            e.Property(a => a.State).HasColumnName("state");
+            e.Property(a => a.AskedAt).HasColumnName("asked_at");
+            e.Property(a => a.RunsOutAt).HasColumnName("runs_out_at");
+            e.HasIndex(a => new { a.PersonId, a.State });
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<AssistantActEntity>(e =>
+        {
+            e.ToTable("assistant_acts", t => t.HasCheckConstraint("ck_assistant_acts_outcome", "outcome BETWEEN 1 AND 4"));
+            e.HasKey(a => a.Id);
+            e.Property(a => a.Id).HasColumnName("id");
+            e.Property(a => a.PersonId).HasColumnName("person_id");
+            e.Property(a => a.Assistant).HasColumnName("assistant").HasMaxLength(100);
+            e.Property(a => a.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(a => a.Tool).HasColumnName("tool").HasMaxLength(100);
+            e.Property(a => a.Looked).HasColumnName("looked");
+            e.Property(a => a.Outcome).HasColumnName("outcome");
+            e.Property(a => a.At).HasColumnName("at");
+            e.HasIndex(a => new { a.PersonId, a.Id });
+            e.HasIndex(a => a.At);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<PartEntity>(e =>

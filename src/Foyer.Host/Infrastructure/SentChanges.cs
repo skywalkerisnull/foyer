@@ -30,13 +30,16 @@ internal sealed class SentChanges(RequestDelegate next, Parts.ModuleSet modules,
         try
         {
             await next(context);
-            done = context.Response.StatusCode < 400;
+            // A form refused goes back to its page with error= in the address: not done either, and the phone has to hear why if this answer is lost.
+            done = context.Response.StatusCode < 400 && !Refused(context.Response.Headers.Location.ToString());
         }
         finally
         {
             if (!done) await RunAsync("DELETE FROM home.sent_changes WHERE id = $1", id, CancellationToken.None);
         }
     }
+
+    private static bool Refused(string to) => to.IndexOf('?') is >= 0 and var at && Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(to[at..].Split('#')[0]).ContainsKey("error");
 
     private async Task<int> RunAsync(string sql, Guid id, CancellationToken ct)
     {

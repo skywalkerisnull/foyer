@@ -24,6 +24,7 @@ public sealed class AccessTokenHandler(IHttpContextAccessor accessor) : Delegati
         if (accessor.HttpContext is { } context && await TokenAsync(context) is { } token)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (context.Items[AssistantCall.Item] is string proof) request.Headers.TryAddWithoutValidation(AssistantCall.Header, proof);
         }
 
         return await base.SendAsync(request, ct);

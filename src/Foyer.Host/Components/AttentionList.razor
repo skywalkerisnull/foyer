@@ -1,5 +1,9 @@
 @* What every part is waiting on this person for. *@
-@if (OnHome && Parts.All(p => p.Answer is null or []))
+@if (Asked && Parts.All(p => p.Answer is [] || (OnHome && p.Answer is null)))
+{
+    @* An assistant's question is above: that's what needs a look. *@
+}
+else if (OnHome && Parts.All(p => p.Answer is null or []))
 {
     <section><h2>Nothing needs a look</h2></section>
 }
@@ -32,4 +36,6 @@ else
     [Parameter, EditorRequired] public IReadOnlyList<FromPart<List<AttentionItem>>> Parts { get; set; } = [];
     /// <summary>On Home a part that isn't answering is already said by its card.</summary>
     [Parameter] public bool OnHome { get; set; }
+    /// <summary>An assistant is waiting for an answer, which the page shows itself.</summary>
+    [Parameter] public bool Asked { get; set; }
 }

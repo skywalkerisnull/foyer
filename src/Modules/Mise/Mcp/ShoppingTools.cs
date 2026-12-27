@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using Mise.Contracts.Products.V1;
 using Mise.Server.Plans;
@@ -46,6 +47,7 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
     }
 
     [Rpc("SendToColes")]
+    [AsksFirst(Says = nameof(SaysSend))]
     [McpServerTool(Name = "send_to_coles", Title = "Send to Coles", Destructive = false, OpenWorld = false)]
     [Description("Gives a link that adds what's still to buy to the Coles trolley of whoever opens it, and counts it as sent: give the person the link to open. Coles adds to what's in the trolley, so later calls give only what's new. get_shopping_list's colesTrolley says what would go. Not everyone may.")]
     public async Task<string> SendToColes([Description(AnyDate)] string? date = null,
@@ -112,7 +114,7 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
             Ingredient = ingredient, Url = url, Name = name ?? "", PackQuantity = packQuantity, PackUnit = packQuantity > 0 ? packUnit ?? "" : "", RecipeId = recipeId ?? "", Usual = usual,
         }, ct));
 
-    [Rpc("UpdateProductLink")]
+    [Rpc("UpdateProductLink", "ListProductLinks")]
     [McpServerTool(Name = "update_product", Title = "Change a product link", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a product link: its address, name, pack size, or whether it's the one usually bought. Only what's given changes.")]
     public async Task<string> Update([Description("From list_products.")] string productLinkId, string? url = null, string? name = null,
@@ -135,5 +137,17 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
     {
         await api.DeleteProductLinkAsync(productLinkId, ct);
         return "Removed.";
+    }
+
+    [Rpc("GetShoppingList")]
+    private async Task<string> SaysSend(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var start = Start(call.TryGetValue("date", out var date) ? date.ToString() : null);
+        var trolley = (await api.GetShoppingListAsync(start, ct)).ColesTrolley;
+        var again = call.TryGetValue("again", out var a) && a.ValueKind == JsonValueKind.True;
+        var (products, packs) = (trolley?.Lines ?? []).Concat(again ? trolley?.Sent ?? [] : []) is var lines ? (lines.Select(l => l.Stockcode).Distinct().Count(), lines.Sum(l => l.Quantity)) : default;
+        var week = Weeks.TryParse(start, out var day) ? day.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")) : start;
+        return $"Make a link that adds {(products == 1 ? "1 product" : $"{products} products")} ({(packs == 1 ? "1 pack" : $"{packs} packs")}) from the shopping list for the week of {week} to the Coles trolley, and count them as sent."
+            + (again ? " This includes what was sent before, so anything already there doubles." : "");
     }
 }

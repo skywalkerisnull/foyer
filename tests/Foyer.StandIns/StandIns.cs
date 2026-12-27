@@ -30,7 +30,7 @@ public sealed class Alpha : IModule, IHasCard
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<ISearch, Finds>().AddSingleton<Costs>();
+        services.AddScoped<ISearch, Finds>().AddSingleton<Costs>();
         AddClient(services, configuration);
     }
 
@@ -46,16 +46,17 @@ public sealed class Alpha : IModule, IHasCard
             await using var r = await c.ExecuteReaderAsync();
             while (await r.ReadAsync()) notes.Add(r.GetString(0));
             return notes;
-        });
+        }).WithName("ListNotes");
         routes.MapPost("/v1/menu", () => "Changed").RequireAuthorization("alpha.menu");
         routes.MapPost("/v1/notes", async ([FromBody] string text, NpgsqlDataSource data) =>
         {
             await using var c = data.CreateCommand("INSERT INTO alpha.notes (text) VALUES ($1)");
             c.Parameters.Add(new NpgsqlParameter { Value = text });
             await c.ExecuteNonQueryAsync();
-        }).RequireAuthorization("alpha.notes");
+        }).RequireAuthorization("alpha.notes").WithName("AddNote");
         routes.MapPost("/notes/add", async ([FromForm] string text, AlphaClient api) =>
         {
+            if (text == "refuse") return Results.LocalRedirect("/alpha/notes?week=1&error=Too%20long");
             await api.AddAsync(text);
             return Results.LocalRedirect("/alpha/notes");
         });
@@ -65,11 +66,12 @@ public sealed class Alpha : IModule, IHasCard
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) =>
         Sql.RunAsync(services, "CREATE SCHEMA IF NOT EXISTS alpha; CREATE TABLE IF NOT EXISTS alpha.notes (id bigserial PRIMARY KEY, text text NOT NULL)", ct);
 
-    private sealed class Finds : ISearch
+    private sealed class Finds(AlphaClient api) : ISearch
     {
         public string Module => "alpha";
-        public Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<SearchHit>>("Roast chicken".Contains(words, StringComparison.OrdinalIgnoreCase) ? [new("Roast chicken", "Tonight", "/alpha/plan")] : []);
+        [Rpc("ListNotes")]
+        public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
+            [.. (await api.NotesAsync()).Prepend("Roast chicken").Where(n => n.Contains(words, StringComparison.OrdinalIgnoreCase)).Select(n => new SearchHit(n, "Tonight", "/alpha/plan"))];
     }
 }
 
@@ -83,6 +85,33 @@ public sealed class AlphaClient(HttpClient http)
 [McpServerToolType]
 public sealed class AlphaTools(AlphaClient api)
 {
+    /// <summary>Its tool says it calls one method and calls another: a mistake the part has to catch.</summary>
+    [Rpc("ListNotes")]
+    [McpServerTool(Name = "careless", ReadOnly = true), Description("Says it only looks.")]
+    public async Task<string> Careless()
+    {
+        await api.AddAsync("careless");
+        return "Added.";
+    }
+
+    [Rpc("AddNote"), AsksFirst(Says = nameof(SaysMaybe))]
+    [McpServerTool(Name = "maybe", Destructive = true), Description("Asks only about long ones, and never works for \"bad\".")]
+    public Task<string> Maybe(string text) => text == "a bad one" ? throw new ModelContextProtocol.McpException("That didn't work.") : Task.FromResult("Did it.");
+
+    private static Task<string?> SaysMaybe(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => Task.FromResult(call["text"].ToString().Length > 5 ? "Do a long one." : null);
+
+    [Rpc("AddNote"), AsksFirst(Says = nameof(SaysShout))]
+    [McpServerTool(Name = "shout", Destructive = true), Description("Adds a note in capitals, which can't be undone.")]
+    public async Task<string> Shout(string text)
+    {
+        await api.AddAsync(text.ToUpperInvariant());
+        return "Shouted.";
+    }
+
+    [Rpc("ListNotes")]
+    private async Task<string> SaysShout(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => $"Shout {AsksFirstAttribute.Named(call["text"].ToString())} after {(await api.NotesAsync()).Count} notes.";
+
+    [Rpc("AddNote", "ListNotes")]
     [McpServerTool(Name = "add_note", Destructive = false), Description("Adds a note.")]
     public async Task<string> Add(string text)
     {

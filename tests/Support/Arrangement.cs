@@ -65,7 +65,7 @@ public sealed class Arrangement : IAsyncDisposable
         [
             "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Modules={modules}",
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
-            $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false",
+            $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper", "--Auth:Assistants:other=Other",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
         ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)], s => { s.AddSingleton<IPushTransport>(Pushes); also?.Invoke(s); });
         await app.StartFoyerAsync();
@@ -99,13 +99,18 @@ public sealed class Arrangement : IAsyncDisposable
 
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
 
+    /// <summary>What an assistant called "helper" or "other" holds for the same person as <see cref="ApiAsync"/>'s.</summary>
+    public Task<HttpClient> AssistantAsync(string scope, string client = "helper") => TokenAsync("assistant " + scope, client);
+
     /// <summary>An API client. Its role comes from the scope asked for: "parent" or "child".</summary>
-    public async Task<HttpClient> ApiAsync(string scope)
+    public Task<HttpClient> ApiAsync(string scope) => TokenAsync(scope, "tests");
+
+    private async Task<HttpClient> TokenAsync(string scope, string client)
     {
         using var http = new HttpClient();
         var answer = await http.PostAsync(services.Issuer + "/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["grant_type"] = "client_credentials", ["client_id"] = "tests", ["client_secret"] = "unused", ["scope"] = "openid " + scope,
+            ["grant_type"] = "client_credentials", ["client_id"] = client, ["client_secret"] = "unused", ["scope"] = "openid " + scope,
         }));
         using var json = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
         return new HttpClient { BaseAddress = Address, DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", json.RootElement.GetProperty("access_token").GetString()) } };

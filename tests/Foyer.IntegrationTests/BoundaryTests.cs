@@ -451,6 +451,27 @@ public partial class BoundaryTests(Services services)
         Assert.Equal(HttpStatusCode.Redirect, (await SendAsync()).StatusCode);
     }
 
+    /// <summary>Refused by its form, it comes back with why. If that answer is lost, sending it again has to say why again.</summary>
+    [Fact]
+    public async Task A_change_refused_on_its_page_is_refused_again_not_called_done()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        async Task<string> SendAsync(string id, string text)
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", text)]) };
+            post.Headers.Add("X-Foyer-Change", id);
+            var answer = await alex.SendAsync(post, Ct);
+            return $"{(int)answer.StatusCode} {answer.Headers.Location?.OriginalString}";
+        }
+
+        var (refused, kept) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        for (var i = 0; i < 2; i++) Assert.Equal("302 /alpha/notes?week=1&error=Too%20long", await SendAsync(refused, "refuse"));
+        Assert.Equal("302 /alpha/notes", await SendAsync(kept, "Fine"));
+        Assert.Equal("204 ", await SendAsync(kept, "Fine"));
+    }
+
     /// <summary>A sign-in come back to in another browser has nothing to finish: it's tried again once, then left to the person.</summary>
     [Fact]
     public async Task A_sign_in_that_cant_be_finished_is_tried_again_once()

@@ -117,7 +117,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   sign-ins into Mise's people. Start-by and thaw go to a meal's cooks (`cook_person_ids`, `:cooks`, the day sheet's `CooksForm`), else everyone with it on.
 - **MCP** — ADR-0008, at Foyer's one address `/mcp`. Mise's tools (`Mcp/*Tools.cs`, listed in `KitchenGuide`) run in the front and call `MiseApiClient` as
   the person asking, so roles and validation stay the API's: never give a tool the database or a service only Mise's own container has. Every RPC has a tool:
-  name it in the tool's `[Rpc(...)]` and give its read-only or destructive hint (`McpTests` fails otherwise).
+  name it in the tool's `[Rpc(...)]`, with every other method the tool calls (the API refuses an assistant any it doesn't name), and give its read-only or destructive hint (`McpTests` fails otherwise).
 - **Import** — `RecipeImporter` reads schema.org Recipe JSON-LD. Outbound fetches go through `SafeHttp`, which
   refuses private/loopback addresses at connect time (including redirects): Mise is internet-facing.
 

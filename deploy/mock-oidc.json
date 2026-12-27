@@ -23,6 +23,16 @@
         },
         {
           "requestParam": "scope",
+          "match": "(?i).*\\bassistant\\b.*\\bchild\\b.*",
+          "claims": { "aud": ["foyer-api"], "roles": ["child"], "sub": "test-child", "name": "Test Child", "azp": "${clientId}", "scp": "assistant" }
+        },
+        {
+          "requestParam": "scope",
+          "match": "(?i).*\\bassistant\\b.*\\bparent\\b.*",
+          "claims": { "aud": ["foyer-api"], "roles": ["parent"], "sub": "test-parent", "name": "Test Parent", "azp": "${clientId}", "scp": "assistant" }
+        },
+        {
+          "requestParam": "scope",
           "match": "(?i).*\\bkidperson\\b.*",
           "claims": { "aud": ["foyer-api"], "roles": ["child"], "sub": "${clientId}", "name": "${clientId}" }
         },

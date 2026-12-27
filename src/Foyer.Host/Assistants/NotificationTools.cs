@@ -16,7 +16,7 @@ internal sealed class NotificationTools(HomeClient api)
     [Description("What the caller gets notifications about: every kind from every part they can open, each on or off, and how long before for the kinds that come ahead of time. Only the caller's own.")]
     public async Task<string> Settings(CancellationToken ct) => Of(await api.KindsAsync(ct));
 
-    [Rpc("UpdateNotificationPreferences")]
+    [Rpc("UpdateNotificationPreferences", "GetNotificationPreferences")]
     [McpServerTool(Name = "set_notification", Title = "Change a notification", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Turns one kind of notification on or off for the caller, or sets how long before it comes. Only what's given changes.")]
     public async Task<string> Set(
@@ -45,6 +45,7 @@ internal sealed class NotificationTools(HomeClient api)
         Json.Of(await api.ChangeDeviceAsync(deviceId, enabled, name, ct));
 
     [Rpc("DeletePushDevice")]
+    [AsksFirst(Says = nameof(SaysRemove))]
     [McpServerTool(Name = "remove_device", Title = "Remove a device", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Removes one of the caller's devices: it gets no more notifications until it's turned on again from that phone. Ask first.")]
     public async Task<string> Remove([Description(DeviceId)] string deviceId, CancellationToken ct)
@@ -62,6 +63,11 @@ internal sealed class NotificationTools(HomeClient api)
     [McpServerTool(Name = "push_signup_help", Title = "Notifications on a phone", ReadOnly = true, OpenWorld = false)]
     [Description("How a phone gets notifications. Signing one up is for its own browser, not an assistant: this says where.")]
     public string Help() => "Open Foyer on the phone, tap your initial at the top, then Notifications, then \"Turn on notifications on this phone\". On an iPhone, add Foyer to the Home Screen first (iOS 16.4 or later).";
+
+    [Rpc("ListPushDevices")]
+    private async Task<string> SaysRemove(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) =>
+        (await api.DevicesAsync(ct)).FirstOrDefault(d => call.TryGetValue("deviceId", out var id) && Guid.TryParse(id.ToString(), out var asked) && Guid.TryParse(d.Id, out var its) && asked == its) is { } device
+            ? $"Stop notifications on {(device.Label.Length > 0 ? AsksFirstAttribute.Named(device.Label) : "a device with no name")} and remove it." : throw new ModelContextProtocol.McpException("Not found: check list_my_devices.");
 
     private static string Of(IEnumerable<NotificationKindSetting> kinds) => Json.Of(new NotificationPreferences { Kinds = { kinds } });
 }

@@ -39,13 +39,13 @@ public class EntraAuthOptionsTests
     }
 
     [Fact]
-    public void Configured_scopes_are_asked_for_at_sign_in_and_advertised_to_mcp_clients()
+    public void Configured_scopes_are_asked_for_at_sign_in_and_an_assistant_is_told_of_its_own()
     {
-        using var sp = Services(new() { ["Auth:Scopes:0"] = "api://5f1c-foyer/access_as_user", ["Auth:Scopes:1"] = " " });
+        using var sp = Services(new() { ["Auth:Scopes:0"] = "api://5f1c-foyer/access_as_user", ["Auth:Scopes:1"] = " ", ["Auth:AssistantScope"] = "api://5f1c-foyer/assistant" });
 
         Assert.Equal(["openid", "profile", "api://5f1c-foyer/access_as_user"], Oidc(sp).Scope);
         var mcp = sp.GetRequiredService<IOptionsMonitor<McpAuthenticationOptions>>().Get(McpAuthenticationDefaults.AuthenticationScheme);
-        Assert.Contains("api://5f1c-foyer/access_as_user", mcp.ResourceMetadata!.ScopesSupported);
+        Assert.Equal(["openid", "profile", "api://5f1c-foyer/assistant"], mcp.ResourceMetadata!.ScopesSupported);
     }
 
     [Fact]

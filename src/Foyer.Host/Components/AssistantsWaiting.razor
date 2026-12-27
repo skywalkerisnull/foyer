@@ -1,0 +1,12 @@
+@* An assistant waiting for this person's answer. *@
+@if (Asks.Count > 0)
+{
+    <section>
+        <h2>@(Asks.Count == 1 ? $"{Asks[0].AssistantName} is waiting for your answer" : $"{Asks.Count} questions from assistants")</h2>
+        <div class="btns"><a class="btn p" href="/assistants">@(Asks.Count == 1 ? "See what it wants" : "See them")</a></div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AssistantAsk> Asks { get; set; } = [];
+}

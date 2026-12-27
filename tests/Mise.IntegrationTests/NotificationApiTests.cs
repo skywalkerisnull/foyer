@@ -195,7 +195,7 @@ public class NotificationApiTests(MiseFixture fixture)
 
         var start = await ReadAsync(await child.GetAsync("/v1/notification-preferences", Ct));
         Assert.Equal(NotificationKinds.All.Select(k => (true, "mise", "mise." + k.Id)),
-            start["kinds"]!.AsArray().Select(k => (k!["enabled"]!.GetValue<bool>(), k["part"]!.GetValue<string>(), k["kind"]!.GetValue<string>())));
+            start["kinds"]!.AsArray().Where(k => k!["part"]!.GetValue<string>() == "mise").Select(k => (k!["enabled"]!.GetValue<bool>(), k["part"]!.GetValue<string>(), k["kind"]!.GetValue<string>())));
         Assert.Equal((1, "17:00"), (Of(start, "thaw")["lead"]!["daysBefore"]!.GetValue<int>(), Of(start, "thaw")["lead"]!["time"]!.GetValue<string>()));
         Assert.Null(Of(start, "start_by")["lead"]);
 

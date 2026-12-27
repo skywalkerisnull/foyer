@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Mise.Contracts.Cooking.V1;
@@ -41,13 +42,13 @@ internal sealed class RecipeTools(MiseApiClient api)
     [Description("The household's recipes, up to 200, as summaries. Searches titles, ingredients and tags.")]
     public async Task<string> Search([Description("Leave out for all of them.")] string? query = null, CancellationToken ct = default) => McpJson.Of(await api.ListRecipesAsync(query, ct));
 
-    [Rpc("GetRecipe")]
+    [Rpc("GetRecipe", "ListFoodWarnings")]
     [McpServerTool(Name = "get_recipe", Title = "A recipe", ReadOnly = true, OpenWorld = false)]
     [Description("One recipe in full: ingredients, method with step times, servings. Also any allergy or dislike it hits in the household.")]
     public async Task<string> Get(string recipeId, CancellationToken ct) =>
         McpJson.Of(("recipe", await FindAsync(recipeId, ct)), ("warnings", await api.ListFoodWarningsAsync([recipeId], null, ct)));
 
-    [Rpc("MatchRecipes")]
+    [Rpc("MatchRecipes", "ListPantryItems")]
     [McpServerTool(Name = "find_recipes_for_ingredients", Title = "What can we make?", ReadOnly = true, OpenWorld = false)]
     [Description("Recipes that use the given ingredients, best match first, with what's missing from each.")]
     public async Task<string> Match([Description("Ingredient names. Leave out to use what's in the pantry, fridge, freezer and garden.")] string[]? ingredients = null, CancellationToken ct = default)
@@ -95,7 +96,8 @@ internal sealed class RecipeTools(MiseApiClient api)
         return McpJson.Of(await api.CreateRecipeAsync(recipe, ct));
     }
 
-    [Rpc("UpdateRecipe")]
+    [Rpc("UpdateRecipe", "ParseIngredients", "GetRecipe")]
+    [AsksFirst(Says = nameof(SaysUpdate))]
     [McpServerTool(Name = "update_recipe", Title = "Change a recipe", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a recipe. Only what's given changes; a given list replaces the whole of that list.")]
     public async Task<string> Update(
@@ -163,7 +165,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         return McpJson.Of(await api.CreateSavedMealAsync(meal, ct));
     }
 
-    [Rpc("UpdateSavedMeal")]
+    [Rpc("UpdateSavedMeal", "ListSavedMeals")]
     [McpServerTool(Name = "update_saved_meal", Title = "Change a saved meal", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a saved meal. Only what's given changes; given dishes replace them all.")]
     public async Task<string> UpdateMeal([Description("From list_saved_meals.")] string savedMealId, string? name = null, DishInput[]? dishes = null, CancellationToken ct = default)
@@ -180,6 +182,7 @@ internal sealed class RecipeTools(MiseApiClient api)
     }
 
     [Rpc("DeleteSavedMeal")]
+    [AsksFirst(Says = nameof(SaysDeleteMeal))]
     [McpServerTool(Name = "delete_saved_meal", Title = "Delete a saved meal", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Deletes a saved meal, not its recipes. Meals already planned from it stay.")]
     public async Task<string> DeleteMeal([Description("From list_saved_meals.")] string savedMealId, CancellationToken ct)
@@ -189,6 +192,7 @@ internal sealed class RecipeTools(MiseApiClient api)
     }
 
     [Rpc("DeleteRecipe")]
+    [AsksFirst(Says = nameof(SaysDelete))]
     [McpServerTool(Name = "delete_recipe", Title = "Delete a recipe", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Deletes a recipe for good. Check with the person first.")]
     public async Task<string> Delete(string recipeId, CancellationToken ct) => await api.DeleteRecipeAsync(recipeId, ct) ? "Deleted." : "It was already gone.";
@@ -198,7 +202,7 @@ internal sealed class RecipeTools(MiseApiClient api)
     [Description("Reads the recipe on a public web page. Nothing is saved: show it, then use create_recipe.")]
     public async Task<string> Import([Description("The page's full address.")] string url, CancellationToken ct) => McpJson.Of(await api.ImportRecipeAsync(url, ct));
 
-    [Rpc("GetCookPlan")]
+    [Rpc("GetCookPlan", "GetRecipe")]
     [McpServerTool(Name = "get_cook_plan", Title = "When to do what", ReadOnly = true, OpenWorld = false)]
     [Description("A recipe's ingredients scaled to the servings and each step's clock time, worked back from when to eat (or forward from now). Roasts need the weight.")]
     public async Task<string> CookPlan(
@@ -236,4 +240,31 @@ internal sealed class RecipeTools(MiseApiClient api)
             : result.Appliance == Appliance.Unspecified && step.CooksIn is not null ? 0 : step.Celsius;
         return result;
     }
+
+    [Rpc("GetRecipe")]
+    private async Task<string> SaysDelete(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        $"Delete the recipe {AsksFirstAttribute.Named((await HeldAsync(call, ct)).Title)} for good.";
+
+    /// <summary>Small changes needn't ask. The whole list of ingredients or steps can't be got back.</summary>
+    [Rpc("GetRecipe")]
+    private async Task<string?> SaysUpdate(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        int? Given(string name) => call.TryGetValue(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : null;
+        var (ingredients, steps) = (Given("ingredients"), Given("steps"));
+        if (ingredients is null && steps is null) return null;
+        var it = await HeldAsync(call, ct);
+        var replaced = new[]
+        {
+            ingredients is { } i ? $"ingredients ({it.Ingredients.Count} now, {i} after)" : null,
+            steps is { } s ? $"steps ({it.Steps.Count} now, {s} after)" : null,
+        }.OfType<string>();
+        return $"Replace the {string.Join(" and ", replaced)} in the recipe {AsksFirstAttribute.Named(it.Title)}. What's there now can't be got back.";
+    }
+
+    private async Task<Recipe> HeldAsync(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        await FindAsync(call.TryGetValue("recipeId", out var id) ? id.ToString() : "", ct);
+
+    [Rpc("ListSavedMeals")]
+    private async Task<string> SaysDeleteMeal(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
+        $"Delete the saved meal {AsksFirstAttribute.Named(McpJson.Held(call, "savedMealId", await api.ListSavedMealsAsync(ct), x => x.Id).Name)}. Its recipes stay.";
 }

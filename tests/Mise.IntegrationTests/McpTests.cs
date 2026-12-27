@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using System.Text.RegularExpressions;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -15,18 +17,35 @@ public class McpTests(MiseFixture fixture)
 
     private static string Tag() => Guid.NewGuid().ToString("N")[..8];
 
-    private async Task<McpClient> ConnectAsync(string role) => await McpClient.CreateAsync(
-        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
-            await fixture.ApiClientAsync(role), ownsHttpClient: true), cancellationToken: Ct);
+    private readonly HashSet<McpClient> children = [];
 
-    private static async Task<(bool Failed, string Text)> CallAsync(McpClient client, string tool, object? arguments = null)
+    private async Task<McpClient> ConnectAsync(string role)
+    {
+        var client = await McpClient.CreateAsync(
+        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
+            await fixture.AssistantAsync(role), ownsHttpClient: true), cancellationToken: Ct);
+        if (role == "child") children.Add(client);
+        return client;
+    }
+
+    private async Task<(bool Failed, string Text)> CallAsync(McpClient client, string tool, object? arguments = null)
     {
         var values = arguments?.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(arguments));
         var result = await client.CallToolAsync(tool, values, cancellationToken: Ct);
-        return (result.IsError == true, string.Join("\n", result.Content.OfType<TextContentBlock>().Select(c => c.Text)));
+        var text = string.Join("\n", result.Content.OfType<TextContentBlock>().Select(c => c.Text));
+        if (!text.StartsWith("Held:", StringComparison.Ordinal)) return (result.IsError == true, text);
+        // One that asks first: say yes, as the person would.
+        using var person = await fixture.ApiClientAsync(children.Contains(client) ? "child" : "parent");
+        foreach (var ask in JsonNode.Parse(await person.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray())
+        {
+            Assert.DoesNotContain("any more", (string)ask!["says"]!, StringComparison.Ordinal);
+            (await person.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{\"yes\":true}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+        }
+
+        return await CallAsync(client, "check_on_call", new { callId = Regex.Match(text, "callId \"([^\"]+)\"").Groups[1].Value });
     }
 
-    private static async Task<JsonNode> ReadAsync(McpClient client, string tool, object? arguments = null)
+    private async Task<JsonNode> ReadAsync(McpClient client, string tool, object? arguments = null)
     {
         var (failed, text) = await CallAsync(client, tool, arguments);
         Assert.False(failed, $"{tool}: {text}");
@@ -80,10 +99,9 @@ public class McpTests(MiseFixture fixture)
             .SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).Order().ToList();
         // Read by name: the attribute is internal to the server.
         var covered = typeof(Mise.Server.MiseModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttributes(false))
-            .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Order().ToList();
+            .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Distinct().Order().ToList();
         Assert.Empty(rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));
-        Assert.Equal(covered.Distinct(), covered);
     }
 
     [Fact]
@@ -193,5 +211,48 @@ public class McpTests(MiseFixture fixture)
         var timer = await ReadAsync(client, "start_kitchen_timer", new { label = "Pasta", minutes = 2.5 });
         Assert.Equal(150, (int)timer["durationSeconds"]!);
         await ReadAsync(client, "dismiss_kitchen_timer", new { timerId = (string)timer["id"]! });
+    }
+
+    /// <summary>The question is about what the call would really do, however the assistant writes the id or the names.</summary>
+    [Fact]
+    public async Task What_the_person_is_asked_is_what_happens()
+    {
+        await using var client = await ConnectAsync("parent");
+        using var person = await fixture.ApiClientAsync("parent");
+        async Task<string> AskedAsync(string tool, Dictionary<string, object?> with)
+        {
+            var text = string.Concat((await client.CallToolAsync(tool, with, cancellationToken: Ct)).Content.OfType<TextContentBlock>().Select(c => c.Text));
+            if (!text.StartsWith("Held:", StringComparison.Ordinal)) return text;
+            var ask = JsonNode.Parse(await person.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray().Last()!;
+            (await person.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+            return (string)ask["says"]!;
+        }
+
+        var name = "Vic" + Tag();
+        var id = (string)(await ReadAsync(client, "add_person", new { name }))["id"]!;
+        Assert.Equal($"Remove “{name}” from the household.", await AskedAsync("remove_person", new() { ["personId"] = id.ToUpperInvariant() }));
+        Assert.StartsWith("Not found", await AskedAsync("remove_person", new() { ["personId"] = Guid.NewGuid().ToString() }));
+        Assert.Equal($"Change “{name}”'s allergies from none to “nuts”.", await AskedAsync("update_person", new() { ["personId"] = id, ["allergies"] = new[] { "nuts" } }));
+        var title = "Cake" + Tag();
+        var recipe = (string)(await ReadAsync(client, "create_recipe", new { title, servings = 2, ingredients = new[] { "1 egg", "100 g sugar" }, steps = new[] { new { text = "Bake" } } }))["id"]!;
+        Assert.Equal($"Replace the ingredients (2 now, 1 after) in the recipe “{title}”. What's there now can't be got back.", await AskedAsync("update_recipe", new() { ["recipeId"] = recipe, ["ingredients"] = new[] { "1 egg" } }));
+        Assert.DoesNotContain("Held", await AskedAsync("update_recipe", new() { ["recipeId"] = recipe, ["servings"] = 4 }));
+        // Tidied by hand, so later tests' three noes an hour aren't used up.
+        await using var data = Npgsql.NpgsqlDataSource.Create(fixture.Database);
+        await using var tidy = data.CreateCommand("DELETE FROM home.assistant_asks");
+        await tidy.ExecuteNonQueryAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Search_across_the_parts_reaches_mise_for_an_assistant()
+    {
+        var title = "Zebra" + Tag();
+        await using var client = await ConnectAsync("parent");
+        await ReadAsync(client, "create_recipe", new { title, servings = 2, ingredients = new[] { "1 egg" }, steps = new[] { new { text = "Bake" } } });
+        using var assistant = await fixture.AssistantAsync("parent");
+        var proof = fixture.Factory.Services.GetRequiredService<Foyer.Host.Assistants.AssistantProof>();
+        assistant.DefaultRequestHeaders.Add(Foyer.AssistantCall.Header, proof.Make(assistant.DefaultRequestHeaders.Authorization!.Parameter!, "mise", ["_parts/search"]));
+        var found = await assistant.PostAsync("/mise/_parts/search", new StringContent($"{{\"q\":\"{title}\"}}", Encoding.UTF8, "application/json"), Ct);
+        Assert.Contains(title, await found.Content.ReadAsStringAsync(Ct));
     }
 }

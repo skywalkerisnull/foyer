@@ -18,6 +18,11 @@ internal static class McpJson
         return json.ToJsonString();
     }
 
+    /// <summary>What a held call is about, by the id in its arguments, read as the API reads it. When it isn't there, nobody is asked.</summary>
+    public static T Held<T>(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, string argument, IEnumerable<T> all, Func<T, string> id) where T : class =>
+        call.TryGetValue(argument, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String && Guid.TryParse(value.GetString(), out var asked)
+            && all.FirstOrDefault(x => Guid.TryParse(id(x), out var its) && its == asked) is { } found ? found : throw new ModelContextProtocol.McpException($"Not found: check {argument}.");
+
     private static JsonNode? Node(object? value) => value switch
     {
         null => null,

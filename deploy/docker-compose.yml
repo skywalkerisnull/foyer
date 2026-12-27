@@ -5,6 +5,10 @@ name: foyer
 services:
   foyer:
     image: foyer:${FOYER_TAG:?set FOYER_TAG}
+    env_file:
+      # Which assistants may connect, a line each: Auth__Assistants__<client id>=<the name people see>
+      - path: assistants.env
+        required: false
     container_name: foyer
     restart: unless-stopped
     ports:
@@ -17,6 +21,8 @@ services:
       Auth__ClientId: ${FOYER_AUTH_CLIENT_ID:?set FOYER_AUTH_CLIENT_ID}
       Auth__Audience: ${FOYER_AUTH_AUDIENCE:?set FOYER_AUTH_AUDIENCE}
       Auth__Scopes__0: ${FOYER_AUTH_SCOPE:?set FOYER_AUTH_SCOPE}
+      # Assistants (docs/adr/0006): none can connect until this is set and one is listed in assistants.env.
+      Auth__AssistantScope: ${FOYER_ASSISTANT_SCOPE:-}
       Auth__ClientCertificatePath: /etc/foyer/certs/entra.pfx
       Coles__Enabled: "true"
       Coles__SearchPartner: ""

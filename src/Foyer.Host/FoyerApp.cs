@@ -40,6 +40,8 @@ public static class FoyerApp
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
         services.AddScoped<PersonDirectory>();
+        services.AddSingleton<AssistantProof>();
+        services.AddScoped<AssistantStore>();
         services.AddScoped<ShellData>();
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
         services.AddSingleton<VapidKeys>();
@@ -112,7 +114,9 @@ public static class FoyerApp
             app.MapGrpcService<AccessGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
-            app.MapMcp(McpSetup.Path).RequireAuthorization(Policies.Member);
+            app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy);
+            app.MapGrpcService<AssistantsGrpcService>();
+            app.MapAssistantEndpoints();
             app.MapHomeEndpoints();
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);

@@ -1,0 +1,137 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// The caller's AI assistants: what each may do for them, what it's asking, and what it has done. Always the caller's own, and never
+// for an assistant to call: only a person says yes.
+service AssistantsService {
+  // Lists the assistants that may connect to this Foyer, and any other that still has access, each with what the caller has let it do.
+  rpc ListAssistants(ListAssistantsRequest) returns (ListAssistantsResponse) {
+    option (google.api.http) = {get: "/v1/assistants"};
+  }
+
+  // Takes back what an assistant was let do, in one part or all of them. It counts from its next call. What it was waiting for there is
+  // refused too.
+  rpc RemoveAssistantAccess(RemoveAssistantAccessRequest) returns (RemoveAssistantAccessResponse) {
+    option (google.api.http) = {
+      post: "/v1/assistants/{assistant_id}:remove"
+      body: "*"
+    };
+  }
+
+  // Lists what's waiting for the caller's answer, oldest first.
+  rpc ListAssistantAsks(ListAssistantAsksRequest) returns (ListAssistantAsksResponse) {
+    option (google.api.http) = {get: "/v1/assistant-asks"};
+  }
+
+  // Answers one. FAILED_PRECONDITION when it has been answered already or has run out.
+  rpc AnswerAssistantAsk(AnswerAssistantAskRequest) returns (AnswerAssistantAskResponse) {
+    option (google.api.http) = {
+      post: "/v1/assistant-asks/{id}:answer"
+      body: "*"
+    };
+  }
+
+  // Lists what assistants changed for the caller in the last 90 days, asked and were refused, newest first; or what they only looked at.
+  rpc ListAssistantActivity(ListAssistantActivityRequest) returns (ListAssistantActivityResponse) {
+    option (google.api.http) = {get: "/v1/assistant-activity"};
+  }
+}
+
+message Assistant {
+  string id = 1;
+  string name = 2;
+  repeated AssistantGrant grants = 3;
+}
+
+message AssistantGrant {
+  // A part's id, or "home" for notifications and other things of Foyer's own.
+  string part = 1;
+  string part_name = 2;
+  bool may_change = 3;
+  // When it ends. Unset: when it's taken back.
+  google.protobuf.Timestamp until = 4;
+}
+
+message AssistantAsk {
+  string id = 1;
+  string assistant_id = 2;
+  string assistant_name = 3;
+  string part = 4;
+  string part_name = 5;
+  // Whether it wants to change things there, not only look.
+  bool change = 6;
+  // For one call: what it's called and what it would do. Empty when access is asked for.
+  string call = 7;
+  string says = 8;
+  google.protobuf.Timestamp asked_at = 9;
+  google.protobuf.Timestamp runs_out_at = 10;
+}
+
+enum AssistantOutcome {
+  ASSISTANT_OUTCOME_UNSPECIFIED = 0;
+  ASSISTANT_OUTCOME_DONE = 1;
+  ASSISTANT_OUTCOME_FAILED = 2;
+  ASSISTANT_OUTCOME_REFUSED = 3;
+  // Waiting for a yes.
+  ASSISTANT_OUTCOME_HELD = 4;
+}
+
+message AssistantAct {
+  string assistant_name = 1;
+  string part_name = 2;
+  string tool = 3;
+  AssistantOutcome outcome = 4;
+  google.protobuf.Timestamp at = 5;
+}
+
+message ListAssistantsRequest {}
+
+message ListAssistantsResponse {
+  repeated Assistant assistants = 1;
+}
+
+message RemoveAssistantAccessRequest {
+  string assistant_id = 1;
+  // Empty for every part.
+  string part = 2;
+}
+
+message RemoveAssistantAccessResponse {}
+
+message ListAssistantAsksRequest {}
+
+message ListAssistantAsksResponse {
+  repeated AssistantAsk asks = 1;
+}
+
+message AnswerAssistantAskRequest {
+  string id = 1;
+  bool yes = 2;
+  // For access that includes changing things: yes to looking only.
+  bool look_only = 3;
+  // For a yes to access, needed: how many hours it lasts, up to a year. 0 is until it's taken back.
+  optional int32 hours = 4;
+}
+
+message AnswerAssistantAskResponse {}
+
+message ListAssistantActivityRequest {
+  // What they looked at, instead of the rest.
+  bool looks = 1;
+  // 1 to 100; 50 when left out.
+  int32 page_size = 2;
+  // From the page before.
+  string page_token = 3;
+}
+
+message ListAssistantActivityResponse {
+  repeated AssistantAct acts = 1;
+  // Empty when there's no more.
+  string next_page_token = 2;
+}

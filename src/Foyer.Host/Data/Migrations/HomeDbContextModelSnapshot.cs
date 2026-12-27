@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227081040_PersonAccess";
+    public override string LastMigrationId => "20261227090251_Assistants";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,155 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Assistant")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("assistant");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<bool>("Looked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("looked");
+
+                b.Property<short>("Outcome")
+                    .HasColumnType("smallint")
+                    .HasColumnName("outcome");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Tool")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("tool");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                b.HasIndex("PersonId", "Id");
+
+                b.ToTable("assistant_acts", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_assistant_acts_outcome", "outcome BETWEEN 1 AND 4");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.AssistantAskEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Arguments")
+                    .HasColumnType("text")
+                    .HasColumnName("arguments");
+
+                b.Property<DateTimeOffset>("AskedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("asked_at");
+
+                b.Property<string>("Assistant")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("assistant");
+
+                b.Property<bool>("Change")
+                    .HasColumnType("boolean")
+                    .HasColumnName("change");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateTimeOffset>("RunsOutAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("runs_out_at");
+
+                b.Property<string>("Says")
+                    .HasColumnType("text")
+                    .HasColumnName("says");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.Property<string>("Tool")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("tool");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId", "State");
+
+                b.ToTable("assistant_asks", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_assistant_asks_state", "state BETWEEN 1 AND 5");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.AssistantGrantEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Assistant")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("assistant");
+
+                b.Property<string>("Part")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<DateTimeOffset>("GivenAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("given_at");
+
+                b.Property<bool>("MayChange")
+                    .HasColumnType("boolean")
+                    .HasColumnName("may_change");
+
+                b.Property<DateTimeOffset?>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("PersonId", "Assistant", "Part");
+
+                b.ToTable("assistant_grants", "home");
+            });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>
             {
@@ -341,6 +490,33 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_vapid_keys_one", "id = 1");
                     });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.AssistantAskEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.AssistantGrantEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>

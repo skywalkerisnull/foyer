@@ -59,6 +59,12 @@ public static class Roles
     public static bool IsAdult(this ClaimsPrincipal user) => user.HasClaim(ClaimType, Adult);
     public static bool IsMember(this ClaimsPrincipal user) => user.IsAdult() || user.HasClaim(ClaimType, Child);
 
+    /// <summary>The assistant's client id, on a sign-in that is one's.</summary>
+    public const string AssistantClaim = "foyer_assistant";
+
+    /// <summary>Whether it's an assistant asking for them. A part with a reason of its own to say no to one asks this.</summary>
+    public static bool IsAssistant(this ClaimsPrincipal user) => user.HasClaim(c => c.Type == AssistantClaim);
+
     /// <summary>Whether they may do something in the part being used, by its permission's id. Worked out as each request arrives; without that, no.</summary>
     public static bool May(this ClaimsPrincipal user, string permission) => user.Identities.OfType<Allowed>().Any(a => a.Permissions.Contains(permission));
 }

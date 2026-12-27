@@ -67,8 +67,8 @@ internal static class HomeEndpoints
         }).RequireAuthorization(anyone);
 
         // The number on the bell. The page doesn't wait for it.
-        app.MapGet("/attention/count", async (PartsGateway gateway, HttpContext http, CancellationToken ct) =>
-            (await gateway.AttentionAsync(http.User, ct)).Sum(p => p.Answer?.Count ?? 0) is > 0 and var n ? Results.Content($"<b>{n}<span class=\"unseen\"> waiting</span></b>", "text/html") : Results.Content("", "text/html"));
+        app.MapGet("/attention/count", async (PartsGateway gateway, HomeClient api, HttpContext http, CancellationToken ct) =>
+            (await gateway.AttentionAsync(http.User, ct)).Sum(p => p.Answer?.Count ?? 0) + (await api.AssistantAsksAsync(ct)).Count is > 0 and var n ? Results.Content($"<b>{n}<span class=\"unseen\"> waiting</span></b>", "text/html") : Results.Content("", "text/html"));
 
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
         app.MapGet("/sw.js", async (Assets assets, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>

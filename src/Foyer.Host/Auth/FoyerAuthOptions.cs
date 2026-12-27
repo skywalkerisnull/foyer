@@ -15,6 +15,10 @@ public sealed class FoyerAuthOptions
     public string[] Scopes { get; set; } = [];
     /// <summary>With <see cref="Scopes"/> set, the only programs whose tokens the API takes, by client id; none said, Foyer's own. An assistant's isn't one (ADR-0006).</summary>
     public string[] ApiClients { get; set; } = [];
+    /// <summary>The assistants that may connect, by client id, with the name people are shown. None said, none may.</summary>
+    public Dictionary<string, string> Assistants { get; set; } = [];
+    /// <summary>What an assistant asks for, in place of <see cref="Scopes"/>.</summary>
+    public string AssistantScope { get; set; } = "";
     /// <summary>The audience API bearer tokens must carry.</summary>
     public string Audience { get; set; } = "foyer-api";
     /// <summary>A session ends when the sign-in's token does, and never later than this.</summary>
